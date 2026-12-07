@@ -1,7 +1,7 @@
 // file: web/src/components/system/MaintenanceTabFrame.tsx
-// version: 0.1.0
+// version: 0.2.0
 // guid: 6da5739b-20a9-48e1-937f-64ed0c09b569
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 // F9-04 slice 1: the shell half of the Maintenance tab. It moves to
 // core/web/packages/shell/src/pages/ once the flips and F9-05 land; until then it
@@ -301,15 +301,6 @@ export function MaintenanceTabFrame({ leading, children }: MaintenanceTabFramePr
     }
   };
 
-  const handleStartupToggle = async (name: string, runOnStartup: boolean) => {
-    try {
-      await api.updateTaskConfig(name, { run_on_startup: runOnStartup });
-      fetchTasks();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update startup setting');
-    }
-  };
-
   const handleMaintenanceWindowToggle = async (name: string, runInMaintenanceWindow: boolean) => {
     try {
       await api.updateTaskConfig(name, { run_in_maintenance_window: runInMaintenanceWindow });
@@ -408,6 +399,7 @@ export function MaintenanceTabFrame({ leading, children }: MaintenanceTabFramePr
                             <Switch
                               size="small"
                               checked={task.enabled}
+                              disabled={!!task.locked_by}
                               onChange={(e) => handleToggle(task.name, e.target.checked)}
                             />
                           }
@@ -421,6 +413,7 @@ export function MaintenanceTabFrame({ leading, children }: MaintenanceTabFramePr
                             type="number"
                             size="small"
                             value={task.interval_minutes}
+                            disabled={!!task.locked_by}
                             onChange={(e) => {
                               const val = parseInt(e.target.value, 10);
                               if (val > 0) handleIntervalChange(task.name, val);
@@ -442,19 +435,8 @@ export function MaintenanceTabFrame({ leading, children }: MaintenanceTabFramePr
                           control={
                             <Switch
                               size="small"
-                              checked={task.run_on_startup}
-                              onChange={(e) => handleStartupToggle(task.name, e.target.checked)}
-                            />
-                          }
-                          label="On Start"
-                          sx={{ mx: 0 }}
-                        />
-
-                        <FormControlLabel
-                          control={
-                            <Switch
-                              size="small"
                               checked={task.run_in_maintenance_window}
+                              disabled={!!task.locked_by}
                               onChange={(e) =>
                                 handleMaintenanceWindowToggle(task.name, e.target.checked)
                               }
@@ -466,7 +448,13 @@ export function MaintenanceTabFrame({ leading, children }: MaintenanceTabFramePr
 
                         <Chip
                           size="small"
-                          label={task.enabled ? 'Active' : 'Disabled'}
+                          label={
+                            task.locked_by
+                              ? `Set by ${task.locked_by}`
+                              : task.enabled
+                                ? 'Active'
+                                : 'Disabled'
+                          }
                           color={task.enabled ? 'success' : 'default'}
                           variant="outlined"
                         />

@@ -1,7 +1,7 @@
 // file: core/internal/executor/lifecycle_test.go
-// version: 1.7.0
+// version: 1.8.0
 // guid: 6c72973b-69ac-4ea7-a160-44fe469187ed
-// last-edited: 2026-11-11
+// last-edited: 2026-12-07
 
 package executor
 
@@ -307,6 +307,42 @@ func TestResume_RestartGuardFailsCrashLoop(t *testing.T) {
 	r := third.waitState(id, tasks.StateFailed, tasks.StateRunning)
 	if r.State != tasks.StateFailed || r.Reason != "restart_loop" {
 		t.Fatalf("after %d attempts: %s/%q, want failed/restart_loop", r.Attempt, r.State, r.Reason)
+	}
+}
+
+// TestResume_RestartGuardSparesARunThatProgresses: the guard counts restarts
+// without progress, not claims. A run whose every attempt moves Done further
+// is resumed however many restarts interrupt it (here twice MaxAttempts); a
+// long whole-library run must survive any number of deploys.
+func TestResume_RestartGuardSparesARunThatProgresses(t *testing.T) {
+	started := make(chan tasks.RunID, 8)
+	var calls atomic.Int64
+	body := func(rc *tasks.RC, _ noParams) (string, error) {
+		rc.Progress().Set(calls.Add(1)*10, tasks.Unknown())
+		started <- rc.RunID()
+		<-rc.Context().Done()
+		return "", context.Cause(rc.Context())
+	}
+	defs := []tasks.Definition{taskDef("gotham.longwatch", body)}
+	cfg := func(o *Options) { o.Config = testConfig(); o.Config.MaxAttempts = 2 }
+	h := newHarness(t, defs, cfg)
+	id := h.start("gotham.longwatch", tasks.StartRequest{})
+	for i := 1; i <= 4; i++ {
+		<-started
+		want := i * 10
+		deadline := time.Now().Add(5 * time.Second)
+		for h.get(id).Done < want {
+			if time.Now().After(deadline) {
+				t.Fatalf("attempt %d: progress %d never stored", i, want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		h = h.crashBoot(defs, cfg)
+	}
+	<-started
+	if r := h.get(id); r.State != tasks.StateRunning || r.Attempt != 5 || r.Stalls != 0 {
+		t.Fatalf("after 4 restarts that each followed progress: %s/%q attempt %d stalls %d, want running attempt 5 stalls 0",
+			r.State, r.Reason, r.Attempt, r.Stalls)
 	}
 }
 
@@ -923,7 +959,6 @@ func (l *lockedBuffer) String() string {
 // manifest lists in TaskStarts, and never one that needs core:admin or an
 // AuthRequired scope.
 func TestModuleSystemActor_CannotStartUndeclaredKind(t *testing.T) {
-	gothamSystem := tasks.Actor{AuthMethod: systemMethod, System: "gotham"}
 	purge := func(c *tasks.Common) { c.Perms.Start = rbac.Need("core:system.manage") } // AuthRequired
 	defs := []tasks.Definition{
 		taskDef("gotham.dispatch", okBody),
@@ -948,7 +983,14 @@ func TestModuleSystemActor_CannotStartUndeclaredKind(t *testing.T) {
 				o.Catalog = catalogWith(t, "gotham:run", "arkham:run")
 				o.Manifests = []Manifest{{Module: "gotham", Enabled: true, TaskStarts: c.starts}}
 			})
-			_, err := h.x.Start(context.Background(), c.kind, tasks.StartRequest{Mode: tasks.ModeRequestLive, Actor: gothamSystem})
+			// A module's system actor starts only through its ModuleClient (it carries
+			// the module's checker); a bare Executor.Start with a forged system Actor
+			// is refused as a system actor with no origin (the forged-actor cells in system_start_test.go).
+			mc, merr := ModuleClient(h.x, "gotham")
+			if merr != nil {
+				t.Fatal(merr)
+			}
+			_, err := mc.Start(context.Background(), c.kind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 			if c.allowed && err != nil {
 				t.Fatalf("gotham's system actor starting %s: %v, want allowed", c.kind, err)
 			}
@@ -1150,7 +1192,15 @@ func TestEnqueue_SystemActorParentIsBoundedByBothModules(t *testing.T) {
 				o.Catalog = catalogWith(t, "gotham:run", "arkham:run")
 				o.Manifests = []Manifest{{Module: "gotham", Enabled: true, TaskStarts: c.starts}}
 			})
-			pid := h.start("arkham.transfer", tasks.StartRequest{Actor: gothamSystem})
+			mc, merr := ModuleClient(h.x, "gotham")
+			if merr != nil {
+				t.Fatal(merr)
+			}
+			ref, serr := mc.Start(context.Background(), "arkham.transfer", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+			if serr != nil {
+				t.Fatal(serr)
+			}
+			pid := ref.ID
 			err := <-got
 			h.waitState(pid, tasks.StateSucceeded)
 			kids := h.children(pid)

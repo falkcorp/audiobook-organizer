@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/cleanup_orphan_embeddings_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: a53bc26a-3ecb-4aab-bef8-d6e76c174cd7
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Tests for the dedup.cleanup-orphan-embeddings op (retroactive counterpart to
 // PR #1802's DeleteBook fix).
@@ -26,10 +26,11 @@ import (
 	"testing"
 	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // errBarrierTimeout is what a concurrencyBarrier hands back when the required

@@ -1,11 +1,12 @@
 // file: internal/server/handlers/itunes.go
-// version: 1.10.2
+// version: 1.10.3
 // guid: d4e5f6a7-b8c9-0123-defa-123456789012
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	stdlog "log/slog"
@@ -172,6 +173,41 @@ type ITunesHandler struct {
 	// access reads an operation's free text the way the operation routes serve
 	// it. Nil (not wired) withholds it, which UserText does for a nil receiver.
 	access *opaccess.Repairs
+	// coreRun reads an import run that is core's under the tasks flip (F5-18),
+	// as a v2 row of ITunesImportDefID: nil, nil when it is not one or the
+	// caller may not view it. Nil: v2 rows only.
+	coreRun CoreRunRow
+}
+
+// CoreRunRow reads core task run id, as the request's caller, as a v2 row of
+// defID: (nil, nil) for no such run, a run of another kind, or one the caller
+// may not view.
+type CoreRunRow func(ctx context.Context, id, defID string) (*database.OperationV2Row, error)
+
+// WithCoreRuns lets the import status routes answer for a core import run,
+// whose id names no v2 row under the tasks flip.
+func (h *ITunesHandler) WithCoreRuns(f CoreRunRow) *ITunesHandler {
+	h.coreRun = f
+	return h
+}
+
+// importRun is the import run opID: its v2 row, else under the tasks flip its
+// core run. nil for any other operation.
+func (h *ITunesHandler) importRun(ctx context.Context, opID string) (*database.OperationV2Row, error) {
+	op, err := h.store.GetOperationV2(opID)
+	if err != nil {
+		return nil, err
+	}
+	if op == nil && h.coreRun != nil {
+		op, err = h.coreRun(ctx, opID, ITunesImportDefID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if op != nil && op.DefID != ITunesImportDefID {
+		return nil, nil // not an import run: indistinguishable from an absent one
+	}
+	return op, nil
 }
 
 // WithOpAccess installs the check that decides whether a caller may read the
@@ -454,10 +490,7 @@ func (h *ITunesHandler) ImportStatus(c *gin.Context) {
 	}
 
 	opID := c.Param("id")
-	op, err := h.store.GetOperationV2(opID)
-	if err == nil && op != nil && op.DefID != ITunesImportDefID {
-		op = nil // not an import run: indistinguishable from an absent one
-	}
+	op, err := h.importRun(c.Request.Context(), opID)
 	if err != nil || op == nil {
 		httputil.RespondWithNotFound(c, "operation", opID)
 		return
@@ -504,8 +537,8 @@ func (h *ITunesHandler) ImportStatusBulk(c *gin.Context) {
 	access := h.access.For(c)
 	results := make(map[string]ITunesImportStatusResponse, len(req.IDs))
 	for _, opID := range req.IDs {
-		op, err := h.store.GetOperationV2(opID)
-		if err != nil || op == nil || op.DefID != ITunesImportDefID {
+		op, err := h.importRun(c.Request.Context(), opID)
+		if err != nil || op == nil {
 			continue
 		}
 		progress := calculatePercent(op.ProgressCurrent, op.ProgressTotal)

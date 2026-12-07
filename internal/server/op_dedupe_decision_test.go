@@ -1,5 +1,5 @@
 // file: internal/server/op_dedupe_decision_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: bdbf6e2b-8b2f-472e-a712-ac607e5b2f16
 // last-edited: 2026-12-07
 
@@ -66,15 +66,16 @@ var dedupeOptInReasons = map[string]string{
 //     (chapters_backfill.go:199) and also a SEPARATE def
 //     (probe_directory_books.go:109).
 //   - acoustid.fingerprint-rescan — the brief called it "acoustid.fingerprint".
+//
+// maintenance.bulk-write-back, regroup-shattered-ai and chapters-backfill left
+// with the maintenance plugin's HEAD defs in F5-18 step 4c: their native kinds
+// run on core, which has no queued-run dedupe to opt into.
 var selectionCarryingDefs = []string{
-	"metadata.batch-save",              // batch_save_op.go:41, params BookIDs at :31
-	"metadata.batch-apply-cached",      // batch_apply_op.go:61, params BookIDs at :37 — the incident op
-	"library.bulk-write-back",          // library_writeback_op.go:31, params BookIDs at :22
-	"library.organize",                 // library_core_ops.go:246, params BookIDs at :53
-	"maintenance.bulk-write-back",      // write_back.go:29, params BookIDs at :22
-	"maintenance.regroup-shattered-ai", // regroup_shattered_ai.go:106, params MemberBookIDs at :68
-	"maintenance.chapters-backfill",    // chapters_backfill.go:176, params BookIDs at :96
-	"acoustid.fingerprint-rescan",      // fingerprint_rescan.go:51, params BookIDs at :29
+	"metadata.batch-save",         // batch_save_op.go:41, params BookIDs at :31
+	"metadata.batch-apply-cached", // batch_apply_op.go:61, params BookIDs at :37 — the incident op
+	"library.bulk-write-back",     // library_writeback_op.go:31, params BookIDs at :22
+	"library.organize",            // library_core_ops.go:246, params BookIDs at :53
+	"acoustid.fingerprint-rescan", // fingerprint_rescan.go:51, params BookIDs at :29
 }
 
 // absentFromThisHarness excuses a selection-carrying def from being REGISTERED

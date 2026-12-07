@@ -1,7 +1,7 @@
 // file: internal/books/options.go
-// version: 1.5.0
+// version: 1.6.0
 // guid: 3c47c7cc-6394-498f-977b-0d0fb19df982
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package books
 
@@ -177,6 +177,21 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 		StorageStateFiles:     StateFiles(m.stateDir, dbPath),
 		FromRelease:           in.FromRelease,
 		ArchivePrefix:         archivePrefix,
+	}
+	// The kernel's tasks switch rides books' one predicate, so core's kinds and
+	// books' registrations cannot be on apart (tasks_flip.go).
+	ao.TasksBoot = tasksFlipOn()
+	// Set whatever the flip says (design task-start-app-corequirement 3.3):
+	// every row names a known kind either way, and P7 refuses a boot that
+	// registers a kind with no row.
+	ao.TaskStartCoRequirements = taskStartCoRequirements()
+	if tasksFlipOn() {
+		// The three late-owner core kinds run over HEAD's own bodies until F7 and
+		// F8 own them. The server does not exist when Options runs: the backends
+		// resolve it when a run starts. With the predicate off no backend is
+		// named and the kernel registers none of the three kinds.
+		ib := server.NewInterimBackends(m.srv.Load, interimAtoms)
+		ao.InterimBackends = app.InterimBackends{Holds: ib.Holds, Poll: ib.Poll, Export: ib.Export}
 	}
 	if identityOn() {
 		if err := m.identityOptions(&ao); err != nil {

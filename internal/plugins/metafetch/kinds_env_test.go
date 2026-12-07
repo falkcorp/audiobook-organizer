@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/kinds_env_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 0f6c2b84-9a37-4d51-b8e0-47d1a3c95e62
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -16,8 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
@@ -225,7 +226,6 @@ func TestMetafetchEnv_ModeAndHooks(t *testing.T) {
 	require.NotNil(t, e.Items)
 	require.NotNil(t, e.Checkpoint)
 	require.NotNil(t, e.Restore)
-	require.NotNil(t, e.Reporter)
 	require.False(t, e.Canceled())
 
 	rep := &envRecorder{}
@@ -236,31 +236,6 @@ func TestMetafetchEnv_ModeAndHooks(t *testing.T) {
 	require.NotNil(t, he.Checkpoint)
 	he.Progress(1, 2, "hello")
 	require.Equal(t, []string{"hello"}, rep.messages())
-}
-
-// A sink with no logger discards; one with a logger uses it. A sink with no
-// touch hook ignores a liveness touch; one with a hook calls it.
-func TestMetafetchEnv_ReporterSinkOptionalHooks(t *testing.T) {
-	require.NotNil(t, reporterSink{}.Logger(), "an unset logger is a discard logger, never nil")
-	var buf strings.Builder
-	l := slog.New(slog.NewTextHandler(&buf, nil))
-	require.Same(t, l, reporterSink{logger: l}.Logger())
-	require.NotPanics(t, func() { reporterSink{}.TouchLiveness() })
-	touched := 0
-	reporterSink{touch: func() { touched++ }}.TouchLiveness()
-	require.Equal(t, 1, touched)
-	require.Error(t, reporterSink{}.Checkpoint(1))
-	require.NoError(t, reporterSink{checkpoint: func(any) error { return nil }}.Checkpoint(1))
-	require.False(t, reporterSink{}.IsCanceled())
-	require.True(t, reporterSink{canceled: func() bool { return true }}.IsCanceled())
-	require.Error(t, reporterSink{}.Trigger(context.Background(), "x", nil))
-	require.NoError(t, reporterSink{}.Log(slog.LevelInfo, "msg"))
-	require.NoError(t, reporterSink{}.UpdateProgress(1, 2, "m"))
-	var got string
-	require.NoError(t, reporterSink{progress: func(_, _ int, m string) { got = m }}.UpdateProgress(1, 2, "m"))
-	require.Equal(t, "m", got)
-	require.NoError(t, reporterSink{}.RunPhase(context.Background(), "p", func(context.Context, sdk.Reporter) error { return nil }))
-	require.NotPanics(t, func() { reporterSink{}.SetCurrentItem("x") })
 }
 
 // decodeKindParams tolerates what HEAD's json.Unmarshal did and refuses a mode.

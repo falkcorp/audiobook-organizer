@@ -1,7 +1,7 @@
 // file: internal/server/metadata_batch_candidates.go
-// version: 4.35.0
+// version: 4.35.1
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6
-// last-edited: 2026-11-17
+// last-edited: 2026-12-06
 //
 // HTTP handlers for the metadata candidate batch fetch / apply pipeline.
 // Pure service types and logic live in internal/metabatch.
@@ -209,7 +209,7 @@ func (s *Server) handleBatchFetchCandidates(c *gin.Context) {
 	// is still valid, but two runs fetching the same book at once would race
 	// on its cache entry and pay the providers twice. A forced request for a
 	// book already in flight waits for that run.
-	alreadyFetching, err := metabatch.ActiveCandidateFetchBookIDs(store, s.opRegistry.IsRunning)
+	alreadyFetching, err := s.activeCandidateFetchBookIDs(c.Request.Context())
 	if err != nil {
 		httputil.InternalError(c, "failed to check running metadata fetches", err)
 		return

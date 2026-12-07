@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/audible_read_status_fixer.go
-// version: 1.6.0
+// version: 1.6.1
 // guid: 36d6036c-05ce-48d1-9997-a65d6a8b67ce
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -22,8 +22,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -277,7 +277,7 @@ func parseARSParams(raw json.RawMessage, users UserReadStateStore) (arsParams, e
 
 // Plan matches every export item against the library and decides each
 // matched one against the target user's state. Read-only.
-func (f *audibleReadStatusFixer) Plan(ctx context.Context, raw json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *audibleReadStatusFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	store, us, err := f.storeVia(f.p.fixerStores(ctx))
 	if err != nil {
 		return nil, err
@@ -300,13 +300,13 @@ func (f *audibleReadStatusFixer) Plan(ctx context.Context, raw json.RawMessage, 
 	rows := make([]repairs.Row, len(items))
 	var done atomic.Int64
 	// Each worker writes only rows[i] for its own i; lib is read-only.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(items)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(items)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		rows[i] = f.planItem(store, us, lib, params.TargetUserID, ids[i], items[i])
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: arsPlanWorkers,
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Audible items %d/%d", done.Load(), total) },
 	})
@@ -932,7 +932,7 @@ func arsDisplay(s *database.UserBookState) map[string]string {
 
 // Replan re-reads the target book and the user's state and decides the row
 // again from the item the plan stored. Only applicable rows are re-planned.
-func (f *audibleReadStatusFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *audibleReadStatusFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	store, us, err := f.storeVia(f.p.fixerStores(ctx))
 	if err != nil {
 		return repairs.Row{}, err

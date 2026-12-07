@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g3_test.go
-// version: 1.0.12
+// version: 1.0.13
 // guid: 9aaa6b83-dcdb-4af3-95bd-23f236575c90
-// last-edited: 2026-11-21
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"log/slog"
 	"reflect"
 	"runtime"
@@ -20,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -658,19 +659,19 @@ func t6g3ExpectedWrites(t *testing.T, headID string) []string {
 }
 
 var t6g3Wants = []t6g3Want{
-	{"maintenance.purge-deleted", "Purge soft-deleted books past retention", tasks.ResumeDrop, "books.maintenance.purge-deleted", 2 * time.Hour, 0, false, ""},
-	{"maintenance.tombstone-cleanup", "Resolve author tombstone chains", tasks.ResumeDrop, "books.maintenance.tombstone-cleanup", time.Hour, 0, false, ""},
-	{"maintenance.temp-file-cleanup", "Clean orphaned temp files", tasks.ResumeDrop, "books.maintenance.temp-file-cleanup", time.Hour, time.Hour, false, ""},
-	{"maintenance.transcode-temp-cleanup", "Clean stale transcode temp files", tasks.ResumeDrop, "books.maintenance.temp-file-cleanup", time.Hour, time.Hour, false, ""},
-	{"maintenance.cleanup-activity-log", "Clean activity log", tasks.ResumeDrop, "books.maintenance.cleanup-activity-log", 30 * time.Minute, 20 * time.Minute, false, ""},
+	{"maintenance.purge-deleted", "Purge soft-deleted books past retention", tasks.ResumeFromZero, "books.maintenance.purge-deleted", 2 * time.Hour, 0, false, ""},
+	{"maintenance.tombstone-cleanup", "Resolve author tombstone chains", tasks.ResumeFromZero, "books.maintenance.tombstone-cleanup", time.Hour, 0, false, ""},
+	{"maintenance.temp-file-cleanup", "Clean orphaned temp files", tasks.ResumeFromZero, "books.maintenance.temp-file-cleanup", time.Hour, time.Hour, false, ""},
+	{"maintenance.transcode-temp-cleanup", "Clean stale transcode temp files", tasks.ResumeFromZero, "books.maintenance.temp-file-cleanup", time.Hour, time.Hour, false, ""},
+	{"maintenance.cleanup-activity-log", "Clean activity log", tasks.ResumeFromZero, "books.maintenance.cleanup-activity-log", 30 * time.Minute, 20 * time.Minute, false, ""},
 	{"maintenance.cleanup-old-backups", "Clean old backup files", tasks.ResumeFromZero, "books.maintenance.cleanup-old-backups", time.Hour, time.Hour, false, ""},
-	{"maintenance.trash-cleanup", "Purge trashed book versions", tasks.ResumeDrop, "books.maintenance.trash-cleanup", time.Hour, time.Hour, false, ""},
-	{"maintenance.clear-apply-rename-failures", "Clear apply rename-failure records", tasks.ResumeDrop, "books.maintenance.clear-apply-rename-failures", 10 * time.Minute, 10 * time.Minute, false, ""},
-	{"maintenance.combine-journal-check", "Combine journal readability check", tasks.ResumeDrop, "books.maintenance.combine-journal-check", 10 * time.Minute, 0, true, ""},
-	{"maintenance.compact-activity-log", "Compact activity log", tasks.ResumeDrop, "books.maintenance.cleanup-activity-log", 6 * time.Hour, 20 * time.Minute, false, ""},
-	{"maintenance.folder-cover-backfill", "Use folder cover images", tasks.ResumeDrop, "books.maintenance.folder-cover-backfill", 120 * time.Minute, 0, false, ""},
-	{"maintenance.cover-text-read", "Read cover text (vision)", tasks.ResumeDrop, "books.maintenance.cover-text-read", 24 * time.Hour, 0, false, ""},
-	{"maintenance.credit-census", "Author/narrator credit census", tasks.ResumeDrop, "books.maintenance.credit-census", 2 * time.Hour, 0, true, ""},
+	{"maintenance.trash-cleanup", "Purge trashed book versions", tasks.ResumeFromZero, "books.maintenance.trash-cleanup", time.Hour, time.Hour, false, ""},
+	{"maintenance.clear-apply-rename-failures", "Clear apply rename-failure records", tasks.ResumeFromZero, "books.maintenance.clear-apply-rename-failures", 10 * time.Minute, 10 * time.Minute, false, ""},
+	{"maintenance.combine-journal-check", "Combine journal readability check", tasks.ResumeFromZero, "books.maintenance.combine-journal-check", 10 * time.Minute, 0, true, ""},
+	{"maintenance.compact-activity-log", "Compact activity log", tasks.ResumeFromZero, "books.maintenance.cleanup-activity-log", 6 * time.Hour, 20 * time.Minute, false, ""},
+	{"maintenance.folder-cover-backfill", "Use folder cover images", tasks.ResumeFromZero, "books.maintenance.folder-cover-backfill", 120 * time.Minute, 0, false, ""},
+	{"maintenance.cover-text-read", "Read cover text (vision)", tasks.ResumeFromZero, "books.maintenance.cover-text-read", 24 * time.Hour, 0, false, ""},
+	{"maintenance.credit-census", "Author/narrator credit census", tasks.ResumeFromZero, "books.maintenance.credit-census", 2 * time.Hour, 0, true, ""},
 	{"maintenance.credits-backfill", "Author/narrator credits backfill", tasks.ResumeContinue, "books.maintenance.credit-census", 12 * time.Hour, 0, false, ""},
 }
 

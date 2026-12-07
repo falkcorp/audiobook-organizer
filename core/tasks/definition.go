@@ -1,7 +1,7 @@
 // file: core/tasks/definition.go
-// version: 1.3.0
+// version: 1.5.0
 // guid: 91c4b2c9-bbf5-484e-b81c-2622f4951d42
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package tasks
 
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -39,6 +40,7 @@ type Common struct {
 	Cancel          CancelContract // zero = shape default (5T.3.6)
 	ConcurrencyKey  Key            // zero = Key(Kind)
 	NotWhile        []Kind         // v2 DependsOn: must not be running
+	Enqueues        []Kind         // the kinds a run of this one may rc.Enqueue as children when the system started it (see below)
 	Priority        Priority       // zero = PriorityNormal
 	Timeout         time.Duration  // per attempt; 0 = shape default; > 24h refused
 	ProgressTimeout time.Duration  // watchdog gap; 0 = derived (5T.3.6)
@@ -51,6 +53,26 @@ type Common struct {
 	Debounce        *Debounce      // v2 Batchable/BatchWindow/BatchMaxWait
 	Yields          bool           // may be quiesced by a stand-down (requires ResumeContinue), 5T.3.7
 	Notify          Notify
+	// Enqueues declares what a run of this kind may rc.Enqueue when the system
+	// itself started that run (the scheduler's tick, the outbox relay's dispatch,
+	// or a child of such a run). A run a person or an API key started is not
+	// limited by the system's authority, but the declaration still carries the
+	// person's: at the person's start the executor checks every declared kind,
+	// and the kinds those declare in turn, against that person's own checker and
+	// records the ones they hold (RunRecord.ChildrenChecked). Only a kind listed
+	// there, declared by the run enqueueing it, skips the module system actor's
+	// start requirement (which holds no AuthRequired scope); any other child is
+	// judged by the module's reach alone.
+	//
+	// The limit exists because a child of a system-started run of the same module
+	// takes the system's authority (Permissions.SystemStart applies to it), so a
+	// body that could enqueue any kind of its module could reach every flagged
+	// kind the module owns. A kind with no Enqueues enqueues nothing under the
+	// system's authority: such an rc.Enqueue is refused, and the refusal names
+	// this field. Declare exactly the kinds the body enqueues. Registration
+	// refuses a target that is not registered, and one that is neither a kind of
+	// the declaring module nor listed in its manifest's TaskStarts.
+	//
 	// There is no alias field (D10): a Kind is the one name its runs, clocks
 	// and Requires stamps are stored and labelled under. A rename is a data
 	// migration of the owner's that rewrites the stored kind (5T.8.3).
@@ -99,12 +121,45 @@ const (
 type Debounce struct {
 	Window  time.Duration // 0 = DefaultDebounceWindow
 	MaxWait time.Duration // 0 = DefaultDebounceMaxWait; never below Window
+
+	// Requires, when set, is what each held subject must satisfy before it is
+	// put into a run (F5-18). The flush asks it per subject, only once the
+	// kind's Ready signals are up, and holds a subject it reports Waiting. Nil:
+	// every held subject is ready when the window ends.
+	Requires *SubjectRequirement
+
+	// Recheck is how often held subjects that were not ready are asked again.
+	// 0 = the window, the v2 cadence. Never negative.
+	Recheck time.Duration
+
+	// MaxSubjects caps the subjects one flushed run carries: a flush with more
+	// ready subjects enqueues several runs, in the same batch. Every progress
+	// tick and transition of a run rewrites its whole record, params included,
+	// so an unbounded subject list makes each write grow with the run.
+	// 0 = DefaultDebounceMaxSubjects. Never negative. A flush works in batches
+	// of at most one dispatch pass (1000 subjects), so a value above that has
+	// no further effect.
+	MaxSubjects int
+
+	// ParseSubjects, when set, reads the subjects out of the params of a start of
+	// this kind, for a kind whose params are not tasks.DebounceParams: an
+	// arrival, and an imported waiting run the boot moves into the hold, are read
+	// through it. Nil: the params are tasks.DebounceParams. It is not
+	// Common.Subjects, which narrows a run's WRITE set to the refs it returns: a
+	// run that reads and writes beyond the subjects it was asked about (a dedup
+	// check that auto-merges another book) must keep its declared write set.
+	// Refs it returns must each name a module, kind and ID.
+	ParseSubjects SubjectsFunc
 }
 
 // The v2 defaults (the v2 registry's types.go:234,239). Names coined by F2-01.
 const (
 	DefaultDebounceWindow  = 5 * time.Second
 	DefaultDebounceMaxWait = 60 * time.Second
+
+	// DefaultDebounceMaxSubjects is Debounce.MaxSubjects when unset (F5-18,
+	// ruling D4): the scale of one dispatch pass.
+	DefaultDebounceMaxSubjects = 1000
 )
 
 // Notify says where a run appears. The zero value means "by trigger":
@@ -115,6 +170,31 @@ const (
 	NotifyAlert    Notify = iota + 1 // the bell badge and the activity timeline
 	NotifyActivity                   // the activity timeline only
 )
+
+// For is where a run started by t appears: n itself when the definition set
+// one, otherwise the zero value's rule, NotifyAlert for a manual start and
+// NotifyActivity for every start the system made (a schedule, the window, a
+// parent, a resume, the outbox, a debounce flush).
+func (n Notify) For(t Trigger) Notify {
+	if n != 0 {
+		return n
+	}
+	if t == TriggerManual {
+		return NotifyAlert
+	}
+	return NotifyActivity
+}
+
+// String is the wire word: "alert", "activity", or "" for the zero value.
+func (n Notify) String() string {
+	switch n {
+	case NotifyAlert:
+		return "alert"
+	case NotifyActivity:
+		return "activity"
+	}
+	return ""
+}
 
 // ReadySignal is a readiness component a definition waits for before
 // dispatch (05-health §5H.3.1).
@@ -302,6 +382,80 @@ func Fixer[P, C any](kind Kind, s FixerSpec[P, C]) Definition {
 	return d
 }
 
+// validArmName reports whether name is a RouteStarts arm name: non-empty
+// lower-case letters, digits, '.', '-' and '_' (it is recorded as route:<name>).
+func validArmName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// routeStartProblems records what is wrong with the kind's RouteStarts arms
+// (F5-18), in name order: a name route:<name> cannot record, or a Req that
+// names no scopes.
+func (s *spec) routeStartProblems(arms map[string]RouteStart) {
+	for _, name := range slices.Sorted(maps.Keys(arms)) {
+		if !validArmName(name) {
+			s.problem("RouteStarts: arm name %q is not lower-case letters, digits, '.', '-' or '_'", name)
+		}
+		switch req := arms[name].Req; req.Kind() {
+		case rbac.KindAllOf, rbac.KindAnyOf:
+		default:
+			s.problem("RouteStarts[%s].Req must name scopes (rbac.AllOf, rbac.AnyOf or rbac.Need), not %s", name, req)
+		}
+	}
+}
+
+// routeStartShapeProblems records an arm on a kind with an Approval (a
+// route-started plan must never reach approve) or on a window kind.
+func (s *spec) routeStartShapeProblems() {
+	if len(s.common.Perms.RouteStarts) == 0 {
+		return
+	}
+	if s.common.Approval != nil {
+		s.problem("RouteStarts and Approval are exclusive: a route-started plan must never reach approve")
+	}
+	if _, ok := WindowName(s.kind); ok {
+		s.problem("RouteStarts on a window kind: a window starts natively, never through a route arm")
+	}
+}
+
+// WithRouteStarts returns d with arms added to its Perms.RouteStarts, for an
+// app that declares its route arms beside the routes rather than where each
+// kind is built (F5-18 RouteStarts). d is not changed. An arm d already
+// declares, or one that is malformed, is recorded as a problem on the result
+// (Problems), so registration refuses it like any constructor problem.
+func WithRouteStarts(d Definition, arms map[string]RouteStart) Definition {
+	if d == nil {
+		return nil
+	}
+	src := d.spec()
+	out := &spec{kind: src.kind, shape: src.shape, common: src.common.clone(), par: src.par,
+		problems: slices.Clone(src.problems), run: src.run}
+	had := len(out.common.Perms.RouteStarts) > 0
+	if out.common.Perms.RouteStarts == nil {
+		out.common.Perms.RouteStarts = make(map[string]RouteStart, len(arms))
+	}
+	for _, name := range slices.Sorted(maps.Keys(arms)) {
+		if _, dup := out.common.Perms.RouteStarts[name]; dup {
+			out.problem("RouteStarts: arm %q is declared twice", name)
+			continue
+		}
+		out.common.Perms.RouteStarts[name] = arms[name]
+	}
+	out.routeStartProblems(arms)
+	if !had {
+		out.routeStartShapeProblems()
+	}
+	return out
+}
+
 // manageProblem is what is wrong with a Permissions.Manage, or "" for a scoped
 // requirement. Only AllOf and AnyOf (rbac.Need included) name scopes; the zero
 // value, Public, AnyAuthenticated, Delegated and the legacy atoms would either
@@ -363,6 +517,27 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 			d.problem("NotWhile: %v", err)
 		}
 	}
+	for i, k := range c.Enqueues {
+		if _, err := ParseKind(string(k)); err != nil {
+			d.problem("Enqueues: %v", err)
+		} else if slices.Contains(c.Enqueues[:i], k) {
+			d.problem("Enqueues: %s is listed twice", k)
+		}
+	}
+	// A fold that ignores the params (AnyParams) or unions them (Merge) hands one
+	// starter's run to another, and a run that enqueues children (Enqueues) or is a
+	// window carries what its starter was checked for (RunRecord.ChildrenChecked,
+	// WindowChecked). stageFold keeps such a run to its own actor and set, but a
+	// kind that folds by policy across actors is the shape that rule exists for:
+	// it must say so by opting into SameActorOnly.
+	if (c.Dedupe.AnyParams || c.Dedupe.Merge != nil) && !c.Dedupe.SameActorOnly {
+		if len(c.Enqueues) > 0 {
+			d.problem("Dedupe.AnyParams or Dedupe.Merge with Enqueues needs Dedupe.SameActorOnly: a start folded into another actor's run would drive children admitted on that actor's grants")
+		}
+		if _, ok := WindowName(kind); ok {
+			d.problem("Dedupe.AnyParams or Dedupe.Merge on a window kind needs Dedupe.SameActorOnly: a start folded into another actor's window would run the members that actor was checked for")
+		}
+	}
 	if c.Priority > PrioritySystem {
 		d.problem("unknown Priority %d", c.Priority)
 	}
@@ -377,6 +552,8 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 			d.problem("%s", p)
 		}
 	}
+	d.routeStartProblems(c.Perms.RouteStarts)
+	d.routeStartShapeProblems()
 	if c.Approval != nil {
 		if c.Perms.Approve.IsZero() {
 			d.problem("Approval needs Perms.Approve")
@@ -401,6 +578,40 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 		}
 		if db.MaxWait > 0 && db.MaxWait < max(db.Window, 0) {
 			d.problem("Debounce.MaxWait %s is below Window %s", db.MaxWait, db.Window)
+		}
+		if db.Recheck < 0 {
+			d.problem("Debounce.Recheck must not be negative")
+		}
+		if db.MaxSubjects < 0 {
+			d.problem("Debounce.MaxSubjects must not be negative")
+		}
+		// A Debounce start is held, not made: it returns no run (RunRef.Debounced,
+		// no ID), and the run the flush starts later belongs to no caller. Every
+		// rule below names something that needs the run now or one caller's run:
+		// a queued run to fold into, a timer that starts a run, a plan a person
+		// approves, a window that awaits its members.
+		if c.Dedupe.AnyParams || c.Dedupe.Key != nil || c.Dedupe.Merge != nil {
+			d.problem("Debounce with a Dedupe policy (AnyParams, Key or Merge): a held start folds into no queued run, so the policy would never apply")
+		}
+		if c.Schedule != nil {
+			d.problem("Debounce with a Schedule: a timer's start is held, not made, so the schedule would never record a run")
+		}
+		if c.Approval != nil { // a Fixer always has one (it is refused without)
+			d.problem("Debounce with Approval (every Fixer has one): a held start has no run for a person to approve")
+		}
+		if _, ok := WindowName(kind); ok {
+			d.problem("Debounce on a window kind: the window awaits its own run")
+		}
+		if c.Perms.SystemStart == "" {
+			d.problem("Debounce without Perms.SystemStart: the run a flush starts is the executor's own start of the kind, and that start takes the system actor of the kind's module past Start only for a kind that carries a reviewed SystemStart reason")
+		}
+		if r := db.Requires; r != nil {
+			if r.Name == "" {
+				d.problem("Debounce.Requires needs a Name")
+			}
+			if r.Check == nil {
+				d.problem("Debounce.Requires %q needs a Check", r.Name)
+			}
 		}
 	}
 	if c.Notify > NotifyActivity {
@@ -431,10 +642,12 @@ func CommonOf(d Definition) Common {
 }
 
 // clone deep-copies the pointers and slices of c, so a definition and the
-// caller that built it never share Schedule, Approval, Debounce, NotWhile,
+// caller that built it never share Schedule, Approval, Debounce, NotWhile, Enqueues,
 // Ready or Lanes.
 func (c Common) clone() Common {
+	c.Perms.RouteStarts = maps.Clone(c.Perms.RouteStarts)
 	c.NotWhile = slices.Clone(c.NotWhile)
+	c.Enqueues = slices.Clone(c.Enqueues)
 	c.Ready = slices.Clone(c.Ready)
 	c.Lanes = slices.Clone(c.Lanes)
 	c.Schedule = c.Schedule.clone()
@@ -444,6 +657,10 @@ func (c Common) clone() Common {
 	}
 	if c.Debounce != nil {
 		db := *c.Debounce
+		if db.Requires != nil {
+			r := *db.Requires
+			db.Requires = &r
+		}
 		c.Debounce = &db
 	}
 	return c

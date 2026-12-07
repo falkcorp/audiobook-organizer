@@ -45,7 +45,7 @@ type nopAudit struct{ audit.Logger }
 func TestImporters_NativeReadsForwardOnlyOnceBoundAndOnlyToAReader(t *testing.T) {
 	ctx := context.Background()
 	l := &lateImporters{}
-	imp := l.values()
+	imp := l.valuesFor("books")
 	u, ok := imp.Auth.(interface {
 		GetUser(context.Context, auth.UserID) (*auth.User, error)
 	})

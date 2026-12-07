@@ -1,7 +1,7 @@
 // file: core/tasks/client.go
-// version: 1.0.1
+// version: 1.3.1
 // guid: 2019f76f-fc51-4302-aff9-afa0fcab2225
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package tasks
 
@@ -73,6 +73,33 @@ type ApproveRequest struct {
 	Reason string
 }
 
+// PlanApprover approves a Fixer plan run (the approve route's code), callable
+// by a module serving a person's request: module.Deps.Tasks implements it. The
+// call acts as the request's principal and is refused (not permitted) without
+// one; Perms.Manage AND Perms.Approve of the run's kind decide. It returns the
+// Live apply run the approval started (zero for a rejection), which
+// Executor.Approve does not.
+type PlanApprover interface {
+	ApprovePlan(ctx context.Context, id RunID, a ApproveRequest) (RunRef, error)
+}
+
+// The refusals of a Fixer plan's approval (Executor.Approve,
+// PlanApprover.ApprovePlan), exported so a module that approves a plan for a
+// request can answer each one as the task routes do.
+var (
+	// ErrPlanInvalid: plan_ref does not name a succeeded Preview run of the
+	// same kind.
+	ErrPlanInvalid = errors.New("executor: plan_ref does not name a succeeded preview run of this kind")
+	// ErrPlanTooOld: the plan finished longer ago than Approval.MaxPlanAge.
+	ErrPlanTooOld = errors.New("executor: the plan is older than the kind's maximum plan age")
+	// ErrPlanRejected: approve of a plan that was rejected.
+	ErrPlanRejected = errors.New("executor: the plan was rejected")
+	// ErrPlanDecided: approve or reject of a plan that was already approved.
+	ErrPlanDecided = errors.New("executor: the plan was already approved")
+	// ErrRowNotInPlan: the approval names a row the plan does not hold.
+	ErrRowNotInPlan = errors.New("executor: approved row is not in the plan")
+)
+
 // TimelineQuery is Client.Timeline's and GET /timeline's query (FIN12-3).
 // HEAD bounds its timeline window on the finish time and keeps unfinished
 // runs (the store rule quoted at operations_v2.go:298), which RunFilter's
@@ -115,12 +142,25 @@ type StartRequest struct {
 	IdempotencyKey string // dedupe window core.tasks.idempotency_ttl. Only the HTTP start route sets it
 	// (copying the Idempotency-Key header, SIMP2-8); the outbox relay leaves it
 	// empty, because its same-batch cursor commit is the guarantee (5T.3.12, SIMP3-8)
+	// Route names the Perms.RouteStarts arm this start is made through (a
+	// module's own route, F5-18 RouteStarts). Only Client.Start on a ModuleClient
+	// of the kind's own module honours it, and only for a request principal: the
+	// module's own system actor's start drops it (judged as without it), and any
+	// other path that names one is refused ErrNotPermitted. The HTTP start route
+	// never sets it.
+	Route string
 }
 
 // ErrModeUnset: a kernel-internal start (StartIn, outbox Tx.StartRun) with
 // Mode unset. Only the HTTP route and Client.Start apply the rule-2 default
 // (5T.3.7); automation always states its mode (COR2-5).
 var ErrModeUnset = errors.New("tasks: start mode not stated")
+
+// ErrNotPermitted is the executor's refusal of a start, cancel, decision or
+// pause the actor may not make (403 tasks.actor_not_permitted). A Client call
+// that is refused wraps it, so a module's own route can answer 403 rather than
+// 500 (seams.d/F2-03.md names this as the SDK seam).
+var ErrNotPermitted = errors.New("executor: actor not permitted")
 
 // RunView is the read model of one run: what Client.Get/Runs return. GET
 // /runs[/{id}], core.task.run-changed.v1 and core.task.finished.v1 serialise
@@ -158,6 +198,14 @@ type RunView struct {
 	Deferred      string
 	BlockedBy     RunID
 	DeferredSince time.Time
+
+	// EndHeld is the fault class (too_large, no_space, io, read_only, ...) while
+	// the executor holds this run's end in memory: the run did its work and
+	// decided how it ended, storage refused every record it tried to end it
+	// with, and the stored row still reads running or stopping. Like Held it is
+	// computed at read time and never stored. It names a class only, never the
+	// error's text. "" for every other run.
+	EndHeld string
 }
 
 // usersView is the scope that may read user-identifying run text (05-authn GET /users).
@@ -178,6 +226,18 @@ func RedactRunView(who rbac.Checker, v RunView) RunView {
 		v.Current = ""
 	}
 	return v
+}
+
+// RedactRunError is RedactRunView's rule on a run's stored error text
+// (RunRecord.Error), the "free error text" that rule names: the text of an
+// error a definition returned can name a user, so it is blank unless who holds
+// core:users.view. GET /runs[/{id}] serves it as error; the stream never
+// carries it. A nil who blanks unconditionally.
+func RedactRunError(who rbac.Checker, text string) string {
+	if who == nil || !who.Has(usersView) {
+		return ""
+	}
+	return text
 }
 
 // RunState is the state of a run as the executor and the API see it.

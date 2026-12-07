@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_regroup.go
-// version: 1.35.0
+// version: 1.35.1
 // guid: 5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-12-03
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -76,12 +76,14 @@ func (p *Plugin) itunesRegroupDef() sdk.OperationDef {
 		ID:      "itunes.regroup",
 		Preview: sdk.PreviewSpec{Params: itunesRegroupParams{}},
 		// Renamed 2026-09-25 (naming audit class 8): every iTunes op lives in itunes.*, whichever Go package implements it.
-		FormerIDs:       []string{"maintenance.itunes-regroup"},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Re-group fragmented/over-merged iTunes books in place",
-		Description:     "Re-groups existing iTunes-imported books to match the FIXED importer grouping (CONS-FRAG): consolidates fragmented anthologies/chapter-parts and splits over-merged books, in place via per-PID external-id + BookFile reassignment (database rows only; no file on disk, tag, or ITL is touched), preserving enrichment and version groups. A group is skipped when its moves would take files out of a version-group member or a library-folder copy, or add them to a library-folder copy, a group's primary or an ambiguous group; a non-primary iTunes edition may receive its own album's ungrouped fragments. Trashed/merged books and Doctor Who / Big Finish / Torchwood are never touched; each group is re-checked on fresh rows just before it is written. Default dry-run reports the plan and how many groups the 2026-10-01 rule change unblocks; set dryRun=false to apply.",
-		ResumePolicy:    sdk.ResumeDrop,
+		FormerIDs:   []string{"maintenance.itunes-regroup"},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "maintenance",
+		DisplayName: "Re-group fragmented/over-merged iTunes books in place",
+		Description: "Re-groups existing iTunes-imported books to match the FIXED importer grouping (CONS-FRAG): consolidates fragmented anthologies/chapter-parts and splits over-merged books, in place via per-PID external-id + BookFile reassignment (database rows only; no file on disk, tag, or ITL is touched), preserving enrichment and version groups. A group is skipped when its moves would take files out of a version-group member or a library-folder copy, or add them to a library-folder copy, a group's primary or an ambiguous group; a non-primary iTunes edition may receive its own album's ungrouped fragments. Trashed/merged books and Doctor Who / Big Finish / Torchwood are never touched; each group is re-checked on fresh rows just before it is written. Default dry-run reports the plan and how many groups the 2026-10-01 rule change unblocks; set dryRun=false to apply.",
+		// ResumeRequeue: the plan is rebuilt from a fresh snapshot and each group re-checked
+		// before writing, so groups already applied show up as already correct.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "itunes.regroup",
 		Cancellable:     true,

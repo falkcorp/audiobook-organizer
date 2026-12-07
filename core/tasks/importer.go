@@ -8,6 +8,7 @@ package tasks
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/internal/taskstore"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -89,6 +91,23 @@ type nativeImporter struct {
 
 // Run implements Importer.Run.
 func (im *nativeImporter) Run(ctx context.Context, b *storage.Batch, r RunRecord) error {
+	// RunRecord.Origin is the executor's record of a start it established
+	// itself, and a child's start rule reads it. HEAD rows carry none, so an
+	// imported record that names one is a cutover mapping that put a value in a
+	// field no HEAD row has; refuse it rather than rewrite it, so the mapping
+	// is fixed instead of hidden.
+	if r.Origin != "" {
+		return fmt.Errorf("tasks: import of run %s carries origin %q: only the executor sets a run's origin", r.ID, r.Origin)
+	}
+	if len(r.WindowChecked) > 0 {
+		return fmt.Errorf("tasks: import of run %s carries a window-checked member list: only the executor sets it", r.ID)
+	}
+	if r.Grants != "" {
+		return fmt.Errorf("tasks: import of run %s carries a grants digest: only the executor sets it", r.ID)
+	}
+	if len(r.ChildrenChecked) > 0 {
+		return fmt.Errorf("tasks: import of run %s carries a checked-children list: only the executor sets it", r.ID)
+	}
 	if r.State == StateRunning || r.State == StateStopping {
 		r.State = StateInterrupted
 	}
@@ -191,6 +210,65 @@ func (im *nativeImporter) Debounce(ctx context.Context, b *storage.Batch, d Debo
 // Stamp implements Importer.Stamp.
 func (im *nativeImporter) Stamp(_ context.Context, b *storage.Batch, subject entity.Ref, k Kind, at time.Time) error {
 	return stageStamp(im.st, b, subject, k, at)
+}
+
+// KindView is the View rule the runs of a kind are read under: the zero value
+// is "unrestricted" (Perms.View omitted, so core:tasks.view); a non-zero
+// Requires is the requirement a reader must satisfy.
+type KindView struct {
+	Requires rbac.Requirement
+}
+
+// ViewStamper is the optional Importer extension that records a kind's View
+// rule in its definition snapshot (def/<kind>), for the runs an import carries
+// over for a kind the build has no live definition for. The executor reads a
+// run of such a kind under the rule its snapshot recorded and hides it from
+// every caller when none is recorded (05-tasks 5T.3.11, F5-18 reach R3), so an
+// app's cutover that imports runs of a kind it does not register records the
+// rule HEAD applied to them here. The native importer implements it; an app
+// finds it by type assertion, as it finds RunReader. Importer is not widened.
+//
+// StampView writes the snapshot unconditionally, with the same bytes for the
+// same rule, so several shards stamping one kind agree and a resumed step
+// rewrites what it wrote. A registered kind's snapshot is rewritten by the
+// kernel's next upsert (the bytes differ), so a stamp for a kind that is
+// registered is harmless and a stamp is never the rule of a live kind.
+type ViewStamper interface {
+	StampView(ctx context.Context, b *storage.Batch, k Kind, v KindView) error
+}
+
+// ErrViewNotRecordable is StampView's refusal of a requirement the snapshot
+// cannot carry.
+var ErrViewNotRecordable = errors.New("tasks: a View requirement the definition snapshot cannot record")
+
+// ErrViewTooWide is StampView's refusal of a requirement that restricts no one:
+// rbac.Public (anyone, signed in or not) or rbac.AnyAuthenticated (any signed-in
+// caller). An import records who may read the runs of a kind HEAD gated, and a
+// rule that lets every caller read is never what a gate translates to; the
+// unrestricted default is the zero KindView (core:tasks.view).
+var ErrViewTooWide = errors.New("tasks: a View requirement that restricts no one cannot be stamped")
+
+var _ ViewStamper = (*nativeImporter)(nil)
+
+// StampView implements ViewStamper. A requirement a snapshot cannot carry (a
+// legacy atom, a delegated requirement) is refused: recording it would close
+// the kind to everyone without anyone having said so. One that restricts no one
+// (rbac.Public, rbac.AnyAuthenticated) is refused the other way round: it would
+// open the kind to callers the gate it replaces refused.
+func (im *nativeImporter) StampView(_ context.Context, b *storage.Batch, k Kind, v KindView) error {
+	view := taskstore.EncodeView(v.Requires)
+	if !v.Requires.IsZero() && view.Kind == "unsatisfiable" {
+		return fmt.Errorf("%w: StampView %s: the requirement %s cannot be recorded in a snapshot", ErrViewNotRecordable, k, v.Requires)
+	}
+	switch v.Requires.Kind() {
+	case rbac.KindPublic, rbac.KindAuthenticated:
+		return fmt.Errorf("%w: StampView %s: %s", ErrViewTooWide, k, v.Requires)
+	}
+	raw, err := json.Marshal(taskstore.DefSnapshot{V: taskstore.DefSnapshotVersion, Title: string(k), View: &view})
+	if err != nil {
+		return err
+	}
+	return im.st.Set(b, taskstore.DefKey(string(k)), raw)
 }
 
 // The phases of RenameKind, in the order it walks them.
@@ -341,7 +419,7 @@ func (im *nativeImporter) renameRun(ctx context.Context, b *storage.Batch, ixKey
 	if !found {
 		return im.st.Delete(b, ixKey) // an index entry without its run
 	}
-	rec, err := decodeRun(v)
+	rec, err := decodeRun(string(id), v)
 	if err != nil {
 		return fmt.Errorf("tasks: RenameKind of run %s: %w", id, err)
 	}

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/reconcile_fixer.go
-// version: 2.11.1
+// version: 2.11.2
 // guid: 4e4de696-418a-4936-9e25-23a68ff19562
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -23,8 +23,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -339,7 +339,7 @@ func rmRowID(bookID string) string { return "missing:" + bookID }
 // Plan reads the latest saved scan once and decides every candidate with
 // evaluate on a bounded pool: each makes a few reads and two stats. While the
 // file index is warming up it fails rather than offer rows it cannot check.
-func (f *reconcileFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *reconcileFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	scan, err := f.p.deps.LatestReconcileScan()
 	if err != nil {
 		return nil, fmt.Errorf("%s: read the latest reconcile scan: %w", reconcileFixerID, err)
@@ -361,7 +361,7 @@ func (f *reconcileFixer) Plan(ctx context.Context, _ json.RawMessage, rep regist
 	var done atomic.Int64
 	// Each worker writes only rows[i] for its own i; candidates are
 	// book-disjoint (rmCandidates), and evaluate writes nothing.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(cands)), func(ictx context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(ictx context.Context, i int) error {
 		defer done.Add(1)
 		row, err := f.evaluate(ictx, rd, res, cands[i])
 		if err != nil {
@@ -369,9 +369,9 @@ func (f *reconcileFixer) Plan(ctx context.Context, _ json.RawMessage, rep regist
 		}
 		rows[i] = row
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Missing-file books %d/%d", done.Load(), total) },
 	})
@@ -399,7 +399,7 @@ func (f *reconcileFixer) Plan(ctx context.Context, _ json.RawMessage, rep regist
 }
 
 // Replan decides the planned candidate (its State) again with fresh reads.
-func (f *reconcileFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *reconcileFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	var c rmCandidate
 	if err := json.Unmarshal(planned.State, &c); err != nil {
 		return repairs.Row{}, fmt.Errorf("%s: row %s: unreadable plan state: %w", reconcileFixerID, planned.RowID, err)

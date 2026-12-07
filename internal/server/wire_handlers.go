@@ -1,7 +1,7 @@
 // file: internal/server/wire_handlers.go
-// version: 2.65.1
+// version: 2.65.7
 // guid: f7a8b9c0-d1e2-3456-7890-abcdef012345
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package server
 
@@ -91,6 +91,11 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		activityRuns = runs
 	}
 	activityOpts = append(activityOpts, handlers.WithActivityRepairsAccess(s.repairsOpAccess(), s.storeForWiring(), activityRuns))
+	// Under the tasks flip a run is core's: its Activity Log mirror entries carry
+	// a run id neither record holds, so core's view rule judges it.
+	if core := s.operationsCoreRuns(); core != nil {
+		activityOpts = append(activityOpts, handlers.WithActivityCoreRuns(core))
+	}
 	activityH := handlers.NewActivityHandler(s.activityService, s.storeForWiring(), activityOpts...)
 	// Typed-nil guard, as for mcFileIOPool below: s.opRegistry is a concrete
 	// pointer and a nil one boxed into the interface would pass the handler's
@@ -99,7 +104,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	if s.opRegistry != nil {
 		compactEnqueuer = s.opRegistry
 	}
-	activityCompactH := handlers.NewActivityCompactHandler(compactEnqueuer, s.storeForWiring())
+	// The 409 for a compaction already queued or running reads the def's active
+	// runs: core's under the tasks flip (activeOpsLister).
+	activityCompactH := handlers.NewActivityCompactHandler(compactEnqueuer, s.activeOpsLister(maintenanceplugin.CompactActivityLogDefID))
 	readingH := handlers.NewReadingHandler(s.storeForWiring())
 	splitBookH := handlers.NewSplitBookHandler(s.opRegistry, splitBookCands, s.storeForWiring())
 	// The metadata-cache handler needs the SAME file-I/O pool the single-book
@@ -120,8 +127,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// nil database.Store would panic at evaluation. A nil func omits the
 	// attribute.
 	var mcScanActive func() bool
-	if st := s.storeForWiring(); st != nil {
-		mcScanActive = func() bool { return handlers.LibraryScanActive(st.ListActiveOperationsV2) }
+	if l := s.activeOpsLister("library.scan"); l != nil {
+		mcScanActive = func() bool { return handlers.LibraryScanActive(l.ListActiveOperationsV2) }
 	}
 	metaCacheH := handlers.NewMetadataCacheHandler(s.storeForWiring(), s.metadataFetchService, mcFileIOPool, s.opRegistry, mcScanActive)
 	if s.outcomeLedger != nil {
@@ -305,11 +312,18 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		// row was restored (series_rename_ops.go).
 		s.revertOperation,
 	).WithRepairsOpAccess(repairsOps).
+		// Under the tasks flip an id with no v2 row may be a core run id
+		// (core_repairs_lane.go).
+		WithCoreRuns(s.operationsCoreRuns()).
 		// A revert runs under the write-set its operation declares, so it never
 		// runs beside another writer of the same tables (pinned by
 		// TestWireHandlers_RevertWriteGateIsInstalled). Guarded like opsOpReg: a
 		// nil *Registry must not become a non-nil interface.
 		WithRevertWriteGate(s.revertWriteGate()).
+		// Under the tasks flip a revert runs as a core run of
+		// books.operations.revert instead (operation_revert_on_core.go): the
+		// registry's gate sees no core writer.
+		WithRevertRunner(s.operationsRevertRunner()).
 		// The tombstone sweep unlinks a file only with the book purge's own checks.
 		// Resolved per request: s.audiobookService is set from the container, and
 		// the closure must not box a nil *AudiobookService into the interface
@@ -391,6 +405,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		// Lazy: the startup runner is stored in Start, after wiring.
 		s.startupDegradedSource,
 	).WithRepairsOpAccess(s.repairsOpAccess()).
+		// Under the tasks flip the recent-operations panels add core's runs.
+		WithCoreRecentRuns(s.coreRecentRunsHook()).
 		// Lazy: books installs the provider after wiring (SetPostureTokens).
 		WithPostureTokens(s.currentPostureTokens).
 		WithANNSnapshotDivergence(s.markHNSWSnapshotDiverged).
@@ -505,7 +521,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		itSvc = s.itunesSvc
 		itImporter = s.itunesSvc.Importer
 	}
-	itunesH := handlers.NewITunesHandler(itSvc, itImporter, opReg, s.storeForWiring()).WithOpAccess(s.repairsOpAccess())
+	itunesH := handlers.NewITunesHandler(itSvc, itImporter, opReg, s.storeForWiring()).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow)
 
 	// AI handlers. Guard each concrete dependency so a typed-nil pointer is not
 	// boxed into the handler's interface fields — that would defeat the
@@ -547,7 +563,10 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.embeddingStore,
 		s.aiScanStore,
 		opReg,
-	).WithDownloadCheck(s.diagnosticsDownloadCheck()).WithOpAccess(s.repairsOpAccess())
+	).WithDownloadCheck(s.diagnosticsDownloadCheck()).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow)
+	if e := s.diagnosticsExportOnCore(); e != nil {
+		diagH = diagH.WithExportOnCore(e, e)
+	}
 	// Runtime flight recorder snapshots (list + download). Guard typed-nil
 	// boxing so a Server built without NewServer lists nothing.
 	var traceStore handlers.TraceStore

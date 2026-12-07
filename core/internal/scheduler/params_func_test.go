@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/mediacore/rbac"
@@ -33,7 +34,8 @@ func lookupTask(s *tasks.Schedule) tasks.Definition {
 	return tasks.Task(lookup, tasks.TaskSpec[lookupParams, struct{}]{
 		Title: string(lookup), Effects: tasks.ReadOnly(), Resume: tasks.ResumeDrop,
 		Perms: tasks.Permissions{Start: rbac.Need("gotham:run"), Manage: rbac.Need("gotham:manage")}, Schedule: s,
-		Run: func(*tasks.RC, lookupParams) (struct{}, error) { return struct{}{}, nil },
+		Ready: []tasks.ReadySignal{parkSignal},
+		Run:   func(*tasks.RC, lookupParams) (struct{}, error) { return struct{}{}, nil },
 	})
 }
 
@@ -50,25 +52,27 @@ func paramsOf(t *testing.T, f *fixture, k tasks.Kind) []string {
 // TestParamsFunc_ReadAtEachStart: the on_start run, each interval run and
 // the window's run get the value the func returns at that start.
 func TestParamsFunc_ReadAtEachStart(t *testing.T) {
-	limit := 5
-	f := newFixture(t, []tasks.Definition{
-		lookupTask(tasks.ScheduleFromConfig(lookupKey).OnStart().ParamsFunc(func() any { return lookupParams{Limit: limit} })),
-	}, fixtureOpts{schedules: map[string]tasks.ScheduleConfig{lookupKey: bothCfg(6*time.Hour, 3)}, windows: nightly()})
-	f.boot(day(1, 12, 0))
-	f.finish(lookup, tasks.StateSucceeded)
-	limit = 7
-	f.poll(day(1, 18, 0))
-	f.finish(lookup, tasks.StateSucceeded)
-	limit = 9
-	f.poll(day(2, 1, 0)) // the interval is due again as the window opens
-	f.finish(lookup, tasks.StateSucceeded)
-	limit = 11
-	f.windowRun(day(2, 1, 1))
-	got := paramsOf(t, f, lookup)
-	want := []string{`{"limit":5} on_start`, `{"limit":7} schedule`, `{"limit":9} schedule`, `{"limit":11} window`}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("runs %v, want %v", got, want)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		limit := 5
+		f := newFixture(t, []tasks.Definition{
+			lookupTask(tasks.ScheduleFromConfig(lookupKey).OnStart().ParamsFunc(func() any { return lookupParams{Limit: limit} })),
+		}, fixtureOpts{schedules: map[string]tasks.ScheduleConfig{lookupKey: bothCfg(6*time.Hour, 3)}, windows: nightly()})
+		f.boot(day(1, 12, 0))
+		f.finish(lookup, tasks.StateSucceeded)
+		limit = 7
+		f.poll(day(1, 18, 0))
+		f.finish(lookup, tasks.StateSucceeded)
+		limit = 9
+		f.poll(day(2, 1, 0)) // the interval is due again as the window opens
+		f.finish(lookup, tasks.StateSucceeded)
+		limit = 11
+		f.windowRun(day(2, 1, 1))
+		got := paramsOf(t, f, lookup)
+		want := []string{`{"limit":5} on_start`, `{"limit":7} schedule`, `{"limit":9} schedule`, `{"limit":11} window`}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("runs %v, want %v", got, want)
+		}
+	})
 }
 
 // TestParamsFunc_EncodeErrorAdvancesAlone: a value that does not encode is a

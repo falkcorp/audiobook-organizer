@@ -1,13 +1,12 @@
 // file: internal/plugins/deluge/centralization.go
-// version: 1.12.0
+// version: 1.12.1
 // guid: c3d4e5f6-a7b8-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package deluge
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -23,7 +22,6 @@ import (
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // centralizeKind is rule R3's native kind for deluge.centralize.
@@ -31,30 +29,6 @@ const centralizeKind = tasks.Kind("books.deluge.centralize")
 
 // centralizeHelp is HEAD's Description and the native Help (rule R5).
 const centralizeHelp = "Moves Deluge-sourced audiobooks from protected paths into the main library."
-
-func (p *Plugin) centralizationDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "deluge.centralize",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "deluge",
-		DisplayName:     "Centralize Deluge books",
-		Description:     centralizeHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "deluge.centralize",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         24 * time.Hour,
-		Run:             p.runCentralization,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesWrite,
-		},
-		MinCheckpointInterval: 30 * time.Second,
-	}
-}
 
 // centralizeConcurrency is the worker-pool size for deluge.centralize. Each
 // item is one connected group of pending files (see the partition in
@@ -407,24 +381,6 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 		Skipped:                skipCount.Load(),
 		Errors:                 errCount.Load(),
 	}, runErr
-}
-
-// runCentralization is the v2 shell: HEAD's Run over centralizeCore.
-func (p *Plugin) runCentralization(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	env := centralizeEnv{
-		kindEnv:  headEnv(reporter, true),
-		Cfg:      &config.AppConfig,
-		Store:    p.headStore(),
-		Writer:   p.headWriter(),
-		Importer: p.headImporter(),
-	}
-	// An untyped nil unless the plugin has a cache, so only cfg's static
-	// prefixes apply otherwise (HEAD's `if p.cache != nil { protected = p.cache }`).
-	if p.cache != nil {
-		env.Protected = p.cache
-	}
-	_, err := centralizeCore(ctx, env)
-	return err
 }
 
 // connectedFileGroups splits files into the connected components of "same book

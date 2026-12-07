@@ -54,7 +54,7 @@ func refLockWaitBuckets() []float64 {
 }
 
 // Instrument names under the scope prefix (<ns>.ops): HEAD's names for the
-// HEAD families, 5T.11's for the new ones. 19 in all.
+// HEAD families, 5T.11's for the new ones. 21 in all.
 const (
 	insRuns         = "runs"
 	insRunDuration  = "run.duration"
@@ -74,24 +74,26 @@ const (
 	insYields       = "yields"
 	insScheduleErrs = "schedule_errors"
 	insUndecodable  = "undecodable_records"
+	insHiddenKind   = "hidden_kind_reads"
 	insDispatchWait = "dispatch_wait"
+	insHeldSubjects = "held_subjects"
 )
 
-// InstrumentNames are the 19 instrument names under the scope prefix, for
+// InstrumentNames are the 21 instrument names under the scope prefix, for
 // the metrics tests (05-metrics §12's executor cell). Name coined by F2-03.
 func InstrumentNames() []string {
 	return []string{insRuns, insRunDuration, insItems, insInflight, insProgressAge, insProgressTO, insZombies,
 		insScheduleLag, insScheduleMiss, insQueueDepth, insDeferred, insCPUSlots, insLaneInUse, insRefLockWait,
-		insHeldRuns, insYields, insScheduleErrs, insUndecodable, insDispatchWait}
+		insHeldRuns, insYields, insScheduleErrs, insUndecodable, insDispatchWait, insHiddenKind, insHeldSubjects}
 }
 
 // instruments are the task-run instruments of 5T.11. A nil *instruments
 // (InstrumentsOff) records nothing.
 type instruments struct {
-	e                                                         *executor
-	runs, items, schedMiss, deferred, yields, schedErr, undec metric.Int64Counter
-	duration, schedLag, refWait                               metric.Float64Histogram
-	queue                                                     map[[2]string]int64 // module, priority -> queued, last pass
+	e                                                                     *executor
+	runs, items, schedMiss, deferred, yields, schedErr, undec, hiddenKind metric.Int64Counter
+	duration, schedLag, refWait                                           metric.Float64Histogram
+	queue                                                                 map[[2]string]int64 // module, priority -> queued, last pass
 }
 
 func newInstruments(sc *metrics.Scope, e *executor) (*instruments, error) {
@@ -127,6 +129,7 @@ func newInstruments(sc *metrics.Scope, e *executor) (*instruments, error) {
 	in.yields = counter(insYields, "{yield}", "Runs that yielded and continued in place, by def_id.")
 	in.schedErr = counter(insScheduleErrs, "{error}", "Schedule clock read errors that skipped a poll, by def_id.")
 	in.undec = counter(insUndecodable, "{record}", "Stored task records that could not be decoded and were hidden, by family.")
+	in.hiddenKind = counter(insHiddenKind, "{read}", "Reads that hid a kind's runs from every caller because its definition snapshot gave no usable View rule, by reason (counted once per kind per read).")
 	in.duration = hist(insRunDuration, "Wall-clock duration of a finished task run, by def_id and outcome.")
 	in.schedLag = hist(insScheduleLag, "Seconds between a scheduled run's due time and its enqueue, by def_id.")
 	in.refWait = hist(insRefLockWait, "Seconds a run waited for its ref locks, by def_id.")
@@ -161,10 +164,15 @@ func newInstruments(sc *metrics.Scope, e *executor) (*instruments, error) {
 	if err != nil {
 		return nil, fmt.Errorf("executor: instrument: %w", err)
 	}
-	_, err = m.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+	heldSubj := obs(insHeldSubjects, "{subject}", "Subjects held by a Debounce kind (waiting out its window or its requirement), by def_id; read from the store at each collection.")
+	if err != nil {
+		return nil, fmt.Errorf("executor: instrument: %w", err)
+	}
+	_, err = m.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		in.observe(o, inflight, progAge, progTO, zombies, queue, cpu, lanes, held, dwait)
+		in.observeHeldSubjects(ctx, o, heldSubj)
 		return nil
-	}, inflight, progAge, progTO, zombies, queue, cpu, lanes, held, dwait)
+	}, inflight, progAge, progTO, zombies, queue, cpu, lanes, held, dwait, heldSubj)
 	if err != nil {
 		return nil, fmt.Errorf("executor: instrument callback: %w", err)
 	}
@@ -250,6 +258,21 @@ func (in *instruments) observe(o metric.Observer, inflight metric.Int64Observabl
 	}
 }
 
+// observeHeldSubjects reports held_subjects: one sample per registered
+// Debounce kind, 0 when nothing is held, so a kind that drained reads 0 and
+// does not vanish from the series. A store error skips the collection's
+// sample (a stale or absent reading is better than a wrong one) and is logged.
+func (in *instruments) observeHeldSubjects(ctx context.Context, o metric.Observer, g metric.Int64ObservableGauge) {
+	counts, err := in.e.heldSubjectCounts(ctx)
+	if err != nil {
+		in.e.log.Warn("held_subjects: could not read the debounce hold", "err", err)
+		return
+	}
+	for kind, n := range counts {
+		o.ObserveInt64(g, n, set(attrDefID.String(string(kind))))
+	}
+}
+
 func (in *instruments) runStarted(a *attempt) {
 	if in == nil {
 		return
@@ -303,6 +326,15 @@ func (in *instruments) undecodable(family string) {
 		return
 	}
 	in.undec.Add(context.Background(), 1, set(attrFamily.String(family)))
+}
+
+// hiddenKindRead counts one read that hid a kind's runs from every caller
+// (F5-18 reach R3), by why the snapshot gave no rule.
+func (in *instruments) hiddenKindRead(reason string) {
+	if in == nil {
+		return
+	}
+	in.hiddenKind.Add(context.Background(), 1, set(attrReason.String(reason)))
 }
 
 // queueDepth replaces the queue-depth sample with one pass's counts.

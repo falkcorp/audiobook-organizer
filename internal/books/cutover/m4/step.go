@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/step.go
-// version: 1.6.0
+// version: 1.7.0
 // guid: a9d5f13e-7c02-4b68-8e41-35b0c6d7e2f8
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package m4 is books' cutover step M4, Tasks (03 §3.8 row M4; 05-tasks
 // §5T.8.3; F5-16): HEAD's operation families into core's task store through
@@ -75,6 +75,11 @@ type Config struct {
 	// stamp has no source time; a fixed instant (the migration's, chosen once by
 	// the caller) keeps a resumed boot's stamps equal to an uninterrupted one's.
 	StampAt time.Time
+	// ViewOf is HEAD's read gate for the runs of a kind (ViewOfFunc). Required: a
+	// kind the build has no definition for is hidden from everyone unless its
+	// snapshot says who may read it, and the step writes that snapshot for each
+	// kind it imports.
+	ViewOf ViewOfFunc
 	// Logger receives one line per quarantined run (its ID and a fixed class,
 	// never a value). nil discards.
 	Logger *slog.Logger
@@ -89,6 +94,7 @@ type Migration struct {
 	recon  func(ctx context.Context) error
 	logger *slog.Logger
 
+	views   *viewStamper
 	scanKey tasks.Key
 	loc     *time.Location
 	stampAt time.Time
@@ -98,6 +104,43 @@ type Migration struct {
 
 	runs, runsQuarantined, rowsQuarantined, derived, deferred, orphans atomic.Int64
 	clocks, markers, buckets, stamps, dropped                          atomic.Int64
+
+	// The Verify report's numbers are Source rows (05-storage §5S.3.13's
+	// count rule, read = imported + quarantined + deleted), counted where each
+	// row's fate is staged: rowsImported are deleted because their content
+	// went into an import, rowsDropped are deleted by rule with nothing
+	// imported, rowsSetAside are quarantined. The counters above count records
+	// and outcomes (a run of many rows, one clock per kind of a group) and are
+	// only logged.
+	rowsImported, rowsDropped, rowsSetAside atomic.Int64
+}
+
+// importedRow deletes a Source row whose content an import in the same batch
+// carries.
+func (m *Migration) importedRow(w *datamigrate.StepWriter, key []byte) error {
+	if err := w.Delete(key); err != nil {
+		return err
+	}
+	m.rowsImported.Add(1)
+	return nil
+}
+
+// droppedRow deletes a Source row by rule: nothing of it is imported.
+func (m *Migration) droppedRow(w *datamigrate.StepWriter, key []byte) error {
+	if err := w.Delete(key); err != nil {
+		return err
+	}
+	m.rowsDropped.Add(1)
+	return nil
+}
+
+// setAside quarantines a Source row.
+func (m *Migration) setAside(w *datamigrate.StepWriter, key, value []byte, reason string) error {
+	if err := w.Quarantine(key, value, reason); err != nil {
+		return err
+	}
+	m.rowsSetAside.Add(1)
+	return nil
 }
 
 // New returns the data migration for the step with ID id.
@@ -142,7 +185,14 @@ func New(cfg Config, id string, raisesLevel int, after []storage.StepRef) (datam
 	case len(after) == 0:
 		return datamigrate.DataMigration{}, errors.New("m4: after is books' level step")
 	}
-	m := &Migration{imp: cfg.Importer, legacy: cfg.Legacy, recon: cfg.Reconcile, logger: cfg.Logger, scanKey: cfg.ScanStandDownKey, loc: cfg.Location, stampAt: cfg.StampAt.UTC()}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	views, err := newViewStamper(cfg.Importer, cfg.ViewOf, cfg.Logger)
+	if err != nil {
+		return datamigrate.DataMigration{}, err
+	}
+	m := &Migration{views: views, imp: cfg.Importer, legacy: cfg.Legacy, recon: cfg.Reconcile, logger: cfg.Logger, scanKey: cfg.ScanStandDownKey, loc: cfg.Location, stampAt: cfg.StampAt.UTC()}
 	if m.logger == nil {
 		m.logger = slog.New(slog.DiscardHandler)
 	}
@@ -226,7 +276,7 @@ func (m *Migration) Step(ctx context.Context, kv storage.KV, w *datamigrate.Step
 	case isDerived(family):
 		m.derived.Add(1)
 		w.Count(OutcomeDerived)
-		return w.Delete(kv.Key)
+		return m.droppedRow(w, kv.Key)
 	case family == prefixRun:
 		return m.stepRun(ctx, kv, w, id)
 	case family == prefixSched || family == settingTick || family == keyFullSweep || family == keyWindow:
@@ -269,7 +319,7 @@ func (m *Migration) Step(ctx context.Context, kv storage.KV, w *datamigrate.Step
 	}
 	m.logger.Warn("m4: a run-owned row of no run record is quarantined", "key", key)
 	m.orphans.Add(1)
-	return w.Quarantine(kv.Key, kv.Value, reasonOrphan)
+	return m.setAside(w, kv.Key, kv.Value, reasonOrphan)
 }
 
 // The row that drives a run's import.
@@ -338,6 +388,9 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 	if err := m.imp.RunData(ctx, b, c.rec.ID, c.data); err != nil {
 		return fmt.Errorf("m4: import the data of run %q: %w", id, err)
 	}
+	if err := m.views.stage(ctx, b, w, c.rec.Kind); err != nil {
+		return err
+	}
 	if c.superseded > 0 {
 		// Counted as an outcome of its own, once per outcome carried, so the report
 		// says how many items had two outcomes.
@@ -346,6 +399,10 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 		}
 		m.logger.Info("m4: item outcomes carried as superseded", "run", id, "count", c.superseded)
 	}
+	if c.exportCutShort {
+		w.Count(OutcomeExportCanceled)
+		m.logger.Info("m4: an unfinished diagnostics export is imported canceled", "run", id)
+	}
 	for _, row := range rr.all() {
 		if strings.HasPrefix(string(row.Key), prefixOpState1) && strings.HasSuffix(string(row.Key), ":params") {
 			// The chunk journal of a running backfill is live state (HEAD's
@@ -353,7 +410,7 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 			// rather than deleted, until the owner rules on it.
 			m.logger.Warn("m4: a v1 checkpoint journal row is quarantined", "run", rr.id)
 			m.rowsQuarantined.Add(1)
-			if err := w.Quarantine(row.Key, row.Value, reasonV1Params); err != nil {
+			if err := m.setAside(w, row.Key, row.Value, reasonV1Params); err != nil {
 				return err
 			}
 			continue
@@ -363,12 +420,12 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 			// bytes that are not even JSON are not deleted unseen: set aside.
 			m.logger.Warn("m4: a run's v2 operation row is quarantined", "run", rr.id)
 			m.rowsQuarantined.Add(1)
-			if err := w.Quarantine(row.Key, row.Value, reasonOpV2); err != nil {
+			if err := m.setAside(w, row.Key, row.Value, reasonOpV2); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := w.Delete(row.Key); err != nil {
+		if err := m.importedRow(w, row.Key); err != nil {
 			return err
 		}
 	}
@@ -387,7 +444,7 @@ func (m *Migration) quarantineRun(rr *runRows, w *datamigrate.StepWriter, reason
 		if driver {
 			why = reason
 		}
-		if err := w.Quarantine(row.Key, row.Value, why); err != nil {
+		if err := m.setAside(w, row.Key, row.Value, why); err != nil {
 			return err
 		}
 		if driver {
@@ -479,9 +536,9 @@ func scanRows(ctx context.Context, r storage.Reader, prefix string) ([]storage.K
 // resumed after a crash reports only what it stepped.
 func (m *Migration) Verify(ctx context.Context, r storage.Reader) (datamigrate.VerifyReport, error) {
 	rep := datamigrate.VerifyReport{
-		Read:        m.runs.Load() + m.runsQuarantined.Load() + m.clocks.Load() + m.markers.Load() + m.buckets.Load() + m.stamps.Load() + m.dropped.Load(),
-		Written:     m.runs.Load() + m.clocks.Load() + m.markers.Load() + m.buckets.Load() + m.stamps.Load(),
-		Quarantined: m.runsQuarantined.Load() + m.rowsQuarantined.Load() + m.orphans.Load(),
+		Read:        m.rowsImported.Load() + m.rowsDropped.Load() + m.rowsSetAside.Load(),
+		Written:     m.rowsImported.Load(),
+		Quarantined: m.rowsSetAside.Load(),
 	}
 	for _, rg := range SourceRanges() {
 		// One probe per family is enough: any key in the range is a row the

@@ -1,12 +1,12 @@
 // file: internal/server/entities_ops.go
-// version: 1.19.0
+// version: 1.19.2
 // guid: 3f7e2a91-b4c6-4d85-9e13-7a2f10c84d32
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // entities_ops registers the UOS-02 OperationDefs for author entity
-// operations: author-merge and resolve-production-author. Each def is
-// registered via addOpRegistrar in init(), so no edits to server.go are
-// required.
+// operations: author-merge and resolve-production-author. Production stopped
+// registering them at the tasks flip (F5-18 step 4b); only this package's
+// HEAD-mode test fixtures do (head_op_registrars_test.go).
 
 package server
 
@@ -71,16 +71,11 @@ func (s *Server) authorMergeDef() opsregistry.OperationDef {
 		// not wait out the post-restart startup warmup (see NoWarmupWait).
 		NoWarmupWait: true,
 		Timeout:      2 * time.Hour,
-		// RESUME AUDIT 2026-09-11 (b): ResumeDrop, was ResumeRestart with no
-		// checkpoint, which meant a restart re-ran every merge id from zero. A
-		// re-issued merge for an id already deleted is not proven to no-op:
-		// GetBooksByAuthorIDWithRoleCore on a gone author and a second
-		// DeleteAuthor/CreateAuthorTombstone are unverified paths, and the op
-		// change ledger would get a second set of rows under the same op id.
-		// This is the "auto-merge must not double-merge" shape CLAUDE.md warns
-		// about, and the loop is seconds long, so an interrupted merge is
-		// surfaced as interrupted_dropped for the user to re-issue deliberately.
-		ResumePolicy:   opsregistry.ResumeDrop,
+		// ResumeRequeue (was ResumeDrop, RESUME AUDIT 2026-09-11 (b); re-audited
+		// 2026-12-07): a re-run from zero cannot double-merge. mergeAuthorsInto reads
+		// the tombstone and skips, with no writes, an id already merged into keep; a
+		// partly merged author lists only its remaining books, so no ledger row repeats.
+		ResumePolicy:   opsregistry.ResumeRequeue,
 		ConcurrencyKey: authorMergeOpID,
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
@@ -622,15 +617,12 @@ func (s *Server) resolveProductionAuthorDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         2 * time.Hour,
-		// RESUME AUDIT 2026-09-11 (b): ResumeDrop, was ResumeRestart with no
-		// checkpoint. The work list is derived at run time (every book still
-		// attributed to the production company), so a restart naturally skips
-		// the books an earlier attempt resolved — but it re-issues a metadata
-		// lookup and a paid AI cover call for every book that failed last time,
-		// against daily provider quotas, with nobody having asked for the
-		// second pass. There is no stable item list to checkpoint. Drop, and
-		// let the user re-run against whatever is left.
-		ResumePolicy:   opsregistry.ResumeDrop,
+		// ResumeRequeue (was ResumeDrop, RESUME AUDIT 2026-09-11 (b)): the work list
+		// is derived at run time (every book still attributed to the production
+		// company), so a re-run after a restart skips the books an earlier attempt
+		// resolved. The cost is one more metadata lookup and paid AI cover call per
+		// book that failed, bounded to one extra attempt per restart.
+		ResumePolicy:   opsregistry.ResumeRequeue,
 		ConcurrencyKey: resolveProductionAuthorOpID,
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkGeneric},
@@ -1053,11 +1045,6 @@ func assignResolvedAuthorPreservingRecord(store authorAssignStore, bookID string
 		slog.Warn("resolve-production-author: failed to rewrite book_authors join", "book", bookID, "err", passErr)
 	}
 	return nil
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterAuthorMergeOp(reg) })
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterResolveProductionAuthorOp(reg) })
 }
 
 // replaceAuthorCredit returns credits with every credit of fromID removed and

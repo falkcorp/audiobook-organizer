@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/reembed_embeddings_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 3a2b1c0d-9e8f-7a6b-5c4d-3e2f1a0b9c8d
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Unit tests for the reembed-embeddings op's scan-partition helper and the
 // Phase-1 candidate scan (scanReembedCandidates).
@@ -16,9 +16,10 @@ import (
 	"testing"
 	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // fakeEmbeddingGetter is a bookEmbeddingGetter backed by a map plus an

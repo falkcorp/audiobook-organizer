@@ -20,7 +20,15 @@ const (
 	reasonDeadLetters   = "dead_letters"
 	reasonRelayDisabled = "relay_disabled"
 	reasonStopped       = "delivery_stopped"
+	// reasonNudgeRefused is a relay that cannot be started: the executor refused
+	// the nudge nudgeRefusedLimit times in a row, so nothing is delivering and no
+	// relay run exists to say so. Cleared by the next admitted nudge.
+	reasonNudgeRefused = "relay_start_refused"
 )
+
+// nudgeRefusedLimit is the consecutive refused nudges that turn the relay's
+// health Degraded.
+const nudgeRefusedLimit = 3
 
 // healthState folds what the relay knows into the core.outbox component's one
 // Result: Degraded while a dead letter exists, while the relay is disabled by
@@ -35,6 +43,10 @@ type healthState struct {
 	disabled bool
 	dead     map[string]int    // consumer -> dead letters
 	stopped  map[string]string // subject -> why
+	// nudgeRefused counts consecutive refused relay nudges; the last error's text
+	// is kept for the Detail.
+	nudgeRefused int
+	nudgeErr     string
 }
 
 func newHealthState(rep health.Reporter, now func() time.Time) *healthState {
@@ -78,6 +90,32 @@ func (h *healthState) clear(subject string) {
 	}
 }
 
+// nudgeRefusal counts a refused relay nudge. It reports the moment the count
+// reaches the limit, and returns the count so the caller can log how long the
+// relay has been unstartable.
+func (h *healthState) nudgeRefusal(err error) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.nudgeRefused++
+	h.nudgeErr = err.Error()
+	if h.nudgeRefused == nudgeRefusedLimit {
+		h.reportLocked(h.now())
+	}
+	return h.nudgeRefused
+}
+
+// nudgeAdmitted resets the refusal count and, when the reason was set, clears
+// it at once.
+func (h *healthState) nudgeAdmitted() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	was := h.nudgeRefused >= nudgeRefusedLimit
+	h.nudgeRefused, h.nudgeErr = 0, ""
+	if was {
+		h.reportLocked(h.now())
+	}
+}
+
 // report computes the Result from the current state and pushes it.
 func (h *healthState) report(now time.Time) {
 	if h == nil || h.rep == nil {
@@ -116,6 +154,10 @@ func (h *healthState) reportLocked(now time.Time) {
 		slices.Sort(subjects)
 		res.Reason = reasonStopped
 		parts = append(parts, "delivery stopped: "+strings.Join(subjects, "; "))
+	}
+	if h.nudgeRefused >= nudgeRefusedLimit {
+		res.Reason = reasonNudgeRefused
+		parts = append(parts, fmt.Sprintf("the relay could not be started: %d consecutive refused starts (%s)", h.nudgeRefused, h.nudgeErr))
 	}
 	if h.disabled {
 		res.Reason = reasonRelayDisabled

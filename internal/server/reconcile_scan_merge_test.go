@@ -1,7 +1,7 @@
 // file: internal/server/reconcile_scan_merge_test.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: 8b2e4f61-9d03-4a75-b6c8-1e7f3a5d9c02
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package server
 
@@ -241,10 +241,11 @@ func TestReconcileScanOp_CarriesLoserBehaviour(t *testing.T) {
 	assert.Contains(t, def.Capabilities, opsregistry.CapLibraryRead)
 	assert.NotContains(t, aliases, formerReconcileScanID)
 	assert.True(t, def.Cancellable, "Cancel is honored: the body checks ctx at every phase")
-	// A reconcile scan interrupted by a deploy is dropped, never resumed: the def
-	// says so, and (since the registry's old "reconcile_scan" special case was
-	// removed) the def is the only thing that does.
-	assert.Equal(t, opsregistry.ResumeDrop, def.ResumePolicy)
+	// A reconcile scan interrupted by a deploy re-runs from the start (it was
+	// dropped until 2026-12-07): it is read-only and a re-run overwrites the saved
+	// match result. The def says so, and (since the registry's old
+	// "reconcile_scan" special case was removed) the def is the only thing that does.
+	assert.Equal(t, opsregistry.ResumeRequeue, def.ResumePolicy)
 	assert.Equal(t, opsregistry.LivenessManual, def.Liveness)
 
 }

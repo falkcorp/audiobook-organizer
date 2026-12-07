@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g7.go
-// version: 1.0.11
+// version: 1.1.3
 // guid: 8e3a5d17-2c94-4b60-a1f8-6d07c9e4b352
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -14,19 +14,26 @@ import (
 	"log/slog"
 	"strings"
 
+	applog "github.com/falkcorp/audiobook-organizer/internal/logger"
+
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Native books Task kinds for T6 group 7 of the maintenance plugin (F5-12,
-// 05-tasks 5T.8.2 group T2): 15 definitions, one per file. They are DARK:
+// 05-tasks 5T.8.2 group T2): 15 definitions, one per file, plus
+// reparse-file-intros (file_intro_reparse.go) and name-identifiers-backfill
+// (name_identifiers_backfill.go), which came in from main after the sweep and
+// joined the group on its pattern. They are DARK:
 // nothing registers them before the tasks flip (F5-18), which also removes the
 // HEAD v2 shells.
 //
@@ -57,7 +64,7 @@ var t6g7SettingsManageScopes = []rbac.Permission{
 	"core:system.manage", "core:library.manage", "core:library.browse", "core:integrations.manage",
 }
 
-// t6g7StartRequirement is rule R6 for all 15 definitions (every one is gated on
+// t6g7StartRequirement is rule R6 for all 17 definitions (every one is gated on
 // settings.manage at HEAD, directly or through an empty Permissions list that
 // the registry defaults to it).
 func t6g7StartRequirement() rbac.Requirement {
@@ -152,7 +159,7 @@ type t6g7ItemsFunc func(ctx context.Context, par tasks.Parallelism, n int, o t6g
 // worker count the parallelism names, or the loop's own HeadWorkers when set
 // (RunItems clamps below 1 up to 1, so a Sequential parallelism is the plain
 // loop it was).
-func t6g7HeadItems(rep sdk.Reporter) t6g7ItemsFunc {
+func t6g7HeadItems(rep taskkit.ItemsReporter) t6g7ItemsFunc {
 	return func(ctx context.Context, par tasks.Parallelism, n int, o t6g7ItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
@@ -220,9 +227,26 @@ func t6g7NativeItems(rc *tasks.RC) t6g7ItemsFunc {
 	}
 }
 
-// t6g7HeadEnv fills the env from HEAD's Reporter.
-func t6g7HeadEnv(rep opsregistry.Reporter, live bool) t6g7Env {
-	return t6g7Env{
+// t6g7RepairsEnv fills the env from a repairs fixer's Reporter, for a fixer
+// whose Plan runs a group 7 core (version-group-primary's). Its loop is HEAD's
+// pool over that reporter; it has no result document, checkpoint or stand-down
+// (a plan is a dry run), and the run's logger and id are the reporter's when
+// it can name them.
+func t6g7RepairsEnv(ctx context.Context, rep repairs.Reporter, live bool) t6g7Env {
+	logger := applog.FromContext(ctx)
+	if l, ok := rep.(interface{ Logger() *slog.Logger }); ok {
+		logger = l.Logger()
+	}
+	opID := ""
+	if o, ok := rep.(interface{ OpID() string }); ok {
+		opID = o.OpID()
+	}
+	touch := func() {
+		if t, ok := rep.(interface{ TouchLiveness() }); ok {
+			t.TouchLiveness()
+		}
+	}
+	e := t6g7Env{
 		Live: live,
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
 			_ = rep.Log(level, msg, attrs...)
@@ -230,15 +254,21 @@ func t6g7HeadEnv(rep opsregistry.Reporter, live bool) t6g7Env {
 		Progress: func(current, total int, msg string) {
 			_ = rep.UpdateProgress(current, total, msg)
 		},
-		Canceled:  rep.IsCanceled,
-		Logger:    rep.Logger(),
-		OpID:      opsregistry.ReporterOpID(rep),
-		Items:     t6g7HeadItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
-		SetItem:   rep.SetCurrentItem,
-		Touch:     func() { opsregistry.TouchLiveness(rep) },
-		Reporter:  rep,
+		Canceled: func() bool { return ctx.Err() != nil },
+		Logger:   logger,
+		OpID:     opID,
+		Items:    t6g7HeadItems(rep),
+		SetItem:  rep.SetCurrentItem,
+		Touch:    touch,
 	}
+	e.Reporter = t6g7ReporterSink{
+		progress: e.Progress,
+		touch:    touch,
+		log:      e.Log,
+		logger:   e.Logger,
+		canceled: e.Canceled,
+	}
+	return e
 }
 
 // t6g7NativeEnv fills the env from the native run.
@@ -310,18 +340,6 @@ type t6g7Held struct {
 // t6g7HoldFunc takes the scan stand-down for the whole run.
 type t6g7HoldFunc func(ctx context.Context, reason string) (t6g7Held, error)
 
-// t6g7HeadHold is HEAD's hold (registry.HoldScanStandDown over the plugin's
-// scan controller).
-func (p *Plugin) t6g7HeadHold(reporter sdk.Reporter) t6g7HoldFunc {
-	return func(ctx context.Context, reason string) (t6g7Held, error) {
-		h, err := opsregistry.HoldScanStandDown(ctx, p.deps, reporter, reason)
-		if err != nil {
-			return t6g7Held{}, err
-		}
-		return t6g7Held{Ctx: h.Context(), Progress: newOpsAdapter(h.Reporter()), Finish: h.Finish}, nil
-	}
-}
-
 // t6g7NativeHold is the native hold: rc.StandDown over key. An empty key refuses,
 // so a live apply never runs without the interlock. The kernel fences the run's
 // writer if the lease is lost, so Finish only releases.
@@ -373,21 +391,6 @@ func (r t6g7OpsProgress) Log(level, message string, details *string) error {
 
 func (r t6g7OpsProgress) IsCanceled() bool { return r.env.Canceled != nil && r.env.Canceled() }
 
-// t6g7HeadStandDown is HEAD's stand-down (acquireScanStandDownForApply over the
-// plugin's scan controller).
-func t6g7HeadStandDown(scan ScanController, rep sdk.Reporter) func(ctx context.Context, reason string) (t6g7Hold, error) {
-	return func(ctx context.Context, reason string) (t6g7Hold, error) {
-		holderID, held, release, err := acquireScanStandDownForApply(ctx, scan, rep, reason)
-		if err != nil {
-			return t6g7Hold{}, err
-		}
-		return t6g7Hold{
-			Lost:    func() bool { return scanStandDownLostForApply(scan, holderID, held) },
-			Release: release,
-		}, nil
-	}
-}
-
 // t6g7KindFor is the kind name rule R3 gives a HEAD def ID.
 func t6g7KindFor(headID string) tasks.Kind { return tasks.Kind(t6g7KindPrefix + headID) }
 
@@ -398,9 +401,7 @@ func t6g7Common(kind tasks.Kind, sched func(tasks.Kind) *tasks.Schedule) tasks.C
 		Perms: tasks.Permissions{Start: t6g7StartRequirement(), Manage: taskmanage.Requirement()},
 		Ready: []tasks.ReadySignal{t6g7SignalMemDB},
 	}
-	if sched != nil {
-		c.Schedule = sched(kind)
-	}
+	taskkit.SetSchedule(&c, kind, sched)
 	return c
 }
 
@@ -575,7 +576,7 @@ func t6g7Res(rs ...ops.Resource) []tasks.Resource {
 	return out
 }
 
-// t6g7Store is every read the 15 definitions make, composed from each
+// t6g7Store is every read the 17 definitions make, composed from each
 // definition's own narrow interface. A method two definitions share has one
 // signature, so the embeds overlap cleanly. Nothing here writes. It is split in
 // two so no single declaration is wider than the interface-width ratchet allows;
@@ -603,9 +604,11 @@ type t6g7StoreRepair interface {
 	rewritePathPrefixReads
 	rfReads
 	seriesDenumberReads
+	reparseFileIntrosNativeReads
+	nameIdentNativeReads
 }
 
-// t6g7Writer is every write the 15 definitions make, composed from each
+// t6g7Writer is every write the 17 definitions make, composed from each
 // definition's own narrow interface. The native shells build it with
 // t6g7Deps.NewWriter over the run's kernel-gated tasks.Writer, so every write
 // goes through the gate (and is recorded, not executed, in a Preview run). Split
@@ -631,6 +634,8 @@ type t6g7WriterRepair interface {
 	rewritePathPrefixWriter
 	rfWriter
 	seriesDenumberWriter
+	reparseFileIntrosWriter
+	nameIdentNativeWriter
 }
 
 // t6g7Deps is what the native kinds are built from. Every field is set once, by
@@ -665,7 +670,7 @@ type t6g7Deps struct {
 	ChapterProber func() (versionprimary.ChapterProber, error)
 }
 
-// t6g7Kinds returns the 15 native definitions of group 7 in file order. sched
+// t6g7Kinds returns the 17 native definitions of group 7 in file order. sched
 // hands a kind its schedule (nil, or a nil result, means none): the schedule of
 // a kind is the registration's to give, not this file's (R5).
 func (p *Plugin) t6g7Kinds(deps t6g7Deps, sched func(tasks.Kind) *tasks.Schedule) []tasks.Definition {
@@ -692,6 +697,8 @@ func t6g7KindList(p *Plugin, deps t6g7Deps, sched func(tasks.Kind) *tasks.Schedu
 		p.rewritePathPrefixNative(deps, sched),
 		p.repointMissingToFolderAudioNative(deps, sched),
 		p.seriesDenumberNative(deps, sched),
+		p.reparseFileIntrosNative(deps, sched),
+		p.nameIdentifiersBackfillNative(deps, sched),
 	}
 }
 

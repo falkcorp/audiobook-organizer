@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/added_at_backfill_fixer.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 9c3e5a71-2f4b-4d86-b1e0-7a58c2d94f13
-// last-edited: 2026-12-03
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -19,8 +19,8 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // addedAtBackfillFixerID is the Repairs-lane id of the added-at backfill.
@@ -599,7 +599,7 @@ func aaCandidate(b *database.BookCore) bool {
 
 // Plan lists every live organize copy with no date added. It is the dry run:
 // nothing is written.
-func (f *addedAtBackfillFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *addedAtBackfillFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil {
 		return nil, fmt.Errorf("database not initialized")
@@ -653,13 +653,13 @@ func (f *addedAtBackfillFixer) Plan(ctx context.Context, _ json.RawMessage, rep 
 	var done atomic.Int64
 	// Each worker reads one copy's path history (point reads) and organize
 	// records (aaJournal) and writes only rows[i].
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		rows[i] = aaRow(r, cands[i])
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Added-at backfill %d/%d", done.Load(), total) },
 	})
@@ -695,7 +695,7 @@ func aaJournalFor(ctx context.Context, hist FragmentRepairReader) *aaJournal {
 }
 
 // Replan reads the copy, its group and its source chain again.
-func (f *addedAtBackfillFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *addedAtBackfillFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")

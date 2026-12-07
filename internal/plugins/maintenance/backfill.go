@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/backfill.go
-// version: 1.10.8
+// version: 1.10.10
 // guid: f2a3b4c5-d6e7-8901-5678-123456789012
-// last-edited: 2026-11-17
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -10,13 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"log/slog"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
+
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -32,9 +32,10 @@ import (
 // .Resume, merged back into params on a restart) AND yield before their
 // deadline (opsregistry.ErrContinueInPlace), which re-queues the SAME operation
 // with a fresh Timeout and the checkpoint merged in. The Timeouts are
-// unchanged. The transcode stays ResumeAsk (it re-encodes audio in place; the
-// owner confirms an interrupted run): it checkpoints too, so the operator's
-// Retry continues from the cursor, but it never yields by itself.
+// unchanged. The transcode is ResumeRequeue: an interrupted run re-runs from the
+// start, which is safe because a file is re-encoded only while taglib still
+// cannot read it and is replaced by an atomic rename. It checkpoints too, so an
+// operator's Retry continues from the cursor, but it never yields by itself.
 //
 // Each waits for the store's startup warmup before it runs: the registry's
 // dispatcher holds every def without NoWarmupWait (D44, warmup_gate.go).
@@ -93,7 +94,7 @@ const (
 	t6g2MalformedM4BRemuxHelp  = "Remuxes M4B files with broken container structure without re-encoding audio."
 
 	t6g2MalformedM4BTranscodeTitle = "Transcode malformed M4B files"
-	t6g2MalformedM4BTranscodeHelp  = "Full re-encode of M4B files that cannot be remuxed. Interrupted runs surface in UI for operator confirmation."
+	t6g2MalformedM4BTranscodeHelp  = "Full re-encode of M4B files that cannot be remuxed. A run interrupted by a restart starts again from the beginning; files already fixed are skipped."
 )
 
 // The four native kinds of this file (F5-07, rule R3: "books." + the def's ID).
@@ -103,15 +104,6 @@ const (
 	t6g2KindMalformedM4BRemux     tasks.Kind = "books.maintenance.malformed-m4b-remux"
 	t6g2KindMalformedM4BTranscode tasks.Kind = "books.maintenance.malformed-m4b-transcode"
 )
-
-// quietReporter drops RunItems' own progress and current-item calls. The walk
-// reports its own absolute (processed, total, message) through the progress
-// callback; letting RunItems report the position within the pool's index list
-// as well would make the bar jump between two numberings.
-type quietReporter struct{ sdk.Reporter }
-
-func (quietReporter) UpdateProgress(int, int, string) error { return nil }
-func (quietReporter) SetCurrentItem(string)                 {}
 
 // t6g2BootWalkRun is the resume plumbing of one attempt over an env, shared by HEAD's shells
 // and the native ones: Checkpoint persists params with the position through
@@ -146,13 +138,6 @@ func t6g2BootWalkRun(ctx context.Context, env t6g2Env, params bootBackfillParams
 		run.YieldDue = env.NewYieldDue(ctx)
 	}
 	return run
-}
-
-// newYieldDue returns the YieldDue of one attempt. It is called once per
-// checkpoint, serialized. The first call only starts the clock: the time to
-// collect the candidates is not a checkpoint gap.
-func newYieldDue(ctx context.Context, margin time.Duration) func() bool {
-	return adaptiveYieldDue(ctx.Deadline, time.Now, margin, nil)
 }
 
 // adaptiveYieldDue is the yield test both shells use: true when the time left
@@ -200,45 +185,6 @@ func decodeBootBackfillParams(opID string, raw json.RawMessage) (bootBackfillPar
 	return params, nil
 }
 
-func (p *Plugin) externalIDBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.external-id-backfill",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2ExternalIDBackfillTitle,
-		Description:     t6g2ExternalIDBackfillHelp,
-		ResumePolicy:    sdk.ResumeRestart, // 04-P6: checkpoints a book-ID cursor / XML track index and yields near its deadline
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.external-id-backfill",
-		Cancellable:     true, // honours ctx at every book/file; a cancelled run leaves its done flag unset
-		Isolate:         false,
-		Timeout:         30 * time.Minute,
-		Schedule:        nil,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runExternalIDBackfill,
-	}
-}
-
-func (p *Plugin) runExternalIDBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params, err := decodeBootBackfillParams("external-id-backfill", raw)
-	if err != nil {
-		return err
-	}
-	_, err = runExternalIDBackfillCore(ctx, params, p.t6g2HeadBootEnv(reporter, t6g2BootExternalIDWorkers))
-	return err
-}
-
-// t6g2HeadBootEnv is the env of a boot op under HEAD's shell: the walk's pool is
-// quiet (the walk reports its own absolute progress) with the op's worker
-// count, and the writer is the plugin's ServerDeps.
-func (p *Plugin) t6g2HeadBootEnv(reporter sdk.Reporter, workers int) t6g2Env {
-	env := headT6G2Env(p, reporter)
-	env.Checkpoint = reporter.Checkpoint
-	env.Items = headT6G2Items(quietReporter{reporter}, workers)
-	env.Writer = headT6G2Writer{deps: p.deps}
-	return env
-}
-
 // runExternalIDBackfillCore is the body shared by HEAD's shell and the native
 // kind. env.Writer and env.Items are its only reach outside params.
 func runExternalIDBackfillCore(ctx context.Context, params bootBackfillParams, env t6g2Env) (t6g2NoResult, error) {
@@ -262,34 +208,6 @@ func runExternalIDBackfillCore(ctx context.Context, params bootBackfillParams, e
 	return t6g2NoResult{}, nil
 }
 
-func (p *Plugin) movementAtomCleanupDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.movement-atom-cleanup",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2MovementAtomCleanupTitle,
-		Description:     t6g2MovementAtomCleanupHelp,
-		ResumePolicy:    sdk.ResumeRestart, // 04-P6: checkpoints a file-path cursor and yields near its deadline
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.movement-atom-cleanup",
-		Cancellable:     true,  // honours ctx at every book/file; a cancelled run leaves its done flag unset
-		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
-		Timeout:         60 * time.Minute,
-		Schedule:        nil,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite, sdk.CapSubprocessSpawn},
-		Run:             p.runMovementAtomCleanup,
-	}
-}
-
-func (p *Plugin) runMovementAtomCleanup(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params, err := decodeBootBackfillParams("movement-atom-cleanup", raw)
-	if err != nil {
-		return err
-	}
-	_, err = runMovementAtomCleanupCore(ctx, params, p.t6g2HeadBootEnv(reporter, bootWalkWorkers))
-	return err
-}
-
 func runMovementAtomCleanupCore(ctx context.Context, params bootBackfillParams, env t6g2Env) (t6g2NoResult, error) {
 	env.Log(slog.LevelDebug, "Starting movement atom cleanup")
 	alreadyDone, err := env.Writer.StripMovementAtoms(ctx, t6g2BootWalkRun(ctx, env, params, true))
@@ -305,34 +223,6 @@ func runMovementAtomCleanupCore(ctx context.Context, params bootBackfillParams, 
 	}
 	env.Log(slog.LevelInfo, "Movement atom cleanup complete")
 	return t6g2NoResult{}, nil
-}
-
-func (p *Plugin) malformedM4BRemuxDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.malformed-m4b-remux",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2MalformedM4BRemuxTitle,
-		Description:     t6g2MalformedM4BRemuxHelp,
-		ResumePolicy:    sdk.ResumeRestart, // 04-P6: checkpoints a file-path cursor and yields near its deadline
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.malformed-m4b-remux",
-		Cancellable:     true,  // honours ctx at every book/file; a cancelled run leaves its done flag unset
-		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
-		Timeout:         120 * time.Minute,
-		Schedule:        nil,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite, sdk.CapSubprocessSpawn},
-		Run:             p.runMalformedM4BRemux,
-	}
-}
-
-func (p *Plugin) runMalformedM4BRemux(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params, err := decodeBootBackfillParams("malformed-m4b-remux", raw)
-	if err != nil {
-		return err
-	}
-	_, err = runMalformedM4BRemuxCore(ctx, params, p.t6g2HeadBootEnv(reporter, bootWalkWorkers))
-	return err
 }
 
 func runMalformedM4BRemuxCore(ctx context.Context, params bootBackfillParams, env t6g2Env) (t6g2NoResult, error) {
@@ -356,53 +246,14 @@ func runMalformedM4BRemuxCore(ctx context.Context, params bootBackfillParams, en
 	return t6g2NoResult{}, nil
 }
 
-// Hard rule: transcode = ResumeAsk (destructive; operator must confirm).
-
-func (p *Plugin) malformedM4BTranscodeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.malformed-m4b-transcode",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2MalformedM4BTranscodeTitle,
-		Description:     t6g2MalformedM4BTranscodeHelp,
-		ResumePolicy:    sdk.ResumeAsk,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.malformed-m4b-transcode",
-		Cancellable:     true,
-		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
-		Timeout:         6 * time.Hour,
-		// C2: a full AAC re-encode can take minutes per file, so the every-25
-		// -files progress cadence can leave a long gap between UpdateProgress
-		// stamps. The registry watchdog's default ProgressTimeout is 5 minutes
-		// (see internal/operations/registry/watchdog.go) — without an explicit
-		// override here a slow but healthy transcode run risks being killed as
-		// "stuck". 30m matches the precedent in intro_transcribe.go for a
-		// similarly slow per-item op.
-		ProgressTimeout: 30 * time.Minute,
-		Schedule:        nil,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite, sdk.CapSubprocessSpawn},
-		Run:             p.runMalformedM4BTranscode,
-	}
-}
-
-// runMalformedM4BTranscode transcodes, then, with {"quarantine_after": true}
-// (boot passes it), quarantines the files the transcode could not fix: the two
-// steps the old boot goroutine ran in sequence. As there, the quarantine runs
-// even when the transcode failed, since it acts on files earlier transcode
-// runs marked; both errors are returned.
-func (p *Plugin) runMalformedM4BTranscode(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params, err := decodeBootBackfillParams("malformed-m4b-transcode", raw)
-	if err != nil {
-		return err
-	}
-	_, err = runMalformedM4BTranscodeCore(ctx, params, p.t6g2HeadBootEnv(reporter, bootTranscodeWorkers))
-	return err
-}
+// Transcode = ResumeRequeue (it was ResumeAsk until 2026-12-07): a re-run from the
+// start re-encodes only files taglib still cannot read (a fixed file is skipped as
+// clean), and each file goes to a temp file then an atomic rename.
 
 func runMalformedM4BTranscodeCore(ctx context.Context, params bootBackfillParams, env t6g2Env) (t6g2NoResult, error) {
 	env.Log(slog.LevelDebug, "Starting malformed M4B transcode", slog.Bool("quarantine_after", params.QuarantineAfter))
-	// canYield is false: the transcode is ResumeAsk, and the registry honours a
-	// continue-in-place yield only for ResumeRestart, so it would be a failure.
+	// canYield is false: the transcode is not ResumeRestart, and the registry honours
+	// a continue-in-place yield only for ResumeRestart, so it would be a failure.
 	// The checkpoint is what an operator's Retry of an interrupted run uses.
 	alreadyDone, transcodeErr := env.Writer.TranscodeMalformedM4BFiles(ctx, env.Progress, t6g2BootWalkRun(ctx, env, params, false))
 	if transcodeErr != nil {
@@ -526,7 +377,9 @@ func t6g2MalformedM4BTranscodeMeta() t6g2Meta {
 		// rows of t6WriterResources (kinds_resources.go), not a retyped list.
 		Effects: tasks.Writes(t6g2Res(resources.Union(t6WriterResources["TranscodeMalformedM4BFiles"],
 			t6WriterResources["QuarantineKnownBadFiles"])...)...),
-		Resume:          tasks.ResumeAsk,
+		// FromZero after a restart (was Ask): only files taglib still cannot read are
+		// re-encoded, each by temp file and atomic rename, so a re-run skips fixed ones.
+		Resume:          tasks.ResumeFromZero,
 		Priority:        tasks.PriorityLow,
 		Timeout:         6 * time.Hour,
 		ProgressTimeout: 30 * time.Minute,

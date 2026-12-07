@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -117,6 +118,7 @@ func StoresSuite(t *testing.T, newStores func(*testing.T) tasks.Stores) {
 		{"DebounceMergeAndFlush", testDebounce, false},
 		{"ClockPauseStandDownStamps", testClockPauseStandDownStamps, false},
 		{"TerminalNeedsFinishTime", testTerminalNeedsFinish, false},
+		{"CountsByKindSplitsTheCensus", testCountsByKind, false},
 		{"NewIDUnique", testNewID, false},
 	}
 	t.Run("CAS", func(t *testing.T) {
@@ -1606,6 +1608,51 @@ func testDebounce(t *testing.T, f *fixture) {
 	if got := collect(t, f.Runs.DebounceBuckets(ctx)); len(got) != 1 || got[0].Subjects[0] != villain("catwoman") {
 		t.Fatalf("buckets after the flush = %+v", got)
 	}
+	// Every merge bumps the bucket's revision, whatever it carries: the east-end
+	// bucket was merged into three times.
+	if east.Rev != 3 {
+		t.Errorf("east-end Rev = %d after three merges, want 3", east.Rev)
+	}
+	// A flush that names the revision it read deletes only a bucket still at it:
+	// one merged into since is refused and kept, and a bucket already gone is a
+	// no-op. Two arrivals carrying the very same Last are told apart: Last cannot
+	// do that, the revision does.
+	flushIf := func(bucket string, rev uint64) error {
+		return f.writeRuns(ctx, func(ctx context.Context, b *storage.Batch) error {
+			return f.Runs.Debounce(ctx, b, tasks.DebounceBucket{Kind: kindPatrol, Bucket: bucket, FlushIfRev: rev})
+		})
+	}
+	var tie tasks.DebounceBucket
+	readTie := func() {
+		t.Helper()
+		got := collect(t, f.Runs.DebounceBuckets(ctx))
+		if len(got) != 1 {
+			t.Fatalf("buckets = %+v, want just the tie bucket", got)
+		}
+		tie = got[0]
+	}
+	readTie()                                                  // the "" bucket, merged once
+	if err := arrive("", base(), ``, "catwoman"); err != nil { // same First, same Last, same subject
+		t.Fatal(err)
+	}
+	stale := tie
+	readTie()
+	if !tie.Last.Equal(stale.Last) || tie.Rev != stale.Rev+1 {
+		t.Fatalf("a merge with the same Last: Last %v -> %v, Rev %d -> %d, want the same Last and Rev+1", stale.Last, tie.Last, stale.Rev, tie.Rev)
+	}
+	if err := flushIf("", stale.Rev); !errors.Is(err, tasks.ErrDebounceChanged) {
+		t.Errorf("flush naming a stale revision: %v, want ErrDebounceChanged", err)
+	}
+	readTie()
+	if err := flushIf("", tie.Rev); err != nil {
+		t.Fatalf("flush naming the current revision: %v", err)
+	}
+	if got := collect(t, f.Runs.DebounceBuckets(ctx)); len(got) != 0 {
+		t.Fatalf("buckets after the conditional flush = %+v", got)
+	}
+	if err := flushIf("", tie.Rev); err != nil {
+		t.Errorf("conditional flush of a bucket already gone: %v", err)
+	}
 	if err := f.once(ctx, func(b *storage.Batch) error { return f.Runs.Debounce(ctx, b, tasks.DebounceBucket{}) }); err == nil {
 		t.Error("Debounce without a kind succeeded")
 	}
@@ -1913,6 +1960,68 @@ func imported(t *testing.T, s tasks.Stores) (have, total int) {
 	cn, err := s.Runs.Counts(ctx)
 	check(err == nil && cn[tasks.StateInterrupted] == 1 && cn[tasks.StateSucceeded] == 1)
 	return have, total
+}
+
+// testCountsByKind: CountsByKind is Counts split by kind, follows a run
+// through its transitions, and sums back to Counts.
+func testCountsByKind(t *testing.T, f *fixture) {
+	ctx := t.Context()
+	kc, ok := f.Runs.(tasks.KindCounter)
+	if !ok {
+		t.Skip("Stores.Runs does not implement tasks.KindCounter")
+	}
+	if got, err := kc.CountsByKind(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("CountsByKind of an empty store = %v, %v", got, err)
+	}
+	patrol := rec("patrol-1", kindPatrol, tasks.StateQueued)
+	f.insert(t,
+		patrol,
+		rec("patrol-2", kindPatrol, tasks.StateSucceeded),
+		rec("patrol-3", kindPatrol, tasks.StateSucceeded),
+		rec("case-1", kindCase, tasks.StateFailed),
+		rec("intake-1", kindIntake, tasks.StateSucceeded),
+	)
+	check := func(label string, want map[tasks.Kind]map[tasks.RunState]int64) {
+		t.Helper()
+		got, err := kc.CountsByKind(ctx)
+		if err != nil {
+			t.Fatalf("%s: CountsByKind: %v", label, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: CountsByKind = %v, want %v", label, got, want)
+		}
+		sum := map[tasks.RunState]int64{}
+		for _, byState := range got {
+			for s, n := range byState {
+				sum[s] += n
+			}
+		}
+		if all := f.counts(t); !reflect.DeepEqual(sum, all) {
+			t.Fatalf("%s: CountsByKind sums to %v, Counts = %v", label, sum, all)
+		}
+	}
+	check("seeded", map[tasks.Kind]map[tasks.RunState]int64{
+		kindPatrol: {tasks.StateQueued: 1, tasks.StateSucceeded: 2},
+		kindCase:   {tasks.StateFailed: 1},
+		kindIntake: {tasks.StateSucceeded: 1},
+	})
+	if _, err := f.transition(ctx, patrol, tasks.StateRunning, func(n *tasks.RunRecord) { n.FenceEpoch++ }); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	check("after a claim", map[tasks.Kind]map[tasks.RunState]int64{
+		kindPatrol: {tasks.StateRunning: 1, tasks.StateSucceeded: 2},
+		kindCase:   {tasks.StateFailed: 1},
+		kindIntake: {tasks.StateSucceeded: 1},
+	})
+	if err := f.writeRuns(ctx, func(ctx context.Context, b *storage.Batch) error {
+		return f.Runs.Delete(ctx, b, "case-1")
+	}); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	check("after deleting the only run of a kind", map[tasks.Kind]map[tasks.RunState]int64{
+		kindPatrol: {tasks.StateRunning: 1, tasks.StateSucceeded: 2},
+		kindIntake: {tasks.StateSucceeded: 1},
+	})
 }
 
 // testImportCrash: a crash at every point of an import batch leaves the

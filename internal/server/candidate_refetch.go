@@ -1,7 +1,7 @@
 // file: internal/server/candidate_refetch.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 09c23622-3fae-4104-8edc-2fe8860f40fd
-// last-edited: 2026-11-17
+// last-edited: 2026-12-06
 
 package server
 
@@ -13,7 +13,6 @@ import (
 
 	"golang.org/x/time/rate"
 
-	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 )
@@ -152,14 +151,12 @@ func (s *Server) RefetchMetadataCandidates(ctx context.Context, bookID string) (
 	// A queued or running op that lists the book will fetch it anyway (its
 	// worker may not have reached it yet, so it holds no claim): leave it to
 	// that op rather than fetch it twice.
-	if s.opRegistry != nil {
-		active, err := metabatch.ActiveCandidateFetchBookIDs(s.Ops(), s.opRegistry.IsRunning)
-		if err != nil {
-			return maintenanceplugin.CandidateRefetchResult{}, fmt.Errorf("check running candidate fetches: %w", err)
-		}
-		if active[bookID] {
-			return maintenanceplugin.CandidateRefetchResult{}, errCandidateFetchInFlight
-		}
+	active, err := s.activeCandidateFetchBookIDs(ctx)
+	if err != nil {
+		return maintenanceplugin.CandidateRefetchResult{}, fmt.Errorf("check running candidate fetches: %w", err)
+	}
+	if active[bookID] {
+		return maintenanceplugin.CandidateRefetchResult{}, errCandidateFetchInFlight
 	}
 	store := s.storeForWiring()
 	r := s.fetchCandidateForBook(ctx, mfs, store, s.candidateRefetchGate.limiter(), "", bookID, false, false, s.newFolderMemo(store), false)

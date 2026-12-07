@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/routes_test.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: ef0e55e6-6121-4380-9813-14e66641663b
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -38,13 +38,14 @@ func TestRoutes_Table(t *testing.T) {
 		{"GET", "/runs/{id}/rows", "authenticated"},
 		{"GET", "/runs/{id}/items", "authenticated"},
 		{"GET", "/runs/{id}/log", "authenticated"},
+		{"GET", "/runs/{id}/log/download", "authenticated"},
 		{"POST", "/runs/{id}/cancel", "authenticated"},
 		{"DELETE", "/runs/{id}", "authenticated"},
 		{"POST", "/runs/{id}/approve", "authenticated"},
 		{"POST", "/runs/{id}/decide", "authenticated"},
 		{"GET", "/counts", "core:tasks.view"},
 		{"GET", "/timeline", "core:tasks.view"},
-		{"GET", "/schedules", "core:tasks.view"},
+		{"GET", "/schedules", "core:tasks.manage"},
 		{"PATCH", "/schedules/{kind}", "core:tasks.manage"},
 		{"GET", "/pause", "core:tasks.view"},
 		{"POST", "/pause", "core:tasks.manage"},
@@ -120,7 +121,7 @@ func TestRoutes_PermissionTable(t *testing.T) {
 func TestNew_RefusesAMissingDependency(t *testing.T) {
 	ok := func() Deps {
 		g := newRig(t)
-		return Deps{Client: g.client, Approver: g.appr, Runs: g.runs, Definitions: defs(), Config: g.cfg, Audit: g.aud}
+		return Deps{Client: g.client, Approver: g.appr, Runs: g.runs, Counts: g.runs.Counts, Definitions: defs(), Config: g.cfg, Audit: g.aud}
 	}
 	for _, c := range []struct {
 		name string
@@ -130,6 +131,7 @@ func TestNew_RefusesAMissingDependency(t *testing.T) {
 		{"client", func(d *Deps) { d.Client = nil }, errNoClient},
 		{"approver", func(d *Deps) { d.Approver = nil }, errNoApprover},
 		{"runs", func(d *Deps) { d.Runs = nil }, errNoRuns},
+		{"counts", func(d *Deps) { d.Counts = nil }, errNoCounts},
 		{"config", func(d *Deps) { d.Config = nil }, errNoConfig},
 		{"audit", func(d *Deps) { d.Audit = nil }, errNoAudit},
 		{"nil definition", func(d *Deps) { d.Definitions = append(d.Definitions, nil) }, errNilDef},
@@ -216,6 +218,7 @@ func TestMapError(t *testing.T) {
 		{executor.ErrPlanInvalid, 422, "tasks.plan_invalid"},
 		{executor.ErrRowNotInPlan, 422, "tasks.row_not_in_plan"},
 		{executor.ErrPlanTooOld, 409, "tasks.plan_too_old"},
+		{executor.ErrIdempotencyConflict, 409, "tasks.idempotency_conflict"},
 		{executor.ErrPlanRejected, 409, "tasks.plan_rejected"},
 		{executor.ErrPlanDecided, 409, "tasks.plan_decided"},
 		{executor.ErrNoApproval, 409, "tasks.no_approval"},
@@ -223,6 +226,8 @@ func TestMapError(t *testing.T) {
 		{executor.ErrNotFinishable, 409, "tasks.not_finishable"},
 		{executor.ErrShuttingDown, 503, "unavailable"},
 		{tasks.ErrModeUnset, 400, "tasks.mode_unset"},
+		{tasks.ErrDebounceLiveOnly, 422, "tasks.debounce_live_only"},
+		{tasks.ErrDebounceParams, 422, "tasks.invalid_params"},
 		{config.ErrLocked, 409, "tasks.schedule_locked"},
 		{config.ErrInvalid, 422, "validation_failed"},
 		{config.ErrProtected, 403, "permission_denied"},

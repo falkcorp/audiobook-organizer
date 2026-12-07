@@ -1,0 +1,45 @@
+# file: internal/books/cutover/kindrename/testdata/head_scheduler_tasks.golden
+# version: 1.0.0
+# guid: 5100bc0a-8178-4bb4-a223-b9f277824a0b
+# last-edited: 2026-12-06
+#
+# FROZEN at the F5-18 flip (step 4a, 2026-12-06): HEAD's
+# internal/scheduler taskV2DefIDs pairs ("task <task name> <def ID>"), copied
+# from the last HEAD that had the map, so the kind-rename generator can still
+# run after step 4 deletes internal/scheduler. Never edit.
+task acoustid_backfill acoustid.backfill
+task acoustid_online_lookup acoustid.lookup-online
+task ai_dedup_batch maintenance.ai-dedup-batch
+task ai_journal_prune maintenance.prune-ai-journal
+task asin_backfill metafetch.asin-backfill
+task author_split_scan maintenance.author-split-scan
+task candidate_fetch metadata.candidate-fetch
+task catalog_harvest catalog.harvest-authors
+task cleanup_activity_log maintenance.cleanup-activity-log
+task cleanup_old_backups maintenance.cleanup-old-backups
+task collections_refresh collections.refresh-relative-dynamic
+task db_optimize maintenance.db-optimize
+task dedup_llm_review dedup.llm-review
+task dedup_refresh dedup.author-scan
+task file_integrity_check maintenance.file-integrity-check
+task identification_advance identification.advance
+task label_refinement dedup.label-refinement
+task library_organize library.organize
+task library_scan library.scan
+task library_scan_full library.scan
+task library_size_refresh library.size-refresh
+task metadata_refresh maintenance.metadata-refresh
+task metadata_upgrade scheduler.metadata-upgrade
+task nightly_activity_compaction maintenance.nightly-compact-activity-log
+task orphan_book_files_cleanup maintenance.orphan-book-files-cleanup
+task purge_deleted maintenance.purge-deleted
+task purge_old_logs maintenance.purge-old-logs
+task reconcile_scan reconcile.scan
+task reports_prune maintenance.reports-prune
+task resolve_production_authors maintenance.resolve-production-authors
+task series_normalize dedup.series-normalize
+task series_prune dedup.series-prune
+task temp_file_cleanup maintenance.temp-file-cleanup
+task tombstone_cleanup maintenance.tombstone-cleanup
+task transcode_temp_cleanup maintenance.transcode-temp-cleanup
+task trash_cleanup maintenance.trash-cleanup

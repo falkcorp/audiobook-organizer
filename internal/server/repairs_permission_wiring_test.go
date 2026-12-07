@@ -1,7 +1,7 @@
 // file: internal/server/repairs_permission_wiring_test.go
-// version: 1.3.4
+// version: 1.3.5
 // guid: 888ff2ac-f8df-4f70-919b-262570c6492b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 // The Repairs lane's per-fixer permission check as the server wires it
 // (wireRepairsRoutes + permHolds): the same semantics as s.perm, driven
@@ -12,6 +12,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,6 +29,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 const missingFilesPlanPath = "/api/v1/repairs/reconcile.missing-files/plan"
@@ -34,6 +39,26 @@ const missingFilesPlanPath = "/api/v1/repairs/reconcile.missing-files/plan"
 // when withUsers, seeded roles plus an editor (library.edit_metadata, no
 // settings.manage) and an admin, returning their session tokens.
 func repairsPermServer(t *testing.T, enableAuth, withUsers bool) (srv *Server, editorToken, adminToken string) {
+	t.Helper()
+	return repairsPermServerWith(t, enableAuth, withUsers)
+}
+
+// repairsLaneServer is repairsPermServer under the tasks flip, which is on for
+// good: the Repairs lane plans and applies on core's runs, so the server gets a
+// task client that starts a plan run and finds no other run, and a run store
+// with no rows.
+func repairsLaneServer(t *testing.T, enableAuth, withUsers bool) (srv *Server, editorToken, adminToken string) {
+	t.Helper()
+	return repairsPermServerWith(t, enableAuth, withUsers,
+		WithTasksOnCore(func(context.Context, string, json.RawMessage, opsregistry.EnqueueOptions) (string, error) {
+			return "", errors.New("repairs permission test: nothing forwards")
+		}),
+		WithTaskClient(func() tasks.Client { return repairsPermClient{} }),
+		WithTaskRows(func() TaskRows { return repairsPermRows{} }))
+}
+
+// repairsPermServerWith is repairsPermServer with server options.
+func repairsPermServerWith(t *testing.T, enableAuth, withUsers bool, opts ...ServerOption) (srv *Server, editorToken, adminToken string) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	origCfg := config.Snapshot()
@@ -66,7 +91,7 @@ func repairsPermServer(t *testing.T, enableAuth, withUsers bool) (srv *Server, e
 		require.NoError(t, err)
 		editorToken, adminToken = es.ID, as.ID
 	}
-	srv = newTestServer(t, store)
+	srv = newTestServerWith(t, store, opts...)
 	t.Cleanup(func() {
 		if srv.opRegistry != nil {
 			_ = srv.opRegistry.Shutdown(context.Background())
@@ -80,6 +105,32 @@ func repairsPermServer(t *testing.T, enableAuth, withUsers bool) (srv *Server, e
 		config.ReplaceForTest(origCfg)
 	})
 	return srv, editorToken, adminToken
+}
+
+// repairsPermClient starts any run as run-plan and knows no run by id.
+type repairsPermClient struct{ tasks.Client }
+
+func (repairsPermClient) Start(context.Context, tasks.Kind, tasks.StartRequest) (tasks.RunRef, error) {
+	return tasks.RunRef{ID: "run-plan"}, nil
+}
+
+func (repairsPermClient) Get(context.Context, tasks.RunID) (tasks.RunView, error) {
+	return tasks.RunView{}, tasks.ErrRunNotFound
+}
+
+// repairsPermRows is a run store with no runs.
+type repairsPermRows struct{}
+
+func (repairsPermRows) List(context.Context, tasks.RunQuery) iter.Seq2[tasks.RunRecord, error] {
+	return func(func(tasks.RunRecord, error) bool) {}
+}
+
+func (repairsPermRows) Rows(context.Context, tasks.RunID) iter.Seq2[tasks.Row, error] {
+	return func(func(tasks.Row, error) bool) {}
+}
+
+func (repairsPermRows) Marks(context.Context, tasks.RunID) iter.Seq2[string, error] {
+	return func(func(string, error) bool) {}
 }
 
 func postPlan(srv *Server, token string) *httptest.ResponseRecorder {
@@ -109,7 +160,7 @@ func postRepairs(srv *Server, token, path, body string) *httptest.ResponseRecord
 // Not parallel: it swaps the process-wide config.
 func TestRepairsRoutes_MissingFilesNeedsSettingsManage(t *testing.T) {
 	t.Run("auth on, editor and admin", func(t *testing.T) {
-		srv, editor, admin := repairsPermServer(t, true, true)
+		srv, editor, admin := repairsLaneServer(t, true, true)
 		w := postPlan(srv, editor)
 		require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 		require.Contains(t, w.Body.String(), "permission denied: settings.manage")
@@ -117,12 +168,12 @@ func TestRepairsRoutes_MissingFilesNeedsSettingsManage(t *testing.T) {
 		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	})
 	t.Run("auth disabled", func(t *testing.T) {
-		srv, _, _ := repairsPermServer(t, false, false)
+		srv, _, _ := repairsLaneServer(t, false, false)
 		w := postPlan(srv, "")
 		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	})
 	t.Run("first run, no users", func(t *testing.T) {
-		srv, _, _ := repairsPermServer(t, true, false)
+		srv, _, _ := repairsLaneServer(t, true, false)
 		w := postPlan(srv, "")
 		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	})
@@ -140,12 +191,12 @@ func TestRepairsRoutes_MissingFilesApplyNeedsSettingsManage(t *testing.T) {
 		applyPath = "/api/v1/repairs/reconcile.missing-files/apply"
 		ownerPath = "/api/v1/repairs/reconcile.missing-files/owner-apply"
 	)
-	srv, editor, admin := repairsPermServer(t, true, true)
+	srv, editor, admin := repairsLaneServer(t, true, true)
 
-	w := postRepairs(srv, editor, applyPath, `{"plan_op_id":"nope","row_ids":["x"]}`)
+	w := postRepairs(srv, editor, applyPath, `{"plan_op_id":"nope","row_ids":["x"],"dry_run":false}`)
 	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "permission denied: settings.manage")
-	w = postRepairs(srv, admin, applyPath, `{"plan_op_id":"nope","row_ids":["x"]}`)
+	w = postRepairs(srv, admin, applyPath, `{"plan_op_id":"nope","row_ids":["x"],"dry_run":false}`)
 	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 	require.NotContains(t, w.Body.String(), "permission denied")
 
@@ -178,7 +229,7 @@ func getRepairs(srv *Server, token, path string) *httptest.ResponseRecorder {
 // Not parallel: it swaps the process-wide config.
 func TestRepairsRoutes_PlanRowsNeedTheFixersPermission(t *testing.T) {
 	const rowsPath = "/api/v1/repairs/reconcile.missing-files/plan/op-nope/rows"
-	srv, editor, admin := repairsPermServer(t, true, true)
+	srv, editor, admin := repairsLaneServer(t, true, true)
 	store := srv.storeForWiring()
 	guest, err := store.CreateUser("guest", "guest@x.test", "bcrypt", "hash", []string{auth.SeedRoleViewer}, "active")
 	require.NoError(t, err)
@@ -210,7 +261,7 @@ func TestRepairsRoutes_PlanRowsNeedTheFixersPermission(t *testing.T) {
 // Not parallel: it swaps the process-wide config.
 func TestRepairsRoutes_AudibleReadStatusIsAdminOnly(t *testing.T) {
 	const base = "/api/v1/repairs/maintenance.audible-read-status"
-	srv, editor, admin := repairsPermServer(t, true, true)
+	srv, editor, admin := repairsLaneServer(t, true, true)
 	denied := func(w *httptest.ResponseRecorder, what string) {
 		t.Helper()
 		require.Equal(t, http.StatusForbidden, w.Code, what+": "+w.Body.String())
@@ -223,7 +274,7 @@ func TestRepairsRoutes_AudibleReadStatusIsAdminOnly(t *testing.T) {
 	}
 
 	denied(postRepairs(srv, editor, base+"/plan", `{}`), "editor plan")
-	denied(postRepairs(srv, editor, base+"/apply", `{"plan_op_id":"nope","row_ids":["x"]}`), "editor apply")
+	denied(postRepairs(srv, editor, base+"/apply", `{"plan_op_id":"nope","row_ids":["x"],"dry_run":false}`), "editor apply")
 	denied(postRepairs(srv, editor, base+"/owner-apply", `{"plan_op_id":"nope","row_id":"x"}`), "editor owner-apply")
 	denied(getRepairs(srv, editor, base+"/plan/op-nope/rows"), "editor rows")
 
@@ -232,6 +283,6 @@ func TestRepairsRoutes_AudibleReadStatusIsAdminOnly(t *testing.T) {
 	w := postRepairs(srv, admin, base+"/plan", `{}`)
 	require.NotEqual(t, http.StatusForbidden, w.Code, w.Body.String())
 	require.NotContains(t, w.Body.String(), "permission denied")
-	passed(postRepairs(srv, admin, base+"/apply", `{"plan_op_id":"nope","row_ids":["x"]}`), http.StatusNotFound, "admin apply")
+	passed(postRepairs(srv, admin, base+"/apply", `{"plan_op_id":"nope","row_ids":["x"],"dry_run":false}`), http.StatusNotFound, "admin apply")
 	passed(getRepairs(srv, admin, base+"/plan/op-nope/rows"), http.StatusNotFound, "admin rows")
 }

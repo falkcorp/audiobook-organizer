@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/start.go
-// version: 1.1.0
+// version: 1.2.1
 // guid: 2490f91d-eebe-4721-a6ad-7bece467ef47
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -93,7 +94,18 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request, p *auth.Princi
 	if def := s.defs[kind]; def != nil {
 		perms := tasks.CommonOf(def).Perms
 		if !p.Perms.Satisfies(perms.Start) {
+			s.denyStart(r, p, kind, perms.Start, "permission_denied")
 			s.write(w, r, forbidden(perms.Start))
+			return
+		}
+		// The app's floor, after Start and before the owner-route answer: a
+		// caller short of any part of the permission gets the permission answer.
+		// The executor enforces it; this only shapes the answer (the missing
+		// floor scope, and a Denied record).
+		if f, ok := s.floors[kind]; ok && !p.Perms.Satisfies(f) {
+			missing := missingScope(p, f)
+			s.denyStart(r, p, kind, rbac.Need(missing), reasonCoRequirement)
+			s.write(w, r, floorProblem(missing, p.Method == auth.MethodAuthDisabled))
 			return
 		}
 		// After the permission check, so a caller short of Start gets the
@@ -110,13 +122,20 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request, p *auth.Princi
 		s.fail(w, r, err)
 		return
 	}
+	if ref.Debounced {
+		// A Debounce start was held, not made: there is no run to name, locate
+		// or read, and an Idempotency-Key was never recorded (a repeat of the
+		// start merges into the same hold). 202: accepted, to be run later.
+		s.writeJSON(w, http.StatusAccepted, map[string]any{"kind": string(kind), "debounced": true})
+		return
+	}
 	// The run exists once Start returned. A caller may start a kind it may not
 	// view, and a read can fail; the answer then names the run without the
 	// view rather than failing a start that happened.
 	var body any = map[string]string{"id": string(ref.ID), "kind": string(kind)}
 	switch v, err := s.d.Client.Get(r.Context(), ref.ID); {
 	case err == nil:
-		body = runView(p, v)
+		body = s.runView(r.Context(), p, v)
 	case !errors.Is(err, tasks.ErrRunNotFound):
 		s.log.Warn("taskhttp: read of a run just started", "run", ref.ID, "err", err)
 	}

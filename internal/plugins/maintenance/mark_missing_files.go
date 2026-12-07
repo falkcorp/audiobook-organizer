@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/mark_missing_files.go
-// version: 1.11.5
+// version: 1.11.6
 // guid: 3d7a9c14-6e28-4f5b-b0a3-1c9e5d827f46
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package maintenance — MARK missing book_file rows by reconciling the stored
 // book_file.Missing flag with what is actually on disk.
@@ -182,10 +182,10 @@ func (p *Plugin) markMissingFilesDef() sdk.OperationDef {
 		// nothing (Gate 3b is Writes∩Writes). The scan/apply interlock is the runtime
 		// scan stand-down — see the SCAN INTERLOCK note at the top of this file.
 		ConcurrencyKey: "maintenance.mark-missing-files",
-		// ResumeDrop, matching the other missing-file ops: this WRITES, and an apply
-		// interrupted midway must not silently resume. Re-running is cheap and safe
-		// (a reconciled row is simply not flipped again), so dropping loses nothing.
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRequeue, matching the other missing-file ops: an apply interrupted by a
+		// restart re-runs from the start. That is safe — a boolean reconcile that
+		// re-stats before each write, so a reconciled row is simply not flipped again.
+		ResumePolicy: sdk.ResumeRequeue,
 		Liveness:     sdk.LivenessRunItems,
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		// Declared explicitly, not left to the default: this op WRITES the Missing flag

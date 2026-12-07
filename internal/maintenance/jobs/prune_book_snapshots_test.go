@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/prune_book_snapshots_test.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 8bb33b18-e9eb-4210-87e4-f87bb86bf4ae
-// last-edited: 2026-11-17
+// last-edited: 2026-12-07
 
 package jobs_test
 
@@ -67,14 +67,16 @@ func TestPruneBookSnapshotsJob_Registered(t *testing.T) {
 // CanResume() and Policy().ResumePolicy must agree: since the v1 op minter was
 // retired, Policy() is the only thing that resumes anything, so a job claiming
 // CanResume() with ResumeDrop would simply never resume and nothing would report
-// it. This job checkpoints nothing, so both must say "no".
+// it. This job checkpoints nothing, so CanResume() says "no" and the policy re-runs
+// it from zero after a restart (ResumeRequeue; ResumeDrop until 2026-12-07): a
+// re-run is idempotent, since a book already at keep_count prunes zero.
 func TestPruneBookSnapshotsJob_PolicyAgreesWithCanResume(t *testing.T) {
 	j, err := maintenance.Get("prune-book-snapshots")
 	require.NoError(t, err)
 	p := j.Policy()
 	assert.False(t, j.CanResume(), "the job does not checkpoint")
-	assert.Equal(t, opsregistry.ResumeDrop, p.ResumePolicy,
-		"a job that cannot resume must not be restarted or requeued")
+	assert.Equal(t, opsregistry.ResumeRequeue, p.ResumePolicy,
+		"a job that keeps no checkpoint re-runs from zero after a restart")
 	assert.Positive(t, p.Timeout, "a non-positive timeout means the registry default")
 	assert.NotEmpty(t, p.Capabilities, "the job reads and writes the library")
 }

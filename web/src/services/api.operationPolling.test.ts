@@ -1,25 +1,37 @@
 // file: web/src/services/api.operationPolling.test.ts
-// version: 1.0.0
+// version: 2.0.0
 // guid: de964edc-92bd-4672-8951-7f90a4a5a250
-// last-edited: 2026-10-10
+// last-edited: 2026-12-06
 
-// Both API pollers against a stubbed fetch, driven by every status in the
-// generated run-status table (web/src/generated/ops.ts, from
-// internal/operations/state/state.go). A status the Go side calls settled must
-// stop both pollers on the first read; a live one must keep them polling.
-// A poller that missed a settled status would not fail, it would spin forever
+// Both API pollers against a stubbed fetch, driven by every core run state
+// (TASK_RUN_STATES, which @mediacore/shell checks against core/tasks/client.go).
+// A state core never leaves, and every interrupted state and awaiting_decision,
+// must stop both pollers on the first read; a live one must keep them polling.
+// A poller that missed a settled state would not fail, it would spin forever
 // while the UI shows the operation still running.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { STATUS_PROPS, type OperationV2Status } from '../generated/ops';
+import { TASK_RUN_STATES } from '@mediacore/shell';
 import { pollOperation, pollOperationV2 } from './api';
+import { legacyStatusOf } from './coreTasks';
 
-function opResponse(status: string): Response {
-  return new Response(JSON.stringify({ data: { operation: { id: 'op-1', status } } }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
+function opResponse(state: string): Response {
+  return new Response(
+    JSON.stringify({
+      id: 'op-1',
+      kind: 'books.library.scan',
+      mode: 'live',
+      state,
+      held: false,
+      actor: {},
+      trigger: 'manual',
+      created: '2026-12-06T00:00:00Z',
+      done: 0,
+      total: 0,
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } }
+  );
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -29,9 +41,8 @@ beforeEach(() => {
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 
-const allStatuses = Object.keys(STATUS_PROPS) as OperationV2Status[];
-const settled = allStatuses.filter((s) => STATUS_PROPS[s].settled);
-const live = ['queued', 'waiting_deps', 'running'];
+const live = ['queued', 'waiting_deps', 'running', 'stopping'];
+const settled = TASK_RUN_STATES.filter((s) => !live.includes(s));
 
 const pollers = {
   pollOperation: (id: string) => pollOperation(id, undefined, 0),
@@ -39,25 +50,14 @@ const pollers = {
 };
 
 describe.each(Object.entries(pollers))('%s', (_name, poll) => {
-  it('the table has a settled status for every interrupted* spelling and terminal state', () => {
-    expect(settled).toEqual(
-      expect.arrayContaining([
-        'completed',
-        'failed',
-        'canceled',
-        'interrupted_dropped',
-        'interrupted_quiesced',
-        'interrupted_ask',
-        'interrupted_restart',
-        'interrupted',
-      ])
-    );
+  it('every core state is either live or settled', () => {
+    expect(settled.length + live.length).toBe(TASK_RUN_STATES.length);
   });
 
-  it.each(settled)('stops on the first read of %s', async (status) => {
-    fetchMock.mockImplementation(async () => opResponse(status));
+  it.each(settled)('stops on the first read of %s', async (state) => {
+    fetchMock.mockImplementation(async () => opResponse(state));
     const op = await poll('op-1');
-    expect(op.status).toBe(status);
+    expect(op.status).toBe(legacyStatusOf(state));
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -71,7 +71,7 @@ describe.each(Object.entries(pollers))('%s', (_name, poll) => {
     let calls = 0;
     fetchMock.mockImplementation(async () => {
       calls += 1;
-      return opResponse(calls <= 3 ? status : 'completed');
+      return opResponse(calls <= 3 ? status : 'succeeded');
     });
     const op = await poll('op-1');
     expect(op.status).toBe('completed');

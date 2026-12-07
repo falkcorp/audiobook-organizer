@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/calibrate_scoring.go
-// version: 1.6.1
+// version: 1.6.2
 // guid: 4e1c8b2a-6d90-4f37-9b1a-2c3d4e5f6a70
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 // Package metafetch — op metafetch.calibrate-scoring (INIT-3-T1).
 //
@@ -70,14 +70,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 const (
@@ -122,24 +120,6 @@ type calibrateScoringParams struct {
 	// SweepSteps is the number of grid points per knob. Optional; defaults to
 	// defaultSweepSteps, clamped to [1, maxSweepSteps].
 	SweepSteps int `json:"sweep_steps"`
-}
-
-// calibrateScoringDef returns the OperationDef for metafetch.calibrate-scoring.
-func (p *Plugin) calibrateScoringDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "metafetch.calibrate-scoring",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "metafetch",
-		DisplayName:     "Calibrate metadata scoring (report only)",
-		Description:     calibrateScoringHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "metafetch.calibrate-scoring",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},
-		Run:             p.runCalibrateScoring,
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -955,31 +935,6 @@ func calibrateScoringSample(params calibrateScoringParams) (sampleLimit, steps i
 		steps = maxSweepSteps
 	}
 	return sampleLimit, steps
-}
-
-// runCalibrateScoring is the v2 shell: HEAD's Run (nil checks, params) over
-// calibrateScoringCore.
-func (p *Plugin) runCalibrateScoring(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.store == nil {
-		return fmt.Errorf("database store not available")
-	}
-	if p.mfs == nil {
-		return fmt.Errorf("metafetch service not available")
-	}
-
-	var params calibrateScoringParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := calibrateScoringCore(ctx, params, calibrateScoringEnv{
-		kindEnv:    headEnv(reporter, false),
-		Store:      p.store,
-		Candidates: p.mfs,
-		Scoring:    func() config.MetadataScoringConfig { return config.AppConfig.MetadataScoring },
-	})
-	return err
 }
 
 // calibrateScoringCore implements the op, shared by both shells. READ-ONLY: it

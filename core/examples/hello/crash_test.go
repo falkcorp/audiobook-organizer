@@ -1,7 +1,7 @@
 // file: core/examples/hello/crash_test.go
-// version: 1.0.9
+// version: 1.1.0
 // guid: d2573b3f-2985-4783-baa2-5b0ee3888984
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package hello_test
 
@@ -225,7 +225,7 @@ func crashScenarios(t *testing.T) []namedScenario {
 // build boots mod as the crash matrix's Build.
 func build(mod module.Module) func(testing.TB, *crashmatrix.Injector) error {
 	return func(_ testing.TB, inj *crashmatrix.Injector) error {
-		_, err := inj.New(context.Background(), app.Options{AppID: "hello", Logger: slog.New(slog.DiscardHandler)}, mod)
+		_, err := inj.New(context.Background(), app.Options{AppID: "hello", Logger: slog.New(slog.DiscardHandler), TaskStartCoRequirements: hello.StartCoRequirements()}, mod)
 		return err
 	}
 }

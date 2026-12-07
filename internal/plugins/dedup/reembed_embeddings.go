@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/reembed_embeddings.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 9d8c7b6a-5e4f-3a2b-1c0d-9e8f7a6b5c4d
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.reembed-embeddings.
 //
@@ -50,10 +50,8 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
@@ -61,7 +59,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 const (
@@ -92,32 +89,6 @@ const reembedEmbeddingsHelp = "Re-embeds every book whose stored embedding was p
 	"embedding models (e.g. OpenAI 3072-dim → local bge-m3 1024-dim) because the " +
 	"vector spaces are incompatible. Dry-run by default (pass apply=true to execute). " +
 	"Resumable — re-running skips books already at the target model."
-
-// reembedEmbeddingsDef returns the OperationDef for dedup.reembed-embeddings.
-func (p *Plugin) reembedEmbeddingsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.reembed-embeddings",
-		Preview:         sdk.PreviewSpec{Params: reembedEmbeddingsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Re-embed corpus (embedding model change)",
-		Description:     reembedEmbeddingsHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.reembed-embeddings",
-		Cancellable:     true,
-		Isolate:         false,
-		// Re-embedding the full corpus through a CPU-bound local backend can run
-		// for hours; allow generous headroom. Cancellation + resume cover the
-		// case where it genuinely needs longer.
-		Timeout: 12 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runReembedEmbeddings,
-	}
-}
 
 // reembedEmbeddingsStore is the reads the core takes (rule R10): the paged book
 // list and the per-book embedding lookup of the Phase-1 scan.
@@ -167,38 +138,6 @@ type reembedEmbeddingsResult struct {
 	Embedded    int    `json:"embedded"`
 	Skipped     int    `json:"skipped"`
 	Canceled    bool   `json:"canceled"`
-}
-
-// runReembedEmbeddings is the v2 shell: HEAD's nil checks over
-// reembedEmbeddingsCore.
-func (p *Plugin) runReembedEmbeddings(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.engine == nil {
-		return fmt.Errorf("dedup engine not available (embeddings disabled?)")
-	}
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-
-	// --- Parse params ---
-	var params reembedEmbeddingsParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := reembedEmbeddingsCore(ctx, reembedEmbeddingsEnv{
-		kindEnv:       headEnv(reporter, params.Apply),
-		Params:        params,
-		Store:         headEmbeddingReads{emb: p.embeddingStore, books: p.store},
-		Writer:        headEmbeddingWriter{emb: p.embeddingStore},
-		Engine:        p.engine,
-		Model:         p.engine.EmbeddingModel,
-		ToolAvailable: p.toolAvailableFunc(),
-	})
-	return err
 }
 
 // toolAvailableFunc is the plugin's tool registry as a function, nil when none
@@ -410,24 +349,6 @@ type reembedScanResult struct {
 	Total     int
 	Current   int
 	ToReembed []string
-}
-
-// scanReembedCandidates classifies every book by the model of its stored
-// embedding: already at targetModel (Current), stale or missing-but-embeddable
-// (ToReembed), or nothing to do. Split out of runReembedEmbeddings so the
-// scan is directly unit-testable without a wired Engine.
-//
-// The lookups fan out over a runtime.NumCPU()-wide worker pool (DA-03): one
-// synchronous embedding-store point-get per book over the whole library is
-// exactly the single-core shape CLAUDE.md's concurrency mandate exists to
-// catch. Workers never share mutable state: each writes only its own slot in
-// verdicts (a disjoint partition by index), and the result is assembled from
-// those slots afterwards in input order, so ToReembed keeps the listing
-// order the sequential loop produced regardless of which worker finished
-// first. The Label closure reads nothing shared either; RunItems invokes it
-// inside the workers.
-func scanReembedCandidates(ctx context.Context, reporter sdk.Reporter, books []database.BookCore, targetModel string, embeddings bookEmbeddingGetter) (reembedScanResult, error) {
-	return scanReembedCandidatesVia(ctx, headEnv(reporter, false), books, targetModel, embeddings)
 }
 
 // scanReembedCandidatesVia is scanReembedCandidates over the env's hooks, so the

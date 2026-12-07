@@ -1,7 +1,7 @@
 // file: internal/repairs/retry_later_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 5c1d8e27-9a43-4b6f-8e12-7f0a3c9d4b61
-// last-edited: 2026-10-20
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -12,8 +12,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // holdFixer is a trimFixer whose re-plan of the rows in hold comes back held
@@ -40,7 +38,7 @@ func (f *holdFixer) set(m *map[string]bool, id string, on bool) {
 	(*m)[id] = on
 }
 
-func (f *holdFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *holdFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	r, err := f.trimFixer.Replan(ctx, p, planned, rep)
 	if err != nil {
 		return r, err

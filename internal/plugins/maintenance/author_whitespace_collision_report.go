@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_whitespace_collision_report.go
-// version: 1.1.1
+// version: 1.1.3
 // guid: 6a5d0c32-4fbc-47b6-ab12-2cfbbff82249
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -17,7 +17,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -175,36 +174,6 @@ const authorWhitespaceCollisionHelp = "REPORT ONLY — changes nothing. Groups a
 	"a name lookup resolves to. Books is the DISPLAY counter (omits trashed books, " +
 	"non-primary versions and junction-only co-author credits); refs is the unfiltered count."
 
-func (p *Plugin) authorWhitespaceCollisionReportDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-whitespace-collision-report",
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Author whitespace-collision report",
-		Description: authorWhitespaceCollisionHelp,
-		// ResumeDrop: a read-only report is cheap to re-trigger.
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-whitespace-collision-report",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         10 * time.Minute,
-		// No Schedule: manual trigger only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runAuthorWhitespaceCollisionReport,
-	}
-}
-
-func (p *Plugin) runAuthorWhitespaceCollisionReport(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	env := authorWhitespaceCollisionEnv{t6g1Env: t6g1HeadEnv(reporter, true)}
-	// A nil OpsStore stays a nil interface in env.Store, which the core reports
-	// as "database not initialized".
-	if store := p.deps.OpsStore(); store != nil {
-		env.Store = t6g1HeadStore{store}
-	}
-	return authorWhitespaceCollisionReportCore(ctx, env)
-}
-
 // authorWhitespaceCollisionKind is rule R3's kind for the def above.
 const authorWhitespaceCollisionKind = tasks.Kind("books.maintenance.author-whitespace-collision-report")
 
@@ -298,7 +267,8 @@ func (p *Plugin) authorWhitespaceCollisionNative(deps t6g1Deps, sched func(tasks
 	c.Title = "Author whitespace-collision report"
 	c.Help = authorWhitespaceCollisionHelp
 	c.Effects = tasks.ReadOnly(tasks.Res("books", string(ops.ResAuthors)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: read-only, so a re-run is cheap and safe.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.author-whitespace-collision-report")
 	c.Timeout = 10 * time.Minute

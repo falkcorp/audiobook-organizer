@@ -1,13 +1,15 @@
 // file: internal/server/user_data_result_ops_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 9e2b6c41-7a05-4d38-b1f6-4c8d0a35e927
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package server
 
 import (
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
 
 	"github.com/stretchr/testify/require"
 
@@ -75,14 +77,19 @@ func TestOperationResult_UserDataResultsNeedUsersManage(t *testing.T) {
 }
 
 // TestResultUserDataDefs_AreRegisteredDefs pins that every definition id the
-// result scope lists is one the server really registers, so a renamed op cannot
-// silently fall out of the gate.
+// result scope lists is one the server really runs, so a renamed op cannot
+// silently fall out of the gate. Under the tasks flip a def whose HEAD shell is
+// gone (the maintenance plugin's, F5-18 step 4c) runs as its native kind, and
+// the core result route reads the def ID back through kindrename, so a listed
+// ID counts when HEAD still registers it or kindrename maps it to a kind.
 func TestResultUserDataDefs_AreRegisteredDefs(t *testing.T) {
 	f := newRepairsOpAccessFixture(t)
 	require.NotNil(t, f.srv.opRegistry)
 	require.NotEmpty(t, opaccess.ResultUserDataDefs)
 	for id := range opaccess.ResultUserDataDefs {
-		_, ok := f.srv.opRegistry.Def(id)
-		require.True(t, ok, "%s is listed in opaccess.ResultUserDataDefs but is not a registered op definition", id)
+		_, registered := f.srv.opRegistry.Def(id)
+		target, mapped := kindrename.Lookup(id)
+		require.True(t, registered || (mapped && target.Kind != ""),
+			"%s is listed in opaccess.ResultUserDataDefs but is neither a registered op definition nor mapped to a kind", id)
 	}
 }

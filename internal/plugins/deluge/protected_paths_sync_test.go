@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/protected_paths_sync_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 0de680bf-c4bf-446d-a8cd-8156be0a2c8c
-// last-edited: 2026-10-30
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -66,7 +66,7 @@ func TestRunProtectedPathsSync_FetchesFromDeluge(t *testing.T) {
 		t.Fatalf("fixture: %d fetches after the first load, want 1", got)
 	}
 
-	p := New(client, cache, nil)
+	p := newHeadPlugin(client, cache, nil)
 	if err := p.runProtectedPathsSync(context.Background(), nil, &centralizationTestReporter{}); err != nil {
 		t.Fatalf("runProtectedPathsSync: %v", err)
 	}

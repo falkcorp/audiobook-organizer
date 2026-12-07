@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_effects_pinned_test.go
-// version: 1.1.14
+// version: 1.1.16
 // guid: bbc0869b-3caf-4c34-96f7-b5383fa30423
-// last-edited: 2026-12-05
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -104,6 +104,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.maintenance.missing-file-repoint":               {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.move-book-file-rows":                {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.movement-atom-cleanup":              {writes: "book_files books file_provenance files indexes metadata_cache settings", reads: "", deletes: ""},
+	"books.maintenance.name-identifiers-backfill":          {writes: "books indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.nightly-compact-activity-log":       {writes: "activity", reads: "", deletes: ""},
 	"books.maintenance.opchange-book-index-rebuild":        {writes: "operations", reads: "", deletes: ""},
 	"books.maintenance.orphan-book-files-cleanup":          {writes: "", reads: "", deletes: ""},
@@ -120,6 +121,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.maintenance.repair-library-state":               {writes: "books indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.repair-merged-user-state":           {writes: "books indexes metadata_cache sync_identity user_state", reads: "", deletes: ""},
 	"books.maintenance.repair-transcribe-status":           {writes: "books indexes metadata_cache", reads: "", deletes: ""},
+	"books.maintenance.reparse-file-intros":                {writes: "book_files", reads: "", deletes: ""},
 	"books.maintenance.repoint-book-file-rows":             {writes: "book_files books indexes metadata_cache operations", reads: "", deletes: ""},
 	"books.maintenance.resolve-production-authors":         {writes: "authors book_files books field_states indexes metadata_cache operations series", reads: "", deletes: ""},
 	"books.maintenance.review-status-index-repair":         {writes: "review_items", reads: "", deletes: ""},
@@ -127,6 +129,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.maintenance.temp-file-cleanup":                  {writes: "activity files", reads: "", deletes: ""},
 	"books.maintenance.tombstone-cleanup":                  {writes: "authors", reads: "", deletes: ""},
 	"books.maintenance.transcode-temp-cleanup":             {writes: "files", reads: "", deletes: ""},
+	"books.maintenance.chapters-verify":                    {writes: "ai_journal", reads: "", deletes: ""},
 	"books.maintenance.transcribe-book-intros":             {writes: "ai_journal book_files books files indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.transcribe-file-intros":             {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""}, // F5-18h: a parent; HEAD's declaration, it HOLDS nothing (Subjects), see batchParentHolds
 	"books.maintenance.transcribe-file-intros.batch":       {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""},

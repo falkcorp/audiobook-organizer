@@ -1,7 +1,7 @@
 // file: internal/dedup/manual_candidate_protection_test.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 8c81c949-8a0f-4c52-9f6b-839b956d087d
-// last-edited: 2026-11-17
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -272,7 +272,7 @@ func TestHandleFileHashMatch_PinnedPairNotAutoMerged(t *testing.T) {
 		t.Fatalf("pin: %v", err)
 	}
 
-	merged, err := engine.handleFileHashMatch(a, b, "", fileHashMatch{hash: "test-hash"})
+	merged, err := engine.handleFileHashMatch(context.Background(), a, b, "", fileHashMatch{hash: "test-hash"})
 	if err != nil {
 		t.Fatalf("handleFileHashMatch: %v", err)
 	}

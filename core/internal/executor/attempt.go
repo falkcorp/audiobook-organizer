@@ -40,6 +40,10 @@ const (
 	reasonTimeout  = "timeout"
 	reasonError    = "error"
 	reasonWatchdog = "watchdog"
+
+	// reasonEndNotStored ends a run whose success could not be stored with its
+	// Result: failed, with the refusal in its Error (end_ladder.go).
+	reasonEndNotStored = "end_not_stored"
 )
 
 // attempt is one claimed attempt of a run: the RunHost behind its RC and
@@ -478,8 +482,9 @@ func (a *attempt) Enqueue(kind tasks.Kind, params any, opts ...tasks.StartOption
 			req.Mode = tasks.ModeRequestPreview
 		}
 	}
+	info, _ := runOf(a.ctx) // the run's own context: what its starter was checked for
 	var ref tasks.RunRef
-	err = a.e.startLocked(a.ctx, kind, req, starter{parent: a.d}, modeRequired, func(p prepared) error {
+	err = a.e.startLocked(a.ctx, kind, req, starter{parent: a.d, parentRun: a.id, parentOrigin: a.rec.Origin, parentInfo: info}, modeRequired, func(p prepared) error {
 		return a.e.write(a.ctx, func(ctx context.Context, b *storage.Batch) error {
 			var err error
 			ref, err = a.e.stageStart(ctx, b, p)
@@ -492,7 +497,12 @@ func (a *attempt) Enqueue(kind tasks.Kind, params any, opts ...tasks.StartOption
 	return ref, err
 }
 
-func (a *attempt) Await(ref tasks.RunRef) (tasks.Outcome, error) { return a.e.await(a, ref.ID) }
+func (a *attempt) Await(ref tasks.RunRef) (tasks.Outcome, error) {
+	if ref.Debounced {
+		return tasks.Outcome{}, tasks.ErrAwaitDebounced
+	}
+	return a.e.await(a, ref.ID)
+}
 
 func (a *attempt) StandDown(key tasks.Key) (tasks.Hold, error) { return a.e.standDown(a, key) }
 
@@ -810,50 +820,8 @@ func (a *attempt) finish(res json.RawMessage, err error) {
 	a.pmu.Lock()
 	done, total, current := a.pDone, a.pTotal, a.pCurrent
 	a.pmu.Unlock()
-	out, mErr := a.e.move(ctx, a.id, func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
-		if cur.Attempt != a.n || cur.FenceEpoch != a.fence || (cur.State != tasks.StateRunning && cur.State != tasks.StateStopping) {
-			return cur, tasks.RunEvent{}, errStale(cur, "attempt end")
-		}
-		next := cur
-		next.Done, next.Total, next.Current = done, total, current
-		ev := tasks.RunEvent{}
-		// A cancel that committed after this attempt's outcome was decided
-		// (it replaced a quiesce or shutdown under way, CancelAs) is final:
-		// an outcome that would resume the run ends it canceled instead.
-		canceled := cur.State == tasks.StateStopping && cur.Reason == reasonCancel
-		if yield && !canceled {
-			return a.yieldNext(cur, next)
-		}
-		state, reason := state, reason
-		if canceled && (yield || !state.Terminal()) {
-			state, reason = tasks.StateCanceled, reasonCancel
-		}
-		next.State, next.Reason = state, reason
-		switch state {
-		case tasks.StateSucceeded:
-			next.Result, next.Error = res, ""
-			ev.Event = "complete"
-		case tasks.StateFailed, tasks.StateTimedOut:
-			// The body's result, when it returned one beside its error, stays
-			// on the failed record (F5-18d, O5; tasks.failedResult): nil
-			// clears whatever an earlier attempt left.
-			next.Result, next.Error = res, errText(err)
-			ev.Event = "fail"
-		case tasks.StateCanceled:
-			next.Result = res
-			ev.Event = "cancel"
-		default:
-			ev.Event = "interrupt"
-		}
-		ev.Reason = reason
-		if state.Terminal() {
-			next.Finished = a.e.now()
-		}
-		return next, ev, nil
-	}, nil)
-	if mErr != nil && !errors.Is(mErr, tasks.ErrRunConflict) {
-		a.log.Error("attempt end not committed; the resume sweep decides at next boot", "err", mErr)
-	}
+	out, mErr := a.commitEnd(ctx, endDecision{state: state, reason: reason, yield: yield, res: res, err: err,
+		done: done, total: total, current: current})
 	if mErr == nil && yield && out.State == tasks.StateQueued {
 		a.e.ins.yielded(a.d.kind)
 	}

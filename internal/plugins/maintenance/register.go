@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/register.go
-// version: 2.0.0
+// version: 2.1.0
 
 // Service registry registration for the maintenance UOS plugin (W5).
 //
@@ -13,15 +13,11 @@
 // built indirectly — a refactor that would touch every service the
 // plugin reaches into.
 //
-// The actual maintenance OperationDefs are registered inline from
-// `internal/server/server.go:~402`:
-//
-//	if err := maintenanceplugin.New(server).Register(server.opRegistry); err != nil { ... }
-//
-// That call runs after `wireServerFromContainer` has populated all of
-// `*Server`'s fields, so `ServerDeps` is satisfied cleanly. The
-// inline pattern is the canonical registration site for this plugin
-// and won't move unless the ServerDeps interface itself is broken up.
+// The maintenance OperationDefs (Plugin.Register) are not registered in
+// production at all since the tasks flip (F5-18 step 4b): core runs each one's
+// native kind. Only internal/server's HEAD-mode test fixtures register them
+// (maintenance_plugin_head_test.go), until step 4c deletes the fixtures and
+// these defs with HEAD's registry.
 //
 // Earlier revisions of this file registered a typed-nil `*Plugin`
 // stub in the container so consumers could `TryGet` it. Nothing ever
@@ -31,5 +27,4 @@
 
 package maintenance
 
-// No init() — the maintenance plugin registers from
-// internal/server/server.go directly. See file header.
+// No init(): see the file header.

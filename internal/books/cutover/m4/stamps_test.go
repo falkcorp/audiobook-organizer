@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/stamps_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: e17a94c3-5b60-4d28-8f0a-c3d62e91b7a4
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package m4_test
 
@@ -54,9 +54,10 @@ func TestCutover_StampsImportedWhileCurrent(t *testing.T) {
 		if len(s.Left) != 0 || len(s.Quarantine) != 0 {
 			t.Errorf("left %v, quarantined %+v", keysOf(s.Left), s.Quarantine)
 		}
-		// The report counts what was imported: four stamps, the alias pair once.
-		if s.Verify.Written != 4 {
-			t.Errorf("verify report wrote %d, want 4 stamps: %+v", s.Verify.Written, s.Verify)
+		// The report counts Source rows: the six completion and deprecation rows
+		// the four stamps carry (the alias pair is two rows, one stamp).
+		if s.Verify.Written != 6 {
+			t.Errorf("verify report imported %d rows, want 6: %+v", s.Verify.Written, s.Verify)
 		}
 		want := "2026-11-06T04:00:00Z"
 		for _, c := range []struct {
@@ -150,8 +151,10 @@ func TestM4_StampShardsDisjoint(t *testing.T) {
 		if len(s.Left) != 0 || len(s.Quarantine) != 0 {
 			t.Errorf("left %d rows, quarantined %d", len(s.Left), len(s.Quarantine))
 		}
-		if want := int64(3 * subjects); s.Verify.Written != want {
-			t.Errorf("wrote %d stamps, want %d", s.Verify.Written, want)
+		// Rows, not stamps: per subject the deprecation row and three current
+		// completions are carried, the stale one is deleted by rule.
+		if want := int64(4 * subjects); s.Verify.Written != want {
+			t.Errorf("imported %d rows, want %d", s.Verify.Written, want)
 		}
 		for i := range subjects {
 			id := fmt.Sprintf("gotham-%03d", i)
