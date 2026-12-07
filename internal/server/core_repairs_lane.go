@@ -1,7 +1,7 @@
 // file: internal/server/core_repairs_lane.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6e1d9a38-2c75-4f04-8b6e-d3a0f7c92b15
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -14,6 +14,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	repairshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/repairs"
@@ -109,28 +110,33 @@ func (r coreOpRuns) Visible(ctx context.Context, id string) error {
 	return err
 }
 
-// Result is the run's stored result. A Repairs apply's is rebuilt from its
-// marks (repairshandler.CoreApplyResult), since the executor stores counts only.
-// A run of a kind books did not register (a core kind) has none to serve here.
-func (r coreOpRuns) Result(ctx context.Context, id string) (json.RawMessage, error) {
+// Result is the run's stored result and the HEAD definition it is served
+// under. A Repairs apply's is rebuilt from its marks
+// (repairshandler.CoreApplyResult), since the executor stores counts only, and
+// is served as repairs.apply's. A books kind's is served under the HEAD def ID
+// rule R3 names it by ("books." + ID); a run of a kind books did not register
+// (a core kind) has none to serve here.
+func (r coreOpRuns) Result(ctx context.Context, id string) (json.RawMessage, string, error) {
 	v, err := r.get(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if res, ok := repairshandler.CoreApplyResult(ctx, r.lane, r.settings, v); ok {
-		return json.Marshal(res)
+		raw, err := json.Marshal(res)
+		return raw, repairs.ApplyOpID, err
 	}
-	if !strings.HasPrefix(string(v.Kind), "books.") {
-		return nil, nil
+	defID, ok := strings.CutPrefix(string(v.Kind), "books.")
+	if !ok {
+		return nil, "", nil
 	}
 	q := tasks.RunQuery{Kinds: []tasks.Kind{v.Kind}, RunFilter: tasks.RunFilter{Since: v.Created, Limit: 1000}}
 	for rec, err := range r.lane.rows().List(ctx, q) {
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if rec.ID == v.ID {
-			return rec.Result, nil
+			return rec.Result, defID, nil
 		}
 	}
-	return nil, nil
+	return nil, defID, nil
 }
