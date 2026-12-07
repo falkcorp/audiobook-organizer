@@ -1,7 +1,7 @@
 // file: internal/arch/schedparity_tag_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: a3d70e5c-8f29-4b16-9c04-e1b6f2a8d537
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package arch
 
@@ -52,6 +52,12 @@ func schedParityBuildFiles(t *testing.T, root string) []string {
 	return files
 }
 
+// schedParityEmbedListFile mirrors core/archtest/tags.go's one tag-set list for
+// the embed check (scripts/tests/test_check_embed_context.py fails when the two
+// differ). It lists the packages each set builds with go list and builds
+// nothing, so its schedparity entry is the one Python line that may name the tag.
+var schedParityEmbedListFile = filepath.Join("core", "scripts", "ci", "check_embed_outputs.py")
+
 // schedParityToken matches the schedparity build tag as a token of a -tags
 // value (space, comma, quote or '=' on both sides), not the substring of the
 // test-schedparity target's name.
@@ -88,6 +94,9 @@ func TestScheduleParityTag_OnlyTestRunsPassIt(t *testing.T) {
 			}
 			if !schedParityToken.MatchString(code) {
 				continue
+			}
+			if rel == schedParityEmbedListFile && strings.HasPrefix(strings.TrimSpace(code), `TagSet("schedparity"`) {
+				continue // the embed check's copy of core/archtest's tag-set list: it runs go list, never a build
 			}
 			switch {
 			case noTagAtAll(rel):
