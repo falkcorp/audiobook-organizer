@@ -1,5 +1,5 @@
 // file: internal/repairs/native_runs.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9d2f4b6a-7c31-4e85-b0a9-3f6e1d8c5a27
 // last-edited: 2026-12-06
 
@@ -105,6 +105,3 @@ func NativeApplyResult(a NativeApply) *ApplyResult {
 	}
 	return res
 }
-
-// RowOfPlanRow is the fixer row a native plan stored (PlanRowOf's inverse).
-func RowOfPlanRow(id string, state json.RawMessage) (Row, error) { return decodeRow(id, state) }

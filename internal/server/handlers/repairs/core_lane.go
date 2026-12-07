@@ -1,5 +1,5 @@
 // file: internal/server/handlers/repairs/core_lane.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 2a7c5e91-4d08-4b63-9f1a-8e3b6d0c7f45
 // last-edited: 2026-12-06
 
@@ -350,23 +350,6 @@ func CoreApplyResult(ctx context.Context, lane CoreLane, settings SettingsReader
 		return nil, false
 	}
 	return nativeApplyResultOf(ctx, lane, settings, fixerID, v), true
-}
-
-// CoreApplyResult is the package CoreApplyResult for run id, read as the
-// caller may read it.
-func (h *Handler) CoreApplyResult(ctx context.Context, id string) (*repairs.ApplyResult, bool) {
-	if h.core == nil || !corerun.PlainID(id) {
-		return nil, false
-	}
-	v, err := h.core.Get(ctx, tasks.RunID(id))
-	if err != nil {
-		return nil, false
-	}
-	var settings SettingsReader
-	if h.ops != nil {
-		settings = h.ops
-	}
-	return CoreApplyResult(ctx, h.core, settings, v)
 }
 
 // respondCoreError answers a refusal from core as the task routes do.
