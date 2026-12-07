@@ -1,5 +1,5 @@
 // file: internal/activity/task_log_mirror.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: ceeb43b2-a630-4ae0-aeb5-263fdcb4f91e
 // last-edited: 2026-12-07
 
@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	applog "github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/tasks"
 
@@ -97,7 +98,7 @@ func NewTaskLogMirror(rec recorder, kinds RunKindFunc, logger *slog.Logger) *Tas
 
 func newTaskLogMirror(rec recorder, kinds RunKindFunc, logger *slog.Logger, size int) *TaskLogMirror {
 	if logger == nil {
-		logger = slog.Default()
+		logger = applog.FromContext(context.Background())
 	}
 	if size < 1 {
 		size = 1

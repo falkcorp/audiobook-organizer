@@ -1,5 +1,5 @@
 // file: internal/server/handlers/operations/handler.go
-// version: 1.27.8
+// version: 1.27.9
 // guid: 1b7fbd86-cdda-4921-b2d0-786f5cadb438
 // last-edited: 2026-12-07
 
@@ -989,8 +989,8 @@ func (h *Handler) revertAsRun(c *gin.Context, r *opaccess.Reader, id string) {
 	case run.Refusal != "":
 		httputil.RespondWithConflict(c, run.Message)
 	case run.Failed && result != nil:
-		slog.Error("operation revert partially failed", "operation", logger.SanitizeLogValue(id),
-			"run", run.RunID, "summary", result.Summary())
+		revertLog.Error("operation revert partially failed: operation %s run %s: %s", logger.SanitizeLogValue(id),
+			logger.SanitizeLogValue(run.RunID), logger.SanitizeLogValue(result.Summary()))
 		httputil.RespondWithError(c, http.StatusInternalServerError,
 			"failed to revert operation: "+result.Summary(), "REVERT_PARTIAL_FAILURE")
 	case run.Failed:
@@ -1016,3 +1016,6 @@ func requestRevertActor(c *gin.Context) audiobooks.RevertActor {
 	}
 	return audiobooks.RevertActor{UserID: u.ID, Name: u.Username}
 }
+
+// revertLog logs a revert run that undid only part of its operation.
+var revertLog = logger.New("operations.revert")
