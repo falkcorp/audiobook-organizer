@@ -1,7 +1,7 @@
 // file: web/src/services/api.ts
-// version: 2.217.1
+// version: 2.217.2
 // guid: a0b1c2d3-e4f5-6789-abcd-ef0123456789
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // API service layer for audiobook-organizer backend
 // Provides typed functions for all backend endpoints
@@ -781,10 +781,12 @@ export async function getOperationV2(
 ): Promise<OperationV2> {
   let signal = opts?.signal;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onOuterAbort: (() => void) | undefined;
   if (opts?.timeoutMs && opts.timeoutMs > 0) {
     const ctl = new AbortController();
     timer = setTimeout(() => ctl.abort(new ApiTimeoutError(id, opts.timeoutMs!)), opts.timeoutMs);
-    opts.signal?.addEventListener('abort', () => ctl.abort(opts.signal?.reason));
+    onOuterAbort = () => ctl.abort(opts.signal?.reason);
+    opts.signal?.addEventListener('abort', onOuterAbort);
     signal = ctl.signal;
   }
   try {
@@ -794,6 +796,7 @@ export async function getOperationV2(
     throw err;
   } finally {
     if (timer) clearTimeout(timer);
+    if (onOuterAbort) opts?.signal?.removeEventListener('abort', onOuterAbort);
   }
 }
 export interface SystemStatus {
