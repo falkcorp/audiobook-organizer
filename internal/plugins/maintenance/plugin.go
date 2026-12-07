@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/plugin.go
-// version: 1.94.3
+// version: 1.94.4
 // guid: b2c3d4e5-f6a7-8901-bcde-123456789012
 // last-edited: 2026-12-07
 
@@ -147,7 +147,10 @@ func (p *Plugin) Name() string { return "Maintenance" }
 // Version implements sdk.Plugin.
 func (p *Plugin) Version() string { return "1.0.0" }
 
-// Register registers all maintenance OperationDefs with the UOS registry.
+// Register registers all maintenance OperationDefs with a HEAD registry.
+// Production never calls it since the tasks flip (F5-18 step 4b): core runs
+// each def's native kind. internal/server's HEAD-mode test fixtures do,
+// until step 4c deletes them, this and the defs with HEAD's registry.
 func (p *Plugin) Register(r sdk.Registry) error {
 	defs := []sdk.OperationDef{
 		// --- cleanup ---
