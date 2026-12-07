@@ -1,7 +1,7 @@
 // file: internal/books/schedule_parity_test.go
-// version: 0.2.0
+// version: 0.2.1
 // guid: bfc405a0-e9cc-4059-9d45-f314ebecb1b9
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package books
 
@@ -1733,7 +1733,7 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 	dm, err := m4.New(m4.Config{
 		Importer: imp, Legacy: func() storage.Reader { return legacy },
 		ScanStandDownKey: "books.library.scan", StampAt: time.Date(2030, 3, 1, 0, 0, 0, 0, time.UTC), Location: zone,
-		Reconcile: func(context.Context) error { return nil }, Logger: discard,
+		Reconcile: func(context.Context) (m4.Reconciled, error) { return m4.Reconciled{}, nil }, Logger: discard,
 		ViewOf: func(tasks.Kind) (tasks.KindView, bool, error) { return tasks.KindView{}, true, nil },
 	}, cutover.TasksCutoverID, cutover.BooksCutoverLevel, []storage.StepRef{cutover.BooksLevelStepRef(level)})
 	if err != nil {
