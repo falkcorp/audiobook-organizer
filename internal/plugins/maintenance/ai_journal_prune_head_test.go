@@ -9,9 +9,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"time"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -70,7 +70,7 @@ func (p *Plugin) runPruneAIJournal(ctx context.Context, raw json.RawMessage, rep
 		t6g1Env:     t6g1HeadEnv(reporter, true),
 		DefaultDays: p.deps.AIJournalRetentionDays(),
 		Writer:      t6g1HeadWriter{p.deps.OpsStore()},
-		StoreResult: func(res PruneAIJournalResult) error { return opsregistry.ReporterSetResult(reporter, res) },
+		StoreResult: func(res PruneAIJournalResult) error { return opreport.ReporterSetResult(reporter, res) },
 	}
 	_, err := pruneAIJournalCore(ctx, params, env)
 	return err

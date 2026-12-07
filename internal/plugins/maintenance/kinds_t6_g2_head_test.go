@@ -8,6 +8,8 @@ package maintenance
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -29,7 +31,7 @@ func headT6G2Env(p *Plugin, reporter sdk.Reporter) t6g2Env {
 		Progress: func(done, total int, msg string) {
 			_ = reporter.UpdateProgress(done, total, msg)
 		},
-		Touch:    func() { opsregistry.TouchLiveness(reporter) },
+		Touch:    func() { opreport.TouchLiveness(reporter) },
 		Continue: opsregistry.ErrContinueInPlace,
 		NewYieldDue: func(ctx context.Context) func() bool {
 			return newYieldDue(ctx, bootYieldMargin)
@@ -48,11 +50,11 @@ func headT6G2Items(r sdk.Reporter, workers int) t6g2Items {
 		for i := range idx {
 			idx[i] = i
 		}
-		mode := opsregistry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if loop.Collect {
-			mode = opsregistry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
-		return opsregistry.RunItems(ctx, r, idx, fn, opsregistry.RunItemsOptions{
+		return taskkit.RunItems(ctx, r, idx, fn, taskkit.ItemsOptions{
 			Concurrency:       workers,
 			ErrMode:           mode,
 			Label:             loop.Label,

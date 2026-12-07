@@ -9,12 +9,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -88,5 +89,5 @@ func (p *Plugin) runAIDedupBatchHEAD(ctx context.Context, raw json.RawMessage, r
 	if err != nil {
 		return err
 	}
-	return opsregistry.ReporterSetResult(reporter, res)
+	return opreport.ReporterSetResult(reporter, res)
 }

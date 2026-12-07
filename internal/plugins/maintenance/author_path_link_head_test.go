@@ -9,11 +9,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -55,7 +56,7 @@ func (p *Plugin) runAuthorPathLink(ctx context.Context, rawParams json.RawMessag
 	}
 	result, err := p.authorPathLink(ctx, params, reporter)
 	if result != nil {
-		if serr := registry.ReporterSetResult(reporter, result); serr != nil {
+		if serr := opreport.ReporterSetResult(reporter, result); serr != nil {
 			reporter.Logger().Debug("author-path-link: result not persisted", "err", serr)
 		}
 	}

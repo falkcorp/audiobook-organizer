@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -23,7 +25,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
@@ -51,7 +53,7 @@ func (inertMetadataReporter) Log(level slog.Level, message string, attrs ...slog
 func (inertMetadataReporter) Logger() *slog.Logger       { return slog.Default() }
 func (inertMetadataReporter) Checkpoint(state any) error { return nil }
 func (inertMetadataReporter) IsCanceled() bool           { return false }
-func (inertMetadataReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, registry.Reporter) error) error {
+func (inertMetadataReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, inertMetadataReporter{})
 }
 func (inertMetadataReporter) Trigger(ctx context.Context, eventName string, payload any) error {
@@ -258,7 +260,7 @@ func BatchUpdateMetadata(updates []MetadataUpdate, store batchUpdateStore, valid
 		indices[i] = i
 	}
 
-	_ = registry.RunItems(context.Background(), inertMetadataReporter{}, indices, func(_ context.Context, i int) error {
+	_ = taskkit.RunItems(context.Background(), inertMetadataReporter{}, indices, func(_ context.Context, i int) error {
 		update := updates[i]
 
 		// Validate if requested
@@ -440,7 +442,7 @@ func BatchUpdateMetadata(updates []MetadataUpdate, store batchUpdateStore, valid
 		successCount++
 		mu.Unlock()
 		return nil
-	}, registry.RunItemsOptions{Concurrency: metadataBulkOpConcurrency})
+	}, taskkit.ItemsOptions{Concurrency: metadataBulkOpConcurrency})
 
 	return errs, successCount
 }
@@ -1120,7 +1122,7 @@ func ImportMetadata(data map[string]any, store importMetadataStore, validate boo
 		indices[i] = i
 	}
 
-	_ = registry.RunItems(context.Background(), inertMetadataReporter{}, indices, func(_ context.Context, i int) error {
+	_ = taskkit.RunItems(context.Background(), inertMetadataReporter{}, indices, func(_ context.Context, i int) error {
 		bookData, ok := booksData[i].(map[string]any)
 		if !ok {
 			mu.Lock()
@@ -1173,7 +1175,7 @@ func ImportMetadata(data map[string]any, store importMetadataStore, validate boo
 		importCount++
 		mu.Unlock()
 		return nil
-	}, registry.RunItemsOptions{Concurrency: metadataBulkOpConcurrency})
+	}, taskkit.ItemsOptions{Concurrency: metadataBulkOpConcurrency})
 
 	return importCount, errs
 }

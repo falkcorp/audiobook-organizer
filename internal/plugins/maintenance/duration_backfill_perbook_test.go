@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,7 +24,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/aggtest"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
 )
 
@@ -160,7 +161,7 @@ func (r *progressCaptureReporter) UpdateProgress(_, _ int, msg string) error {
 }
 func (r *progressCaptureReporter) TouchLiveness() { r.touches.Add(1) }
 
-var _ registry.LivenessToucher = (*progressCaptureReporter)(nil)
+var _ opreport.LivenessToucher = (*progressCaptureReporter)(nil)
 
 // (c) Liveness and progress must be reported DURING one long book, not only
 // between books: the watchdog saw nothing for 25 minutes on 2026-09-19.

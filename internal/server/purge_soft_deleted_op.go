@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"time"
 
@@ -214,7 +215,7 @@ func (s *Server) RegisterPurgeSoftDeletedOp(reg *opsregistry.Registry) error {
 	return reg.RegisterOp(s.purgeSoftDeletedDef())
 }
 
-func (s *Server) runPurgeSoftDeletedOp(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) runPurgeSoftDeletedOp(ctx context.Context, raw json.RawMessage, reporter opreport.Reporter) error {
 	var p PurgeSoftDeletedOpParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {

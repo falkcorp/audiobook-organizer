@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -19,7 +20,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
 )
 
@@ -95,7 +96,7 @@ func urRunBehindTheGate(t *testing.T, s *database.PebbleStore, failWrites bool) 
 		return err
 	}
 	err := New(fakeDeps{store: s}).t6g4RunUnknownRowsBackfill(ctx, st, st, each,
-		func(res UnknownRowsResult) error { return registry.ReporterSetResult(rep, res) },
+		func(res UnknownRowsResult) error { return opreport.ReporterSetResult(rep, res) },
 		durationReextractParams{Mode: durationModeUnknownRows, Workers: 1}, false, rep)
 	require.Equal(t, 2, pools, "both passes ran")
 	return st, rep.got(t), err

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"maps"
 	"sync"
@@ -161,7 +162,7 @@ func (s *Server) libraryScanDef() opsregistry.OperationDef {
 		DedupeQueuedRuns: true,
 		Permissions:      []auth.Permission{auth.PermScanTrigger},
 		Capabilities:     []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p scanner.LibraryScanParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -462,7 +463,7 @@ func (s *Server) libraryImportDef() opsregistry.OperationDef {
 		ConcurrencyKey: "library.import",
 		Permissions:    []auth.Permission{auth.PermScanTrigger},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p libraryImportParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -602,7 +603,7 @@ func (s *Server) libraryOrganizeDef() opsregistry.OperationDef {
 		// at all: autoOrganizeScannedBooks calls PerformOrganize directly.
 		Permissions:  []auth.Permission{auth.PermScanTrigger, auth.PermLibraryOrganize},
 		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p libraryOrganizeParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -807,7 +808,7 @@ func (s *Server) libraryTranscodeDef() opsregistry.OperationDef {
 		ConcurrencyKey:  "", // transcodes can run in parallel
 		Permissions:     []auth.Permission{auth.PermLibraryOrganize},
 		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p libraryTranscodeParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

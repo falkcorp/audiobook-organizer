@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"sync"
 	"time"
@@ -196,7 +197,7 @@ func (s *Server) RegisterBulkWriteBackOp(reg *opsregistry.Registry) error {
 // method rather than a closure so the resume test can drive it with a
 // recording reporter and a cancelled context. It is the v2 shell over
 // bulkWriteBackCore.
-func (s *Server) runBulkWriteBackOp(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) runBulkWriteBackOp(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 	// No backup opt-out here: runBulkWriteBack applies tagger.WithoutBackup
 	// itself (owner decision D69), so every caller of it gets it.
 	var p bulkWriteBackOpParams

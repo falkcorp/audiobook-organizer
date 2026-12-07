@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"maps"
 	"slices"
@@ -364,7 +365,7 @@ func (s *Server) batchApplyDef() opsregistry.OperationDef {
 		SummarizeQueued:       summarizeBatchApplyQueued,
 		Permissions:           []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:          []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p batchApplyOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

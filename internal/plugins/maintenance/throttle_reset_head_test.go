@@ -9,13 +9,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -162,7 +163,7 @@ func runThrottleResetOn(ctx context.Context, reg *metadata.ThrottleRegistry, raw
 	summary := fmt.Sprintf("Provider holds: %d matched, %d released (dry_run=%t)", res.Matched, res.Released, dryRun)
 	_ = reporter.Log(slog.LevelInfo, summary)
 	_ = reporter.UpdateProgress(1, 1, summary)
-	if err := opsregistry.ReporterSetResult(reporter, res); err != nil {
+	if err := opreport.ReporterSetResult(reporter, res); err != nil {
 		_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("could not persist result data: %v", err))
 	}
 	if res.Errors > 0 {

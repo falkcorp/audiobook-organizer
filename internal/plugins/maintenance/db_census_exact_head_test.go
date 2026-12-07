@@ -10,12 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -91,7 +92,7 @@ func (p *Plugin) runDBCensusExact(ctx context.Context, params json.RawMessage, r
 	}
 	cfg := config.Snapshot()
 	return runDBCensusExactWith(ctx, runner, args, cfg.DBCensusExactReadMBPerSec, cfg.DBCensusExactCooldownHours,
-		reporter, registry.ReporterOpID(reporter), time.Now())
+		reporter, opreport.ReporterOpID(reporter), time.Now())
 }
 
 // runDBCensusExactWith is the op body, separated from config and deps for

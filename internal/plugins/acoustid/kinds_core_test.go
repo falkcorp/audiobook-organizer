@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"path/filepath"
 	"reflect"
@@ -27,7 +28,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/acoustid"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // F5-05 core tests: HEAD's shell and the native shell over the same core, on the
@@ -64,7 +64,7 @@ func (r *coreReporter) Logger() *slog.Logger {
 func (r *coreReporter) IsCanceled() bool                           { return false }
 func (r *coreReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *coreReporter) SetCurrentItem(string)                      {}
-func (r *coreReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *coreReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, r)
 }
 func (r *coreReporter) Checkpoint(state any) error {

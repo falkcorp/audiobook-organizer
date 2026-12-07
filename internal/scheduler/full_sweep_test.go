@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"testing"
 	"time"
@@ -150,7 +151,7 @@ func fullSweepHarness(t *testing.T, store *dbmocks.MockStore) (*TaskScheduler, *
 		Plugin:       "test",
 		ResumePolicy: opsregistry.ResumeDrop,
 		Liveness:     opsregistry.LivenessManual,
-		Run: func(context.Context, json.RawMessage, opsregistry.Reporter) error {
+		Run: func(context.Context, json.RawMessage, opreport.Reporter) error {
 			return nil
 		},
 	}))

@@ -17,13 +17,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
@@ -126,7 +127,7 @@ func (p *Plugin) runRepairsPlan(ctx context.Context, raw json.RawMessage, report
 	if err != nil {
 		return fmt.Errorf("%s: %w", repairs.PlanOpID, err)
 	}
-	opID := registry.ReporterOpID(reporter)
+	opID := opreport.ReporterOpID(reporter)
 	if opID == "" {
 		return fmt.Errorf("%s: no operation id to store the plan rows under", repairs.PlanOpID)
 	}
@@ -139,7 +140,7 @@ func (p *Plugin) runRepairsPlan(ctx context.Context, raw json.RawMessage, report
 	if err := repairs.SavePlan(rows, opID, res); err != nil {
 		return fmt.Errorf("%s: plan not persisted: %w", repairs.PlanOpID, err)
 	}
-	if err := registry.ReporterSetResult(reporter, res); err != nil {
+	if err := opreport.ReporterSetResult(reporter, res); err != nil {
 		if cerr := repairs.ClearPlanRows(rows, opID); cerr != nil {
 			reporter.Logger().Warn("repairs.plan: plan rows not cleared after a failed summary write", "err", cerr)
 		}
@@ -284,7 +285,7 @@ func (p *Plugin) runRepairsApply(ctx context.Context, raw json.RawMessage, repor
 	if err != nil {
 		return fmt.Errorf("%s: list series: %w", repairs.ApplyOpID, err)
 	}
-	opID := registry.ReporterOpID(reporter)
+	opID := opreport.ReporterOpID(reporter)
 	if !dryRun && opID == "" {
 		return repairs.ErrNoHolderID
 	}
@@ -305,7 +306,7 @@ func (p *Plugin) runRepairsApply(ctx context.Context, raw json.RawMessage, repor
 		// /operations/<id>/revert undoes the apply.
 		deps.Writer = repairs.NewWriter(store, vps, f.ID(), "bulk_update", "repairs-").
 			WithJournal(store, store, opID).
-			WithLiveness(func() { registry.TouchLiveness(reporter) }).
+			WithLiveness(func() { opreport.TouchLiveness(reporter) }).
 			// A fixer that moves author credits (junk authors) journals them
 			// through the same op journal, so the op revert undoes them.
 			WithCredits(store).
@@ -337,7 +338,7 @@ func (p *Plugin) runRepairsApply(ctx context.Context, raw json.RawMessage, repor
 	// The per-row report is written before any error returns, the lost-lease
 	// abort included, so the operator sees exactly which rows were written.
 	if res != nil {
-		if serr := registry.ReporterSetResult(reporter, res); serr != nil {
+		if serr := opreport.ReporterSetResult(reporter, res); serr != nil {
 			if runErr == nil {
 				return fmt.Errorf("%s: result not persisted: %w", repairs.ApplyOpID, serr)
 			}
@@ -504,7 +505,7 @@ func (p *Plugin) ownerRedeemer(reporter sdk.Reporter) repairs.OwnerRedeemer {
 	who := repairs.OwnerRedeemer{IsOwner: func(accessEmail string) bool {
 		return auth.IsOwnerEmail(accessEmail, ownerEmail())
 	}}
-	opID := registry.ReporterOpID(reporter)
+	opID := opreport.ReporterOpID(reporter)
 	if opID == "" || p.deps == nil {
 		return who
 	}

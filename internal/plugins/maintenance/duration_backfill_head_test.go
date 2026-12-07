@@ -82,12 +82,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"sync"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -176,7 +177,7 @@ func (p *Plugin) runDurationBackfill(ctx context.Context, raw json.RawMessage, r
 	}
 	_, err = p.runDurationBackfillCore(ctx, params, raw, durationBackfillEnv{
 		t6g4Base:             t6g4HeadBase(reporter, !dryRun, headT6G4Store{OpsStore: store, deps: p.deps}, headT6G4Writer{store: store}),
-		SetUnknownRowsResult: func(res UnknownRowsResult) error { return registry.ReporterSetResult(reporter, res) },
+		SetUnknownRowsResult: func(res UnknownRowsResult) error { return opreport.ReporterSetResult(reporter, res) },
 		Pool:                 durationPoolHEAD,
 	})
 	return err

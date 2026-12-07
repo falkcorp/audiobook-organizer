@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"sort"
 	"strings"
 	"time"
@@ -17,7 +18,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -197,7 +198,7 @@ func (p *Plugin) runSplitJoinedNarrators(ctx context.Context, rawParams json.Raw
 	// and the dry run's per-book preview are what the owner reviews, and until
 	// 2026-09-23 this discarded them, so GET /operations/:id/result had
 	// nothing and the preview existed only in memory.
-	if serr := registry.ReporterSetResult(reporter, report); serr != nil {
+	if serr := opreport.ReporterSetResult(reporter, report); serr != nil {
 		reporter.Logger().Warn("split-joined-narrators: report not persisted", "err", serr)
 	}
 	return err

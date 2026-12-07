@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"sync"
@@ -18,7 +19,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/catalog"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 type catalogTestReporter struct {
@@ -38,7 +38,7 @@ func (r *catalogTestReporter) Checkpoint(any) error                       { retu
 func (r *catalogTestReporter) IsCanceled() bool                           { return false }
 func (r *catalogTestReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *catalogTestReporter) SetCurrentItem(string)                      {}
-func (r *catalogTestReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r *catalogTestReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, r)
 }
 

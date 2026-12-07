@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"os"
 	"slices"
@@ -22,7 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -920,7 +921,7 @@ func (p *Plugin) runTrashCleanup(ctx context.Context, _ json.RawMessage, reporte
 	_, err := runTrashCleanupCore(ctx, trashCleanupEnv{
 		t6g3Base: p.t6g3HeadBase(ctx, reporter, true),
 		StoreResult: func(payload TrashCleanupResult) error {
-			return opsregistry.ReporterSetResult(reporter, payload)
+			return opreport.ReporterSetResult(reporter, payload)
 		},
 	})
 	return err

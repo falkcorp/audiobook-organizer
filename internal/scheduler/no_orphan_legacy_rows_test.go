@@ -8,6 +8,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"testing"
 	"time"
@@ -92,7 +93,7 @@ func TestScheduledTasksDoNotWriteOrphanLegacyRows(t *testing.T) {
 				ResumePolicy: opsregistry.ResumeDrop,
 				Liveness:     opsregistry.LivenessManual,
 				Timeout:      0,
-				Run: func(context.Context, json.RawMessage, opsregistry.Reporter) error {
+				Run: func(context.Context, json.RawMessage, opreport.Reporter) error {
 					return nil
 				},
 			}))

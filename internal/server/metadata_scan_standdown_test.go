@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"sync/atomic"
 	"testing"
@@ -50,7 +51,7 @@ func (r *sdReporter) Checkpoint(any) error                       { return nil }
 func (r *sdReporter) IsCanceled() bool                           { return false }
 func (r *sdReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *sdReporter) SetCurrentItem(string)                      {}
-func (r *sdReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r *sdReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, r)
 }
 

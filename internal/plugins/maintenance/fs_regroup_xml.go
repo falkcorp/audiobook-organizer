@@ -42,6 +42,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -64,7 +65,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
@@ -1040,7 +1041,7 @@ func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, scan ScanCo
 	if want[fsCatLayout] {
 		return res, errors.New(fsLayoutApplyRefusal)
 	}
-	opID := registry.ReporterOpID(reporter)
+	opID := opreport.ReporterOpID(reporter)
 	if opID == "" {
 		return res, fmt.Errorf("fs-regroup-xml: no operation id to record the undo ledger under; refusing to apply")
 	}
@@ -1417,7 +1418,7 @@ func (a *fsApplier) renumberFragmentTracks(ctx context.Context, survivorID, fold
 	}
 	rowFailed := false
 	_, err = a.store.UpdateBookFiles(ctx, toWrite, func(i int, applied bool) {
-		registry.TouchLiveness(a.reporter)
+		opreport.TouchLiveness(a.reporter)
 		f := toWrite[i]
 		if !applied {
 			rowFailed = true

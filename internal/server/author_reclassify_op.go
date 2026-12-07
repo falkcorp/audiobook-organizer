@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"time"
@@ -60,7 +61,7 @@ func (s *Server) authorReclassifyDef() opsregistry.OperationDef {
 		ConcurrencyKey: "entities.author-merge",
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p authorReclassifyOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -68,7 +69,7 @@ func (s *Server) authorReclassifyDef() opsregistry.OperationDef {
 				}
 			}
 			progress := registryProgressAdapter{r: reporter}
-			opID := opsregistry.ReporterOpID(reporter)
+			opID := opreport.ReporterOpID(reporter)
 			msg, err := s.runAuthorReclassify(ctx, opID, p.AuthorID)
 			if err != nil {
 				_ = progress.Log("error", err.Error(), nil)

@@ -9,13 +9,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
@@ -125,7 +126,7 @@ func (p *Plugin) runChaptersVerify(ctx context.Context, raw json.RawMessage, rep
 		}
 	}
 	res, err := runChaptersVerifyHead(ctx, params, env, reporter)
-	if serr := opsregistry.ReporterSetResult(reporter, res); serr != nil {
+	if serr := opreport.ReporterSetResult(reporter, res); serr != nil {
 		_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("could not persist result data: %v", serr))
 	}
 	return err

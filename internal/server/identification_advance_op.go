@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"strings"
 	"time"
@@ -122,7 +124,7 @@ type identAdvanceItemStore interface {
 	identification.ItemStore
 }
 
-func (s *Server) runIdentificationAdvanceOp(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) runIdentificationAdvanceOp(ctx context.Context, raw json.RawMessage, reporter opreport.Reporter) error {
 	var p identificationAdvanceParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
@@ -319,10 +321,10 @@ func identFetchResultOf(res CandidateResult, skipStatus func() string) identific
 // counter, so it is race-free in the worker goroutines that call it.
 // ProgressOffset/ProgressTotal make the bar count the books advanced so far
 // in this run; the set's size is unknown until it is drained.
-func identAdvanceRunOptions(adv identification.Advance, page []identification.Mark, done int) opsregistry.RunItemsOptions {
-	return opsregistry.RunItemsOptions{
+func identAdvanceRunOptions(adv identification.Advance, page []identification.Mark, done int) taskkit.ItemsOptions {
+	return taskkit.ItemsOptions{
 		Concurrency:    adv.Concurrency,
-		ErrMode:        opsregistry.ErrModeCollect,
+		ErrMode:        taskkit.ErrModeCollect,
 		ProgressOffset: done,
 		ProgressTotal:  done + len(page),
 		Label:          func(i, _ int) string { return adv.Label(page[i]) },
@@ -337,7 +339,7 @@ func identAdvanceItemsOptions(adv identification.Advance, page []identification.
 	o := identAdvanceRunOptions(adv, page, done)
 	return t7ItemsOptions{
 		Concurrency:   o.Concurrency,
-		CollectErrors: o.ErrMode == opsregistry.ErrModeCollect,
+		CollectErrors: o.ErrMode == taskkit.ErrModeCollect,
 		ProgressBase:  o.ProgressOffset,
 		ProgressTotal: o.ProgressTotal,
 		PureLabel:     o.Label,

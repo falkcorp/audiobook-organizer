@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"slices"
 	"strings"
@@ -70,7 +71,7 @@ func (e t7Env) progress(current, total int, msg string) {
 func (e t7Env) reporter() t7ProgressReporter { return t7ProgressReporter{env: e} }
 
 // t7HeadEnv fills the env from HEAD's Reporter.
-func t7HeadEnv(rep opsregistry.Reporter) t7Env {
+func t7HeadEnv(rep opreport.Reporter) t7Env {
 	return t7Env{
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
 			_ = rep.Log(level, msg, attrs...)
@@ -165,7 +166,7 @@ func t7Rebind(ctx context.Context, env t7Env, h t7Hold) (context.Context, t7Env)
 // t7HeadStandDown is HEAD's acquire for the metadata-applying ops:
 // opsregistry.HoldScanStandDown over the scan gate, keyed by the run's own id
 // and renewed on every progress stamp. A nil gate holds nothing (tests).
-func t7HeadStandDown(gate opsregistry.ScanStandDownGate, rep opsregistry.Reporter) t7StandDown {
+func t7HeadStandDown(gate opsregistry.ScanStandDownGate, rep opreport.Reporter) t7StandDown {
 	return func(ctx context.Context, reason string) (t7Hold, error) {
 		hold, err := opsregistry.HoldScanStandDown(ctx, gate, rep, reason)
 		if err != nil {

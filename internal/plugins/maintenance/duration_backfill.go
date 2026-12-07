@@ -83,6 +83,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"io/fs"
 	"log/slog"
 	"math"
@@ -96,7 +97,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -313,7 +314,7 @@ func recordSegmentProbeFailures(ctx context.Context, store segmentFailureWriter,
 			wrote = true
 			return nil
 		})
-		registry.TouchLiveness(reporter)
+		opreport.TouchLiveness(reporter)
 		switch {
 		case err != nil:
 			errs++
@@ -1247,7 +1248,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			lastSegLog := time.Now()
 			_, uErr := env.Writer.UpdateBookFiles(ctx, rows, func(i int, _ bool) {
 				// A row write just finished: real work, so stamp liveness.
-				registry.TouchLiveness(reporter)
+				opreport.TouchLiveness(reporter)
 				if time.Since(lastSegLog) >= reextractSegmentProgressInterval {
 					total := totalBooks
 					if total == 0 {

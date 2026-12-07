@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"slices"
 	"sort"
 	"sync"
@@ -221,7 +222,7 @@ const checkpointField = "_ops_checkpoint"
 
 // runV3 is a v3 def's Run: it builds the run context and drives the kind.
 func (r *Registry) runV3(ctx context.Context, c ops.Compiled, od OperationDef, params json.RawMessage, rep Reporter) error {
-	opID := ReporterOpID(rep)
+	opID := opreport.ReporterOpID(rep)
 	mode := ops.Live
 	if !c.Common.Effects.IsReadOnly() {
 		// Omitted mode is Preview for every def that writes.
@@ -300,7 +301,7 @@ func (r *Registry) runV3(ctx context.Context, c ops.Compiled, od OperationDef, p
 		return fmt.Errorf("registry: v3 def %s has nothing to run", c.ID)
 	}
 	if len(result) > 0 && rep != nil {
-		if serr := ReporterSetResult(rep, result); serr != nil {
+		if serr := opreport.ReporterSetResult(rep, result); serr != nil {
 			err = errors.Join(err, serr)
 		}
 	}
@@ -427,7 +428,7 @@ func (h *v3Host) Progress(done int64, total ops.Total, note string) {
 
 func (h *v3Host) Touch() {
 	if h.rep != nil {
-		TouchLiveness(h.rep)
+		opreport.TouchLiveness(h.rep)
 	}
 }
 

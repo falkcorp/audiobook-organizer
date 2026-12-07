@@ -1,50 +1,25 @@
 // file: internal/operations/registry/pause_gate.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 5e81c3f7-92a4-4d16-8b0e-6c7f2a91d340
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package registry
 
 import (
-	"context"
 	"encoding/json"
 	"sync"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
-// Operator pause: drain in-flight items, hold before dispatching new ones.
+// Operator pause: HEAD's control to hold item dispatch across running ops
+// (owner, 2026-09-20: "allow current tasks in the operation to complete and
+// hold before assigning any new ones").
 //
-// WHAT IT IS NOT. This is not cancel, and it is not the scan stand-down.
-// Cancel ends a run. The scan stand-down is an INTERNAL gate an apply op takes
-// so library.scan cannot rewrite files underneath it; it names one def, carries
-// a lease, and releases itself. This gate is an OPERATOR control over every op
-// that dispatches items, it names no def, and nothing releases it but a resume.
-//
-// SEMANTICS (owner, 2026-09-20): "allow current tasks in the operation to
-// complete and hold before assigning any new ones." An item already inside its
-// callback runs to completion. The next item parks at the gate. Scope is items
-// within running ops — the dispatcher still starts new operations and the
-// scheduler still fires, which the owner chose deliberately.
-//
-// WHY IT STAMPS LIVENESS WHILE PARKED. watchdog.go's defaultProgressTimeout is
-// 5 minutes: an op that reports nothing for that long is reaped as stuck. A
-// gate that merely blocked would therefore turn "pause" into "cancel after five
-// minutes" — the precise opposite of the request. Wait keeps the op's liveness
-// clock stamped and its current-item label honest ("paused — holding before
-// item N") for as long as it is held.
-//
-// WHERE IT IS CALLED FROM. run_items.go's runOne, BEFORE the per-item
-// context.WithTimeout. Gating after that timeout starts would make every item
-// resumed from a pause longer than PerItemTimeout (3m on the batch apply) fail
-// with DeadlineExceeded.
-//
-// COVERAGE, HONESTLY. Only ops that dispatch through RunItems can park here —
-// 60 files, including acoustid.window-backfill and metadata.batch-apply-cached.
-// An op with a single long-running body and no item loop (library.scan above
-// all) has no safe generic seam and does NOT pause; the API says so rather than
-// implying otherwise.
+// RETIRED. The holding half was registry.RunItems' per-item Wait, deleted in
+// F5-18 slice 5 with the batch runner's check; the pause and resume routes
+// were deleted at the tasks flip. What stays is the persisted marker and the
+// read model GET /operations/pause serves, until the gate is deleted with the
+// registry.
 
 // pauseSettingKey is the SettingsStore key holding the persisted marker. The
 // pause survives a restart on purpose (owner choice): a reboot or a deploy must
@@ -134,74 +109,14 @@ func (g *pauseGate) State() PauseState {
 	return st
 }
 
-// pauseLivenessInterval is how often a parked dispatch stamps the op's liveness
-// clock. Comfortably inside watchdog.go's 5-minute defaultProgressTimeout, and
-// cheap: it is one stamp per parked item per interval, not a busy loop.
-const pauseLivenessInterval = 30 * time.Second
-
-// Wait parks until the gate is released or ctx ends.
-//
-// It returns ctx.Err() on cancellation, so a paused op stays cancellable — an
-// operator who changes their mind does not have to resume before cancelling.
-// It returns nil when the gate is open or was released.
-//
-// rep may be nil (tests); when present, Wait stamps liveness and labels the op
-// so the UI shows a deliberate hold rather than a stall.
-func (g *pauseGate) Wait(ctx context.Context, rep taskkit.ItemsReporter, label string) error {
-	g.mu.Lock()
-	ch := g.ch
-	g.mu.Unlock()
-	if ch == nil {
-		return nil // open: the common path allocates nothing and does not block
-	}
-
-	pauseWaiting.mu.Lock()
-	pauseWaiting.n++
-	pauseWaiting.mu.Unlock()
-	defer func() {
-		pauseWaiting.mu.Lock()
-		pauseWaiting.n--
-		pauseWaiting.mu.Unlock()
-	}()
-
-	if rep != nil {
-		rep.SetCurrentItem("paused — holding before " + label)
-		touchItemsLiveness(rep)
-	}
-
-	tick := time.NewTicker(pauseLivenessInterval)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ch:
-			return nil
-		case <-tick.C:
-			// The whole reason this loop exists. Without it the watchdog reaps
-			// the op as stuck and the pause becomes a delayed cancel.
-			if rep != nil {
-				touchItemsLiveness(rep)
-			}
-			// Re-read: a Resume followed by a new Pause swaps the channel, and
-			// a waiter parked on the old closed one would spin.
-			g.mu.Lock()
-			cur := g.ch
-			g.mu.Unlock()
-			if cur == nil {
-				return nil
-			}
-			ch = cur
-		}
-	}
-}
-
-// globalPauseGate is the process-wide instance. Package-level because RunItems
-// is a free function reached from 60 call sites that hold no Registry pointer.
+// globalPauseGate is the process-wide instance. Nothing parks on it any more:
+// registry.RunItems, which waited on it before each item, went with F5-18
+// slice 5, and the pause and resume routes went with the tasks flip. It keeps
+// the persisted state GET /operations/pause reports until the gate is deleted.
 var globalPauseGate = &pauseGate{}
 
-// PauseOperations holds item dispatch across every op that uses RunItems and
-// persists the marker. The returned error is the PERSIST result only: the hold
+// PauseOperations records the pause and persists the marker. No work item
+// waits on it (see globalPauseGate). The returned error is the PERSIST result only: the hold
 // is always in effect when this returns.
 func PauseOperations(reason, by string) error {
 	globalPauseGate.Pause(reason, by)
@@ -289,11 +204,4 @@ func RestorePauseState(ss standDownPersister) (bool, error) {
 	}
 	globalPauseGate.mu.Unlock()
 	return true, nil
-}
-
-// touchItemsLiveness is TouchLiveness for RunItems' narrower reporter.
-func touchItemsLiveness(rep taskkit.ItemsReporter) {
-	if t, ok := rep.(LivenessToucher); ok {
-		t.TouchLiveness()
-	}
 }

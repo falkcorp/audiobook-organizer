@@ -9,11 +9,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -66,7 +67,7 @@ func (p *Plugin) runAuthorityBuild(ctx context.Context, raw json.RawMessage, rep
 	}
 	out, err := runAuthorityBuildCore(ctx, params, dryRun, env, time.Now())
 	if out != nil {
-		if serr := registry.ReporterSetResult(reporter, out.Result); serr != nil && err == nil {
+		if serr := opreport.ReporterSetResult(reporter, out.Result); serr != nil && err == nil {
 			err = fmt.Errorf("%s: store result: %w", authorityBuildOpID, serr)
 		}
 	}

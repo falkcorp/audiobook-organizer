@@ -8,6 +8,7 @@ package registry
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"testing"
@@ -93,7 +94,7 @@ func newResultReporter(t *testing.T, opID string) (*dbReporter, *capturedResult)
 func TestReporterSetResult_UnsupportedReporterErrors(t *testing.T) {
 	var rep Reporter = stubResultlessReporter{}
 
-	err := ReporterSetResult(rep, map[string]int{"x": 1})
+	err := opreport.ReporterSetResult(rep, map[string]int{"x": 1})
 
 	require.Error(t, err, "a reporter that cannot persist results must not silently drop them")
 	require.Contains(t, err.Error(), "cannot persist results")
@@ -108,7 +109,7 @@ func TestReporterSetResult_DelegatesToResultSetter(t *testing.T) {
 	r, capture := newResultReporter(t, "op-set-1")
 
 	payload := map[string]any{"suggestions": 41879, "mode": "groups"}
-	require.NoError(t, ReporterSetResult(r, payload))
+	require.NoError(t, opreport.ReporterSetResult(r, payload))
 
 	require.Equal(t, 1, capture.calls, "the store must be written exactly once")
 	require.Equal(t, "op-set-1", capture.id, "the result must be keyed by the reporter's own op id")

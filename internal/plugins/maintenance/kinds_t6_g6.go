@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 
@@ -19,7 +20,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -272,8 +273,8 @@ type t6g6ReporterSink struct {
 }
 
 var (
-	_ sdk.Reporter                = t6g6ReporterSink{}
-	_ opsregistry.LivenessToucher = t6g6ReporterSink{}
+	_ sdk.Reporter             = t6g6ReporterSink{}
+	_ opreport.LivenessToucher = t6g6ReporterSink{}
 )
 
 func (s t6g6ReporterSink) UpdateProgress(current, total int, msg string) error {

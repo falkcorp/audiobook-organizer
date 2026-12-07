@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
@@ -159,7 +160,7 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 		ConcurrencyKey:  concurrencyKey,
 		Permissions:     []auth.Permission{required},
 		Capabilities:    policy.Capabilities,
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			// Params may legitimately be empty (a requeue re-enqueues with nil)
 			// or lack dry_run. Either way the run takes the dry_run the job
 			// ADVERTISES, exactly as the HTTP dispatcher does -- never Go's zero
@@ -206,7 +207,7 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 			//
 			// Same shape as maintenance.window, which made this move first
 			// (scheduler_maintenance_window_op.go, deleted at the F5-18 flip).
-			opID := opsregistry.ReporterOpID(reporter)
+			opID := opreport.ReporterOpID(reporter)
 
 			// Warn BEFORE the id is threaded into ctx, not merely before the
 			// activity summary. An empty id disables far more than the summary:
@@ -242,7 +243,7 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 			// GET /operations/:id/result serves; ReporterSetResult errors rather
 			// than dropping it when the reporter cannot persist results.
 			ctx = maintenance.WithResultSetter(ctx, func(v any) error {
-				return opsregistry.ReporterSetResult(reporter, v)
+				return opreport.ReporterSetResult(reporter, v)
 			})
 
 			progress := registryProgressAdapter{r: reporter}

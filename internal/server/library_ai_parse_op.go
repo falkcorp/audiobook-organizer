@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"time"
 
@@ -179,7 +180,7 @@ func (s *Server) libraryAIParseDef() opsregistry.OperationDef {
 			opsregistry.CapNetworkOpenAI,
 			opsregistry.CapNetworkGeneric,
 		},
-		Run: func(ctx context.Context, params json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, params json.RawMessage, reporter opreport.Reporter) error {
 			var p libraryAIParseParams
 			if len(params) > 0 {
 				if err := json.Unmarshal(params, &p); err != nil {

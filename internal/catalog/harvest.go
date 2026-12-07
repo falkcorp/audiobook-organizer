@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"math"
 	"slices"
@@ -23,7 +25,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 var harvestLog = logger.New("catalog-harvest")
@@ -749,7 +750,7 @@ func (z *zeroLedger) judge() (v zeroVerdict, zeros, pop int, scope string) {
 // run at a time and a run gives each author to one worker. It guards against
 // a direct harvestAuthor call (tests) or a future change to that key, landing a
 // newer result that a stale settle would overwrite.
-func (h *Harvester) settleZero(reporter registry.Reporter, z *zeroLedger, tally *Tally) error {
+func (h *Harvester) settleZero(reporter opreport.Reporter, z *zeroLedger, tally *Tally) error {
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	tally.ZeroTotal.Store(int64(len(z.obs)))
@@ -885,7 +886,7 @@ type RunOptions struct {
 // instead of letting every remaining author make one doomed request and be
 // written failed: authors not yet started keep their previous state (and
 // stay due), and Run returns ErrProviderStandDown.
-func (h *Harvester) Run(parent context.Context, reporter registry.Reporter, authors []ScopeAuthor, opt RunOptions) (*Tally, error) {
+func (h *Harvester) Run(parent context.Context, reporter opreport.Reporter, authors []ScopeAuthor, opt RunOptions) (*Tally, error) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	var standDown atomic.Bool
@@ -897,9 +898,9 @@ func (h *Harvester) Run(parent context.Context, reporter registry.Reporter, auth
 	if every <= 0 {
 		every = 30 * time.Second
 	}
-	touch := func() { registry.TouchLiveness(reporter) }
+	touch := func() { opreport.TouchLiveness(reporter) }
 
-	err := registry.RunItems(ctx, reporter, authors, func(ctx context.Context, a ScopeAuthor) error {
+	err := taskkit.RunItems(ctx, reporter, authors, func(ctx context.Context, a ScopeAuthor) error {
 		// An author dispatched after a stand-down must not be attempted: an
 		// attempt would overwrite its state with a cancellation failure.
 		if err := ctx.Err(); err != nil {
@@ -934,9 +935,9 @@ func (h *Harvester) Run(parent context.Context, reporter registry.Reporter, auth
 			ckptMu.Unlock()
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: h.Cfg.Concurrency,
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label: func(i, total int) string {
 			return fmt.Sprintf("Authors %d/%d (%s)", tally.Done.Load(), total, tally.Summary())
 		},

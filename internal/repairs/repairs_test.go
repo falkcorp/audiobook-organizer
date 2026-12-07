@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -23,7 +24,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // ---- fakes ----
@@ -147,7 +147,7 @@ func (nopReporter) Log(_ slog.Level, _ string, _ ...slog.Attr) error { return ni
 func (nopReporter) Logger() *slog.Logger                             { return slog.Default() }
 func (nopReporter) Checkpoint(_ any) error                           { return nil }
 func (nopReporter) IsCanceled() bool                                 { return false }
-func (r nopReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r nopReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, r)
 }
 func (nopReporter) Trigger(_ context.Context, _ string, _ any) error { return nil }

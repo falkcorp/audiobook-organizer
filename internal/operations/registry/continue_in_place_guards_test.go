@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"sync"
@@ -103,7 +104,7 @@ func TestContinueInPlace_YieldWithoutProgressFails(t *testing.T) {
 		quiet func(registry.Reporter)
 	}{
 		{"silent", func(registry.Reporter) {}},
-		{"liveness only", registry.TouchLiveness},
+		{"liveness only", opreport.TouchLiveness},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, store := newV3OtelRig(t, registry.Options{})

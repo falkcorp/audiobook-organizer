@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"time"
 
 	"github.com/falkcorp/mediacore/rbac"
@@ -132,7 +133,7 @@ func (s *Server) reconcileScanDef() opsregistry.OperationDef {
 		// iTunes trees, and reads files to hash them. The retired op declared it;
 		// this def did not.
 		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapFilesRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			// The retired nightly op was enqueued with no params at all, and its id
 			// still resolves here, so an empty payload is a valid call.
 			var p reconcileScanOpParams
@@ -241,7 +242,7 @@ func (s *Server) reconcileApplyDef() opsregistry.OperationDef {
 		ConcurrencyKey: "reconcile.apply",
 		Permissions:    []auth.Permission{auth.PermSettingsManage},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p reconcileApplyOpParams
 			if err := json.Unmarshal(rawParams, &p); err != nil {
 				return fmt.Errorf("reconcile.apply: decode params: %w", err)

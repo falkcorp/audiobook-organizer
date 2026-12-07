@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"maps"
 	"os"
@@ -21,7 +22,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -384,7 +385,7 @@ func (a *fileIntroAccum) flush(done bool) {
 }
 
 func fileIntroRunID(reporter sdk.Reporter) string {
-	if id := registry.ReporterOpID(reporter); id != "" {
+	if id := opreport.ReporterOpID(reporter); id != "" {
 		return id
 	}
 	return "run-" + time.Now().UTC().Format(time.RFC3339)

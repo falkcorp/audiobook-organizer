@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -157,11 +158,11 @@ func newClaimFixture(t *testing.T) *claimFixture {
 	// needs a live run (f.startRegistry); every other cell uses queued rows.
 	reg := opsregistry.NewWithOptions(store, slog.New(slog.DiscardHandler), 1,
 		opsregistry.Options{AbandonGrace: 50 * time.Millisecond})
-	noop := func(context.Context, json.RawMessage, opsregistry.Reporter) error { return nil }
+	noop := func(context.Context, json.RawMessage, opreport.Reporter) error { return nil }
 	// maintenance.window's Run: returns at once unless a cell set holdRun, in
 	// which case it reports that it started and then ignores its context until
 	// holdRun closes.
-	windowRun := func(context.Context, json.RawMessage, opsregistry.Reporter) error {
+	windowRun := func(context.Context, json.RawMessage, opreport.Reporter) error {
 		if f.holdRun != nil {
 			f.runStarted <- struct{}{}
 			<-f.holdRun

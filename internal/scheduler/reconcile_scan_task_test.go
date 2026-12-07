@@ -8,6 +8,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"testing"
 
@@ -46,7 +47,7 @@ func TestReconcileScanTask_EnqueuesSurvivorWithEmptyParams(t *testing.T) {
 	require.NoError(t, reg.RegisterOp(opsregistry.OperationDef{
 		ID: "reconcile.scan", FormerIDs: []string{"maintenance.reconcile-scan"}, Plugin: "test",
 		ResumePolicy: opsregistry.ResumeDrop, Liveness: opsregistry.LivenessManual,
-		Run: func(context.Context, json.RawMessage, opsregistry.Reporter) error { return nil },
+		Run: func(context.Context, json.RawMessage, opreport.Reporter) error { return nil },
 	}))
 	deps := testDeps()
 	deps.Store = func() SchedulerStore { return store }

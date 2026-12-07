@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -120,7 +121,7 @@ func (s *Server) aiAuthorScanDef() opsregistry.OperationDef {
 		Permissions:  []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapNetworkOpenAI},
 
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p aiAuthorScanParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -169,4 +170,4 @@ func (s *Server) aiAuthorScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.S
 // pipeline's ProgressSink. The two are declared in packages that do not import
 // each other — aiscan deliberately stays free of the operations layer — so
 // nothing else would catch a drift in UpdateProgress's signature.
-var _ aiscan.ProgressSink = (opsregistry.Reporter)(nil)
+var _ aiscan.ProgressSink = (opreport.Reporter)(nil)

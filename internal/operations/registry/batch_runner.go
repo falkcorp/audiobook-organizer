@@ -1,7 +1,7 @@
 // file: internal/operations/registry/batch_runner.go
-// version: 1.8.2
+// version: 1.8.3
 // guid: d5558a83-b2da-485c-bb5c-dba9bddea8eb
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package registry
 
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"maps"
 	"runtime/debug"
@@ -287,7 +288,7 @@ func runBatch(ctx context.Context, cfg batchConfig) (ops.Summary, json.RawMessag
 		// person chooses again, so Finish runs once, in the attempt that ends
 		// the run.
 		if cfg.rep != nil {
-			TouchLiveness(cfg.rep)
+			opreport.TouchLiveness(cfg.rep)
 		}
 		b.settleStop()
 		sum := b.summary()
@@ -825,7 +826,7 @@ func (b *batchRun) runChunk(w int, ch *leasedChunk) {
 		t := b.now()
 		b.leases.set(w, func(r *workerRow) { r.heartbeat = t })
 		if b.cfg.rep != nil {
-			TouchLiveness(b.cfg.rep)
+			opreport.TouchLiveness(b.cfg.rep)
 		}
 	}
 	for j, i := range ch.items {
@@ -847,11 +848,6 @@ func (b *batchRun) runChunk(w int, ch *leasedChunk) {
 			continue
 		}
 		label := ch.set.Label(i)
-		if globalPauseGate.IsPaused() {
-			if err := globalPauseGate.Wait(b.workCtx, b.cfg.rep, label); err != nil {
-				return
-			}
-		}
 		b.leases.set(w, func(r *workerRow) { r.itemIndex, r.item, r.heartbeat = j, label, b.now() })
 		b.leases.mu.Lock()
 		b.leases.current = label
@@ -974,8 +970,7 @@ func (b *batchRun) recoverCallback(where string) {
 	}
 }
 
-// runItem runs item j of the chunk with its own deadline (started after the pause gate)
-// and a fresh tally.
+// runItem runs item j of the chunk with its own deadline and a fresh tally.
 //
 // A panic in Item is recovered here and returned as the item's error, with
 // the stack logged: a worker is a bare pool goroutine, and an unrecovered

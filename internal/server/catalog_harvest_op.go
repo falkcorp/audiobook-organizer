@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"time"
 
@@ -141,7 +142,7 @@ func catalogHarvestRPS(fraction float64) float64 {
 // errCatalogDisabled is returned by Run while catalog.enabled is off.
 var errCatalogDisabled = errors.New("catalog.harvest-authors: catalog.enabled is false; enable the author catalog in settings first")
 
-func (s *Server) runCatalogHarvestOp(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) runCatalogHarvestOp(ctx context.Context, raw json.RawMessage, reporter opreport.Reporter) error {
 	cfg := config.AppConfig.Catalog
 	if err := catalogHarvestStart(cfg); err != nil {
 		return err
@@ -183,7 +184,7 @@ func catalogHarvestStart(cfg config.CatalogConfig) error {
 // test in the binary failed the run.
 //
 // It is HEAD's shell over catalogHarvestCore.
-func runCatalogHarvest(ctx context.Context, reporter opsregistry.Reporter, store database.Store, cat *database.CatalogStore,
+func runCatalogHarvest(ctx context.Context, reporter opreport.Reporter, store database.Store, cat *database.CatalogStore,
 	lister metadata.AuthorLister, throttles *metadata.ThrottleRegistry, p catalogHarvestParams, dryRun bool, cfg config.CatalogConfig) error {
 	h := headCatalogHarvest{store: store, cat: cat, lister: lister, throttles: throttles, reporter: reporter}
 	env := catalogHarvestEnv{t7Env: t7HeadEnv(reporter, !dryRun), Store: h, Writer: h}
@@ -330,7 +331,7 @@ type headCatalogHarvest struct {
 	cat       *database.CatalogStore
 	lister    metadata.AuthorLister
 	throttles *metadata.ThrottleRegistry
-	reporter  opsregistry.Reporter
+	reporter  opreport.Reporter
 }
 
 func (h headCatalogHarvest) CatalogReady() error {
@@ -479,7 +480,7 @@ func harvestMarksIdentDirty(store authorBooksLister) func(catalog.ScopeAuthor, d
 // harvest writes aliases for what it stores itself; this catches the rest. A
 // failure is logged and reported to the op log, never fails the run: aliases
 // only widen what the matcher can find.
-func backfillCatalogAliases(ctx context.Context, reporter opsregistry.Reporter, cat *database.CatalogStore, scanner authority.Scanner) {
+func backfillCatalogAliases(ctx context.Context, reporter opreport.Reporter, cat *database.CatalogStore, scanner authority.Scanner) {
 	if ctx.Err() != nil {
 		return // a cancelled run is not the place to start a pass over the catalog
 	}

@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"time"
 
@@ -346,7 +347,7 @@ func (s *Server) seriesRenameDef() opsregistry.OperationDef {
 		Writes:       []opsregistry.Resource{opsregistry.ResSeries},
 		Permissions:  []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p seriesRenameOpParams
 			if err := json.Unmarshal(rawParams, &p); err != nil {
 				return fmt.Errorf("series-rename: decode params: %w", err)

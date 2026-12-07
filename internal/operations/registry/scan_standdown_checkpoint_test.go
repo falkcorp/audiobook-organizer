@@ -1,7 +1,7 @@
 // file: internal/operations/registry/scan_standdown_checkpoint_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 1f6a9c3e-8b27-4d05-9e41-7c2d0a5b8f63
-// last-edited: 2026-09-30
+// last-edited: 2026-12-07
 
 package registry_test
 
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // A per-item loop that runs longer than the lease keeps its hold: each item's
@@ -101,7 +102,7 @@ func TestScanStandDownCheckpoint_LostHoldStopsBeforeNextWrite(t *testing.T) {
 		}
 		_ = hold.Finish(nil)
 	})
-	t.Run("RunItems", func(t *testing.T) {
+	t.Run("RunItems with the checkpoint as BeforeItem", func(t *testing.T) {
 		gate := &flakyGate{okFor: 2}
 		hold, err := registry.HoldScanStandDown(t.Context(), gate, &opReporter{id: "op-items"}, "apply")
 		if err != nil {
@@ -109,10 +110,12 @@ func TestScanStandDownCheckpoint_LostHoldStopsBeforeNextWrite(t *testing.T) {
 		}
 		var writes atomic.Int32
 		items := make([]int, 10)
-		runErr := registry.RunItems(hold.Context(), &itemsReporter{}, items, func(context.Context, int) error {
+		runErr := taskkit.RunItems(hold.Context(), &itemsReporter{}, items, func(context.Context, int) error {
 			writes.Add(1)
 			return nil
-		})
+		}, taskkit.ItemsOptions{BeforeItem: func(ctx context.Context, _ string) error {
+			return registry.ScanStandDownCheckpoint(ctx)
+		}})
 		if got := writes.Load(); got != 2 {
 			t.Fatalf("RunItems wrote %d items, want 2", got)
 		}

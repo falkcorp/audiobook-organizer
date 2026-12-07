@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func TestSetupTestServerCleanup_DrainsRunningOpBeforeReturning(t *testing.T) {
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
 		ResumePolicy:    opsregistry.ResumeDrop,
-		Run: func(_ context.Context, _ json.RawMessage, _ opsregistry.Reporter) error {
+		Run: func(_ context.Context, _ json.RawMessage, _ opreport.Reporter) error {
 			if startedOnce.CompareAndSwap(false, true) {
 				close(started)
 			}

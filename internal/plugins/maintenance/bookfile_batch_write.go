@@ -29,11 +29,12 @@ package maintenance
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"sort"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -105,7 +106,7 @@ const bookFileStatLivenessEvery = 64
 func prewriteHeartbeat(reporter sdk.Reporter, abort func() bool) func(i int) bool {
 	return prewriteHeartbeatVia(func() {
 		if reporter != nil {
-			registry.TouchLiveness(reporter)
+			opreport.TouchLiveness(reporter)
 		}
 	}, abort)
 }
@@ -251,7 +252,7 @@ type bookFileBatchOpts struct {
 func writeBookFileBatch(ctx context.Context, store bookFileBatchWriter, rows []*database.BookFile, opts bookFileBatchOpts) bookFileWriteOutcome {
 	sink := bookFileBatchSink{Touch: func() {
 		if opts.Reporter != nil {
-			registry.TouchLiveness(opts.Reporter)
+			opreport.TouchLiveness(opts.Reporter)
 		}
 	}}
 	if opts.Reporter != nil {

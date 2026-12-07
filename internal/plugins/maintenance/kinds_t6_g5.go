@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -137,11 +138,11 @@ func t6g5HeadItems(reporter sdk.Reporter) t6g5ItemsFunc {
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		opts := opsregistry.RunItemsOptions{Concurrency: o.Pool.Workers, Label: lbl}
+		opts := taskkit.ItemsOptions{Concurrency: o.Pool.Workers, Label: lbl}
 		if o.Collect {
-			opts.ErrMode = opsregistry.ErrModeCollect
+			opts.ErrMode = taskkit.ErrModeCollect
 		}
-		return opsregistry.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
+		return taskkit.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
 	}
 }
 
@@ -194,7 +195,7 @@ func t6g5ReporterBase(ctx context.Context, reporter sdk.Reporter, live bool) t6g
 		Log:      func(level slog.Level, msg string) { _ = reporter.Log(level, msg) },
 		Logger:   reporter.Logger(),
 		Progress: func(done, total int, msg string) { _ = reporter.UpdateProgress(done, total, msg) },
-		Touch:    func() { opsregistry.TouchLiveness(reporter) },
+		Touch:    func() { opreport.TouchLiveness(reporter) },
 		OpID:     t6g5HeadOpID(ctx, reporter),
 	}
 }
@@ -202,7 +203,7 @@ func t6g5ReporterBase(ctx context.Context, reporter sdk.Reporter, live bool) t6g
 // t6g5HeadOpID is the operation ID HEAD's report names carry: the reporter's,
 // else the run context's.
 func t6g5HeadOpID(ctx context.Context, reporter sdk.Reporter) string {
-	if id := opsregistry.ReporterOpID(reporter); id != "" {
+	if id := opreport.ReporterOpID(reporter); id != "" {
 		return id
 	}
 	return ctxOpID(ctx)

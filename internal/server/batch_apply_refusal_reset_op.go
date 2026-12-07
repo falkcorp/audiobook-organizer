@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"time"
@@ -170,7 +171,7 @@ func (s *Server) batchApplyRefusalsResetDef() opsregistry.OperationDef {
 		Preview:        opsregistry.PreviewSpec{Params: batchApplyRefusalsResetParams{}},
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, raw json.RawMessage, reporter opreport.Reporter) error {
 			var p batchApplyRefusalsResetParams
 			if len(raw) > 0 {
 				if err := json.Unmarshal(raw, &p); err != nil {

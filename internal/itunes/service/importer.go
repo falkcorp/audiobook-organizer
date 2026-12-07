@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -32,7 +34,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
@@ -1140,7 +1142,7 @@ func (imp *Importer) enrichImportedBooks(ctx context.Context, bookIDs []string, 
 
 	reporter := &loggerReporterAdapter{log: log}
 
-	runErr := registry.RunItems(enrichCtx, reporter, toEnrich, func(itemCtx context.Context, book *database.BookCore) error {
+	runErr := taskkit.RunItems(enrichCtx, reporter, toEnrich, func(itemCtx context.Context, book *database.BookCore) error {
 		// The import picks no book one by one: Unattended, so a book that is
 		// retired by now is refused rather than written to.
 		resp, err := imp.mfs.FetchMetadataForBook(itemCtx, book.ID, metafetch.Unattended)
@@ -1212,7 +1214,7 @@ func (imp *Importer) enrichImportedBooks(ctx context.Context, bookIDs []string, 
 			log.Info("Enriched %d books so far", n)
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: imp.enrichConcurrency(),
 	})
 	if runErr != nil {
@@ -1372,7 +1374,7 @@ func (imp *Importer) organizeImportedBooks(ctx context.Context, bookIDs []string
 
 	reporter := &loggerReporterAdapter{log: log}
 
-	runErr := registry.RunItems(ctx, reporter, toOrganize, func(_ context.Context, bookID string) error {
+	runErr := taskkit.RunItems(ctx, reporter, toOrganize, func(_ context.Context, bookID string) error {
 		book, err := imp.store.GetBookByID(bookID)
 		if err != nil || book == nil {
 			log.Warn("Failed to read book %s for organize: %v", bookID, err)
@@ -1440,7 +1442,7 @@ func (imp *Importer) organizeImportedBooks(ctx context.Context, bookIDs []string
 		organized++
 		mu.Unlock()
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: imp.organizeConcurrency(),
 	})
 	if runErr != nil {
@@ -1557,7 +1559,7 @@ func (a *loggerReporterAdapter) IsCanceled() bool {
 	return a.log.IsCanceled()
 }
 
-func (a *loggerReporterAdapter) RunPhase(ctx context.Context, name string, fn func(context.Context, registry.Reporter) error) error {
+func (a *loggerReporterAdapter) RunPhase(ctx context.Context, name string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, a)
 }
 

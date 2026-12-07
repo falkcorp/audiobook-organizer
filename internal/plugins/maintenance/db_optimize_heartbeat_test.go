@@ -31,6 +31,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"sync"
@@ -41,7 +42,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -67,7 +68,7 @@ func (r *heartbeatReporter) Log(_ slog.Level, _ string, _ ...slog.Attr) error { 
 func (r *heartbeatReporter) Logger() *slog.Logger                             { return slog.Default() }
 func (r *heartbeatReporter) Checkpoint(_ any) error                           { return nil }
 func (r *heartbeatReporter) IsCanceled() bool                                 { return false }
-func (r *heartbeatReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *heartbeatReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(context.Background(), r)
 }
 func (r *heartbeatReporter) Trigger(_ context.Context, _ string, _ any) error { return nil }

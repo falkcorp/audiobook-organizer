@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"path/filepath"
 	"regexp"
@@ -30,7 +32,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/matcher"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -3316,7 +3318,7 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 			progress("scan", done, progTotal)
 		}
 	}
-	err = registry.RunItems(ctx, &progressCallbackReporter{progress: layer1Progress}, layer1Indices,
+	err = taskkit.RunItems(ctx, &progressCallbackReporter{progress: layer1Progress}, layer1Indices,
 		func(_ context.Context, i int) error {
 			book := books[i]
 			// checkExactFileHash/checkExactISBN/checkExactTitle/checkDurationMatch
@@ -3351,7 +3353,7 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 			}
 			return nil
 		},
-		registry.RunItemsOptions{Concurrency: runtime.NumCPU()},
+		taskkit.ItemsOptions{Concurrency: runtime.NumCPU()},
 	)
 	if err != nil {
 		return err
@@ -3471,7 +3473,7 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 	// change made mid-scan is still worth a follow-up rescore once the scan
 	// finishes.
 	scanScoreCfg := de.ScoreConfig()
-	err = registry.RunItems(ctx, &progressCallbackReporter{progress: scoreProgress}, scoreIndices,
+	err = taskkit.RunItems(ctx, &progressCallbackReporter{progress: scoreProgress}, scoreIndices,
 		func(ctx context.Context, i int) error {
 			book := books[i]
 			authorName := ""
@@ -3491,7 +3493,7 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 			}
 			return nil
 		},
-		registry.RunItemsOptions{Concurrency: runtime.NumCPU()},
+		taskkit.ItemsOptions{Concurrency: runtime.NumCPU()},
 	)
 	if err != nil {
 		return err
@@ -4976,7 +4978,7 @@ func (de *Engine) AcoustIDScan(ctx context.Context, progress func(done, total in
 	}
 
 	total := len(books)
-	err = registry.RunItems(ctx, &progressCallbackReporter{progress: progress}, books,
+	err = taskkit.RunItems(ctx, &progressCallbackReporter{progress: progress}, books,
 		func(_ context.Context, book database.BookCore) error {
 			files, err := de.bookStore.GetBookFiles(book.ID)
 			if err != nil {
@@ -5097,7 +5099,7 @@ func (de *Engine) AcoustIDScan(ctx context.Context, progress func(done, total in
 			}
 			return nil
 		},
-		registry.RunItemsOptions{Concurrency: runtime.NumCPU()},
+		taskkit.ItemsOptions{Concurrency: runtime.NumCPU()},
 	)
 	if err != nil {
 		return err
@@ -5239,12 +5241,12 @@ func (de *Engine) BookSignatureScan(ctx context.Context, progress func(done, tot
 	for i := range indices {
 		indices[i] = i
 	}
-	err = registry.RunItems(ctx, &progressCallbackReporter{progress: progress}, indices,
+	err = taskkit.RunItems(ctx, &progressCallbackReporter{progress: progress}, indices,
 		func(_ context.Context, i int) error {
 			scanOuter(i)
 			return nil
 		},
-		registry.RunItemsOptions{Concurrency: runtime.NumCPU()},
+		taskkit.ItemsOptions{Concurrency: runtime.NumCPU()},
 	)
 	if err != nil {
 		return err
@@ -5288,7 +5290,7 @@ func (p *progressCallbackReporter) Checkpoint(_ any) error                      
 func (p *progressCallbackReporter) IsCanceled() bool                                 { return false }
 func (p *progressCallbackReporter) SetCurrentItem(_ string)                          {}
 
-func (p *progressCallbackReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (p *progressCallbackReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, p)
 }
 

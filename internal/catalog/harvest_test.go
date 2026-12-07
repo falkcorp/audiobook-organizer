@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +28,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // TestMain lifts the process-wide Audible token bucket (2 req/s built in)
@@ -413,7 +413,7 @@ func (r *fakeReporter) Checkpoint(any) error                       { r.mu.Lock()
 func (r *fakeReporter) IsCanceled() bool                           { return false }
 func (r *fakeReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *fakeReporter) SetCurrentItem(string)                      {}
-func (r *fakeReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *fakeReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, r)
 }
 

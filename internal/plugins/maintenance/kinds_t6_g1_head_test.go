@@ -8,6 +8,8 @@ package maintenance
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -37,7 +39,8 @@ func (p *Plugin) t6g1HeadHold(rep sdk.Reporter) func(ctx context.Context, reason
 	}
 }
 
-// t6g1HeadItems is HEAD's pool: registry.RunItems over the indexes.
+// t6g1HeadItems is HEAD's pool: taskkit.RunItems over the indexes, renewing
+// HEAD's scan stand-down hold (when ctx carries one) before each item.
 func t6g1HeadItems(rep sdk.Reporter) t6g1ItemsFunc {
 	return func(ctx context.Context, n int, o t6g1ItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
@@ -48,9 +51,9 @@ func t6g1HeadItems(rep sdk.Reporter) t6g1ItemsFunc {
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return taskkit.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:       o.Concurrency,
 			ProgressOffset:    o.ProgressBase,
 			ProgressTotal:     o.ProgressTotal,
@@ -59,12 +62,15 @@ func t6g1HeadItems(rep sdk.Reporter) t6g1ItemsFunc {
 			CheckpointFn:      o.CheckpointFn,
 			CheckpointStateFn: o.CheckpointState,
 			Label:             lbl,
+			BeforeItem: func(ctx context.Context, _ string) error {
+				return opsregistry.ScanStandDownCheckpoint(ctx)
+			},
 		})
 	}
 }
 
 // t6g1HeadEnv fills the env from HEAD's Reporter.
-func t6g1HeadEnv(rep opsregistry.Reporter, live bool) t6g1Env {
+func t6g1HeadEnv(rep opreport.Reporter, live bool) t6g1Env {
 	return t6g1Env{
 		Live: live,
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
@@ -75,7 +81,7 @@ func t6g1HeadEnv(rep opsregistry.Reporter, live bool) t6g1Env {
 		},
 		Canceled: rep.IsCanceled,
 		Logger:   rep.Logger(),
-		OpID:     opsregistry.ReporterOpID(rep),
+		OpID:     opreport.ReporterOpID(rep),
 	}
 }
 

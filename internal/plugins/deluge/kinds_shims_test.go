@@ -9,7 +9,7 @@
 package deluge
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -18,8 +18,8 @@ import (
 // A named function so a test runs the real options rather than a copy: an
 // omitted Concurrency is clamped to 1 by run_items.go, which is how other
 // full-library ops ended up sequential behind a worker-pool API.
-func linkRunOptions(workers int, total int, tally *linkTally) registry.RunItemsOptions {
-	return registry.RunItemsOptions{
+func linkRunOptions(workers int, total int, tally *linkTally) taskkit.ItemsOptions {
+	return taskkit.ItemsOptions{
 		Concurrency:   linkWorkers(workers),
 		ProgressTotal: total,
 		Label:         linkCounterLabel(tally),

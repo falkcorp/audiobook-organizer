@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -60,7 +61,7 @@ func checkBookStandIn(t *testing.T) (*opsregistry.Registry, <-chan []string) {
 		Batchable:    true,
 		BatchWindow:  50 * time.Millisecond,
 		BatchMaxWait: 5 * time.Second,
-		Run: func(_ context.Context, raw json.RawMessage, _ opsregistry.Reporter) error {
+		Run: func(_ context.Context, raw json.RawMessage, _ opreport.Reporter) error {
 			var p struct {
 				Subjects []database.OpSubject `json:"subjects"`
 			}

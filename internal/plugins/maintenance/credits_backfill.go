@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"maps"
 	"math"
@@ -835,10 +836,10 @@ func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, re
 		}
 	}
 	base := p.t6g3HeadBase(ctx, reporter, params.Apply)
-	base.OpID = registry.ReporterOpID(reporter)
+	base.OpID = opreport.ReporterOpID(reporter)
 	env := t6g3CreditsCoreEnv(base, repairsGuardTags(p.deps), headT6g3CBEngine{ctx: ctx, reporter: reporter, scan: p.deps})
 	env.StoreResult = func(res *creditsBackfillResult) error {
-		return registry.ReporterSetResult(reporter, res)
+		return opreport.ReporterSetResult(reporter, res)
 	}
 	_, err := creditsBackfillCore(ctx, params, env)
 	return err

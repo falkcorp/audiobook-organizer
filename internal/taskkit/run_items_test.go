@@ -1,9 +1,9 @@
-// file: internal/operations/registry/run_items_test.go
-// version: 1.0.0
+// file: internal/taskkit/run_items_test.go
+// version: 2.0.0
 // guid: b3c4d5e6-f7a8-9012-bcde-f34567890123
-// last-edited: 2026-06-22
+// last-edited: 2026-12-07
 
-package registry_test
+package taskkit_test
 
 import (
 	"context"
@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // stubReporterForItems is a minimal Reporter for RunItems tests.
@@ -38,7 +39,7 @@ func (s *stubReporterForItems) Log(_ slog.Level, _ string, _ ...slog.Attr) error
 func (s *stubReporterForItems) Logger() *slog.Logger                             { return slog.Default() }
 func (s *stubReporterForItems) Checkpoint(_ any) error                           { return nil }
 func (s *stubReporterForItems) IsCanceled() bool                                 { return false }
-func (s *stubReporterForItems) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (s *stubReporterForItems) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, s)
 }
 func (s *stubReporterForItems) Trigger(_ context.Context, _ string, _ any) error { return nil }
@@ -47,7 +48,7 @@ func TestRunItems_Sequential_AllSucceed(t *testing.T) {
 	r := &stubReporterForItems{}
 	items := []int{1, 2, 3}
 	var processed []int
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		processed = append(processed, n)
 		return nil
 	})
@@ -67,7 +68,7 @@ func TestRunItems_Sequential_FailFast(t *testing.T) {
 	items := []int{1, 2, 3}
 	var processed []int
 	errStop := errors.New("stop")
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		processed = append(processed, n)
 		if n == 2 {
 			return errStop
@@ -87,7 +88,7 @@ func TestRunItems_Sequential_CollectErrors(t *testing.T) {
 	items := []int{1, 2, 3}
 	errA := errors.New("err-1")
 	errC := errors.New("err-3")
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		if n == 1 {
 			return errA
 		}
@@ -95,7 +96,7 @@ func TestRunItems_Sequential_CollectErrors(t *testing.T) {
 			return errC
 		}
 		return nil
-	}, registry.RunItemsOptions{ErrMode: registry.ErrModeCollect})
+	}, taskkit.ItemsOptions{ErrMode: taskkit.ErrModeCollect})
 	if err == nil {
 		t.Fatal("expected a joined error")
 	}
@@ -117,10 +118,10 @@ func TestRunItems_Parallel_AllSucceed(t *testing.T) {
 		items[i] = i
 	}
 	var count atomic.Int32
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		count.Add(1)
 		return nil
-	}, registry.RunItemsOptions{Concurrency: 4})
+	}, taskkit.ItemsOptions{Concurrency: 4})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -137,7 +138,7 @@ func TestRunItems_Parallel_FailFast_CancelsRemaining(t *testing.T) {
 	}
 	errBoom := errors.New("boom")
 	var count atomic.Int32
-	err := registry.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
 		count.Add(1)
 		if n == 0 {
 			return errBoom
@@ -149,7 +150,7 @@ func TestRunItems_Parallel_FailFast_CancelsRemaining(t *testing.T) {
 		case <-time.After(500 * time.Millisecond):
 			return nil
 		}
-	}, registry.RunItemsOptions{Concurrency: 4, ErrMode: registry.ErrModeFail})
+	}, taskkit.ItemsOptions{Concurrency: 4, ErrMode: taskkit.ErrModeFail})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -161,14 +162,14 @@ func TestRunItems_Parallel_FailFast_CancelsRemaining(t *testing.T) {
 func TestRunItems_PerItemTimeout(t *testing.T) {
 	r := &stubReporterForItems{}
 	items := []int{1}
-	err := registry.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(200 * time.Millisecond):
 			return nil
 		}
-	}, registry.RunItemsOptions{PerItemTimeout: 10 * time.Millisecond})
+	}, taskkit.ItemsOptions{PerItemTimeout: 10 * time.Millisecond})
 	if err == nil {
 		t.Fatal("expected a timeout error")
 	}
@@ -183,7 +184,7 @@ func TestRunItems_ContextCancellation(t *testing.T) {
 	items := make([]int, 100)
 	var count atomic.Int32
 	cancel() // pre-cancel
-	err := registry.RunItems(ctx, r, items, func(_ context.Context, _ int) error {
+	err := taskkit.RunItems(ctx, r, items, func(_ context.Context, _ int) error {
 		count.Add(1)
 		return nil
 	})
@@ -197,7 +198,7 @@ func TestRunItems_ContextCancellation(t *testing.T) {
 
 func TestRunItems_EmptyItems(t *testing.T) {
 	r := &stubReporterForItems{}
-	err := registry.RunItems(context.Background(), r, []string{}, func(_ context.Context, _ string) error {
+	err := taskkit.RunItems(context.Background(), r, []string{}, func(_ context.Context, _ string) error {
 		return errors.New("should not be called")
 	})
 	if err != nil {
@@ -208,9 +209,9 @@ func TestRunItems_EmptyItems(t *testing.T) {
 func TestRunItems_CustomLabel(t *testing.T) {
 	r := &stubReporterForItems{}
 	items := []string{"a", "b"}
-	_ = registry.RunItems(context.Background(), r, items, func(_ context.Context, _ string) error {
+	_ = taskkit.RunItems(context.Background(), r, items, func(_ context.Context, _ string) error {
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Label: func(i, total int) string { return fmt.Sprintf("processing %d of %d", i+1, total) },
 	})
 	r.mu.Lock()

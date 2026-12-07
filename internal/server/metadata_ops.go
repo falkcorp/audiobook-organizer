@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"math/rand/v2"
 	"strings"
@@ -495,7 +496,7 @@ func (s *Server) runBulkMetadataFetchAll(
 // TODO(ADR-003 Phase 2): registryProgressAdapter cannot move to internal/server/handlers
 // because it has methods and is used across 20+ *_ops.go files in internal/server.
 // Extract it to internal/operations/registry or a dedicated adapter package in Phase 2.
-type registryProgressAdapter struct{ r opsregistry.Reporter }
+type registryProgressAdapter struct{ r opreport.Reporter }
 
 func (a registryProgressAdapter) UpdateProgress(current, total int, message string) error {
 	return a.r.UpdateProgress(current, total, message)
@@ -769,7 +770,7 @@ func (s *Server) bulkMetadataFetchDef(reg *opsregistry.Registry) opsregistry.Ope
 		DedupeSameActorOnly: true,
 		Permissions:         []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:        []opsregistry.Capability{opsregistry.CapNetworkGeneric, opsregistry.CapLibraryRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p bulkMetadataFetchV2Params
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"testing"
@@ -337,7 +338,7 @@ func seriesMergeOpTestReg(t *testing.T) *opsregistry.Registry {
 // panics loudly rather than passing silently — which is what we want from a
 // test whose subject is "what does this op report".
 type seriesMergeOpReporter struct {
-	opsregistry.Reporter
+	opreport.Reporter
 	logs []seriesMergeOpLogLine
 	// cancelAfter, when > 0, makes IsCanceled start returning true after that many
 	// checks: a cancel that lands part-way through a run.

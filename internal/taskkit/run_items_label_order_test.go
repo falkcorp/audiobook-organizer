@@ -1,9 +1,9 @@
-// file: internal/operations/registry/run_items_label_order_test.go
-// version: 1.0.0
+// file: internal/taskkit/run_items_label_order_test.go
+// version: 2.0.0
 // guid: eb5d8e94-51b8-4da9-aa2d-39810406f9d5
-// last-edited: 2026-10-04
+// last-edited: 2026-12-07
 
-package registry_test
+package taskkit_test
 
 import (
 	"context"
@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // loProgReporter records every UpdateProgress (current, message) pair in call
@@ -49,7 +50,7 @@ func (r *loProgReporter) Logger() *slog.Logger                       { return sl
 func (r *loProgReporter) Checkpoint(any) error                       { return nil }
 func (r *loProgReporter) IsCanceled() bool                           { return false }
 func (r *loProgReporter) Trigger(context.Context, string, any) error { return nil }
-func (r *loProgReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *loProgReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, r)
 }
 
@@ -107,7 +108,7 @@ func TestRunItems_ParallelLastProgressUpdateSeesAllWork(t *testing.T) {
 		return nil
 	}
 
-	err := registry.RunItems(context.Background(), rep, []int{0, 1}, fn, registry.RunItemsOptions{
+	err := taskkit.RunItems(context.Background(), rep, []int{0, 1}, fn, taskkit.ItemsOptions{
 		Concurrency: 2,
 		Label: func(i, _ int) string {
 			c := count.Load()

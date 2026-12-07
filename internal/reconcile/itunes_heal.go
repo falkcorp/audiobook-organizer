@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"net/url"
 	"os"
@@ -28,7 +30,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -943,17 +945,17 @@ func RunITunesHeal(ctx context.Context, store reconcileStore, reporter sdk.Repor
 			_ = reporter.UpdateProgress(done, total, msg)
 		},
 		// The duplicate collapse journals its undo pointers under this run.
-		OpID:   registry.ReporterOpID(reporter),
+		OpID:   opreport.ReporterOpID(reporter),
 		Writer: NewHeadHealWriter(store),
 		Items: func(ctx context.Context, n int, o HealItemsOptions, fn func(ctx context.Context, i int) error) error {
 			idx := make([]int, n)
 			for i := range idx {
 				idx[i] = i
 			}
-			return registry.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) },
-				registry.RunItemsOptions{
+			return taskkit.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) },
+				taskkit.ItemsOptions{
 					Concurrency:    HealConcurrency,
-					ErrMode:        registry.ErrModeCollect,
+					ErrMode:        taskkit.ErrModeCollect,
 					ProgressOffset: o.ProgressOffset,
 					ProgressTotal:  o.ProgressTotal,
 					Label:          o.Label,

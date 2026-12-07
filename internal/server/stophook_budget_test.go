@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -193,7 +194,7 @@ func wedgedOpRegistry(t *testing.T, release chan struct{}) *opsregistry.Registry
 		Plugin:       "test",
 		DisplayName:  "wedged op",
 		ResumePolicy: opsregistry.ResumeDrop,
-		Run: func(context.Context, json.RawMessage, opsregistry.Reporter) error {
+		Run: func(context.Context, json.RawMessage, opreport.Reporter) error {
 			close(started)
 			<-release
 			return nil

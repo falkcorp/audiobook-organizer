@@ -1,7 +1,7 @@
 // file: internal/operations/registry/batch_runner_test.go
-// version: 1.5.4
+// version: 1.5.5
 // guid: 398171ae-de60-4dbe-9766-d9819c610ace
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package registry
 
@@ -848,35 +848,6 @@ func TestFinishRunsAfterCancel(t *testing.T) {
 		}
 	default:
 		t.Fatal("Finish did not run after the cancel")
-	}
-}
-
-func TestPauseGateHonored(t *testing.T) {
-	globalPauseGate.Pause("test", "t")
-	defer globalPauseGate.Resume()
-	var ran atomic.Int64
-	job, rc, cancel := openJob(t, seq(20), batchOpts{size: 5, workers: 4}, func(*ops.ItemRC, int) error {
-		ran.Add(1)
-		return nil
-	})
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, _, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, commitEvery: -1})
-		done <- err
-	}()
-	time.Sleep(100 * time.Millisecond)
-	if ran.Load() != 0 {
-		t.Fatalf("%d items ran while operations were paused", ran.Load())
-	}
-	globalPauseGate.Resume()
-	select {
-	case err := <-done:
-		if err != nil || ran.Load() != 20 {
-			t.Fatalf("after resume: %v, ran %d", err, ran.Load())
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the run did not continue after the pause was lifted")
 	}
 }
 

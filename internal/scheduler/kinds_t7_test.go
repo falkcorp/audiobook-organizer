@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"testing"
 	"time"
@@ -378,7 +379,7 @@ func TestMetadataUpgradeNative_RefusesWithoutStandDownKey(t *testing.T) {
 }
 
 // fakeUpgradeReporter is the slice of HEAD's Reporter the upgrade's shell uses.
-type fakeUpgradeReporter struct{ opsregistry.Reporter }
+type fakeUpgradeReporter struct{ opreport.Reporter }
 
 func (fakeUpgradeReporter) UpdateProgress(int, int, string) error      { return nil }
 func (fakeUpgradeReporter) Log(slog.Level, string, ...slog.Attr) error { return nil }

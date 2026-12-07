@@ -18,7 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	pathutil "github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/sweep"
@@ -592,11 +592,11 @@ func t6g3HeadItems(ctx context.Context, reporter sdk.Reporter, workers int) t6g3
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		opts := opsregistry.RunItemsOptions{Concurrency: workers, PerItemTimeout: o.ItemTimeout, Label: lbl}
+		opts := taskkit.ItemsOptions{Concurrency: workers, PerItemTimeout: o.ItemTimeout, Label: lbl}
 		if o.Collect {
-			opts.ErrMode = opsregistry.ErrModeCollect
+			opts.ErrMode = taskkit.ErrModeCollect
 		}
-		return opsregistry.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
+		return taskkit.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
 	}
 }
 

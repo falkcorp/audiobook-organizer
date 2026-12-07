@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"sync"
@@ -66,7 +67,7 @@ func (r *runAllReporter) Checkpoint(state any) error {
 	return nil
 }
 func (r *runAllReporter) IsCanceled() bool { return false }
-func (r *runAllReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r *runAllReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opreport.Reporter) error) error {
 	r.mu.Lock()
 	r.phases = append(r.phases, name)
 	r.mu.Unlock()

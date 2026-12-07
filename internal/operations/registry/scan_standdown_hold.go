@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -115,7 +116,7 @@ func HoldScanStandDown(ctx context.Context, gate ScanStandDownGate, rep Reporter
 	if gate == nil {
 		return h, nil
 	}
-	holderID := ReporterOpID(rep)
+	holderID := opreport.ReporterOpID(rep)
 	if holderID == "" {
 		return h, nil
 	}
@@ -240,12 +241,12 @@ func (s *standDownReporter) UpdateProgress(current, total int, message string) e
 	return s.Reporter.UpdateProgress(current, total, message)
 }
 
-func (s *standDownReporter) OpID() string { return ReporterOpID(s.Reporter) }
+func (s *standDownReporter) OpID() string { return opreport.ReporterOpID(s.Reporter) }
 
 // TouchLiveness forwards the liveness stamp. Without it an op running under a
 // stand-down hold would heartbeat into nothing and be killed as stuck. It does
 // not renew the lease: the lease tracks progress, and this is not progress.
-func (s *standDownReporter) TouchLiveness() { TouchLiveness(s.Reporter) }
+func (s *standDownReporter) TouchLiveness() { opreport.TouchLiveness(s.Reporter) }
 
 func (s *standDownReporter) InvalidateLibraryStats() {
 	if inv, ok := s.Reporter.(interface{ InvalidateLibraryStats() }); ok {

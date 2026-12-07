@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"io/fs"
 	"log/slog"
 	"math"
@@ -28,7 +29,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -659,7 +660,7 @@ func (r *unknownRowsRecompute) runAll(reporter sdk.Reporter, ids []string, worke
 	g.SetLimit(max(1, workers))
 	for _, id := range ids {
 		g.Go(func() error {
-			defer registry.TouchLiveness(reporter)
+			defer opreport.TouchLiveness(reporter)
 			r.run(id)
 			return nil
 		})
@@ -1154,7 +1155,7 @@ func t6g4UnknownRowsPool[T any](ctx context.Context, each t6g4EachFn, reporter s
 		}
 		defer func() {
 			ctr.done.Add(1)
-			registry.TouchLiveness(reporter)
+			opreport.TouchLiveness(reporter)
 		}()
 		return fn(ctx, items[i])
 	})

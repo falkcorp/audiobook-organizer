@@ -6,6 +6,7 @@
 package registry
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"sync/atomic"
 	"testing"
 )
@@ -16,8 +17,8 @@ import (
 func TestTouchLiveness_StampsClockOnly(t *testing.T) {
 	var touched atomic.Int64
 	r := &dbReporter{touchProgressFn: func() { touched.Add(1) }}
-	TouchLiveness(r)
-	TouchLiveness(r)
+	opreport.TouchLiveness(r)
+	opreport.TouchLiveness(r)
 	if touched.Load() != 2 {
 		t.Fatalf("touches = %d, want 2", touched.Load())
 	}
@@ -29,8 +30,8 @@ func TestTouchLiveness_StampsClockOnly(t *testing.T) {
 
 // A reporter that cannot touch (a fake, an adapter, nil) is a no-op, not a panic.
 func TestTouchLiveness_NoToucherIsNoop(t *testing.T) {
-	TouchLiveness(nil)
-	TouchLiveness(struct{ Reporter }{})
+	opreport.TouchLiveness(nil)
+	opreport.TouchLiveness(struct{ Reporter }{})
 }
 
 // The stand-down wrapper must forward the stamp or ops under a hold would
@@ -38,7 +39,7 @@ func TestTouchLiveness_NoToucherIsNoop(t *testing.T) {
 func TestTouchLiveness_StandDownReporterForwards(t *testing.T) {
 	var touched atomic.Int64
 	s := &standDownReporter{Reporter: &dbReporter{touchProgressFn: func() { touched.Add(1) }}}
-	TouchLiveness(s)
+	opreport.TouchLiveness(s)
 	if touched.Load() != 1 {
 		t.Fatalf("touches through standDownReporter = %d, want 1", touched.Load())
 	}

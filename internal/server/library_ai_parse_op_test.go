@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -122,7 +123,7 @@ func TestLibraryAIParseOpAcceptsAnEmptyBatchWithoutFailing(t *testing.T) {
 
 // aiParseStubReporter records the progress messages it is given.
 type aiParseStubReporter struct {
-	opsregistry.Reporter
+	opreport.Reporter
 	mu       sync.Mutex
 	messages []string
 	logs     []string
