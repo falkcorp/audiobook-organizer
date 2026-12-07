@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/ops_parity_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 5d0b7e31-4c2a-4f8e-9a61-2e7c9f3b8d14
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package taskhttp
 
@@ -97,7 +97,7 @@ func TestRunNotify(t *testing.T) {
 			Title: "Patrol", Effects: tasks.ReadOnly(tasks.Res("batcave", "signal")),
 			Perms:  tasks.Permissions{Start: rbac.Need(scopeRun), Manage: rbac.Need(scopeBatcaveManage)},
 			Resume: tasks.ResumeContinue, Notify: tasks.NotifyActivity,
-			Run:    func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil }}))
+			Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil }}))
 	})
 	byHand := view("run-1", kindSweep, tasks.StateSucceeded, "bruce")
 	scheduled := view("run-2", kindSweep, tasks.StateSucceeded, "bruce")

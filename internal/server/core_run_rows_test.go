@@ -1,5 +1,5 @@
 // file: internal/server/core_run_rows_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: d22c3e2f-7032-46bf-aa40-27635b375cbc
 // last-edited: 2026-12-07
 
@@ -53,9 +53,11 @@ func (c *viewClient) Runs(_ context.Context, q tasks.RunQuery) iter.Seq2[tasks.R
 
 func flipServerWithClient(c tasks.Client, rows TaskRows) *Server {
 	return &Server{
-		tasksOnCore: func(context.Context, string, json.RawMessage, opsregistry.EnqueueOptions) (string, error) { return "", nil },
-		taskClient:  func() tasks.Client { return c },
-		taskRows:    func() TaskRows { return rows },
+		tasksOnCore: func(context.Context, string, json.RawMessage, opsregistry.EnqueueOptions) (string, error) {
+			return "", nil
+		},
+		taskClient: func() tasks.Client { return c },
+		taskRows:   func() TaskRows { return rows },
 	}
 }
 
