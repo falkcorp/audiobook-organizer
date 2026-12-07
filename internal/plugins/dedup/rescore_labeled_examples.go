@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/rescore_labeled_examples.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 3e9c1a70-5d84-4b62-8f01-6a2d7c0e9b53
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.rescore-labeled-examples.
 //
@@ -56,25 +56,10 @@ import (
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 )
 
-// rescoreLabeledExamplesParams are the JSON parameters accepted by the op.
-type rescoreLabeledExamplesParams struct {
-	// Apply, if true, narrow-writes each recomputed ScoreBreakdown onto its
-	// LabeledExample. Default false (dry-run) — reports counts, writes nothing.
-	Apply bool `json:"apply"`
-}
-
 // pairScorer is the narrow engine surface the op depends on. Abstracted so the
 // runner can be unit-tested with a deterministic fake in place of a real Engine.
 type pairScorer interface {
 	ScorePairsForBook(ctx context.Context, aID string, inputs []dedupengine.RescorePairInput) ([]dedupengine.RescorePairResult, error)
-}
-
-// labeledExampleStore is the narrow store surface the op needs for the
-// read-modify-write persist (database.EmbeddingStore satisfies it).
-type labeledExampleStore interface {
-	ListLabeledExamples(f database.LabeledExampleFilter) ([]database.LabeledExample, error)
-	GetLabeledExample(candidateID int64) (*database.LabeledExample, error)
-	UpsertLabeledExample(ex database.LabeledExample) error
 }
 
 // labeledRef is one labeled pair to rescore, grouped under its EntityAID.

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/cleanup_orphan_embeddings.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 9be49561-c03e-484c-ae53-723bbe299ebe
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.cleanup-orphan-embeddings.
 //
@@ -44,13 +44,6 @@ import (
 // cleanupOrphanSampleLimit bounds how many orphaned entity IDs are captured
 // for the report sample, mirroring rebuild-gold-labels' bounded diff sample.
 const cleanupOrphanSampleLimit = 10
-
-// cleanupOrphanEmbeddingsParams are the JSON parameters accepted by the op.
-type cleanupOrphanEmbeddingsParams struct {
-	// Apply, if true, deletes rows confirmed orphaned (book no longer exists).
-	// Default false (dry-run/report only).
-	Apply bool `json:"apply"`
-}
 
 // cleanupOrphanSample is one orphaned row surfaced in the report sample, so a
 // reviewer can spot-check specific entity IDs before applying.

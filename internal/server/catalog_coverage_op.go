@@ -1,5 +1,5 @@
 // file: internal/server/catalog_coverage_op.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 5b8e2c61-0d7f-4a93-b1c4-e9a3f6d82b07
 // last-edited: 2026-12-07
 //
@@ -306,22 +306,6 @@ func (t *coverageTally) top(n int) []catalogCoverageCredit {
 		all = all[:n]
 	}
 	return all
-}
-
-// runCatalogCoverage is the op body with its dependencies injected. It writes
-// nothing and makes no network call.
-//
-// Selection is the ident index's unasked and asked_empty members, kept only
-// if the book is in the Library's default view: a primary version (a nil flag
-// counts as primary), not in the trash, not quarantined. A book is covered if
-// ANY of its live credits has a catalog block. Each book is independent and
-// the aggregates are merged under one mutex, so the loop is a bounded worker
-// pool; no book is written, so there is no exclusivity to protect.
-func runCatalogCoverage(ctx context.Context, reporter opsregistry.Reporter, books catalogCoverageBooks,
-	idents database.IdentIndexReader, cat catalogCoverageCatalog) error {
-	_, err := catalogCoverageCore(ctx, t7HeadEnv(reporter, true),
-		catalogCoverageParts{catalogCoverageBooks: books, catalogCoverageCatalog: cat, idents: idents})
-	return err
 }
 
 // catalogCoverageCore is runCatalogCoverage's body, shared by HEAD's shell and the

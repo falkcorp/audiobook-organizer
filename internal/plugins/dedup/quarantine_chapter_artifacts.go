@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/quarantine_chapter_artifacts.go
-// version: 1.8.1
+// version: 1.8.2
 // guid: 1d7a4f92-3c60-4e85-9b21-6a5e8c0d3f47
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.quarantine-chapter-artifacts.
 //
@@ -50,17 +50,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
-
-type quarantineChapterParams struct {
-	Apply              bool `json:"apply"`
-	MinTitleCollisions int  `json:"min_title_collisions,omitempty"` // default 5 (scanned short books)
-	MaxDurationSec     int  `json:"max_duration_sec,omitempty"`     // default 1200 (20 min)
-	// MinTitleCollisionsUnscanned is the (higher) collision bar for UNSCANNED
-	// single-file books (duration unknown). Most chapter idents/credits are
-	// unscanned mp3 segments, so they MUST be reachable — but a higher bar avoids
-	// quarantining a few unscanned copies of a genuine book. Default 10.
-	MinTitleCollisionsUnscanned int `json:"min_title_collisions_unscanned,omitempty"`
-}
 
 // quarantineChapterArtifactsKind is rule R3's native kind for
 // dedup.quarantine-chapter-artifacts.

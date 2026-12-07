@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/asin_backfill.go
-// version: 1.13.2
+// version: 1.13.3
 // guid: c4e9a2f7-1d36-4b85-9a0e-6f2b8d31c7a4
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package metafetch
 
@@ -100,8 +100,6 @@ const (
 	// requests per book on the shared bucket) drains well inside
 	// asinBackfillCheckpointInterval.
 	asinBackfillPageSize = 100
-
-	asinBackfillCheckpointInterval = 15 * time.Minute
 
 	// asinBackfillDefaultRetryDays: a book searched with no confident match is
 	// not searched again for this many days.
@@ -278,23 +276,6 @@ type asinBackfillEnv struct {
 	Store     asinBackfillReads
 	Writer    asinBackfillWriter
 	NewClient func() audibleIdentitySearcher
-}
-
-// headASINBackfillWriter is HEAD's writes for the core: the store's ModifyBook,
-// RecordMetadataChange and SetRaw (both key families).
-type headASINBackfillWriter struct{ store asinBackfillStore }
-
-func (h headASINBackfillWriter) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
-	return h.store.ModifyBook(id, fn)
-}
-func (h headASINBackfillWriter) RecordMetadataChange(record *database.MetadataChangeRecord) error {
-	return h.store.RecordMetadataChange(record)
-}
-func (h headASINBackfillWriter) SetRawASINMiss(key string, value []byte) error {
-	return h.store.SetRaw(key, value)
-}
-func (h headASINBackfillWriter) SetRawPCache(key string, value []byte) error {
-	return h.store.SetRaw(key, value)
 }
 
 // asinPCacheView is the database.PCacheStore the shared answer cache is handed:

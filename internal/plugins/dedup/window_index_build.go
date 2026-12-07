@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/window_index_build.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 7e2b9d51-0c46-4f83-a1d7-5b8e3c9f6a20
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -44,13 +44,6 @@ type WindowIndexStore interface {
 }
 
 var _ WindowIndexStore = (*database.PebbleStore)(nil)
-
-// windowIndexBuildParams: only the mode. Omitted = preview (owner rule
-// 2026-09-25): the preview counts the work and prints the size estimate.
-type windowIndexBuildParams struct {
-	DryRun      *bool `json:"dry_run,omitempty"`
-	DryRunCamel *bool `json:"dryRun,omitempty"`
-}
 
 // Sizing figures the preview prints (02-PR8 step 3): each indexed file gets at
 // most windowsPerFileMax ws1 windows (slots 1000/5000/9000 for a file of ten
