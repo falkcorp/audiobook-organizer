@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/combined_author_fixer_test.go
-// version: 1.2.5
+// version: 1.2.6
 // guid: d8097de1-71d8-4949-8195-fec97df8ae52
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -702,7 +702,7 @@ func TestCombinedAuthorFixer_RealPrimaryTiedAtZeroStaysFirst(t *testing.T) {
 // combinedAuthorityStore is a Pebble store offering the authority lists
 // (authorcredit.AuthoritySource) with a lookup the test swaps.
 type combinedAuthorityStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	mu     sync.Mutex
 	lookup authority.Lookup
 }
@@ -726,7 +726,7 @@ func TestCombinedAuthorFixer_AuthorityLinesAreDisplayOnly(t *testing.T) {
 		Roles: map[authority.Role]bool{authority.RoleAuthor: true}, SetAt: time.Now()}))
 	snap, err := authority.LoadSnapshot(context.Background(), l.store)
 	require.NoError(t, err)
-	as := &combinedAuthorityStore{PebbleStore: l.store, lookup: snap}
+	as := &combinedAuthorityStore{pebbleAPI: l.store, lookup: snap}
 	l.fixer = newCombinedAuthorFixer(&Plugin{deps: fakeDeps{store: as}, standDownWait: noWait})
 
 	_, rows := l.plan()
@@ -761,7 +761,7 @@ func TestCombinedAuthorFixer_SingleWordRefusalReasonAgreesWithAuthorityLine(t *t
 		Roles: map[authority.Role]bool{authority.RoleAuthor: true}, SetAt: time.Now()}))
 	snap, err := authority.LoadSnapshot(context.Background(), l.store)
 	require.NoError(t, err)
-	as := &combinedAuthorityStore{PebbleStore: l.store, lookup: snap}
+	as := &combinedAuthorityStore{pebbleAPI: l.store, lookup: snap}
 	l.fixer = newCombinedAuthorFixer(&Plugin{deps: fakeDeps{store: as}, standDownWait: noWait})
 
 	_, rows := l.plan()

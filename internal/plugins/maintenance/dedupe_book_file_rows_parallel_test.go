@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dedupe_book_file_rows_parallel_test.go
-// version: 1.2.4
+// version: 1.2.5
 // guid: 7f21c6ad-95be-4c30-8d02-5b3a1e6f4c99
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -218,7 +218,7 @@ func (r *dedupeOpIDReporter) OpID() string { return r.opID }
 // Embedding rather than reimplementing keeps every other one of the ~496 store
 // methods real, so the op runs its true path right up to the journal write.
 type journalFailStore struct {
-	*database.PebbleStore
+	pebbleAPI
 }
 
 func (s *journalFailStore) CreateOperationChange(_ *database.OperationChange) error {
@@ -420,7 +420,7 @@ func TestDedupeBookFileRows_JournalFailureLeavesRowsIntact(t *testing.T) {
 
 	s, bookIDs := newDupStore(t, books, copies)
 
-	p := &Plugin{deps: rootDirDeps{fakeDeps: fakeDeps{store: &journalFailStore{PebbleStore: s}}, root: t.TempDir()}}
+	p := &Plugin{deps: rootDirDeps{fakeDeps: fakeDeps{store: &journalFailStore{pebbleAPI: s}}, root: t.TempDir()}}
 	raw, _ := json.Marshal(DedupeBookFileRowsParams{Apply: true})
 
 	// It DEGRADES, it does not abort: one unwritable ledger row must not turn

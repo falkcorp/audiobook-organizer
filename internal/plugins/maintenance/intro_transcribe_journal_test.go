@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/intro_transcribe_journal_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 0b42d884-b844-4201-ba60-046bfb995928
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -128,14 +128,14 @@ func transcriptFor(clip string) string {
 // writeCountingStore is a real PebbleStore that counts, per book, the
 // ModifyBook calls that actually wrote (the closure returned nil).
 type writeCountingStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	mu     *sync.Mutex
 	writes map[string]int
 }
 
 func (s writeCountingStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
 	wrote := false
-	b, err := s.PebbleStore.ModifyBook(id, func(cur *database.Book) error {
+	b, err := s.pebbleAPI.ModifyBook(id, func(cur *database.Book) error {
 		ferr := fn(cur)
 		wrote = ferr == nil
 		return ferr
