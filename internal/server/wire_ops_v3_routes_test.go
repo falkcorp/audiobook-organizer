@@ -1,7 +1,7 @@
 // file: internal/server/wire_ops_v3_routes_test.go
-// version: 1.8.7
+// version: 1.8.8
 // guid: f0aca62d-8230-49ce-ab21-61cbd082ce99
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -316,7 +316,6 @@ var readOnlyByDeclaration = map[string]string{
 	"maintenance.version-group-primary-report":       "reads; reports",
 	"metadata.bulk-apply-preview":                    "its own result rows only",
 	"reconcile.scan":                                 "reads and hashes; the writes are reconcile.apply's",
-	"repairs.plan":                                   "fixers' Plan only; writes are in Apply",
 }
 
 // TestOpsV3_ReadOnlyOpsAreListed pins readOnlyByDeclaration to the catalog in
