@@ -1,5 +1,5 @@
 // file: internal/server/handlers/repairs/core_lane_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7f3b0e56-1a49-4c82-9d6e-4b2c8a5f1e93
 // last-edited: 2026-12-06
 
@@ -23,6 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 )
 
 const coreFixer = "version-group-primary-repair"
@@ -342,4 +343,21 @@ func TestCoreLane_LastCompletedPlanFollowsASucceededPlan(t *testing.T) {
 		require.Equal(t, 10, *f.LastCompletedPlan.Total)
 		require.Equal(t, 8, *f.LastCompletedPlan.Applicable)
 	}
+}
+
+// CoreApplyResult is the package CoreApplyResult for run id, read as the
+// caller may read it.
+func (h *Handler) CoreApplyResult(ctx context.Context, id string) (*repairs.ApplyResult, bool) {
+	if h.core == nil || !corerun.PlainID(id) {
+		return nil, false
+	}
+	v, err := h.core.Get(ctx, tasks.RunID(id))
+	if err != nil {
+		return nil, false
+	}
+	var settings SettingsReader
+	if h.ops != nil {
+		settings = h.ops
+	}
+	return CoreApplyResult(ctx, h.core, settings, v)
 }
