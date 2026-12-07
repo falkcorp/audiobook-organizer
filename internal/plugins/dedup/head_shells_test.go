@@ -1,5 +1,5 @@
 // file: internal/plugins/dedup/head_shells_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 1a7c3e95-8b24-4f6d-9e01-c5b2d8f4a637
 // last-edited: 2026-12-07
 
@@ -27,7 +27,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -413,8 +412,8 @@ func (p *Plugin) checkBookDef() sdk.OperationDef {
 		// has been aggregated into the whole-book signature. No discrete fingerprint UOS op
 		// exists at the per-book level, so ReqFieldSet is the correct dependency gate.
 		// Metadata is synchronous in the import pipeline — no separate op requirement needed.
-		Requires: []registry.Requirement{
-			{Kind: registry.ReqFieldSet, Field: "book_sig_v1"},
+		Requires: []opsregistry.Requirement{
+			{Kind: opsregistry.ReqFieldSet, Field: "book_sig_v1"},
 		},
 
 		// Batchable: true — burst enqueues from the import path are coalesced by the
@@ -422,7 +421,7 @@ func (p *Plugin) checkBookDef() sdk.OperationDef {
 		// defaults (5s window, 60s hard cap).
 		Batchable: true,
 
-		NotifyLevel: registry.NotifyActivity, // background op; no bell badge needed
+		NotifyLevel: opsregistry.NotifyActivity, // background op; no bell badge needed
 
 		Run: p.runCheckBook,
 	}
@@ -1332,7 +1331,7 @@ func (p *Plugin) runRunAll(ctx context.Context, raw json.RawMessage, reporter sd
 }
 
 // headChildDriver is HEAD's child driver: a child is started with
-// registry.EnqueueOp under the run's operation (lineage only: children show under
+// opsregistry.EnqueueOp under the run's operation (lineage only: children show under
 // it in Operations) and followed by polling its operation row with
 // childop.Follow. See LIVENESS in this file's comment: Follow reports a running
 // child only when its row changed, and a queued or operator-paused child on every
@@ -1592,7 +1591,7 @@ func (p *Plugin) OperationDefs() []sdk.OperationDef {
 	}
 }
 
-// headItems is HEAD's pool: registry.RunItems over the indexes with the worker
+// headItems is HEAD's pool: opsregistry.RunItems over the indexes with the worker
 // count the parallelism names (RunItems clamps below 1 up to 1, so a Sequential
 // parallelism is the plain loop it was).
 func headItems(rep sdk.Reporter) kindItemsFunc {
