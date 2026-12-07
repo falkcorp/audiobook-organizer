@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/books_tasklists_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3e8b1c57-92d4-4a60-b7f3-d05a6e19c482
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -10,8 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"

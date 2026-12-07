@@ -1,28 +1,24 @@
 // file: internal/plugins/metafetch/register.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: 7a2f9c1d-4e63-4b80-9c15-6d0e1f2a3b40
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
-// Service registry registration for the metafetch UOS plugin (INIT-3-T1).
-//
-// Mirrors internal/plugins/dedup/register.go: a ServiceDefs func whose
-// ServiceDef's Build returns the constructed *Plugin (or a typed-nil when a
-// required dependency is unavailable), plus a PostInit that registers the
-// plugin's op-defs against the container's opregistry after all services exist.
+// Service registry registration for the metafetch plugin (INIT-3-T1): a
+// ServiceDefs func whose ServiceDef's Build returns the constructed *Plugin (or
+// a typed-nil when a required dependency is unavailable). The server wires the
+// ASIN backfill queue to core runs (WireASINBackfillQueue); HEAD's PostInit,
+// which registered op-defs with HEAD's registry and enqueued through it, went
+// at the tasks flip (F5-18 step 4b).
 
 package metafetch
 
 import (
 	"context"
-	"fmt"
-	"log/slog"
+	"encoding/json"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
@@ -46,44 +42,39 @@ func ServiceDefs() []serviceregistry.ServiceDef {
 	}
 }
 
-// PostInit self-registers this plugin's op-defs against the container's
-// opregistry. Called by Container.PostInit() after all services are built.
-// Safe to call when the plugin is nil — early-returns without error.
-func (p *Plugin) PostInit(ctx context.Context, c *serviceregistry.Container) error {
-	if p == nil {
-		return nil
-	}
-	wrapper, ok := serviceregistry.TryGet[*opsregistry.RegistryWrapper](c, "opregistry")
-	if !ok || wrapper == nil {
-		slog.Warn("PostInit opregistry not available, skipping op-def registration")
-		return nil
-	}
-	if err := p.Register(wrapper.Registry); err != nil {
-		return err
-	}
-	// The metadata apply's per-book identifier step hands books to this
-	// plugin's op (Audible only) instead of searching other sources itself.
-	var status metafetch.ASINBackfillStatusFunc
-	if st, ok := serviceregistry.TryGet[opStatusReader](c, serviceregistry.KeyStore); ok && st != nil {
-		status = func(opID string) (string, error) {
-			row, err := st.GetOperationV2(opID)
-			if err != nil || row == nil {
-				return "", err
-			}
-			return row.Status, nil
-		}
+var registerLog = logger.New("metafetch.plugin")
+
+// WireASINBackfillQueue gives the metafetch service its ASIN backfill queue:
+// a metadata apply adds the book, and the queue starts one
+// books.metafetch.asin-backfill run for the books it collected (start), unless
+// the run it started last is still queued (status reports "queued"). A store
+// that can delete raw keys also gets each added book's no-match markers
+// cleared, so the next scheduled walk looks at it again. Safe on a nil plugin
+// or one without a metafetch service.
+func (p *Plugin) WireASINBackfillQueue(start metafetch.ASINBackfillEnqueueFunc, status metafetch.ASINBackfillStatusFunc) {
+	if p == nil || p.mfs == nil {
+		return
 	}
 	var clearMarkers metafetch.ASINBackfillClearFunc
-	if st, ok := serviceregistry.TryGet[markerStore](c, serviceregistry.KeyStore); ok && st != nil {
+	if st, ok := p.store.(markerStore); ok && st != nil {
 		clearMarkers = func(bookID string) { clearBackfillMarkers(st, bookID) }
 	} else {
 		registerLog.Warn("store cannot delete raw keys; a metadata apply will not clear asin-backfill no-match markers")
 	}
-	p.mfs.SetASINBackfillQueue(metafetch.NewASINBackfillQueue(p.enqueueBookBackfill, status, clearMarkers, 0))
-	return nil
+	p.mfs.SetASINBackfillQueue(metafetch.NewASINBackfillQueue(start, status, clearMarkers, 0))
 }
 
-var registerLog = logger.New("metafetch.plugin")
+// ASINBackfillParams are the params of the books.metafetch.asin-backfill run
+// the queue starts: the collected books, re-checked now whatever their
+// no-match markers say.
+func ASINBackfillParams(bookIDs []string) json.RawMessage {
+	zero := 0
+	b, _ := json.Marshal(asinBackfillNativeParams{BookIDs: bookIDs, RetryAfterDays: &zero})
+	return b
+}
+
+// ASINBackfillKind is the native kind the queue starts.
+const ASINBackfillKind = asinBackfillKind
 
 // Shutdown reaches the queue only through Container.Stop's Stopper check.
 var _ serviceregistry.Stopper = (*Plugin)(nil)
@@ -126,23 +117,4 @@ func clearBackfillMarkers(st markerStore, bookID string) {
 				logger.SanitizeLogValue(key), logger.SanitizeLogValue(err.Error()))
 		}
 	}
-}
-
-// opStatusReader reads one operation's row, for the backfill queue's "is the
-// last run still waiting" check.
-type opStatusReader interface {
-	GetOperationV2(id string) (*database.OperationV2Row, error)
-}
-
-// enqueueBookBackfill enqueues one live metafetch.asin-backfill run for
-// bookIDs. retry_after_days=0: these books' metadata just changed, so an
-// older no-match marker must not skip them.
-func (p *Plugin) enqueueBookBackfill(ctx context.Context, bookIDs []string) (string, error) {
-	if p.registry == nil {
-		return "", fmt.Errorf("%s: plugin not registered", asinBackfillOpID)
-	}
-	zero := 0
-	return p.registry.EnqueueOp(ctx, asinBackfillOpID, asinBackfillParams{
-		DryRun: opmode.Live(), BookIDs: bookIDs, RetryAfterDays: &zero,
-	})
 }
