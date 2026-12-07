@@ -104,6 +104,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.maintenance.missing-file-repoint":               {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.move-book-file-rows":                {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.movement-atom-cleanup":              {writes: "book_files books file_provenance files indexes metadata_cache settings", reads: "", deletes: ""},
+	"books.maintenance.name-identifiers-backfill":          {writes: "books indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.nightly-compact-activity-log":       {writes: "activity", reads: "", deletes: ""},
 	"books.maintenance.opchange-book-index-rebuild":        {writes: "operations", reads: "", deletes: ""},
 	"books.maintenance.orphan-book-files-cleanup":          {writes: "", reads: "", deletes: ""},

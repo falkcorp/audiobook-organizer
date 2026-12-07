@@ -1,7 +1,7 @@
 // file: internal/books/task_start_corequirements_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 8f4a2c61-3b7e-4d19-a5c8-2e6f0d9b7a34
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package books
 
@@ -66,6 +66,16 @@ var escalatedEnqueuePairs = []string{
 	"books.dedup.label-refinement -> books.dedup.rebuild-gold-labels",
 }
 
+// headDefsAfterR0 are HEAD defs that came in from main after the R0 oracle was
+// recorded (rbacreach/verdicts.json), with the permissions their defs declared
+// (none declared reads as settings.manage, the registry's default). HEAD's v2
+// start served them like every other def, asking scan.trigger on top, so they
+// count as HEAD-started. The oracle cannot be re-recorded: the maintenance
+// plugin's HEAD defs left production at F5-18 step 4c.
+var headDefsAfterR0 = map[string][]string{
+	"maintenance.name-identifiers-backfill": {"settings.manage"},
+}
+
 // headDefPermissions reads HEAD's def permissions from the R0 oracle: every HEAD
 // def its v2 start route served (which asked scan.trigger on top of them).
 func headDefPermissions(t *testing.T) map[string][]string {
@@ -80,9 +90,14 @@ func headDefPermissions(t *testing.T) map[string][]string {
 	}
 	require.NoError(t, json.Unmarshal(raw, &v))
 	require.NotEmpty(t, v.Tasks)
-	out := make(map[string][]string, len(v.Tasks))
+	out := make(map[string][]string, len(v.Tasks)+len(headDefsAfterR0))
 	for _, d := range v.Tasks {
 		out[d.ID] = d.Permissions
+	}
+	for id, perms := range headDefsAfterR0 {
+		_, recorded := out[id]
+		require.False(t, recorded, "%s is in the R0 oracle now; drop it from headDefsAfterR0", id)
+		out[id] = perms
 	}
 	return out
 }

@@ -92,6 +92,9 @@ func g7WriterCalls(bookID string) map[string]func(w t6g7Writer) {
 		"RecordPathChange": func(w t6g7Writer) {
 			_ = w.RecordPathChange(&database.BookPathChange{BookID: bookID})
 		},
+		"ModifyBookPreservingUpdatedAt": func(w t6g7Writer) {
+			_, _ = w.ModifyBookPreservingUpdatedAt(bookID, func(*database.Book) error { return nil })
+		},
 		"ReparseBookFileIntro": func(w t6g7Writer) {
 			_, _ = w.ReparseBookFileIntro(bookID, "none", func(database.IntroReparseRow) (*database.IntroParse, bool) { return nil, false })
 		},
@@ -225,7 +228,7 @@ func TestBooksT6G7Writer_EveryKindsCallsAreAdmittedByItsOwnEffects(t *testing.T)
 		}
 		checked++
 	}
-	require.Equal(t, 13, checked, "the kinds that write through a writer interface")
+	require.Equal(t, 14, checked, "the kinds that write through a writer interface")
 }
 
 // A Preview run reaches no store write and no service: the gate refuses before
