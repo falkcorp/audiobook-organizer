@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/auto_resolve.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 3a7c1f08-9d24-4e6b-8b15-2c9f0a5d7e61
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -13,16 +13,6 @@ import (
 
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 )
-
-// autoResolveParams are the JSON params for dedup.auto-resolve.
-//
-// apply defaults to false (dry-run report only). max_merges / sample_cap default
-// to 0, which the engine coerces to 200 / 50 respectively.
-type autoResolveParams struct {
-	Apply     bool `json:"apply"`
-	MaxMerges int  `json:"max_merges"`
-	SampleCap int  `json:"sample_cap"`
-}
 
 // autoResolveKind is rule R3's native kind for dedup.auto-resolve.
 const autoResolveKind = tasks.Kind("books.dedup.auto-resolve")

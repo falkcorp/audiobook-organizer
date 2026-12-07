@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/bookfile_seg_sweep.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 7a3b5c8e-d1f2-4e9a-b6c0-3d7f1a2e5b8c
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.bookfile-seg-drop (T020, SPEC 3 §6 item 2).
 //
@@ -65,13 +65,6 @@ type BookfileSegDropStore interface {
 	SetSetting(key, value, dataType string, internal bool) error
 }
 
-// bookfileSegDropParams are the JSON parameters accepted by the op.
-type bookfileSegDropParams struct {
-	// Apply, if true, rewrites rows and sets the completion flag.
-	// Default false (dry-run) — the op only counts and reports.
-	Apply bool `json:"apply"`
-}
-
 // bookfileSegDropKind is rule R3's native kind for dedup.bookfile-seg-drop.
 const bookfileSegDropKind = tasks.Kind("books.dedup.bookfile-seg-drop")
 
@@ -112,23 +105,6 @@ type bookfileSegDropResult struct {
 	Errors      int  `json:"errors"`
 	Conflicts   int  `json:"conflicts"`
 	AlreadyDone bool `json:"already_done,omitempty"`
-}
-
-// headBookfileSegDrop is HEAD's store for the core: the capability the sweep
-// lives on, as both the read store (dry) and the writer (live).
-type headBookfileSegDrop struct{ s BookfileSegDropStore }
-
-func (h headBookfileSegDrop) SweepBookFileSegDropDry(ctx context.Context, batchSize int, progress func(rewrite, total int)) (database.SweepBookFileSegDropResult, error) {
-	return h.s.SweepBookFileSegDrop(ctx, true, batchSize, progress)
-}
-func (h headBookfileSegDrop) SweepBookFileSegDrop(ctx context.Context, batchSize int, progress func(rewrite, total int)) (database.SweepBookFileSegDropResult, error) {
-	return h.s.SweepBookFileSegDrop(ctx, false, batchSize, progress)
-}
-func (h headBookfileSegDrop) GetSetting(key string) (*database.Setting, error) {
-	return h.s.GetSetting(key)
-}
-func (h headBookfileSegDrop) SetSetting(key, value, dataType string, internal bool) error {
-	return h.s.SetSetting(key, value, dataType, internal)
 }
 
 // bookfileSegDropCore is the body of runBookfileSegDrop, shared by both shells.

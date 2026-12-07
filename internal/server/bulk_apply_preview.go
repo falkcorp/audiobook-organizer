@@ -1,5 +1,5 @@
 // file: internal/server/bulk_apply_preview.go
-// version: 1.17.1
+// version: 1.17.2
 // guid: 6a2e9c15-4f70-4b3d-8e21-d5c7a0f9b384
 // last-edited: 2026-12-07
 //
@@ -458,22 +458,6 @@ func bulkApplyPreviewCore(ctx context.Context, p bulkApplyPreviewParams, env bul
 		nApply.Load(), nBlocked.Load(), nSkipped.Load(), len(ids)-int(nNoMatch.Load()), nAlreadyApplied.Load(), nRetired.Load(), nNoMatch.Load(), nWriteErr.Load(), claims.Unreadable())
 	env.progress(len(ids), len(ids), msg)
 	return nil
-}
-
-// runBulkApplyPreview runs the core on a reporter and the three collaborators the
-// dry-run tests fake separately.
-func runBulkApplyPreview(
-	ctx context.Context,
-	reporter opsregistry.Reporter,
-	svc previewSummarySvc,
-	books claimBookReader,
-	results previewResultStore,
-	opID string,
-	p bulkApplyPreviewParams,
-) error {
-	env := t7HeadEnv(reporter, true)
-	env.OpID = opID
-	return bulkApplyPreviewCore(ctx, p, bulkApplyPreviewEnv{t7Env: env, Store: previewParts{svc, books, results}, Writer: results})
 }
 
 // bulkApplyPreviewDef is "metadata.bulk-apply-preview".

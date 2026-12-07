@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/rebuild_gold_labels.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 74b6de83-de1b-4231-8edc-6920a2f7b91c
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.rebuild-gold-labels.
 //
@@ -35,12 +35,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/dataset"
 )
-
-type rebuildGoldLabelsParams struct {
-	// Apply, if true, deletes all rule/auto_high_conf sourced examples and
-	// reinserts the freshly computed set. Default false (dry-run/report only).
-	Apply bool `json:"apply"`
-}
 
 // rebuildBucketStats tallies the diff for one label_source bucket
 // (rule or auto_high_conf) across the rebuild pass.
@@ -135,32 +129,6 @@ type rebuildGoldLabelsResult struct {
 	Deleted          int `json:"deleted"`
 	Written          int `json:"written"`
 	WriteErrors      int `json:"write_errors"`
-}
-
-// headRebuildGoldLabels is HEAD's reads and writes for the core: the embedding
-// store for labels and candidates and the main store for books.
-type headRebuildGoldLabels struct {
-	emb   *database.EmbeddingStore
-	store pluginStore
-}
-
-func (h headRebuildGoldLabels) ListLabeledExamples(f database.LabeledExampleFilter) ([]database.LabeledExample, error) {
-	return h.emb.ListLabeledExamples(f)
-}
-func (h headRebuildGoldLabels) GetCandidateByID(id int64) (*database.DedupCandidate, error) {
-	return h.emb.GetCandidateByID(id)
-}
-func (h headRebuildGoldLabels) GetBookByID(id string) (*database.Book, error) {
-	return h.store.GetBookByID(id)
-}
-func (h headRebuildGoldLabels) GetBookFiles(id string) ([]database.BookFile, error) {
-	return h.store.GetBookFiles(id)
-}
-func (h headRebuildGoldLabels) DeleteLabeledExamplesBySource(sources ...string) (int, error) {
-	return h.emb.DeleteLabeledExamplesBySource(sources...)
-}
-func (h headRebuildGoldLabels) UpsertLabeledExample(ex database.LabeledExample) error {
-	return h.emb.UpsertLabeledExample(ex)
 }
 
 // rebuildGoldLabelsCore is the body of runRebuildGoldLabels, shared by both
