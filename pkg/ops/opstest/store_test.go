@@ -1,7 +1,7 @@
 // file: pkg/ops/opstest/store_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: be635650-8d61-463e-b257-fce48c067cd3
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package opstest
 
@@ -23,7 +23,6 @@ var absentOnPurpose = map[string]string{
 	"WarmupStatuser":      "no warm-up gate: the World's store is ready at once, so ops dispatch without one",
 	"standDownPersister":  "register.go asserts it on the service registry's store, never on the harness's",
 	"legacyOpStore":       "v1 operation rows: the harness enqueues no legacy op",
-	"legacyBackfillStore": "v1 operation rows: the harness enqueues no legacy op",
 }
 
 // capabilityPackages maps a package qualifier used in a capability's type
