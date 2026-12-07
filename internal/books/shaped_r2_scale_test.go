@@ -1,5 +1,5 @@
 // file: internal/books/shaped_r2_scale_test.go
-// version: 0.2.0
+// version: 0.2.1
 // guid: 2e6a40b9-7d13-4c85-b9f0-d58c14a7e362
 // last-edited: 2026-12-07
 
@@ -85,6 +85,7 @@ var shapedR2BootWritten = map[string]shapedR2BootMay{
 	"c/tasks/ix/state":  {Removed: shapedR2InFlightRuns, Why: "the state index row of each run the resume sweep moves"},
 	"c/tasks/def":       {Changed: shapedR2Unbounded, Why: "the kernel rewrites a kind's definition snapshot whose stored bytes differ from the build's (core/kernel tasks.go upsertDefinitions)"},
 	"c/tasks/standdown": {Removed: 1, Why: "the stand-down marker the fixture holds, consulted and cleared by the resume sweep"},
+	"c/tasks/sched":     {Changed: shapedR2Unbounded, Why: "the scheduler advances the clock of each kind that falls due during the boot (core/tasks native.go nativeClocks.Advance); which kinds are due depends on the wall clock"},
 }
 
 // shapedR2BootAppended are the families a boot may add keys to, and only add:
@@ -116,6 +117,7 @@ var shapedR2BootAppended = map[string]string{
 	"c/tasks/page/item": "item outcomes of the boot's runs",
 	"c/tasks/ckpt":      "checkpoints of the boot's runs, and core.zero of a run resumed from zero",
 	"c/tasks/def":       "definition snapshots of kinds the fixture's build did not register",
+	"c/tasks/sched":     "the first clock of a scheduled kind that falls due during the boot and had none",
 }
 
 // shapedR2BootAppendCap is the most keys a boot may add to one appended family.
