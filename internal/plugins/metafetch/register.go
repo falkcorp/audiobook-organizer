@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/register.go
-// version: 1.4.3
+// version: 1.4.4
 // guid: 7a2f9c1d-4e63-4b80-9c15-6d0e1f2a3b40
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Service registry registration for the metafetch plugin (INIT-3-T1): a
 // ServiceDefs func whose ServiceDef's Build returns the constructed *Plugin (or
@@ -15,6 +15,7 @@ package metafetch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 
@@ -69,7 +70,10 @@ func (p *Plugin) WireASINBackfillQueue(start metafetch.ASINBackfillEnqueueFunc, 
 // no-match markers say.
 func ASINBackfillParams(bookIDs []string) json.RawMessage {
 	zero := 0
-	b, _ := json.Marshal(asinBackfillNativeParams{BookIDs: bookIDs, RetryAfterDays: &zero})
+	b, err := json.Marshal(asinBackfillNativeParams{BookIDs: bookIDs, RetryAfterDays: &zero})
+	if err != nil {
+		panic(fmt.Sprintf("metafetch: marshal ASIN backfill params: %v", err)) // strings and an int cannot fail
+	}
 	return b
 }
 
