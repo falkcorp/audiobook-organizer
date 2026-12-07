@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g4.go
-// version: 1.0.24
+// version: 1.0.25
 // guid: a6f18f0f-9e00-4b3a-a135-2ea70c56209f
 // last-edited: 2026-12-07
 
@@ -18,6 +18,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -113,6 +114,7 @@ type t6g4StoreReadsB interface {
 	t6g4FileIntroReads
 	t6g4RegroupReads
 	t6g4DurationReads
+	chaptersVerifyReads
 }
 
 // t6g4Writer holds exactly the WRITE methods this group's cores call. Where HEAD
@@ -423,6 +425,10 @@ type t6g4Deps struct {
 	// (t6g4StatsSink says why). Required: t6g4Kinds refuses a nil one (a nil sink
 	// persists nothing, silently). No other kind reads it.
 	Stats t6g4StatsSink
+	// GuardTags is the franchise-tag reader chapters-verify's owner-manual guard
+	// reads (repairs.GuardOwnerManualBooks). Production passes the deps' own;
+	// nil skips the tag check, as the guard documents. No other kind reads it.
+	GuardTags repairs.GuardTagReader
 }
 
 // ---- the env every core receives (rule R2, widened by the notes in seams.d/F5-09.md) ----
@@ -777,6 +783,7 @@ func t6g4KindsUnchecked(deps t6g4Deps, sched func(tasks.Kind) *tasks.Schedule) [
 		p.integrityCheckKind(deps, at(integrityCheckKind)),
 		p.introMigrateSingleFileKind(deps, at(introMigrateSingleFileKind)),
 		p.introTranscribeNativeKind(deps, at(introTranscribeKind)),
+		p.chaptersVerifyNativeKind(deps, at(chaptersVerifyKind)),
 		// The per-batch children of the three parents above (F5-18h).
 		p.extractWAVBatchKind(deps),
 		p.fileIntroBatchKind(deps),

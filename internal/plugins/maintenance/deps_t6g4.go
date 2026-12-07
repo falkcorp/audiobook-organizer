@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_t6g4.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 7b1e4a68-9d32-4c05-8f17-e60a3c92d5b1
-// last-edited: 2026-12-05
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -104,6 +104,22 @@ func (s *booksT6G4Store) GetAllBooksFullFrom(after string, limit int) ([]databas
 }
 
 func (s *booksT6G4Store) GetBookByID(id string) (*database.Book, error) { return s.src.GetBookByID(id) }
+
+func (s *booksT6G4Store) GetBookAuthors(bookID string) ([]database.BookAuthor, error) {
+	return s.src.GetBookAuthors(bookID)
+}
+
+func (s *booksT6G4Store) GetAuthorByID(id int) (*database.Author, error) { return s.src.GetAuthorByID(id) }
+
+func (s *booksT6G4Store) GetBookNarrators(bookID string) ([]database.BookNarrator, error) {
+	return s.src.GetBookNarrators(bookID)
+}
+
+func (s *booksT6G4Store) GetNarratorByID(id int) (*database.Narrator, error) {
+	return s.src.GetNarratorByID(id)
+}
+
+func (s *booksT6G4Store) GetAllSeries() ([]database.Series, error) { return s.src.GetAllSeries() }
 func (s *booksT6G4Store) GetBookFileByID(bookID, fileID string) (*database.BookFile, error) {
 	return s.src.GetBookFileByID(bookID, fileID)
 }
