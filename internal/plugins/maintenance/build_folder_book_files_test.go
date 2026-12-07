@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/build_folder_book_files_test.go
-// version: 1.0.5
+// version: 1.0.6
 // guid: b1896d34-1538-4a3f-a3f0-469871f9ca8c
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -22,7 +22,7 @@ import (
 // fbSpyStore counts the op's only write method, so the dry-run test can assert
 // that nothing was written rather than only that no row is visible afterwards.
 type fbSpyStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	mu     sync.Mutex
 	writes int
 }
@@ -31,7 +31,7 @@ func (s *fbSpyStore) BatchCreateBookFiles(files []*database.BookFile) error {
 	s.mu.Lock()
 	s.writes++
 	s.mu.Unlock()
-	return s.PebbleStore.BatchCreateBookFiles(files)
+	return s.pebbleAPI.BatchCreateBookFiles(files)
 }
 
 func newFolderBuildStore(t *testing.T) *fbSpyStore {
@@ -45,7 +45,7 @@ func newFolderBuildStore(t *testing.T) *fbSpyStore {
 	if _, err := s.BackfillBookAtPathIndex(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
-	return &fbSpyStore{PebbleStore: s}
+	return &fbSpyStore{pebbleAPI: s}
 }
 
 // stubProbe answers each file's duration by basename and records every probe.

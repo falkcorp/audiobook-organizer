@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/version_group_primary_repair_test.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: b6c88f6f-930b-4ea7-bded-52290d5a52aa
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -242,7 +242,7 @@ func TestVGPrimaryRepair_ApplyElectsOneAndFillsOnlyEmptyFields(t *testing.T) {
 // vgChangingStore flips B's flag the second time vg-double is listed: after
 // the plan, before the writes.
 type vgChangingStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	mu    sync.Mutex
 	reads int
 }
@@ -263,13 +263,13 @@ func (s *vgChangingStore) GetBooksByVersionGroup(gid string) ([]database.Book, e
 			}
 		}
 	}
-	return s.PebbleStore.GetBooksByVersionGroup(gid)
+	return s.pebbleAPI.GetBooksByVersionGroup(gid)
 }
 
 func TestVGPrimaryRepair_ChangedSincePlanIsSkipped(t *testing.T) {
 	f := newVGRepairFixture(t)
 	f.seed(t)
-	store := &vgChangingStore{PebbleStore: f.s}
+	store := &vgChangingStore{pebbleAPI: f.s}
 	rep, err := f.run(t, fakeDeps{store: store}, vgPrimaryRepairParams{Apply: true, GroupIDs: []string{"vg-double"}})
 	require.NoError(t, err)
 	require.Equal(t, 1, rep.ChangedSincePlan)

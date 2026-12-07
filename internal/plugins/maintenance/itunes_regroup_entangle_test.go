@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_regroup_entangle_test.go
-// version: 1.7.6
+// version: 1.7.7
 // guid: 9743f8e7-3f4d-43c2-976c-eb2ff7c3e4cc
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -1033,7 +1033,7 @@ func TestITunesRegroupEntanglementRule_OrganizedTarget(t *testing.T) {
 // target's version group, before the bulk move and before the title write,
 // so a test can act while applyRegroupGroup is mid-group.
 type rgLockProbeStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	onGroupRead, onMove, onModify func()
 }
 
@@ -1041,21 +1041,21 @@ func (s *rgLockProbeStore) GetBooksByVersionGroup(gid string) ([]database.Book, 
 	if s.onGroupRead != nil {
 		s.onGroupRead()
 	}
-	return s.PebbleStore.GetBooksByVersionGroup(gid)
+	return s.pebbleAPI.GetBooksByVersionGroup(gid)
 }
 
 func (s *rgLockProbeStore) MoveBookFilesToBookBulk(moves []database.BookFileMove, target string) error {
 	if s.onMove != nil {
 		s.onMove()
 	}
-	return s.PebbleStore.MoveBookFilesToBookBulk(moves, target)
+	return s.pebbleAPI.MoveBookFilesToBookBulk(moves, target)
 }
 
 func (s *rgLockProbeStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
 	if s.onModify != nil {
 		s.onModify()
 	}
-	return s.PebbleStore.ModifyBook(id, fn)
+	return s.pebbleAPI.ModifyBook(id, fn)
 }
 
 // The apply holds the target's version-group hand-off lock from before the
@@ -1105,7 +1105,7 @@ func TestITunesRegroupApply_HoldsGroupLockAcrossRecheckAndMoves(t *testing.T) {
 		case <-time.After(wait):
 		}
 	}
-	probe := &rgLockProbeStore{PebbleStore: s}
+	probe := &rgLockProbeStore{pebbleAPI: s}
 	probe.onGroupRead = func() {
 		if !started.CompareAndSwap(false, true) {
 			return
@@ -1148,16 +1148,16 @@ func TestITunesRegroupApply_HoldsGroupLockAcrossRecheckAndMoves(t *testing.T) {
 // read of it returns, as a concurrent writer would between the apply's
 // pre-lock read of the target and its recheck.
 type rgJoinGroupStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	id, vg string
 	done   bool
 }
 
 func (s *rgJoinGroupStore) GetBookByID(id string) (*database.Book, error) {
-	b, err := s.PebbleStore.GetBookByID(id)
+	b, err := s.pebbleAPI.GetBookByID(id)
 	if id == s.id && !s.done {
 		s.done = true
-		if _, merr := s.PebbleStore.ModifyBook(id, func(mb *database.Book) error {
+		if _, merr := s.pebbleAPI.ModifyBook(id, func(mb *database.Book) error {
 			mb.VersionGroupID = &s.vg
 			return nil
 		}); merr != nil {
@@ -1189,7 +1189,7 @@ func TestITunesRegroupApply_TargetJoinedGroupRefused(t *testing.T) {
 	}
 	target := plan.Groups[0].Target
 
-	wrapped := &rgJoinGroupStore{PebbleStore: s, id: target, vg: "vg-joined"}
+	wrapped := &rgJoinGroupStore{pebbleAPI: s, id: target, vg: "vg-joined"}
 	if _, err := t6g5ApplyRegroupPlan(context.Background(), wrapped, plan, rgRoot, t6g5RgReporter(context.Background(), rep), p.t6g5RegroupUserStateFor); err != nil {
 		t.Fatalf("t6g5ApplyRegroupPlan: %v (logs %v)", err, rep.logs)
 	}

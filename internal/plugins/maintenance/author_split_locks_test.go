@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_split_locks_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 5a7e2c19-8d04-4b63-9f1a-c60e3b2d7a85
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -18,7 +18,7 @@ import (
 // splitLockStore is a real store whose lock read can be made to fail for chosen
 // books. A real lock is set with UpsertMetadataFieldState.
 type splitLockStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	unreadable map[string]bool
 }
 
@@ -26,7 +26,7 @@ func (s splitLockStore) GetMetadataFieldStates(id string) ([]database.MetadataFi
 	if s.unreadable[id] {
 		return nil, fmt.Errorf("field states for %s: store closed", id)
 	}
-	return s.PebbleStore.GetMetadataFieldStates(id)
+	return s.pebbleAPI.GetMetadataFieldStates(id)
 }
 
 // mkSplitBook creates a book credited (junction + legacy) to the composite.
@@ -103,7 +103,7 @@ func TestAuthorSplitScanOp_UnreadableLocksRelinkNothing(t *testing.T) {
 	require.NoError(t, err)
 	badID := mkSplitBook(t, st, "Court of Owls", composite.ID)
 
-	rep := runSplitScanOp(t, splitLockStore{PebbleStore: st, unreadable: map[string]bool{badID: true}})
+	rep := runSplitScanOp(t, splitLockStore{pebbleAPI: st, unreadable: map[string]bool{badID: true}})
 
 	require.Equal(t, composite.ID, authorIDOf(t, st, badID), "the book was relinked without knowing its locks; logs %v", rep.logs)
 	credits, err := st.GetBookAuthors(badID)
@@ -132,7 +132,7 @@ func TestAuthorSplitScanOp_LockSavedBeforeTheCommitHoldsTheWholeBook(t *testing.
 	composite, err := st.CreateAuthor("Selina Kyle & Harvey Dent")
 	require.NoError(t, err)
 	id := mkSplitBook(t, st, "The Court of Owls", composite.ID)
-	db := splitFaultStore{PebbleStore: st, beforeCommit: func(bookID string) { lockBookAuthor(t, st, bookID) }}
+	db := splitFaultStore{pebbleAPI: st, beforeCommit: func(bookID string) { lockBookAuthor(t, st, bookID) }}
 
 	rep := runSplitScanOp(t, db)
 

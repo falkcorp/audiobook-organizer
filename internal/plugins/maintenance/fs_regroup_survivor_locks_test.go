@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fs_regroup_survivor_locks_test.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 6b1d9e47-2c85-4f30-a7d1-0e93b5c8f264
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -100,7 +100,7 @@ func TestUpdateSurvivor_UnreadableLocksKeepTheTitle(t *testing.T) {
 // survivorHookStore runs a hook once updateSurvivor has read the book and entered
 // the write, before the write's callback: a lock the user saves in between.
 type survivorHookStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	beforeWrite func()
 }
 
@@ -108,7 +108,7 @@ func (s survivorHookStore) ModifyBook(id string, fn func(*database.Book) error) 
 	if s.beforeWrite != nil {
 		s.beforeWrite()
 	}
-	return s.PebbleStore.ModifyBook(id, fn)
+	return s.pebbleAPI.ModifyBook(id, fn)
 }
 
 // The title's lock is read inside the write, not before it: a lock saved after
@@ -117,7 +117,7 @@ func (s survivorHookStore) ModifyBook(id string, fn func(*database.Book) error) 
 // title was replaced.
 func TestUpdateSurvivor_ALockSavedAfterTheReadStillHoldsTheTitle(t *testing.T) {
 	st, id, g := survivorFixture(t)
-	db := survivorHookStore{PebbleStore: st, beforeWrite: func() {
+	db := survivorHookStore{pebbleAPI: st, beforeWrite: func() {
 		require.NoError(t, st.UpsertMetadataFieldState(&database.MetadataFieldState{
 			BookID: id, Field: database.FieldKeyTitle, OverrideLocked: true,
 		}))
@@ -138,7 +138,7 @@ func TestUpdateSurvivor_ALockSavedAfterTheReadStillHoldsTheTitle(t *testing.T) {
 func TestUpdateSurvivor_ALateLockWithNoPathToMoveWritesNothing(t *testing.T) {
 	st, id, g := survivorFixture(t)
 	g.BookFolder = ""
-	db := survivorHookStore{PebbleStore: st, beforeWrite: func() {
+	db := survivorHookStore{pebbleAPI: st, beforeWrite: func() {
 		require.NoError(t, st.UpsertMetadataFieldState(&database.MetadataFieldState{
 			BookID: id, Field: database.FieldKeyTitle, OverrideLocked: true,
 		}))
@@ -159,7 +159,7 @@ func TestUpdateSurvivor_ALateLockWithNoPathToMoveWritesNothing(t *testing.T) {
 // written and the lock decision is not counted (it was never made).
 func TestUpdateSurvivor_ASurvivorRetitledAfterTheReadIsLeftAlone(t *testing.T) {
 	st, id, g := survivorFixture(t)
-	db := survivorHookStore{PebbleStore: st, beforeWrite: func() {
+	db := survivorHookStore{pebbleAPI: st, beforeWrite: func() {
 		b, err := st.GetBookByID(id)
 		require.NoError(t, err)
 		b.Title = "Gotham Fragment 1 (user edit)"

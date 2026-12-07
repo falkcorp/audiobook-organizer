@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dedupe_partial_chunk_delete_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 4e8b2d71-6c3a-4f95-b0d8-1a7c5e9f3b26
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -23,14 +23,14 @@ const dedupeChunk = 64
 // does when its SECOND chunk gives up: the first dedupeChunk rows are deleted
 // for real and returned with the error, the rest are untouched.
 type chunkTwoFailStore struct {
-	*database.PebbleStore
+	pebbleAPI
 }
 
 func (s *chunkTwoFailStore) DeleteBookFilesByIDs(refs []database.BookFileRef) ([]database.BookFile, error) {
 	if len(refs) <= dedupeChunk {
-		return s.PebbleStore.DeleteBookFilesByIDs(refs)
+		return s.pebbleAPI.DeleteBookFilesByIDs(refs)
 	}
-	deleted, err := s.PebbleStore.DeleteBookFilesByIDs(refs[:dedupeChunk])
+	deleted, err := s.pebbleAPI.DeleteBookFilesByIDs(refs[:dedupeChunk])
 	if err != nil {
 		return deleted, err
 	}
@@ -66,7 +66,7 @@ func TestDedupeBookFileRows_PartialChunkedDeleteIsReportedAsPartial(t *testing.T
 	root := t.TempDir()
 	report := root + "/.reports/dupes.tsv" // a report may only be written under {root}/.reports
 
-	p := &Plugin{deps: rootDirDeps{fakeDeps: fakeDeps{store: &chunkTwoFailStore{PebbleStore: s}}, root: root}}
+	p := &Plugin{deps: rootDirDeps{fakeDeps: fakeDeps{store: &chunkTwoFailStore{pebbleAPI: s}}, root: root}}
 	raw, _ := json.Marshal(DedupeBookFileRowsParams{Apply: true, BookIDs: []string{bookID}, ReportPath: report})
 	rep := &concurrentReporter{}
 	if err := p.runDedupeBookFileRows(context.Background(), raw, rep); err != nil {
@@ -102,7 +102,7 @@ func TestRemoveRowIDs_PartialChunkedDeleteIsReportedAsPartial(t *testing.T) {
 		ids = append(ids, cfSeedRow(t, s, bookID, fmt.Sprintf("/lib/Gotham/Hush/%02d.m4b", i+1), 10, 60, ""))
 	}
 
-	p := &Plugin{deps: fakeDeps{store: &chunkTwoFailStore{PebbleStore: s}, root: root}}
+	p := &Plugin{deps: fakeDeps{store: &chunkTwoFailStore{pebbleAPI: s}, root: root}}
 	raw, _ := json.Marshal(DedupeBookFileRowsParams{Apply: true, RemoveRowIDs: ids, ConfirmedDuplicate: true, ReportPath: report})
 	rep := &concurrentReporter{}
 	if err := p.runDedupeBookFileRows(context.Background(), raw, rep); err != nil {

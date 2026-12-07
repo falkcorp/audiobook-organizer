@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retire_carry_resume_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 0c7d4e2a-91b3-4f68-a5d0-3e8f1b72c946
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -127,7 +127,7 @@ func TestRetireCarry_AResumedCarryWithTwoPairsRestoresOnceAndKeepsTheOwnersSurvi
 // failingListMark is a store whose collection list write fails (a commit, a
 // persist or a version conflict: not a refusal) for its first fail calls.
 type failingListMark struct {
-	*database.PebbleStore
+	pebbleAPI
 	fail, calls int
 }
 
@@ -136,7 +136,7 @@ func (f *failingListMark) UpdateCollectionBooksAndMark(id string, fn func([]stri
 	if f.calls <= f.fail {
 		return nil, errors.New("simulated commit failure")
 	}
-	return f.PebbleStore.UpdateCollectionBooksAndMark(id, fn, mark)
+	return f.pebbleAPI.UpdateCollectionBooksAndMark(id, fn, mark)
 }
 
 // The newest row of a resumed retire (two live pairs for one retire) fails to
@@ -154,7 +154,7 @@ func TestRetireCarry_ARefusedNewestRowOfAResumedRetireLeavesTheOlderRowStanding(
 	c.carry("op1", "X", "S")    // the resumed run journals the second pair and removes X
 	require.Equal(t, []string{"a", "S", "b"}, c.members())
 
-	failing := &failingListMark{PebbleStore: c.f.s, fail: 1}
+	failing := &failingListMark{pebbleAPI: c.f.s, fail: 1}
 	rr, err := audiobooks.NewRevertService(failing).RevertOperation("op1")
 	require.Error(t, err, "the newest row failed: %+v", rr)
 	require.NotNil(t, rr)
@@ -186,7 +186,7 @@ func TestRetireCarry_ARefusedNewestRowOfAResumedRetireLeavesTheOlderRowStanding(
 // lockProbe is a store that, while it stamps rows reverted, tries to take the
 // lock of one list from another goroutine and records whether it got it.
 type lockProbe struct {
-	*database.PebbleStore
+	pebbleAPI
 	kind, listID, rowID string
 	mu                  sync.Mutex
 	probed, heldByMark  bool
@@ -209,7 +209,7 @@ func (l *lockProbe) MarkOperationChangesReverted(op string, ids []string) error 
 		l.probed, l.heldByMark = true, held
 		l.mu.Unlock()
 	}
-	return l.PebbleStore.MarkOperationChangesReverted(op, ids)
+	return l.pebbleAPI.MarkOperationChangesReverted(op, ids)
 }
 
 // The end-of-revert stamp of a list row (one the list write did not stamp: its
@@ -237,7 +237,7 @@ func TestRetireCarry_TheEndOfRevertStampOfAListRowHoldsTheListLock(t *testing.T)
 	// with it and the row is stamped by the end-of-revert call.
 	require.NoError(t, c.f.s.MarkOperationChangesReverted("op1", markers))
 
-	probe := &lockProbe{PebbleStore: c.f.s, kind: undo.UserContentCollection, listID: c.col, rowID: row.ID}
+	probe := &lockProbe{pebbleAPI: c.f.s, kind: undo.UserContentCollection, listID: c.col, rowID: row.ID}
 	rr, err := audiobooks.NewRevertService(probe).RevertOperation("op1")
 	require.NoError(t, err, "%+v", rr)
 	require.Zero(t, rr.Failed, "%+v", rr)

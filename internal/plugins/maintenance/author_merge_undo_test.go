@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_merge_undo_test.go
-// version: 1.13.0
+// version: 1.13.1
 // guid: 4b8e2f17-a9c3-4d65-8e01-3c7f5a9d2b64
-// last-edited: 2026-11-13
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -260,13 +260,13 @@ func TestAuthorIDRepair_UndoOfAMixedRunRestoresBothPhases(t *testing.T) {
 // leaves on a book, and can list every relink book twice (a book carrying two
 // role rows for the author).
 type primaryRecordingStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	authors map[string]*database.Author
 	twice   bool
 }
 
 func (s primaryRecordingStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
-	return s.PebbleStore.ModifyBook(id, func(b *database.Book) error {
+	return s.pebbleAPI.ModifyBook(id, func(b *database.Book) error {
 		err := fn(b)
 		if err == nil {
 			s.authors[id] = b.Author
@@ -278,7 +278,7 @@ func (s primaryRecordingStore) ModifyBook(id string, fn func(*database.Book) err
 // ModifyBookCredits records the same way: authormerge.MoveCredits repoints a
 // primary through it (the keep author is credited in the same write).
 func (s primaryRecordingStore) ModifyBookCredits(id string, fn func(*database.Book, *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error) {
-	return s.PebbleStore.ModifyBookCredits(id, func(b *database.Book, c *database.BookCreditsEdit) error {
+	return s.pebbleAPI.ModifyBookCredits(id, func(b *database.Book, c *database.BookCreditsEdit) error {
 		err := fn(b, c)
 		if err == nil {
 			s.authors[id] = b.Author
@@ -288,7 +288,7 @@ func (s primaryRecordingStore) ModifyBookCredits(id string, fn func(*database.Bo
 }
 
 func (s primaryRecordingStore) GetBooksByAuthorIDForRelinkCore(authorID int) ([]database.BookCore, error) {
-	books, err := s.PebbleStore.GetBooksByAuthorIDForRelinkCore(authorID)
+	books, err := s.pebbleAPI.GetBooksByAuthorIDForRelinkCore(authorID)
 	if s.twice {
 		books = append(books, books...)
 	}
@@ -299,7 +299,7 @@ func (s primaryRecordingStore) GetBooksByAuthorIDForRelinkCore(authorID int) ([]
 // AuthorID (CreditMove.Into), not just the id.
 func TestAuthorIDRepair_RepointsTheDenormalizedAuthorToo(t *testing.T) {
 	w := newMergeUndoWorld(t, "Undo Denorm Author", "UNDO DENORM AUTHOR", 0)
-	st := primaryRecordingStore{PebbleStore: w.st, authors: map[string]*database.Author{}}
+	st := primaryRecordingStore{pebbleAPI: w.st, authors: map[string]*database.Author{}}
 	ch, _, _ := authorIDMergeOneVia(t6g1HeadStore{st}, t6g1HeadWriter{st}, false, "op-denorm", "undo denorm author", w.from, w.into, slog.Default())
 	require.Equal(t, authorIDMergeMerged, ch.Outcome, "%+v", ch)
 	got := st.authors[w.books[0]]
@@ -312,7 +312,7 @@ func TestAuthorIDRepair_RepointsTheDenormalizedAuthorToo(t *testing.T) {
 // once: one credit row per distinct book, plus the delete row.
 func TestMergeAuthorInto_ABookListedTwiceIsJournaledOnce(t *testing.T) {
 	w := newMergeUndoWorld(t, "Undo Twice From", "Undo Twice Into", 0)
-	st := primaryRecordingStore{PebbleStore: w.st, authors: map[string]*database.Author{}, twice: true}
+	st := primaryRecordingStore{pebbleAPI: w.st, authors: map[string]*database.Author{}, twice: true}
 	n, rows, err := mergeAuthorIntoVia(context.Background(), t6g1HeadStore{st}, t6g1HeadWriter{st}, w.from, w.into, false, "op-twice", slog.Default())
 	require.NoError(t, err)
 	require.Equal(t, len(w.books), n, "each distinct book is relinked once")
@@ -411,21 +411,21 @@ func TestAuthorIDRepair_UndoRestoresTheDenormalizedAuthorExactly(t *testing.T) {
 // first ModifyBook of that book: another writer landing between phase (a)'s
 // read (which it journals) and its write.
 type authorDriftStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	drifted map[string]bool
 }
 
 func (s authorDriftStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
 	if !s.drifted[id] {
 		s.drifted[id] = true
-		if _, err := s.PebbleStore.ModifyBook(id, func(b *database.Book) error {
+		if _, err := s.pebbleAPI.ModifyBook(id, func(b *database.Book) error {
 			b.Author = &database.Author{ID: 31337, Name: "Synthetic Drift Writer"}
 			return nil
 		}); err != nil {
 			return nil, err
 		}
 	}
-	return s.PebbleStore.ModifyBook(id, fn)
+	return s.pebbleAPI.ModifyBook(id, fn)
 }
 
 // Phase (a) journals the Author object it read and writes only while the row
@@ -436,7 +436,7 @@ func TestAuthorIDRepair_AnAuthorChangedSinceTheReadIsNotRepointed(t *testing.T) 
 	real := repairAuthor(t, s, "Real Person")
 	dangling := 424242
 	repairBook(t, s, "b1", &dangling, real.ID)
-	st := authorDriftStore{PebbleStore: s, drifted: map[string]bool{}}
+	st := authorDriftStore{pebbleAPI: s, drifted: map[string]bool{}}
 
 	res := runRepair(t, New(&fakeDeps{store: st}), `{"dry_run":false,"skip_duplicates":true}`)
 	require.Zero(t, res.DanglingOutcomes["repointed"], "%+v", res.DanglingChanges)
@@ -674,7 +674,7 @@ func TestAuthorConjunctionRepair_ARenameOntoAHeldNameIsSkipped(t *testing.T) {
 // handEditStore hand-renames one author on its first twin lookup, as an editor
 // does between the run's read of the row and its rename, then reports no twin.
 type handEditStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	authorID int
 	edited   bool
 }
@@ -696,7 +696,7 @@ func TestAuthorConjunctionRepair_ARenameOfAHandEditedRowIsRefused(t *testing.T) 
 	st := newRelinkTrashedStore(t)
 	solo := mustAuthorNamed(t, st, "& Probe Hand")
 	rep := &progressRecorder{id: "op-rr9"}
-	p := New(&fakeDeps{store: &handEditStore{PebbleStore: st, authorID: solo.ID}})
+	p := New(&fakeDeps{store: &handEditStore{pebbleAPI: st, authorID: solo.ID}})
 	require.NoError(t, p.runAuthorConjunctionRepair(context.Background(), conjRepairParams(false), rep))
 
 	got, err := st.GetAuthorByID(solo.ID)

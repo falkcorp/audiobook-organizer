@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/repoint_book_file_rows_test.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: 4c8e1a57-92d3-4f6b-b0a4-6e3f9d2c7b18
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -184,7 +184,7 @@ func TestRepointBookFileRows_LiveRepointsJournalsAndRefreshes(t *testing.T) {
 
 func TestRepointBookFileRows_JournalFailureWritesNothing(t *testing.T) {
 	f := newRBFFixture(t, -1, "-")
-	rep := runRBF(t, &journalFailStore{PebbleStore: f.s}, true, nil, f.item())
+	rep := runRBF(t, &journalFailStore{pebbleAPI: f.s}, true, nil, f.item())
 	require.Equal(t, 0, rep.Repointed)
 	require.Equal(t, 1, rep.Failed)
 	require.Equal(t, rbfStatusFailed, rep.Repoints[0].Status)
@@ -471,7 +471,7 @@ func TestRepointBookFileRows_LiveAllowedHashMismatchStoresNewHash(t *testing.T) 
 // final write give up the way an exhausted retry budget does, after the
 // callback ran and with nothing written.
 type casRetryStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	extraRuns int
 	conflict  bool
 	// retireLast makes the row look retired to the final run only: a retire that
@@ -483,7 +483,7 @@ type casRetryStore struct {
 }
 
 func (s *casRetryStore) ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
-	return s.PebbleStore.ModifyBookFile(bookID, fileID, func(f *database.BookFile) error {
+	return s.pebbleAPI.ModifyBookFile(bookID, fileID, func(f *database.BookFile) error {
 		for i := 0; i < s.extraRuns; i++ {
 			lost := *f
 			if err := fn(&lost); err != nil {
@@ -554,7 +554,7 @@ func repointJournalRows(t *testing.T, s *database.PebbleStore, opID string) (sta
 func TestRepointBookFileRows_LostCASRoundsJournalOneRow(t *testing.T) {
 	f := newRBFFixture(t, -1, "-")
 	opID := "01RBFOPRETRY0000000000000Z"
-	rep := runRBF(t, &casRetryStore{PebbleStore: f.s, extraRuns: 3}, true, &opIDReporter{id: opID}, f.item())
+	rep := runRBF(t, &casRetryStore{pebbleAPI: f.s, extraRuns: 3}, true, &opIDReporter{id: opID}, f.item())
 	require.Equal(t, 1, rep.Repointed, rep.Repoints[0].Error)
 	require.Equal(t, f.newPath, f.storedRow(t).FilePath)
 
@@ -571,7 +571,7 @@ func TestRepointBookFileRows_LostCASRoundsJournalOneRow(t *testing.T) {
 func TestRepointBookFileRows_ConflictedWriteVoidsItsJournalRow(t *testing.T) {
 	f := newRBFFixture(t, -1, "-")
 	opID := "01RBFOPCONFL0000000000000Z"
-	rep := runRBF(t, &casRetryStore{PebbleStore: f.s, extraRuns: 2, conflict: true}, true, &opIDReporter{id: opID}, f.item())
+	rep := runRBF(t, &casRetryStore{pebbleAPI: f.s, extraRuns: 2, conflict: true}, true, &opIDReporter{id: opID}, f.item())
 	require.Equal(t, 0, rep.Repointed)
 	require.Equal(t, 1, rep.Failed)
 	row := f.storedRow(t)
@@ -588,7 +588,7 @@ func TestRepointBookFileRows_ConflictedWriteVoidsItsJournalRow(t *testing.T) {
 func TestRepointBookFileRows_RetiredAfterAnEarlierRunVoidsItsJournalRow(t *testing.T) {
 	f := newRBFFixture(t, -1, "-")
 	opID := "01RBFOPRETIR0000000000000Z"
-	rep := runRBF(t, &casRetryStore{PebbleStore: f.s, extraRuns: 1, retireLast: true}, true, &opIDReporter{id: opID}, f.item())
+	rep := runRBF(t, &casRetryStore{pebbleAPI: f.s, extraRuns: 1, retireLast: true}, true, &opIDReporter{id: opID}, f.item())
 	require.Equal(t, 0, rep.Repointed)
 	require.Equal(t, 1, rep.Failed)
 	require.Equal(t, f.oldPath, f.storedRow(t).FilePath, "nothing was written")
@@ -604,7 +604,7 @@ func TestRepointBookFileRows_RetiredAfterAnEarlierRunVoidsItsJournalRow(t *testi
 func TestRepointBookFileRows_UnclassifiedErrorKeepsItsJournalRow(t *testing.T) {
 	f := newRBFFixture(t, -1, "-")
 	opID := "01RBFOPUNKNO0000000000000Z"
-	rep := runRBF(t, &casRetryStore{PebbleStore: f.s, failWith: errors.New("disk on fire")}, true, &opIDReporter{id: opID}, f.item())
+	rep := runRBF(t, &casRetryStore{pebbleAPI: f.s, failWith: errors.New("disk on fire")}, true, &opIDReporter{id: opID}, f.item())
 	require.Equal(t, 1, rep.Failed)
 
 	standing, voided := repointJournalRows(t, f.s, opID)
@@ -633,7 +633,7 @@ func (s *failSecondJournalStore) CreateOperationChange(c *database.OperationChan
 func TestRepointBookFileRows_CallbackFailureVoidsTheEarlierRunsJournalRow(t *testing.T) {
 	f := newRBFFixture(t, -1, "-")
 	opID := "01RBFOPJRNFL0000000000000Z"
-	st := &failSecondJournalStore{casRetryStore: &casRetryStore{PebbleStore: f.s, extraRuns: 1}}
+	st := &failSecondJournalStore{casRetryStore: &casRetryStore{pebbleAPI: f.s, extraRuns: 1}}
 	rep := runRBF(t, st, true, &opIDReporter{id: opID}, f.item())
 	require.Equal(t, 1, rep.Failed)
 	require.Equal(t, f.oldPath, f.storedRow(t).FilePath, "nothing was written")
