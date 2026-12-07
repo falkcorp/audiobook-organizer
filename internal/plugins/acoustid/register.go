@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/register.go
-// version: 1.3.2
+// version: 1.3.3
 // guid: 26480480-20ca-4dd1-88e0-4a747df80a96
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Service registry registration for the acoustid UOS plugin (W5/W7).
 //
@@ -12,12 +12,8 @@
 package acoustid
 
 import (
-	"context"
-	"log/slog"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
@@ -35,24 +31,8 @@ func ServiceDefs() []serviceregistry.ServiceDef {
 				if engine == nil || embStore == nil {
 					return (*Plugin)(nil), nil
 				}
-				store := serviceregistry.Get[pluginStore](c, serviceregistry.KeyStore)
-				return New(engine, store, embStore), nil
+				return New(), nil
 			},
 		},
 	}
-}
-
-func (p *Plugin) PostInit(ctx context.Context, c *serviceregistry.Container) error {
-	if p == nil {
-		return nil
-	}
-	wrapper, ok := serviceregistry.TryGet[*opsregistry.RegistryWrapper](c, "opregistry")
-	if !ok || wrapper == nil {
-		slog.Warn("PostInit opregistry not available, skipping op-def registration")
-		return nil
-	}
-	// The window backfill yields to library.scan through the registry's
-	// read-only LibraryScanRunning probe.
-	p.setScanProbe(wrapper.Registry)
-	return p.Register(wrapper.Registry)
 }
