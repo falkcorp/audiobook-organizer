@@ -520,7 +520,7 @@ type Server struct {
 	container *serviceregistry.Container
 
 	// extraOpsRegistrar holds the ExtraOpsRegistrar for the one scheduler op
-	// (scheduler.metadata-upgrade) that was extracted from scheduler_extra_ops.go (SERVER-THIN-RESIDUAL).
+	// (scheduler.metadata-upgrade), extracted from the server (SERVER-THIN-RESIDUAL).
 	// Constructed early (before opRegistrars loop) with empty deps; deps are
 	// filled in after all services are wired so closures see correct values
 	// at run time.
@@ -1221,17 +1221,17 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// available — same lifecycle as before.
 
 	// SERVER-THIN-RESIDUAL: build the ExtraOpsRegistrar before the opRegistrars
-	// loop so the scheduler op (scheduler_extra_ops.go shim) can delegate
-	// to it. Fields available from wireServerFromContainer are set now;
+	// loop so the scheduler op's registrar (head_op_registrars_test.go, the
+	// HEAD-mode test fixtures only since F5-18 step 4b) can delegate to it. Fields available from wireServerFromContainer are set now;
 	// closures see the updated values at op run time.
 	server.extraOpsRegistrar = scheduler.NewExtraOpsRegistrar(store, scheduler.ExtraOpsDeps{
 		MetadataFetchService: server.metadataFetchService,
 		ScanStandDown:        server,
 	})
 
-	// Every op registration path -- the maintenance plugin and the adapted v2
-	// registrars -- runs through
-	// registerAll. Failures are collected, and Start() refuses to come up
+	// Every op registration path runs through registerAll. Production
+	// registers no HEAD op def since the tasks flip (F5-18 step 4b); only this
+	// package's HEAD-mode test fixtures add registrars. Failures are collected, and Start() refuses to come up
 	// with any (see opRegistrationErrs).
 	server.opRegistrationErrs = append(server.opRegistrationErrs, registerAll(server, server.opRegistry)...)
 
@@ -1902,9 +1902,11 @@ func (server *Server) ensureSingleFileBookFile(book *database.Book) (bool, error
 	return true, nil
 }
 
-// registerAll registers every operation the server owns and returns every
-// failure (never just the first): the adapted v2 registrars (op_registrars.go),
-// each file's init() appending one, so new v2 ops never touch this function.
+// registerAll runs the adapted v2 registrars (op_registrars.go) and returns
+// every failure (never just the first). Production appends none since the
+// tasks flip (F5-18 step 4b): core runs the native kinds, and HEAD's registry
+// forwards an ID with no def to core. This package's HEAD-mode test fixtures
+// append them (head_op_registrars_test.go).
 // Every one of the RegisterOp call sites returns its error; this loop was once
 // the single place that threw them away. The maintenance plugin (UOS-12) used
 // to register here first; its HEAD defs left production at the tasks flip

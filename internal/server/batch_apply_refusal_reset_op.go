@@ -1,7 +1,7 @@
 // file: internal/server/batch_apply_refusal_reset_op.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 23baacd9-d09b-44cf-a9e7-791961ada5b1
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 //
 // metadata.batch-apply-refusals-reset forgets the structural refusals that
 // metadata.batch-apply-cached remembers (batch_apply_refusal.go), so the next
@@ -235,8 +235,4 @@ func (s *Server) batchApplyRefusalsResetNative(deps t7Deps, sched func(tasks.Kin
 			return struct{}{}, batchApplyRefusalsResetCore(rc.Context(), np, env)
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterBatchApplyRefusalsResetOp(reg) })
 }

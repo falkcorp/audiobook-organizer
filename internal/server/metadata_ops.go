@@ -1,7 +1,7 @@
 // file: internal/server/metadata_ops.go
-// version: 1.46.0
+// version: 1.46.1
 // guid: fba55738-5898-4950-8e79-3ee008ad0c70
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 //
 // Async-operation machinery for the metadata domain, relocated verbatim from
 // metadata_handlers.go (ADR-003 Phase 4) when the 19 metadata HTTP handlers
@@ -994,10 +994,6 @@ func (s *Server) bulkMetadataFetchNative(deps t7Deps, sched func(tasks.Kind) *ta
 			})
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterBulkMetadataFetchOp(reg) })
 }
 
 // runBulkMetadataFetchForBookIDs fetches and caches metadata for a specific set

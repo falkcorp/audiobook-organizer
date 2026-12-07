@@ -1,7 +1,7 @@
 // file: internal/server/reconcile_ops.go
-// version: 1.11.0
+// version: 1.11.1
 // guid: 5c2d8f41-a3e7-4b19-8d60-9f1e2c3a4b5d
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // reconcile_ops registers the v2 OperationDefs for the reconcile scan and
 // reconcile apply operations. The HTTP handlers in reconcile.go enqueue these
@@ -20,8 +20,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/falkcorp/mediacore/rbac"
 	"time"
+
+	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/mediacore/tasks"
 
@@ -339,9 +340,4 @@ func (h headReconcile) RunReconcileScan(ctx context.Context, saveResult reconcil
 
 func (h headReconcile) ExecuteReconcile(ctx context.Context, opID string, saveResult reconcile.SaveResultFunc, matches []reconcile.ReconcileApplyItem, log logger.Logger) error {
 	return reconcile.ExecuteReconcile(ctx, h.s.storeForWiring(), opID, saveResult, matches, log)
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterReconcileScanOpV2(reg) })
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterReconcileApplyOp(reg) })
 }

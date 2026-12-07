@@ -1,7 +1,7 @@
 // file: internal/server/author_reclassify_op.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 40643c5c-2000-4271-813a-297ab2aa23e1
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // author_reclassify_op registers entities.author-reclassify: the op behind the
 // Authors view's "reclassify as narrator" button (POST
@@ -284,8 +284,4 @@ func (s *Server) holdReclassifyStandDown(ctx context.Context, opID, reason strin
 		release = func() {}
 	}
 	return release, nil
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterAuthorReclassifyOp(reg) })
 }
