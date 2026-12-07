@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/bookfile_seg_sweep.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 7a3b5c8e-d1f2-4e9a-b6c0-3d7f1a2e5b8c
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.bookfile-seg-drop (T020, SPEC 3 §6 item 2).
 //
@@ -78,13 +78,15 @@ type bookfileSegDropParams struct {
 // bookfileSegDropDef returns the OperationDef for dedup.bookfile-seg-drop.
 func (p *Plugin) bookfileSegDropDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.bookfile-seg-drop",
-		Preview:         sdk.PreviewSpec{Params: bookfileSegDropParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Drop AcoustID segment fields from BookFile values",
-		Description:     bookfileSegDropHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.bookfile-seg-drop",
+		Preview:     sdk.PreviewSpec{Params: bookfileSegDropParams{}},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Drop AcoustID segment fields from BookFile values",
+		Description: bookfileSegDropHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.bookfile-seg-drop",
 		Cancellable:     true,

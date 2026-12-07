@@ -1,5 +1,5 @@
 // file: internal/server/library_core_ops.go
-// version: 1.16.3
+// version: 1.16.4
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
 // last-edited: 2026-12-03
 
@@ -443,10 +443,12 @@ func (s *Server) libraryImportDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         4 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "library.import",
-		Permissions:     []auth.Permission{auth.PermScanTrigger},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
+		// ResumeRequeue: PerformScan skips cached and known files and links instead of
+		// duplicating, so a re-run after a restart is safe.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "library.import",
+		Permissions:    []auth.Permission{auth.PermScanTrigger},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p libraryImportParams
 			if len(rawParams) > 0 {
@@ -565,8 +567,10 @@ func (s *Server) libraryOrganizeDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         4 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "library.organize",
+		// ResumeRequeue: books already in place are filtered out, and a destination that
+		// already exists is adopted rather than copied twice.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "library.organize",
 		// library.organize moves and renames files library-wide, so it takes
 		// library.organize on top of scan.trigger: the permission the other
 		// file-moving routes (organize one book, relocate, restore, revert)

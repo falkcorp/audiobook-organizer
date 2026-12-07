@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/emb_reencode.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 9f4e2a1c-d7b3-4e8f-b5c0-2a1d9e4f7b3c
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.emb-reencode (T021, SPEC 3 §3).
 //
@@ -73,13 +73,15 @@ const embReencodeHelp = "Rewrites all emb:v: blobs from legacy float32 (v0) to f
 // embReencodeDef returns the OperationDef for dedup.emb-reencode.
 func (p *Plugin) embReencodeDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.emb-reencode",
-		Preview:         sdk.PreviewSpec{Params: embReencodeParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Re-encode embeddings to float16+zstd (T021)",
-		Description:     embReencodeHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.emb-reencode",
+		Preview:     sdk.PreviewSpec{Params: embReencodeParams{}},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Re-encode embeddings to float16+zstd (T021)",
+		Description: embReencodeHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow, // background maintenance
 		ConcurrencyKey:  "dedup.emb-reencode",
 		Cancellable:     true,

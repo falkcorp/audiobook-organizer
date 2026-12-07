@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/breakdown_backfill.go
-// version: 1.6.0
+// version: 1.6.1
 // guid: ec0f5e9d-2f6d-485d-9f24-ad3d917d1834
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.breakdown-backfill.
 //
@@ -266,13 +266,15 @@ const breakdownBackfillHelp = "Recomputes the unified signal set + composed scor
 // breakdownBackfillDef returns the OperationDef for dedup.breakdown-backfill.
 func (p *Plugin) breakdownBackfillDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.breakdown-backfill",
-		Preview:         sdk.PreviewSpec{Params: breakdownBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Backfill ScoreBreakdowns onto pre-T015 pending candidates",
-		Description:     breakdownBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.breakdown-backfill",
+		Preview:     sdk.PreviewSpec{Params: breakdownBackfillParams{}},
+		Liveness:    sdk.LivenessRunItems,
+		Plugin:      "dedup",
+		DisplayName: "Backfill ScoreBreakdowns onto pre-T015 pending candidates",
+		Description: breakdownBackfillHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.breakdown-backfill",
 		Cancellable:     true,

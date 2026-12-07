@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/build_isbn_index.go
-// version: 1.6.0
+// version: 1.6.1
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.build-isbn-index.
 //
@@ -46,13 +46,15 @@ type buildISBNIndexParams struct {
 // buildISBNIndexDef returns the OperationDef for dedup.build-isbn-index.
 func (p *Plugin) buildISBNIndexDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.build-isbn-index",
-		Preview:         sdk.PreviewSpec{Params: buildISBNIndexParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Build ISBN/ASIN secondary index",
-		Description:     buildISBNIndexHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.build-isbn-index",
+		Preview:     sdk.PreviewSpec{Params: buildISBNIndexParams{}},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Build ISBN/ASIN secondary index",
+		Description: buildISBNIndexHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityHigh,
 		ConcurrencyKey:  "dedup.build-isbn-index",
 		Cancellable:     true,

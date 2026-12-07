@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/book_atpath_index.go
-// version: 1.7.3
+// version: 1.7.4
 // guid: 6d2a9e41-7c3b-4f85-a0d6-8b1e5c9f2a74
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -106,7 +106,7 @@ func (p *Plugin) bookAtPathIndexVerifyDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     t6g2BookAtPathIndexVerifyTitle,
 		Description:     t6g2BookAtPathIndexVerifyHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.book-atpath-index",
 		Cancellable:     true,
@@ -125,7 +125,7 @@ func (p *Plugin) bookAtPathIndexBackfillDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     t6g2BookAtPathIndexBackfillTitle,
 		Description:     t6g2BookAtPathIndexBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		// Shares the verify op's key so a verify never reads a half-rebuilt index.
 		ConcurrencyKey: "maintenance.book-atpath-index",
@@ -344,11 +344,12 @@ func t6g2BackfillBookAtPathIfNeeded(ctx context.Context, b bookAtPathBackfiller,
 // the books resource, as book-hash-index-repair declares for its own.
 func t6g2BookAtPathIndexVerifyMeta() t6g2Meta {
 	return t6g2Meta{
-		Kind:     t6g2KindBookAtPathIndexVerify,
-		Title:    t6g2BookAtPathIndexVerifyTitle,
-		Help:     t6g2BookAtPathIndexVerifyHelp,
-		Effects:  tasks.ReadOnly(),
-		Resume:   tasks.ResumeDrop,
+		Kind:    t6g2KindBookAtPathIndexVerify,
+		Title:   t6g2BookAtPathIndexVerifyTitle,
+		Help:    t6g2BookAtPathIndexVerifyHelp,
+		Effects: tasks.ReadOnly(),
+		// FromZero after a restart: read-only, so a re-run is just the diff again.
+		Resume:   tasks.ResumeFromZero,
 		Priority: tasks.PriorityLow,
 		Timeout:  30 * time.Minute,
 		Key:      "maintenance.book-atpath-index",
@@ -357,11 +358,13 @@ func t6g2BookAtPathIndexVerifyMeta() t6g2Meta {
 
 func t6g2BookAtPathIndexBackfillMeta() t6g2Meta {
 	return t6g2Meta{
-		Kind:     t6g2KindBookAtPathIndexBackfill,
-		Title:    t6g2BookAtPathIndexBackfillTitle,
-		Help:     t6g2BookAtPathIndexBackfillHelp,
-		Effects:  tasks.Writes(t6g2Res(ops.ResBooks)...),
-		Resume:   tasks.ResumeDrop,
+		Kind:    t6g2KindBookAtPathIndexBackfill,
+		Title:   t6g2BookAtPathIndexBackfillTitle,
+		Help:    t6g2BookAtPathIndexBackfillHelp,
+		Effects: tasks.Writes(t6g2Res(ops.ResBooks)...),
+		// FromZero after a restart: index writes are idempotent key sets and the
+		// sentinel is set only at the end, so an interrupted build is simply rebuilt.
+		Resume:   tasks.ResumeFromZero,
 		Priority: tasks.PriorityLow,
 		Timeout:  30 * time.Minute,
 		// Shares the verify op's key so a verify never reads a half-rebuilt index.

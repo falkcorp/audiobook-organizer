@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/calibrate_embedding_thresholds.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 6f1d2e3a-4b5c-4d6e-8f90-1a2b3c4d5e6f
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.calibrate-embedding-thresholds (DEDUP-2/3).
 //
@@ -122,12 +122,14 @@ const calibrateEmbeddingThresholdsHelp = "Read-only DEDUP-2/3 harness: scores th
 // dedup.calibrate-embedding-thresholds.
 func (p *Plugin) calibrateEmbeddingThresholdsDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.calibrate-embedding-thresholds",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Calibrate embedding thresholds (report only)",
-		Description:     calibrateEmbeddingThresholdsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.calibrate-embedding-thresholds",
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Calibrate embedding thresholds (report only)",
+		Description: calibrateEmbeddingThresholdsHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.calibrate-embedding-thresholds",
 		Cancellable:     true,

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/narrator_purge_empty.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: b1c1b8ef-893a-4ff8-9714-8ed1521febfa
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -158,10 +158,10 @@ func (p *Plugin) purgeEmptyNarratorsDef() sdk.OperationDef {
 			"require_no_name_match=false to include them. On apply it re-checks each narrator's links " +
 			"immediately before deleting it and holds the scan stand-down. limit caps deletions per run. " +
 			"Idempotent.",
-		// ResumeDrop, as in purge-empty-authors: a deletion that silently
-		// resumes after a restart is harder to reason about than one that is
-		// re-triggered deliberately, and a re-run is cheap and idempotent.
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue, as in purge-empty-authors: a re-run after a restart is cheap
+		// and idempotent — deleted narrators drop out of the selection, and each
+		// one's links are re-checked immediately before it is deleted.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.purge-empty-narrators",
 		Cancellable:     true,

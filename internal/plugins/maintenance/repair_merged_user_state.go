@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/repair_merged_user_state.go
-// version: 1.1.7
+// version: 1.1.8
 // guid: 8d4b2f67-1a9e-4c35-b7d0-9e6f3a2c1b58
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Moves user state stranded under merged-away books onto their survivors.
 //
@@ -68,7 +68,7 @@ func (p *Plugin) repairMergedUserStateDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Repair user state stranded by merges",
 		Description:     repairMergedUserStateHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  merge.UserStateRepairOpID,
 		Cancellable:     true,
@@ -371,7 +371,9 @@ func (p *Plugin) repairMergedUserStateNative(deps t6g6Deps, sched func(tasks.Kin
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResUserState)),
 		tasks.Res("books", string(ops.ResSyncIdentity)), tasks.Res("books", string(ops.ResMetadataCache)),
 		tasks.Res("books", string(ops.ResIndexes)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: the state merge is idempotent (finished is sticky, the
+	// newest position wins) and bookmarks are copied only if absent.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books." + merge.UserStateRepairOpID)
 	c.Timeout = 30 * time.Minute

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/file_provenance_capture.go
-// version: 1.3.5
+// version: 1.3.6
 // guid: 4f8e1a67-05b3-4d29-9c7e-3a6b2d80f514
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -107,10 +107,10 @@ func (p *Plugin) fileProvenanceCaptureDef() sdk.OperationDef {
 			"default dry-run, pass {\"apply\": true} to write events.",
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.file-provenance-capture",
-		// ResumeDrop: this op writes. Re-running is safe and idempotent — an
-		// already-recorded observation is detected and skipped — so dropping a
-		// half-finished sweep costs progress, not correctness.
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRequeue: re-running from the start is safe and idempotent — an
+		// already-recorded observation is detected and skipped — so a re-run after
+		// a restart costs re-hashing, not correctness.
+		ResumePolicy: sdk.ResumeRequeue,
 		Liveness:     sdk.LivenessRunItems,
 		// CapLibraryWrite: no library row is touched, but this appends durable
 		// records and a writing op must not claim read-only.
@@ -167,9 +167,11 @@ func (p *Plugin) fileProvenanceCaptureKind(deps t6g4Deps, sched *tasks.Schedule)
 			"a preview (the default) writes nothing, start in live mode to write events.",
 		// The events are the file-history chain of a book_file (orphans until the
 		// file is imported). Declared as t6g4ResProvenance.
-		Effects:        tasks.Writes(t6g4Res(t6g4ResProvenance)...),
-		Perms:          tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
-		Resume:         tasks.ResumeDrop,
+		Effects: tasks.Writes(t6g4Res(t6g4ResProvenance)...),
+		Perms:   tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
+		// FromZero after a restart: an observation already recorded is detected and
+		// skipped, so a re-run writes no duplicate events (it re-hashes, which costs time).
+		Resume:         tasks.ResumeFromZero,
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books.maintenance.file-provenance-capture"),
 		// HEAD declares no Timeout (the registry's own default applies); the

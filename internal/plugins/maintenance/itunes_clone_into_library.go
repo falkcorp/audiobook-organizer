@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_clone_into_library.go
-// version: 1.20.2
+// version: 1.20.3
 // guid: 9c4e1b27-6a3f-4d80-b5e2-3f7a0c8d1e64
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -200,7 +200,9 @@ func (p *Plugin) itunesCloneIntoLibraryDef() sdk.OperationDef {
 			"and refuses while library.scan runs; rollback=true with group_ids reverses a clone from its record; " +
 			"repair=true with group_ids copies a missing chapter table onto an existing clone and re-runs the " +
 			"primary hand-off.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: apply re-plans every group from fresh rows and skips finished ones
+		// (no longer held, or destinations exist); rollback and repair skip what is done.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "itunes.clone-into-library",
 		Cancellable:     true,

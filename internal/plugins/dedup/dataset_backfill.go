@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/dataset_backfill.go
-// version: 1.7.1
+// version: 1.7.2
 // guid: 2d6f8a13-7c40-4e92-8b15-9a3e5c7d2f64
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.dataset-backfill (spec C4 backfill).
 //
@@ -57,13 +57,15 @@ const datasetBackfillHelp = "Builds a labeled example per pending candidate, run
 // datasetBackfillDef returns the OperationDef for dedup.dataset-backfill.
 func (p *Plugin) datasetBackfillDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.dataset-backfill",
-		Preview:         sdk.PreviewSpec{Params: datasetBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Backfill dedup tuning dataset",
-		Description:     datasetBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.dataset-backfill",
+		Preview:     sdk.PreviewSpec{Params: datasetBackfillParams{}},
+		Liveness:    sdk.LivenessRunItems,
+		Plugin:      "dedup",
+		DisplayName: "Backfill dedup tuning dataset",
+		Description: datasetBackfillHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.dataset-backfill",
 		Cancellable:     true,

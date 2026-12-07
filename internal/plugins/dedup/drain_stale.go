@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/drain_stale.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: a6103a90-d68c-4db5-ace4-e2a9fb2a51e1
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.drain-stale (DEDUP-1 / CONS-16 / CONS-17).
 //
@@ -80,7 +80,9 @@ func (p *Plugin) drainStaleDef() sdk.OperationDef {
 			"rejection reason. Dry-run by default; pass apply=true " +
 			"to soft-reclassify would-purge rows to stale-drain. Idempotent: a versioned flag prevents " +
 			"re-running after apply.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.drain-stale",
 		Cancellable:     true,

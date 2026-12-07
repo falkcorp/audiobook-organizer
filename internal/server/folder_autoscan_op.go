@@ -1,5 +1,5 @@
 // file: internal/server/folder_autoscan_op.go
-// version: 1.11.2
+// version: 1.11.3
 // guid: 7b3e9f2a-4c1d-4e85-a6b8-2f0d5c8e1a93
 // last-edited: 2026-11-19
 //
@@ -244,10 +244,12 @@ func (s *Server) folderAutoScanDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         2 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "", // parallel per-folder scans are fine
-		Permissions:     []auth.Permission{auth.PermScanTrigger},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesRead},
+		// ResumeRequeue: the same pipeline as library.scan; cached files are skipped, rows
+		// upsert by path, and organize skips books already in place.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "", // parallel per-folder scans are fine
+		Permissions:    []auth.Permission{auth.PermScanTrigger},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesRead},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p folderAutoScanOpParams
 			if len(rawParams) > 0 {

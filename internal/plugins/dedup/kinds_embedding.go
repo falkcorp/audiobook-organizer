@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_embedding.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 6209a7e9-41c2-4ab7-bf95-030d41c7eef1
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -194,7 +194,9 @@ func (p *Plugin) cleanupOrphanEmbeddingsNative(d EmbeddingKindDeps, sched func(t
 	// Writes found: the delete pass calls EmbeddingStore.Delete, which removes
 	// emb:v:book:<id> rows (embeddings). The scan reads books and writes nothing.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): it deletes only rows proven orphaned,
+	// so a re-run finds fewer.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.cleanup-orphan-embeddings")
 	c.Timeout = 30 * time.Minute
@@ -307,7 +309,9 @@ func (p *Plugin) embReencodeNative(d EmbeddingKindDeps, sched func(tasks.Kind) *
 	// Writes found: ReencodeRows batch-sets the emb:v: rows (embeddings) and the
 	// done flag is a SetSetting (settings).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings, ops.ResSettings)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): built for it; a re-run rescans from
+	// the beginning and skips rows already at v1 in O(1).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.emb-reencode")
 	c.Timeout = 30 * time.Minute
@@ -400,7 +404,9 @@ func (p *Plugin) cleanupOrphanAuthorEmbeddingsNative(d EmbeddingKindDeps, sched 
 	// Writes found: the delete pass calls EmbeddingStore.Delete, which removes
 	// emb:v:author:<id> rows (embeddings). The scan reads authors.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResAuthors)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): it deletes only rows proven orphaned,
+	// so a re-run finds fewer.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.cleanup-orphan-author-embeddings")
 	c.Timeout = 10 * time.Minute
@@ -441,7 +447,8 @@ func (p *Plugin) calibrateEmbeddingThresholdsNative(d EmbeddingKindDeps, sched f
 	// Read-only: ListLabeledExamples and EmbeddingStore.Get read the labeled
 	// dataset and emb:v:book rows (embeddings); the diagnostic sample reads books.
 	c.Effects = tasks.ReadOnly(res(ops.ResEmbeddings, ops.ResBooks)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): read-only, so a re-run is just the report again.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.calibrate-embedding-thresholds")
 	c.Timeout = 30 * time.Minute
@@ -482,7 +489,9 @@ func (p *Plugin) breakdownBackfillNative(d EmbeddingKindDeps, sched func(tasks.K
 	// Engine.ScorePairsForBook's GetBookByID, GetAuthorByID and GetBookFiles
 	// (books, authors, book_files).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResAuthors, ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): the work list is candidates with no
+	// breakdown, so rows already scored drop out of a re-run; it writes scores only.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.breakdown-backfill")
 	c.Timeout = 60 * time.Minute
@@ -523,7 +532,10 @@ func (p *Plugin) datasetBackfillNative(d EmbeddingKindDeps, sched func(tasks.Kin
 	// keyspace (embeddings). Reads: the example builder's GetBook and
 	// GetBookFiles (books, book_files).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): label writes are upserts and the apply
+	// only dismisses not_dup pending candidates, so a re-run is idempotent (it walks
+	// every pending candidate again).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.dataset-backfill")
 	c.Timeout = 60 * time.Minute

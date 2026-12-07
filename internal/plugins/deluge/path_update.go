@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/path_update.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: d4e5f6a7-b8c9-0d1e-2f3a-4b5c6d7e8f9a
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package deluge
 
@@ -32,13 +32,15 @@ const pathUpdateHelp = "Updates a torrent's storage path in Deluge after a book 
 
 func (p *Plugin) pathUpdateDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "deluge.path-update",
-		Preview:         sdk.PreviewSpec{Params: pathUpdateParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "deluge",
-		DisplayName:     "Update Deluge torrent path",
-		Description:     pathUpdateHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "deluge.path-update",
+		Preview:     sdk.PreviewSpec{Params: pathUpdateParams{}},
+		Liveness:    sdk.LivenessRunItems,
+		Plugin:      "deluge",
+		DisplayName: "Update Deluge torrent path",
+		Description: pathUpdateHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "deluge.path-update",
 		Cancellable:     false,

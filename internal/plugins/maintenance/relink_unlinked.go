@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/relink_unlinked.go
-// version: 1.8.4
+// version: 1.8.5
 // guid: c17b493a-8d02-4f65-b9e1-604a8f2371cd
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.relink-unlinked-books.
 //
@@ -84,7 +84,7 @@ func (p *Plugin) relinkUnlinkedBooksDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Relink unlinked books (detect · repair)",
 		Description:     relinkUnlinkedBooksHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "maintenance.relink-unlinked-books",
 		Cancellable:     true,
@@ -160,7 +160,9 @@ func (p *Plugin) relinkUnlinkedBooksNative(deps t6g6Deps, sched func(tasks.Kind)
 	// The shared fileRow of kinds_resources.go: a book_file row write also
 	// recomputes the owning book (books, metadata_cache, indexes).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: relinkOne re-checks that the book owns no rows and
+	// writes a directory's rows in one batch, so books already relinked are skipped.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.maintenance.relink-unlinked-books")
 	c.Timeout = 120 * time.Minute

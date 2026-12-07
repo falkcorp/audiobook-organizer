@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/calibrate_scoring.go
-// version: 1.6.1
+// version: 1.6.2
 // guid: 4e1c8b2a-6d90-4f37-9b1a-2c3d4e5f6a70
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // Package metafetch — op metafetch.calibrate-scoring (INIT-3-T1).
 //
@@ -127,12 +127,14 @@ type calibrateScoringParams struct {
 // calibrateScoringDef returns the OperationDef for metafetch.calibrate-scoring.
 func (p *Plugin) calibrateScoringDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "metafetch.calibrate-scoring",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "metafetch",
-		DisplayName:     "Calibrate metadata scoring (report only)",
-		Description:     calibrateScoringHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "metafetch.calibrate-scoring",
+		Liveness:    sdk.LivenessRunItems,
+		Plugin:      "metafetch",
+		DisplayName: "Calibrate metadata scoring (report only)",
+		Description: calibrateScoringHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "metafetch.calibrate-scoring",
 		Cancellable:     true,

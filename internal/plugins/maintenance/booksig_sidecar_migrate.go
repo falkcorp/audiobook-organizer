@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/booksig_sidecar_migrate.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: 2c8f6a90-4b17-4e35-9d82-1a5e703c6f84
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -103,7 +103,7 @@ func (p *Plugin) bookSigSidecarMigrateDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     t6g2BookSigSidecarMigrateTitle,
 		Description:     t6g2BookSigSidecarMigrateHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  t6g2BookSigSidecarMigrateID,
 		Cancellable:     true,
@@ -280,11 +280,13 @@ func t6g2BookSigSidecarMigrateParallelism() tasks.Parallelism { return tasks.CPU
 
 func t6g2BookSigSidecarMigrateMeta() t6g2Meta {
 	return t6g2Meta{
-		Kind:     t6g2KindBookSigSidecarMigrate,
-		Title:    t6g2BookSigSidecarMigrateTitle,
-		Help:     t6g2BookSigSidecarMigrateHelp,
-		Effects:  tasks.Writes(t6g2Res(ops.ResBooks)...),
-		Resume:   tasks.ResumeDrop,
+		Kind:    t6g2KindBookSigSidecarMigrate,
+		Title:   t6g2BookSigSidecarMigrateTitle,
+		Help:    t6g2BookSigSidecarMigrateHelp,
+		Effects: tasks.Writes(t6g2Res(ops.ResBooks)...),
+		// FromZero after a restart: safe to stop midway; rows already migrated are not
+		// candidates, and each row is one CAS-and-skip batch.
+		Resume:   tasks.ResumeFromZero,
 		Priority: tasks.PriorityLow,
 		Timeout:  90 * time.Minute,
 		Key:      t6g2BookSigSidecarMigrateID,

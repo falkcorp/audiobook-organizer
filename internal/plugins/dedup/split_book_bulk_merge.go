@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/split_book_bulk_merge.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 3f8eb2e1-b4b7-4d83-b176-fc427cc5d98c
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -28,13 +28,15 @@ const splitBookBulkMergeHelp = "Merges a preflighted, disjoint set of reviewed s
 
 func (p *Plugin) splitBookBulkMergeDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.split-book-bulk-merge",
-		Preview:         sdk.PreviewSpec{Params: dedupengine.BulkSplitBookMergeParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Merge reviewed split-book candidates",
-		Description:     splitBookBulkMergeHelp,
-		ResumePolicy:    sdk.ResumeAsk,
+		ID:          "dedup.split-book-bulk-merge",
+		Preview:     sdk.PreviewSpec{Params: dedupengine.BulkSplitBookMergeParams{}},
+		Liveness:    sdk.LivenessRunItems,
+		Plugin:      "dedup",
+		DisplayName: "Merge reviewed split-book candidates",
+		Description: splitBookBulkMergeHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.split-book-merge",
 		Cancellable:     true,

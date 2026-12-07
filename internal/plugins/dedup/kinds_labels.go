@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_labels.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 8f265d0b-a0d3-4ccc-8090-632ef8c21b5d
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -146,8 +146,9 @@ func (p *Plugin) mineGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind) *t
 	// in the embedding store's keyspace (embeddings). Reads: the candidates'
 	// books and files through the memo adapter (GetBookByID, GetBookFiles).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles)...)
-	// HEAD Drop: no checkpoint; the upserts are idempotent, a re-run mines again.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): no checkpoint; the upserts are
+	// idempotent, so a re-run simply mines again.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.mine-gold-labels")
 	c.Timeout = 60 * time.Minute
@@ -220,7 +221,9 @@ func (p *Plugin) rescoreLabeledExamplesNative(d LabelKindDeps, sched func(tasks.
 	// embeddings). Reads: Engine.ScorePairsForBook reads the pair's books, files
 	// and authors (GetBookByID, GetBookFiles, GetAuthorByID) and the ISBN index.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResIndexes)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): a deterministic recompute written with
+	// set-style upserts, so a re-run writes the same breakdowns.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.rescore-labeled-examples")
 	c.Timeout = 60 * time.Minute
@@ -262,7 +265,9 @@ func (p *Plugin) calibrateCompositeNative(d LabelKindDeps, sched func(tasks.Kind
 	// stored candidate (embeddings). Reads: the labeled examples and candidates
 	// are in the same embeddings keyspace.
 	c.Effects = tasks.Writes(res(ops.ResSettings, ops.ResEmbeddings)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): a deterministic recompute; persisting
+	// the thresholds and re-banding are set-style, so a re-run lands the same state.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.calibrate-composite")
 	c.Timeout = 30 * time.Minute

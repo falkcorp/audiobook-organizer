@@ -1,5 +1,5 @@
 // file: internal/server/reconcile_ops.go
-// version: 1.10.0
+// version: 1.10.1
 // guid: 5c2d8f41-a3e7-4b19-8d60-9f1e2c3a4b5d
 // last-edited: 2026-11-19
 
@@ -121,8 +121,9 @@ func (s *Server) reconcileScanDef() opsregistry.OperationDef {
 		// 3h is the retired nightly op's budget, the larger of the two: the scan
 		// stats every book path and hashes every untracked file, which on a large
 		// library over network storage outran the survivor's old 2h.
-		Timeout:        3 * time.Hour,
-		ResumePolicy:   opsregistry.ResumeDrop,
+		Timeout: 3 * time.Hour,
+		// ResumeRequeue: read-only; a re-run overwrites the saved match result.
+		ResumePolicy:   opsregistry.ResumeRequeue,
 		ConcurrencyKey: "reconcile.scan",
 		Permissions:    []auth.Permission{auth.PermSettingsManage},
 		// CapFilesRead: the scan stats book paths, walks the library, import and
@@ -230,10 +231,12 @@ func (s *Server) reconcileApplyDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         1 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "reconcile.apply",
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
+		// ResumeRequeue: a book already at its path is nothing to apply, a stranded match is
+		// finished from the earlier journal, and stale reads are refused.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "reconcile.apply",
+		Permissions:    []auth.Permission{auth.PermSettingsManage},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p reconcileApplyOpParams
 			if err := json.Unmarshal(rawParams, &p); err != nil {

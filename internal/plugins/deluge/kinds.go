@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/kinds.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 907863ad-572b-4999-a2fe-90db4ad476a6
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package deluge
 
@@ -348,9 +348,10 @@ func (p *Plugin) pathUpdateNative(d KindDeps, sched func(tasks.Kind) *tasks.Sche
 	// dry_run default): a ReadOnly kind would default to Live and move torrents
 	// for a start that named no mode.
 	c.Effects = tasks.Writes(res(ops.ResFiles)...)
-	// HEAD Drop: the body keeps no checkpoint and the event that would fire it
-	// again is not carried.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): the event that would fire it again is
+	// not carried, so dropping loses the relocation for good. The run carries book_id
+	// and re-derives the target folder, so a repeated move_storage is idempotent.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.deluge.path-update")
 	// Fold a start only into a QUEUED run of the same book (F6-01 obligation

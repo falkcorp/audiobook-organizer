@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/recover_missing_files.go
-// version: 1.15.5
+// version: 1.15.6
 // guid: 4e8b1d27-9a3c-4f60-bb15-7c2e9d84a013
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package maintenance — RECOVER missing book_file rows by matching their recorded
 // FileSize to real files on disk, for the rows that maintenance.missing-file-repoint
@@ -253,10 +253,10 @@ func (p *Plugin) recoverMissingFilesDef() sdk.OperationDef {
 		// that rewrites book_file rows, e.g. maintenance.fs-regroup-xml, which
 		// looks a path up and then creates a row for it.
 		Writes: []sdk.Resource{sdk.ResBookFiles},
-		// ResumeDrop, matching the other missing-file ops: this WRITES, and an apply
-		// interrupted midway must not silently resume. Re-running is cheap and safe (a
-		// repointed row is no longer missing, so it is simply not selected again).
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRequeue, matching the other missing-file ops: an apply interrupted by a
+		// restart re-runs from the start. That is safe (a repointed row is no longer
+		// missing, so it is simply not selected again); the cost is the inventory walk.
+		ResumePolicy: sdk.ResumeRequeue,
 		// LivenessRunItems: the stat sweep and the write phase both go through
 		// registry.RunItems, which stamps progress per item. The inventory walk BETWEEN
 		// them is not a RunItems phase, so it emits reporter.UpdateProgress itself every
@@ -357,7 +357,9 @@ func (p *Plugin) recoverMissingFilesNative(deps t6g6Deps, sched func(tasks.Kind)
 	// The shared fileRow of kinds_resources.go: a book_file row write also
 	// recomputes the owning book (books, metadata_cache, indexes).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResFiles)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: a repointed row is no longer missing, so a re-run does
+	// not select it again; the cost is rebuilding the inventory.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.recover-missing-files")
 	c.Timeout = 4 * time.Hour

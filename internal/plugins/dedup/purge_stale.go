@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/purge_stale.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 7f3e1b2c-4a8d-4e1f-9c2a-3e5b8d0a1c47
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -30,12 +30,14 @@ import (
 // count, so the bell never knew anything happened.
 func (p *Plugin) purgeStaleDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.purge-stale",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Cleanup stale dedup candidates",
-		Description:     "Deletes pending dedup candidates that are no longer valid (chapter files in same folder, same version-group, distinct series volumes).",
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.purge-stale",
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Cleanup stale dedup candidates",
+		Description: "Deletes pending dedup candidates that are no longer valid (chapter files in same folder, same version-group, distinct series volumes).",
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityHigh, // user-triggered, finishes in seconds
 		NoWarmupWait:    true,             // so it does not wait out the post-restart warmup
 		ConcurrencyKey:  "dedup.purge-stale",

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/probe_directory_books.go
-// version: 1.4.6
+// version: 1.4.7
 // guid: 6f2a90d4-3c81-4e57-b0a6-9d47e1c85b23
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.probe-directory-books.
 //
@@ -124,7 +124,7 @@ func (p *Plugin) probeDirectoryBooksDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Probe directory-shaped books (tier 2 · re-classify)",
 		Description:     probeDirectoryBooksHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		// Shares tier 1's key: both ops create book_file rows for the same
 		// unlinked population, and running them concurrently would let each see
@@ -223,7 +223,9 @@ func (p *Plugin) probeDirectoryBooksNative(deps t6g6Deps, sched func(tasks.Kind)
 	// The shared fileRow of kinds_resources.go: a book_file row write also
 	// recomputes the owning book (books, metadata_cache, indexes).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: books that already own a row are skipped as linked and
+	// the write is additive only; the cost is re-probing the flagged folders.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.maintenance.relink-unlinked-books")
 	c.Timeout = 120 * time.Minute

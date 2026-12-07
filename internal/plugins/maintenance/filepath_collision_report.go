@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/filepath_collision_report.go
-// version: 1.1.4
+// version: 1.1.5
 // guid: 80fcbf6b-a38f-4f44-86f4-7f1f06d2a0d2
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -126,7 +126,7 @@ func (p *Plugin) filePathCollisionReportDef() sdk.OperationDef {
 			"FilePath with another book -- the population a future write path must check " +
 			"before trusting Book.FilePath as an identity signal (e.g. as a repoint source). " +
 			"REPORT-ONLY: takes no action and modifies nothing.",
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.filepath-collision-report",
 		Cancellable:     true,
@@ -173,9 +173,10 @@ func (p *Plugin) filePathCollisionReportKind(deps t6g4Deps, sched *tasks.Schedul
 			"FilePath with another book -- the population a future write path must check " +
 			"before trusting Book.FilePath as an identity signal (e.g. as a repoint source). " +
 			"REPORT-ONLY: takes no action and modifies nothing.",
-		Effects:        tasks.ReadOnly(),
-		Perms:          tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
-		Resume:         tasks.ResumeDrop,
+		Effects: tasks.ReadOnly(),
+		Perms:   tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
+		// FromZero after a restart: report-only, so a re-run is just the count again.
+		Resume:         tasks.ResumeFromZero,
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books.maintenance.filepath-collision-report"),
 		Timeout:        30 * time.Minute,

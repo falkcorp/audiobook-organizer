@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/library_state_repair.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: 7c41d9e2-8b06-4f53-9a17-2e5d0b3c68af
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -266,11 +266,11 @@ func (p *Plugin) repairLibraryStateDef() sdk.OperationDef {
 		ConcurrencyKey:  "maintenance.repair-library-state",
 		// Only book rows; no book_file row is read or written.
 		Writes: []sdk.Resource{sdk.ResBooks},
-		// ResumeDrop: an apply interrupted midway must not pick itself back up
-		// unattended. Re-running is cheap and safe — a repaired row now reads
-		// "organized" and is simply not selected again, which is also what makes
-		// "re-run after a partial apply finishes the rest" true.
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRequeue: an apply interrupted by a restart re-runs from the start.
+		// That is cheap and safe — a repaired row now reads "organized" and is
+		// simply not selected again, which is also what makes "re-run after a
+		// partial apply finishes the rest" true.
+		ResumePolicy: sdk.ResumeRequeue,
 		Liveness:     sdk.LivenessRunItems,
 		Cancellable:  true,
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

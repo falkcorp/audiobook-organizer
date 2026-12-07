@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/missing_file_audit.go
-// version: 1.8.2
+// version: 1.8.3
 // guid: 4e1c7a92-3b58-4d06-9f21-8c5a0e7b3d64
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -284,7 +284,8 @@ func (p *Plugin) missingFileAuditDef() sdk.OperationDef {
 			"per-book breakdown (fully broken / partially broken / intact) and a breakdown of " +
 			"missing paths by tree. REPORT-ONLY: takes no action and modifies nothing. Pass " +
 			"path_prefix to restrict the sweep to one tree.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: read-only, so a re-run is just the stat sweep again.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.missing-file-audit",
 		Cancellable:     true,

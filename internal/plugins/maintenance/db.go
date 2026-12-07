@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/db.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: d4e5f6a7-b8c9-0123-def0-345678901234
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -245,7 +245,8 @@ func auxStoreCompactDefEvery(aux StoreOptimizer, sched *tasks.Schedule, interval
 	c.Title = "Compact the AI scan and OpenLibrary stores"
 	c.Help = "Compacts books' separate AI scan database and OpenLibrary cache, logging what the engine is doing as it goes. A store that has no database of its own is skipped."
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResAuxStores)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: compaction is idempotent; a re-run only costs time.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.Timeout = 2 * time.Hour
 	var run func(rc *tasks.RC, _ auxStoreCompactParams) (auxStoreCompactResult, error)

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/quarantine_chapter_artifacts.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 1d7a4f92-3c60-4e85-9b21-6a5e8c0d3f47
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.quarantine-chapter-artifacts.
 //
@@ -73,7 +73,9 @@ func (p *Plugin) quarantineChapterArtifactsDef() sdk.OperationDef {
 		DisplayName: "Quarantine chapter-file artifacts",
 		Description: "Soft-deletes single short books whose generic title collides with many others " +
 			"(idents/credits/intros the scanner imported as standalone books). Dry-run by default.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.quarantine-chapter-artifacts",
 		Cancellable:     true,
