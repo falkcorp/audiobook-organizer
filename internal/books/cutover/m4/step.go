@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/step.go
-// version: 1.7.0
+// version: 1.8.0
 // guid: a9d5f13e-7c02-4b68-8e41-35b0c6d7e2f8
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package m4 is books' cutover step M4, Tasks (03 §3.8 row M4; 05-tasks
 // §5T.8.3; F5-16): HEAD's operation families into core's task store through
@@ -44,6 +44,9 @@ const (
 	// OutcomeItemSuperseded counts item outcomes carried whole as a checkpoint
 	// because another outcome of the same item won the item page.
 	OutcomeItemSuperseded = "item-outcome-superseded"
+	// OutcomeReconcileDropped counts the rows HEAD's reconcile would delete
+	// (Reconciled.Hidden): deleted, nothing imported.
+	OutcomeReconcileDropped = "reconcile-dropped"
 )
 
 // Config is what the step needs besides its declaration.
@@ -55,10 +58,12 @@ type Config struct {
 	// runner binds it after the store is open, so it is a function.
 	Legacy func() storage.Reader
 	// Reconcile is HEAD's ReconcileOpsV3WithV2 (internal/books/store), the
-	// every-boot repair that makes every v3 record agree with its v2 row. The
-	// step runs it once, before it decodes anything (5T.8.3 order step 1). It is
+	// every-boot repair that makes every v3 record agree with its v2 row, kept
+	// in memory (Reconciled): the step calls it once, before it decodes
+	// anything (5T.8.3 order step 1), and reads the legacy range through what
+	// it returns. It must not write: the ops claims are retired by then. It is
 	// a parameter because this package cannot import the store.
-	Reconcile func(ctx context.Context) error
+	Reconcile func(ctx context.Context) (Reconciled, error)
 	// ScanStandDownKey is the stand-down key of the converted scan kinds
 	// (books.library.scan and books.library.scan-full share it, 5T.8.2): the
 	// key the imported stand-down marker holds. The step cannot name it: it is
@@ -90,8 +95,10 @@ type Config struct {
 // Step call is independent.
 type Migration struct {
 	imp    tasks.Importer
-	legacy func() storage.Reader
-	recon  func(ctx context.Context) error
+	legacy func() storage.Reader // the legacy range as the reconcile leaves it (reconcile sets it)
+	base   func() storage.Reader // the legacy range itself
+	recon  func(ctx context.Context) (Reconciled, error)
+	rec    *reconciled
 	logger *slog.Logger
 
 	views   *viewStamper
@@ -116,8 +123,11 @@ type Migration struct {
 }
 
 // importedRow deletes a Source row whose content an import in the same batch
-// carries.
+// carries. A row only the reconcile builds is not a Source row: nothing to do.
 func (m *Migration) importedRow(w *datamigrate.StepWriter, key []byte) error {
+	if m.rec.isAdded(key) {
+		return nil
+	}
 	if err := w.Delete(key); err != nil {
 		return err
 	}
@@ -134,8 +144,12 @@ func (m *Migration) droppedRow(w *datamigrate.StepWriter, key []byte) error {
 	return nil
 }
 
-// setAside quarantines a Source row.
+// setAside quarantines a Source row. A row only the reconcile builds is not a
+// Source row (the v2 row it was built from is set aside with the run).
 func (m *Migration) setAside(w *datamigrate.StepWriter, key, value []byte, reason string) error {
+	if m.rec.isAdded(key) {
+		return nil
+	}
 	if err := w.Quarantine(key, value, reason); err != nil {
 		return err
 	}
@@ -192,7 +206,7 @@ func New(cfg Config, id string, raisesLevel int, after []storage.StepRef) (datam
 	if err != nil {
 		return datamigrate.DataMigration{}, err
 	}
-	m := &Migration{views: views, imp: cfg.Importer, legacy: cfg.Legacy, recon: cfg.Reconcile, logger: cfg.Logger, scanKey: cfg.ScanStandDownKey, loc: cfg.Location, stampAt: cfg.StampAt.UTC()}
+	m := &Migration{views: views, imp: cfg.Importer, legacy: cfg.Legacy, base: cfg.Legacy, recon: cfg.Reconcile, logger: cfg.Logger, scanKey: cfg.ScanStandDownKey, loc: cfg.Location, stampAt: cfg.StampAt.UTC()}
 	if m.logger == nil {
 		m.logger = slog.New(slog.DiscardHandler)
 	}
@@ -256,8 +270,18 @@ func (m *Migration) reconcile(ctx context.Context) error {
 	if m.reconDone {
 		return nil
 	}
-	if err := m.recon(ctx); err != nil {
+	rc, err := m.recon(ctx)
+	if err != nil {
 		return fmt.Errorf("m4: reconcile the v3 records with their v2 rows: %w", err)
+	}
+	rec, err := newReconciled(ctx, rc, m.base())
+	if err != nil {
+		return fmt.Errorf("m4: reconcile the v3 records with their v2 rows: %w", err)
+	}
+	if !rec.empty() {
+		m.rec = rec
+		m.legacy = func() storage.Reader { return reconciledReader{base: m.base(), r: rec} }
+		m.logger.Warn("m4: v3 run records disagree with their v2 rows; imported as HEAD's reconcile would leave them", "rows", len(rc.Rows), "hidden_ranges", len(rc.Hidden))
 	}
 	m.reconDone = true
 	return nil
@@ -270,6 +294,18 @@ func (m *Migration) Step(ctx context.Context, kv storage.KV, w *datamigrate.Step
 	}
 	key := string(kv.Key)
 	family, id, ok := familyOf(key)
+	if ok && m.rec.hidden(kv.Key) {
+		// HEAD's reconcile deletes it: an orphan run's v3 row, or the snapshot,
+		// ledger or marks of a run the reconcile ended.
+		m.dropped.Add(1)
+		w.Count(OutcomeReconcileDropped)
+		return m.droppedRow(w, kv.Key)
+	}
+	if ok && family == prefixOp2 && m.rec.isAdded([]byte(prefixRun+id)) {
+		// A run whose v3 record only the reconcile builds: no opv3:run: row is
+		// handed over, so its v2 operation row drives the import.
+		return m.stepRun(ctx, storage.KV{Key: []byte(prefixRun + id)}, w, id)
+	}
 	switch {
 	case !ok:
 		return fmt.Errorf("m4: the row %q is outside the step's source", key)
