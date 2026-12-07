@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/pcache_sweep.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 1817dbb3-1b63-474d-af55-ff93d468ae1b
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -33,7 +33,6 @@ package metafetch
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -45,9 +44,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 const (
@@ -152,28 +148,6 @@ func (r pcacheSweepResult) summary() string {
 		r.OrphanPointers, r.OrphanPointersDeleted, r.PointerLookupErrors, r.DeleteErrors)
 }
 
-func (p *Plugin) pcacheSweepDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              pcacheSweepOpID,
-		Preview:         sdk.PreviewSpec{Params: pcacheSweepParams{}},
-		Plugin:          "metafetch",
-		DisplayName:     "Sweep the shared metadata answer cache",
-		Description:     pcacheSweepHelp,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  pcacheSweepOpID,
-		// ResumeDrop: a delete pass interrupted midway is not picked back up;
-		// re-running is idempotent (a deleted row is not found again).
-		ResumePolicy: sdk.ResumeDrop,
-		// LivenessManual: the walk reports progress once per page.
-		Liveness:    sdk.LivenessManual,
-		Cancellable: true,
-		// CapLibraryWrite although no library row is written: there is no
-		// cache-specific grant, and a delete op must not claim read-only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runPCacheSweep,
-	}
-}
-
 // pcacheSweepRun is one run's state. Counters are atomic: the pointer-row
 // lookups of a page run on a bounded pool.
 type pcacheSweepRun struct {
@@ -193,36 +167,6 @@ type pcacheSweepRun struct {
 	orphans, orphansDeleted, lookupErrs, delErrs atomic.Int64
 
 	byReason map[string]int64 // touched only by the sequential page loop
-}
-
-// runPCacheSweep is the v2 shell: HEAD's Run (params, the store assertion, the
-// result row) over pcacheSweepCore.
-func (p *Plugin) runPCacheSweep(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params pcacheSweepParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("%s: invalid params: %w", pcacheSweepOpID, err)
-		}
-	}
-	dry, err := opmode.ResolveDryRun(pcacheSweepOpID, params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	store, ok := p.store.(pcacheSweepStore)
-	if !ok || store == nil {
-		return fmt.Errorf("%s: store does not support the shared cache sweep", pcacheSweepOpID)
-	}
-	env := pcacheSweepEnv{kindEnv: headEnv(reporter, !dry), Store: store, Writer: headPCacheSweepWriter{store: store}}
-	// HEAD's pointer pages ran on a plain errgroup, not registry.RunItems.
-	env.Items = headErrgroupItems()
-	res, err := pcacheSweepCore(ctx, env)
-	if err != nil {
-		return err
-	}
-	if err := registry.ReporterSetResult(reporter, res); err != nil {
-		logger.New("pcache-sweep").Warn("%s: persisting the result failed: %v", pcacheSweepOpID, err)
-	}
-	return nil
 }
 
 // pcacheSweepCore is the body of runPCacheSweep, shared by both shells: it

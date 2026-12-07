@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/asin_backfill.go
-// version: 1.13.1
+// version: 1.13.2
 // guid: c4e9a2f7-1d36-4b85-9a0e-6f2b8d31c7a4
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -69,10 +69,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 const (
@@ -347,36 +344,6 @@ func asinBackfillParallelism(workers int) tasks.Parallelism {
 	return tasks.Fixed(workers, "Audible's token bucket is the throttle; workers param, default 4, clamped 1..8")
 }
 
-func (p *Plugin) asinBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          asinBackfillOpID,
-		Preview:     sdk.PreviewSpec{Params: asinBackfillParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "metafetch",
-		DisplayName: "Backfill missing ASINs and ISBNs from Audible",
-		Description: asinBackfillHelp,
-		// ResumeRestart with a page cursor: a resumed run restarts at the
-		// last fully drained page. Books before it that still lack an ASIN
-		// were searched (marker written) or skipped, so even a from-zero
-		// re-walk is cheap -- reads only, no Audible calls.
-		ResumePolicy:          sdk.ResumeRestart,
-		MinCheckpointInterval: asinBackfillCheckpointInterval,
-		DefaultPriority:       sdk.PriorityLow,
-		ConcurrencyKey:        asinBackfillOpID,
-		// Shares Audible's token bucket with the author-catalog harvest and
-		// the identification driver; DependsOn is one-directional, so each
-		// of them lists this op too.
-		DependsOn:   []string{"catalog.harvest-authors", "identification.advance"},
-		Writes:      []sdk.Resource{sdk.ResBooks},
-		Cancellable: true,
-		Timeout:     24 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapNetworkAudible,
-		},
-		Run: p.runASINBackfill,
-	}
-}
-
 // asinBackfillTally is the run's counters. Every field is touched from worker
 // goroutines AND read by RunItems' Label closure (which also runs inside the
 // workers), so all of them are atomic or mutex-guarded.
@@ -601,43 +568,6 @@ type asinBackfillRun struct {
 	retry      time.Duration // 0 = ignore markers
 	limit      int64
 	now        func() time.Time
-}
-
-// runASINBackfill is the v2 shell: HEAD's Run (params, the store assertion, the
-// Audible client factory, the result row) over asinBackfillCore.
-func (p *Plugin) runASINBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params asinBackfillParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("%s: invalid params: %w", asinBackfillOpID, err)
-		}
-	}
-	dry, err := opmode.ResolveDryRun(asinBackfillOpID, params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	store, ok := p.store.(asinBackfillStore)
-	if !ok || store == nil {
-		return fmt.Errorf("%s: store does not support the ASIN backfill", asinBackfillOpID)
-	}
-	newClient := p.newAudible
-	if newClient == nil {
-		// Build the configured source chain first: that is what installs the
-		// configured Audible budget into providerhttp before the client that
-		// reads it is constructed.
-		if p.mfs != nil {
-			p.mfs.BuildSourceChain()
-		}
-		newClient = func() audibleIdentitySearcher { return metadata.NewAudibleClient() }
-	}
-
-	res, runErr := asinBackfillCore(ctx, params, asinBackfillEnv{
-		kindEnv: headEnv(reporter, !dry), Store: store, Writer: headASINBackfillWriter{store: store}, NewClient: newClient,
-	})
-	if err := registry.ReporterSetResult(reporter, res); err != nil {
-		logger.New("asin-backfill").Warn("persisting the result failed: %s", logger.SanitizeLogValue(err.Error()))
-	}
-	return runErr
 }
 
 // asinBackfillCore is the body of runASINBackfill, shared by both shells. It

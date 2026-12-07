@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/calibrate_scoring_test.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: b3e6a1c8-9d24-4f57-8a06-1c2d3e4f5a61
-// last-edited: 2026-11-16
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -350,7 +350,7 @@ func TestRunCalibrateScoring_Race(t *testing.T) {
 		return nil, nil
 	}
 
-	p := New(store, metafetch.NewService(store))
+	p := newHeadPlugin(store, metafetch.NewService(store))
 	if err := p.runCalibrateScoring(context.Background(), nil, stubReporter{}); err != nil {
 		t.Fatalf("runCalibrateScoring: %v", err)
 	}

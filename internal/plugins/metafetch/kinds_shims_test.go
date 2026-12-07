@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/kinds_shims_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 4f2d12cc-19fc-44bb-b9c7-08749d2575f7
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 // Test-only shim: applyOrigin is the HEAD-named entry the older tests call; the
 // core goes through applyOriginVia.
@@ -14,6 +14,6 @@ import database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 // any manual metadata-field override (recorded with source "manual" in the
 // metadata-field-state store — i.e. a non-nil OverrideValue), else "auto".
 // A field-state read error is treated as "auto" (fail-open, never fatal).
-func (p *Plugin) applyOrigin(book *database.Book) string {
+func (p *headPlugin) applyOrigin(book *database.Book) string {
 	return applyOriginVia(p.store, book)
 }
