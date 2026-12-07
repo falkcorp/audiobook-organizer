@@ -1,7 +1,7 @@
 // file: internal/server/interim_backends.go
-// version: 0.2.0
+// version: 0.2.1
 // guid: cac4c80d-b98c-469e-a0d8-8552882b6c01
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -264,7 +264,7 @@ func (s *Server) exportBundle(rc *tasks.RC, p diagnostics.ExportParams, atoms []
 	// HEAD's download route serves the zip under the flip
 	// (diagnostics_on_core.go) and needs what HEAD's op row and result carried:
 	// whose export it is and the atoms it was narrowed to.
-	if err := writeExportSidecar(final, actor.UserID, s.exportNarrowedTo(holds)); err != nil {
+	if err := writeExportSidecar(filepath.Dir(final), name, actor.UserID, s.exportNarrowedTo(holds)); err != nil {
 		_ = os.Remove(final)
 		return diagnostics.ExportResult{}, err
 	}

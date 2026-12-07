@@ -1,7 +1,7 @@
 // file: internal/server/interim_backends_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: f7e34fd7-50ee-457e-93dc-7cc281bd2717
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -337,7 +337,7 @@ func TestInterimExport_NarrowsToTheRunsActorAsHEADsExportDoes(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "run-"+c.name+".zip", res.File)
 			got := filepath.Join(os.TempDir(), res.File)
-			sc, err := readExportSidecar(got)
+			sc, err := readExportSidecar(os.TempDir(), res.File)
 			require.NoError(t, err, "the export left no sidecar for HEAD's download route")
 			assert.Equal(t, c.actor, sc.ActorUserID)
 			assert.NotNil(t, sc.NarrowedTo, "the sidecar records no scope the export was narrowed to")
