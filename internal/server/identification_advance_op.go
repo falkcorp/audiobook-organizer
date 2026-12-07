@@ -1,7 +1,7 @@
 // file: internal/server/identification_advance_op.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 96facb01-98fa-4ebd-b06d-1422569abedd
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 //
 // Registers identification.advance (spec 02 PR 14): the v2 ADAPTER around
 // the v3-shaped driver body in internal/identification.
@@ -62,12 +62,6 @@ type identificationAdvanceParams struct {
 }
 
 var identAdvanceLog = logger.New("identification-advance")
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error {
-		return s.RegisterIdentificationAdvanceOp(reg)
-	})
-}
 
 // RegisterIdentificationAdvanceOp registers identification.advance.
 func (s *Server) RegisterIdentificationAdvanceOp(reg *opsregistry.Registry) error {

@@ -1,7 +1,7 @@
 // file: internal/server/openlibrary_ops.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 3c7e9a21-f4b5-4d68-8e2f-1a6c0b9d7f43
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package server
 
@@ -240,9 +240,4 @@ func (s *Server) olImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sched
 			return struct{}{}, olImportCore(rc.Context(), p, olImportEnv{t7Env: t7NativeEnv(rc), Writer: w})
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterOLDownloadOp(reg) })
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterOLImportOp(reg) })
 }

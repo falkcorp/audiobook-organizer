@@ -1,7 +1,7 @@
 // file: internal/server/catalog_coverage_op.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 5b8e2c61-0d7f-4a93-b1c4-e9a3f6d82b07
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 //
 // Registers catalog.coverage-report, the read-only measurement that precedes
 // the local-catalog matching stage (02-filter-identification-pipeline.md
@@ -45,12 +45,6 @@ const catalogCoverageTopN = 50
 const catalogCoverageUnreadableLogCap = 20
 
 var catalogCoverageLog = logger.New("catalog-coverage-op")
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error {
-		return s.RegisterCatalogCoverageOp(reg)
-	})
-}
 
 // catalogCoverageStore is everything the report reads: the book rows and their
 // credits, the identification index, and the author catalog.
