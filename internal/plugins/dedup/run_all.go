@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/run_all.go
-// version: 1.5.3
+// version: 1.5.4
 // guid: 428d4a76-207e-4f6e-8b0a-5f4d939690f2
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // dedup.run-all is the Review page's one-button "Find all duplicates" run: every
 // duplicate check, in order, as ONE server-side operation. Until 2026-09-28 the
@@ -119,7 +119,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -142,9 +141,6 @@ const runAllStepUnits = 1000
 // state itself does not change mid-step; the point is high_water_progress,
 // which the registry's boot-loop guard (checkInfiniteRestart) reads.
 const runAllCheckpointEvery = time.Minute
-
-// defaultRunAllPollInterval is how often a running step's child row is read.
-const defaultRunAllPollInterval = 5 * time.Second
 
 // runAllStep is one step of the chain. DefID is empty for the in-process
 // rescore preview.
@@ -247,24 +243,6 @@ func runAllPlan() (plan, skipped []string) {
 		plan = append(plan, s.ID)
 	}
 	return plan, skipped
-}
-
-func (p *Plugin) operationsPaused() bool {
-	if p.operationsPausedFn != nil {
-		return p.operationsPausedFn()
-	}
-	return opsregistry.OperationsPaused()
-}
-
-func (p *Plugin) rescorePreview(ctx context.Context) (dedupengine.RescoreResult, error) {
-	if p.rescorePreviewFn != nil {
-		return p.rescorePreviewFn(ctx)
-	}
-	if p.engine == nil {
-		return dedupengine.RescoreResult{}, fmt.Errorf("dedup engine not available")
-	}
-	// apply=false: counts only, writes nothing.
-	return p.engine.Rescore(ctx, false)
 }
 
 // runAllEnv is what the run-all core takes from its shell (rules R2 and R10): the
@@ -467,13 +445,4 @@ func validateRunAllPlan(st runAllState) error {
 		return fmt.Errorf("%s: step_index %d out of range for %d steps", RunAllDefID, st.StepIndex, len(st.Plan))
 	}
 	return nil
-}
-
-// headChildEnd reads how a child's operation row ended.
-func headChildEnd(row *database.OperationV2Row, interrupted bool) childEnd {
-	why := ""
-	if row.ErrorMessage != nil {
-		why = *row.ErrorMessage
-	}
-	return childEnd{Status: row.Status, Why: why, Completed: row.Status == "completed", Interrupted: interrupted}
 }

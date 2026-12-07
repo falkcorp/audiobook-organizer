@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/chapters_verify_head_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 2ca0e4d8-34ae-41d3-b2e0-6ccd7fecfa66
 // last-edited: 2026-12-07
 
@@ -129,4 +129,10 @@ func (p *Plugin) runChaptersVerify(ctx context.Context, raw json.RawMessage, rep
 		_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("could not persist result data: %v", serr))
 	}
 	return err
+}
+
+// chapterReader is the read half of chapterPersister. Resolve it with
+// database.AsCapability, never a bare assertion (see chapterPersister).
+type chapterReader interface {
+	GetChaptersForBook(bookID string) ([]database.Chapter, error)
 }

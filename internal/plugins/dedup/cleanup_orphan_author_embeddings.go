@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/cleanup_orphan_author_embeddings.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.cleanup-orphan-author-embeddings.
 //
@@ -56,13 +56,6 @@ import (
 // cleanupOrphanAuthorSampleLimit bounds how many orphaned entity IDs are
 // captured for the report sample, mirroring the book-side op's sample limit.
 const cleanupOrphanAuthorSampleLimit = 10
-
-// cleanupOrphanAuthorEmbeddingsParams are the JSON parameters accepted by the op.
-type cleanupOrphanAuthorEmbeddingsParams struct {
-	// Apply, if true, deletes rows confirmed orphaned (author no longer
-	// exists). Default false (dry-run/report only).
-	Apply bool `json:"apply"`
-}
 
 // cleanupOrphanAuthorSample is one orphaned row surfaced in the report
 // sample, so a reviewer can spot-check specific entity IDs before applying.

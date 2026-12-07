@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/build_isbn_index.go
-// version: 1.6.1
+// version: 1.6.2
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.build-isbn-index.
 //
@@ -32,13 +32,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
-
-// buildISBNIndexParams are the JSON parameters accepted by the op.
-type buildISBNIndexParams struct {
-	// Apply, if true, writes the index rows and sets the completion flag.
-	// Default false (dry-run) — the op counts what it would write and returns.
-	Apply bool `json:"apply"`
-}
 
 // buildISBNIndexKind is rule R3's native kind for dedup.build-isbn-index.
 const buildISBNIndexKind = tasks.Kind("books.dedup.build-isbn-index")
@@ -79,22 +72,6 @@ type buildISBNIndexResult struct {
 	Written       int `json:"written"`
 	Failed        int `json:"failed"`
 }
-
-// headBuildISBNIndex is HEAD's reads and writes for the core: the plugin's main
-// store for the scan and the ISBNIndexStore capability for the rows and flag.
-type headBuildISBNIndex struct {
-	books pluginBookReader
-	isbn  ISBNIndexStore
-}
-
-func (h headBuildISBNIndex) GetAllBooksCore(limit, offset int) ([]database.BookCore, error) {
-	return h.books.GetAllBooksCore(limit, offset)
-}
-func (h headBuildISBNIndex) IsISBNIndexBuilt() bool { return h.isbn.IsISBNIndexBuilt() }
-func (h headBuildISBNIndex) WriteISBNIndexForBook(bookID, isbn10, isbn13, asin string) error {
-	return h.isbn.WriteISBNIndexForBook(bookID, isbn10, isbn13, asin)
-}
-func (h headBuildISBNIndex) SetISBNIndexBuilt() error { return h.isbn.SetISBNIndexBuilt() }
 
 // buildISBNIndexCore is the body of runBuildISBNIndex, shared by both shells.
 func buildISBNIndexCore(ctx context.Context, env buildISBNIndexEnv) (buildISBNIndexResult, error) {
@@ -267,35 +244,6 @@ type ISBNIndexStore interface {
 	// Settings key as IsISBNIndexBuilt — both are on *database.PebbleStore,
 	// so this is guaranteed by construction.
 	SetISBNIndexBuilt() error
-}
-
-// resolveISBNIndexStore walks the decorator chain for ISBNIndexStore instead of
-// asserting on the store value directly.
-//
-// Why this is not a bare assertion. p.store is a pluginStore, whose dynamic
-// value today is the bare *database.PebbleStore seeded into the service
-// registry -- so `p.store.(ISBNIndexStore)` succeeds as things currently
-// stand, and this change fixes no live failure. It stops the op from being one
-// decorator away from breaking: any wrapper that embeds the database.Store
-// interface (internal/server's indexedStore was one, until 07-S3) satisfies pluginStore
-// while hiding the concrete type, and the assertion would then fail.
-//
-// All THREE methods are absent from database.Store -- compile-probed
-// 2026-08-19 individually with `var _ interface{ M(...) } = (Store)(nil)`
-// under -gcflags=-e, plus a positive control to prove the probe distinguishes
-// both answers. This composite is therefore UNIFORMLY unreachable, unlike
-// internal/dedup's same-named ISBNIndexStore, which is a mixed composite
-// (GetBookIDsByISBNASIN is on database.Store, IsISBNIndexBuilt is not).
-//
-// Unlike the silent-fallback conversions in this sweep (#2597-#2601), this
-// call site fails LOUDLY: the op returns an error naming the missing
-// capability. Nothing degrades silently here; the op just refuses to run.
-// See docs/plans/2026-08-19-split-the-pebblestore-surface.md.
-func resolveISBNIndexStore(s any) ISBNIndexStore {
-	if c, ok := database.AsCapability[ISBNIndexStore](s); ok {
-		return c
-	}
-	return nil
 }
 
 // derefStrPlugin is a nil-safe string pointer deref for use in the dedup plugin.

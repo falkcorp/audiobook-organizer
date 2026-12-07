@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/dataset_backfill.go
-// version: 1.7.2
+// version: 1.7.3
 // guid: 2d6f8a13-7c40-4e92-8b15-9a3e5c7d2f64
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.dataset-backfill (spec C4 backfill).
 //
@@ -35,13 +35,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/dataset"
 )
-
-// datasetBackfillParams are the JSON parameters accepted by the op.
-type datasetBackfillParams struct {
-	// Apply, if true, writes labeled examples and suppresses not_dup candidates.
-	// Default false (dry-run) — the op only reports counts, writes nothing.
-	Apply bool `json:"apply"`
-}
 
 // datasetBackfillKind is rule R3's native kind for dedup.dataset-backfill.
 const datasetBackfillKind = tasks.Kind("books.dedup.dataset-backfill")
@@ -103,21 +96,6 @@ func (m *memoizedBuilderAdapter) GetBookFiles(id string) ([]database.BookFile, e
 	return m.inner.GetBookFiles(id)
 }
 
-// datasetBackfillEmbeddingStore is the narrow embedding-store surface
-// runDatasetBackfill needs: list pending candidates, upsert a labeled
-// example, and (apply=true) flip a candidate's status. Abstracted so the
-// apply-path's upsert-failure handling can be unit-tested with a fake that
-// simulates a write failure (the real *database.EmbeddingStore satisfies
-// this interface unmodified). Mirrors labeledExampleStore in
-// rescore_labeled_examples.go.
-type datasetBackfillEmbeddingStore interface {
-	ListCandidates(f database.CandidateFilter) ([]database.DedupCandidate, int, error)
-	UpsertLabeledExample(ex database.LabeledExample) error
-	// ReclassifyCandidate is the guarded automated status write: it re-checks
-	// the row under the manual-pin lock (see its doc).
-	ReclassifyCandidate(id int64, fromStatus, toStatus string) error
-}
-
 // datasetBackfillReads is the reads the core takes (rule R10): the pending
 // backlog listing and the book and file lookups the example builder makes.
 type datasetBackfillReads interface {
@@ -160,32 +138,6 @@ type datasetBackfillResult struct {
 // runtime.NumCPU() workers. Each candidate's reads and writes touch only its own
 // rows (the only shared state is the mutex-guarded book memo and counters).
 func datasetBackfillParallelism() tasks.Parallelism { return tasks.CPU() }
-
-// headDatasetReads is HEAD's reads for the core: the embedding store's candidate
-// listing and the main store's book lookups.
-type headDatasetReads struct {
-	emb   datasetBackfillCandidateLister
-	books interface {
-		GetBookByID(id string) (*database.Book, error)
-		GetBookFiles(bookID string) ([]database.BookFile, error)
-	}
-}
-
-// datasetBackfillCandidateLister is the listing half of
-// datasetBackfillEmbeddingStore.
-type datasetBackfillCandidateLister interface {
-	ListCandidates(f database.CandidateFilter) ([]database.DedupCandidate, int, error)
-}
-
-func (h headDatasetReads) ListCandidates(f database.CandidateFilter) ([]database.DedupCandidate, int, error) {
-	return h.emb.ListCandidates(f)
-}
-func (h headDatasetReads) GetBookByID(id string) (*database.Book, error) {
-	return h.books.GetBookByID(id)
-}
-func (h headDatasetReads) GetBookFiles(bookID string) ([]database.BookFile, error) {
-	return h.books.GetBookFiles(bookID)
-}
 
 // datasetBookAdapter bridges the core's GetBookByID to dataset.BuilderStore's
 // GetBook name.

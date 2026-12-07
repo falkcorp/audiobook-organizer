@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/breakdown_backfill.go
-// version: 1.6.1
+// version: 1.6.2
 // guid: ec0f5e9d-2f6d-485d-9f24-ad3d917d1834
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.breakdown-backfill.
 //
@@ -164,28 +164,6 @@ func signalSetKey(signals []unified.Signal) string {
 	}
 	sort.Strings(kinds)
 	return strings.Join(kinds, "+")
-}
-
-// breakdownBackfillParams are the JSON parameters accepted by the op.
-type breakdownBackfillParams struct {
-	// Apply, if true, persists each recomputed breakdown via
-	// UpdateCandidateScores. Default false (dry-run) — reports counts and 10
-	// sample pairs, writes nothing.
-	Apply bool `json:"apply"`
-}
-
-// candidateBackfillStore is the narrow store surface the op needs
-// (database.EmbeddingStore satisfies it).
-//
-// The write is UpdateCandidateScores, the guarded bulk write Engine.Rescore
-// uses: it re-reads each row under the lock EnqueueManualCandidate holds and
-// skips a manual (pinned) row, so a pin that lands after this op listed the
-// backlog still keeps the row unscored. The partition below skips manual rows
-// on the listed snapshot; that check alone leaves the whole scoring pass as a
-// window for a pin.
-type candidateBackfillStore interface {
-	breakdownBackfillReads
-	breakdownBackfillWriter
 }
 
 // breakdownBackfillReads is the read the core takes (rule R10): the pending

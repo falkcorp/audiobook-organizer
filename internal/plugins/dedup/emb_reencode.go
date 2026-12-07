@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/emb_reencode.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 9f4e2a1c-d7b3-4e8f-b5c0-2a1d9e4f7b3c
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.emb-reencode (T021, SPEC 3 §3).
 //
@@ -52,13 +52,6 @@ const embReencodeDoneFlag = "emb_f16_v1_done"
 // ~3 KB v1 blobs (≈1.5 MB per batch).
 const embReencodeBatchSize = 512
 
-// embReencodeParams are the JSON parameters accepted by the op.
-type embReencodeParams struct {
-	// Apply, if true, writes re-encoded v1 blobs.  Default false (dry-run):
-	// the op reports counts and the expected compression ratio only.
-	Apply bool `json:"apply"`
-}
-
 // embReencodeKind is rule R3's native kind for dedup.emb-reencode.
 const embReencodeKind = tasks.Kind("books.dedup.emb-reencode")
 
@@ -107,67 +100,6 @@ type embReencodeResult struct {
 	CompressionRatio float64 `json:"compression_ratio"`
 	// AlreadyDone is a live run that found the done flag set and did nothing.
 	AlreadyDone bool `json:"already_done"`
-}
-
-// headReencodeStore is HEAD's reads for the core: the embedding store's raw rows
-// and the done-flag setting from the main store.
-type headReencodeStore struct {
-	emb      *database.EmbeddingStore
-	settings interface {
-		GetSetting(key string) (*database.Setting, error)
-	}
-}
-
-func (h headReencodeStore) GetSetting(key string) (*database.Setting, error) {
-	return h.settings.GetSetting(key)
-}
-
-func (h headReencodeStore) ScanEmbeddingRows(fn func(key, value []byte) error) error {
-	db := h.emb.PebbleDB()
-	if db == nil {
-		return fmt.Errorf("embedding store PebbleDB handle is nil")
-	}
-	const embVecPfx = "emb:v:" // mirrors the const in embedding_store.go
-	prefix := []byte(embVecPfx)
-	upper := pebbleUpperBound(prefix)
-
-	iter, err := db.NewIter(&pebble.IterOptions{LowerBound: prefix, UpperBound: upper})
-	if err != nil {
-		return fmt.Errorf("emb-reencode: open iterator: %w", err)
-	}
-	for iter.First(); iter.Valid(); iter.Next() {
-		if err := fn(iter.Key(), iter.Value()); err != nil {
-			iter.Close()
-			return err
-		}
-	}
-	if err := iter.Error(); err != nil {
-		iter.Close()
-		return fmt.Errorf("emb-reencode: scan error: %w", err)
-	}
-	iter.Close()
-	return nil
-}
-
-// headReencodeWriter is HEAD's writes for the core: each method calls exactly
-// what the HEAD body called.
-type headReencodeWriter struct {
-	emb      *database.EmbeddingStore
-	settings interface {
-		SetSetting(key, value, typ string, isSecret bool) error
-	}
-}
-
-func (h headReencodeWriter) ReencodeRows(chunk []reencodeTarget) error {
-	db := h.emb.PebbleDB()
-	if db == nil {
-		return fmt.Errorf("embedding store PebbleDB handle is nil")
-	}
-	return reencodeChunkOn(db, chunk)
-}
-
-func (h headReencodeWriter) SetSetting(key, value, typ string, isSecret bool) error {
-	return h.settings.SetSetting(key, value, typ, isSecret)
 }
 
 // embReencodeCore is the body of runEmbReencode, shared by both shells.

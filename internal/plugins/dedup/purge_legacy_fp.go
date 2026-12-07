@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/purge_legacy_fp.go
-// version: 1.5.2
+// version: 1.5.3
 // guid: 3b7a2e9f-c1d4-4f8b-a5e0-6d3c8b2f1e47
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.purge-legacy-fp-candidates (T015, SPEC 1 §8 step 2).
 //
@@ -53,18 +53,6 @@ const purgeLegacyFPDoneFlag = "dedup_fp_purge_v1_done"
 // (created 2026-05-11). Candidates created on or after this date are skipped.
 var purgeLegacyFPDefaultCutover = time.Date(2026, 5, 12, 0, 0, 0, 0, time.UTC)
 
-// purgeLegacyFPParams are the JSON parameters accepted by the op.
-type purgeLegacyFPParams struct {
-	// Apply, if true, performs the actual stale-fp marking. Default false
-	// (dry-run) — the op only reports counts and logs what it would do.
-	Apply bool `json:"apply"`
-	// CutoverDate is the exclusive upper bound for CreatedAt. Candidates
-	// with CreatedAt >= CutoverDate are considered current data and are not
-	// touched. Defaults to purgeLegacyFPDefaultCutover.
-	// Format: RFC3339, e.g. "2026-05-12T00:00:00Z".
-	CutoverDate string `json:"cutover_date"`
-}
-
 // purgeLegacyFPKind is rule R3's native kind for dedup.purge-legacy-fp-candidates.
 const purgeLegacyFPKind = tasks.Kind("books.dedup.purge-legacy-fp-candidates")
 
@@ -111,35 +99,6 @@ type purgeLegacyFPResult struct {
 	Marked         int  `json:"marked"`
 	SkippedAtWrite int  `json:"skipped_at_write"`
 	AlreadyDone    bool `json:"already_done,omitempty"`
-}
-
-// headPurgeLegacyFP is HEAD's reads and writes for the core: the embedding store
-// for the candidates and the main store for books, files and the flag.
-type headPurgeLegacyFP struct {
-	emb   *database.EmbeddingStore
-	store pluginStore
-}
-
-func (h headPurgeLegacyFP) ListCandidates(f database.CandidateFilter) ([]database.DedupCandidate, int, error) {
-	return h.emb.ListCandidates(f)
-}
-func (h headPurgeLegacyFP) GetAllBookFilesCore() ([]database.BookFileCore, error) {
-	return h.store.GetAllBookFilesCore()
-}
-func (h headPurgeLegacyFP) GetAllBooksCore(limit, offset int) ([]database.BookCore, error) {
-	return h.store.GetAllBooksCore(limit, offset)
-}
-func (h headPurgeLegacyFP) GetBookByID(id string) (*database.Book, error) {
-	return h.store.GetBookByID(id)
-}
-func (h headPurgeLegacyFP) GetSetting(key string) (*database.Setting, error) {
-	return h.store.GetSetting(key)
-}
-func (h headPurgeLegacyFP) ReclassifyCandidate(id int64, fromStatus, toStatus string) error {
-	return h.emb.ReclassifyCandidate(id, fromStatus, toStatus)
-}
-func (h headPurgeLegacyFP) SetSetting(key, value, dataType string, internal bool) error {
-	return h.store.SetSetting(key, value, dataType, internal)
 }
 
 // purgeLegacyFPCutover resolves the params' cutover date: the default when
