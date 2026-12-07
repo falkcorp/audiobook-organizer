@@ -1,15 +1,15 @@
 // file: internal/server/library_scan_probe_on_core.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 2b6d8f41-9a3c-4e57-b1d0-7c4e5a9f2d83
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -46,7 +46,7 @@ func (p coreLibraryScanProbe) LibraryScanRunning() bool {
 		RunFilter: tasks.RunFilter{States: []tasks.RunState{tasks.StateRunning, tasks.StateStopping}, Limit: 1},
 	}) {
 		if err != nil {
-			slog.Warn("library scan probe: reading core runs failed", "error", err)
+			coreRunsLog.Warn("library scan probe: reading core runs failed: %s", logger.SanitizeLogValue(err.Error()))
 			return false
 		}
 		return true
