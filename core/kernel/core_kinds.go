@@ -1,7 +1,7 @@
 // file: core/kernel/core_kinds.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 2e8b5c47-d913-4a60-b7f2-1c9a4e6d8035
-// last-edited: 2026-11-22
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -94,13 +94,14 @@ func (k *Kernel) registerCoreKinds(ctx context.Context) error {
 	if !ok {
 		return fmt.Errorf("kernel: tasks: the store has no %s keyspace", logjournal.Owner)
 	}
+	k.journal = &kernelJournal{store: logjournal.New(lks)}
 	now := bootClock(ctx)
 	admin := k.store.db.Admin()
 	defs := []tasks.Definition{
 		storagetasks.CompactTask(admin, storagetasks.Options{Now: now}),
 		storagetasks.CensusTask(admin, storagetasks.NewCensusStore(sks), storagetasks.Options{Now: now}),
 		executor.PruneDefinition(k.tasks.stores.Runs, func() time.Duration { return cfg.tasks.Get().HistoryRetention.Std() }, now),
-		logjournal.PruneDefinition(logjournal.New(lks), func() logjournal.Settings { return *cfg.journal.Get() }, now),
+		logjournal.PruneDefinition(k.journal.store, func() logjournal.Settings { return *cfg.journal.Get() }, now),
 	}
 	defs = append(defs, k.windowDefinitions(cfg)...)
 	if b := k.cfg.Interim.Holds; b != nil {

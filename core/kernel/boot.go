@@ -1,7 +1,7 @@
 // file: core/kernel/boot.go
-// version: 1.0.19
+// version: 1.1.0
 // guid: 0c2d259d-1f0d-46d8-a42f-e27deea9ec56
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -326,7 +326,7 @@ func (k *Kernel) services(ctx context.Context, describe bool) error {
 		return fmt.Errorf("kernel: boot phase gauge: %w", err)
 	}
 	if k.logging != nil {
-		if k.logScope, err = registerLogMetrics(p, k.logging); err != nil {
+		if k.logScope, err = registerLogMetrics(p, k.logging, withJournalCounters(k.journalCounters)); err != nil {
 			return err
 		}
 	}
@@ -633,6 +633,11 @@ func (k *Kernel) closeCore(ctx context.Context, deadline time.Time) error {
 		}
 		// The journal component's last anchor reads the store.
 		if err := k.closeIdentity(cctx); err != nil {
+			errs = append(errs, err)
+		}
+		// The journal tap writes into the store: its last batch goes before
+		// the store closes.
+		if err := k.stopJournalTap(cctx); err != nil {
 			errs = append(errs, err)
 		}
 		if err := k.closeStorage(); err != nil {
