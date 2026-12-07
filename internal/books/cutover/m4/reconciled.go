@@ -1,5 +1,5 @@
 // file: internal/books/cutover/m4/reconciled.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 4d2b8e61-73a9-4c05-b1f8-9e6a0c27d3b4
 // last-edited: 2026-12-07
 
@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/falkcorp/mediacore/startprogress"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -46,9 +47,17 @@ type reconciled struct {
 	sorted []string
 }
 
+// reconciledGetUnit is how many reconcile rows newReconciled looks up per
+// progress unit.
+const reconciledGetUnit = 1000
+
 func newReconciled(ctx context.Context, rc Reconciled, base storage.Reader) (*reconciled, error) {
 	r := &reconciled{Reconciled: rc, added: map[string]bool{}}
+	n := 0
 	for k := range rc.Rows {
+		if n++; n%reconciledGetUnit == 0 {
+			startprogress.Report(ctx) // one Get per row: a progress unit per page of them
+		}
 		r.sorted = append(r.sorted, k)
 		_, err := base.Get(ctx, []byte(k))
 		switch {

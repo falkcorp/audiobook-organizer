@@ -1,5 +1,5 @@
 // file: internal/books/cutover/m4/step.go
-// version: 1.11.0
+// version: 1.12.0
 // guid: a9d5f13e-7c02-4b68-8e41-35b0c6d7e2f8
 // last-edited: 2026-12-07
 
@@ -316,8 +316,13 @@ func (m *Migration) reconcile(ctx context.Context) error {
 // orphan): what a Get of the driver rows, and of the row itself, would say at
 // any later moment, without either. The per-row Gets were most of M4's time on
 // a production-shaped store (tens of millions of run-owned rows).
+// driverScanUnit is how many keys loadDrivers reads per progress unit (the
+// storage runner's plan scan uses the same bound).
+const driverScanUnit = 100_000
+
 func loadDrivers(ctx context.Context, r storage.Reader) (map[string]uint8, error) {
 	drivers := map[string]uint8{}
+	n := 0
 	for _, c := range []struct {
 		prefix string
 		kind   uint8
@@ -325,6 +330,12 @@ func loadDrivers(ctx context.Context, r storage.Reader) (map[string]uint8, error
 		for kv, err := range r.Scan(ctx, storage.ScanOptions{Start: []byte(c.prefix), End: prefixEnd(c.prefix), KeysOnly: true}) {
 			if err != nil {
 				return nil, err
+			}
+			if n++; n%driverScanUnit == 0 {
+				// tens of millions of run-owned keys on a production store:
+				// one progress unit per page, so the boot's start deadline
+				// moves while the first Step scans (startprogress.Report).
+				startprogress.Report(ctx)
 			}
 			id := strings.TrimPrefix(string(kv.Key), c.prefix)
 			if id == "" || strings.Contains(id, ":") {
