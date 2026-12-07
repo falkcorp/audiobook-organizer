@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/backfill_sync_ids.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 85ae5c94-d001-49d9-9f65-97f73f32522b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package jobs
 
@@ -13,7 +13,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 func init() { maintenance.Register(&backfillSyncIDsJob{}) }
@@ -72,8 +72,8 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 
 	var booksMinted, booksAlready, filesMinted, filesAlready, failures atomic.Int64
 
-	rep := &absBackfillReporter{ctx: ctx, inner: reporter}
-	runErr := registry.RunItems(ctx, rep, ids, func(_ context.Context, bookID string) error {
+	rep := &absBackfillReporter{inner: reporter}
+	runErr := taskkit.RunItems(ctx, rep, ids, func(_ context.Context, bookID string) error {
 		// Point-get first so a re-run's logging and counters distinguish
 		// "already had one" from "minted now". MintOrGetSyncID would be correct
 		// on its own — this is bookkeeping clarity, not a correctness need.
@@ -130,13 +130,13 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 			filesMinted.Add(1)
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: BackfillConcurrency(),
 		// ErrModeCollect, not the ErrModeFail default: a handful of unreadable
 		// books must not cancel the remaining tens of thousands. Per-item
 		// errors are already absorbed above (warn + counter + return nil), so
 		// this only matters for anything RunItems itself surfaces.
-		ErrMode: registry.ErrModeCollect,
+		ErrMode: taskkit.ErrModeCollect,
 		Label:   func(i, total int) string { return fmt.Sprintf("book %d/%d", i+1, total) },
 	})
 
