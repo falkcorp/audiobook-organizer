@@ -1,7 +1,7 @@
 // file: internal/usermerge/service_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: b17d4c90-3e62-4a85-9d0f-4c8a2e6b7153
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package usermerge
 
@@ -778,5 +778,40 @@ func TestGrants_AreSingleUseBoundAndExpire(t *testing.T) {
 	}
 	if _, err := g.Issue(Grant{Action: ActionUndo, JournalID: "j"}); err == nil {
 		t.Error("a grant without an actor was issued")
+	}
+}
+
+// Under the tasks flip the runs that could write under the absorbed id are
+// core's: a live run naming the account (as actor or in params) refuses, the
+// merge's own run does not, and a failed read is an error, not "none".
+func TestBuildPlan_RefusesForACoreRunOfTheAbsorbedAccount(t *testing.T) {
+	f := newFixture(t)
+	plan := func(runs []ActiveRun, err error) (*Plan, error) {
+		svc, nerr := New(f.s, WithActiveRuns(func() ([]ActiveRun, error) { return runs, err }))
+		if nerr != nil {
+			t.Fatal(nerr)
+		}
+		svc.ownerEmail = func() string { return ownerAddr }
+		svc.backfillUserID = func() string { return "" }
+		return svc.BuildPlan(context.Background(), f.planReq())
+	}
+	has := func(p *Plan, want string) bool {
+		return slices.ContainsFunc(p.Refusals, func(r string) bool { return strings.Contains(r, want) })
+	}
+
+	p, err := plan([]ActiveRun{{ID: "run-actor", Kind: "books.library.scan", ActorUserID: f.b.ID}}, nil)
+	if err != nil || !has(p, "run-actor") {
+		t.Fatalf("a core run started by the absorbed account: err %v refusals %v", err, p.Refusals)
+	}
+	p, err = plan([]ActiveRun{{ID: "run-params", Kind: "books.x", Params: `{"user_id":"` + f.b.ID + `"}`}}, nil)
+	if err != nil || !has(p, "run-params") {
+		t.Fatalf("a core run naming the absorbed account: err %v refusals %v", err, p.Refusals)
+	}
+	p, err = plan([]ActiveRun{{ID: "own", Kind: RunKind, ActorUserID: f.b.ID}, {ID: "other", Kind: "books.y", ActorUserID: f.a.ID}}, nil)
+	if err != nil || has(p, "queued or running") {
+		t.Fatalf("the merge's own run and another account's run: err %v refusals %v", err, p.Refusals)
+	}
+	if _, err = plan(nil, errors.New("store down")); err == nil || !strings.Contains(err.Error(), "store down") {
+		t.Fatalf("a failed read = %v, want the error", err)
 	}
 }

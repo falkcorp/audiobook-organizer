@@ -1,7 +1,7 @@
 // file: internal/server/server_maintenance_deps.go
-// version: 1.78.0
+// version: 1.78.1
 // guid: b4c5d6e7-f8a9-0123-7890-345678901234
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // This file implements the maintenance.ServerDeps interface on *Server, giving
 // the maintenance plugin access to server internals without creating an import
@@ -151,6 +151,11 @@ func (s *Server) UserMerge() *usermerge.Service {
 		// (usermerge.CheckAvailable).
 		if id := s.identity; id != nil && id.Admin != nil && id.Users != nil && id.Refresh != nil {
 			opts = append(opts, usermerge.WithCoreIdentity(usermerge.CoreIdentity{Admin: id.Admin, Users: id.Users, Refresh: id.Refresh}))
+		}
+		// Under the tasks flip the runs that could write under the absorbed id
+		// are core's, which HEAD's active index does not hold.
+		if runs := s.userMergeActiveRuns(); runs != nil {
+			opts = append(opts, usermerge.WithActiveRuns(runs))
 		}
 		svc, err := usermerge.New(s.store, opts...)
 		if err != nil {
