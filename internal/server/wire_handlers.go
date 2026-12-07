@@ -1,7 +1,7 @@
 // file: internal/server/wire_handlers.go
-// version: 2.65.3
+// version: 2.65.4
 // guid: f7a8b9c0-d1e2-3456-7890-abcdef012345
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -313,6 +313,10 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		// TestWireHandlers_RevertWriteGateIsInstalled). Guarded like opsOpReg: a
 		// nil *Registry must not become a non-nil interface.
 		WithRevertWriteGate(s.revertWriteGate()).
+		// Under the tasks flip a revert runs as a core run of
+		// books.operations.revert instead (operation_revert_on_core.go): the
+		// registry's gate sees no core writer.
+		WithRevertRunner(s.operationsRevertRunner()).
 		// The tombstone sweep unlinks a file only with the book purge's own checks.
 		// Resolved per request: s.audiobookService is set from the container, and
 		// the closure must not box a nil *AudiobookService into the interface
