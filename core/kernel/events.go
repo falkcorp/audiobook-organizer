@@ -1,7 +1,7 @@
 // file: core/kernel/events.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: ee756d64-c170-47a6-bd01-d4954cdaee38
-// last-edited: 2026-11-13
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -71,9 +71,8 @@ func newKernelEvents(p *metrics.Provider, l *slog.Logger, queueSize int, closeDr
 // control topics, core.rbac.changed.v1 and core.principal.invalidated.v1, with
 // F4-08 (identityTopicSpecs); the backup and integration-health topics with
 // their owning rows. The status topic is health's (F8-03, 05-health §5H.3.3);
-// the three core.task.* specs are tasks' (F6-03 E6a), declared here with no
-// publisher until the executor publishes them (F5-18); the rest do not exist
-// yet. Nothing declares any of them until F4-08 wires declareCore.
+// the three core.task.* specs are tasks' (F6-03 E6a), published by the
+// executor (taskEvents, F5-18); the rest do not exist yet. Nothing declares any of them until F4-08 wires declareCore.
 func coreTopics() []events.TopicSpec {
 	return append([]events.TopicSpec{health.StatusTopicSpec(), tasks.RunChangedTopicSpec(), tasks.LogAppendedTopicSpec(), tasks.FinishedTopicSpec()},
 		identityTopicSpecs()...)
