@@ -1,7 +1,7 @@
 // file: scripts/r2corpus/shapedr2/fixture.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 6e2a9d45-18b7-4c03-b5f1-d94a73c80e26
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 //go:build r2corpus_shaped_r2
 
@@ -27,7 +27,7 @@ type fixture struct {
 	rows [][]fxRow // by famTable index
 
 	keys, keyBytes, valBytes []int64 // per famTable index
-	other                    int64   // keys outside every counted family
+	other                    int64   // keys outside every counted family and c/tasks/
 }
 
 // loadFixture reads the store at path (read-only) with the classifier.
@@ -45,6 +45,9 @@ func loadFixture(path string, cl *classifier) (fx *fixture, err error) {
 	fx = &fixture{rows: make([][]fxRow, n), keys: make([]int64, n), keyBytes: make([]int64, n), valBytes: make([]int64, n)}
 	for ok := it.First(); ok; ok = it.Next() {
 		k, v := it.Key(), it.Value()
+		if taskFamily(k) != "" {
+			continue // the tasks stage's (loadTasksSeed)
+		}
 		fam := cl.of(k)
 		if fam < 0 {
 			fx.other++
