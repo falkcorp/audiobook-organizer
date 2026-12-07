@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/plugin.go
-// version: 1.94.2
+// version: 1.94.3
 // guid: b2c3d4e5-f6a7-8901-bcde-123456789012
-// last-edited: 2026-12-04
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -190,9 +190,6 @@ func (p *Plugin) Register(r sdk.Registry) error {
 		// explicit group_ids and pauses a running library.scan through the
 		// scan stand-down (waiting until it parks) instead of refusing.
 		p.versionGroupPrimaryRepairDef(),
-		// --- Repairs lane of /review (internal/repairs) ---
-		p.repairsPlanDef(),
-		p.repairsApplyDef(),
 		p.itunesCloneIntoLibraryDef(),
 
 		// --- users ---
