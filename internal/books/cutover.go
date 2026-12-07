@@ -1,7 +1,7 @@
 // file: internal/books/cutover.go
-// version: 1.1.2
+// version: 1.2.0
 // guid: 5a82d1c7-3e94-4f60-b7a8-0c19e6d4f253
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package books
 
@@ -226,19 +226,22 @@ func tasksFlipOptions(imp module.Importers) *cutover.TasksFlipOptions {
 				}
 				return imp.Legacy(cutover.BooksOwner)
 			},
-			// HEAD's reconcile, run by the step before it decodes a row. Retired
-			// claims refuse its repairs, so it verifies (see
-			// database.ReconcileOpsV3ForCutover).
-			Reconcile: func(ctx context.Context) error {
+			// HEAD's reconcile, run by the step before it decodes a row, with its
+			// repairs kept in memory: retired claims refuse them as writes (see
+			// database.ProjectOpsV3ForCutover).
+			Reconcile: func(ctx context.Context) (m4.Reconciled, error) {
 				if imp.Legacy == nil {
-					return errors.New("books: tasks cutover: no legacy range is bound")
+					return m4.Reconciled{}, errors.New("books: tasks cutover: no legacy range is bound")
 				}
 				lr, ok := imp.Legacy(cutover.BooksOwner).(storage.LegacyRange)
 				if !ok {
-					return errors.New("books: tasks cutover: books' legacy range is not bound")
+					return m4.Reconciled{}, errors.New("books: tasks cutover: books' legacy range is not bound")
 				}
-				_, err := database.ReconcileOpsV3ForCutover(ctx, lr)
-				return err
+				p, _, err := database.ProjectOpsV3ForCutover(ctx, lr)
+				if err != nil {
+					return m4.Reconciled{}, err
+				}
+				return m4.Reconciled{Rows: p.Rows, Hidden: p.Hidden}, nil
 			},
 			ViewOf:           importedKindView(headFixers),
 			ScanStandDownKey: scanStandDownKey,
