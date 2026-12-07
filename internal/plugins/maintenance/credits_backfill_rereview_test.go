@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/credits_backfill_rereview_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 7d2e9a46-1c8b-4f35-a0d7-93b6e5c41f28
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -96,13 +96,13 @@ func (s *cbReadLeaseScan) ScanStandDownValid(string) bool { return true }
 
 // cbReadCountStore counts book reads (one per planned book).
 type cbReadCountStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	reads *atomic.Int64
 }
 
 func (s cbReadCountStore) GetBookByID(id string) (*database.Book, error) {
 	s.reads.Add(1)
-	return s.PebbleStore.GetBookByID(id)
+	return s.pebbleAPI.GetBookByID(id)
 }
 
 // Planning is where the time goes in a full-library apply, and the lease is
@@ -145,12 +145,12 @@ func (s *cbWriteLeaseScan) RenewScanStandDown(string) bool { return s.writes.Loa
 func (s *cbWriteLeaseScan) ScanStandDownValid(string) bool { return true }
 
 type cbWriteCountMod struct {
-	*database.PebbleStore
+	pebbleAPI
 	writes *atomic.Int64
 }
 
 func (m cbWriteCountMod) ModifyBookCredits(id string, fn func(*database.Book, *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error) {
-	b, e, err := m.PebbleStore.ModifyBookCredits(id, fn)
+	b, e, err := m.pebbleAPI.ModifyBookCredits(id, fn)
 	if err == nil && b != nil {
 		m.writes.Add(1)
 	}
@@ -374,14 +374,14 @@ func assertPlansClean(t *testing.T, f *cbFixture, ids ...string) {
 // lockingMod sets a user lock on the book right before the write reaches the
 // store: a person locking the field after the plan.
 type lockingMod struct {
-	*database.PebbleStore
+	pebbleAPI
 	f     *cbFixture
 	field string
 }
 
 func (m lockingMod) ModifyBookCredits(id string, fn func(*database.Book, *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error) {
 	m.f.lock(id, m.field)
-	return m.PebbleStore.ModifyBookCredits(id, fn)
+	return m.pebbleAPI.ModifyBookCredits(id, fn)
 }
 
 // A lock a person sets between the plan and the write holds the book: it is
@@ -482,7 +482,7 @@ func TestCreditsBackfill_LockAppearingBeforeTheWriteLeavesNoJournalRow(t *testin
 
 // failingReadStore fails the read of one book.
 type failingReadStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	bad string
 }
 
@@ -490,7 +490,7 @@ func (s failingReadStore) GetBookByID(id string) (*database.Book, error) {
 	if id == s.bad {
 		return nil, errors.New("injected read failure")
 	}
-	return s.PebbleStore.GetBookByID(id)
+	return s.pebbleAPI.GetBookByID(id)
 }
 
 // A book whose read fails in phase 1 may have been eligible; it keeps its

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/duration_backfill_unknown_rows_close_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 0b6a1f3e-8d52-4c79-9a14-5e7c2d90b3f6
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -30,7 +30,7 @@ import (
 // recompute INSIDE ModifyBookFileReportingRecompute is not one), deferred and
 // reporting are the two row writes.
 type urGatedStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	fenced                          func() bool
 	failReporting                   error // when set, the reporting write fails with it (after being counted)
 	recomputes, deferred, reporting atomic.Int64
@@ -48,7 +48,7 @@ func (g *urGatedStore) RecomputeBookAggregates(bookID string) error {
 		return err
 	}
 	g.recomputes.Add(1)
-	return g.PebbleStore.RecomputeBookAggregates(bookID)
+	return g.pebbleAPI.RecomputeBookAggregates(bookID)
 }
 
 func (g *urGatedStore) ModifyBookFileDeferAggregates(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
@@ -56,7 +56,7 @@ func (g *urGatedStore) ModifyBookFileDeferAggregates(bookID, fileID string, fn f
 		return nil, err
 	}
 	g.deferred.Add(1)
-	return g.PebbleStore.ModifyBookFileDeferAggregates(bookID, fileID, fn)
+	return g.pebbleAPI.ModifyBookFileDeferAggregates(bookID, fileID, fn)
 }
 
 func (g *urGatedStore) ModifyBookFileReportingRecompute(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
@@ -67,7 +67,7 @@ func (g *urGatedStore) ModifyBookFileReportingRecompute(bookID, fileID string, f
 	if g.failReporting != nil {
 		return nil, g.failReporting
 	}
-	return g.PebbleStore.ModifyBookFileReportingRecompute(bookID, fileID, fn)
+	return g.pebbleAPI.ModifyBookFileReportingRecompute(bookID, fileID, fn)
 }
 
 // urRunBehindTheGate runs the unknownRows walk through the shared runner with
@@ -80,7 +80,7 @@ func urRunBehindTheGate(t *testing.T, s *database.PebbleStore, failWrites bool) 
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	st := &urGatedStore{PebbleStore: s, fenced: func() bool { return ctx.Err() != nil }}
+	st := &urGatedStore{pebbleAPI: s, fenced: func() bool { return ctx.Err() != nil }}
 	if failWrites {
 		st.failReporting = errors.New("injected disk failure")
 	}

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/revert_retired_key_owner_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: c4a7d915-2e63-48b0-9f1d-5b8e3a07c162
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -62,13 +62,13 @@ func TestRevertRepoint_KeyGoesBackToARetiredOwner(t *testing.T) {
 // retiredClaimRecorder counts the revert's attempts to hand a path key to a
 // retired row.
 type retiredClaimRecorder struct {
-	*database.PebbleStore
+	pebbleAPI
 	retiredClaims int
 }
 
 func (r *retiredClaimRecorder) ClaimRetiredBookFilePathKey(bookID, fileID, path string) (bool, error) {
 	r.retiredClaims++
-	return r.PebbleStore.ClaimRetiredBookFilePathKey(bookID, fileID, path)
+	return r.pebbleAPI.ClaimRetiredBookFilePathKey(bookID, fileID, path)
 }
 
 // A live row at the path outranks the journaled retired owner: the key goes to
@@ -96,7 +96,7 @@ func TestRevertRepoint_LiveRowAtPathOutranksTheRetiredOwner(t *testing.T) {
 	require.NotNil(t, atPath)
 	require.Equal(t, lf.ID, atPath.ID, "precondition: creating L took the path key")
 
-	rec := &retiredClaimRecorder{PebbleStore: d.s}
+	rec := &retiredClaimRecorder{pebbleAPI: d.s}
 	revertRepoint(t, d, rec, xBook, xRow, was)
 
 	got, err := d.s.GetBookFileByPathIncludingRetired(path)
@@ -123,7 +123,7 @@ func TestRevertRepoint_LiveITunesRowAtPathKeepsTheKeyFromTheRetiredOwner(t *test
 	itRow := &database.BookFile{BookID: itBook, FilePath: path, FileSize: 500, Duration: database.Secs(600), FileHash: "k", ITunesPersistentID: "TRK-KF"}
 	require.NoError(t, d.s.CreateBookFile(itRow))
 
-	rec := &retiredClaimRecorder{PebbleStore: d.s}
+	rec := &retiredClaimRecorder{pebbleAPI: d.s}
 	revertRepoint(t, d, rec, xBook, xRow, was)
 
 	got, err := d.s.GetBookFileByPathIncludingRetired(path)

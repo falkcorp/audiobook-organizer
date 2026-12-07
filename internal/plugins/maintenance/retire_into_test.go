@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retire_into_test.go
-// version: 1.13.5
+// version: 1.13.6
 // guid: 90cd2c0f-e6c5-4176-8d2c-bc587eea86cd
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -277,7 +277,7 @@ func TestRetireInto_RevertWithTheIncumbentGoneLeavesOnePrimary(t *testing.T) {
 // groupReadFailsOnce fails one version-group read of group: the nth (1 when
 // zero), by default the soft-delete revert's incumbent read.
 type groupReadFailsOnce struct {
-	*database.PebbleStore
+	pebbleAPI
 	group string
 	nth   int32
 	armed atomic.Bool
@@ -294,7 +294,7 @@ func (g *groupReadFailsOnce) GetBooksByVersionGroup(groupID string) ([]database.
 			return nil, errors.New("version group read failed")
 		}
 	}
-	return g.PebbleStore.GetBooksByVersionGroup(groupID)
+	return g.pebbleAPI.GetBooksByVersionGroup(groupID)
 }
 
 // A duplicate-copies retire of primary L journals no book_file move, so the
@@ -319,7 +319,7 @@ func TestRetireInto_FailedSoftDeleteRevertRefusesTheBooksOtherRows(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, []string{s}, d.livePrimaries(t, gid))
 
-	failing := &groupReadFailsOnce{PebbleStore: d.s, group: gid}
+	failing := &groupReadFailsOnce{pebbleAPI: d.s, group: gid}
 	failing.armed.Store(true)
 	_, err = audiobooks.NewRevertService(failing).RevertOperation("op-b")
 	require.Error(t, err, "the soft-delete revert fails on the group read")
@@ -388,7 +388,7 @@ func TestRevert_FailedHandOffIsReported(t *testing.T) {
 	groupOf(t, d, "vg-dune", map[string]*bool{s: &no, l: &no})
 	retiredInOp(t, d, "op-old", s, "")
 	retiredInOp(t, d, "op-x", l, "")
-	failing := &groupReadFailsOnce{PebbleStore: d.s, group: "vg-dune", nth: 2} // 1: incumbent, 2: settle
+	failing := &groupReadFailsOnce{pebbleAPI: d.s, group: "vg-dune", nth: 2} // 1: incumbent, 2: settle
 	failing.armed.Store(true)
 	res, err := audiobooks.NewRevertService(failing).RevertOperation("op-x")
 	require.Error(t, err)
@@ -431,7 +431,7 @@ func TestRevert_RowsAfterAFailedSoftDeleteAreRefused(t *testing.T) {
 		return err
 	}))
 
-	failing := &groupReadFailsOnce{PebbleStore: d.s, group: "vg-dune"}
+	failing := &groupReadFailsOnce{pebbleAPI: d.s, group: "vg-dune"}
 	failing.armed.Store(true)
 	_, err = audiobooks.NewRevertService(failing).RevertOperation("op-b")
 	require.Error(t, err)
@@ -607,7 +607,7 @@ func TestRevert_OwedSettleYieldsToALaterUserPick(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, w.Journal(l, undo.ChangeTypeBookPrimaryHandoff, "version_group_id", "", "vg-dune"))
 
-	failing := &groupReadFailsOnce{PebbleStore: d.s, group: "vg-dune", nth: 3} // 1: incumbent, 2: settle, 3: Crown
+	failing := &groupReadFailsOnce{pebbleAPI: d.s, group: "vg-dune", nth: 3} // 1: incumbent, 2: settle, 3: Crown
 	failing.armed.Store(true)
 	_, err = audiobooks.NewRevertService(failing).RevertOperation("op-c")
 	require.Error(t, err)
@@ -630,7 +630,7 @@ func TestRevert_OwedSettleYieldsToALaterUserPick(t *testing.T) {
 
 // markFailsOnce fails the first MarkOperationChangesReverted.
 type markFailsOnce struct {
-	*database.PebbleStore
+	pebbleAPI
 	armed atomic.Bool
 }
 
@@ -638,13 +638,13 @@ func (m *markFailsOnce) MarkOperationChangesReverted(op string, ids []string) er
 	if m.armed.CompareAndSwap(true, false) {
 		return errors.New("mark failed")
 	}
-	return m.PebbleStore.MarkOperationChangesReverted(op, ids)
+	return m.pebbleAPI.MarkOperationChangesReverted(op, ids)
 }
 
 // groupReadPanics panics on the nth version-group read of group: a revert
 // that dies mid-run.
 type groupReadPanics struct {
-	*database.PebbleStore
+	pebbleAPI
 	group string
 	nth   int32
 	reads atomic.Int32
@@ -654,7 +654,7 @@ func (g *groupReadPanics) GetBooksByVersionGroup(groupID string) ([]database.Boo
 	if groupID == g.group && g.reads.Add(1) == g.nth {
 		panic("revert died")
 	}
-	return g.PebbleStore.GetBooksByVersionGroup(groupID)
+	return g.pebbleAPI.GetBooksByVersionGroup(groupID)
 }
 
 // nilShellHandedTo journals the nil-shell retire of l in op and hands its
@@ -681,7 +681,7 @@ func TestRevert_FailedMarkStillSettlesTheGroup(t *testing.T) {
 	_, err := versionprimary.Crown(fragEnsureStore{OpsStore: d.s, chapters: d.s}, "vg-dune", s)
 	require.NoError(t, err)
 
-	failing := &markFailsOnce{PebbleStore: d.s}
+	failing := &markFailsOnce{pebbleAPI: d.s}
 	failing.armed.Store(true)
 	_, err = audiobooks.NewRevertService(failing).RevertOperation("op-y")
 	require.Error(t, err)
@@ -703,7 +703,7 @@ func TestRevert_RunDyingBeforeTheSettleIsFinishedByTheNext(t *testing.T) {
 	_, err := versionprimary.Crown(fragEnsureStore{OpsStore: d.s, chapters: d.s}, "vg-dune", s)
 	require.NoError(t, err)
 
-	dying := &groupReadPanics{PebbleStore: d.s, group: "vg-dune", nth: 2} // 1: incumbent, 2: settle
+	dying := &groupReadPanics{pebbleAPI: d.s, group: "vg-dune", nth: 2} // 1: incumbent, 2: settle
 	func() {
 		defer func() { require.NotNil(t, recover(), "the first run died") }()
 		_, _ = audiobooks.NewRevertService(dying).RevertOperation("op-y")
@@ -780,7 +780,7 @@ func TestRevert_LeftoverPendingRecordLeavesACutOffGroupAlone(t *testing.T) {
 	// The cut-off retire of X: journaled, never written.
 	require.NoError(t, w.Journal(x, undo.ChangeTypeBookPrimaryDemote, "is_primary_version", "true", "false"))
 
-	dying := &groupReadPanics{PebbleStore: d.s, group: "vg-dune", nth: 2} // 1: incumbent, 2: settle
+	dying := &groupReadPanics{pebbleAPI: d.s, group: "vg-dune", nth: 2} // 1: incumbent, 2: settle
 	func() {
 		defer func() { require.NotNil(t, recover(), "the first run died") }()
 		_, _ = audiobooks.NewRevertService(dying).RevertOperation("op-y")

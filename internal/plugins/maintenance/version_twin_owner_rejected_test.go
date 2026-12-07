@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/version_twin_owner_rejected_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5a7d2c18-9e4b-4f03-b6a1-2c8e0d9f4a67
-// last-edited: 2026-10-10
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -146,7 +146,7 @@ func TestVersionTwinFixer_RevertAfterRerankedCopy(t *testing.T) {
 
 // vtRejectScanFailStore fails the rejection scan once armed.
 type vtRejectScanFailStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	armed atomic.Bool
 }
 
@@ -154,7 +154,7 @@ func (s *vtRejectScanFailStore) ScanPrefix(prefix string) ([]database.KVPair, er
 	if s.armed.Load() && strings.HasPrefix(prefix, metafetch.RejectedCandidatePrefix) {
 		return nil, errors.New("rejection scan unavailable")
 	}
-	return s.PebbleStore.ScanPrefix(prefix)
+	return s.pebbleAPI.ScanPrefix(prefix)
 }
 
 // A failed rejection read is an error, never a ranking as if nothing were
@@ -162,7 +162,7 @@ func (s *vtRejectScanFailStore) ScanPrefix(prefix string) ([]database.KVPair, er
 // and the row is reported partially applied.
 func TestVersionTwinFixer_CopyCandidatesRejectionReadFailure(t *testing.T) {
 	l := newVTLib(t)
-	fs := &vtRejectScanFailStore{PebbleStore: l.st}
+	fs := &vtRejectScanFailStore{pebbleAPI: l.st}
 	l.p.deps = fakeDeps{store: fs}
 	vtCandTwinGroup(t, l, "g-rr4", []metafetch.MetadataCandidate{
 		vtBatCand("Batman: Hush", "B0BATHUSH3", 0.99), vtBatCand("Batman: Zero Year", "B0BATZERO1", 0.90)})

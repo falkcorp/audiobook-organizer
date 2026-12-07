@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g3_paths_test.go
-// version: 1.0.8
+// version: 1.0.9
 // guid: d41c7b92-6a35-4e08-9f1d-83b5e2a07c64
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -38,7 +38,7 @@ import (
 // t6g3CBStore is a Pebble store that records the writes the credits backfill
 // makes through it, by method, and can route the credits write elsewhere.
 type t6g3CBStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	// mod, when set, takes the credits write (an interleaving edit).
 	mod database.BookCreditsModifier
 	// failClear makes the class lists' clear (a replace with no rows) fail.
@@ -70,29 +70,29 @@ func (s *t6g3CBStore) ModifyBookCredits(id string, fn func(*database.Book, *data
 	if s.mod != nil {
 		return s.mod.ModifyBookCredits(id, fn)
 	}
-	return s.PebbleStore.ModifyBookCredits(id, fn)
+	return s.pebbleAPI.ModifyBookCredits(id, fn)
 }
 
 func (s *t6g3CBStore) GetBookByID(id string) (*database.Book, error) {
 	if s.onGetBook != nil {
 		s.onGetBook()
 	}
-	return s.PebbleStore.GetBookByID(id)
+	return s.pebbleAPI.GetBookByID(id)
 }
 
 func (s *t6g3CBStore) CreateNarrator(name string) (*database.Narrator, error) {
 	s.note("CreateNarrator:" + name)
-	return s.PebbleStore.CreateNarrator(name)
+	return s.pebbleAPI.CreateNarrator(name)
 }
 
 func (s *t6g3CBStore) DeleteNarrator(id int) error {
 	s.note("DeleteNarrator")
-	return s.PebbleStore.DeleteNarrator(id)
+	return s.pebbleAPI.DeleteNarrator(id)
 }
 
 func (s *t6g3CBStore) CreateOperationChange(c *database.OperationChange) error {
 	s.note("CreateOperationChange:" + c.ChangeType)
-	return s.PebbleStore.CreateOperationChange(c)
+	return s.pebbleAPI.CreateOperationChange(c)
 }
 
 func (s *t6g3CBStore) ReplaceOpRowsPrefix(opID, prefix string, n int, at func(int) (database.OpRow, error)) error {
@@ -103,7 +103,7 @@ func (s *t6g3CBStore) ReplaceOpRowsPrefix(opID, prefix string, n int, at func(in
 	if prefix == cbSwept && s.failMark != nil {
 		return s.failMark
 	}
-	return s.PebbleStore.ReplaceOpRowsPrefix(opID, prefix, n, at)
+	return s.pebbleAPI.ReplaceOpRowsPrefix(opID, prefix, n, at)
 }
 
 // t6g3ClassListsSaved and t6g3ClassListsCleared are the store calls of the
@@ -127,7 +127,7 @@ type t6g3CBDeps struct {
 func (d t6g3CBDeps) InvalidateAuthorsCache() { d.invalidations.Add(1) }
 
 func newT6G3CBHead(f *cbFixture, mod database.BookCreditsModifier) (*Plugin, *t6g3CBStore, *atomic.Int32) {
-	rec := &t6g3CBStore{PebbleStore: f.s, mod: mod}
+	rec := &t6g3CBStore{pebbleAPI: f.s, mod: mod}
 	inval := &atomic.Int32{}
 	return New(t6g3CBDeps{store: rec, invalidations: inval}), rec, inval
 }

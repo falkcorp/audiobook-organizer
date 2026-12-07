@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/series_prune_fixer_apply_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 0f6b2d84-93e1-4c57-a8d2-5e17b4c9a3f0
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -30,7 +30,7 @@ import (
 // spStoreHook is the library store with hooks on what the fixer reads and
 // deletes through deps.OpsStore().
 type spStoreHook struct {
-	*database.PebbleStore
+	pebbleAPI
 	beforeDelete func(id int)
 	counts       atomic.Int32
 	// deleteErr fails the store's check-and-delete (DeleteSeriesIfUnreferenced)
@@ -47,7 +47,7 @@ func (h *spStoreHook) DeleteSeriesIfUnreferenced(id int, expectName string, expe
 	if h.deleteErr != nil {
 		return false, h.deleteErr
 	}
-	return h.PebbleStore.DeleteSeriesIfUnreferenced(id, expectName, expectAuthorID)
+	return h.pebbleAPI.DeleteSeriesIfUnreferenced(id, expectName, expectAuthorID)
 }
 
 // DeleteSeries is the plain delete. The fixer no longer calls it; the hook stays
@@ -56,18 +56,18 @@ func (h *spStoreHook) DeleteSeries(id int) error {
 	if h.beforeDelete != nil {
 		h.beforeDelete(id)
 	}
-	return h.PebbleStore.DeleteSeries(id)
+	return h.pebbleAPI.DeleteSeries(id)
 }
 
 func (h *spStoreHook) GetAllSeriesBookCounts() (map[int]int, error) {
 	h.counts.Add(1)
-	return h.PebbleStore.GetAllSeriesBookCounts()
+	return h.pebbleAPI.GetAllSeriesBookCounts()
 }
 
 // spModifyHook is the Writer's book store; before runs ahead of each
 // ModifyBook, and its error fails that write unmade.
 type spModifyHook struct {
-	*database.PebbleStore
+	pebbleAPI
 	before func(id string) error
 }
 
@@ -77,7 +77,7 @@ func (h *spModifyHook) ModifyBook(id string, fn func(*database.Book) error) (*da
 			return nil, err
 		}
 	}
-	return h.PebbleStore.ModifyBook(id, fn)
+	return h.pebbleAPI.ModifyBook(id, fn)
 }
 
 // spBeforeApply runs before() between the engine's re-plan and the fixer's
@@ -173,7 +173,7 @@ func TestSeriesPruneFixer_MergeDeleteChecksItsSeriesAtDeleteTime(t *testing.T) {
 // JOURNAL FIRST: each row is in the op journal when its write runs.
 func TestSeriesPruneFixer_JournalsEachRowBeforeItsWrite(t *testing.T) {
 	l := newSPLibrary(t)
-	hook := &spStoreHook{PebbleStore: l.st}
+	hook := &spStoreHook{pebbleAPI: l.st}
 	f := newSeriesPruneFixer(&Plugin{deps: fakeDeps{store: hook}})
 	res := spPlan(t, l, f)
 	const op = "op-first"
@@ -181,7 +181,7 @@ func TestSeriesPruneFixer_JournalsEachRowBeforeItsWrite(t *testing.T) {
 	hook.beforeDelete = func(id int) {
 		seen = append(seen, "delete "+itoa(id)+" after "+strings.Join(spLiveRows(t, l, op), ","))
 	}
-	books := &spModifyHook{PebbleStore: l.st, before: func(id string) error {
+	books := &spModifyHook{pebbleAPI: l.st, before: func(id string) error {
 		seen = append(seen, "modify "+id+" after "+strings.Join(spLiveRows(t, l, op), ","))
 		return nil
 	}}
@@ -283,7 +283,7 @@ func TestSeriesPruneFixer_UnderLockCheckKeepsAMovedSecondBook(t *testing.T) {
 	f := newSeriesPruneFixer(&Plugin{deps: deps})
 	res := spPlan(t, l, f)
 	var moved atomic.Bool
-	books := &spModifyHook{PebbleStore: l.st, before: func(id string) error {
+	books := &spModifyHook{pebbleAPI: l.st, before: func(id string) error {
 		if id == "b04" && !moved.Swap(true) {
 			_, err := l.st.ModifyBook("b04", func(b *database.Book) error { s := l.s3; b.SeriesID = &s; return nil })
 			return err
@@ -332,7 +332,7 @@ func TestSeriesPruneFixer_PartialMergeIsReportedPartial(t *testing.T) {
 	l := newSPLibrary(t)
 	f := newSeriesPruneFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res := spPlan(t, l, f)
-	books := &spModifyHook{PebbleStore: l.st, before: func(id string) error {
+	books := &spModifyHook{pebbleAPI: l.st, before: func(id string) error {
 		if id == "b04" {
 			return errors.New("disk full")
 		}
@@ -352,7 +352,7 @@ func TestSeriesPruneFixer_PartialMergeIsReportedPartial(t *testing.T) {
 // drops the caches once.
 func TestSeriesPruneFixer_ApplyRunReadsTheLibraryOnce(t *testing.T) {
 	l := newSPLibrary(t)
-	hook := &spStoreHook{PebbleStore: l.st}
+	hook := &spStoreHook{pebbleAPI: l.st}
 	deps := &spCacheDeps{store: hook}
 	f := newSeriesPruneFixer(&Plugin{deps: deps})
 	res := spPlan(t, l, f)
@@ -405,7 +405,7 @@ func TestSeriesPruneFixer_FranchiseSeriesAreOwnerManual(t *testing.T) {
 // is never a zero, and there is no fallback to the plain DeleteSeries.
 func TestSeriesPruneFixer_UnverifiableDeleteDeletesNothing(t *testing.T) {
 	l := newSPLibrary(t)
-	hook := &spStoreHook{PebbleStore: l.st}
+	hook := &spStoreHook{pebbleAPI: l.st}
 	f := newSeriesPruneFixer(&Plugin{deps: fakeDeps{store: hook}})
 	res := spPlan(t, l, f)
 	hook.deleteErr = errors.New("memdb gone")

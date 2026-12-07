@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/name_identifiers_backfill_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 4bc6403c-4d8e-4d99-8078-796d79ac2c57
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -342,7 +342,7 @@ func TestNameIdentifiersBackfill_RetiredAndMissingBooks(t *testing.T) {
 // A guard read that fails leaves the book alone and is counted as its own thing,
 // never as "not held"; a book_file read that fails is read_failed and fails the run.
 type nidFaulty struct {
-	*database.PebbleStore
+	pebbleAPI
 	badSeries  bool
 	badFilesOf string
 }
@@ -351,13 +351,13 @@ func (f nidFaulty) GetSeriesByID(id int) (*database.Series, error) {
 	if f.badSeries {
 		return nil, errors.New("series read failed")
 	}
-	return f.PebbleStore.GetSeriesByID(id)
+	return f.pebbleAPI.GetSeriesByID(id)
 }
 func (f nidFaulty) GetBookFiles(id string) ([]database.BookFile, error) {
 	if id == f.badFilesOf {
 		return nil, errors.New("book_file read failed")
 	}
-	return f.PebbleStore.GetBookFiles(id)
+	return f.pebbleAPI.GetBookFiles(id)
 }
 
 func TestNameIdentifiersBackfill_FailsClosedOnReadErrors(t *testing.T) {
@@ -365,7 +365,7 @@ func TestNameIdentifiersBackfill_FailsClosedOnReadErrors(t *testing.T) {
 	withSeries := nidMake(t, s, nidBook{title: "Batman: Hush", folder: "Hush", series: "Batman Saga", files: []string{"Hush " + nidASIN1 + ".m4b"}})
 	plain := nidMake(t, s, nidBook{title: "Batman: Year One", folder: "Year One", files: []string{"Year One " + nidASIN2 + ".m4b"}})
 
-	res, err := nidRun(t, nidEnv(nidFaulty{PebbleStore: s, badSeries: true}, s, 2), nameIdentifiersBackfillParams{BookIDs: []string{withSeries.ID, plain.ID}}, false)
+	res, err := nidRun(t, nidEnv(nidFaulty{pebbleAPI: s, badSeries: true}, s, 2), nameIdentifiersBackfillParams{BookIDs: []string{withSeries.ID, plain.ID}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestNameIdentifiersBackfill_FailsClosedOnReadErrors(t *testing.T) {
 		t.Fatal("a book whose guard could not run was written")
 	}
 
-	res, err = nidRun(t, nidEnv(nidFaulty{PebbleStore: s, badFilesOf: plain.ID}, nil, 2), nameIdentifiersBackfillParams{}, true)
+	res, err = nidRun(t, nidEnv(nidFaulty{pebbleAPI: s, badFilesOf: plain.ID}, nil, 2), nameIdentifiersBackfillParams{}, true)
 	if err == nil || res.ReadFailed != 1 {
 		t.Fatalf("a failed read must fail the run: %+v %v", res, err)
 	}
@@ -712,7 +712,7 @@ func TestNameIdentTally_RecordMovesExactlyTheNamedCounter(t *testing.T) {
 // run a library-scale walk without writing thousands of rows. Everything else
 // (authors, series, books) falls through to the empty store underneath.
 type nidSynth struct {
-	*database.PebbleStore
+	pebbleAPI
 	cores []database.BookCore
 }
 
@@ -725,7 +725,7 @@ func nidSynthLibrary(s *database.PebbleStore, n int, twice bool) nidSynth {
 			cores = append(cores, c)
 		}
 	}
-	return nidSynth{PebbleStore: s, cores: cores}
+	return nidSynth{pebbleAPI: s, cores: cores}
 }
 
 func (f nidSynth) GetAllBooksCoreComplete(limit, offset int) ([]database.BookCore, error) {
@@ -738,7 +738,7 @@ func (f nidSynth) GetAllBooksCoreComplete(limit, offset int) ([]database.BookCor
 func (f nidSynth) GetBookFiles(id string) ([]database.BookFile, error) {
 	var i int
 	if _, err := fmt.Sscanf(id, "nid-%d", &i); err != nil {
-		return f.PebbleStore.GetBookFiles(id)
+		return f.pebbleAPI.GetBookFiles(id)
 	}
 	return []database.BookFile{{BookID: id, FilePath: fmt.Sprintf("/lib/Issue %d/Issue B0SYN%05d.m4b", i, i)}}, nil
 }
@@ -800,7 +800,7 @@ func TestNameIdentifiersBackfill_PreviewWalkDedupesBooks(t *testing.T) {
 // the fresh-row recheck right before its write. hook runs once per book, on the
 // SECOND GetBookByID (the first is the run's own selection read).
 type nidSwitch struct {
-	*database.PebbleStore
+	pebbleAPI
 	mu    sync.Mutex
 	calls map[string]int
 	hook  func(id string)
@@ -814,7 +814,7 @@ func (f *nidSwitch) GetBookByID(id string) (*database.Book, error) {
 	if n == 2 && f.hook != nil {
 		f.hook(id)
 	}
-	return f.PebbleStore.GetBookByID(id)
+	return f.pebbleAPI.GetBookByID(id)
 }
 
 type nidSwitchTags struct {
@@ -872,7 +872,7 @@ func TestNameIdentifiersBackfill_HeldBetweenReadAndWriteIsSkipped(t *testing.T) 
 			s := newRepairPebble(t)
 			b := nidMake(t, s, nidBook{title: "Batman: Hush", folder: "Hush", files: []string{"Hush " + nidASIN1 + ".m4b"}})
 			tags := &nidSwitchTags{held: map[string]bool{}}
-			sw := &nidSwitch{PebbleStore: s, calls: map[string]int{}, hook: c.arm(t, s, tags)}
+			sw := &nidSwitch{pebbleAPI: s, calls: map[string]int{}, hook: c.arm(t, s, tags)}
 			env := nameIdentEnv{reads: sw, tags: tags, writer: s, items: nameIdentHeadItems(&fakeReporter{}), workers: 1}
 
 			// Control: before the hook fires the book is not held, so the run reaches the recheck.
@@ -918,14 +918,14 @@ func nidFilesOf(t *testing.T, s *database.PebbleStore, id string) []database.Boo
 // filesSwitch serves a different set of book_file rows on the SECOND
 // GetBookFiles of a book (the fresh read right before the write).
 type filesSwitch struct {
-	*database.PebbleStore
+	pebbleAPI
 	mu    sync.Mutex
 	calls map[string]int
 	fresh func([]database.BookFile) []database.BookFile
 }
 
 func (f *filesSwitch) GetBookFiles(id string) ([]database.BookFile, error) {
-	files, err := f.PebbleStore.GetBookFiles(id)
+	files, err := f.pebbleAPI.GetBookFiles(id)
 	f.mu.Lock()
 	f.calls[id]++
 	n := f.calls[id]
@@ -965,7 +965,7 @@ func TestNameIdentifiersBackfill_WritesWhatTheFreshRowsHold(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := newRepairPebble(t)
 			b := nidMake(t, s, nidBook{title: "Batman: Hush", folder: "Hush", files: []string{"Hush " + nidASIN1 + ".m4b"}})
-			env := nidEnv(&filesSwitch{PebbleStore: s, calls: map[string]int{}, fresh: c.fresh}, s, 1)
+			env := nidEnv(&filesSwitch{pebbleAPI: s, calls: map[string]int{}, fresh: c.fresh}, s, 1)
 			res, err := nidRun(t, env, nameIdentifiersBackfillParams{BookIDs: []string{b.ID}}, false)
 			if err != nil {
 				t.Fatal(err)

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retired_versions_apply_combine_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: ecf4b780-bffc-475e-b1db-93a3bebb717b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -35,23 +35,23 @@ func (rf *retiredFixture) combineJournal(id, survivor string, absorbed ...string
 // overrides by a direct assertion and a retire cannot reach the store any other
 // way.
 type countingBookFileStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	retireBatches, versionsCreated, rehomes atomic.Int32
 }
 
 func (c *countingBookFileStore) RetireBookFiles(moves []database.BookFileMove, holderID, versionID string) error {
 	c.retireBatches.Add(1)
-	return c.PebbleStore.RetireBookFiles(moves, holderID, versionID)
+	return c.pebbleAPI.RetireBookFiles(moves, holderID, versionID)
 }
 
 func (c *countingBookFileStore) CreateBookVersion(v *database.BookVersion) (*database.BookVersion, error) {
 	c.versionsCreated.Add(1)
-	return c.PebbleStore.CreateBookVersion(v)
+	return c.pebbleAPI.CreateBookVersion(v)
 }
 
 func (c *countingBookFileStore) RehomeRetiredVersion(versionID, newHolderID string) error {
 	c.rehomes.Add(1)
-	return c.PebbleStore.RehomeRetiredVersion(versionID, newHolderID)
+	return c.pebbleAPI.RehomeRetiredVersion(versionID, newHolderID)
 }
 
 // An Apply writes the retired version, its rows and its journal through
@@ -67,7 +67,7 @@ func TestRetiredApply_WritesThroughTheRepairsWriter(t *testing.T) {
 	shell, holder := rf.ids["The Long Halloween"], rf.ids["Year One"]
 
 	const opID = "op-writer"
-	counting := &countingBookFileStore{PebbleStore: rf.st}
+	counting := &countingBookFileStore{pebbleAPI: rf.st}
 	w := repairs.NewWriter(rf.st, rf.st, rf.f.ID(), "bulk_update", "repairs-").WithJournal(counting, rf.st, opID).WithFieldStates(rf.st)
 	out, err := repairs.RunApply(t.Context(), rf.f, res, "plan-1", []string{shell}, false,
 		repairs.ApplyDeps{Guard: rf.st, Writer: w, OpID: opID, StandDown: &countingStandDown{}}, &fakeReporter{})

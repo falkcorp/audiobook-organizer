@@ -726,13 +726,13 @@ func TestRetiredApply_SetMergedIntoThatSkipsIsNotAWrite(t *testing.T) {
 type runReads struct{ series, users, journals atomic.Int32 }
 
 type countingOpsStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	c *runReads
 }
 
 func (o countingOpsStore) GetAllSeries() ([]database.Series, error) {
 	o.c.series.Add(1)
-	return o.PebbleStore.GetAllSeries()
+	return o.pebbleAPI.GetAllSeries()
 }
 
 type countingUserStore struct {
@@ -783,7 +783,7 @@ func TestRetiredApply_ReadsTheLibraryWideStateOncePerRun(t *testing.T) {
 	c := &runReads{}
 	base := fakeDeps{store: rf.st}
 	deps := runReadsDeps{fakeDeps: base,
-		ops:   countingOpsStore{PebbleStore: rf.st, c: c},
+		ops:   countingOpsStore{pebbleAPI: rf.st, c: c},
 		users: countingUserStore{UserStateRepairStore: base.MergeUserStateStore(), c: c},
 		jr:    countingJournals{CombineJournalScanner: base.CombineJournals(), c: c}}
 	f := newRetiredVersionsFixer(&Plugin{deps: deps})
