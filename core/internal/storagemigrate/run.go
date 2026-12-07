@@ -1,7 +1,7 @@
 // file: core/internal/storagemigrate/run.go
-// version: 1.0.3
+// version: 1.1.0
 // guid: 98f094d6-2e4a-420d-b36c-e26822f5cc4d
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package storagemigrate
 
@@ -404,12 +404,13 @@ func (run *shardRun) materialize(ctx context.Context, s *shardState) ([]item, er
 // batch reaches ChunkBytes. On any failure nothing of the chunk commits.
 func (run *shardRun) chunk(ctx context.Context, s *shardState, items []item) error {
 	mg, sks := run.mg, run.sks
-	b := run.newBatch()
-	c := &chunk{run: run, shard: s, b: b, counts: map[string]int64{}, staged: map[string]struct{}{}, ctx: ctx}
+	// c.b, not a local: a step's StepWriter.Flush commits the batch and
+	// swaps in a fresh one.
+	c := &chunk{run: run, shard: s, b: run.newBatch(), counts: map[string]int64{}, staged: map[string]struct{}{}, ctx: ctx}
 	w := datamigrate.NewStepWriter(c, c)
 	var last []byte
 	for _, it := range items {
-		if int64(b.Len()) >= run.r.opts.ChunkBytes && last != nil {
+		if int64(c.b.Len()) >= run.r.opts.ChunkBytes && last != nil {
 			break
 		}
 		last = it.kv.Key
@@ -418,12 +419,13 @@ func (run *shardRun) chunk(ctx context.Context, s *shardState, items []item) err
 		}
 		c.current = it.kv.Key
 		if err := mg.m.Step(ctx, it.kv, w); err != nil {
-			return errors.Join(stepFailed(ctx, mg, err), b.Close())
+			return errors.Join(stepFailed(ctx, mg, err), c.b.Close())
 		}
 		if c.err != nil {
-			return errors.Join(stepFailed(ctx, mg, c.err), b.Close())
+			return errors.Join(stepFailed(ctx, mg, c.err), c.b.Close())
 		}
 	}
+	b := c.b
 	if err := stage(b, sks, shardKey(mg.m.ID, s.n), cursorCodec(), cursorRecord{Last: last}); err != nil {
 		if errors.Is(err, storage.ErrBatchDone) {
 			// Only a step that committed or closed StepWriter.Batch() ends
