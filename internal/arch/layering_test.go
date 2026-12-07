@@ -1,7 +1,7 @@
 // file: internal/arch/layering_test.go
-// version: 1.6.6
+// version: 1.6.7
 // guid: 752fb2b9-4a13-4baf-9fb2-0fd2ac6f3ad5
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 // Package arch holds architecture guard tests. It has no non-test code.
 //
@@ -331,6 +331,7 @@ var layerOf = map[string]int{
 	"tools/cmd/merge-split-books":        6, // family: entry
 	"tools/cmd/opsgen":                   6, // family: entry
 	"tools/cmd/orphan-nonprimary-census": 6, // family: entry
+	"tools/cmd/pebbleapi":                6, // family: entry
 	"tools/cmd/reconcile-book-counts":    6, // family: entry
 	"tools/cmd/reconcile-paths":          6, // family: entry
 	"tools/cmd/sdkguard":                 6, // family: entry
