@@ -1,12 +1,11 @@
 // file: core/outbox/norelay_hold_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5d0a7c41-93be-4e2a-8f16-c2b7a40e6d38
-// last-edited: 2026-11-29
+// last-edited: 2026-12-07
 
 package outbox_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -109,7 +108,7 @@ func TestRig_NoRelayDoesNotHoldARelayTheTestStartsItself(t *testing.T) {
 		t.Fatalf("a fresh store inherited %d relay runs", len(r.inherited))
 	}
 	r.stage("batmobile", Dispatch{Villain: "Bane"})
-	if _, err := r.x.Start(context.Background(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive}); err != nil {
+	if _, err := r.x.Start(operatorCtx(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the delivery", func() bool { return rc.count() == 1 })

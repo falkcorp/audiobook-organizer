@@ -1,7 +1,7 @@
 // file: core/internal/executor/service_items_origin_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3b8e51d7-9c40-4a62-b1f5-0d27e6a94c83
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package executor
 
@@ -67,7 +67,7 @@ func TestServiceStage_PlainExecutorFromAnItemCarriesNoOrigin(t *testing.T) {
 	res, _ := r.runHook(t, "core.poll", func(rc *tasks.RC) (tasks.RunRef, error) {
 		return r.stageFromItems(rc, r.x, "gotham.ai.apply")
 	})
-	if !errors.Is(res.err, ErrNotPermitted) {
-		t.Fatalf("the plain executor's StartIn from an item of a core run: %v, want ErrNotPermitted", res.err)
+	if !errors.Is(res.err, tasks.ErrNotPermitted) {
+		t.Fatalf("the plain executor's StartIn from an item of a core run: %v, want tasks.ErrNotPermitted", res.err)
 	}
 }

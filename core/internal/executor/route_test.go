@@ -1,7 +1,7 @@
 // file: core/internal/executor/route_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6f2c8a41-3d95-4e70-b8a6-1e4d9c7b2f53
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -71,16 +71,16 @@ func TestRouteStart_ArmReplacesStartAndSkipsTheFloor(t *testing.T) {
 	if rec, err := h.stores.Runs.Get(context.Background(), ref.ID); err != nil || rec.Origin != recordedRoute+armAlley {
 		t.Errorf("recorded origin = %q (%v), want %q", rec.Origin, err, recordedRoute+armAlley)
 	}
-	if _, err := mc.Start(asUser("alfred", "gotham:run", floorScope), "gotham.sweep", live); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("route start without the arm's Req: %v, want ErrNotPermitted (the arm replaces Start)", err)
+	if _, err := mc.Start(asUser("alfred", "gotham:run", floorScope), "gotham.sweep", live); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("route start without the arm's Req: %v, want tasks.ErrNotPermitted (the arm replaces Start)", err)
 	}
 	undeclared := live
 	undeclared.Route = "sewer"
-	if _, err := mc.Start(asUser("alfred", "gotham:alley", "gotham:run", floorScope), "gotham.sweep", undeclared); !errors.Is(err, ErrNotPermitted) {
+	if _, err := mc.Start(asUser("alfred", "gotham:alley", "gotham:run", floorScope), "gotham.sweep", undeclared); !errors.Is(err, tasks.ErrNotPermitted) {
 		t.Errorf("start naming an undeclared arm: %v, want refused", err)
 	}
 	// The same person on the generic path is judged on Start plus the floor.
-	if _, err := h.x.Start(asUser("alfred", "gotham:alley"), "gotham.sweep", tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, ErrNotPermitted) {
+	if _, err := h.x.Start(asUser("alfred", "gotham:alley"), "gotham.sweep", tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, tasks.ErrNotPermitted) {
 		t.Errorf("generic start by the arm holder: %v, want refused", err)
 	}
 }
@@ -89,14 +89,14 @@ func TestRouteStart_ArmReplacesStartAndSkipsTheFloor(t *testing.T) {
 func TestRouteStart_OnlyTheOwnModuleClientNamesAnArm(t *testing.T) {
 	h := routeRig(t)
 	live := tasks.StartRequest{Mode: tasks.ModeRequestLive, Route: armAlley}
-	if _, err := h.x.Start(asUser("alfred", "gotham:alley"), "gotham.sweep", live); !errors.Is(err, ErrNotPermitted) {
+	if _, err := h.x.Start(asUser("alfred", "gotham:alley"), "gotham.sweep", live); !errors.Is(err, tasks.ErrNotPermitted) {
 		t.Errorf("arm named on the executor's own Start (the HTTP route's path): %v, want refused", err)
 	}
 	other, err := ModuleClient(h.x, "wayne")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.Start(asUser("alfred", "gotham:alley"), "gotham.sweep", live); !errors.Is(err, ErrNotPermitted) {
+	if _, err := other.Start(asUser("alfred", "gotham:alley"), "gotham.sweep", live); !errors.Is(err, tasks.ErrNotPermitted) {
 		t.Errorf("arm named on another module's client: %v, want refused", err)
 	}
 	sched, err := ScheduleStager(h.x)
@@ -105,7 +105,7 @@ func TestRouteStart_OnlyTheOwnModuleClientNamesAnArm(t *testing.T) {
 	}
 	b := h.ks.NewIndexedBatch()
 	defer func() { _ = b.Close() }()
-	if _, err := sched.StartIn(context.Background(), b, "gotham.sweep", live); !errors.Is(err, ErrNotPermitted) {
+	if _, err := sched.StartIn(context.Background(), b, "gotham.sweep", live); !errors.Is(err, tasks.ErrNotPermitted) {
 		t.Errorf("arm named on the scheduler's StartIn: %v, want refused", err)
 	}
 	// The module's own system actor (no request) has no route to stand for: the
@@ -189,8 +189,8 @@ func TestRouteStart_ApproveRefusesARouteStartedPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	approver := asUser("gordon", scopeApprov, scopeRun, scopeArkManage)
-	if err := h.x.Approve(approver, plan, tasks.ApproveRequest{}); !errors.Is(err, ErrNotPermitted) {
-		t.Fatalf("approve of a route-started plan: %v, want ErrNotPermitted", err)
+	if err := h.x.Approve(approver, plan, tasks.ApproveRequest{}); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Fatalf("approve of a route-started plan: %v, want tasks.ErrNotPermitted", err)
 	}
 	if got := h.applyRuns(plan); len(got) != 0 {
 		t.Errorf("apply runs = %d, want none", len(got))

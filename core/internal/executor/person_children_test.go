@@ -1,7 +1,7 @@
 // file: core/internal/executor/person_children_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: c4a81e57-3d92-4b06-8f1a-72e5d09b6c13
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package executor
 
@@ -241,8 +241,8 @@ func TestChildrenChecked_ARunTreeIsBoundedByItsStarter(t *testing.T) {
 					t.Errorf("%s: the body never tried it", key)
 					continue
 				}
-				if !isErr(err, ErrNotPermitted) || !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), childKind) {
-					t.Errorf("%s: %v, want ErrNotPermitted naming %s and containing %q", key, err, childKind, why)
+				if !isErr(err, tasks.ErrNotPermitted) || !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), childKind) {
+					t.Errorf("%s: %v, want tasks.ErrNotPermitted naming %s and containing %q", key, err, childKind, why)
 				}
 			}
 			// Every enqueue the cell expects admitted returned no error.
@@ -285,8 +285,8 @@ func TestChildrenChecked_OnlyAPersonsStartRecordsIt(t *testing.T) {
 	}
 	// The module client's system actor holds no AuthRequired scope, so the sys child
 	// is refused to it as it always was.
-	if err, ran := p.of(pcParent, pcSys); !ran || !isErr(err, ErrNotPermitted) {
-		t.Errorf("a module client's run enqueuing %s: %v (ran=%t), want ErrNotPermitted", pcSys, err, ran)
+	if err, ran := p.of(pcParent, pcSys); !ran || !isErr(err, tasks.ErrNotPermitted) {
+		t.Errorf("a module client's run enqueuing %s: %v (ran=%t), want tasks.ErrNotPermitted", pcSys, err, ran)
 	}
 	plain, err := p.h.x.Start(asAll(), pcPlain, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	if err != nil {
@@ -336,8 +336,8 @@ func TestChildrenChecked_TheRuleReadsTheListNotTheRecordAlone(t *testing.T) {
 			if c.allowed && err != nil {
 				t.Fatalf("permitStart: %v, want admitted", err)
 			}
-			if !c.allowed && !isErr(err, ErrNotPermitted) {
-				t.Fatalf("permitStart: %v, want ErrNotPermitted", err)
+			if !c.allowed && !isErr(err, tasks.ErrNotPermitted) {
+				t.Fatalf("permitStart: %v, want tasks.ErrNotPermitted", err)
 			}
 		})
 	}

@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/routes_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: ef0e55e6-6121-4380-9813-14e66641663b
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package taskhttp
 
@@ -209,18 +209,18 @@ func TestMapError(t *testing.T) {
 		{executor.ErrUnknownKind, 404, "tasks.unknown_kind"},
 		{tasks.ErrRunNotFound, 404, "tasks.run_not_found"},
 		{executor.ErrHeld, 409, "tasks.held"},
-		{executor.ErrNotPermitted, 403, "tasks.actor_not_permitted"},
+		{tasks.ErrNotPermitted, 403, "tasks.actor_not_permitted"},
 		{tasks.ErrRunActive, 409, "tasks.run_active"},
 		{tasks.ErrRunConflict, 409, "tasks.run_changed"},
 		{executor.ErrInvalidPriority, 422, "tasks.invalid_priority"},
 		{executor.ErrPlanRequired, 422, "tasks.plan_required"},
 		{executor.ErrApprovalRequired, 422, "tasks.approval_required"},
-		{executor.ErrPlanInvalid, 422, "tasks.plan_invalid"},
-		{executor.ErrRowNotInPlan, 422, "tasks.row_not_in_plan"},
-		{executor.ErrPlanTooOld, 409, "tasks.plan_too_old"},
+		{tasks.ErrPlanInvalid, 422, "tasks.plan_invalid"},
+		{tasks.ErrRowNotInPlan, 422, "tasks.row_not_in_plan"},
+		{tasks.ErrPlanTooOld, 409, "tasks.plan_too_old"},
 		{executor.ErrIdempotencyConflict, 409, "tasks.idempotency_conflict"},
-		{executor.ErrPlanRejected, 409, "tasks.plan_rejected"},
-		{executor.ErrPlanDecided, 409, "tasks.plan_decided"},
+		{tasks.ErrPlanRejected, 409, "tasks.plan_rejected"},
+		{tasks.ErrPlanDecided, 409, "tasks.plan_decided"},
 		{executor.ErrNoApproval, 409, "tasks.no_approval"},
 		{executor.ErrNotAwaitingDecision, 409, "tasks.not_awaiting_decision"},
 		{executor.ErrNotFinishable, 409, "tasks.not_finishable"},

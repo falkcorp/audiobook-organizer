@@ -1,7 +1,7 @@
 // file: core/internal/executor/decide_authority_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: c41e7a96-2d58-4b30-8e1f-a79d03b5c264
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -20,7 +20,7 @@ import (
 // starter's authority; the decider grants nothing. What the decider must hold is
 // the kind's Perms.Manage and its Perms.Approve else Perms.Start AT DECISION
 // TIME (F5-18 M1): a principal who held
-// it when the run paused and has since lost it is refused (ErrNotPermitted, naming
+// it when the run paused and has since lost it is refused (tasks.ErrNotPermitted, naming
 // the decide and the run), and one who holds it, whoever started the run, adds no
 // authority to the run.
 func TestDecide_ContinuesTheOriginalStartersAuthority(t *testing.T) {
@@ -60,8 +60,8 @@ func TestDecide_ContinuesTheOriginalStartersAuthority(t *testing.T) {
 
 	// She held Start at the pause and holds nothing now: refused, run unchanged.
 	err = h.x.Decide(asUser("selina", "arkham:run"), ref.ID, tasks.DecideResume)
-	if !isErr(err, ErrNotPermitted) || err == nil || !strings.Contains(err.Error(), "decide "+string(ref.ID)) {
-		t.Fatalf("the original starter without Start at decision time: %v, want ErrNotPermitted naming the decide and the run", err)
+	if !isErr(err, tasks.ErrNotPermitted) || err == nil || !strings.Contains(err.Error(), "decide "+string(ref.ID)) {
+		t.Fatalf("the original starter without Start at decision time: %v, want tasks.ErrNotPermitted naming the decide and the run", err)
 	}
 	if r := h.get(ref.ID); r.State != tasks.StateAwaitingDecision {
 		t.Fatalf("a refused decision left the run %s", r.State)

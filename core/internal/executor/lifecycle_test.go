@@ -1,5 +1,5 @@
 // file: core/internal/executor/lifecycle_test.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 6c72973b-69ac-4ea7-a160-44fe469187ed
 // last-edited: 2026-12-07
 
@@ -994,8 +994,8 @@ func TestModuleSystemActor_CannotStartUndeclaredKind(t *testing.T) {
 			if c.allowed && err != nil {
 				t.Fatalf("gotham's system actor starting %s: %v, want allowed", c.kind, err)
 			}
-			if !c.allowed && !errors.Is(err, ErrNotPermitted) {
-				t.Fatalf("gotham's system actor starting %s: %v, want ErrNotPermitted", c.kind, err)
+			if !c.allowed && !errors.Is(err, tasks.ErrNotPermitted) {
+				t.Fatalf("gotham's system actor starting %s: %v, want tasks.ErrNotPermitted", c.kind, err)
 			}
 		})
 	}
@@ -1095,8 +1095,8 @@ func TestEnqueue_ChildBoundedByItsModule(t *testing.T) {
 			h, pid, err := enqueueOnce(t, defs, c.starts, c.kind)
 			kids := h.children(pid)
 			if !c.allowed {
-				if !errors.Is(err, ErrNotPermitted) {
-					t.Fatalf("enqueue %s: %v, want ErrNotPermitted", c.kind, err)
+				if !errors.Is(err, tasks.ErrNotPermitted) {
+					t.Fatalf("enqueue %s: %v, want tasks.ErrNotPermitted", c.kind, err)
 				}
 				if len(kids) != 0 {
 					t.Fatalf("a refused enqueue created runs %v", kids)
@@ -1144,8 +1144,8 @@ func TestEnqueue_OptionCannotRestampTheChild(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			h, pid, err := enqueueOnce(t, defs, nil, "gotham.forensics", c.opt)
 			if c.check == nil {
-				if !errors.Is(err, ErrNotPermitted) {
-					t.Fatalf("enqueue with %s: %v, want ErrNotPermitted", c.name, err)
+				if !errors.Is(err, tasks.ErrNotPermitted) {
+					t.Fatalf("enqueue with %s: %v, want tasks.ErrNotPermitted", c.name, err)
 				}
 				if n := h.count("gotham.forensics"); n != 0 {
 					t.Fatalf("a refused enqueue created %d runs", n)
@@ -1205,8 +1205,8 @@ func TestEnqueue_SystemActorParentIsBoundedByBothModules(t *testing.T) {
 			h.waitState(pid, tasks.StateSucceeded)
 			kids := h.children(pid)
 			if !c.allowed {
-				if !errors.Is(err, ErrNotPermitted) {
-					t.Fatalf("enqueue of arkham.cleanup: %v, want ErrNotPermitted (gotham does not list it)", err)
+				if !errors.Is(err, tasks.ErrNotPermitted) {
+					t.Fatalf("enqueue of arkham.cleanup: %v, want tasks.ErrNotPermitted (gotham does not list it)", err)
 				}
 				if len(kids) != 0 {
 					t.Fatalf("a refused enqueue created runs %v", kids)

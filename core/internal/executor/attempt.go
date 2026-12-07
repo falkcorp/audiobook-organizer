@@ -1,7 +1,7 @@
 // file: core/internal/executor/attempt.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 4ad76723-6fc7-4bac-840b-f169142b4af9
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package executor
 
@@ -474,7 +474,7 @@ func (a *attempt) Enqueue(kind tasks.Kind, params any, opts ...tasks.StartOption
 	// the HTTP start route sets. A plan_ref is refused by prepare
 	// (ErrApprovalRequired), as on every start but Approve's.
 	if req.Actor != a.rec.Actor || req.Parent != a.id || req.Trigger != tasks.TriggerParent || req.IdempotencyKey != "" {
-		return tasks.RunRef{}, fmt.Errorf("%w: enqueue %s: an option may not set the child's actor, parent, trigger or idempotency key", ErrNotPermitted, kind)
+		return tasks.RunRef{}, fmt.Errorf("%w: enqueue %s: an option may not set the child's actor, parent, trigger or idempotency key", tasks.ErrNotPermitted, kind)
 	}
 	if _, ok := req.Mode.Mode(); !ok {
 		req.Mode = tasks.ModeRequestLive
