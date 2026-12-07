@@ -1,7 +1,7 @@
 // file: internal/server/metadata_candidate_op.go
-// version: 3.24.0
+// version: 3.24.1
 // guid: 3f7e2c91-b4a0-4d8e-9c5f-1a6b7d8e0f23
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 //
 // Registers the metadata.candidate-fetch v2 OperationDef. Pure params
 // type moved to internal/metabatch.FetchOpParams.
@@ -188,6 +188,10 @@ type candidateFetchEnv struct {
 	t7Env
 	Store  candidateFetchReads
 	Writer candidateFetchWriter
+	// Claim reports the books this run is fetching, once they are known (the
+	// in-flight guard, candidate_fetch_in_flight.go). Nil in HEAD's shell,
+	// whose registry merged the checkpoint into the params the guard read.
+	Claim func(bookIDs []string)
 	// LogOutcome writes one book's outcome line. HEAD's shell sets it to
 	// logCandidateOutcome over its reporter; nil means logCandidateOutcomeVia over
 	// the env's Log, which is what the native shell uses.
@@ -271,6 +275,9 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 	}
 	if len(p.BookIDs) == 0 {
 		return nil
+	}
+	if env.Claim != nil {
+		env.Claim(p.BookIDs)
 	}
 	totalBooks := p.TotalBooks
 	if totalBooks == 0 {
@@ -519,7 +526,7 @@ func (h headCandidateFetch) SelectUnfetched(ctx context.Context) (unfetchedSelec
 		return unfetchedSelection{}, fmt.Errorf("metadata-candidate-fetch: metadata service not initialized")
 	}
 	store := s.storeForWiring()
-	busy, err := metabatch.ActiveCandidateFetchBookIDs(s.Ops(), s.opRegistry.IsRunning)
+	busy, err := s.activeCandidateFetchBookIDs(ctx)
 	if err != nil {
 		return unfetchedSelection{}, fmt.Errorf("metadata-candidate-fetch: check running fetches: %w", err)
 	}
@@ -577,7 +584,10 @@ func (s *Server) candidateFetchNative(deps t7Deps, sched func(tasks.Kind) *tasks
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, candidateFetchCore(rc.Context(), p, candidateFetchEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
+			run := rc.RunID()
+			defer s.candidateFetchRuns.release(run)
+			return struct{}{}, candidateFetchCore(rc.Context(), p, candidateFetchEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w,
+				Claim: func(ids []string) { s.candidateFetchRuns.claim(run, ids) }})
 		},
 	})
 }
