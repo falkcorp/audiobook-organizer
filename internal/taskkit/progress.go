@@ -1,5 +1,5 @@
 // file: internal/taskkit/progress.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8d4e2a61-7b39-4c05-9f1e-3a6c8b2d7e54
 // last-edited: 2026-12-06
 
@@ -108,12 +108,6 @@ func (p *Progress) Done(message string) {
 	p.cur = p.total
 	_ = p.r.UpdateProgress(p.total, p.total, p.format(p.total, message))
 }
-
-// N returns the original unit count (excluding start/finalize/done).
-func (p *Progress) N() int { return p.n }
-
-// Total returns the wire total (N + 2).
-func (p *Progress) Total() int { return p.total }
 
 // format appends a "(pct%)" suffix to the supplied message. We compute the
 // percentage from cur/total so the displayed percent always agrees with

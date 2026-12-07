@@ -1,5 +1,5 @@
 // file: internal/taskkit/progress_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1f6b3d82-4c97-4a0e-b2d5-9e7a1c4f6b38
 // last-edited: 2026-12-06
 
@@ -24,7 +24,6 @@ func (f *fakeReporter) UpdateProgress(current, total int, message string) error 
 	f.frames = append(f.frames, recordedFrame{current, total, message})
 	return nil
 }
-
 
 func TestProgress_ZeroItemsStillAdvances(t *testing.T) {
 	r := &fakeReporter{}
@@ -124,8 +123,8 @@ func TestProgress_NilSafe(t *testing.T) {
 func TestProgress_NegativeNClampedToZero(t *testing.T) {
 	r := &fakeReporter{}
 	p := NewProgress(r, -10)
-	if p.Total() != 2 {
-		t.Errorf("negative n should clamp to 0 (total=2), got total=%d", p.Total())
+	if p.total != 2 {
+		t.Errorf("negative n should clamp to 0 (total=2), got total=%d", p.total)
 	}
 	p.Start("s")
 	p.Done("d")
