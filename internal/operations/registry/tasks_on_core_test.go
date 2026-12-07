@@ -1,5 +1,5 @@
 // file: internal/operations/registry/tasks_on_core_test.go
-// version: 0.2.0
+// version: 0.2.1
 // guid: 7c1e4b9a-2d58-4f03-a6b7-3e9d0c5f8a21
 // last-edited: 2026-12-06
 
@@ -70,19 +70,25 @@ func TestTasksOnCore_EnqueueForwardsAndWritesNothing(t *testing.T) {
 	}
 }
 
-// TestTasksOnCore_UnknownDefIsRefusedBeforeTheForward: an unregistered def ID
-// is the registry's own refusal, as without the forward.
-func TestTasksOnCore_UnknownDefIsRefusedBeforeTheForward(t *testing.T) {
+// TestTasksOnCore_UnregisteredDefReachesTheForward: a def ID with no HEAD def
+// (step 4b deleted its package's defs) is the forward's to judge: it resolves
+// the ID to a native kind or refuses it. Without the forward the registry
+// refuses it itself.
+func TestTasksOnCore_UnregisteredDefReachesTheForward(t *testing.T) {
 	r, _ := newTestRegistry(t)
-	called := false
-	if err := r.SetTasksOnCore(func(context.Context, string, json.RawMessage, registry.EnqueueOptions) (string, error) {
-		called = true
-		return "", nil
+	if _, err := r.EnqueueOp(context.Background(), "arkham.unknown", nil); err == nil {
+		t.Fatal("EnqueueOp of an unknown def without the forward succeeded; want the registry's refusal")
+	}
+	var gotDef, gotParams string
+	if err := r.SetTasksOnCore(func(_ context.Context, defID string, params json.RawMessage, _ registry.EnqueueOptions) (string, error) {
+		gotDef, gotParams = defID, string(params)
+		return "run-arkham", nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.EnqueueOp(context.Background(), "arkham.unknown", nil); err == nil || called {
-		t.Fatalf("EnqueueOp of an unknown def = %v, forward called %v; want the registry's refusal and no call", err, called)
+	id, err := r.EnqueueOp(context.Background(), "arkham.unknown", map[string]any{"wing": "b"})
+	if err != nil || id != "run-arkham" || gotDef != "arkham.unknown" || gotParams != `{"wing":"b"}` {
+		t.Fatalf("EnqueueOp = %q, %v; forward saw %q %s", id, err, gotDef, gotParams)
 	}
 }
 

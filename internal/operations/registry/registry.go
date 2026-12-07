@@ -1,5 +1,5 @@
 // file: internal/operations/registry/registry.go
-// version: 3.64.0
+// version: 3.64.1
 // guid: f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c
 // last-edited: 2026-12-06
 
@@ -988,6 +988,13 @@ func (r *Registry) upsertDefToDB(def OperationDef) error {
 func (r *Registry) EnqueueOp(ctx context.Context, defID string, params any, opts ...EnqueueOption) (string, error) {
 	def, ok := r.lookupDef(defID)
 	if !ok {
+		// Under the tasks flip step 4b deletes plugins' HEAD defs package by
+		// package, so a caller still starting one by HEAD ID (a dedup or
+		// acoustid button) reaches core through the forward, which resolves
+		// the ID with kindrename and refuses one that names no native kind.
+		if fwd := r.onCore.Load(); fwd != nil {
+			return r.enqueueOnCore(ctx, *fwd, defID, params, opts)
+		}
 		return "", fmt.Errorf("registry: unknown defID %q", defID)
 	}
 	// Past this line only the canonical ID exists: a caller that sent a former
