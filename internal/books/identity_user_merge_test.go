@@ -1,7 +1,7 @@
 // file: internal/books/identity_user_merge_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 3a8f5c26-9d17-4e04-b6a2-81c0e7d49f35
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package books
 
@@ -110,7 +110,6 @@ type idMergeEnv struct {
 
 func newIDMergeEnv(t *testing.T) *idMergeEnv {
 	t.Helper()
-	bootGrants := usermerge.DefaultGrants
 	c := runComposedWith(t, func(cfg *config.Config) { cfg.EnableAuth = true }, nil, nil, nil).composed
 	h := c.app.Handler()
 
@@ -145,14 +144,15 @@ func newIDMergeEnv(t *testing.T) *idMergeEnv {
 	require.NoError(t, e.um.CheckAvailable(), "a real identity boot hands the merge core's Admin, Users and Refresh")
 
 	// A real principal, as stage 12 builds it for the admin's session. The merge
-	// handler puts it in the grant it mints; the operation reads the process's
-	// grant store when it runs, so with that store swapped for an empty one the
-	// op finds nothing and writes nothing, and the grant the handler minted into
-	// the boot-time store (held here as bootGrants) is ours to take. The token is
-	// in the enqueued operation's params.
+	// handler puts it in the grant it mints, and the token is in the enqueued
+	// run's params. The forward below hands core the params with that token
+	// replaced by one no store holds, so the run finds no grant and writes
+	// nothing, and the grant the handler minted stays in the process's store
+	// for us to take. The store itself is never swapped: under the tasks flip
+	// core starts the run at once, and the run reads usermerge.DefaultGrants
+	// while this function would still be swapping it (a race, CI 146673788442).
+	grantTok := regexp.MustCompile(`"grant":"([0-9a-f]{32})"`)
 	e.principal = func() *coreauth.Principal {
-		usermerge.DefaultGrants = usermerge.NewGrants()
-		defer func() { usermerge.DefaultGrants = bootGrants }()
 		path := "/api/v1/users/" + e.absorbed + "/merge-into/" + e.surv
 		pv := idDo(t, h, http.MethodPost, path+"/preview", nil, ck)
 		require.Equal(t, http.StatusOK, pv.Code, pv.Body.String())
@@ -175,18 +175,17 @@ func newIDMergeEnv(t *testing.T) *idMergeEnv {
 			mu.Lock()
 			started = append(started, bytes.Clone(params))
 			mu.Unlock()
-			return fwd(ctx, defID, params, o)
+			return fwd(ctx, defID, grantTok.ReplaceAll(params, []byte(`"grant":"`+strings.Repeat("0", 32)+`"`)), o)
 		}))
 		defer func() { require.NoError(t, reg.SetTasksOnCore(fwd)) }()
 		ap := idDo(t, h, http.MethodPost, path+"/apply", map[string]any{"digest": plan.Digest + plan.Data.Digest}, ck)
 		require.Equal(t, http.StatusAccepted, ap.Code, ap.Body.String())
-		grantTok := regexp.MustCompile(`"grant":"([0-9a-f]{32})"`)
 		mu.Lock()
 		defer mu.Unlock()
 		for _, p := range started {
 			if m := grantTok.FindSubmatch(p); m != nil {
-				gr, ok := bootGrants.Take(string(m[1]))
-				require.True(t, ok, "the grant the handler minted is not in the boot-time store")
+				gr, ok := usermerge.DefaultGrants.Take(string(m[1]))
+				require.True(t, ok, "the grant the handler minted is not in the process's store")
 				require.NotNil(t, gr.Principal, "the handler minted a grant without the request's principal")
 				return gr.Principal
 			}
