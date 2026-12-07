@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retired_versions_fixer.go
-// version: 1.10.2
+// version: 1.10.3
 // guid: b1bac43f-5852-47a1-abc2-fe00e90a031a
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -29,10 +29,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/mediacore/library"
 )
@@ -815,7 +815,7 @@ func retiredUnresolvedDetail(ids []decisions.UnresolvedID) string {
 // logUnresolvedVetoIDs reports, once per plan, every stored id of the owner's
 // rejects that could not be resolved (all of them, not the first), so an
 // operator sees the whole set rather than finding them one row at a time.
-func (r *retiredRun) logUnresolvedVetoIDs(rep registry.Reporter) {
+func (r *retiredRun) logUnresolvedVetoIDs(rep repairs.Reporter) {
 	ids := r.vetoes.Unresolved()
 	if len(ids) == 0 {
 		return
@@ -1474,7 +1474,7 @@ func retiredErrorRow(shell database.BookCore, err error) repairs.Row {
 }
 
 // Plan classifies every book in the trash. Read-only.
-func (f *retiredVersionsFixer) Plan(ctx context.Context, params json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *retiredVersionsFixer) Plan(ctx context.Context, params json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	run, err := f.newRun(ctx, params)
 	if err != nil {
 		return nil, err
@@ -1504,7 +1504,7 @@ func (f *retiredVersionsFixer) Plan(ctx context.Context, params json.RawMessage,
 	// Each worker writes only rows[i] for its own i, and reads the run's
 	// caches through sync.Map. No two workers touch a book row: the plan
 	// writes none.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(shells)), func(ctx context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(shells)), func(ctx context.Context, i int) error {
 		defer done.Add(1)
 		row, err := run.classify(ctx, shells[i])
 		switch {
@@ -1529,9 +1529,9 @@ func (f *retiredVersionsFixer) Plan(ctx context.Context, params json.RawMessage,
 			rows[i] = retiredErrorRow(shells[i], err)
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: runtime.NumCPU(),
-		ErrMode:     registry.ErrModeFail,
+		ErrMode:     taskkit.ErrModeFail,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string {
 			return fmt.Sprintf("Retired versions preview %d/%d", done.Load(), total)
@@ -1599,7 +1599,7 @@ func retiredSummary(rows []repairs.Row) string {
 //     nothing left to do that the plan had as applicable comes back skipped
 //     under the planned fingerprint, which the engine reports as not_applicable
 //     (skipped), not changed_since_plan: the work is done, not different.
-func (f *retiredVersionsFixer) Replan(ctx context.Context, params json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *retiredVersionsFixer) Replan(ctx context.Context, params json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	run, err := f.newRunUnloaded(ctx, params)
 	if err != nil {
 		return repairs.Row{}, err

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/repairs_ops_planonly_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: c4e1a97b-3d62-4b08-a5f9-7e20d8b61c43
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -16,7 +16,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
 
@@ -29,10 +28,10 @@ func (*previewThatCouldApply) Title() string       { return "Preview" }
 func (*previewThatCouldApply) Description() string { return "test" }
 func (*previewThatCouldApply) Meta() repairs.Meta  { return repairs.Meta{} }
 func (*previewThatCouldApply) PlanOnly() bool      { return true }
-func (*previewThatCouldApply) Plan(context.Context, json.RawMessage, registry.Reporter) ([]repairs.Row, error) {
+func (*previewThatCouldApply) Plan(context.Context, json.RawMessage, repairs.Reporter) ([]repairs.Row, error) {
 	return []repairs.Row{{RowID: "r1", BookIDs: []string{"r1"}, Fingerprint: "f"}}, nil
 }
-func (*previewThatCouldApply) Replan(_ context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (*previewThatCouldApply) Replan(_ context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	return planned, nil
 }
 func (f *previewThatCouldApply) Apply(context.Context, *repairs.Writer, repairs.Row) error {

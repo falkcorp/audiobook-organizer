@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/duplicate_copies_fixer.go
-// version: 1.13.0
+// version: 1.13.1
 // guid: 937b9ff1-48ce-4136-8ca0-74793e6ed3de
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 // Repairs-lane fixer "duplicate-copies": merge whole copies of one book that
 // live as separate books, so a chapter fragment that matches every copy has a
@@ -116,8 +116,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
@@ -623,7 +623,7 @@ type dcPlan struct {
 // ---- plan -------------------------------------------------------------------
 
 // Plan reads the library once and judges every seeded pair.
-func (f *duplicateCopiesFixer) Plan(ctx context.Context, raw json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *duplicateCopiesFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	var params dcParams
 	if len(raw) > 0 && string(raw) != "null" {
@@ -728,7 +728,7 @@ func (r *dcRun) book(id string) *dcBook {
 
 // rowsFor builds every row over the snapshot. only limits the seeds (Plan's
 // book_ids); carried is the replanned row's stored state (nil on Plan).
-func (f *duplicateCopiesFixer) rowsFor(ctx context.Context, rep registry.Reporter, store OpsStore, lib *fbLib, notDup dcRejections, only map[string]bool, carried *dcState) ([]repairs.Row, error) {
+func (f *duplicateCopiesFixer) rowsFor(ctx context.Context, rep repairs.Reporter, store OpsStore, lib *fbLib, notDup dcRejections, only map[string]bool, carried *dcState) ([]repairs.Row, error) {
 	if rep == nil {
 		rep = dcQuiet{} // Replan: a few books, no op to report to
 	}
@@ -824,13 +824,13 @@ func (f *duplicateCopiesFixer) rowsFor(ctx context.Context, rep registry.Reporte
 	var judged atomic.Int64
 	// Each worker writes only verdicts[i]; run.books is complete for every
 	// multi-row book above and read-only here.
-	if err := registry.RunItems(ctx, rep, fbIndexes(len(keys)), func(_ context.Context, i int) error {
+	if err := taskkit.RunItems(ctx, rep, fbIndexes(len(keys)), func(_ context.Context, i int) error {
 		defer judged.Add(1)
 		verdicts[i] = dcJudge(run.books[keys[i][0]], run.books[keys[i][1]], notDup)
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: runtime.NumCPU(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Copy pairs %d/%d", judged.Load(), total) },
 	}); err != nil {
 		return nil, fmt.Errorf("%s: pairs: %w", dcFixerID, err)
@@ -864,12 +864,12 @@ func (f *duplicateCopiesFixer) rowsFor(ctx context.Context, rep registry.Reporte
 		run.book(id) // allocate before the pool: workers only fill their own
 	}
 	var read atomic.Int64
-	if err := registry.RunItems(ctx, rep, fbIndexes(len(ids)), func(_ context.Context, i int) error {
+	if err := taskkit.RunItems(ctx, rep, fbIndexes(len(ids)), func(_ context.Context, i int) error {
 		defer read.Add(1)
 		return f.detailVia(f.p.fixerStores(ctx), store, run, run.books[ids[i]])
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: runtime.NumCPU(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Copy details %d/%d", read.Load(), total) },
 	}); err != nil {
 		return nil, fmt.Errorf("%s: details: %w", dcFixerID, err)
@@ -877,13 +877,13 @@ func (f *duplicateCopiesFixer) rowsFor(ctx context.Context, rep registry.Reporte
 	groups, unproven := dcComponents(run, edges)
 	rows := make([]repairs.Row, len(groups))
 	var built atomic.Int64
-	if err := registry.RunItems(ctx, rep, fbIndexes(len(groups)), func(_ context.Context, i int) error {
+	if err := taskkit.RunItems(ctx, rep, fbIndexes(len(groups)), func(_ context.Context, i int) error {
 		defer built.Add(1)
 		rows[i] = f.mergeRow(run, edges, groups[i], carried)
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: runtime.NumCPU(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Copy rows %d/%d", built.Load(), total) },
 	}); err != nil {
 		return nil, fmt.Errorf("%s: rows: %w", dcFixerID, err)
@@ -1007,7 +1007,7 @@ func (dcQuiet) Checkpoint(any) error                       { return nil }
 func (dcQuiet) IsCanceled() bool                           { return false }
 func (dcQuiet) Trigger(context.Context, string, any) error { return nil }
 func (dcQuiet) SetCurrentItem(string)                      {}
-func (q dcQuiet) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (q dcQuiet) RunPhase(ctx context.Context, _ string, fn func(context.Context, repairs.Reporter) error) error {
 	return fn(ctx, q)
 }
 
@@ -1656,7 +1656,7 @@ func dcSameLayout(a, b *dcBook) bool {
 // the members' version groups. A cut-off run's finished folds and repoints
 // are put back in the snapshot, and its retired members read as live, so the
 // row re-plans to its planned decision.
-func (f *duplicateCopiesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *duplicateCopiesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	if !strings.HasPrefix(planned.RowID, "dup:") {
 		return planned, nil // unproven rows are never applicable
 	}

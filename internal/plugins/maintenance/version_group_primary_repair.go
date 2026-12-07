@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/version_group_primary_repair.go
-// version: 1.5.9
+// version: 1.5.10
 // guid: 1cfccfec-8289-4d6a-8e2f-8a935d9ca4a5
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -389,6 +389,17 @@ type vgPrimaryStores interface {
 
 func (p *Plugin) versionGroupPrimaryRepair(ctx context.Context, st vgPrimaryStores, params vgPrimaryRepairParams, rootDir string,
 	prober versionprimary.ChapterProber, reporter sdk.Reporter) (*vgRepairReport, error) {
+	return versionGroupPrimaryRepairIn(ctx, st, params, rootDir, prober,
+		func(live bool) t6g7Env { return t6g7HeadEnv(reporter, live) }, p.vgPrimaryHeadStandDown(reporter))
+}
+
+// versionGroupPrimaryRepairIn runs the repair with the run env mkEnv builds
+// for the resolved mode, and standDown for a live apply's write phase (nil
+// refuses to apply). HEAD's op passes its Reporter's env; the fixer's Plan, a
+// dry run, passes its repairs.Reporter's (t6g7RepairsEnv) and no stand-down.
+func versionGroupPrimaryRepairIn(ctx context.Context, st vgPrimaryStores, params vgPrimaryRepairParams, rootDir string,
+	prober versionprimary.ChapterProber, mkEnv func(live bool) t6g7Env,
+	standDown func(ctx context.Context, reason string) (t6g7Hold, error)) (*vgRepairReport, error) {
 	store := st.OpsStore()
 	vps := st.VersionPrimaryStore()
 	if store == nil || vps == nil {
@@ -400,14 +411,14 @@ func (p *Plugin) versionGroupPrimaryRepair(ctx context.Context, st vgPrimaryStor
 	}
 	params.Apply = write
 	env := vgPrimaryRepairEnv{
-		t6g7Env: t6g7HeadEnv(reporter, write),
+		t6g7Env: mkEnv(write),
 		Store:   vgPrimaryHeadReads{OpsStore: store, ChapterReader: vps},
 		RootDir: rootDir,
 		Prober:  prober,
 	}
 	if write {
 		env.Writer = vgPrimaryHeadWriter{BookModifier: store, HistoryRecorder: vps}
-		env.StandDown = p.vgPrimaryHeadStandDown(reporter)
+		env.StandDown = standDown
 	}
 	return versionGroupPrimaryRepairCore(ctx, params, env)
 }
@@ -690,7 +701,7 @@ func versionGroupPrimaryRepairCore(ctx context.Context, params vgPrimaryRepairPa
 	for _, s := range allSeries {
 		seriesNames[s.ID] = s.Name
 	}
-	a := &vgApplier{store: store, reporter: env.Reporter, apply: params.Apply, seriesNames: seriesNames, paths: repairs.NewPathResolver()}
+	a := &vgApplier{store: store, apply: params.Apply, seriesNames: seriesNames, paths: repairs.NewPathResolver()}
 	var hold t6g7Hold
 	if params.Apply {
 		a.writer = repairs.NewWriter(env.Writer, env.Writer, vgRepairSource, vgRepairChangeType, vgRepairBatchPrefix)
@@ -825,9 +836,8 @@ func (r *vgRepairReport) tally(g *vgRepairGroupReport) {
 // vgApplier plans and (on apply) writes one group at a time. Workers share it;
 // its counters are atomics and it holds no per-group state.
 type vgApplier struct {
-	store    vgApplierStore
-	reporter sdk.Reporter
-	apply    bool
+	store vgApplierStore
+	apply bool
 	// writer is the one write path (ModifyBook + history). Nil on a dry run.
 	writer *repairs.Writer
 	// seriesNames resolves SeriesID for the owner-manual guard. Read-only

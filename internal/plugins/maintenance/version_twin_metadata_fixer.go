@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/version_twin_metadata_fixer.go
-// version: 1.9.3
+// version: 1.9.4
 // guid: 2f6c8e14-7b3a-4d59-9e02-c4a1b7d36e85
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -26,8 +26,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -279,7 +279,7 @@ func vtNoMatch(b *database.BookCore) bool { return metafetch.IsMarkedNoMatch(b.M
 
 // Plan lists every version group whose one primary needs metadata and has a
 // twin to take it from.
-func (f *versionTwinFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *versionTwinFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	rd, err := f.readersVia(f.p.fixerStores(ctx), repairs.NewPathResolver())
 	if err != nil {
 		return nil, err
@@ -329,7 +329,7 @@ func (f *versionTwinFixer) Plan(ctx context.Context, _ json.RawMessage, rep regi
 	var done atomic.Int64
 	// Each worker writes only rows[i] and keep[i] for its own i, and reads
 	// only its own group: groups are disjoint, so no two workers share a book.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(gids)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(gids)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		r, k, rerr := f.row(rd, gids[i], groups[gids[i]])
 		if rerr != nil {
@@ -338,9 +338,9 @@ func (f *versionTwinFixer) Plan(ctx context.Context, _ json.RawMessage, rep regi
 		}
 		rows[i], keep[i] = r, k
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Version twins %d/%d", done.Load(), total) },
 	})
 	if runErr != nil && ctx.Err() != nil {
@@ -360,7 +360,7 @@ func (f *versionTwinFixer) Plan(ctx context.Context, _ json.RawMessage, rep regi
 // fingerprint (changed_since_plan), except a row THIS op already wrote before
 // a restart cut off its journal row (vtResumed): that comes back as planned,
 // and Apply records only the journal row.
-func (f *versionTwinFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, rep registry.Reporter) (repairs.Row, error) {
+func (f *versionTwinFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, rep repairs.Reporter) (repairs.Row, error) {
 	rd, err := f.readersVia(f.p.fixerStores(ctx), repairs.NewPathResolver())
 	if err != nil {
 		return repairs.Row{}, err
@@ -387,7 +387,7 @@ func (f *versionTwinFixer) Replan(ctx context.Context, _ json.RawMessage, planne
 	if err != nil || r.Skipped == "" {
 		return r, err
 	}
-	resumed, ok, err := vtResumed(rd, planned, r, registry.ReporterOpID(rep))
+	resumed, ok, err := vtResumed(rd, planned, r, reporterOpID(rep))
 	if err != nil {
 		return repairs.Row{}, err
 	}
@@ -1748,4 +1748,13 @@ func (f *versionTwinFixer) copyCandidates(w *repairs.Writer, svc VersionTwinMeta
 			repairs.ErrPartiallyApplied, len(cp.Candidates), d.primaryID, rerr)
 	}
 	return nil
+}
+
+// reporterOpID is the id of the run rep reports to when rep can name it (HEAD's
+// reporter can; a native run's rcReporter cannot, and answers "").
+func reporterOpID(rep repairs.Reporter) string {
+	if o, ok := rep.(interface{ OpID() string }); ok {
+		return o.OpID()
+	}
+	return ""
 }
