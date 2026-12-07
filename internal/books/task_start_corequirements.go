@@ -1,5 +1,5 @@
 // file: internal/books/task_start_corequirements.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 6d8e2b47-1f93-4c05-a7e6-3b9d0c5f8a21
 // last-edited: 2026-12-07
 
@@ -227,6 +227,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.maintenance.missing-file-repoint", Need: floorScan},
 	{Kind: "books.maintenance.move-book-file-rows", Need: floorScan},
 	{Kind: "books.maintenance.movement-atom-cleanup", None: reasonScheduledResidueBooks},
+	{Kind: "books.maintenance.name-identifiers-backfill", Need: floorScan},
 	{Kind: "books.maintenance.nightly-compact-activity-log", None: reasonSettingsRoute},
 	{Kind: "books.maintenance.normalize-primary-flags", Need: floorScan},
 	{Kind: "books.maintenance.opchange-book-index-rebuild", None: reasonScheduledResidueBooks},

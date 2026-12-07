@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -250,6 +251,34 @@ func (s *booksT6G7Store) GetAllBookFilesCoreComplete() ([]database.BookFileCore,
 	return r.GetAllBookFilesCoreComplete()
 }
 
+// GetAuthorByID and GetBookAuthors are the optional BookAuthorReader capability
+// (name-identifiers-backfill's manual-only guard); a store without it refuses.
+func (s *booksT6G7Store) GetAuthorByID(id int) (*database.Author, error) {
+	r, err := srcCap[database.BookAuthorReader](s.reads, "book author reader")
+	if err != nil {
+		return nil, err
+	}
+	return r.GetAuthorByID(id)
+}
+
+func (s *booksT6G7Store) GetBookAuthors(bookID string) ([]database.BookAuthor, error) {
+	r, err := srcCap[database.BookAuthorReader](s.reads, "book author reader")
+	if err != nil {
+		return nil, err
+	}
+	return r.GetBookAuthors(bookID)
+}
+
+// GetBookTagsDetailed is the optional tag-row reader (name-identifiers-backfill's
+// manual-only guard reads a franchise: tag); a store without it refuses.
+func (s *booksT6G7Store) GetBookTagsDetailed(bookID string) ([]database.BookTag, error) {
+	r, err := srcCap[applygate.ManualOnlyTagReader](s.reads, "book tag reader")
+	if err != nil {
+		return nil, err
+	}
+	return r.GetBookTagsDetailed(bookID)
+}
+
 func (s *booksT6G7Store) GetAllBooksCoreComplete(limit, offset int) ([]database.BookCore, error) {
 	return s.reads.GetAllBooksCoreComplete(limit, offset)
 }
@@ -414,6 +443,21 @@ func (w *booksT6G7Writer) ModifyBook(id string, fn func(*database.Book) error) (
 	err = w.gate.do(runless(), "ModifyBook", bookRef(id), func(context.Context) error {
 		var e error
 		b, e = w.src.ModifyBook(id, fn)
+		return e
+	})
+	return b, err
+}
+
+// ModifyBookPreservingUpdatedAt is the optional BookModifierPreservingUpdatedAt
+// capability (name-identifiers-backfill); a store without it refuses at the call,
+// never falling back to ModifyBook, which would stamp UpdatedAt.
+func (w *booksT6G7Writer) ModifyBookPreservingUpdatedAt(id string, fn func(*database.Book) error) (b *database.Book, err error) {
+	err = w.gate.do(runless(), "ModifyBookPreservingUpdatedAt", bookRef(id), func(context.Context) error {
+		m, e := srcCap[database.BookModifierPreservingUpdatedAt](w.src, "writer that keeps UpdatedAt (ModifyBookPreservingUpdatedAt)")
+		if e != nil {
+			return e
+		}
+		b, e = m.ModifyBookPreservingUpdatedAt(id, fn)
 		return e
 	})
 	return b, err
