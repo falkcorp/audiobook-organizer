@@ -1,7 +1,7 @@
 // file: internal/server/identification_advance_op_test.go
-// version: 1.0.5
+// version: 1.0.6
 // guid: e7a545a5-fab9-47d7-9f05-5851bcf6cdb8
-// last-edited: 2026-11-17
+// last-edited: 2026-12-06
 
 package server
 
@@ -286,7 +286,12 @@ func TestAdvance_DependsOnMutualExclusion(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s is not registered", identificationAdvanceOpID)
 	}
-	for _, other := range []string{"metadata.candidate-fetch", "metafetch.asin-backfill", catalogHarvestOpID} {
+	// metafetch.asin-backfill's HEAD def left with the plugin's v2 shells (F5-18
+	// step 4b): only advance's side of the pair is HEAD's to declare now.
+	if !slices.Contains(adv.DependsOn, "metafetch.asin-backfill") {
+		t.Errorf("%s does not list metafetch.asin-backfill", identificationAdvanceOpID)
+	}
+	for _, other := range []string{"metadata.candidate-fetch", catalogHarvestOpID} {
 		d, ok := srv.opRegistry.Def(other)
 		if !ok {
 			t.Fatalf("%s is not registered", other)
