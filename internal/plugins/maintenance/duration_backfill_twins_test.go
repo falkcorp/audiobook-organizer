@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/duration_backfill_twins_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 36950f6e-d6c6-4bf3-83ce-fe1499ee512d
 // last-edited: 2026-12-07
 
@@ -106,5 +106,45 @@ func TestDurationBackfill_ITunesTwinInBook(t *testing.T) {
 	}
 	if res.newDur != 1800 {
 		t.Errorf("newDur = %d, want 1800 (iTunes copy counted once); itunesTwins=%d copies=%d", res.newDur, res.itunesTwins, res.copies)
+	}
+}
+
+// Two present copies of one whole-book file under different names (prod:
+// Ashes Fall, Hunter's Oath) are counted once.
+func TestDurationBackfill_SameLengthWholeBookCopiesCountedOnce(t *testing.T) {
+	withMissingPaths(t)
+	res := runTwinBook(t, 38258,
+		twinRow("a", "/lib/Author/Ashes Fall/Ashes Fall.m4b", 38258),
+		twinRow("b", "/lib/Author/Ashes Fall/Ashes Fall (1).m4b", 38258),
+	)
+	if res.newDur != 38258 || res.sameLengthCopies != 1 {
+		t.Errorf("newDur=%d sameLengthCopies=%d, want 38258/1", res.newDur, res.sameLengthCopies)
+	}
+}
+
+// Equal short chapters and unequal long parts stay summed.
+func TestCollapseDurationTwins_SameLengthRuleNeedsLongEqualRows(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		present []presentSeg
+	}{
+		{"short equal chapters", []presentSeg{{dur: 1800}, {dur: 1800}, {dur: 1800}}},
+		{"long unequal parts", []presentSeg{{dur: 20000}, {dur: 18000}}},
+		{"one long file", []presentSeg{{dur: 40000}}},
+	} {
+		res := bookProcessResult{}
+		if sub := collapseDurationTwins(&res, nil, tc.present, &readWarnLimiter{}); sub != 0 || res.sameLengthCopies != 0 {
+			t.Errorf("%s: sub=%d sameLengthCopies=%d, want 0/0", tc.name, sub, res.sameLengthCopies)
+		}
+	}
+}
+
+// An iTunes twin already subtracted is not counted again by the same-length rule.
+func TestCollapseDurationTwins_ITunesThenSameLength(t *testing.T) {
+	res := bookProcessResult{}
+	present := []presentSeg{{dur: 40000}, {dur: 40000, itunes: true}, {dur: 40000}}
+	sub := collapseDurationTwins(&res, nil, present, &readWarnLimiter{})
+	if sub != 80000 || res.itunesTwins != 1 || res.sameLengthCopies != 1 {
+		t.Errorf("sub=%d itunesTwins=%d sameLengthCopies=%d, want 80000/1/1", sub, res.itunesTwins, res.sameLengthCopies)
 	}
 }
