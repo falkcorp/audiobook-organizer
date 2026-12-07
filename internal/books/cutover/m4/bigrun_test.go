@@ -1,5 +1,5 @@
 // file: internal/books/cutover/m4/bigrun_test.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 8f4c1d6e-2a75-4b39-9e03-5d7b6a1c2e94
 // last-edited: 2026-12-07
 
@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,16 +32,47 @@ func bigRunSpecs() []runSpec {
 	}
 }
 
+// bigDataSeeds are runs whose bulk is not log lines: a v1 operation with
+// hundreds of per-book results (the 2026-12-07 second rehearsal: a
+// scan-composer-tags operation with 465,477 results, a 467 MB batch with its
+// record), and a v3 Fixer run with many plan rows, item outcomes and marks.
+func bigDataSeeds() func(*rig) {
+	done := epoch.Add(time.Hour)
+	raw := map[string]string{}
+	v1Op{id: runID(7), typ: "maintenance:scan-composer-tags", status: "completed", done: &done, logs: 3, results: 300, summary: true}.put(raw)
+	return func(r *rig) {
+		withRuns(nil, runSpec{id: runID(8), def: "library.scan", st: "succeeded", completed: new(done), evts: 2, items: 60, rows: 60, rowmarks: 20, marks: 10, logs: 2, v2op: true})(r)
+		withRaw(raw)(r)
+	}
+}
+
+// bigRunCells are the stores the big-run tests import: many log lines, and
+// much else.
+var bigRunCells = []struct {
+	name string
+	seed func() func(*rig)
+}{
+	{"log-lines", func() func(*rig) { return withRuns(nil, bigRunSpecs()...) }},
+	{"results-and-rows", bigDataSeeds},
+}
+
 // A run whose rows exceed RunBatchBytes is imported over several batches, its
-// log lines in portions, and ends exactly where an import in one batch ends:
-// the same task keyspace byte for byte, no row of HEAD's left. The 2026-12-07
-// rehearsal on a production copy failed on one run that made a 717 MB batch.
+// data and its log lines in portions, and ends exactly where an import in one
+// batch ends: the same task keyspace byte for byte, no row of HEAD's left. The
+// 2026-12-07 rehearsals on a production copy failed on one run that made a 717
+// MB batch (log lines) and on one that made a 467 MB batch (v1 results).
 func TestCutover_BigRunImportsInPortions(t *testing.T) {
-	want, err := newRig(t, withRuns(nil, bigRunSpecs()...)).run(t)
+	for _, cell := range bigRunCells {
+		t.Run(cell.name, func(t *testing.T) { bigRunImportsInPortions(t, cell.seed) })
+	}
+}
+
+func bigRunImportsInPortions(t *testing.T, seed func() func(*rig)) {
+	want, err := newRig(t, seed()).run(t)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := newRig(t, withRuns(nil, bigRunSpecs()...), func(r *rig) { r.runBatch = 2000 })
+	r := newRig(t, seed(), func(r *rig) { r.runBatch = 2000 })
 	got, err := r.run(t)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, r.logs)
@@ -56,6 +89,14 @@ func TestCutover_BigRunImportsInPortions(t *testing.T) {
 	if !strings.Contains(r.logs.String(), "imported in portions") {
 		t.Errorf("no big run was logged:\n%s", r.logs)
 	}
+	parts := 0
+	for _, m := range regexp.MustCompile(`data_parts=(\d+)`).FindAllStringSubmatch(r.logs.String(), -1) {
+		n, _ := strconv.Atoi(m[1])
+		parts = max(parts, n)
+	}
+	if parts < 2 {
+		t.Errorf("no big run's data (beside its log lines) was cut into parts:\n%s", r.logs)
+	}
 }
 
 // The portioned import resumes from a kill at every one of its batches, the
@@ -63,8 +104,14 @@ func TestCutover_BigRunImportsInPortions(t *testing.T) {
 // import ends: the record imported once, every log line once under the number
 // an uninterrupted import gives it.
 func TestCutover_BigRunResumesFromEveryPortion(t *testing.T) {
+	for _, cell := range bigRunCells {
+		t.Run(cell.name, func(t *testing.T) { bigRunResumesFromEveryPortion(t, cell.seed) })
+	}
+}
+
+func bigRunResumesFromEveryPortion(t *testing.T, seed func() func(*rig)) {
 	opts := func(extra ...func(*rig)) []func(*rig) {
-		return append([]func(*rig){withRuns(nil, bigRunSpecs()...), func(r *rig) {
+		return append([]func(*rig){seed(), func(r *rig) {
 			r.runBatch = 2000
 			r.chunkItems = 5
 		}}, extra...)
