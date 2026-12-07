@@ -1,7 +1,7 @@
 // file: internal/server/registry_wire.go
-// version: 1.35.2
+// version: 1.35.3
 // guid: e2c1977d-0023-498f-81bd-76e9912eec89
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -484,7 +484,9 @@ func wireServerFromContainer(s *Server, c *serviceregistry.Container) {
 		if s.tasksOnCore != nil {
 			// Before the container starts the registry (WithTasksOnCore).
 			// SetTasksOnCore refuses only a nil forward, which this branch excludes.
-			_ = s.opRegistry.SetTasksOnCore(s.tasksOnCore)
+			if err := s.opRegistry.SetTasksOnCore(s.tasksOnCore); err != nil {
+				panic(fmt.Sprintf("server: forward HEAD enqueues to core: %v", err))
+			}
 		}
 		if s.activityService != nil {
 			s.opRegistry.SetActivityRecorder(s.activityService)

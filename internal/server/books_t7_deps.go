@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_deps.go
-// version: 0.2.1
+// version: 0.2.2
 // guid: f50ae704-71b3-4d63-8677-81f0471a2912
 // last-edited: 2026-12-07
 
@@ -773,10 +773,12 @@ func (w *booksT7Writer) FetchCandidate(ctx context.Context, limiter *rate.Limite
 
 func (w *booksT7Writer) MarkIdentDirty(bookID string, reason string) bool {
 	var marked bool
-	_ = w.gate.Err(context.Background(), "MarkIdentDirty", w.subject(), func() error {
+	if err := w.gate.Err(context.Background(), "MarkIdentDirty", w.subject(), func() error {
 		marked = headCandidateFetch{s: w.s}.MarkIdentDirty(bookID, reason)
 		return nil
-	})
+	}); err != nil {
+		return false // the gate refused the write, so nothing was marked
+	}
 	return marked
 }
 
