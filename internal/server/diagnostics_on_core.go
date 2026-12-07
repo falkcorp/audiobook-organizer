@@ -1,7 +1,7 @@
 // file: internal/server/diagnostics_on_core.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 6b0e4f3a-2c91-4d7e-8a15-f39c0d7b2e64
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -50,25 +50,58 @@ type exportSidecar struct {
 	NarrowedTo  []string `json:"narrowed_to"`
 }
 
-// exportSidecarPath is the sidecar of the zip at zipPath: "<run-id>.json".
-func exportSidecarPath(zipPath string) string {
-	return strings.TrimSuffix(zipPath, ".zip") + ".json"
+// exportSidecarName is the sidecar of the bundle file named bundle:
+// "<run-id>.json" beside "<run-id>.zip".
+func exportSidecarName(bundle string) string {
+	return strings.TrimSuffix(bundle, ".zip") + ".json"
 }
 
-func writeExportSidecar(zipPath, actor string, narrowed []string) error {
+// errExportBundleName refuses a bundle name that is not one plain file in the
+// bundle directory.
+var errExportBundleName = errors.New("diagnostics export: the bundle name is not a plain file name")
+
+// openExportRoot opens dir as an os.Root for the bundle named bundle. HEAD's
+// export read a path it had generated itself (os.CreateTemp, stored in its op
+// row); under the flip the name comes from a run id, which reaches the
+// download route from the request URL. So the name must be a single local
+// path element, and every sidecar access goes through an os.Root on the
+// bundle directory, which cannot be escaped by "..", an absolute name or a
+// symlink, whatever the caller checked before.
+func openExportRoot(dir, bundle string) (*os.Root, error) {
+	if bundle == "" || filepath.Base(bundle) != bundle || !filepath.IsLocal(bundle) {
+		return nil, errExportBundleName
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("diagnostics export: open %s: %w", dir, err)
+	}
+	return root, nil
+}
+
+func writeExportSidecar(dir, bundle, actor string, narrowed []string) error {
 	b, err := json.Marshal(exportSidecar{ActorUserID: actor, NarrowedTo: narrowed})
 	if err != nil {
 		return fmt.Errorf("diagnostics export sidecar: %w", err)
 	}
-	if err := os.WriteFile(exportSidecarPath(zipPath), b, 0o600); err != nil {
+	root, err := openExportRoot(dir, bundle)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.WriteFile(exportSidecarName(bundle), b, 0o600); err != nil {
 		return fmt.Errorf("diagnostics export sidecar: %w", err)
 	}
 	return nil
 }
 
-func readExportSidecar(zipPath string) (exportSidecar, error) {
+func readExportSidecar(dir, bundle string) (exportSidecar, error) {
 	var sc exportSidecar
-	b, err := os.ReadFile(exportSidecarPath(zipPath))
+	root, err := openExportRoot(dir, bundle)
+	if err != nil {
+		return sc, err
+	}
+	defer root.Close()
+	b, err := root.ReadFile(exportSidecarName(bundle))
 	if err != nil {
 		return sc, err
 	}
@@ -164,8 +197,12 @@ func (e *exportOnCore) ExportRun(ctx context.Context, id string) (*database.Oper
 	}
 	switch {
 	case v.State == tasks.StateSucceeded:
-		zipPath := filepath.Join(exportBundleDir(), diagnostics.BundleFile(id))
-		sc, err := readExportSidecar(zipPath)
+		// The file is named from core's run record, not the request's id
+		// (they are equal once Get has found the run, but only the record is
+		// the server's own value), and read through readExportSidecar's root.
+		dir, bundle := exportBundleDir(), diagnostics.BundleFile(string(v.ID))
+		zipPath := filepath.Join(dir, bundle)
+		sc, err := readExportSidecar(dir, bundle)
 		if errors.Is(err, os.ErrNotExist) {
 			// Pruned, or written on another host: the download says the
 			// file is no longer available.
