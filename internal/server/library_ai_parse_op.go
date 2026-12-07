@@ -1,5 +1,5 @@
 // file: internal/server/library_ai_parse_op.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 60e01771-b827-4cf4-b3db-0b4b00bc9389
 // last-edited: 2026-11-18
 
@@ -128,24 +128,18 @@ func (s *Server) libraryAIParseDef() opsregistry.OperationDef {
 		DefaultPriority: opsregistry.PriorityLow,
 		Cancellable:     true,
 		Isolate:         false,
-		// ResumeDrop, and the reason is NOT that a dropped batch is free -- the
-		// first version of this comment claimed the next scan would simply
-		// re-nominate the same candidates, and that was false. The scan-cache
-		// skip in ProcessBooksParallel returns BEFORE the nomination check, so
-		// a book stamped as processed is never re-nominated no matter how empty
-		// its fields are.
+		// ResumeRequeue (it was ResumeDrop until 2026-12-07): an interrupted batch
+		// re-runs from the start with the same candidates. Its writes only fill
+		// empty fields, so a re-run is idempotent; the cost is repeat LLM calls for
+		// the books (at most 200) the cut-off run had already parsed. Dropping lost
+		// work: a book organize has titled since closes the nomination gate and
+		// would not come back.
 		//
-		// What makes dropping safe is that the scan now WITHHOLDS that stamp for
-		// every book it nominates, and only the AI phase writes it, once a parse
-		// has actually been attempted. A dropped batch leaves its books
-		// unstamped, so the next scan re-reads and re-nominates them. Delete
-		// that mechanism and this policy becomes silent permanent loss.
-		//
-		// Bounded honestly: this covers books organize has not yet given a title
-		// and an author, which is the cohort that most needs AI. A book organize
-		// has already resolved closes the nomination gate and will not come
-		// back; that is the ordering regression named in the PR body.
-		ResumePolicy: opsregistry.ResumeDrop,
+		// Still load-bearing for the next scan: the scan-cache skip in
+		// ProcessBooksParallel returns BEFORE the nomination check, so the scan
+		// WITHHOLDS the processed stamp for every book it nominates and only the AI
+		// phase writes it, once a parse has actually been attempted.
+		ResumePolicy: opsregistry.ResumeRequeue,
 		// Same permission library.scan declares. Without it this op is reachable
 		// by anything holding the route's blanket scan.trigger, and it is both a
 		// paid-LLM trigger and a metadata write path (the params are

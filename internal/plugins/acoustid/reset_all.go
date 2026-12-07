@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/reset_all.go
-// version: 1.13.0
+// version: 1.13.1
 // guid: f3b1e8c4-2d7a-4d62-aabb-1f1d6e2c4a01
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package acoustid
 
@@ -71,12 +71,14 @@ func resetAllChunkParallelism() tasks.Parallelism {
 //     recomputes from scratch with the new write-time guards in place.
 func (p *Plugin) resetAllDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "acoustid.reset-all",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "acoustid",
-		DisplayName:     "Reset all AcoustID fingerprints",
-		Description:     resetAllHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "acoustid.reset-all",
+		Liveness:    sdk.LivenessRunItems,
+		Plugin:      "acoustid",
+		DisplayName: "Reset all AcoustID fingerprints",
+		Description: resetAllHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityHigh,
 		ConcurrencyKey:  "acoustid.fingerprint",
 		Cancellable:     true,

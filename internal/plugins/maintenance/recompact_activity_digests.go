@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/recompact_activity_digests.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 8b4f2e61-3d7a-4c95-a0e8-5f1c9d6b2a73
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -69,7 +69,7 @@ func (p *Plugin) recompactActivityDigestsDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Recompact activity digests",
 		Description:     recompactActivityDigestsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.cleanup-activity-log",
 		Cancellable:     true,
@@ -111,7 +111,9 @@ func (p *Plugin) recompactActivityDigestsNative(deps t6g6Deps, sched func(tasks.
 	c.Title = "Recompact activity digests"
 	c.Help = recompactActivityDigestsHelp
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResActivity)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: a set-style re-derivation; digests already current are
+	// counted as skipped, and each digest commits on its own.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.cleanup-activity-log")
 	c.Timeout = 60 * time.Minute

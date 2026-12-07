@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_ops_dry_run_test.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: 5c1e4571-8bcf-4190-ac2d-ae141026d139
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -480,7 +480,7 @@ func TestResolveProductionAuthorsDef_MergeContract(t *testing.T) {
 	require.Equal(t, []string{"scheduler.resolve-production-authors"}, def.FormerIDs)
 	require.Equal(t, []auth.Permission{auth.PermSettingsManage}, def.Permissions)
 	require.GreaterOrEqual(t, def.Timeout, 2*time.Hour)
-	require.Equal(t, sdk.ResumeDrop, def.ResumePolicy)
+	require.Equal(t, sdk.ResumeRequeue, def.ResumePolicy)
 	require.Subset(t, def.Capabilities, []sdk.Capability{
 		sdk.CapLibraryWrite, sdk.CapNetworkAudible, sdk.CapNetworkGeneric, sdk.CapNetworkOpenAI,
 	})

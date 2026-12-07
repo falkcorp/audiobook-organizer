@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/duration_backfill.go
-// version: 2.16.13
+// version: 2.16.14
 // guid: 9c2f7a14-6d83-4e51-b0a9-2f5c8e1d4b67
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.duration-reextract.
 //
@@ -416,7 +416,7 @@ func (p *Plugin) durationBackfillDef() sdk.OperationDef {
 			"Set onlyMissingDuration=true to scope the run to books with no known duration. " +
 			"mode=unknownRows is the row-grain pass: it walks book_file rows in ANY book (copies and books/itunes rows included, read-only on disk) that no one has measured, " +
 			"borrows a duration from a sibling row at the same path, promotes the fingerprint duration, then ffprobes the rest (absent files are not probed; rows excluded from scanning are skipped); narrow it with fileIds / bookIds. On demand only.",
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  durationBackfillOpID,
 		// Declared write-set (dispatcher Gate 3b). This op rewrites book_file
@@ -926,9 +926,11 @@ func (p *Plugin) durationBackfillKind(deps t6g4Deps, sched *tasks.Schedule) task
 		// stages the ident: rows (metadata_cache, indexes): the shared ModifyBook
 		// row, declared whole whatever the closure sets (THE RULE,
 		// kinds_resources.go).
-		Effects:        tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...),
-		Perms:          tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
-		Resume:         tasks.ResumeDrop,
+		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...),
+		Perms:   tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
+		// FromZero after a restart: idempotent; a re-run finds rows already corrected
+		// within tolerance and skips them, and never overwrites a real duration.
+		Resume:         tasks.ResumeFromZero,
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books." + durationBackfillOpID),
 		Timeout:        120 * time.Minute,

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/mine_gold_labels.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 8f4c2a16-5d70-4e93-bc28-1a6e9d3b7c52
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.mine-gold-labels (dedup tuning dataset, positive miner).
 //
@@ -42,13 +42,15 @@ type mineGoldLabelsParams struct {
 
 func (p *Plugin) mineGoldLabelsDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.mine-gold-labels",
-		Preview:         sdk.PreviewSpec{Params: mineGoldLabelsParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Mine high-confidence dedup labels",
-		Description:     mineGoldLabelsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.mine-gold-labels",
+		Preview:     sdk.PreviewSpec{Params: mineGoldLabelsParams{}},
+		Liveness:    sdk.LivenessRunItems,
+		Plugin:      "dedup",
+		DisplayName: "Mine high-confidence dedup labels",
+		Description: mineGoldLabelsHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.mine-gold-labels",
 		Cancellable:     true,

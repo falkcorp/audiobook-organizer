@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_index_test.go
-// version: 1.1.4
+// version: 1.1.5
 // guid: 37db46af-5d7a-4d7a-9acd-1cd87ae9dd07
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -187,7 +187,7 @@ func indexRows() []kindRow {
 	return []kindRow{
 		{
 			HeadID: "dedup.build-isbn-index", Title: "Build ISBN/ASIN secondary index",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityHigh, Timeout: 60 * time.Minute,
 			Writes:  []ops.Resource{ops.ResBooks, ops.ResSettings},
 			HeadKey: "dedup.build-isbn-index",
@@ -202,14 +202,14 @@ func indexRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.bookfile-seg-drop", Title: "Drop AcoustID segment fields from BookFile values",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 60 * time.Minute,
 			Writes:  []ops.Resource{ops.ResBookFiles, ops.ResSettings},
 			HeadKey: "dedup.bookfile-seg-drop",
 		},
 		{
 			HeadID: "dedup.purge-legacy-fp-candidates", Title: "Purge legacy fingerprint candidates",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityHigh, Timeout: 30 * time.Minute, NoWarmup: true,
 			Writes:  []ops.Resource{ops.ResEmbeddings, ops.ResSettings},
 			Reads:   []ops.Resource{ops.ResBooks, ops.ResBookFiles},

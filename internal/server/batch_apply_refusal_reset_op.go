@@ -1,5 +1,5 @@
 // file: internal/server/batch_apply_refusal_reset_op.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 23baacd9-d09b-44cf-a9e7-791961ada5b1
 // last-edited: 2026-11-18
 //
@@ -170,11 +170,12 @@ func (s *Server) batchApplyRefusalsResetDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         30 * time.Minute,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  batchApplyRefusalsResetOpID,
-		Preview:         opsregistry.PreviewSpec{Params: batchApplyRefusalsResetParams{}},
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryWrite},
+		// ResumeRequeue: a delete-only pass; a re-run pages the keys that are left.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: batchApplyRefusalsResetOpID,
+		Preview:        opsregistry.PreviewSpec{Params: batchApplyRefusalsResetParams{}},
+		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryWrite},
 		Run: func(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
 			var p batchApplyRefusalsResetParams
 			if len(raw) > 0 {

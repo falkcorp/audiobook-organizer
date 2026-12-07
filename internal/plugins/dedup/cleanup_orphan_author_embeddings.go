@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/cleanup_orphan_author_embeddings.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.cleanup-orphan-author-embeddings.
 //
@@ -108,13 +108,15 @@ const cleanupOrphanAuthorEmbeddingsHelp = "Author-side counterpart to dedup.clea
 // dedup.cleanup-orphan-author-embeddings.
 func (p *Plugin) cleanupOrphanAuthorEmbeddingsDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.cleanup-orphan-author-embeddings",
-		Preview:         sdk.PreviewSpec{Params: cleanupOrphanAuthorEmbeddingsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Clean up orphaned author embeddings",
-		Description:     cleanupOrphanAuthorEmbeddingsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.cleanup-orphan-author-embeddings",
+		Preview:     sdk.PreviewSpec{Params: cleanupOrphanAuthorEmbeddingsParams{}},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Clean up orphaned author embeddings",
+		Description: cleanupOrphanAuthorEmbeddingsHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.cleanup-orphan-author-embeddings",
 		Cancellable:     true,

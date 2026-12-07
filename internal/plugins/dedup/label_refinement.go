@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/label_refinement.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 4b8e2d7a-91c3-4f05-b6a8-3d0e5c7f1a92
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // dedup.label-refinement is the parent op behind the scheduled label_refinement
 // task. It runs dedup.rebuild-gold-labels and then dedup.calibrate-composite as
@@ -84,12 +84,14 @@ type LabelRefinementResult struct {
 
 func (p *Plugin) labelRefinementDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:             LabelRefinementDefID,
-		Liveness:       sdk.LivenessManual,
-		Plugin:         "dedup",
-		DisplayName:    "Label refinement (report only)",
-		Description:    labelRefinementHelp,
-		ResumePolicy:   sdk.ResumeDrop,
+		ID:          LabelRefinementDefID,
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Label refinement (report only)",
+		Description: labelRefinementHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:   sdk.ResumeRequeue,
 		ConcurrencyKey: LabelRefinementDefID,
 		Cancellable:    true,
 		// The old scheduler chain's bound: it exceeds the sum of the children's

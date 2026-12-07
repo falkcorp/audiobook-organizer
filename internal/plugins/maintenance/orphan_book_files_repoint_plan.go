@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/orphan_book_files_repoint_plan.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 458004fb-a5f3-4cb8-a25f-741cd3f75b74
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -133,7 +133,7 @@ func (p *Plugin) orphanBookFilesRepointPlanDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Orphan book_file repoint plan (dry run)",
 		Description:     orphanBookFilesRepointPlanHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.orphan-book-files-repoint-plan",
 		Cancellable:     true,
@@ -218,7 +218,8 @@ func (p *Plugin) orphanBookFilesRepointPlanNative(deps t6g6Deps, sched func(task
 	c.Title = "Orphan book_file repoint plan (dry run)"
 	c.Help = orphanBookFilesRepointPlanHelp
 	c.Effects = tasks.ReadOnly()
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: it only plans and never writes, so a re-run is safe.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.orphan-book-files-repoint-plan")
 	c.Timeout = 30 * time.Minute

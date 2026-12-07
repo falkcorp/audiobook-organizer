@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/duration_backfill.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: e5f6a7b8-c9d0-4e1f-9a2b-3c4d5e6f7a8b
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package acoustid
 
@@ -72,13 +72,15 @@ func (p *Plugin) durationBackfillDef() sdk.OperationDef {
 		// maintenance op fills in book durations from values already stored.
 		// They are sequential stages — this one produces the field the
 		// maintenance op prefers as its first source of truth — not duplicates.
-		ID:              "acoustid.fingerprint-duration-repair",
-		Preview:         sdk.PreviewSpec{Params: DurationBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "acoustid",
-		DisplayName:     "Repair fingerprint duration (re-runs fpcalc)",
-		Description:     durationRepairHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "acoustid.fingerprint-duration-repair",
+		Preview:     sdk.PreviewSpec{Params: DurationBackfillParams{}},
+		Liveness:    sdk.LivenessRunItems,
+		Plugin:      "acoustid",
+		DisplayName: "Repair fingerprint duration (re-runs fpcalc)",
+		Description: durationRepairHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "acoustid.fingerprint",
 		Isolate:         false,

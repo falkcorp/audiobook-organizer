@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/kinds_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5b1d7e92-0c4a-4f68-a3d1-8e27c9f40b15
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package metafetch
 
@@ -66,7 +66,7 @@ func metafetchRows() []kindRow {
 	return []kindRow{
 		{
 			HeadID: "metafetch.calibrate-scoring", Title: "Calibrate metadata scoring (report only)",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 30 * time.Minute,
 			ReadOnly: true,
 			Par:      []string{"cpu"},
@@ -86,7 +86,7 @@ func metafetchRows() []kindRow {
 		},
 		{
 			HeadID: "metafetch.pcache-sweep", Title: "Sweep the shared metadata answer cache",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow,
 			Writes:   []ops.Resource{ops.ResMetadataCache},
 			Par:      []string{"fixed(8): store-bound point-gets; the metadata-cache reaper's resolve figure"},

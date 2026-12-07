@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_scoring_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: a002cdf7-aa0e-4499-b278-7610e743dccf
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -343,7 +343,7 @@ func scoringRows() []kindRow {
 	return []kindRow{
 		{
 			HeadID: "dedup.purge-stale", Title: "Cleanup stale dedup candidates",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityHigh, Timeout: 10 * time.Minute, NoWarmup: true,
 			Writes: []ops.Resource{ops.ResEmbeddings}, HeadKey: "dedup.purge-stale",
 		},
@@ -373,14 +373,14 @@ func scoringRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.drain-stale", Title: "Drain stale exact candidates",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
 			Writes: []ops.Resource{ops.ResEmbeddings, ops.ResOperations, ops.ResSettings},
 			Reads:  []ops.Resource{ops.ResAuthors, ops.ResBookFiles, ops.ResBooks}, HeadKey: "dedup.drain-stale",
 		},
 		{
 			HeadID: "dedup.quarantine-chapter-artifacts", Title: "Quarantine chapter-file artifacts",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
 			Writes: []ops.Resource{ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache},
 			Reads:  []ops.Resource{ops.ResBookFiles}, HeadKey: "dedup.quarantine-chapter-artifacts",
@@ -395,7 +395,7 @@ func scoringRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.split-book-bulk-merge", Title: "Merge reviewed split-book candidates",
-			HeadResume: sdk.ResumeAsk, Resume: tasks.ResumeAsk,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 60 * time.Minute,
 			Writes: []ops.Resource{
 				ops.ResBookFiles, ops.ResBooks, ops.ResExternalIDs, ops.ResIndexes,

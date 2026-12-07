@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/policy_declaration_test.go
-// version: 1.11.0
+// version: 1.11.1
 // guid: 6d2f8b41-9e73-4c05-a8d6-1b47e903fa25
-// last-edited: 2026-10-18
+// last-edited: 2026-12-07
 
 package jobs_test
 
@@ -118,10 +118,17 @@ func TestEveryJobDeclaresAUsablePolicy(t *testing.T) {
 // The documented exceptions are listed explicitly rather than skipped, so that a
 // job quietly drifting off the bridge's policy fails here instead of being
 // discovered later as an unexplained behaviour change.
+//
+// The one deliberate departure is the resume policy: DefaultPolicy() is
+// ResumeRequeue since 2026-12-07 (the bridge's was ResumeDrop), because every job
+// must survive a service restart and a default-policy job is idempotent, so it
+// re-runs from the start.
 func TestPolicyIsBehaviourPreservingVersusTheBridge(t *testing.T) {
-	// What the bridge hardcodes today (maintenance_job_op.go:38-42).
+	// What the bridge hardcodes (maintenance_job_op.go:38-42), except the resume
+	// policy, which is DefaultPolicy()'s ResumeRequeue (the bridge's ResumeDrop
+	// until 2026-12-07).
 	const (
-		bridgeResume         = opsregistry.ResumeDrop
+		bridgeResume         = opsregistry.ResumeRequeue
 		bridgeLiveness       = opsregistry.LivenessManual
 		bridgeConcurrencyKey = ""
 	)
@@ -217,6 +224,11 @@ func TestPolicyIsBehaviourPreservingVersusTheBridge(t *testing.T) {
 // the only thing that resumes anything. That makes a disagreement worse than it
 // used to be, not better — a job claiming CanResume() with ResumeDrop simply never
 // resumes, and nothing reports it.
+//
+// A job that keeps no checkpoint (CanResume()==false) re-runs from zero after a
+// restart: ResumeRequeue, not ResumeDrop (ResumeDrop until 2026-12-07; every job
+// must survive a service restart) and not ResumeRestart, which claims a resume
+// from a checkpoint the job does not keep.
 func TestPolicyAgreesWithCanResume(t *testing.T) {
 	// Deliberately EMPTY, and kept rather than deleted so that reintroducing the
 	// disagreement requires naming the job and writing down why.
@@ -250,9 +262,9 @@ func TestPolicyAgreesWithCanResume(t *testing.T) {
 			}
 		case job.CanResume():
 			resumable++
-		case !job.CanResume() && !dropped:
-			t.Errorf("%s: CanResume()==false but ResumePolicy==%v; a job that cannot "+
-				"resume should not be restarted or requeued", job.ID(), p.ResumePolicy)
+		case !job.CanResume() && p.ResumePolicy != opsregistry.ResumeRequeue:
+			t.Errorf("%s: CanResume()==false but ResumePolicy==%v; a job that keeps no "+
+				"checkpoint must re-run from zero after a restart (ResumeRequeue)", job.ID(), p.ResumePolicy)
 		}
 	}
 

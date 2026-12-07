@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/purge_legacy_fp.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 3b7a2e9f-c1d4-4f8b-a5e0-6d3c8b2f1e47
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.purge-legacy-fp-candidates (T015, SPEC 1 §8 step 2).
 //
@@ -70,13 +70,15 @@ type purgeLegacyFPParams struct {
 // purgeLegacyFPDef returns the OperationDef for dedup.purge-legacy-fp-candidates.
 func (p *Plugin) purgeLegacyFPDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.purge-legacy-fp-candidates",
-		Preview:         sdk.PreviewSpec{Params: purgeLegacyFPParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Purge legacy fingerprint candidates",
-		Description:     purgeLegacyFPHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.purge-legacy-fp-candidates",
+		Preview:     sdk.PreviewSpec{Params: purgeLegacyFPParams{}},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Purge legacy fingerprint candidates",
+		Description: purgeLegacyFPHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityHigh, // user-triggered, runs fast
 		NoWarmupWait:    true,             // so it does not wait out the post-restart warmup
 		ConcurrencyKey:  "dedup.purge-legacy-fp-candidates",

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/rescore_labeled_examples.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 3e9c1a70-5d84-4b62-8f01-6a2d7c0e9b53
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.rescore-labeled-examples.
 //
@@ -83,13 +83,15 @@ type labeledExampleStore interface {
 // dedup.rescore-labeled-examples.
 func (p *Plugin) rescoreLabeledExamplesDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.rescore-labeled-examples",
-		Preview:         sdk.PreviewSpec{Params: rescoreLabeledExamplesParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Rescore labeled examples (populate ScoreBreakdowns for calibration)",
-		Description:     rescoreLabeledExamplesHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.rescore-labeled-examples",
+		Preview:     sdk.PreviewSpec{Params: rescoreLabeledExamplesParams{}},
+		Liveness:    sdk.LivenessRunItems,
+		Plugin:      "dedup",
+		DisplayName: "Rescore labeled examples (populate ScoreBreakdowns for calibration)",
+		Description: rescoreLabeledExamplesHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.rescore-labeled-examples",
 		Cancellable:     true,

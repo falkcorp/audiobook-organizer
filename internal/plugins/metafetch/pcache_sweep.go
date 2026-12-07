@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/pcache_sweep.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 1817dbb3-1b63-474d-af55-ff93d468ae1b
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package metafetch
 
@@ -161,9 +161,10 @@ func (p *Plugin) pcacheSweepDef() sdk.OperationDef {
 		Description:     pcacheSweepHelp,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  pcacheSweepOpID,
-		// ResumeDrop: a delete pass interrupted midway is not picked back up;
-		// re-running is idempotent (a deleted row is not found again).
-		ResumePolicy: sdk.ResumeDrop,
+		// Re-running is idempotent (a deleted row is not found again).
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy: sdk.ResumeRequeue,
 		// LivenessManual: the walk reports progress once per page.
 		Liveness:    sdk.LivenessManual,
 		Cancellable: true,

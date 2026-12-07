@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/calibrate_composite.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 4c2f7a91-8d3b-4e6a-9f10-5b7c2d1e8a34
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.calibrate-composite (INIT-1 T5).
 //
@@ -151,13 +151,15 @@ type calibrateCompositeParams struct {
 // calibrateCompositeDef returns the OperationDef for dedup.calibrate-composite.
 func (p *Plugin) calibrateCompositeDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.calibrate-composite",
-		Preview:         sdk.PreviewSpec{Params: calibrateCompositeParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Calibrate composite scorer (report; apply gated)",
-		Description:     calibrateCompositeHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.calibrate-composite",
+		Preview:     sdk.PreviewSpec{Params: calibrateCompositeParams{}},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Calibrate composite scorer (report; apply gated)",
+		Description: calibrateCompositeHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.calibrate-composite",
 		Cancellable:     true,

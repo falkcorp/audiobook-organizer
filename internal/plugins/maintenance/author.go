@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author.go
-// version: 1.20.0
+// version: 1.20.1
 // guid: e5f6a7b8-c9d0-1234-ef01-456789012345
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -701,13 +701,12 @@ func previewAuthorSplit(ctx context.Context, store authorSplitStore, env t6g1Env
 //
 // Permissions and Timeout are the scheduler copy's (it gated on settings.manage
 // and carried 2h), so the alias neither widens who can run a writing op nor
-// shortens the budget prod runs were sized against. ResumeDrop is the scheduler
-// copy's, not this def's old ResumeRequeue: the apply issues one metadata
-// provider lookup per book, a requeue after a restart repeats the lookups for
-// every book that did not resolve, against provider quotas, with nobody having
-// asked for the second pass, and the preview is cheap enough that the next
-// scheduled run replaces a dropped one (entities.resolve-production-author
-// drops for the same reason).
+// shortens the budget prod runs were sized against. ResumePolicy is ResumeRequeue
+// (it was the scheduler copy's ResumeDrop until 2026-12-07): the work list is
+// rebuilt from current credits, so a book resolved before the restart no longer
+// lists under a production company and is skipped, and the fetch writes are
+// fill-only. The cost of a re-run is one more provider lookup for each book that
+// did not resolve (entities.resolve-production-author re-runs for the same reason).
 //
 // Capabilities are the ones scheduler.metadata-upgrade declares for the same
 // fetch path: the title search queries the whole metadata source chain
@@ -739,7 +738,7 @@ func (p *Plugin) resolveProductionAuthorsDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Resolve production company authors",
 		Description:     resolveProductionAuthorsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.resolve-production-authors",
 		Cancellable:     true,
@@ -870,7 +869,9 @@ func (p *Plugin) resolveProductionAuthorsNative(deps t6g1Deps, sched func(tasks.
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResSeries)),
 		tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResFieldStates)),
 		tasks.Res("books", string(ops.ResIndexes)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: see the def's doc comment (resolved books leave the
+	// work list; repeat provider lookups only for unresolved ones).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.resolve-production-authors")
 	c.Timeout = 2 * time.Hour

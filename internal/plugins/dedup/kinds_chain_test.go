@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_chain_test.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 6d01f54f-d1e9-4cf7-8def-037dd38e3e04
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -142,7 +142,7 @@ func chainRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.label-refinement", Title: "Label refinement (report only)",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 2 * time.Hour, ReadOnly: true,
 			HeadKey: "dedup.label-refinement",
 		},

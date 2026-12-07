@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/cleanup_orphan_embeddings.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 9be49561-c03e-484c-ae53-723bbe299ebe
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.cleanup-orphan-embeddings.
 //
@@ -92,13 +92,15 @@ const cleanupOrphanEmbeddingsHelp = "Retroactive counterpart to PR #1802's Delet
 // dedup.cleanup-orphan-embeddings.
 func (p *Plugin) cleanupOrphanEmbeddingsDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.cleanup-orphan-embeddings",
-		Preview:         sdk.PreviewSpec{Params: cleanupOrphanEmbeddingsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Clean up orphaned book embeddings",
-		Description:     cleanupOrphanEmbeddingsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.cleanup-orphan-embeddings",
+		Preview:     sdk.PreviewSpec{Params: cleanupOrphanEmbeddingsParams{}},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Clean up orphaned book embeddings",
+		Description: cleanupOrphanEmbeddingsHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.cleanup-orphan-embeddings",
 		Cancellable:     true,

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/integrity_check.go
-// version: 1.6.1
+// version: 1.6.2
 // guid: 7f4a2b3c-9d1e-4f6a-8b5c-2e0d1f3a4b5c
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -34,7 +34,7 @@ func (p *Plugin) integrityCheckDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "File integrity check",
 		Description:     "Flags book_file rows where file_hash differs from original_file_hash with no AO tag-write on record (post_metadata_hash empty) — a candidate for external modification or bit-rot. Report-only; takes no action.",
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "maintenance.file-integrity-check",
 		Cancellable:     true,
@@ -77,11 +77,12 @@ func (p *Plugin) runIntegrityCheck(ctx context.Context, raw json.RawMessage, rep
 // the same env from rc. The kind only reads, so it has no writer.
 func (p *Plugin) integrityCheckKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Definition {
 	return tasks.Task(integrityCheckKind, tasks.TaskSpec[struct{}, integrityCheckResult]{
-		Title:    "File integrity check",
-		Help:     "Flags book_file rows where file_hash differs from original_file_hash with no AO tag-write on record (post_metadata_hash empty) — a candidate for external modification or bit-rot. Report-only; takes no action.",
-		Effects:  tasks.ReadOnly(),
-		Perms:    tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
-		Resume:   tasks.ResumeDrop,
+		Title:   "File integrity check",
+		Help:    "Flags book_file rows where file_hash differs from original_file_hash with no AO tag-write on record (post_metadata_hash empty) — a candidate for external modification or bit-rot. Report-only; takes no action.",
+		Effects: tasks.ReadOnly(),
+		Perms:   tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
+		// FromZero after a restart: read-only, so a re-run is just the check again.
+		Resume:   tasks.ResumeFromZero,
 		Priority: tasks.PriorityNormal,
 		// HEAD's ConcurrencyKey is its own ID: "books." + that ID.
 		ConcurrencyKey: tasks.Key("books.maintenance.file-integrity-check"),

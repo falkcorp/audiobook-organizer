@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/title_repair.go
-// version: 1.6.1
+// version: 1.6.2
 // guid: 13bedd46-9b61-41a2-b791-36813d7ffcb9
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -153,7 +153,7 @@ func (p *Plugin) titleRepairDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Repair leaked chapter-tag titles (CONS-17b)",
 		Description:     titleRepairHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.title-repair",
 		Cancellable:     true,
@@ -268,7 +268,9 @@ func (p *Plugin) titleRepairNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.
 	// ModifyBook writes the whole row: books, the metadata cache stamp, the ident
 	// rows and the author join (the shared row, kinds_resources.go).
 	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: titles are derived from file tags and written by
+	// compare-and-write, so a re-run rewrites nothing already fixed.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.title-repair")
 	c.Timeout = 4 * time.Hour

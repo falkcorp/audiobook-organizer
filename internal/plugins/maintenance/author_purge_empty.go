@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_purge_empty.go
-// version: 1.9.3
+// version: 1.9.4
 // guid: 6a2f9c31-84d7-4e05-b1a3-7f92c60d8e54
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -179,10 +179,10 @@ func (p *Plugin) purgeEmptyAuthorsDef() sdk.OperationDef {
 		Plugin:      "maintenance",
 		DisplayName: "Purge empty authors",
 		Description: purgeEmptyAuthorsHelp,
-		// ResumeDrop, not Requeue: this is a deletion, and a half-finished run that
-		// silently resumes after a restart is harder to reason about than one that
-		// stops and is re-triggered deliberately. Re-running is cheap and idempotent.
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: re-running is cheap and idempotent. A deleted author drops
+		// out of the selection, and every delete is journaled first and re-checked
+		// for zero books right before it runs, so a re-run never deletes a live author.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.purge-empty-authors",
 		Cancellable:     true,
@@ -276,7 +276,9 @@ func (p *Plugin) purgeEmptyAuthorsNative(deps t6g1Deps, sched func(tasks.Kind) *
 	// whose shared row (kinds_resources.go) also stamps the metadata cache stale on an
 	// identity change and stages the ident: rows (`indexes`).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: see the def (deleted authors leave the selection;
+	// each delete is journaled and re-checked).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.purge-empty-authors")
 	c.Timeout = 2 * time.Hour

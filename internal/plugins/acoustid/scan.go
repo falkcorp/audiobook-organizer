@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/scan.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: e5f6a7b8-c9d0-1234-def0-123456789abc
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package acoustid
 
@@ -48,12 +48,14 @@ type scanResult struct {
 
 func (p *Plugin) scanDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "acoustid.scan",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "acoustid",
-		DisplayName:     "AcoustID fingerprint scan",
-		Description:     scanHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "acoustid.scan",
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "acoustid",
+		DisplayName: "AcoustID fingerprint scan",
+		Description: scanHelp,
+		// Requeue since 2026-12-07: a restart re-runs it from the start (audited
+		// safe to re-run: idempotent or skips finished items), like its native kind.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "acoustid.fingerprint",
 		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
