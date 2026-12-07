@@ -1,7 +1,7 @@
 // file: internal/books/task_ledger_kinds.go
-// version: 0.1.4
+// version: 0.1.5
 // guid: 2f8b6d41-9c07-4a53-b1e6-7d3a5c9e0f14
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package books
 
@@ -240,6 +240,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.metafetch.pcache-sweep",
 	"books.openlibrary.download",
 	"books.openlibrary.import",
+	"books.operations.revert",
 	"books.reconcile.apply",
 	"books.reconcile.scan",
 	"books.repairs.consolidation-leftovers",

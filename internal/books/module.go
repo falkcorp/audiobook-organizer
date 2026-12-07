@@ -1,5 +1,5 @@
 // file: internal/books/module.go
-// version: 1.4.3
+// version: 1.4.4
 // guid: 1eb7c933-3c90-4be5-a58c-52b621bd1dfe
 // last-edited: 2026-12-07
 
@@ -75,47 +75,21 @@ const moduleVersion = "1.0.0"
 // Registrar.Resources (G8, 05-tasks 5T.3.4): a task definition's Effects may
 // name only these, and the kernel refuses a registration whose kind reads or
 // writes a books resource missing here ("writes resource kind ... which module
-// books did not declare"). It is the whole pkg/ops resource vocabulary, spelled
-// with the constants, never a literal: every native kind names its resources
-// as string(ops.ResX) (the converted maintenance groups, the legacy jobs and
-// the repairs fixers), so declaring all of them covers the kinds registered now
-// and the ones later rows add. TestRegister_DeclaresEveryResourceKind keeps it
-// equal to pkg/ops/effects.go, so a constant added there fails until it is
-// listed here. A fresh slice every call.
+// books did not declare"). It is the whole pkg/ops resource vocabulary
+// (ops.Resources): every native kind names its resources as string(ops.ResX)
+// (the converted maintenance groups, the legacy jobs and the repairs fixers),
+// so declaring all of them covers the kinds registered now and the ones later
+// rows add, and books.operations.revert writes all of them.
+// TestRegister_DeclaresEveryResourceKind keeps it equal to pkg/ops/effects.go,
+// so a constant added there and missing from ops.Resources fails. A fresh slice
+// every call.
 func taskResourceKinds() []string {
-	return []string{
-		string(ops.ResBooks),
-		string(ops.ResBookFiles),
-		string(ops.ResAuthors),
-		string(ops.ResSeries),
-		string(ops.ResReviewItems),
-		string(ops.ResEmbeddings),
-		string(ops.ResOperations),
-		string(ops.ResCatalog),
-		string(ops.ResFingerprintIndex),
-		string(ops.ResSettings),
-		string(ops.ResActivity),
-		string(ops.ResFiles),
-		string(ops.ResExternalIDs),
-		string(ops.ResUserState),
-		string(ops.ResMetadataCache),
-		string(ops.ResFieldStates),
-		string(ops.ResIndexes),
-		string(ops.ResAIJournal),
-		string(ops.ResAuthorityLists),
-		string(ops.ResSyncIdentity),
-		string(ops.ResMetrics),
-		string(ops.ResCoverText),
-		string(ops.ResFileProvenance),
-		string(ops.ResAuxStores),
-		string(ops.ResAIScans),
-		string(ops.ResCollections),
-		string(ops.ResSplitBookCandidates),
-		string(ops.ResASINMisses),
-		string(ops.ResUsers),
-		string(ops.ResAuthCredentials),
-		string(ops.ResAuthSessions),
+	rs := ops.Resources()
+	out := make([]string, len(rs))
+	for i, r := range rs {
+		out[i] = string(r)
 	}
+	return out
 }
 
 // absAuthMethod is the compat auth method books registers for its ABS
