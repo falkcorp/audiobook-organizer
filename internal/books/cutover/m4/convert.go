@@ -1,5 +1,5 @@
 // file: internal/books/cutover/m4/convert.go
-// version: 1.6.0
+// version: 1.6.1
 // guid: c41d9e07-5a3b-48f2-b6c8-0d7e2f91a354
 // last-edited: 2026-12-07
 
@@ -751,7 +751,7 @@ func convertV1(rr *runRows) (*converted, string) {
 	// imported under it; any such row is a stray the whole run is set aside for.
 	// The v2 operation row is one of them: with no v3 record it is an orphan
 	// HEAD's reconcile could not repair, and importing the v1 row would delete
-	// it unread (see driverOf for why the v1 row, not the v2 row, decides).
+	// it unread (see the driver row comment in step.go for why the v1 row, not the v2 row, decides).
 	for _, fam := range [][]storage.KV{rr.evt, rr.intent, rr.item, rr.log, rr.snap, rr.mark, rr.rowmark, rr.row, rr.rowix, rr.log2, rr.err2} {
 		if len(fam) > 0 {
 			return nil, reasonV1Stray

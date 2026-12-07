@@ -1,7 +1,7 @@
 // file: internal/books/cutover_suite_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 6a1f3c8e-2d47-4b95-8e0a-7c5d9b2f4e16
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package books
 
@@ -1036,7 +1036,8 @@ type storeScan struct {
 	Quarantine     []quarantineRecord
 	// storageRows are storage's own records (c/storage/: the data
 	// migrations' state and reports, the level stamps), kept at every size:
-	// storage's keyspace holds tens of rows, not a family's thousands.
+	// without its quarantine records (Quarantine), storage's keyspace holds
+	// tens of rows, not a family's thousands.
 	storageRows map[string][]byte
 	// coreIdentity are core's identity records (c/auth/, c/rbac/), where M3
 	// writes, and identityRows HEAD's user and OAuth identity rows (u:,
@@ -1252,13 +1253,17 @@ func (s *storeScan) add(fi familyIndex, spec scanSpec, key, val []byte) {
 		for _, tok := range keyTokens(key) {
 			s.coreTokens[tok] = true
 		}
-		if bytes.HasPrefix(key, []byte(storageKeyspace)) {
+		quarantine := bytes.HasPrefix(key, []byte("c/storage")) && bytes.Contains(key, []byte("quarantine"))
+		if bytes.HasPrefix(key, []byte(storageKeyspace)) && !quarantine {
+			// Quarantine records are decoded into Quarantine below, not kept
+			// whole: a cutover can write one per Source row (a production-shaped
+			// store's millions of orphaned log rows), and each carries the row.
 			s.storageRows[string(key)] = slices.Clone(val)
 		}
 		if bytes.HasPrefix(key, []byte(coreAuthKeyspace)) || bytes.HasPrefix(key, []byte(coreRBACKeyspace)) {
 			s.coreIdentity[string(key)] = slices.Clone(val)
 		}
-		if bytes.HasPrefix(key, []byte("c/storage")) && bytes.Contains(key, []byte("quarantine")) {
+		if quarantine {
 			if q, ok := decodeQuarantine(val); ok {
 				s.Quarantine = append(s.Quarantine, q)
 				qk := string(q.Key)
@@ -2028,7 +2033,9 @@ func runCutover(t *testing.T, c corpus) *cutoverResult {
 	had := checkpoints(t, work)
 	man := cutoverBoot(t, work)
 	steps := registeredCutoverSteps(t, man)
-	small := c.name != "shaped"
+	// A production-shaped store (either generator's) is millions of keys: its
+	// rows are not kept whole, twice over, beside the digests.
+	small := c.name != "shaped" && c.name != shapedGeneratedCorpus
 	spec := scanSpec{steps: steps, shared: shared, keepRows: small, plain: len(steps) == 0}
 	cp, problem := upgradeCheckpoint(len(steps), had, checkpoints(t, work))
 	r := &cutoverResult{
