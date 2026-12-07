@@ -1,5 +1,5 @@
 // file: internal/server/reconcile_on_core.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: a5f341d4-8fce-4762-bf78-3dbd808930ad
 // last-edited: 2026-12-07
 
@@ -7,13 +7,13 @@ package server
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 )
 
@@ -53,7 +53,7 @@ func (s *Server) reconcileScans(store reconcileOpLister, limit int) []*database.
 		RunFilter: tasks.RunFilter{Limit: limit},
 	}) {
 		if err != nil {
-			slog.Warn("reconcile: reading core scan runs failed", "error", err)
+			coreRunsLog.Warn("reconcile: reading core scan runs failed: %s", logger.SanitizeLogValue(err.Error()))
 			core = nil
 			break
 		}
