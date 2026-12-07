@@ -1,7 +1,7 @@
 // file: core/tasks/stores.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: e87dda23-11e8-4a65-9769-3ac16d0b3c05
-// last-edited: 2026-11-10
+// last-edited: 2026-12-07
 
 package tasks
 
@@ -41,6 +41,16 @@ type RunRecord struct {
 	Attempt    int
 	FenceEpoch uint64
 	Yields     int
+	// ClaimDone is Done as it stood when the current attempt was claimed, and
+	// Stalls counts the consecutive restarts that interrupted an attempt which
+	// moved Done no further than that: the restart guard's inputs (resume.go).
+	// A restart that interrupts a run which made progress is not a crash loop,
+	// so it resets Stalls; only Stalls reaching core.tasks.max_attempts fails
+	// the run restart_loop. A queued run is never claimed, so restarts while it
+	// waits touch neither. Both decode zero on a record written before they
+	// existed (codec.JSON, version 1).
+	ClaimDone int `json:",omitempty"`
+	Stalls    int `json:",omitempty"`
 	// FinishOnly marks a run whose next attempt leases no work and runs only
 	// its definition's Finish (a Batch) or AfterApply (a Fixer) over the
 	// stored ledger and marks: the third decision on an awaiting_decision run,
