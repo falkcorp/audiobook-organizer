@@ -1,5 +1,5 @@
 // file: core/kernel/tasks.go
-// version: 1.2.1
+// version: 1.3.0
 // guid: c41f7a09-5d2e-4e83-b6a1-9a0d3f8e7c25
 // last-edited: 2026-12-07
 
@@ -458,6 +458,13 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 		if err := mountTaskRoutes(k.router.CoreGroup(), srv); err != nil {
 			return err
 		}
+		// The journal is a core kind's store: it exists only under the tasks
+		// flip (registerCoreKinds), as Describe's route list says.
+		if k.tasksFlipOn() {
+			if err := k.mountLogRoutes(k.router.CoreGroup()); err != nil {
+				return err
+			}
+		}
 	}
 	kt.defs, kt.exec, kt.sched, kt.server, kt.ops = defs, x, s, srv, ops
 	run := s.RunWindow
@@ -552,6 +559,9 @@ func (k *Kernel) stopTasks(ctx context.Context) error {
 // App.Run must not fail on the second start.
 func (k *Kernel) startCoreServices(ctx context.Context) error {
 	if err := k.startTasks(ctx); err != nil {
+		return err
+	}
+	if err := k.startJournalTap(); err != nil {
 		return err
 	}
 	if k.audit != nil {

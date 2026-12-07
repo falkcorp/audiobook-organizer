@@ -1,7 +1,7 @@
 // file: core/kernel/kernel.go
-// version: 1.3.0
+// version: 1.4.0
 // guid: 2f2f54dc-093c-4cea-9ec3-7078e672dc38
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package kernel is core's boot machinery (06 §6.4.6): the boot-phase runner
 // of 06 §6.5.1, the Registrar and Deps of each module, the collision checks
@@ -301,8 +301,9 @@ type Kernel struct {
 	entries []*entry // every module, in ID order (P1)
 	timings []phaseTiming
 
-	log       *slog.Logger // core's kernel logger
-	logging   *log.Logging // nil when Config.Logger is set
+	log       *slog.Logger   // core's kernel logger
+	logging   *log.Logging   // nil when Config.Logger is set
+	journal   *kernelJournal // the system-log journal; nil unless the tasks switch is on (journal.go)
 	redactor  *log.Redactor
 	provider  *metrics.Provider
 	uiScope   *metrics.Scope // uiMetricsScope; P8 only, single goroutine

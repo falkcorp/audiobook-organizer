@@ -1733,6 +1733,92 @@
         ]
       }
     },
+    "/api/core/v1/system/logs": {
+      "get": {
+        "operationId": "core_listSystemLogs",
+        "summary": "Query the system log journal, newest first",
+        "description": "Filters: level (debug, info, warn or error: that level and above; default debug), module, since and until (RFC 3339; since is inclusive, until exclusive; since after until is 422), q (a case-insensitive substring of the message). cursor is the next_cursor of a previous page; a cursor the journal did not issue is 400 invalid_cursor. limit defaults to 50 and is clamped to 1 to 1000. A caller without core:users.view is not served a record a module flags as naming another user's data, and sees user_id blank on the records it is served. With authentication disabled the route answers 403 interactive_required.",
+        "tags": [
+          "system"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "module",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.CursorPage_RecordView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:system.manage"
+      }
+    },
     "/api/core/v1/tasks/counts": {
       "get": {
         "operationId": "core_getTaskCounts",
@@ -3417,6 +3503,66 @@
                 "trace_id",
                 "reason",
                 "coalesced"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "core.CursorPage_RecordView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "level": {
+                  "type": "string"
+                },
+                "module": {
+                  "type": "string"
+                },
+                "subsystem": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "attrs": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "trace_id": {
+                  "type": "string"
+                },
+                "span_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "time",
+                "level",
+                "module",
+                "subsystem",
+                "message",
+                "attrs"
               ],
               "additionalProperties": false
             }
