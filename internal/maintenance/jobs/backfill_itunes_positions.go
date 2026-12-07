@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/backfill_itunes_positions.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: 19a97553-68fc-4ef6-a326-cc9e694d8698
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package jobs
 
@@ -18,8 +18,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/syncapi/progress"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 func init() { maintenance.Register(&backfillITunesPositionsJob{}) }
@@ -221,8 +221,8 @@ func (j *backfillITunesPositionsJob) Run(ctx context.Context, store maintenance.
 
 	var migrated, noBookmark, notAccepted, unchanged, missingBook, failed, noDuration, bookmarks atomic.Int64
 
-	rep := &absBackfillReporter{ctx: ctx, inner: reporter}
-	runErr := registry.RunItems(ctx, rep, ids, func(_ context.Context, bookID string) error {
+	rep := &absBackfillReporter{inner: reporter}
+	runErr := taskkit.RunItems(ctx, rep, ids, func(_ context.Context, bookID string) error {
 		res := j.migrateOne(store, bookmarkStore, userID, bookID, dryRun)
 		if res.outcome == outcomeMigrated && !res.hadDuration {
 			noDuration.Add(1)
@@ -245,7 +245,7 @@ func (j *backfillITunesPositionsJob) Run(ctx context.Context, store maintenance.
 			failed.Add(1)
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		// Per-book work partitions cleanly by book ID — two workers can never
 		// touch the same (user, book) rows — so the workers need nothing
 		// between THEMSELVES. They still race every other listening-state
@@ -255,7 +255,7 @@ func (j *backfillITunesPositionsJob) Run(ctx context.Context, store maintenance.
 		// a bare sequential loop over the whole library is the pattern behind
 		// this repo's 3-hour single-core stall.
 		Concurrency: BackfillConcurrency(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(i, total int) string { return fmt.Sprintf("book %d/%d", i+1, total) },
 	})
 
