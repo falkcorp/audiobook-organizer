@@ -1,7 +1,7 @@
 // file: core/kernel/identity_mount.go
-// version: 0.2.0
+// version: 0.3.0
 // guid: 91c4e7a2-3b58-4d06-8e1f-0a7d5c92b3e8
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -281,6 +281,9 @@ func (k *Kernel) describeIdentity() error {
 	if k.tasksFlipOn() {
 		if err := describeTaskRoutes(k.router.CoreGroup()); err != nil {
 			return fmt.Errorf("kernel: describe: %w", err)
+		}
+		if err := describeLogRoutes(k.router.CoreGroup()); err != nil {
+			return err
 		}
 	}
 	return mountIdentityRoutes(k.router, identityRoutes{

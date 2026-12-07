@@ -49,6 +49,7 @@ export const coreOperations: readonly OperationInfo[] = [
   { method: "patch", path: "/api/core/v1/settings", operationId: "core_updateSettings", public: false },
   { method: "get", path: "/api/core/v1/settings/schema", operationId: "core_getSettingsSchema", public: false },
   { method: "post", path: "/api/core/v1/system/factory-reset", operationId: "core_factoryReset", public: false },
+  { method: "get", path: "/api/core/v1/system/logs", operationId: "core_listSystemLogs", public: false },
   { method: "get", path: "/api/core/v1/tasks/counts", operationId: "core_getTaskCounts", public: false },
   { method: "get", path: "/api/core/v1/tasks/definitions", operationId: "core_listTaskDefinitions", public: false },
   { method: "get", path: "/api/core/v1/tasks/definitions/{kind}", operationId: "core_getTaskDefinition", public: false },
