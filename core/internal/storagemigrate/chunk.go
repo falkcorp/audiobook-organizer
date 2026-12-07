@@ -1,5 +1,5 @@
 // file: core/internal/storagemigrate/chunk.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: a463dd58-35aa-4d88-86e3-7d8bb405b11c
 // last-edited: 2026-12-07
 
@@ -228,6 +228,9 @@ func (c *chunk) Flush(ctx context.Context) error {
 	c.run.mg.stats.add(c.counts)
 	c.counts = map[string]int64{}
 	c.b = c.run.newBatch()
+	// A committed flush is a unit of work like a chunk: a Step that flushes
+	// many times inside one chunk (M4's big run) asks for start time at each.
+	c.run.r.extend("storage.data_migration " + c.run.mg.m.ID + " flush")
 	return nil
 }
 

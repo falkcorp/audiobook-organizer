@@ -1,5 +1,5 @@
 // file: core/internal/storagemigrate/run.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 98f094d6-2e4a-420d-b36c-e26822f5cc4d
 // last-edited: 2026-12-07
 
@@ -404,6 +404,16 @@ func (run *shardRun) materialize(ctx context.Context, s *shardState) ([]item, er
 // batch reaches ChunkBytes. On any failure nothing of the chunk commits.
 func (run *shardRun) chunk(ctx context.Context, s *shardState, items []item) error {
 	mg, sks := run.mg, run.sks
+	// A Step that scales with the library before it writes (M4's first
+	// Step runs HEAD's whole-store reconcile and its driver scans) reports
+	// its progress units on this ctx (startprogress.Report), and each one
+	// asks for start time through r.extend, which serialises: a unit may be
+	// raised from a page-walk worker. Without the hook those units were
+	// no-ops and the only extension was the chunk's commit, so one long
+	// first Step went minutes without one (rehearsal 3: 258 s of a 300 s
+	// budget).
+	step := "storage.data_migration " + mg.m.ID + " step"
+	ctx = startprogress.With(ctx, func() { run.r.extend(step) })
 	// c.b, not a local: a step's StepWriter.Flush commits the batch and
 	// swaps in a fresh one.
 	c := &chunk{run: run, shard: s, b: run.newBatch(), counts: map[string]int64{}, staged: map[string]struct{}{}, ctx: ctx}
