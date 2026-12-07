@@ -1,7 +1,7 @@
 // file: internal/books/module.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: 1eb7c933-3c90-4be5-a58c-52b621bd1dfe
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package books is ABO's audiobook module and its composition-root glue (04
 // §2.4, 06 §6.11.1 step 2): Module() is the module.Module ABO's main hands
@@ -33,6 +33,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -530,6 +531,11 @@ func (m *booksModule) Register(r *module.Registrar) error {
 			return err
 		}
 	}
+	// The Activity Log's copy of core runs' log lines (05-events §5E.13): what
+	// HEAD's registry mirror wrote before the flip deleted it. Its drain runs
+	// from the server hook's start to before the server's stop, which closes
+	// the activity store.
+	mirror := taskLogMirror(r, srv)
 	if identity != nil {
 		if err := registerAccountLifecycle(deps, srv); err != nil {
 			return err
@@ -607,12 +613,54 @@ func (m *booksModule) Register(r *module.Registrar) error {
 			// afterListen runs the later ones after this hook returned and
 			// the start window closed, where there is nothing to extend.
 			defer steps.SetExtender(nil)
-			return srv.StartHook(ctx, cfg)
+			if mirror == nil {
+				return srv.StartHook(ctx, cfg)
+			}
+			// Before the server's start, which resumes runs whose lines the
+			// mirror copies; a failed start stops it, since the kernel then
+			// stops no later hook.
+			mirror.Start()
+			if err := srv.StartHook(ctx, cfg); err != nil {
+				mirror.Stop()
+				return err
+			}
+			return nil
 		},
 		// HEAD's stop after the listener drained, within the budget left.
 		Stop: srv.StopHook,
 	})
+	if mirror != nil {
+		// After the server hook, so it stops first: the server's stop closes
+		// the activity store the mirror writes to.
+		r.Hook(module.Hook{
+			Name:  string(ID) + ".activity-mirror",
+			Start: func(context.Context) error { return nil },
+			Stop:  func(context.Context) error { mirror.Stop(); return nil },
+		})
+	}
 	return nil
+}
+
+// taskLogMirror subscribes the Activity Log's mirror of core run log lines
+// (core.task.log-appended.v1) under the tasks flip, over srv's activity
+// service, or returns nil when there is no flip or no service. The kind of
+// each run comes from books' task client.
+func taskLogMirror(r *module.Registrar, srv *server.Server) *activity.TaskLogMirror {
+	svc := srv.ActivityService()
+	if !tasksFlipOn() || svc == nil {
+		return nil
+	}
+	kinds := func(ctx context.Context, run tasks.RunID) (tasks.Kind, error) {
+		c := r.Deps().Tasks
+		if c == nil {
+			return "", errNoTaskClient
+		}
+		v, err := c.Get(ctx, run)
+		return v.Kind, err
+	}
+	mirror := activity.NewTaskLogMirror(svc, kinds, r.Deps().Log)
+	r.Subscribe(mirror.Subscription())
+	return mirror
 }
 
 // serveConfig is the ServerConfig Options recorded, or HEAD's defaults.
