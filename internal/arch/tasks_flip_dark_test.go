@@ -1,7 +1,7 @@
 // file: internal/arch/tasks_flip_dark_test.go
-// version: 0.2.0
+// version: 0.3.0
 // guid: 7c41e2a9-3b58-4d06-9f17-5e2a8b0c6d93
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package arch
 
@@ -23,8 +23,9 @@ import (
 //     constant, env var, flag or config read can make it false again;
 //   - the kernel's switch: every non-test write of a TasksBoot field, by
 //     assignment or composite-literal key, anywhere in the repository (root and
-//     core), is one of the two known forwards: books' Options sets it from
-//     tasksFlipOn(), and core/app forwards opts.TasksBoot to the kernel.
+//     core), is one of the known writers: books' Options sets it from
+//     tasksFlipOn(), core/app forwards opts.TasksBoot to the kernel, and the
+//     hello example (its own binary) sets it true.
 //     Anything else could switch core's executor apart from books' predicate.
 //
 // F3-07's rehearsal launcher (.claude/notes/pc-tools/rehearsal/launch.py) detects
@@ -39,9 +40,15 @@ const (
 
 // tasksBootWriters are the non-test writes of a TasksBoot field that may
 // exist: file -> the exact source of the value written.
+//
+// core/examples/hello is the third: a separate binary in core's own module that
+// no books build links (core/ is not imported by the root module's main), and
+// it serves core's tasks so that core.json and the api-client carry the task
+// routes (F5-18 step 5). It cannot switch the books binary's executor.
 var tasksBootWriters = map[string]string{
-	"internal/books/options.go": "tasksFlipOn()",
-	"core/app/app.go":           "opts.TasksBoot",
+	"internal/books/options.go":             "tasksFlipOn()",
+	"core/app/app.go":                       "opts.TasksBoot",
+	"core/examples/hello/cmd/hello/main.go": "true",
 }
 
 // tasksFlipDarkProblems judges the non-test Go files of the repository (path
@@ -170,9 +177,10 @@ func TestTasksFlipGuard_CatchesEachBypass(t *testing.T) {
 		return []byte("package books\n\nimport \"os\"\n\nvar _ = os.Getenv\n\nfunc tasksFlipOn() bool { " + body + " }\n")
 	}
 	clean := map[string][]byte{
-		tasksFlipFile:               flip("return true"),
-		"internal/books/options.go": []byte("package books\nfunc o(ao *Options) { ao.TasksBoot = tasksFlipOn() }\n"),
-		"core/app/app.go":           []byte("package app\nfunc k(opts Options) Config { return Config{TasksBoot: opts.TasksBoot} }\n"),
+		tasksFlipFile:                           flip("return true"),
+		"internal/books/options.go":             []byte("package books\nfunc o(ao *Options) { ao.TasksBoot = tasksFlipOn() }\n"),
+		"core/app/app.go":                       []byte("package app\nfunc k(opts Options) Config { return Config{TasksBoot: opts.TasksBoot} }\n"),
+		"core/examples/hello/cmd/hello/main.go": []byte("package main\nvar o = app.Options{TasksBoot: true}\n"),
 	}
 	with := func(path string, src []byte) map[string][]byte {
 		m := map[string][]byte{}
@@ -199,6 +207,7 @@ func TestTasksFlipGuard_CatchesEachBypass(t *testing.T) {
 		"books writes a constant":         {files: with("internal/books/options.go", []byte("package books\nfunc o(ao *Options) { ao.TasksBoot = true }\n")), want: "internal/books/options.go:2: writes TasksBoot"},
 		"books stops forwarding":          {files: with("internal/books/options.go", []byte("package books\n")), want: "no longer writes TasksBoot"},
 		"core/app forwards a constant":    {files: with("core/app/app.go", []byte("package app\nfunc k(opts Options) Config { return Config{TasksBoot: true} }\n")), want: "core/app/app.go:2: writes TasksBoot"},
+		"hello reads a flag":              {files: with("core/examples/hello/cmd/hello/main.go", []byte("package main\nvar o = app.Options{TasksBoot: on}\n")), want: "core/examples/hello/cmd/hello/main.go:2: writes TasksBoot"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
