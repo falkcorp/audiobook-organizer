@@ -1,7 +1,7 @@
 // file: internal/diagnostics/service.go
-// version: 1.11.2
+// version: 1.11.3
 // guid: d1a9n0st-1cs0-s3rv-1c3z-1pexp0rt001
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package diagnostics
 
@@ -148,6 +148,11 @@ type ExportOptions struct {
 	// Log sees each server log row that would go into logs.json, as Operation
 	// does for operation rows. nil keeps every row whole.
 	Log func(database.SystemActivityLog) (database.SystemActivityLog, bool)
+	// CoreRuns lists the newest task runs that are core's under the tasks flip
+	// (F5-18), which the v2 store never holds, already narrowed to what the
+	// export's requester may read. Written beside the v2 rows, after Operation
+	// judges those. nil: none. A failed listing is said in the bundle, not fatal.
+	CoreRuns func() ([]database.OperationV2Row, error)
 }
 
 // GenerateExport creates a temporary ZIP file containing diagnostic data.
@@ -204,7 +209,7 @@ func (ds *Service) GenerateExport(ctx context.Context, category, description str
 	if category == "error_analysis" || category == "general" {
 		phases = append(phases,
 			phase{"logs", func() error { return ds.writeLogs(zw, opts.Log) }},
-			phase{"operations.json", func() error { return ds.writeOperations(zw, opts.Operation) }},
+			phase{"operations.json", func() error { return ds.writeOperations(zw, opts.Operation, opts.CoreRuns) }},
 		)
 	}
 	if category == "deduplication" || category == "general" {
@@ -438,7 +443,7 @@ func (ds *Service) writeLogs(zw *zip.Writer, redact func(database.SystemActivity
 // redact is ExportOptions.Operation: the rows are dumped whole (params, result
 // and error), which for a Repairs run or a user-merge names other users, so the
 // export asks it for each row before writing.
-func (ds *Service) writeOperations(zw *zip.Writer, redact func(database.OperationV2Row) (database.OperationV2Row, bool)) error {
+func (ds *Service) writeOperations(zw *zip.Writer, redact func(database.OperationV2Row) (database.OperationV2Row, bool), coreRuns func() ([]database.OperationV2Row, error)) error {
 	ops, err := ds.db.ListOperationsV2Since(time.Time{}, 100)
 	if err != nil {
 		ops = []database.OperationV2Row{}
@@ -454,6 +459,15 @@ func (ds *Service) writeOperations(zw *zip.Writer, redact func(database.Operatio
 			}
 		}
 		ops = kept
+	}
+	if coreRuns != nil {
+		runs, cerr := coreRuns()
+		if cerr != nil {
+			if err := WriteRaw(zw, "operations_core_error.txt", []byte("listing core task runs failed: "+cerr.Error()+"\n")); err != nil {
+				return err
+			}
+		}
+		ops = append(ops, runs...)
 	}
 	if err := WriteJSON(zw, "operations.json", ops); err != nil {
 		return err
