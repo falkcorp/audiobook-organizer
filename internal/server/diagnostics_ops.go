@@ -1,7 +1,7 @@
 // file: internal/server/diagnostics_ops.go
-// version: 2.0.0
+// version: 2.0.1
 // guid: 7d8e9f0a-1b2c-3d4e-5f6a-7b8c9d0e1f2a
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // diagnostics_ops holds the narrowing the diagnostics export applies. HEAD's
 // diagnostics.export OperationDef was deleted at the F5-18 flip (step 4a): the
@@ -11,10 +11,16 @@
 package server
 
 import (
+	"context"
+	"strings"
+	"time"
+
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // diagnosticsExportOptionsFor narrows an export to what the account that queued
@@ -51,6 +57,7 @@ func (s *Server) diagnosticsExportOptionsFor(holds func(auth.Permission) bool) d
 			row.ProgressMessage = reader.UserText(row.ProgressMessage)
 			return row, true
 		},
+		CoreRuns: s.diagnosticsCoreRuns(reader.MayReadEveryRepairsOp(), seesUsers),
 		Log: func(l database.SystemActivityLog) (database.SystemActivityLog, bool) {
 			if seesUsers {
 				return l, true
@@ -58,5 +65,56 @@ func (s *Server) diagnosticsExportOptionsFor(holds func(auth.Permission) bool) d
 			l.UserID = ""
 			return l, !activity.NamesOthersUserLog(l.Source, l.Message)
 		},
+	}
+}
+
+// diagnosticsCoreRunLimit is how many of core's newest runs the bundle lists,
+// as it lists the newest 100 v2 rows.
+const diagnosticsCoreRunLimit = 100
+
+// diagnosticsCoreRuns lists core's newest runs of books' kinds for the bundle
+// under the tasks flip (nil off it), narrowed for the requester: no params,
+// result, error or progress text (free text and payloads that can name users,
+// and core's run store is not judged by opaccess's v2 rules); the actor only
+// for a requester with users.manage; a Repairs fixer run only for one who may
+// read every fixer's runs. A run is a row of DefID = its kind.
+func (s *Server) diagnosticsCoreRuns(everyRepairs, seesUsers bool) func() ([]database.OperationV2Row, error) {
+	if s.tasksOnCore == nil || s.taskRows == nil {
+		return nil
+	}
+	return func() ([]database.OperationV2Row, error) {
+		rows := s.taskRows()
+		if rows == nil {
+			return nil, errNoTaskClientForASIN
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		var out []database.OperationV2Row
+		for rec, err := range rows.List(ctx, tasks.RunQuery{RunFilter: tasks.RunFilter{Limit: diagnosticsCoreRunLimit}}) {
+			if err != nil {
+				return out, err
+			}
+			if !everyRepairs && strings.HasPrefix(string(rec.Kind), "books.repairs.") {
+				continue
+			}
+			row := database.OperationV2Row{
+				ID: string(rec.ID), DefID: string(rec.Kind), Status: corerun.Status(rec.State),
+				ProgressCurrent: rec.Done, ProgressTotal: rec.Total, QueuedAt: rec.Created,
+			}
+			if seesUsers && rec.Actor.UserID != "" {
+				u := rec.Actor.UserID
+				row.ActorUserID = &u
+			}
+			if !rec.Started.IsZero() {
+				at := rec.Started
+				row.StartedAt = &at
+			}
+			if !rec.Finished.IsZero() {
+				at := rec.Finished
+				row.CompletedAt = &at
+			}
+			out = append(out, row)
+		}
+		return out, nil
 	}
 }
