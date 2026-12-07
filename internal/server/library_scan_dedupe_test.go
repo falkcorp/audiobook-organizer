@@ -1,7 +1,7 @@
 // file: internal/server/library_scan_dedupe_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9f4c6b21-3ad8-4e70-95b2-1c07de83af64
-// last-edited: 2026-09-08
+// last-edited: 2026-12-07
 
 package server
 
@@ -21,7 +21,7 @@ import (
 //
 // EnqueueOp's ConcurrencyKey dedupe reuses an active op only when the incoming
 // params are BYTE-IDENTICAL to the active row's. library.scan is ResumeRestart,
-// and resumeRestart merges the saved checkpoint (resume_folder_idx /
+// and resumeRestart merges the saved checkpoint (resume_folder_path /
 // resume_item_offset) into the row's params. So once a scan has resumed even
 // once, its stored params can no longer match a fresh enqueue's, the byte
 // comparison fails, and a duplicate is queued. Observed on prod 2026-09-08: a
