@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_split_relink_trashed_test.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: 3b8d5e72-0c4f-4a91-9e26-d71f84a3c6b0
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -32,7 +32,7 @@ import (
 // Methods not overridden are the real store's. Its ModifyBookCredits is the
 // capability the split's writer resolves, so every book goes through it.
 type splitFaultStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	failCommit   string // ModifyBookCredits fails for this book
 	beforeCommit func(bookID string)
 }
@@ -44,7 +44,7 @@ func (f splitFaultStore) ModifyBookCredits(id string, fn func(*database.Book, *d
 	if id == f.failCommit {
 		return nil, database.BookCreditsEdit{}, errors.New("injected ModifyBookCredits failure")
 	}
-	return f.PebbleStore.ModifyBookCredits(id, fn)
+	return f.pebbleAPI.ModifyBookCredits(id, fn)
 }
 
 func newSplitRelinkStore(t *testing.T) *database.PebbleStore {
@@ -122,7 +122,7 @@ func TestAuthorSplitScanOp_KeepsCompositeWhileTrashedBookStillCredits(t *testing
 	require.NoError(t, err)
 	trashed := mkSplitTrashedBook(t, st, composite.ID)
 
-	rep := runSplitScanOp(t, splitFaultStore{PebbleStore: st, failCommit: trashed})
+	rep := runSplitScanOp(t, splitFaultStore{pebbleAPI: st, failCommit: trashed})
 
 	kept, err := st.GetAuthorByID(composite.ID)
 	require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestAuthorSplitScan_RequeueAfterPartialApply(t *testing.T) {
 	done := mkSplitTrashedBook(t, st, composite.ID)
 	stuck := mkSplitTrashedBook(t, st, composite.ID)
 
-	runSplitScanOp(t, splitFaultStore{PebbleStore: st, failCommit: stuck})
+	runSplitScanOp(t, splitFaultStore{pebbleAPI: st, failCommit: stuck})
 
 	kept, err := st.GetAuthorByID(composite.ID)
 	require.NoError(t, err)

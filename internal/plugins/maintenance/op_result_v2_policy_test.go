@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/op_result_v2_policy_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6b3f1e07-9c42-4a58-b0d1-72e845f3c916
-// last-edited: 2026-09-07
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -47,6 +47,11 @@ func TestNoV1OperationResultWrites(t *testing.T) {
 		// Skip this file: it names the forbidden symbol in prose and would
 		// otherwise flag itself.
 		if name == "op_result_v2_policy_test.go" {
+			continue
+		}
+		// Skip the generated pebbleAPI interface: it declares every
+		// PebbleStore method, this one included, and calls none of them.
+		if name == "pebble_api_gen_test.go" {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Clean(name))

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fragment_consolidation_fixer_test.go
-// version: 1.31.7
+// version: 1.31.8
 // guid: 8e2d5b19-6a4c-4f37-b1d8-2c9e7a3f5d60
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -1746,7 +1746,7 @@ func TestFragmentFixer_AlreadyRestoredDemoteKeepsALaterUserPick(t *testing.T) {
 // incumbent read (versionprimary.IncumbentExcept) and the settle pass's
 // own read of the group (RevertService.settleGroup), which then crowns.
 type crownFailsOnce struct {
-	*database.PebbleStore
+	pebbleAPI
 	group string
 	armed atomic.Bool
 	reads atomic.Int32
@@ -1756,7 +1756,7 @@ func (s *crownFailsOnce) GetBooksByVersionGroup(groupID string) ([]database.Book
 	if groupID == s.group && s.reads.Add(1) == 3 && s.armed.CompareAndSwap(true, false) {
 		return nil, errors.New("version group read failed")
 	}
-	return s.PebbleStore.GetBooksByVersionGroup(groupID)
+	return s.pebbleAPI.GetBooksByVersionGroup(groupID)
 }
 
 // TestFragmentFixer_RetryCrownsAfterACrownFailure (F1, F5): the first revert
@@ -1801,7 +1801,7 @@ func TestFragmentFixer_RetryCrownsAfterACrownFailure(t *testing.T) {
 	}
 	require.Equal(t, 1, handOffs, "the apply journals its hand-off")
 
-	failing := &crownFailsOnce{PebbleStore: f.s, group: group}
+	failing := &crownFailsOnce{pebbleAPI: f.s, group: group}
 	failing.armed.Store(true)
 	_, err = audiobooks.NewRevertService(failing).RevertOperation("op-apply")
 	require.Error(t, err, "the first pass's Crown fails")
@@ -3437,7 +3437,7 @@ var errInjectedCut = errors.New("injected cut")
 // its write leaves the journal row standing with nothing written (the two
 // ways a run is cut off between steps). at <= 0 never cuts.
 type cutStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	at, n int
 	hit   bool
 	// history makes each history row an event too (a process that dies
@@ -3458,14 +3458,14 @@ func (c *cutStore) CreateOperationChange(ch *database.OperationChange) error {
 	if err := c.event(); err != nil {
 		return err
 	}
-	return c.PebbleStore.CreateOperationChange(ch)
+	return c.pebbleAPI.CreateOperationChange(ch)
 }
 
 func (c *cutStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
 	if err := c.event(); err != nil {
 		return nil, err
 	}
-	return c.PebbleStore.ModifyBook(id, fn)
+	return c.pebbleAPI.ModifyBook(id, fn)
 }
 
 // ModifyBookCredits is the one commit of a book row with both credit lists (the
@@ -3475,14 +3475,14 @@ func (c *cutStore) ModifyBookCredits(id string, fn func(*database.Book, *databas
 	if err := c.event(); err != nil {
 		return nil, database.BookCreditsEdit{}, err
 	}
-	return c.PebbleStore.ModifyBookCredits(id, fn)
+	return c.pebbleAPI.ModifyBookCredits(id, fn)
 }
 
 func (c *cutStore) ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
 	if err := c.event(); err != nil {
 		return nil, err
 	}
-	return c.PebbleStore.ModifyBookFile(bookID, fileID, fn)
+	return c.pebbleAPI.ModifyBookFile(bookID, fileID, fn)
 }
 
 func (c *cutStore) RecordMetadataChange(r *database.MetadataChangeRecord) error {
@@ -3491,14 +3491,14 @@ func (c *cutStore) RecordMetadataChange(r *database.MetadataChangeRecord) error 
 			return err
 		}
 	}
-	return c.PebbleStore.RecordMetadataChange(r)
+	return c.pebbleAPI.RecordMetadataChange(r)
 }
 
 func (c *cutStore) MoveBookFilesToBook(fileIDs []string, source, target string) error {
 	if err := c.event(); err != nil {
 		return err
 	}
-	return c.PebbleStore.MoveBookFilesToBook(fileIDs, source, target)
+	return c.pebbleAPI.MoveBookFilesToBook(fileIDs, source, target)
 }
 
 // copiesFixtureState is the outcome of a numbered-copies apply, keyed by
@@ -3736,7 +3736,7 @@ func TestFragmentFixer_NumberedCopiesCutAtEveryStep(t *testing.T) {
 			cuts, through := 0, 0
 			for at := fragSweepStart(si, stride); ; at += stride {
 				f, r, closeCut := newCutFixture(t, sh.org, sh.vg)
-				cs := &cutStore{PebbleStore: f.s, at: at, history: full}
+				cs := &cutStore{pebbleAPI: f.s, at: at, history: full}
 				f.applyOp("op-cut", fragFixerID)
 				w := repairs.NewWriter(cs, cs, fragFixerID, "bulk_update", "repairs-").WithJournal(cs, cs, "op-cut").WithCredits(cs)
 				err := newFragmentFixer(f.p).Apply(context.Background(), w, r)

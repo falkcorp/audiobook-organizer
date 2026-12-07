@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/orphan_book_files_test.go
-// version: 1.7.3
+// version: 1.7.4
 // guid: 0bd4f9a2-1c3e-4f5a-8b6c-7d9e0f1a2b3c
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -352,7 +352,7 @@ func TestFindOrphanBookFiles_LetterLeadingBooksOnThePebblePath(t *testing.T) {
 	// The store refuses to write such a row (ErrBookFileOwnerMissing), so it
 	// is added to the file listing the scan reads; the owner set — the thing
 	// under test — still comes from the real Pebble path.
-	scanner := withExtraFileCores{PebbleStore: store, extra: []database.BookFileCore{
+	scanner := withExtraFileCores{pebbleAPI: store, extra: []database.BookFileCore{
 		{ID: "f-ghost", BookID: "Ghost", FilePath: "/lib/orphan-range/ghost.mp3"},
 	}}
 
@@ -375,12 +375,12 @@ func TestFindOrphanBookFiles_LetterLeadingBooksOnThePebblePath(t *testing.T) {
 // withExtraFileCores appends rows to GetAllBookFilesCore, for rows the store
 // will not write (orphans).
 type withExtraFileCores struct {
-	*database.PebbleStore
+	pebbleAPI
 	extra []database.BookFileCore
 }
 
 func (w withExtraFileCores) GetAllBookFilesCore() ([]database.BookFileCore, error) {
-	rows, err := w.PebbleStore.GetAllBookFilesCore()
+	rows, err := w.pebbleAPI.GetAllBookFilesCore()
 	return append(rows, w.extra...), err
 }
 
@@ -388,6 +388,6 @@ func (w withExtraFileCores) GetAllBookFilesCore() ([]database.BookFileCore, erro
 // the retired-aware reader, which the embedded PebbleStore would otherwise
 // answer without the extra rows.
 func (w withExtraFileCores) GetAllBookFilesCoreIncludingRetired() ([]database.BookFileCore, error) {
-	rows, err := w.PebbleStore.GetAllBookFilesCoreIncludingRetired()
+	rows, err := w.pebbleAPI.GetAllBookFilesCoreIncludingRetired()
 	return append(rows, w.extra...), err
 }

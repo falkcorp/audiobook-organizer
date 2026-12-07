@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_split_apply_test.go
-// version: 1.1.5
+// version: 1.1.6
 // guid: 4e8a1c73-b5d2-49f6-8a0e-d37c9f12b6a5
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -271,7 +271,7 @@ func TestAuthorSplitScan_ApplyRelinksConcurrently(t *testing.T) {
 	var inFlight, peak atomic.Int64
 	both := make(chan struct{})
 	var closeOnce sync.Once
-	store := splitFaultStore{PebbleStore: st}
+	store := splitFaultStore{pebbleAPI: st}
 	store.beforeCommit = func(string) {
 		n := inFlight.Add(1)
 		defer inFlight.Add(-1)
@@ -307,23 +307,23 @@ func TestAuthorSplitScan_ApplyRelinksConcurrently(t *testing.T) {
 // splitWriteCounter counts the per-book writes the split makes through the store
 // it is handed: the apply must make exactly one, ModifyBookCredits, for each book.
 type splitWriteCounter struct {
-	*database.PebbleStore
+	pebbleAPI
 	credits, authors, rows atomic.Int64
 }
 
 func (c *splitWriteCounter) ModifyBookCredits(id string, fn func(*database.Book, *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error) {
 	c.credits.Add(1)
-	return c.PebbleStore.ModifyBookCredits(id, fn)
+	return c.pebbleAPI.ModifyBookCredits(id, fn)
 }
 
 func (c *splitWriteCounter) ModifyBookAuthors(id string, fn func([]database.BookAuthor) ([]database.BookAuthor, error)) ([]database.BookAuthor, error) {
 	c.authors.Add(1)
-	return c.PebbleStore.ModifyBookAuthors(id, fn)
+	return c.pebbleAPI.ModifyBookAuthors(id, fn)
 }
 
 func (c *splitWriteCounter) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
 	c.rows.Add(1)
-	return c.PebbleStore.ModifyBook(id, fn)
+	return c.pebbleAPI.ModifyBook(id, fn)
 }
 
 // Each book is written once: its credits and its primary author are the same
@@ -333,7 +333,7 @@ func TestAuthorSplitScan_WritesEachBookInOneCommit(t *testing.T) {
 	composite, err := st.CreateAuthor("Bruce Wayne & Dick Grayson")
 	require.NoError(t, err)
 	books := mkSplitBooks(t, st, composite.ID, 4)
-	counter := &splitWriteCounter{PebbleStore: st}
+	counter := &splitWriteCounter{pebbleAPI: st}
 
 	_, err = runSplit(t, newSplitDeps(counter), `{"dry_run":false}`)
 	require.NoError(t, err)
@@ -406,7 +406,7 @@ func TestAuthorSplitScan_LeavesBookAnotherWriterMovedOffTheComposite(t *testing.
 	books := mkSplitBooks(t, st, composite.ID, 2)
 	moved, kept := books[0], books[1]
 
-	store := splitFaultStore{PebbleStore: st}
+	store := splitFaultStore{pebbleAPI: st}
 	store.beforeCommit = func(id string) {
 		if id != moved {
 			return
@@ -465,7 +465,7 @@ func TestAuthorSplitScan_NoCreditLostWhenTheCommitFails(t *testing.T) {
 				before = creditCounts(t, st, b.ID)
 			}
 
-			rep, err := runSplit(t, newSplitDeps(splitFaultStore{PebbleStore: st, failCommit: b.ID}), `{"dry_run":false}`)
+			rep, err := runSplit(t, newSplitDeps(splitFaultStore{pebbleAPI: st, failCommit: b.ID}), `{"dry_run":false}`)
 			require.NoError(t, err)
 			// Two errors: the book whose commit failed, and the composite the run
 			// refused to delete while that book still names it.

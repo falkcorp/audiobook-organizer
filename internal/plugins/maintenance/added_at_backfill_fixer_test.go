@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/added_at_backfill_fixer_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 6e1b8d24-3a9f-4c57-b0d8-5f2a7c946e31
-// last-edited: 2026-12-03
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -422,7 +422,7 @@ func TestAddedAtBackfill_OperationRevertRestoresAddedAt(t *testing.T) {
 // counting per-book journal reads and one-pass scans, with the
 // opchange_by_book index reported usable or not.
 type aaCountingHist struct {
-	*database.PebbleStore
+	pebbleAPI
 	indexed   atomic.Bool
 	bookReads atomic.Int32
 	scans     atomic.Int32
@@ -430,12 +430,12 @@ type aaCountingHist struct {
 
 func (h *aaCountingHist) GetBookChanges(id string) ([]*database.OperationChange, error) {
 	h.bookReads.Add(1)
-	return h.PebbleStore.GetBookChanges(id)
+	return h.pebbleAPI.GetBookChanges(id)
 }
 
 func (h *aaCountingHist) ScanOperationChanges(fn func(*database.OperationChange) error) error {
 	h.scans.Add(1)
-	return h.PebbleStore.ScanOperationChanges(fn)
+	return h.pebbleAPI.ScanOperationChanges(fn)
 }
 
 func (h *aaCountingHist) OpChangeByBookIndexUsable() bool { return h.indexed.Load() }
@@ -479,7 +479,7 @@ func TestAddedAtBackfill_JournalReadsFollowTheIndex(t *testing.T) {
 	}
 	run := func(t *testing.T, indexed bool) (*aaLibrary, *aaCountingHist, *addedAtBackfillFixer, *repairs.PlanResult, map[string]repairs.Row) {
 		l := newAALibrary(t)
-		h := &aaCountingHist{PebbleStore: l.st}
+		h := &aaCountingHist{pebbleAPI: l.st}
 		h.indexed.Store(indexed)
 		f := newAddedAtBackfillFixer(&Plugin{deps: aaHistDeps{fakeDeps: fakeDeps{store: l.st}, hist: h}})
 		res, rows := l.plan(t, f)
@@ -517,7 +517,7 @@ func TestAddedAtBackfill_JournalReadsFollowTheIndex(t *testing.T) {
 // rowOf is the copy (state organized) titled title, for comparing two fixtures.
 func (h *aaCountingHist) rowOf(t *testing.T, title string) string {
 	t.Helper()
-	all, err := h.PebbleStore.GetAllBooksCore(0, 0)
+	all, err := h.pebbleAPI.GetAllBooksCore(0, 0)
 	require.NoError(t, err)
 	for i := range all {
 		if all[i].Title == title && all[i].LibraryState != nil && *all[i].LibraryState == "organized" {
