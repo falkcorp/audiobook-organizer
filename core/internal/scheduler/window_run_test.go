@@ -1,5 +1,5 @@
 // file: core/internal/scheduler/window_run_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 3f5b8f0e-8a7d-4c1e-b6f2-9d0a4e7c2b13
 // last-edited: 2026-12-07
 
@@ -34,10 +34,7 @@ type fakeHost struct {
 	outcomes map[tasks.Kind]tasks.Outcome
 	awaitErr error
 	onAwait  func(k tasks.Kind)
-	// before runs in the body, before runWindow: a change made here lands
-	// between the run's fire and its run, whenever the executor dispatches it.
-	before  func()
-	awaited []tasks.Kind
+	awaited  []tasks.Kind
 }
 
 func (h *fakeHost) Context() context.Context { return h.ctx }
