@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g4_test.go
-// version: 1.2.17
+// version: 1.2.18
 // guid: 952f6abf-08d2-41bd-aec8-95b8a3f39bd9
 // last-edited: 2026-12-07
 
@@ -181,6 +181,31 @@ func (zeroT6G4Store) GetAllBooksCore(a0 int, a1 int) ([]database.BookCore, error
 
 func (zeroT6G4Store) GetAllBooksFullFrom(a0 string, a1 int) ([]database.Book, error) {
 	var r0 []database.Book
+	return r0, nil
+}
+
+func (zeroT6G4Store) GetAllSeries() ([]database.Series, error) {
+	var r0 []database.Series
+	return r0, nil
+}
+
+func (zeroT6G4Store) GetAuthorByID(a0 int) (*database.Author, error) {
+	var r0 *database.Author
+	return r0, nil
+}
+
+func (zeroT6G4Store) GetBookAuthors(a0 string) ([]database.BookAuthor, error) {
+	var r0 []database.BookAuthor
+	return r0, nil
+}
+
+func (zeroT6G4Store) GetBookNarrators(a0 string) ([]database.BookNarrator, error) {
+	var r0 []database.BookNarrator
+	return r0, nil
+}
+
+func (zeroT6G4Store) GetNarratorByID(a0 int) (*database.Narrator, error) {
+	var r0 *database.Narrator
 	return r0, nil
 }
 
@@ -904,6 +929,12 @@ var t6g4Expected = t6g4DeriveWrites([]t6g4Want{
 		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"UpdateBookFile"}, helpReworded: true},
 	{kind: introTranscribeKind, head: func(p *Plugin) sdk.OperationDef { return p.introTranscribeDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"ClearIntroTimeouts", "ModifyBook", "OpenWhisperJournal", "RecordIntroTimeout"}, outside: []ops.Resource{ops.ResFiles}, noLive: true, helpReworded: true},
+	// chapters-verify (F5-18 step 4c): HEAD declares no Writes, but its live run
+	// appends to and forgets from the whisper journal, which the native kind
+	// opens through the gated writer. FromZero (HEAD Requeue): the owner's
+	// restart rule (re-run what is safe to re-run); a verdict-only run is.
+	{kind: chaptersVerifyKind, head: func(p *Plugin) sdk.OperationDef { return p.chaptersVerifyDef() },
+		resume: tasks.ResumeFromZero, calls: []string{"OpenWhisperJournal"}, noLive: true, helpReworded: true},
 })
 
 // t6g4PkgOpsResources is pkg/ops's resource vocabulary: the string value of every
@@ -1345,12 +1376,12 @@ func TestT6G4Kinds_RefuseModeKeys(t *testing.T) {
 			}
 		})
 	}
-	// 12 kinds (the 9 that write and the 3 batch parents, which decode the same
+	// 13 kinds (the 10 that write and the 3 batch parents, which decode the same
 	// params and refuse the same keys) x (3 values for the first spelling + 1 each
 	// for the other two) x 3 keys: a kind dropping out of the table would shrink
 	// this. The children refuse them too (TestBatchChildren_RefuseModeKeys).
-	if want := 12 * 3 * (3 + 1 + 1); refused != want {
-		t.Errorf("exercised %d refusals, want %d (12 writing kinds x 3 keys x 5 spellings/values)", refused, want)
+	if want := 13 * 3 * (3 + 1 + 1); refused != want {
+		t.Errorf("exercised %d refusals, want %d (13 writing kinds x 3 keys x 5 spellings/values)", refused, want)
 	}
 }
 
