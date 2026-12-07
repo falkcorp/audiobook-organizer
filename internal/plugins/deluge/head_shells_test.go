@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/head_shells_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5b7e1c94-2d38-4a6f-8e05-c9a3f1d6b27e
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package deluge
 
@@ -128,7 +128,7 @@ func (p *headPlugin) pathUpdateDef() sdk.OperationDef {
 		Plugin:          "deluge",
 		DisplayName:     "Update Deluge torrent path",
 		Description:     pathUpdateHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "deluge.path-update",
 		Cancellable:     false,

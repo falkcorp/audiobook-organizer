@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/reports_prune.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 6f0c5b0e-2d57-4a39-9a41-3c8e1f7a52d4
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -116,7 +116,7 @@ func (p *Plugin) reportsPruneDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Prune old op reports",
 		Description:     reportsPruneHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  ReportsPruneDefID,
 		Cancellable:     true,
@@ -180,7 +180,9 @@ func (p *Plugin) reportsPruneNative(deps t6g7Deps, sched func(tasks.Kind) *tasks
 	c.Help = reportsPruneHelp
 	// The prune os.Remove-s report files under {root}/.reports and writes no row.
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResFiles)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: retention is recomputed from the files that remain, so
+	// a re-run removes only what is still past it.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books." + ReportsPruneDefID)
 	c.Timeout = time.Hour

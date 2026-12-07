@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/metadata_cache_reap.go
-// version: 1.3.4
+// version: 1.3.5
 // guid: 6b1f9d47-3c82-4e05-9a71-d84c2f60e5b3
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package maintenance — REAPER for metadata_cache rows whose book is gone.
 //
@@ -160,11 +160,10 @@ func (p *Plugin) metadataCacheReapDef() sdk.OperationDef {
 			"resolve and are never reaped. Default dry-run; pass {\"apply\": true} to delete.",
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.metadata-cache-reap",
-		// ResumeDrop: this op WRITES, and a delete pass interrupted midway must
-		// not silently pick itself back up. Re-running is safe and idempotent —
-		// a reaped row is gone, so it is simply not selected again — so dropping
-		// costs progress, not correctness.
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRequeue: a delete pass interrupted by a restart re-runs from the
+		// start. That is safe and idempotent — a reaped row is gone, so it is simply
+		// not selected again, and each book is re-resolved at delete time.
+		ResumePolicy: sdk.ResumeRequeue,
 		// LivenessRunItems: both phases go through registry.RunItems. The
 		// pre-RunItems prologue is a single ListMetadataCacheKeys over ~14k rows,
 		// an order of magnitude smaller than the 532k-row sweep that

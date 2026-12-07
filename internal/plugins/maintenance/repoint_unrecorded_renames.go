@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/repoint_unrecorded_renames.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 5a0e7c38-2d94-4b1f-8e63-c4f9b2a17d05
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // Repoints rows whose file a rename MOVED ON DISK but whose new path the
 // rename could not write to the database, even after retrying.
@@ -114,7 +114,7 @@ func (p *Plugin) repointUnrecordedRenamesDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Repoint unrecorded renames",
 		Description:     repointUnrecordedRenamesHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.repoint-unrecorded-renames",
 		Cancellable:     true,
@@ -212,7 +212,9 @@ func (p *Plugin) repointUnrecordedRenamesNative(deps t6g7Deps, sched func(tasks.
 	c.Help = repointUnrecordedRenamesHelp
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBookFile"],
 		t6WriterResources["ModifyBook"], t6WriterResources["SetUserPreferenceForUser"])...)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: the write is a compare-and-write, and a record whose row
+	// already holds new_path is only blanked, so a re-run writes nothing twice.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.repoint-unrecorded-renames")
 	c.Timeout = 30 * time.Minute

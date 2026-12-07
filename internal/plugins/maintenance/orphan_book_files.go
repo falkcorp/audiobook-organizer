@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/orphan_book_files.go
-// version: 2.4.2
+// version: 2.4.3
 // guid: 9d2c4f6a-8e1b-4c5d-9a7b-3e5f1a2c4b6d
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -49,7 +49,7 @@ func (p *Plugin) orphanBookFilesCleanupDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Orphan book_file scan",
 		Description:     orphanBookFilesCleanupHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "maintenance.orphan-book-files-cleanup",
 		Cancellable:     true,
@@ -113,7 +113,8 @@ func (p *Plugin) orphanBookFilesCleanupNative(deps t6g6Deps, sched func(tasks.Ki
 	c.Title = "Orphan book_file scan"
 	c.Help = orphanBookFilesCleanupHelp
 	c.Effects = tasks.ReadOnly()
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: report-only, so a re-run is just the count again.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.maintenance.orphan-book-files-cleanup")
 	c.Timeout = 30 * time.Minute

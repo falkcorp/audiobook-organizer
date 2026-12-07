@@ -1,5 +1,5 @@
 // file: internal/server/itunes_ops.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 4b7e9f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
 // last-edited: 2026-12-07
 
@@ -100,10 +100,12 @@ func (s *Server) itunesImportDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         4 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  itunesImportOpID,
-		Permissions:     []auth.Permission{auth.PermIntegrationsManage},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkITunes},
+		// ResumeRequeue: the importer links instead of creating for anything already
+		// imported, and its own checkpoint (keyed by the run id) lets a re-run skip ahead.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: itunesImportOpID,
+		Permissions:    []auth.Permission{auth.PermIntegrationsManage},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkITunes},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p itunesImportOpParams
 			if len(rawParams) > 0 {

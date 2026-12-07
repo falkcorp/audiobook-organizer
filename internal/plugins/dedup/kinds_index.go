@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_index.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 0c0d3b8a-6e5d-4e73-9a38-2b4f3f4d9a11
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -81,8 +81,9 @@ func (p *Plugin) buildISBNIndexNative(d IndexKindDeps, sched func(tasks.Kind) *t
 	// to its row family (books, per ops.ResIndexes' doc), and SetISBNIndexBuilt
 	// is SetSetting (settings). The scan reads books (GetAllBooksCore).
 	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResSettings)...)
-	// HEAD Drop: the body keeps no checkpoint; a re-run rescans (idempotent).
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): the body keeps no checkpoint; a re-run
+	// rescans the library and rewrites the same index rows (idempotent).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityHigh
 	c.ConcurrencyKey = tasks.Key("books.dedup.build-isbn-index")
 	c.Timeout = 60 * time.Minute
@@ -161,8 +162,9 @@ func (p *Plugin) bookfileSegDropNative(d IndexKindDeps, sched func(tasks.Kind) *
 	// deletes their book_file_acoustid: index entries (book_files); SetSetting
 	// writes the done flag (settings).
 	c.Effects = tasks.Writes(res(ops.ResBookFiles, ops.ResSettings)...)
-	// HEAD Drop: the sweep keeps no checkpoint; rewritten rows are fast-skipped on a re-run.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): the sweep keeps no checkpoint;
+	// rewritten rows are fast-skipped on a re-run.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.bookfile-seg-drop")
 	c.Timeout = 60 * time.Minute
@@ -204,7 +206,9 @@ func (p *Plugin) purgeLegacyFPNative(d IndexKindDeps, sched func(tasks.Kind) *ta
 	// (embeddings); SetSetting writes the done flag (settings). Reads: the book
 	// and book-file scans (GetAllBooksCore, GetBookByID, GetAllBookFilesCore).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings, ops.ResSettings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): a status flip on pending rows, never a
+	// delete; rows already flipped no longer match on a re-run.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityHigh
 	c.ConcurrencyKey = tasks.Key("books.dedup.purge-legacy-fp-candidates")
 	c.Timeout = 30 * time.Minute

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/label_refinement_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 8c3f1a95-2e7d-4b60-9a14-6d0b5e8c2f73
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -124,8 +124,8 @@ func TestLabelRefinementDefShape(t *testing.T) {
 	if found.ProgressTimeout < 15*time.Minute {
 		t.Errorf("ProgressTimeout = %v, want >= 15m: Follow only relays progress the child writes", found.ProgressTimeout)
 	}
-	if found.Liveness != sdk.LivenessManual || found.ResumePolicy != sdk.ResumeDrop {
-		t.Errorf("Liveness = %v, ResumePolicy = %v, want LivenessManual and ResumeDrop", found.Liveness, found.ResumePolicy)
+	if found.Liveness != sdk.LivenessManual || found.ResumePolicy != sdk.ResumeRequeue {
+		t.Errorf("Liveness = %v, ResumePolicy = %v, want LivenessManual and ResumeRequeue", found.Liveness, found.ResumePolicy)
 	}
 	if !found.Cancellable || found.Timeout != 2*time.Hour || found.ConcurrencyKey != LabelRefinementDefID {
 		t.Errorf("def = %+v", *found)

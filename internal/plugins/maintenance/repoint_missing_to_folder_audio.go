@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/repoint_missing_to_folder_audio.go
-// version: 1.8.3
+// version: 1.8.4
 // guid: 5169412c-6469-4f70-9073-b544025dd08e
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // Package maintenance — maintenance.repoint-missing-to-folder-audio.
 //
@@ -461,9 +461,10 @@ func (p *Plugin) repointMissingToFolderAudioDef() sdk.OperationDef {
 		// rewrites book_file rows (fs-regroup-xml looks a path up and then
 		// creates a row for it).
 		Writes: []sdk.Resource{sdk.ResBookFiles},
-		// A write op interrupted midway must not resume itself; a re-run is
-		// safe (a repointed row is no longer missing, so it is not selected).
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRequeue: an apply interrupted by a restart re-runs from the start.
+		// That is safe: each book is written in one UpdateBookFiles call, and a
+		// repointed row is no longer missing, so it is not selected again.
+		ResumePolicy: sdk.ResumeRequeue,
 		Cancellable:  true,
 		// The prologue (every book_file row, every book page) runs before the
 		// first RunItems tick, like missing-file-repoint's; all three phases
@@ -519,9 +520,10 @@ func (p *Plugin) repointMissingToFolderAudioNative(deps t6g7Deps, sched func(tas
 	// report is a file written in Preview too.
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["UpdateBookFiles"],
 		[]ops.Resource{ops.ResFiles})...)...)
-	// HEAD: ResumeDrop. A write op interrupted midway must not resume itself; a
-	// re-run is safe, because a repointed row is no longer missing.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): a book is written in one
+	// UpdateBookFiles call and a repointed row is no longer missing, so a re-run
+	// skips it; the per-op report file is simply overwritten.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.repoint-missing-to-folder-audio")
 	// HEAD refuses a live repoint while a library scan is queued or running; a

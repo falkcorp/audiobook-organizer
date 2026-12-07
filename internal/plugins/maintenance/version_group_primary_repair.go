@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/version_group_primary_repair.go
-// version: 1.5.10
+// version: 1.5.11
 // guid: 1cfccfec-8289-4d6a-8e2f-8a935d9ca4a5
 // last-edited: 2026-12-07
 
@@ -309,7 +309,7 @@ func (p *Plugin) versionGroupPrimaryRepairDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Version-group primary repair",
 		Description:     vgPrimaryRepairHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.version-group-primary-repair",
 		Cancellable:     true,
@@ -510,7 +510,9 @@ func (p *Plugin) versionGroupPrimaryRepairNative(deps t6g7Deps, sched func(tasks
 	c.Title = "Version-group primary repair"
 	c.Help = vgPrimaryRepairHelp
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBook"], t6WriterResources["RecordMetadataChange"])...)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: groups already correct are not candidates and each
+	// flag write is guarded by a changed-since-plan check.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.version-group-primary-repair")
 	c.Timeout = 2 * time.Hour

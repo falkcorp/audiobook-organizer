@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/kinds_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 12a92dd8-393d-4645-83f1-f2143d4d0e31
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package deluge
 
@@ -106,7 +106,7 @@ func delugeRows() []kindRow {
 		},
 		{
 			HeadID: "deluge.path-update", Title: "Update Deluge torrent path",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: time.Minute,
 			HeadKey: "deluge.path-update",
 			Writes:  []ops.Resource{ops.ResFiles},

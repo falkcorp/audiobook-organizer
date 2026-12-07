@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/nightly_compact_activity_log.go
-// version: 1.4.3
+// version: 1.4.4
 // guid: 0b7e4d92-5c1a-4f38-9e26-d8a3f17c6b45
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -55,7 +55,8 @@ const nightlyCompactActivityLogHelp = "Collapses every activity entry from befor
 // TIMEOUT 6h, like the manual op: a production backlog of ~5.9M rows drains at
 // ~10k rows/min, so the first nights are catch-up nights. Each chunk commits
 // atomically (CompactByDay), so a run cut off by the timeout
-// leaves nothing half-done and the next night resumes from the data.
+// leaves nothing half-done and the next night resumes from the data; a run cut
+// off by a restart re-runs from the start and continues from the data the same way.
 //
 // CONCURRENCY. Shares the cleanup-activity-log key with the manual op and the
 // midnight cleanup, so no two of them ever touch activity rows at once.
@@ -68,7 +69,7 @@ func (p *Plugin) nightlyCompactActivityLogDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Nightly activity compaction (00:10 local)",
 		Description:     nightlyCompactActivityLogHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.cleanup-activity-log",
 		Cancellable:     true,
@@ -118,7 +119,9 @@ func (p *Plugin) nightlyCompactActivityLogNative(deps t6g6Deps, sched func(tasks
 	c.Title = "Nightly activity compaction (00:10 local)"
 	c.Help = nightlyCompactActivityLogHelp
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResActivity)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: each chunk folds and deletes its entries in one batch,
+	// so the data is the cursor and a re-run continues where the cut-off run stopped.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.cleanup-activity-log")
 	c.Timeout = 6 * time.Hour

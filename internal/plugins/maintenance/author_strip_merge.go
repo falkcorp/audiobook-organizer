@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_strip_merge.go
-// version: 1.19.1
+// version: 1.19.2
 // guid: dbd16a1f-eada-4c33-b5c4-6a61ce342396
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -452,10 +452,10 @@ func (p *Plugin) authorStripMergeDef() sdk.OperationDef {
 		Plugin:      "maintenance",
 		DisplayName: "Strip author numbering and merge",
 		Description: authorStripMergeHelp,
-		// ResumeDrop, not Requeue: this deletes rows, and a half-finished run
-		// that silently resumes after a restart is harder to reason about than
-		// one that stops and is re-triggered. Re-running is cheap and idempotent.
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: re-running is cheap and idempotent. The plan is recomputed
+		// from current rows, so authors already stripped or merged are not planned
+		// again. A restarted run can mutate up to `limit` more rows, each a journaled repair.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.author-strip-merge",
 		Cancellable:     true,
@@ -587,7 +587,8 @@ func (p *Plugin) authorStripMergeNative(deps t6g1Deps, sched func(tasks.Kind) *t
 	// whose shared row (kinds_resources.go) also stamps the metadata cache stale on an
 	// identity change and stages the ident: rows (`indexes`).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: see the def (the plan is recomputed from current rows).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.author-strip-merge")
 	c.Timeout = 60 * time.Minute

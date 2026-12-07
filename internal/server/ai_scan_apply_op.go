@@ -1,5 +1,5 @@
 // file: internal/server/ai_scan_apply_op.go
-// version: 1.6.1
+// version: 1.6.2
 // guid: 2d9f4b80-7a13-4c65-8e0b-5f31a6c92d74
 // last-edited: 2026-12-07
 
@@ -605,12 +605,11 @@ func (s *Server) aiScanApplyDef() opsregistry.OperationDef {
 		// Interactive: a person pressed Apply and is waiting on it.
 		NoWarmupWait: true,
 		Timeout:      2 * time.Hour,
-		// RESUME AUDIT 2026-10-13: ResumeDrop, the same as entities.author-merge
-		// whose merge loop this runs. A restart that re-ran the op would re-issue
-		// merges for authors already deleted, a path the author-merge audit could
-		// not prove is a no-op; the interrupted run is surfaced for the user to
-		// re-issue, and the results it had already marked applied are skipped.
-		ResumePolicy: opsregistry.ResumeDrop,
+		// ResumeRequeue (was ResumeDrop, RESUME AUDIT 2026-10-13; re-audited
+		// 2026-12-07): results already marked applied are skipped, and for the
+		// in-flight one mergeAuthorsInto counts an id already tombstoned into the
+		// same keep as merged, so a re-run never merges twice.
+		ResumePolicy: opsregistry.ResumeRequeue,
 		// The SAME key as entities.author-merge: both rewrite book_authors and
 		// delete authors, and the registry serializes runs that share a key, so an
 		// Authors-view merge cannot interleave with this one on the same rows.

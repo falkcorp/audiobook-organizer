@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/regroup_shattered_ai.go
-// version: 1.14.5
+// version: 1.14.6
 // guid: 8b3e6d21-4f97-4c05-a1d8-2e7b9c0f5a63
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.regroup-shattered-ai (PR-B1).
 //
@@ -131,7 +131,7 @@ func (p *Plugin) regroupShatteredAIDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Regroup shattered books (review-queue producer)",
 		Description:     regroupShatteredAIHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.regroup-shattered-ai",
 		Cancellable:     true,
@@ -211,7 +211,9 @@ func (p *Plugin) regroupShatteredAINative(deps t6g6Deps, sched func(tasks.Kind) 
 	c.Title = "Regroup shattered books (review-queue producer)"
 	c.Help = regroupShatteredAIHelp
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResReviewItems)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: holds are upserted on a stable DedupKey, so a re-run
+	// never duplicates a hold or resurfaces one a human decided.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.regroup-shattered-ai")
 	c.Timeout = 120 * time.Minute

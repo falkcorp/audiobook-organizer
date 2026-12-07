@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/file_provenance_export.go
-// version: 1.2.7
+// version: 1.2.8
 // guid: 08ef35af-5704-459a-aeec-e88245abde52
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -179,9 +179,9 @@ func (p *Plugin) fileProvenanceExportDef() sdk.OperationDef {
 			"{\"apply\": true} to write.",
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.file-provenance-export",
-		// ResumeDrop: the cursor is durable, so a dropped run loses no ground —
-		// the next run picks up exactly where the last committed one stopped.
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRequeue: the cursor is durable, so a re-run after a restart loses no
+		// ground — it picks up exactly where the last committed append stopped.
+		ResumePolicy: sdk.ResumeRequeue,
 		Liveness:     sdk.LivenessRunItems,
 		// With apply=true this appends JSONL to the caller's path (CapFilesWrite)
 		// and advances the durable export cursor in the database
@@ -244,9 +244,11 @@ func (p *Plugin) fileProvenanceExportKind(deps t6g4Deps, sched *tasks.Schedule) 
 			"(the default) appends nothing, start in live mode to write.",
 		// Appends the ledger to a JSONL file on disk (files) and moves the export
 		// cursor in the provenance keyspace, declared as t6g4ResProvenance.
-		Effects:        tasks.Writes(t6g4Res(t6g4ResProvenance, ops.ResFiles)...),
-		Perms:          taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
-		Resume:         tasks.ResumeDrop,
+		Effects: tasks.Writes(t6g4Res(t6g4ResProvenance, ops.ResFiles)...),
+		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
+		// FromZero after a restart: the export cursor is durable, so a re-run starts where
+		// the last committed append stopped (a re-appended window collapses on seq).
+		Resume:         tasks.ResumeFromZero,
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books.maintenance.file-provenance-export"),
 		// HEAD declares no Timeout (the registry's own default applies); the

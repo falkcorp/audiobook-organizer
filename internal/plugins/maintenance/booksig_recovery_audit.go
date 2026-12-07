@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/booksig_recovery_audit.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 5f2a7c14-9b3e-4d6a-8e1f-2c0d5a9b7e34
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -99,7 +99,7 @@ func (p *Plugin) bookSigRecoveryAuditDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     t6g2BookSigRecoveryAuditTitle,
 		Description:     t6g2BookSigRecoveryAuditHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  t6g2BookSigRecoveryAuditID,
 		Cancellable:     true,
@@ -455,8 +455,10 @@ func t6g2BookSigRecoveryAuditMeta() t6g2Meta {
 		// effects say what the apply does (R7: preview is supported). The write is
 		// ModifyBook, whose shared row (kinds_resources.go) also stamps the metadata
 		// cache stale on an identity change and stages the ident: rows.
-		Effects:  tasks.Writes(t6g2Res(t6WriterResources["ModifyBook"]...)...),
-		Resume:   tasks.ResumeDrop,
+		Effects: tasks.Writes(t6g2Res(t6WriterResources["ModifyBook"]...)...),
+		// FromZero after a restart: apply restores only fields still empty at write
+		// time, so books restored before the restart drop out of a re-run.
+		Resume:   tasks.ResumeFromZero,
 		Priority: tasks.PriorityLow,
 		Timeout:  60 * time.Minute,
 		Key:      t6g2BookSigRecoveryAuditID,

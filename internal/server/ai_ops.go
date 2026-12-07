@@ -1,5 +1,5 @@
 // file: internal/server/ai_ops.go
-// version: 1.12.1
+// version: 1.12.2
 // guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
 // last-edited: 2026-12-07
 
@@ -99,10 +99,12 @@ func (s *Server) aiAuthorReviewDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         2 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  handlers.AIAuthorReviewDefID,
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkOpenAI},
+		// ResumeRequeue: the review writes no store row, so a re-run after a restart only
+		// repeats the AI calls.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: handlers.AIAuthorReviewDefID,
+		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkOpenAI},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p handlers.AIReviewOpParams
 			if len(rawParams) > 0 {

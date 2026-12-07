@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/cover_ops.go
-// version: 1.2.6
+// version: 1.2.7
 // guid: e5a3c8f2-1d7b-4e96-8c40-6b2f9d1a7e35
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — ops maintenance.folder-cover-backfill and
 // maintenance.cover-text-read.
@@ -209,7 +209,9 @@ func (p *Plugin) folderCoverBackfillDef() sdk.OperationDef {
 			"images under 200 px or named back/spine/disc/etc. are skipped; BMP is stored as JPEG). Never replaces a cover " +
 			"or touches a locked cover, and in a folder shared by several books only an image named after the book's own file is used. " +
 			"Default dry-run previews; set dry_run=false to apply (refused while a library scan runs).",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: it never replaces a cover, so books covered before the restart are
+		// skipped on a re-run.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.folder-cover-backfill",
 		Writes:          []sdk.Resource{sdk.ResBooks},
@@ -435,7 +437,9 @@ func (p *Plugin) coverTextReadDef() sdk.OperationDef {
 			"Needs ai_endpoints_routing on and a pool row ticked for llm.cover_art_vision with the vision feature. " +
 			"Resumable: images already read with the current prompt are skipped (force=true re-reads). " +
 			"Default dry-run counts the images; set dry_run=false to read them.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: images already read with the current prompt are skipped, so a
+		// re-run pays only for the rest (force=true re-reads every image).
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.cover-text-read",
 		Cancellable:     true,

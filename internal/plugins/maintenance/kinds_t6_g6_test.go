@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g6_test.go
-// version: 1.4.8
+// version: 1.4.9
 // guid: 5e2b8f4a-91c6-4d03-b7a5-2c8e60f1d9a7
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -666,26 +666,26 @@ func TestT6G6Kinds_MatchHEADDefs(t *testing.T) {
 	}
 	cpu := func(f func() tasks.Parallelism) *tasks.Parallelism { v := f(); return &v }
 	rows := []row{
-		{head: p.nightlyCompactActivityLogDef(), resume: tasks.ResumeDrop, timeout: 6 * time.Hour},
+		{head: p.nightlyCompactActivityLogDef(), resume: tasks.ResumeFromZero, timeout: 6 * time.Hour},
 		{head: p.opChangeBookIndexRebuildDef(), resume: tasks.ResumeContinue, timeout: 60 * time.Minute},
 		{head: p.optimizeDef(), resume: tasks.ResumeContinue, timeout: tasks.MaxTimeout},
-		{head: p.orphanBookFilesCleanupDef(), resume: tasks.ResumeDrop, timeout: 30 * time.Minute},
-		{head: p.orphanBookFilesRepointPlanDef(), resume: tasks.ResumeDrop, timeout: 30 * time.Minute,
+		{head: p.orphanBookFilesCleanupDef(), resume: tasks.ResumeFromZero, timeout: 30 * time.Minute},
+		{head: p.orphanBookFilesRepointPlanDef(), resume: tasks.ResumeFromZero, timeout: 30 * time.Minute,
 			par: cpu(orphanBookFilesRepointPlanParallelism), wantPar: "cpu"},
-		{head: p.probeDirectoryBooksDef(), resume: tasks.ResumeDrop, timeout: 120 * time.Minute,
+		{head: p.probeDirectoryBooksDef(), resume: tasks.ResumeFromZero, timeout: 120 * time.Minute,
 			par: cpu(probeDirectoryBooksParallelism), wantPar: "cpu"},
-		{head: p.recompactActivityDigestsDef(), resume: tasks.ResumeDrop, timeout: 60 * time.Minute},
+		{head: p.recompactActivityDigestsDef(), resume: tasks.ResumeFromZero, timeout: 60 * time.Minute},
 		{head: p.itunesHealDef(), resume: tasks.ResumeFromZero, timeout: 60 * time.Minute},
-		{head: p.recoverMissingFilesDef(), resume: tasks.ResumeDrop, timeout: 4 * time.Hour,
+		{head: p.recoverMissingFilesDef(), resume: tasks.ResumeFromZero, timeout: 4 * time.Hour,
 			par: cpu(recoverMissingFilesParallelism), wantPar: "fixed(24): "},
-		{head: p.regroupShatteredAIDef(), resume: tasks.ResumeDrop, timeout: 120 * time.Minute,
+		{head: p.regroupShatteredAIDef(), resume: tasks.ResumeFromZero, timeout: 120 * time.Minute,
 			par: cpu(regroupShatteredAIParallelism), wantPar: "cpu"},
-		{head: p.relinkUnlinkedBooksDef(), resume: tasks.ResumeDrop, timeout: 120 * time.Minute,
+		{head: p.relinkUnlinkedBooksDef(), resume: tasks.ResumeFromZero, timeout: 120 * time.Minute,
 			par: cpu(relinkUnlinkedBooksParallelism), wantPar: "cpu"},
-		{head: p.repairMergedUserStateDef(), resume: tasks.ResumeDrop, timeout: 30 * time.Minute},
+		{head: p.repairMergedUserStateDef(), resume: tasks.ResumeFromZero, timeout: 30 * time.Minute},
 		{head: p.repairTranscribeStatusDef(), resume: tasks.ResumeFromZero, timeout: 2 * time.Hour,
 			par: cpu(repairTranscribeStatusParallelism), wantPar: "fixed(8): "},
-		{head: p.repointBookFileRowsDef(), resume: tasks.ResumeDrop, timeout: p.repointBookFileRowsDef().Timeout},
+		{head: p.repointBookFileRowsDef(), resume: tasks.ResumeFromZero, timeout: p.repointBookFileRowsDef().Timeout},
 	}
 
 	seen := map[tasks.Kind]bool{}

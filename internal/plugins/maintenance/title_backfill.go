@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/title_backfill.go
-// version: 1.9.0
+// version: 1.9.1
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -49,7 +49,7 @@ func (p *Plugin) titleBackfillDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Strip chapter prefixes from book titles",
 		Description:     titleBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.title-backfill",
 		Cancellable:     true,
@@ -116,7 +116,9 @@ func (p *Plugin) titleBackfillNative(deps t6g7Deps, sched func(tasks.Kind) *task
 	// ModifyBook writes the whole row: books, the metadata cache stamp, the ident
 	// rows and the author join (the shared row, kinds_resources.go).
 	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: each retitle is a compare-and-write on the old title, so
+	// a re-run is the same as starting the op again by hand.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.title-backfill")
 	c.Timeout = 30 * time.Minute
