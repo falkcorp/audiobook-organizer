@@ -1,7 +1,7 @@
 // file: internal/operations/registry/resume.go
-// version: 1.19.0
+// version: 1.20.0
 // guid: 3c4d5e6f-7a8b-9012-cdef-012345678901
-// last-edited: 2026-12-04
+// last-edited: 2026-12-07
 
 package registry
 
@@ -21,7 +21,8 @@ import (
 
 // resumeAfterStartup is called from Start() before the dispatcher begins.
 // It walks operations_v2 rows with status='queued', 'running' or
-// 'interrupted_quiesced' and applies the def's ResumePolicy:
+// 'interrupted_quiesced'. A queued row never started, so it stays queued
+// untouched; the others get the def's ResumePolicy:
 //
 //   - ResumeRestart: increment resume_count, dispatch with saved state.
 //   - ResumeRequeue: clear state, re-insert as a fresh queued op.
@@ -94,6 +95,24 @@ func (r *Registry) resumeAfterStartup(ctx context.Context) {
 			r.logger.Warn("registry: resumeAfterStartup: unknown def, dropping",
 				"op_id", row.ID, "def_id", row.DefID)
 			r.resumeDrop(row, "unknown def at startup")
+			continue
+		}
+
+		// A row still QUEUED at boot never started in the process that just
+		// stopped: the restart interrupted nothing, so the def's ResumePolicy
+		// (which decides what happens to INTERRUPTED work) does not apply, and
+		// the restart must not count toward the infinite-restart guard. Leave it
+		// queued; the dispatcher picks it up from ListQueuedOperationsV2 like any
+		// other queued row. Before 2026-12-07 every queued row went through the
+		// policy: a ResumeDrop op that was only waiting its turn was dropped at
+		// the next restart, a ResumeRequeue one was re-inserted under a new ID,
+		// and a ResumeRestart one had resume_count bumped, so three restarts
+		// while it waited tripped checkInfiniteRestart (resume_count=3,
+		// high_water_progress=0) and force-dropped a run that never began
+		// (prod, dedupe-book-file-rows, 2026-12-06 21:40 EST).
+		if row.Status == "queued" {
+			r.logger.Info("registry: resumeAfterStartup: queued op never started; left queued",
+				"op_id", row.ID, "def_id", def.ID)
 			continue
 		}
 

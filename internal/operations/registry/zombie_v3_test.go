@@ -1,7 +1,7 @@
 // file: internal/operations/registry/zombie_v3_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: b2d29b34-41c4-40f1-93e1-3d616e6251bc
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package registry_test
 
@@ -307,9 +307,9 @@ func TestBootSweepStoppingBecomesInterruptedCrash(t *testing.T) {
 
 // TestResumeRequeueSetsSuccessor: ResumeRequeue retires the original as
 // dropped with its replacement's id as SuccessorID (native decide_drop after
-// the boot sweep), and the mirror is the row v2 always wrote. A queued row at
-// boot has no v3 move to dropped, so it takes the plain v2 write and records
-// no successor.
+// the boot sweep), and the mirror is the row v2 always wrote. A row still
+// queued at boot never started, so no policy applies to it: it stays queued
+// and runs under its own ID.
 func TestResumeRequeueSetsSuccessor(t *testing.T) {
 	store := newV3Store(t)
 	def := makeValidDef("test.v3-requeue")
@@ -339,13 +339,10 @@ func TestResumeRequeueSetsSuccessor(t *testing.T) {
 	}
 	awaitV2(t, store, rec.SuccessorID, "completed")
 
-	q := runV3(t, store, queuedID)
-	if q.State != state.V3Dropped || q.SuccessorID != "" {
-		t.Fatalf("queued row retired as %s successor %q, want dropped with no successor (v2 fallback)", q.State, q.SuccessorID)
-	}
-	if got := v2Status(t, store, queuedID); got != "interrupted_dropped" {
-		t.Fatalf("queued row v2 status = %q", got)
-	}
+	// The queued row never started, so the restart interrupted nothing: it is
+	// not retired at all, keeps its own ID and runs (2026-12-07; it used to be
+	// dropped and re-inserted under a new ID).
+	awaitV2(t, store, queuedID, "completed")
 }
 
 // TestZombieTimeoutIsTimedOut: a run whose deadline expired and whose
