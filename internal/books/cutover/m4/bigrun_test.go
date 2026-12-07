@@ -1,5 +1,5 @@
 // file: internal/books/cutover/m4/bigrun_test.go
-// version: 0.2.0
+// version: 0.2.1
 // guid: 8f4c1d6e-2a75-4b39-9e03-5d7b6a1c2e94
 // last-edited: 2026-12-07
 
@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,10 +133,12 @@ func bigRunResumesFromEveryPortion(t *testing.T, seed func() func(*rig)) {
 			t.Run(fmt.Sprintf("power_%v/rundata_%02d", power, k), func(t *testing.T) {
 				fsys := crashClone(seeded)
 				var cut *vfs.MemFS
-				n := 0
+				// The step's shards run in parallel: two big runs call
+				// RunData from two workers.
+				var n atomic.Int64
 				r := newRig(t, opts(func(r *rig) {
 					r.imp.onRunData = func(tasks.RunID, tasks.RunData) error {
-						if n++; n != k {
+						if n.Add(1) != int64(k) {
 							return nil
 						}
 						if power {
