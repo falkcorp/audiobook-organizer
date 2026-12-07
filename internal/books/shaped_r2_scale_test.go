@@ -1,5 +1,5 @@
 // file: internal/books/shaped_r2_scale_test.go
-// version: 0.2.1
+// version: 0.2.2
 // guid: 2e6a40b9-7d13-4c85-b9f0-d58c14a7e362
 // last-edited: 2026-12-07
 
@@ -118,6 +118,7 @@ var shapedR2BootAppended = map[string]string{
 	"c/tasks/ckpt":      "checkpoints of the boot's runs, and core.zero of a run resumed from zero",
 	"c/tasks/def":       "definition snapshots of kinds the fixture's build did not register",
 	"c/tasks/sched":     "the first clock of a scheduled kind that falls due during the boot and had none",
+	"c/tasks/debounce":  "a debounced arrival (books.dedup.check-book for a book a boot or resumed run wrote) that the boot stopped before its window flushed; the rows are durable and the next boot's debounceReload flushes them (core/internal/executor/debounce.go)",
 }
 
 // shapedR2BootAppendCap is the most keys a boot may add to one appended family.
