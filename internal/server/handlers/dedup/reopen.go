@@ -1,5 +1,5 @@
 // file: internal/server/handlers/dedup/reopen.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6c1e9a47-2f3b-4d58-8e07-b4a5d91c3f62
 // last-edited: 2026-12-07
 
@@ -12,7 +12,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 )
 
@@ -50,7 +49,7 @@ func (h *Handler) ReopenDedupCandidates(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "candidate_ids is required")
 		return
 	}
-	if ex := applycap.Refuse("dedup/reopen", len(body.CandidateIDs), config.AppConfig.BulkApplyMaxItems); ex != nil {
+	if ex := applycap.Refuse("dedup/reopen", len(body.CandidateIDs), h.bulkApplyCap()); ex != nil {
 		httputil.RespondWithApplyCapExceeded(c, ex)
 		return
 	}
