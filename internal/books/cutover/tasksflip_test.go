@@ -1,7 +1,7 @@
 // file: internal/books/cutover/tasksflip_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 7c1d4e92-a5b3-4068-9e27-d3f8b0a61c45
-// last-edited: 2026-11-22
+// last-edited: 2026-12-07
 
 package cutover
 
@@ -44,7 +44,7 @@ func tasksOpts() *TasksFlipOptions {
 		Runs: m4.Config{
 			Importer:         nopTaskImporter{},
 			Legacy:           func() storage.Reader { return nil },
-			Reconcile:        func(context.Context) error { return nil },
+			Reconcile:        func(context.Context) (m4.Reconciled, error) { return m4.Reconciled{}, nil },
 			ViewOf:           func(tasks.Kind) (tasks.KindView, bool, error) { return tasks.KindView{}, false, nil },
 			ScanStandDownKey: "books.library.scan",
 			Location:         time.UTC,

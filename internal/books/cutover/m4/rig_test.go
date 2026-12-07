@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/rig_test.go
-// version: 1.6.0
+// version: 1.7.0
 // guid: d82c4a15-9e63-4f07-b1a9-7035e8c6f241
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package m4_test
 
@@ -247,8 +247,10 @@ type rig struct {
 	viewOf m4.ViewOfFunc
 	// zone is the window clock's zone; the default is gotham.
 	zone *time.Location
-	// reconcileFn, when set, is what HEAD's reconcile does in the rig.
-	reconcileFn func(ctx context.Context) error
+	// reconcileFn, when set, is what HEAD's reconcile does in the rig. With
+	// realReconcile it is the store's projection over the rig's legacy range.
+	reconcileFn   func(ctx context.Context) (m4.Reconciled, error)
+	realReconcile bool
 	// actRuns, when set, is the run reader the activity step gets: the kind of
 	// each run it names (ActivityConfig.Runs). Unset, the activity step reads
 	// the booted task store, which holds whatever M4 imported in the boot.
@@ -403,10 +405,17 @@ func (r *rig) config() m4.Config {
 		ScanStandDownKey: scanKey,
 		StampAt:          stampAt,
 		Location:         cmp.Or(r.zone, gotham),
-		Reconcile: func(ctx context.Context) error {
+		Reconcile: func(ctx context.Context) (m4.Reconciled, error) {
 			r.reconcil.Add(1)
+			if r.realReconcile {
+				p, _, err := store.ProjectOpsV3ForCutover(ctx, *r.legacy.Load())
+				if err != nil {
+					return m4.Reconciled{}, err
+				}
+				return m4.Reconciled{Rows: p.Rows, Hidden: p.Hidden}, nil
+			}
 			if r.reconcileFn == nil {
-				return nil
+				return m4.Reconciled{}, nil
 			}
 			return r.reconcileFn(ctx)
 		},
