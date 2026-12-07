@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/head.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 3b7e1c94-d2a6-4f08-95b1-6c0e8a47d213
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package m4
 
@@ -126,13 +126,17 @@ var otherPrefixes = []string{prefixSched, settingTick, prefixBatch, prefixComple
 // SourcePrefixes is every family prefix the step's Source covers, in key
 // order. F5-18 retires exactly these claims and the sub-claims SourceKeys
 // names.
-func SourcePrefixes() []string {
+func SourcePrefixes() []string { return slices.Clone(sourcePrefixes) }
+
+// sourcePrefixes is SourcePrefixes, built once: familyOf reads it for every
+// source row, tens of millions on a production-shaped store.
+var sourcePrefixes = func() []string {
 	all := append([]string{prefixRun}, runScoped...)
 	all = append(all, derived...)
 	all = append(all, otherPrefixes...)
 	slices.Sort(all)
 	return all
-}
+}()
 
 // SourceKeys is every exact key the step's Source covers: the setting: rows
 // that hold a run key of the tasks flip (5T.8.3 step 2). SourcePrefixes holds
@@ -171,7 +175,7 @@ func familyOf(key string) (family, runID string, ok bool) {
 	if slices.Contains(settingKeys, key) {
 		return key, "", true
 	}
-	for _, p := range SourcePrefixes() {
+	for _, p := range sourcePrefixes {
 		rest, found := strings.CutPrefix(key, p)
 		if !found {
 			continue
