@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/title_repair.go
-// version: 1.6.1
+// version: 1.6.2
 // guid: 13bedd46-9b61-41a2-b791-36813d7ffcb9
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -18,17 +18,8 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
-
-// titleRepairParams controls maintenance.title-repair. Dry-run is the default:
-// nothing is written unless apply=true.
-type titleRepairParams struct {
-	Apply bool `json:"apply"`
-}
 
 // repairAction is the per-book outcome of the title-repair decision.
 type repairAction int
@@ -145,26 +136,6 @@ func decideTitleRepair(in titleRepairBook, agreedFn func(dirPath string) (agreed
 // Help.
 const titleRepairHelp = "Re-derives each multi-file book's title via the CONS-17b all-chapters-agree check and repairs stored titles that are per-chapter tag residue (e.g. 'Big Finish Ident'). Skips single-file books and any title with override/fetched provenance. Default dry-run previews old→new; set apply=true to write."
 
-func (p *Plugin) titleRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.title-repair",
-		Preview:         sdk.PreviewSpec{Params: titleRepairParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Repair leaked chapter-tag titles (CONS-17b)",
-		Description:     titleRepairHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.title-repair",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         4 * time.Hour,
-		Schedule:        nil,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runTitleRepair,
-	}
-}
-
 // errRetitleChangedUnderneath reports that the stored title was no longer the
 // one the new title was derived from when the write took the row.
 var errRetitleChangedUnderneath = errors.New("title changed underneath, left as it is")
@@ -211,27 +182,6 @@ func titleRepairWorkers() int {
 // titleRepairWorkers() workers.
 func titleRepairParallelism() tasks.Parallelism {
 	return tasks.Fixed(titleRepairWorkers(), "per-book work is disk-IO and tag-read bound, so more than 8 workers just thrashes the disk; each worker takes a disjoint book, so no two touch the same row")
-}
-
-func (p *Plugin) runTitleRepair(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params titleRepairParams // Apply=false → dry-run (safe default)
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-
-	env := titleRepairEnv{
-		t6g7Env: t6g7HeadEnv(reporter, params.Apply),
-		AgreedTitle: func(dir string) (string, bool) {
-			return metadata.AgreedChapterTitle(dir, config.Snapshot().SupportedExtensions)
-		},
-	}
-	if store := p.deps.OpsStore(); store != nil {
-		env.Store = store
-		env.Writer = store
-	}
-	return titleRepairCore(ctx, params.Apply, env)
 }
 
 // titleRepairKind is rule R3's kind for the def above.

@@ -1,7 +1,7 @@
 // file: internal/arch/resume_restart_guard_test.go
-// version: 1.1.4
+// version: 1.1.5
 // guid: 87f31afd-8f18-4eed-8095-a44c9e9c30bf
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package arch
 
@@ -214,23 +214,6 @@ func scanRestartDefs(t *testing.T, dir string, names []string) []restartDef {
 // gone, or now checkpoints) fails the test so this list cannot rot.
 var restartWithoutCheckpoint = map[string]string{
 	// Drained work sets: a finished item leaves the selection.
-	"internal/plugins/maintenance/author_conjunction_repair.go maintenance.author-conjunction-repair": "RESUME AUDIT 2026-09-11 (c): work is selected from current author names and every write removes its row from the selection",
-	"internal/plugins/maintenance/author_duplicate_merge.go maintenance.author-duplicate-merge":       "after a merge the group has one live row, so a re-run reports nothing to do; short run",
-	"internal/plugins/maintenance/author_id_repair.go maintenance.author-id-repair":                   "after an apply nothing dangles and each name cluster has one row, so a restart re-plans from current state",
-	"internal/plugins/maintenance/author_path_link.go maintenance.author-path-link":                   "a linked book has a non-nil scalar author and leaves the population, so a restart re-plans from current state",
-	"internal/plugins/maintenance/author_books_legacy_retire.go authorBooksLegacyRetireID":            "the delete is by prefix, so a run cut short leaves fewer rows and a restart deletes the rest; a retired store counts zero and deletes nothing, and it refuses (deleting nothing) while any book is uncredited",
-	"internal/plugins/maintenance/book_hash_index_repair.go bookHashIndexRepairID":                    "an index check-and-repair that writes only missing keys and deletes only extra ones; documented idempotent",
-	"internal/plugins/maintenance/dedupe_book_file_rows.go maintenance.dedupe-book-file-rows":         "a removed duplicate row no longer matches the selection; the ledger of deleted rows is journaled per run",
-	"internal/plugins/maintenance/series_phantom_repair.go seriesPhantomRepairOpID":                   "a repaired phantom series id no longer lacks a series row, so the report/repair selection shrinks as it works",
-	"internal/plugins/maintenance/repair_transcribe_status.go maintenance.repair-transcribe-status":   "a repaired row leaves the transport-failure state it is selected by; it never calls Whisper",
-	"internal/plugins/maintenance/intro_migrate_single_file.go maintenance.intro-migrate-single-file": "copies a transcript onto one row; overwrite is off by default so a re-run skips rows that already carry one",
-	"internal/plugins/maintenance/extract_wav_clips.go maintenance.extract-wav-clips":                 "skip_existing (default true) skips a clip already in the cache; pure I/O, no paid call",
-	"internal/plugins/maintenance/intro_transcribe.go maintenance.transcribe-book-intros": "only_missing (default) re-selects every book still without a transcript, so the remaining work is " +
-		"re-selected on restart, and the whisper result journal serves the clips a killed run already transcribed; HEAD's CheckpointFn " +
-		"({LastBookID, OnlyMissing}) was never called at the page concurrency (registry.runItemsPar), so no resume anchor was lost",
-	"internal/plugins/maintenance/file_intro_transcribe.go fileIntroOpID":    "a file is DONE when IntroSourceHash == FileHash, so the remaining work is re-selected on restart (the file's own comment)",
-	"internal/plugins/maintenance/file_intro_reparse.go reparseFileIntrosID": "a file is DONE when its stored parse carries the current ClipParserVersion; a restart re-reads the finished rows, finds them current and skips them without a write, so nothing is repeated, paid for or rewritten (a stored position would skip files that came to sort before it)",
-	"internal/plugins/maintenance/reconcile.go itunes.heal":                  "a reflinked file is no longer missing, so it leaves the heal set; reflink is idempotent",
 	"internal/server/identification_advance_op.go identificationAdvanceOpID": "the dirty set IS the resume state: a processed book's mark is gone, so a restart finds only what is still owed",
 	"internal/server/purge_soft_deleted_op.go purgeSoftDeletedOpID":          "the next run reclassifies the trash; a purged book is gone from it",
 
@@ -297,11 +280,12 @@ func TestResumeRestartDefsCheckpoint(t *testing.T) {
 				"(see #3223)", dir+"/"+d.File, d.Line, d.ID, why, key)
 		}
 	}
-	// A scan that finds nothing proves nothing: the module has dozens of
-	// ResumeRestart defs and most of them checkpoint.
-	if total < 20 || checkpointing < 10 {
+	// A scan that finds nothing proves nothing. The maintenance plugin's HEAD
+	// defs (most of the module's ResumeRestart defs) left production in F5-18
+	// step 4c, so the floor is what the remaining HEAD defs hold.
+	if total < 10 || checkpointing < 5 {
 		t.Fatalf("the scan is broken, not the code: found %d ResumeRestart defs, %d of them checkpointing; want at "+
-			"least 20 and 10", total, checkpointing)
+			"least 10 and 5", total, checkpointing)
 	}
 	for key := range restartWithoutCheckpoint {
 		if !used[key] {

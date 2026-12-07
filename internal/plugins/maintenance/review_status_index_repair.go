@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/review_status_index_repair.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 9e2b7c41-3f8d-4a65-b1c9-7d0e5f2a8b36
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -16,7 +16,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Repairing the review-item status index.
@@ -30,12 +29,6 @@ import (
 // status it no longer had. The writer is fixed; this op is the route back for
 // rows the unlocked writer already damaged. It is safe to run at any time and
 // is a no-op on a healthy index.
-
-// reviewStatusIndexRepairParams configures the repair.
-type reviewStatusIndexRepairParams struct {
-	// Apply writes the fix. Default false: scan and report only.
-	Apply bool `json:"apply"`
-}
 
 // reviewStatusIndexRepairResult is what the op reports back. The *_found
 // counts are what the scan saw; the *_removed / *_added counts are what was
@@ -58,45 +51,6 @@ const reviewStatusIndexRepairHelp = "Rebuilds the review_item:status:* secondary
 	"longer has (or that no longer exists) and adds the row for any item missing " +
 	"from the index. Default dry-run reports the counts; pass {\"apply\": true} " +
 	"to write the fix."
-
-func (p *Plugin) reviewStatusIndexRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.review-status-index-repair",
-		Preview:         sdk.PreviewSpec{Params: reviewStatusIndexRepairParams{}},
-		DisplayName:     "Repair review-queue status index",
-		Description:     reviewStatusIndexRepairHelp,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.review-status-index-repair",
-		// ResumeDrop: the whole scan-and-write is one synced batch under the
-		// store's review mutex, so a dropped run left nothing half-written and
-		// re-running from scratch is the correct resume.
-		ResumePolicy: sdk.ResumeDrop,
-		Liveness:     sdk.LivenessManual,
-		Cancellable:  true,
-		Timeout:      30 * time.Minute,
-		// CapLibraryWrite: the index is not a library row, but with apply this
-		// writes durable store state and a writing op must not claim read-only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-			return p.runReviewStatusIndexRepair(ctx, raw, reporter)
-		},
-	}
-}
-
-func (p *Plugin) runReviewStatusIndexRepair(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	var params reviewStatusIndexRepairParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("review-status-index-repair: decode params: %w", err)
-		}
-	}
-	env := p.reviewStatusIndexRepairHeadEnv(reporter, params.Apply)
-	result, err := reviewStatusIndexRepairCore(ctx, params.Apply, env)
-	if err != nil {
-		return err
-	}
-	return reviewStatusIndexRepairReport(env.t6g7Env, result)
-}
 
 // reviewStatusIndexRepairKind is rule R3's kind for the def above.
 const reviewStatusIndexRepairKind = tasks.Kind("books.maintenance.review-status-index-repair")
@@ -121,29 +75,6 @@ type reviewStatusIndexRepairEnv struct {
 	t6g7Env
 	Store  reviewStatusIndexRepairStore
 	Writer reviewStatusIndexRepairWriter
-}
-
-// reviewStatusIndexHeadStore is HEAD's read: the repairer with apply false.
-type reviewStatusIndexHeadStore struct {
-	r database.ReviewStatusIndexRepairer
-}
-
-func (s reviewStatusIndexHeadStore) ReviewStatusIndexReport() (database.ReviewStatusIndexRepair, error) {
-	return s.r.RebuildReviewStatusIndex(false)
-}
-
-// reviewStatusIndexRepairHeadEnv is the env of HEAD's shell. A nil reporter (the
-// HEAD tests' direct call) leaves the hooks unset: the core does not use them.
-func (p *Plugin) reviewStatusIndexRepairHeadEnv(reporter sdk.Reporter, live bool) reviewStatusIndexRepairEnv {
-	env := reviewStatusIndexRepairEnv{}
-	if reporter != nil {
-		env.t6g7Env = t6g7HeadEnv(reporter, live)
-	}
-	if r := p.deps.ReviewStatusIndexStore(); r != nil {
-		env.Store = reviewStatusIndexHeadStore{r: r}
-		env.Writer = r
-	}
-	return env
 }
 
 // reviewStatusIndexRepairNative is the native kind. Preview is the dry run

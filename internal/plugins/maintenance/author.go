@@ -1,13 +1,12 @@
 // file: internal/plugins/maintenance/author.go
-// version: 1.20.0
+// version: 1.20.1
 // guid: e5f6a7b8-c9d0-1234-ef01-456789012345
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,13 +15,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -95,30 +92,6 @@ import (
 const authorSplitScanHelp = "Finds and splits composite author names (e.g. 'Smith, J. & Jones, A.'). " +
 	"DRY RUN BY DEFAULT, including the scheduled run: lists each composite and its parts; " +
 	"pass dry_run=false to create the parts, relink books and delete the composite."
-
-func (p *Plugin) authorSplitScanDef() sdk.OperationDef {
-	sched := "0 2 * * 1" // 02:00 every Monday
-	return sdk.OperationDef{
-		ID:              "maintenance.author-split-scan",
-		Preview:         sdk.PreviewSpec{Params: opmode.DryRunParams{}},
-		FormerIDs:       []string{"scheduler.author-split-scan"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Writes:          []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Author split scan",
-		Description:     authorSplitScanHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-split-scan",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         2 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runAuthorSplitScan,
-	}
-}
 
 // authorSplitScanWorkers is the apply's book pool size. The work is Pebble reads
 // and writes on disjoint books (see authorSplitItem), not network or CPU, so a
@@ -298,25 +271,6 @@ func (r *authorSplitRun) relinkBook(it *authorSplitItem) {
 			r.booksUpdated.Add(1)
 		}
 	}
-}
-
-func (p *Plugin) runAuthorSplitScan(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) (retErr error) {
-	dryRun, err := opmode.ParseDryRun("maintenance.author-split-scan", raw)
-	if err != nil {
-		return err
-	}
-	env := authorSplitEnv{
-		t6g1Env:              t6g1HeadEnv(reporter, !dryRun),
-		Items:                t6g1HeadItems(reporter),
-		Hold:                 p.t6g1HeadHold(reporter),
-		InvalidateDedupCache: p.deps.InvalidateDedupCache,
-	}
-	// A nil OpsStore stays a nil interface in env.Store, which the core reports
-	// as "database not initialized".
-	if store := p.deps.OpsStore(); store != nil {
-		env.Store, env.Writer = t6g1HeadStore{store}, t6g1HeadWriter{store}
-	}
-	return authorSplitScanCore(ctx, env)
 }
 
 // storeTypeName is the %T of the store an operator knows (the one the server
@@ -729,32 +683,6 @@ const resolveProductionAuthorsHelp = "Resolves real authors for production compa
 	"DRY RUN BY DEFAULT, including the scheduled run: counts the books it would re-fetch; " +
 	"pass dry_run=false to fetch and write."
 
-func (p *Plugin) resolveProductionAuthorsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.resolve-production-authors",
-		Preview:         sdk.PreviewSpec{Params: opmode.DryRunParams{}},
-		FormerIDs:       []string{"scheduler.resolve-production-authors"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Resolve production company authors",
-		Description:     resolveProductionAuthorsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.resolve-production-authors",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         2 * time.Hour,
-		Schedule:        nil,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead, sdk.CapLibraryWrite,
-			sdk.CapNetworkAudible, sdk.CapNetworkGeneric, sdk.CapNetworkOpenAI,
-		},
-		Writes: []sdk.Resource{sdk.ResBooks, sdk.ResAuthors, sdk.ResSeries},
-		Run:    p.runResolveProductionAuthors,
-	}
-}
-
 const (
 	// resolveProductionAuthorsDefaultWorkers is the apply's book pool when
 	// metadata_scoring.bulk_fetch_workers is unset: the default the bulk
@@ -777,27 +705,6 @@ func resolveProductionAuthorsWorkers() int {
 		w = resolveProductionAuthorsDefaultWorkers
 	}
 	return min(w, resolveProductionAuthorsMaxWorkers)
-}
-
-func (p *Plugin) runResolveProductionAuthors(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) (retErr error) {
-	dryRun, err := opmode.ParseDryRun("maintenance.resolve-production-authors", raw)
-	if err != nil {
-		return err
-	}
-	env := resolveProductionEnv{
-		t6g1Env:              t6g1HeadEnv(reporter, !dryRun),
-		Items:                t6g1HeadItems(reporter),
-		Hold:                 p.t6g1HeadHold(reporter),
-		InvalidateDedupCache: p.deps.InvalidateDedupCache,
-		Fetch:                t6g1HeadFetcher{p.deps},
-		Workers:              resolveProductionAuthorsWorkers(),
-	}
-	// A nil OpsStore stays a nil interface in env.Store, which the core reports
-	// as "database not initialized".
-	if store := p.deps.OpsStore(); store != nil {
-		env.Store = store
-	}
-	return resolveProductionAuthorsCore(ctx, env)
 }
 
 // resolveProductionAuthorsKind is rule R3's kind for the def above.

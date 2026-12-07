@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/regroup_shattered_ai.go
-// version: 1.14.5
+// version: 1.14.6
 // guid: 8b3e6d21-4f97-4c05-a1d8-2e7b9c0f5a63
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.regroup-shattered-ai (PR-B1).
 //
@@ -49,9 +49,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -122,54 +120,6 @@ const regroupShatteredAIHelp = "Scans the whole library, groups the single-file 
 	"are idempotent) and deletes of superseded pending holds. dry_run defaults to true: a run that states " +
 	"no mode computes the candidates and reports what it would upsert and delete, writing nothing. Pass " +
 	"dry_run=false to write the holds. The apply path is a later PR."
-
-func (p *Plugin) regroupShatteredAIDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.regroup-shattered-ai",
-		Preview:         sdk.PreviewSpec{Params: regroupParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Regroup shattered books (review-queue producer)",
-		Description:     regroupShatteredAIHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.regroup-shattered-ai",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         120 * time.Minute,
-		// Never writes books or files; with dry_run=false it writes review-queue
-		// rows (upsert and delete), which are library data, hence CapLibraryWrite.
-		// The book/file apply path is PR-B2.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runRegroupShatteredAI,
-	}
-}
-
-func (p *Plugin) runRegroupShatteredAI(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params := regroupParams{}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun("maintenance.regroup-shattered-ai", params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	env := regroupShatteredAIEnv{t6g6Env: t6g6HeadEnv(reporter, !dryRun)}
-	// A nil OpsStore leaves the env's store nil (a typed-nil adapter would hide
-	// it), so the core's "database not initialized" check still fires.
-	if store := p.deps.OpsStore(); store != nil {
-		env.Store = store
-		env.Writer = store
-		// The stale-hold purge needs the conditional delete, a capability the
-		// store may lack; a nil Purger is the "lacks it" case.
-		if holds, ok := database.AsCapability[reviewHoldStore](store); ok {
-			env.Purger = holds
-		}
-	}
-	return regroupShatteredAICore(ctx, params.Limit, dryRun, env)
-}
 
 // regroupShatteredAIKind is rule R3's kind for the def above.
 const regroupShatteredAIKind = tasks.Kind("books.maintenance.regroup-shattered-ai")

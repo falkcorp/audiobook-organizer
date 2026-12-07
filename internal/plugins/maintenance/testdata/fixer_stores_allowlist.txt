@@ -1,5 +1,5 @@
 # file: internal/plugins/maintenance/testdata/fixer_stores_allowlist.txt
-# version: 1.4.2
+# version: 1.4.3
 # guid: 6a3e8d21-9c47-4f15-b2e0-1d7c5a9f3b68
 # last-edited: 2026-12-07
 #
@@ -29,7 +29,6 @@ dep RootDir # the configured library root, a string; nothing is read or written 
 dep EnqueueOp # AfterApply follow-ups enqueue another operation by definition id; the queue is not one of FixerStores' accessors
 dep InvalidateDedupCache # drops an in-memory cache after series rows changed; reads and writes no store
 dep InvalidateSeriesCache # drops an in-memory cache after series rows changed; reads and writes no store
-dep AcquireScanStandDown # reached from versionGroupPrimaryRepair only when params.Apply is set (repairs.AcquireStandDownWaiting); vgPrimaryFixer.Plan passes a dry run, and the shell holds the stand-down through rc.StandDown
 dep RenewScanStandDown # the same legacy stand-down lease, renewed inside versionGroupPrimaryRepair only when params.Apply is set (scanStandDownLostForApply, ScanStandDownHold.Beat); Plan passes a dry run
 
 # ---- deps that read a store the shell does not hand out. These are real reads
