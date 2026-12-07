@@ -1,28 +1,22 @@
 // file: internal/plugins/dedup/window_index_build.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 7e2b9d51-0c46-4f83-a1d7-5b8e3c9f6a20
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"runtime"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // windowIndexBuildOpID is the op that backfills the window-print band index.
@@ -66,42 +60,6 @@ const (
 	windowsPerFileMax      = 3
 	windowIndexBytesPerKey = 40
 )
-
-// windowIndexBuildDef is dedup.window-index-build: a resumable backfill of the
-// fpwinidx: index for windows written before the write-through existed.
-//
-//   - Not scheduled. The owner runs it (live) once; after that every window
-//     write keeps the index current on its own.
-//   - Resumable by construction: a file with a member list is skipped, so a
-//     rerun after a cancel, crash or restart (ResumeRestart) continues where
-//     the last one stopped and ends with the same rows a fresh build makes.
-//   - Whole-library CPU loop (banding is MinHash over every shingle of every
-//     window): a RunItems pool sized to runtime.NumCPU(), set explicitly.
-//   - Every item checks the run's write fence and context before writing
-//     (05-PR3), so a stopped run makes no further writes.
-//   - fpwinidx_v1_done is set only after a pass in which every listed file
-//     is indexed, and only by a live run. Until then the window collector
-//     stays off.
-//   - Reads stored prints only; never decodes audio.
-func (p *Plugin) windowIndexBuildDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              windowIndexBuildOpID,
-		Preview:         sdk.PreviewSpec{Params: windowIndexBuildParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Build window-print index",
-		Description:     windowIndexBuildHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.window-index",
-		Cancellable:     true,
-		Timeout:         180 * time.Minute,
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Writes:          []sdk.Resource{sdk.ResFingerprintIndex},
-		Run:             p.runWindowIndexBuild,
-	}
-}
 
 // windowIndexBuildKind is rule R3's native kind for dedup.window-index-build.
 const windowIndexBuildKind = tasks.Kind("books." + windowIndexBuildOpID)
@@ -253,32 +211,6 @@ func windowIndexBuildCore(ctx context.Context, env windowIndexBuildEnv) (windowI
 	prog.Done(summary)
 	windowIndexLog.Info("complete: %d file(s) indexed now (%d band keys), %d already indexed, of %d", indexed.Load(), bandKeys.Load(), already.Load(), total)
 	return res(), nil
-}
-
-// runWindowIndexBuild is the v2 shell: HEAD's Run (params, the dry_run
-// resolution, the capability lookup) over windowIndexBuildCore.
-func (p *Plugin) runWindowIndexBuild(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params windowIndexBuildParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("%s: invalid params: %w", windowIndexBuildOpID, err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun(windowIndexBuildOpID, params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	store, ok := database.AsCapability[WindowIndexStore](p.store)
-	if !ok {
-		return fmt.Errorf("%s: store has no window index (PebbleDB required)", windowIndexBuildOpID)
-	}
-	_, err = windowIndexBuildCore(ctx, windowIndexBuildEnv{
-		kindEnv: headEnv(reporter, !dryRun),
-		Store:   store,
-		Writer:  store,
-		Fence:   func(ctx context.Context) error { return opswriter.FenceFromContext(ctx).Check() },
-	})
-	return err
 }
 
 // windowIndexBuildConcurrency is the build op's worker count: one per CPU,

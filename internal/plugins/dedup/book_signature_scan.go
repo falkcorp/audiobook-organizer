@@ -1,39 +1,19 @@
 // file: internal/plugins/dedup/book_signature_scan.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: c3d4e5f6-a7b8-9012-cdef-123456789012
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
-
-func (p *Plugin) bookSignatureScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.book-signature-scan",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Book signature scan",
-		Description:     "Runs a unified per-book fingerprint scan comparing book signatures.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		Timeout:         120 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runBookSignatureScan,
-	}
-}
 
 // bookSignatureScanKind is rule R3's native kind for dedup.book-signature-scan.
 const bookSignatureScanKind = tasks.Kind("books.dedup.book-signature-scan")
@@ -95,17 +75,4 @@ func bookSignatureScanCore(ctx context.Context, env bookSignatureScanEnv) (bookS
 	prog.Finalize("writing results...")
 	prog.Done(fmt.Sprintf("Book signature scan complete — %d pending candidate(s)", pendingCount))
 	return bookSignatureScanResult{PendingCandidates: pendingCount}, nil
-}
-
-// runBookSignatureScan is the v2 shell: HEAD's Run over bookSignatureScanCore.
-func (p *Plugin) runBookSignatureScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	if p.engine == nil {
-		return fmt.Errorf("dedup engine not available")
-	}
-	_, err := bookSignatureScanCore(ctx, bookSignatureScanEnv{
-		kindEnv: headEnv(reporter, true),
-		Engine:  p.engine,
-		Store:   headScoringReads{store: p.store, emb: p.embeddingStore},
-	})
-	return err
 }

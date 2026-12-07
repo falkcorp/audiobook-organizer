@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/emb_reencode.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 9f4e2a1c-d7b3-4e8f-b5c0-2a1d9e4f7b3c
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.emb-reencode (T021, SPEC 3 §3).
 //
@@ -33,14 +33,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/cockroachdb/pebble/v2"
+
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // embReencodeDoneFlag is the versioned key stored in Settings to prevent
@@ -69,30 +68,6 @@ const embReencodeHelp = "Rewrites all emb:v: blobs from legacy float32 (v0) to f
 	"saving ~3.5–4× disk space (~450 MB at 50K books × 3072 dims). " +
 	"Dry-run by default (pass apply=true to execute). " +
 	"Idempotent: v1 rows are skipped; a versioned flag prevents double-runs."
-
-// embReencodeDef returns the OperationDef for dedup.emb-reencode.
-func (p *Plugin) embReencodeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.emb-reencode",
-		Preview:         sdk.PreviewSpec{Params: embReencodeParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Re-encode embeddings to float16+zstd (T021)",
-		Description:     embReencodeHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow, // background maintenance
-		ConcurrencyKey:  "dedup.emb-reencode",
-		Cancellable:     true,
-		Isolate:         false,
-		// Re-encoding 50K × 3KB blobs at ~10K rows/s is a ~5-second op; 30 min is generous.
-		Timeout: 30 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runEmbReencode,
-	}
-}
 
 // embReencodeStore is the reads the core takes (rule R10): the done-flag setting
 // and a scan over the raw emb:v: rows. Neither writes.
@@ -193,31 +168,6 @@ func (h headReencodeWriter) ReencodeRows(chunk []reencodeTarget) error {
 
 func (h headReencodeWriter) SetSetting(key, value, typ string, isSecret bool) error {
 	return h.settings.SetSetting(key, value, typ, isSecret)
-}
-
-// runEmbReencode is the v2 shell: HEAD's nil checks and params over
-// embReencodeCore.
-func (p *Plugin) runEmbReencode(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-
-	// --- Parse params ---
-	var params embReencodeParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := embReencodeCore(ctx, embReencodeEnv{
-		kindEnv: headEnv(reporter, params.Apply),
-		Store:   headReencodeStore{emb: p.embeddingStore, settings: p.store},
-		Writer:  headReencodeWriter{emb: p.embeddingStore, settings: p.store},
-	})
-	return err
 }
 
 // embReencodeCore is the body of runEmbReencode, shared by both shells.

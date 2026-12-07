@@ -1,5 +1,5 @@
 // file: internal/server/wire_ops_v3_routes_test.go
-// version: 1.8.6
+// version: 1.8.7
 // guid: f0aca62d-8230-49ce-ab21-61cbd082ce99
 // last-edited: 2026-12-06
 
@@ -297,8 +297,6 @@ var readOnlyByDeclaration = map[string]string{
 	"catalog.coverage-report":                        "reads ident index and catalog keys",
 	"dedup.author-scan":                              "in-memory result cache only",
 	"dedup.book-scan":                                "in-memory result cache only",
-	"dedup.calibrate-embedding-thresholds":           "reads; logs a report",
-	"dedup.label-refinement":                         "enqueues two children with their default (non-writing) params",
 	"dedup.series-scan":                              "in-memory result cache only",
 	"library.size-refresh":                           "in-memory size cache only",
 	"maintenance.author-title-fragment-scan":         "reads; logs",
@@ -344,7 +342,7 @@ func TestOpsV3_ReadOnlyOpsAreListed(t *testing.T) {
 // whose op has since declared writes or a preview of its own is refused, so
 // the list is deleted from rather than left to shadow the declaration.
 func TestOpsV3_WritesWithoutPreviewAreLiveOnly(t *testing.T) {
-	require.Len(t, writesWithoutPreview, 4, "the list changed; update this count with the owner decision it carries")
+	require.Len(t, writesWithoutPreview, 3, "the list changed; update this count with the owner decision it carries")
 	srv, _, _ := bootRegisteredOpIDs(t)
 	defs := map[string]opsv3.DefInfo{}
 	for _, d := range (&opsV3Defs{reg: srv.opRegistry}).ListDefs() {

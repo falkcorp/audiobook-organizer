@@ -1,5 +1,5 @@
 // file: internal/arch/resume_restart_guard_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 87f31afd-8f18-4eed-8095-a44c9e9c30bf
 // last-edited: 2026-12-06
 
@@ -231,7 +231,6 @@ var restartWithoutCheckpoint = map[string]string{
 	"internal/plugins/maintenance/file_intro_transcribe.go fileIntroOpID":    "a file is DONE when IntroSourceHash == FileHash, so the remaining work is re-selected on restart (the file's own comment)",
 	"internal/plugins/maintenance/file_intro_reparse.go reparseFileIntrosID": "a file is DONE when its stored parse carries the current ClipParserVersion; a restart re-reads the finished rows, finds them current and skips them without a write, so nothing is repeated, paid for or rewritten (a stored position would skip files that came to sort before it)",
 	"internal/plugins/maintenance/reconcile.go itunes.heal":                  "a reflinked file is no longer missing, so it leaves the heal set; reflink is idempotent",
-	"internal/plugins/dedup/window_index_build.go windowIndexBuildOpID":      "a file with a member list is skipped, so a rerun continues where the last stopped (the op's own comment)",
 	"internal/server/identification_advance_op.go identificationAdvanceOpID": "the dirty set IS the resume state: a processed book's mark is gone, so a restart finds only what is still owed",
 	"internal/server/purge_soft_deleted_op.go purgeSoftDeletedOpID":          "the next run reclassifies the trash; a purged book is gone from it",
 

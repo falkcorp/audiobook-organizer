@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/build_isbn_index.go
-// version: 1.6.0
+// version: 1.6.1
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.build-isbn-index.
 //
@@ -26,14 +26,11 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // buildISBNIndexParams are the JSON parameters accepted by the op.
@@ -41,29 +38,6 @@ type buildISBNIndexParams struct {
 	// Apply, if true, writes the index rows and sets the completion flag.
 	// Default false (dry-run) — the op counts what it would write and returns.
 	Apply bool `json:"apply"`
-}
-
-// buildISBNIndexDef returns the OperationDef for dedup.build-isbn-index.
-func (p *Plugin) buildISBNIndexDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.build-isbn-index",
-		Preview:         sdk.PreviewSpec{Params: buildISBNIndexParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Build ISBN/ASIN secondary index",
-		Description:     buildISBNIndexHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityHigh,
-		ConcurrencyKey:  "dedup.build-isbn-index",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runBuildISBNIndex,
-	}
 }
 
 // buildISBNIndexKind is rule R3's native kind for dedup.build-isbn-index.
@@ -278,40 +252,6 @@ func buildISBNIndexCore(ctx context.Context, env buildISBNIndexEnv) (buildISBNIn
 	env.Logger.Info("build-isbn-index: complete",
 		"written", written, "failed", failed, "intended", booksWithISBN)
 	return res, nil
-}
-
-// runBuildISBNIndex is the v2 shell: HEAD's Run (nil checks, capability
-// resolution, params) over buildISBNIndexCore.
-func (p *Plugin) runBuildISBNIndex(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-
-	// --- Resolve the typed ISBN index interface ---
-	// The store must implement ISBNIndexStore so the op can write index rows
-	// and set/read the completion flag without going through the generic
-	// SetSetting path (which uses a different key from IsISBNIndexBuilt).
-	//
-	// Resolved through the decorator chain rather than asserted on p.store
-	// directly -- see resolveISBNIndexStore below for why a bare assertion is
-	// fragile here.
-	isbnStore := resolveISBNIndexStore(p.store)
-	if isbnStore == nil {
-		return fmt.Errorf("store does not provide the ISBNIndexStore capability " +
-			"(WriteISBNIndexForBook, IsISBNIndexBuilt, SetISBNIndexBuilt)")
-	}
-
-	// --- Parse params ---
-	var params buildISBNIndexParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-
-	h := headBuildISBNIndex{books: p.store, isbn: isbnStore}
-	_, err := buildISBNIndexCore(ctx, buildISBNIndexEnv{kindEnv: headEnv(reporter, params.Apply), Store: h, Writer: h})
-	return err
 }
 
 // ISBNIndexStore is the narrow typed interface the build-isbn-index op uses.

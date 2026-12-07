@@ -1,5 +1,5 @@
 // file: internal/plugins/dedup/gated_engine_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6a2d9f47-1e83-4b5c-a0d7-c84e3f19b250
 // last-edited: 2026-12-06
 
@@ -10,9 +10,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
-	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"

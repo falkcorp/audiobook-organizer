@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/build_candidate_index.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 87487445-8923-477d-866c-b8153fd7755b
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.build-candidate-status-index (INIT-2 T4).
 //
@@ -28,7 +28,6 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
@@ -37,7 +36,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // candidateStatusIndexScanLimit bounds the single ListCandidates call this op
@@ -49,29 +47,6 @@ import (
 // above any plausible population — never lower it without checking the
 // current candidate count first.
 const candidateStatusIndexScanLimit = 2_000_000
-
-// buildCandidateStatusIndexDef returns the OperationDef for the
-// dedup.build-candidate-status-index op (INIT-2 T4).
-func (p *Plugin) buildCandidateStatusIndexDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.build-candidate-status-index",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Build candidate status secondary index",
-		Description:     buildCandidateStatusIndexHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.build-candidate-status-index",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runBuildCandidateStatusIndex,
-	}
-}
 
 // buildCandidateStatusIndexKind is rule R3's native kind for
 // dedup.build-candidate-status-index.
@@ -208,19 +183,4 @@ func buildCandidateStatusIndexCore(ctx context.Context, env buildCandidateStatus
 	logger.InfoCtx(ctx, "build-candidate-status-index: complete",
 		"written", written, "skipped", skipped, "errors", errs, "total", total)
 	return buildCandidateStatusIndexResult{Total: total, Written: written, Skipped: skipped, Errors: errs}, nil
-}
-
-// runBuildCandidateStatusIndex is the v2 shell: HEAD's Run over
-// buildCandidateStatusIndexCore. The embedding store is both the read store and
-// the writer, as at HEAD.
-func (p *Plugin) runBuildCandidateStatusIndex(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	_, err := buildCandidateStatusIndexCore(ctx, buildCandidateStatusIndexEnv{
-		kindEnv: headEnv(reporter, true),
-		Store:   p.embeddingStore,
-		Writer:  p.embeddingStore,
-	})
-	return err
 }

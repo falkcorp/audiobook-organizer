@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_scoring_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: a002cdf7-aa0e-4499-b278-7610e743dccf
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -15,8 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"

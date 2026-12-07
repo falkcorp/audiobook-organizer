@@ -1,13 +1,12 @@
 // file: internal/plugins/dedup/lsh_index_build.go
-// version: 1.7.0
+// version: 1.7.1
 // guid: e61b955e-93bf-4ea6-bb1f-7acd30491fdb
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
@@ -15,7 +14,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -53,37 +51,6 @@ type LSHIndexStore interface {
 	// via the standard settings key-value store.
 	GetSetting(key string) (*database.Setting, error)
 	SetSetting(key, value, dataType string, internal bool) error
-}
-
-// lshIndexBuildDef returns the OperationDef for the dedup.lsh-index-build op.
-//
-// Design decisions:
-//   - ConcurrencyKey "dedup.lsh-index" prevents the T013 probe-collector from
-//     racing an in-progress build (T013 reads the same keys this op writes).
-//   - ResumeRequeue: on crash/restart, the op re-enqueues from scratch — but
-//     HasLSHIndex skips already-indexed files so it effectively resumes.
-//   - Timeout 120m: a full library rebuild on a 15K-file corpus with 64 bands
-//     each needs ~1 M Pebble writes; benchmarking shows ~10 min on a cold NVMe,
-//     leaving 10× headroom for slow disks.
-func (p *Plugin) lshIndexBuildDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.lsh-index-build",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Build LSH fingerprint index",
-		Description:     "Builds the fpidx: secondary index over whole-file AcoustID fingerprints, enabling fast near-duplicate lookup without a full O(N) scan.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.lsh-index",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         120 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runLSHIndexBuild,
-	}
 }
 
 // lshIndexBuildKind is rule R3's native kind for dedup.lsh-index-build.
@@ -142,35 +109,6 @@ func (h headLSHReads) GetAllBookFilesCore() ([]database.BookFileCore, error) {
 func (h headLSHReads) HasLSHIndex(id string) bool { return h.lsh.HasLSHIndex(id) }
 func (h headLSHReads) GetBookFiles(bookID string) ([]database.BookFile, error) {
 	return h.books.GetBookFiles(bookID)
-}
-
-// runLSHIndexBuild is the v2 shell: HEAD's Run (the capability lookup, the
-// params, none) over lshIndexBuildCore.
-func (p *Plugin) runLSHIndexBuild(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	// Obtain the LSH-capable store through the decorator chain. The concrete
-	// *PebbleStore satisfies LSHIndexStore; SQLite and mock stores may not. The
-	// registry hands this plugin the server's search-indexing decorator, so a
-	// bare p.store.(LSHIndexStore) assertion would fail on every Pebble server.
-	lshStore, ok := database.AsCapability[LSHIndexStore](p.store)
-	if !ok {
-		return fmt.Errorf("store does not implement LSHIndexStore (PebbleDB required)")
-	}
-	env := lshIndexBuildEnv{
-		kindEnv: headEnv(reporter, true),
-		Reads:   headLSHReads{lsh: lshStore, books: p.store},
-		Writer:  lshStore,
-	}
-	if p.registry != nil {
-		env.QueueRescan = func(ctx context.Context, bookIDs []string) error {
-			_, err := p.registry.EnqueueOp(ctx, "acoustid.fingerprint-rescan", map[string]any{
-				"scope":    "books",
-				"book_ids": bookIDs,
-			})
-			return err
-		}
-	}
-	_, err := lshIndexBuildCore(ctx, env)
-	return err
 }
 
 // lshIndexBuildCore is the body of dedup.lsh-index-build, shared by both shells.

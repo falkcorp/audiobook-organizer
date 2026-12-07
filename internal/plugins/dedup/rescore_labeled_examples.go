@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/rescore_labeled_examples.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 3e9c1a70-5d84-4b62-8f01-6a2d7c0e9b53
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.rescore-labeled-examples.
 //
@@ -49,13 +49,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // rescoreLabeledExamplesParams are the JSON parameters accepted by the op.
@@ -77,38 +75,6 @@ type labeledExampleStore interface {
 	ListLabeledExamples(f database.LabeledExampleFilter) ([]database.LabeledExample, error)
 	GetLabeledExample(candidateID int64) (*database.LabeledExample, error)
 	UpsertLabeledExample(ex database.LabeledExample) error
-}
-
-// rescoreLabeledExamplesDef returns the OperationDef for
-// dedup.rescore-labeled-examples.
-func (p *Plugin) rescoreLabeledExamplesDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.rescore-labeled-examples",
-		Preview:         sdk.PreviewSpec{Params: rescoreLabeledExamplesParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Rescore labeled examples (populate ScoreBreakdowns for calibration)",
-		Description:     rescoreLabeledExamplesHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.rescore-labeled-examples",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRescoreLabeledExamples,
-	}
-}
-
-// runRescoreLabeledExamples wires the plugin's engine + store into the testable
-// runner.
-func (p *Plugin) runRescoreLabeledExamples(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.engine == nil {
-		return fmt.Errorf("dedup engine not available")
-	}
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	return runRescoreLabeledExamplesWith(ctx, p.engine, p.embeddingStore, rawParams, reporter)
 }
 
 // labeledRef is one labeled pair to rescore, grouped under its EntityAID.
@@ -398,25 +364,4 @@ func rescoreLabeledExamplesCore(ctx context.Context, env rescoreLabeledExamplesE
 		ZeroSignalTrueDup: zeroSignalTrue, ZeroSignalNotDup: zeroSignalNot,
 		WouldWrite: wouldWrite, Wrote: wrote, HumanPreserved: humanPreserved, UpsertErrors: upsertErrs,
 	}, nil
-}
-
-// runRescoreLabeledExamplesWith is the v2 shell over the testable core: HEAD's
-// params parse and the store as both read and write side.
-func runRescoreLabeledExamplesWith(
-	ctx context.Context,
-	scorer pairScorer,
-	store labeledExampleStore,
-	rawParams json.RawMessage,
-	reporter sdk.Reporter,
-) error {
-	var params rescoreLabeledExamplesParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := rescoreLabeledExamplesCore(ctx, rescoreLabeledExamplesEnv{
-		kindEnv: headEnv(reporter, params.Apply), Scorer: scorer, Store: store, Writer: store,
-	})
-	return err
 }
