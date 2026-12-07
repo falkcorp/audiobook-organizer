@@ -20,9 +20,9 @@ import (
 // absentOnPurpose are the capabilities the registry looks up that the
 // World's store leaves out, each with why the harness does not need it.
 var absentOnPurpose = map[string]string{
-	"WarmupStatuser":      "no warm-up gate: the World's store is ready at once, so ops dispatch without one",
-	"standDownPersister":  "register.go asserts it on the service registry's store, never on the harness's",
-	"legacyOpStore":       "v1 operation rows: the harness enqueues no legacy op",
+	"WarmupStatuser":     "no warm-up gate: the World's store is ready at once, so ops dispatch without one",
+	"standDownPersister": "register.go asserts it on the service registry's store, never on the harness's",
+	"legacyOpStore":      "v1 operation rows: the harness enqueues no legacy op",
 }
 
 // capabilityPackages maps a package qualifier used in a capability's type
