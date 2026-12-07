@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # file: scripts/ci/run_production_shaped_store_r2.sh
-# version: 0.1.0
+# version: 0.2.0
 # guid: 4f9a1d63-8e27-4b05-a6c8-2d7e50b3f19a
-# last-edited: 2026-11-28
+# last-edited: 2026-12-07
 #
 # The body of the `production-shaped-store-r2` job, shared by extraction-gates.yml
 # (on the same triggers as production-shaped-store) and nightly.yml (every night)
@@ -13,8 +13,9 @@
 # is what keeps a full-library-scale boot test alive when R3-02e-1 deletes that
 # one. It:
 #   0. runs the row writer's own unit tests (only the one named free-text field of a
-#      family grows, a source holding generated IDs is refused, every cloned
-#      operation's run record names its own row so the boot's migration skips it);
+#      family grows, a source holding generated IDs is refused, the tasks stage
+#      reads every fixture run through core and every clone it imports reads back
+#      as a core run with its own log lines and plan rows);
 #   1. runs the generator's own cell: the generator at a tenth of the P1 counts,
 #      through the scale invariants (every family's count, every reference, a
 #      boot that rewrites nothing) and the mutants that must break them, in about
@@ -64,18 +65,18 @@ run_test() {
 }
 
 # 0. The row writer's unit tests (a main package behind the r2corpus_shaped_r2 tag).
-tags=r2corpus_shaped_r2 pkg=./scripts/r2corpus/shapedr2 run_test 10m '^Test(Pad|Namespace|RunHash|Plan|Torn|Report)_' \
+tags=r2corpus_shaped_r2 pkg=./scripts/r2corpus/shapedr2 run_test 10m '^Test(Pad|Namespace|Tasks|Plan|Torn|Report)_' \
   TestPad_OnlyTheNamedFieldGrows \
   TestPad_TypedFieldsAreNeverPadPoints \
   TestNamespace_GeneratedIDsAreRecognisedAndFixtureIDsAreNot \
   TestNamespace_ASourceHoldingGeneratedIDsIsRefused \
   TestPad_NeverCutsIntoASlotValue \
-  TestRunHash_FixtureRunsNameTheirRows \
-  TestRunHash_EveryCloneNamesItsOwnRow \
+  TestTasks_FixtureRunsAreTemplates \
+  TestTasks_EveryCloneIsACoreRun \
   TestPlan_AChildFamilyBeyondItsParentIsRefused \
   TestPlan_AShortfallIsAnError \
   TestTorn_ATornTemplateIsNeverCloned \
-  TestReport_MetaValueBytesAreTheRewrittenValue
+  TestReport_TasksCountsAreTheStore
 
 # 1. The generator's cell. The mutant and refusal subtests prove the invariants
 # can fail; the cell passes only when each of them passed.
@@ -85,6 +86,7 @@ R2STORE_SHAPED_GENERATOR_CELL=1 run_test 15m '^TestShapedR2Generator_Cell$' \
   TestShapedR2Generator_Cell/generated_store_holds_the_invariants \
   TestShapedR2Generator_Cell/mutant_corrupt_reference_is_caught \
   TestShapedR2Generator_Cell/mutant_drop_family_is_caught \
+  TestShapedR2Generator_Cell/mutant_orphan_run_rows_are_caught \
   TestShapedR2Generator_Cell/mutant_drop_api_key_index_is_caught \
   TestShapedR2Generator_Cell/unpinned_family_without_template_is_refused
 
