@@ -1,7 +1,7 @@
 // file: internal/books/task_start_corequirements.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 6d8e2b47-1f93-4c05-a7e6-3b9d0c5f8a21
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package books
 
@@ -296,6 +296,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.metafetch.pcache-sweep", Need: floorScan},
 	{Kind: "books.openlibrary.download", Need: floorScan},
 	{Kind: "books.openlibrary.import", Need: floorScan},
+	{Kind: "books.operations.revert", None: reasonNoHEADStart},
 	{Kind: "books.reconcile.apply", Need: floorScan},
 	{Kind: "books.reconcile.scan", None: reasonStartCarriesScan},
 	{Kind: "books.repairs.consolidation-leftovers", None: reasonStartCarriesHEAD},

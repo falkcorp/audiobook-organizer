@@ -1,7 +1,7 @@
 // file: internal/books/tasklists_test.go
-// version: 0.1.4
+// version: 0.1.5
 // guid: 5b1e8c34-d902-47a6-8f13-6e0a2c9d7b45
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package books
 
@@ -582,6 +582,13 @@ func TestF5_EveryKindTakesTheHook(t *testing.T) {
 		// The repairs kinds are operator-started fixers: repairs.KindDeps has no
 		// schedule hook, so they carry none whatever books ships.
 		if strings.HasPrefix(string(d.Kind()), "books.repairs.") {
+			continue
+		}
+		// A kind only its owner route starts, with params naming what to act on
+		// (books.operations.revert: the operation to revert), has nothing a
+		// schedule could start.
+		if tasks.CommonOf(d).Perms.OwnerRouteOnly != "" && d.Kind() == "books.operations.revert" {
+			require.Nil(t, tasks.CommonOf(d).Schedule, "%s is started only by its route", d.Kind())
 			continue
 		}
 		// Batch children are started only by their parent, never on a schedule.
