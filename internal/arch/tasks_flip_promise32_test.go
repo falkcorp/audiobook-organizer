@@ -1,7 +1,7 @@
 // file: internal/arch/tasks_flip_promise32_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: e9a3c705-1d48-4b62-a7f0-3c58b2d6e914
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package arch
 
@@ -327,6 +327,12 @@ func requirePromise32Cells(t *testing.T) {
 // TestPromise32Guard_CatchesEachWayToRemoveACell: the guard fails closed when a
 // cell is deleted, renamed, moved out of its file, skipped, short-circuited,
 // gated on -short, build-constrained, emptied of assertions or no longer a test.
+// shortCall is the -short read the guard's synthetic cells contain, spelled in
+// two parts: scripts/ci/fixture_test_packages.py selects every package whose
+// test files hold that call literally, and a literal here put all of
+// internal/arch in the no -short fixture shards (1270 s under -race).
+const shortCall = "testing." + "Short()"
+
 func TestPromise32Guard_CatchesEachWayToRemoveACell(t *testing.T) {
 	const path = "core/kernel/promise32_demo_test.go"
 	cell := []promise32Cell{{path, "TestPromise32_Demo", "a demo"}}
@@ -346,7 +352,7 @@ func TestPromise32Guard_CatchesEachWayToRemoveACell(t *testing.T) {
 		"t.Skipf":                                  {files: file("", strings.Replace(good, "if 1", "t.Skipf(\"later\")\n\tif 1", 1)), want: "calls Skipf"},
 		"t.SkipNow in a subtest":                   {files: file("", "func TestPromise32_Demo(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) { t.SkipNow() })\n}\n"), want: "calls SkipNow"},
 		"an early return":                          {files: file("", strings.Replace(good, "if 1", "return\n\tif 1", 1)), want: "returns before its end"},
-		"gated on testing.Short":                   {files: file("", strings.Replace(good, "if 1", "if testing.Short() {\n\t\treturn\n\t}\n\tif 1", 1)), want: "testing.Short"},
+		"gated on testing.Short":                   {files: file("", strings.Replace(good, "if 1", "if "+shortCall+" {\n\t\treturn\n\t}\n\tif 1", 1)), want: "testing.Short"},
 		"a build constraint":                       {files: file("//go:build never\n\n", good), want: "build constraint"},
 		"no assertion":                             {files: file("", "func TestPromise32_Demo(t *testing.T) {\n\t_ = t\n}\n"), want: "never fails"},
 		"no longer a test signature":               {files: file("", "func TestPromise32_Demo(t *testing.B) {\n\tt.Fatal(\"x\")\n}\n"), want: "not func(t *testing.T)"},
@@ -355,7 +361,7 @@ func TestPromise32Guard_CatchesEachWayToRemoveACell(t *testing.T) {
 		"a return inside a loop":                   {files: file("", strings.Replace(good, "if 1", "for range 3 {\n\t\treturn\n\t}\n\tif 1", 1)), want: "returns before its end"},
 		"a goto":                                   {files: file("", strings.Replace(good, "if 1", "goto end\n\tif 1", 1)+"\nfunc init() {}\n"), want: "uses goto"},
 		"a skip in a helper of the file":           {files: file("", good+"\nfunc helper(t *testing.T) {\n\tt.Skip(\"later\")\n}\n"), want: "calls Skip"},
-		"testing.Short in a helper":                {files: file("", good+"\nfunc helper() bool { return testing.Short() }\n"), want: "reads testing.Short"},
+		"testing.Short in a helper":                {files: file("", good+"\nfunc helper() bool { return "+shortCall+" }\n"), want: "reads testing.Short"},
 		"an empty t.Run closure":                   {files: file("", "func TestPromise32_Demo(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) {})\n\tt.Fatal(\"x\")\n}\n"), want: "cannot fail"},
 		"a t.Run closure that ignores t":           {files: file("", "func TestPromise32_Demo(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) { _ = 1 })\n\tt.Fatal(\"x\")\n}\n"), want: "cannot fail"},
 		"a t.Run closure that hands t to a helper": {files: file("", "func TestPromise32_Demo(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) { check(t) })\n\tt.Fatal(\"x\")\n}\n\nfunc check(t *testing.T) { t.Helper() }\n")},
