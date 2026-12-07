@@ -52,10 +52,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"runtime"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -103,7 +103,7 @@ func (p *Plugin) runBuildFolderBookFiles(ctx context.Context, raw json.RawMessag
 	}
 	report, err := buildFolderBookFiles(ctx, store, params, reporter)
 	if report != nil {
-		if serr := registry.ReporterSetResult(reporter, report); serr != nil {
+		if serr := opreport.ReporterSetResult(reporter, report); serr != nil {
 			return errors.Join(err, fmt.Errorf("persist result: %w", serr))
 		}
 	}

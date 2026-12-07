@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -252,7 +253,7 @@ func TestReconcileScanOp_CarriesLoserBehaviour(t *testing.T) {
 
 // touchCountingReporter counts liveness stamps separately from progress frames.
 type touchCountingReporter struct {
-	opsregistry.Reporter
+	opreport.Reporter
 	touch func()
 }
 

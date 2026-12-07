@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"math"
 	"sync"
@@ -492,7 +493,7 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 // runMetadataCandidateFetchOp is the Run body of metadata.candidate-fetch. It is
 // a named method rather than a closure so the resume test can drive it with a
 // recording reporter and a cancelled context.
-func (s *Server) runMetadataCandidateFetchOp(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) runMetadataCandidateFetchOp(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 	var p metadataCandidateFetchOpParams
 	if len(rawParams) > 0 {
 		if err := json.Unmarshal(rawParams, &p); err != nil {

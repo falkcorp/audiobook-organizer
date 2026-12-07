@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"os"
 	"time"
@@ -250,7 +251,7 @@ func (s *Server) folderAutoScanDef() opsregistry.OperationDef {
 		ConcurrencyKey: "", // parallel per-folder scans are fine
 		Permissions:    []auth.Permission{auth.PermScanTrigger},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p folderAutoScanOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

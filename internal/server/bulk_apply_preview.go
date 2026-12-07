@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"net/http"
 	"runtime"
@@ -483,7 +484,7 @@ func (s *Server) bulkApplyPreviewDef() opsregistry.OperationDef {
 		// Read-only: no CapLibraryWrite, no CapFilesWrite, and no scan
 		// stand-down hold — a preview can run while a scan does.
 		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p bulkApplyPreviewParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

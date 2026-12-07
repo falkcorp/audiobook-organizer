@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"testing"
 
@@ -65,7 +66,7 @@ func TestMaintenanceDedupe(t *testing.T) {
 		require.NotEmpty(t, def.ConcurrencyKey,
 			"precondition: an empty ConcurrencyKey skips the dedupe block entirely")
 
-		def.Run = func(context.Context, json.RawMessage, opsregistry.Reporter) error { return nil }
+		def.Run = func(context.Context, json.RawMessage, opreport.Reporter) error { return nil }
 		require.NoError(t, reg.RegisterOp(def))
 
 		id1, err := reg.EnqueueOp(ctx, def.ID, p1)

@@ -9,11 +9,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -80,7 +81,7 @@ func (p *Plugin) runNameIdentifiersBackfill(ctx context.Context, rawParams json.
 		env.writer = w
 	}
 	res, err := nameIdentifiersBackfillCore(ctx, params, dryRun, env)
-	if serr := registry.ReporterSetResult(reporter, res); serr != nil {
+	if serr := opreport.ReporterSetResult(reporter, res); serr != nil {
 		reporter.Logger().Warn("name-identifiers-backfill: could not persist result data", "err", serr)
 	}
 	return err
@@ -90,11 +91,11 @@ func (p *Plugin) runNameIdentifiersBackfill(ctx context.Context, rawParams json.
 // worker count the parallelism names, in Collect mode, with the counter label.
 func nameIdentHeadItems(rep sdk.Reporter) nameIdentPool {
 	return func(ctx context.Context, par tasks.Parallelism, chunks [][]database.BookCore, o t6g7ItemsOptions, fn func(ctx context.Context, chunk []database.BookCore) error) error {
-		mode := registry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = registry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
-		return registry.RunItems(ctx, rep, chunks, fn, registry.RunItemsOptions{
+		return taskkit.RunItems(ctx, rep, chunks, fn, taskkit.ItemsOptions{
 			Concurrency:   par.Workers(),
 			ErrMode:       mode,
 			ProgressTotal: o.ProgressTotal,

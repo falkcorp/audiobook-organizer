@@ -1,9 +1,9 @@
-// file: internal/operations/registry/run_items_resume_test.go
-// version: 1.0.0
+// file: internal/taskkit/run_items_resume_test.go
+// version: 2.0.0
 // guid: 6d1f8a27-4c30-4b9e-9a55-71e2c8d40b93
-// last-edited: 2026-08-17
+// last-edited: 2026-12-07
 
-package registry_test
+package taskkit_test
 
 import (
 	"context"
@@ -13,7 +13,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // ckptReporter records the progress values RunItems reports so a resumed run can
@@ -36,7 +37,7 @@ func (s *ckptReporter) Logger() *slog.Logger                             { retur
 func (s *ckptReporter) Checkpoint(_ any) error                           { return nil }
 func (s *ckptReporter) IsCanceled() bool                                 { return false }
 func (s *ckptReporter) Trigger(_ context.Context, _ string, _ any) error { return nil }
-func (s *ckptReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (s *ckptReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, s)
 }
 
@@ -87,12 +88,12 @@ func TestRunItems_ResumeFrom_SkipsExactlyThePrefix(t *testing.T) {
 	var mu sync.Mutex
 	var seen []int
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		mu.Lock()
 		seen = append(seen, n)
 		mu.Unlock()
 		return nil
-	}, registry.RunItemsOptions{ResumeFrom: 4})
+	}, taskkit.ItemsOptions{ResumeFrom: 4})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -119,9 +120,9 @@ func TestRunItems_ResumeFrom_KeepsAbsoluteProgress(t *testing.T) {
 		items[i] = i
 	}
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		return nil
-	}, registry.RunItemsOptions{ResumeFrom: 60})
+	}, taskkit.ItemsOptions{ResumeFrom: 60})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -148,10 +149,10 @@ func TestRunItems_ResumeFrom_BeyondEndRunsNothing(t *testing.T) {
 	r := &ckptReporter{}
 	items := []int{1, 2, 3}
 	ran := 0
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		ran++
 		return nil
-	}, registry.RunItemsOptions{ResumeFrom: 3})
+	}, taskkit.ItemsOptions{ResumeFrom: 3})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -176,7 +177,7 @@ func TestRunItems_Watermark_StopsAtAGap(t *testing.T) {
 	// finished and the watermark has legitimately jumped to 8.
 	var duringGap []int
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		switch {
 		case n == 2:
 			// Hold the gap open until everything above it has completed, then
@@ -187,7 +188,7 @@ func TestRunItems_Watermark_StopsAtAGap(t *testing.T) {
 			others.Done()
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency:       8,
 		CheckpointStateFn: func(_ context.Context, w int) error { m.add(w); return nil },
 	})
@@ -217,13 +218,13 @@ func TestRunItems_Watermark_FailedItemDoesNotAdvance(t *testing.T) {
 	items := []int{0, 1, 2, 3, 4, 5}
 	m := &marks{}
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		if n == 3 {
 			return errors.New("boom")
 		}
 		return nil
-	}, registry.RunItemsOptions{
-		ErrMode:           registry.ErrModeCollect,
+	}, taskkit.ItemsOptions{
+		ErrMode:           taskkit.ErrModeCollect,
 		CheckpointStateFn: func(_ context.Context, w int) error { m.add(w); return nil },
 	})
 	if err == nil {
@@ -246,9 +247,9 @@ func TestRunItems_Watermark_AllCompleteReachesTotal(t *testing.T) {
 	items := make([]int, 64)
 	m := &marks{}
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency:       8,
 		CheckpointStateFn: func(_ context.Context, w int) error { m.add(w); return nil },
 	})
@@ -268,9 +269,9 @@ func TestRunItems_Watermark_IsAbsoluteAcrossResume(t *testing.T) {
 	items := make([]int, 50)
 	m := &marks{}
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		ResumeFrom:        20,
 		CheckpointStateFn: func(_ context.Context, w int) error { m.add(w); return nil },
 	})
@@ -290,9 +291,9 @@ func TestRunItems_CheckpointEvery_Throttles(t *testing.T) {
 	items := make([]int, 100)
 	m := &marks{}
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		CheckpointEvery:   25,
 		CheckpointStateFn: func(_ context.Context, w int) error { m.add(w); return nil },
 	})
@@ -313,7 +314,7 @@ func TestRunItems_NoCheckpointFn_Unchanged(t *testing.T) {
 	r := &ckptReporter{}
 	items := []int{1, 2, 3, 4}
 	ran := 0
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := taskkit.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		ran++
 		return nil
 	})

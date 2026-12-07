@@ -9,12 +9,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -53,7 +54,7 @@ func (p *Plugin) runAuthorIDRepair(ctx context.Context, rawParams json.RawMessag
 	}
 	result, err := p.authorIDRepair(ctx, params, reporter)
 	if result != nil {
-		if serr := registry.ReporterSetResult(reporter, result); serr != nil {
+		if serr := opreport.ReporterSetResult(reporter, result); serr != nil {
 			reporter.Logger().Debug("author-id-repair: result not persisted", "err", serr)
 		}
 	}

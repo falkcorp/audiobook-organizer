@@ -26,12 +26,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
@@ -87,7 +88,7 @@ func (p *Plugin) runUserMerge(ctx context.Context, raw json.RawMessage, reporter
 	if svc == nil {
 		return errors.New("user-merge: this store cannot merge users")
 	}
-	opID := opsregistry.ReporterOpID(reporter)
+	opID := opreport.ReporterOpID(reporter)
 	env := userMergeEnv{
 		Store:  svc,
 		Writer: userMergeHeadWriter{svc: svc},
@@ -105,10 +106,10 @@ func (p *Plugin) runUserMerge(ctx context.Context, raw json.RawMessage, reporter
 			}
 			return *row.ActorUserID, row.ManualRetryCount == 0 && row.ResumeCount == 0, nil
 		},
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(reporter, v) },
+		SetResult: func(v any) error { return opreport.ReporterSetResult(reporter, v) },
 		Progress: func(done, total int, msg string) {
 			_ = reporter.UpdateProgress(done, total, msg)
-			opsregistry.TouchLiveness(reporter)
+			opreport.TouchLiveness(reporter)
 		},
 		Log: func(level slog.Level, msg string) { _ = reporter.Log(level, msg) },
 	}

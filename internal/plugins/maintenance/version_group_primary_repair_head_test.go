@@ -9,11 +9,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -65,7 +66,7 @@ func (p *Plugin) runVersionGroupPrimaryRepair(ctx context.Context, rawParams jso
 	}
 	report, err := p.versionGroupPrimaryRepair(ctx, p.deps, params, config.Snapshot().RootDir, prober, reporter)
 	if report != nil {
-		if serr := registry.ReporterSetResult(reporter, report); serr != nil {
+		if serr := opreport.ReporterSetResult(reporter, report); serr != nil {
 			reporter.Logger().Warn("version-group-primary-repair: report not persisted", "err", serr)
 		}
 	}
@@ -83,7 +84,7 @@ func (p *Plugin) versionGroupPrimaryRepair(ctx context.Context, st vgPrimaryStor
 // (repairs.AcquireStandDownWaiting), not refused.
 func (p *Plugin) vgPrimaryHeadStandDown(rep sdk.Reporter) func(ctx context.Context, reason string) (t6g7Hold, error) {
 	return func(ctx context.Context, reason string) (t6g7Hold, error) {
-		opID := registry.ReporterOpID(rep)
+		opID := opreport.ReporterOpID(rep)
 		release, held, err := repairs.AcquireStandDownWaiting(ctx, p.deps, opID, reason, rep, p.standDownWait)
 		if err != nil {
 			return t6g7Hold{}, err

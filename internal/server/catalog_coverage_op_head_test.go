@@ -16,9 +16,9 @@ package server
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // runCatalogCoverage is the op body with its dependencies injected. It writes
@@ -30,7 +30,7 @@ import (
 // ANY of its live credits has a catalog block. Each book is independent and
 // the aggregates are merged under one mutex, so the loop is a bounded worker
 // pool; no book is written, so there is no exclusivity to protect.
-func runCatalogCoverage(ctx context.Context, reporter opsregistry.Reporter, books catalogCoverageBooks,
+func runCatalogCoverage(ctx context.Context, reporter opreport.Reporter, books catalogCoverageBooks,
 	idents database.IdentIndexReader, cat catalogCoverageCatalog) error {
 	_, err := catalogCoverageCore(ctx, t7HeadEnv(reporter, true),
 		catalogCoverageParts{catalogCoverageBooks: books, catalogCoverageCatalog: cat, idents: idents})

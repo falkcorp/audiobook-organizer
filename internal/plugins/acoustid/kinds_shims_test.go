@@ -12,11 +12,11 @@ package acoustid
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -45,7 +45,7 @@ func (p *headPlugin) backfillBook(ctx context.Context, b database.Book, tally *b
 // A named function rather than a literal at the call site so that a test runs
 // the real options instead of a hand-written copy of them: dropping Concurrency
 // here is exactly the regression that made this op sequential for months.
-func backfillRunOptions(offset, total int, tally *backfillTally) registry.RunItemsOptions {
+func backfillRunOptions(offset, total int, tally *backfillTally) taskkit.ItemsOptions {
 	return registryItemsOptions(backfillParallelism(backfillWorkers()), backfillItemsOptions(offset, total, tally))
 }
 
@@ -65,7 +65,7 @@ func (p *headPlugin) backfillPages(ctx context.Context, reporter sdk.Reporter, s
 // (WorkerHub.checkpointMark): the server lane passes a leased item by skipping
 // it, so the raw watermark can run ahead of work that is not done.
 func windowRunOptions(workers, done, total, tier int, items []windowItem, params WindowBackfillParams,
-	reporter sdk.Reporter, tally *windowTally, capMark func(int) int) registry.RunItemsOptions {
+	reporter sdk.Reporter, tally *windowTally, capMark func(int) int) taskkit.ItemsOptions {
 	return registryItemsOptions(windowParallelism(workers), windowItemsOptions(done, total, tier, items, params,
 		func(state any) error { return reporter.Checkpoint(state) }, tally, capMark))
 }

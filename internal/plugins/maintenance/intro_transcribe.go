@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"maps"
 	"os"
 	"os/exec"
@@ -30,7 +31,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
@@ -56,7 +57,7 @@ const introTranscribeOpID = "maintenance.transcribe-book-intros"
 // the work it vouches for.
 func bookIntroHeartbeat(reporter sdk.Reporter) func(msg string) {
 	return func(msg string) {
-		registry.TouchLiveness(reporter)
+		opreport.TouchLiveness(reporter)
 		reporter.SetCurrentItem(msg)
 	}
 }

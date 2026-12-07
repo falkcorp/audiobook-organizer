@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -115,7 +116,7 @@ type dedupScanEnv struct {
 }
 
 // headDedupScanEnv is the scan env HEAD's shells hand a core.
-func (s *Server) headDedupScanEnv(rep opsregistry.Reporter) dedupScanEnv {
+func (s *Server) headDedupScanEnv(rep opreport.Reporter) dedupScanEnv {
 	return dedupScanEnv{
 		t7Env:    t7HeadEnv(rep, true),
 		Store:    headDedupScan{s: s},
@@ -268,7 +269,7 @@ func (s *Server) bookDedupScanDef() opsregistry.OperationDef {
 		ConcurrencyKey: "dedup.book-scan",
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p dedup.BookDedupScanParams
 			// Empty params are legitimate (four of these ops take none at
 			// all); only a NON-empty blob has to parse. This is the guard the
@@ -378,7 +379,7 @@ func (s *Server) bookMergeDef() opsregistry.OperationDef {
 		ConcurrencyKey: "dedup.book-merge",
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p dedup.BookMergeParams
 			// Empty params are legitimate (four of these ops take none at
 			// all); only a NON-empty blob has to parse. This is the guard the
@@ -581,7 +582,7 @@ func (s *Server) bookCombineDef() opsregistry.OperationDef {
 		ConcurrencyKey: "dedup.book-merge",
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p dedup.BookCombineParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -1037,7 +1038,7 @@ func (s *Server) authorDedupScanDef() opsregistry.OperationDef {
 		ConcurrencyKey: "dedup.author-scan",
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p dedup.AuthorDedupScanParams
 			// Empty params are legitimate (four of these ops take none at
 			// all); only a NON-empty blob has to parse. This is the guard the
@@ -1174,7 +1175,7 @@ func (s *Server) seriesDedupScanDef() opsregistry.OperationDef {
 		ConcurrencyKey: "dedup.series-scan",
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p dedup.SeriesDedupScanParams
 			// Empty params are legitimate (four of these ops take none at
 			// all); only a NON-empty blob has to parse. This is the guard the
@@ -1300,7 +1301,7 @@ func (s *Server) seriesDedupDef() opsregistry.OperationDef {
 		ConcurrencyKey: "dedup.series-dedup",
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p dedup.SeriesDedupParams
 			// Empty params are legitimate (four of these ops take none at
 			// all); only a NON-empty blob has to parse. This is the guard the
@@ -1535,7 +1536,7 @@ func (s *Server) seriesPruneDef() opsregistry.OperationDef {
 		Writes:       []opsregistry.Resource{opsregistry.ResSeries},
 		Permissions:  []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p dedup.SeriesPruneParams
 			// Empty params are legitimate (four of these ops take none at
 			// all); only a NON-empty blob has to parse. This is the guard the
@@ -1644,7 +1645,7 @@ func (s *Server) seriesMergeDef() opsregistry.OperationDef {
 		Writes:       []opsregistry.Resource{opsregistry.ResSeries},
 		Permissions:  []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p dedup.SeriesMergeParams
 			// Empty params are legitimate (four of these ops take none at
 			// all); only a NON-empty blob has to parse. This is the guard the
@@ -1837,7 +1838,7 @@ func (s *Server) seriesNormalizeDef() opsregistry.OperationDef {
 		// maintenance run enqueues with no principal and is not asked.
 		Permissions:  []auth.Permission{auth.PermLibraryEditMetadata, auth.PermLibraryOrganize},
 		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p dedup.SeriesNormalizeParams
 			// Empty params are legitimate (four of these ops take none at
 			// all); only a NON-empty blob has to parse. This is the guard the

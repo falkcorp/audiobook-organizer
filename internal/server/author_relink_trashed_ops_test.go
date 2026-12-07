@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -35,8 +36,8 @@ import (
 // sweep and the memdb behave as in production.
 
 type relinkOpReporter struct {
-	opsregistry.Reporter // nil: any method not overridden below panics
-	logs                 []string
+	opreport.Reporter // nil: any method not overridden below panics
+	logs              []string
 }
 
 // OpID gives the merges an operation to journal their undo rows under: a merge

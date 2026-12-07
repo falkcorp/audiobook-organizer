@@ -9,13 +9,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"sync"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -231,7 +232,7 @@ func (p *Plugin) compactActivityLogKind(deps t6g3Deps, sched func(tasks.Kind) *t
 // result shape cannot land on one and miss the other.
 func (p *Plugin) compactAndRecord(ctx context.Context, cutoff time.Time, startMsg, opName string, reporter sdk.Reporter) error {
 	result, err := compactAndRecordCore(ctx, cutoff, startMsg, headCompactRecordEnv{p: p, reporter: reporter})
-	if setErr := opsregistry.ReporterSetResult(reporter, result); setErr != nil {
+	if setErr := opreport.ReporterSetResult(reporter, result); setErr != nil {
 		if err != nil {
 			return fmt.Errorf("%s: %w (and persisting the result failed: %v)", opName, err, setErr)
 		}

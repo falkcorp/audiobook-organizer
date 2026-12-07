@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"sort"
 	"strings"
@@ -19,7 +20,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -819,11 +820,11 @@ type reparsePool func(ctx context.Context, par tasks.Parallelism, chunks [][]rep
 // always ran it.
 func reparseHeadItems(rep sdk.Reporter) reparsePool {
 	return func(ctx context.Context, par tasks.Parallelism, chunks [][]reparseRef, o t6g7ItemsOptions, fn func(ctx context.Context, refs []reparseRef) error) error {
-		mode := registry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = registry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
-		return registry.RunItems(ctx, rep, chunks, fn, registry.RunItemsOptions{
+		return taskkit.RunItems(ctx, rep, chunks, fn, taskkit.ItemsOptions{
 			Concurrency:   par.Workers(),
 			ErrMode:       mode,
 			ProgressTotal: o.ProgressTotal,

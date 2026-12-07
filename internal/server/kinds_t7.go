@@ -1,5 +1,5 @@
 // file: internal/server/kinds_t7.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: ba45c850-618b-4422-bad7-ac5f79b66d47
 // last-edited: 2026-12-07
 
@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"slices"
 	"strings"
@@ -94,7 +95,7 @@ func (e t7Env) progress(current, total int, msg string) {
 }
 
 // t7HeadEnv fills the env from HEAD's Reporter.
-func t7HeadEnv(rep opsregistry.Reporter, live bool) t7Env {
+func t7HeadEnv(rep opreport.Reporter, live bool) t7Env {
 	return t7Env{
 		Live: live,
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
@@ -107,10 +108,10 @@ func t7HeadEnv(rep opsregistry.Reporter, live bool) t7Env {
 		// it is taken, and HEAD's bodies (and their tests) run with a nil reporter
 		// until the first call that needs one.
 		Canceled:  func() bool { return rep.IsCanceled() },
-		OpID:      opsregistry.ReporterOpID(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
+		OpID:      opreport.ReporterOpID(rep),
+		SetResult: func(v any) error { return opreport.ReporterSetResult(rep, v) },
 		Items:     t7HeadItems(rep),
-		Touch:     func() { opsregistry.TouchLiveness(rep) },
+		Touch:     func() { opreport.TouchLiveness(rep) },
 	}
 }
 
@@ -123,7 +124,7 @@ func t7HeadEnv(rep opsregistry.Reporter, live bool) t7Env {
 // five checkpointing defs: this serves four (library.scan, batch-apply-cached,
 // bulk-write-back, candidate-fetch). The fifth, catalog.harvest-authors, sets
 // env.Checkpoint itself in its shell, because what it saves is HEAD's params.
-func t7HeadCheckpointing(e t7Env, rep opsregistry.Reporter) t7Env {
+func t7HeadCheckpointing(e t7Env, rep opreport.Reporter) t7Env {
 	e.Checkpoint = func(state any) error { return rep.Checkpoint(state) }
 	return e
 }
@@ -192,15 +193,15 @@ func t7ForEach[T any](ctx context.Context, env t7Env, items []T, o t7ItemsOption
 }
 
 // t7HeadErrMode maps the pool's error mode onto registry.RunItems's.
-func t7HeadErrMode(o t7ItemsOptions) opsregistry.ErrMode {
+func t7HeadErrMode(o t7ItemsOptions) taskkit.ErrMode {
 	if o.CollectErrors {
-		return opsregistry.ErrModeCollect
+		return taskkit.ErrModeCollect
 	}
-	return opsregistry.ErrModeFail
+	return taskkit.ErrModeFail
 }
 
 // t7HeadItems is HEAD's pool: registry.RunItems over the indexes.
-func t7HeadItems(rep opsregistry.Reporter) t7ItemsFunc {
+func t7HeadItems(rep opreport.Reporter) t7ItemsFunc {
 	return func(ctx context.Context, n int, o t7ItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
@@ -210,9 +211,9 @@ func t7HeadItems(rep opsregistry.Reporter) t7ItemsFunc {
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return taskkit.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:       o.Concurrency,
 			PerItemTimeout:    o.ItemTimeout,
 			ErrMode:           t7HeadErrMode(o),
@@ -358,7 +359,7 @@ func t7Rebind(ctx context.Context, env t7Env, h t7Hold) (context.Context, t7Env)
 // t7HeadMetadataStandDown is HEAD's acquire for the metadata-applying ops:
 // opsregistry.HoldScanStandDown over the server's scan gate, keyed by the run's
 // own id and renewed on every progress stamp.
-func (s *Server) t7HeadMetadataStandDown(rep opsregistry.Reporter) t7StandDown {
+func (s *Server) t7HeadMetadataStandDown(rep opreport.Reporter) t7StandDown {
 	return func(ctx context.Context, reason string) (t7Hold, error) {
 		hold, err := s.holdMetadataScanStandDown(ctx, rep, reason)
 		if err != nil {

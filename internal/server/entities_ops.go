@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -79,7 +80,7 @@ func (s *Server) authorMergeDef() opsregistry.OperationDef {
 		ConcurrencyKey: authorMergeOpID,
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p authorMergeOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -90,7 +91,7 @@ func (s *Server) authorMergeDef() opsregistry.OperationDef {
 			return authorMergeCore(ctx, p, authorMergeEnv{
 				t7Env:     t7HeadEnv(reporter, true),
 				Writer:    h,
-				StandDown: s.t7HeadAuthorStandDown(opsregistry.ReporterOpID(reporter)),
+				StandDown: s.t7HeadAuthorStandDown(opreport.ReporterOpID(reporter)),
 			})
 		},
 	}
@@ -626,7 +627,7 @@ func (s *Server) resolveProductionAuthorDef() opsregistry.OperationDef {
 		ConcurrencyKey: resolveProductionAuthorOpID,
 		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkGeneric},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p resolveProductionAuthorOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

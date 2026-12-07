@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -128,7 +129,7 @@ func TestMaintenanceJobEnqueuedTwiceRunsSequentially(t *testing.T) {
 	var startedOnce sync.Once
 	var finished atomic.Int64
 
-	def.Run = func(context.Context, json.RawMessage, opsregistry.Reporter) error {
+	def.Run = func(context.Context, json.RawMessage, opreport.Reporter) error {
 		cur := atomic.AddInt64(&running, 1)
 		for {
 			old := atomic.LoadInt64(&maxOverlap)

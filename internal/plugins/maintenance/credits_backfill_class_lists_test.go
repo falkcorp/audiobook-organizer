@@ -9,12 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"slices"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -39,7 +40,7 @@ func cbPersistResult(rep sdk.Reporter, store *database.PebbleStore, opID string,
 		w = headT6g3Writer{p: &Plugin{deps: fakeDeps{store: store}}, store: store}
 	}
 	_, err := t6g3PersistCreditsBackfillResult(w, opID, res,
-		func(r *creditsBackfillResult) error { return registry.ReporterSetResult(rep, r) },
+		func(r *creditsBackfillResult) error { return opreport.ReporterSetResult(rep, r) },
 		func(level slog.Level, msg string, attrs ...slog.Attr) { _ = rep.Log(level, msg, attrs...) })
 	return err
 }

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
@@ -249,7 +250,7 @@ func (s *Server) whenScannedDef(opID, plugin, display, desc string, perm auth.Pe
 		Timeout:         6 * time.Hour,
 		Permissions:     []auth.Permission{perm},
 		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, raw json.RawMessage, reporter opreport.Reporter) error {
 			var p applyWhenScannedParams
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return fmt.Errorf("%s: decode params: %w", opID, err)

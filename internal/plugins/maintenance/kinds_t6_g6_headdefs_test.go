@@ -8,6 +8,8 @@ package maintenance
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"time"
 
@@ -15,7 +17,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -28,17 +29,17 @@ func t6g6HeadItems(rep sdk.Reporter) t6g6ItemsFunc {
 		for i := range idx {
 			idx[i] = i
 		}
-		mode := opsregistry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = opsregistry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
 		lbl := o.Label
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return taskkit.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:    par.Workers(),
 			ErrMode:        mode,
 			ProgressOffset: o.ProgressBase,
@@ -49,7 +50,7 @@ func t6g6HeadItems(rep sdk.Reporter) t6g6ItemsFunc {
 }
 
 // t6g6HeadEnv fills the env from HEAD's Reporter.
-func t6g6HeadEnv(rep opsregistry.Reporter, live bool) t6g6Env {
+func t6g6HeadEnv(rep opreport.Reporter, live bool) t6g6Env {
 	return t6g6Env{
 		Live: live,
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
@@ -60,9 +61,9 @@ func t6g6HeadEnv(rep opsregistry.Reporter, live bool) t6g6Env {
 		},
 		Canceled:  rep.IsCanceled,
 		Logger:    rep.Logger(),
-		OpID:      opsregistry.ReporterOpID(rep),
+		OpID:      opreport.ReporterOpID(rep),
 		Items:     t6g6HeadItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
+		SetResult: func(v any) error { return opreport.ReporterSetResult(rep, v) },
 		Reporter:  rep,
 	}
 }

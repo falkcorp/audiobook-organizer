@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"slices"
 	"strings"
 	"sync"
@@ -354,8 +355,8 @@ func TestCatalogCoverage_RunsConcurrently(t *testing.T) {
 			wantUncovered++
 		}
 	}
-	var seen []opsregistry.RunItemsOptions
-	catalogCoverageOptsObserver = func(o opsregistry.RunItemsOptions) { seen = append(seen, o) }
+	var seen []taskkit.ItemsOptions
+	catalogCoverageOptsObserver = func(o taskkit.ItemsOptions) { seen = append(seen, o) }
 	t.Cleanup(func() { catalogCoverageOptsObserver = nil })
 
 	rep, err := runCoverage(t, ps, ps, cat)

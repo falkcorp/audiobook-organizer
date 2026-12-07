@@ -31,8 +31,8 @@ package dedup
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -43,7 +43,7 @@ import (
 // attribute (dedup.run-all, by contrast, logs through its phase reporters).
 func headOuterPhase(rep sdk.Reporter, outer kindEnv) phaseFunc {
 	return func(ctx context.Context, id string, fn func(ctx context.Context, env kindEnv) error) error {
-		return rep.RunPhase(ctx, id, func(ctx context.Context, _ opsregistry.Reporter) error {
+		return rep.RunPhase(ctx, id, func(ctx context.Context, _ opreport.Reporter) error {
 			return fn(ctx, outer)
 		})
 	}

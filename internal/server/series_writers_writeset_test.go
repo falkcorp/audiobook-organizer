@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"sync/atomic"
 	"testing"
@@ -45,7 +46,7 @@ func TestSeriesWriters_WriteSetKeepsPruneAndApplyAwayFromNormalize(t *testing.T)
 
 			started, release := make(chan struct{}), make(chan struct{})
 			blocker := realDef(tc.blocker)
-			blocker.Run = func(runCtx context.Context, _ json.RawMessage, _ opsregistry.Reporter) error {
+			blocker.Run = func(runCtx context.Context, _ json.RawMessage, _ opreport.Reporter) error {
 				close(started)
 				select {
 				case <-release:
@@ -55,7 +56,7 @@ func TestSeriesWriters_WriteSetKeepsPruneAndApplyAwayFromNormalize(t *testing.T)
 			}
 			var contenderRan atomic.Bool
 			contender := realDef(tc.contender)
-			contender.Run = func(context.Context, json.RawMessage, opsregistry.Reporter) error {
+			contender.Run = func(context.Context, json.RawMessage, opreport.Reporter) error {
 				contenderRan.Store(true)
 				return nil
 			}

@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
@@ -27,6 +28,6 @@ func (s *Server) scanGate() opsregistry.ScanStandDownGate {
 
 // holdMetadataScanStandDown is the op-side acquire for every metadata-applying
 // op registered in package server. See opsregistry.HoldScanStandDown.
-func (s *Server) holdMetadataScanStandDown(ctx context.Context, reporter opsregistry.Reporter, reason string) (*opsregistry.ScanStandDownHold, error) {
+func (s *Server) holdMetadataScanStandDown(ctx context.Context, reporter opreport.Reporter, reason string) (*opsregistry.ScanStandDownHold, error) {
 	return opsregistry.HoldScanStandDown(ctx, s.scanGate(), reporter, reason)
 }

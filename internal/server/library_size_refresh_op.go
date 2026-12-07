@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"time"
@@ -95,7 +96,7 @@ func (s *Server) librarySizeRefreshDef() opsregistry.OperationDef {
 		ConcurrencyKey: "library.size-refresh",
 		Permissions:    []auth.Permission{auth.PermSettingsManage},
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead},
-		Run: func(ctx context.Context, _ json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, _ json.RawMessage, reporter opreport.Reporter) error {
 			env := librarySizeRefreshEnv{t7Env: t7HeadEnv(reporter, true)}
 			if store := s.Ops(); store != nil {
 				env.Store = store

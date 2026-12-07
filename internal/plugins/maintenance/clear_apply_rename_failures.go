@@ -25,12 +25,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"sort"
 	"strings"
 	"time"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -129,7 +129,7 @@ func (p *Plugin) runClearApplyRenameFailures(ctx context.Context, rawParams json
 	// "operation not found". Here the error was only logged, so the failure was
 	// invisible: every run reported success while the result data it promises
 	// was never stored. Now it goes to the run's own v2 row.
-	if err := opsregistry.ReporterSetResult(reporter, res); err != nil {
+	if err := opreport.ReporterSetResult(reporter, res); err != nil {
 		env.Log(slog.LevelWarn, fmt.Sprintf("could not persist result data: %v", err))
 	}
 	return nil

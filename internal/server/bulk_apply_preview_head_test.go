@@ -25,15 +25,14 @@ package server
 
 import (
 	"context"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 )
 
 // runBulkApplyPreview runs the core on a reporter and the three collaborators the
 // dry-run tests fake separately.
 func runBulkApplyPreview(
 	ctx context.Context,
-	reporter opsregistry.Reporter,
+	reporter opreport.Reporter,
 	svc previewSummarySvc,
 	books claimBookReader,
 	results previewResultStore,

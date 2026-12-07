@@ -647,7 +647,7 @@ func TestT6G4Base_ReporterBridgesTheHostSeams(t *testing.T) {
 
 	toucher, ok := rep.(interface{ TouchLiveness() })
 	if !ok {
-		t.Fatalf("%T has no TouchLiveness: registry.TouchLiveness would find nothing to call", rep)
+		t.Fatalf("%T has no TouchLiveness: opreport.TouchLiveness would find nothing to call", rep)
 	}
 	h.mu.Lock()
 	before := h.touches

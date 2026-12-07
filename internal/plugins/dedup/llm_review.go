@@ -9,11 +9,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -78,7 +79,7 @@ func llmReviewCore(ctx context.Context, env llmReviewEnv) (llmReviewResult, erro
 			}
 			prog.StepN(current, message)
 		},
-		Heartbeat: func(string) { registry.TouchLiveness(env.Reporter) },
+		Heartbeat: func(string) { opreport.TouchLiveness(env.Reporter) },
 	}
 
 	if err := env.Engine.RunLLMReviewWithHooks(ctx, hooks); err != nil {

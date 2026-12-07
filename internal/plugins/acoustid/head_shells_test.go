@@ -17,12 +17,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"sync"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -504,12 +505,12 @@ func (p *headPlugin) headWindowEnv(rep sdk.Reporter, live bool) windowEnv {
 // registryItemsOptions is the one place a kindItemsOptions becomes HEAD's
 // RunItemsOptions, so a test of a core's options (backfillRunOptions,
 // windowRunOptions) runs the very conversion HEAD's pool does.
-func registryItemsOptions(par tasks.Parallelism, o kindItemsOptions) opsregistry.RunItemsOptions {
+func registryItemsOptions(par tasks.Parallelism, o kindItemsOptions) taskkit.ItemsOptions {
 	lbl := o.Label
 	if lbl == nil {
 		lbl = o.PureLabel
 	}
-	return opsregistry.RunItemsOptions{
+	return taskkit.ItemsOptions{
 		Concurrency:       par.Workers(),
 		ProgressOffset:    o.ProgressBase,
 		ProgressTotal:     o.ProgressTotal,
@@ -528,7 +529,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 		for i := range idx {
 			idx[i] = i
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return taskkit.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
 		}, registryItemsOptions(par, o))
 	}
@@ -567,7 +568,7 @@ func headPool() kindItemsFunc {
 // A nil reporter gives an env with no hooks set: a HEAD run that refuses before
 // it reports anything (the server-decode guard is tested with a nil reporter)
 // never reaches one.
-func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
+func headEnv(rep opreport.Reporter, live bool) kindEnv {
 	if rep == nil {
 		return kindEnv{Live: live}
 	}

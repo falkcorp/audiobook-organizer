@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"sync"
@@ -20,17 +21,16 @@ import (
 
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // purgeOpReporter records what the op reports: progress, log lines and the
 // stored result. Its methods run from purge worker goroutines, so it locks.
 type purgeOpReporter struct {
-	opsregistry.Reporter // nil: any method not overridden below panics
-	mu                   sync.Mutex
-	progress             [][2]int
-	logs                 []string
-	result               any
+	opreport.Reporter // nil: any method not overridden below panics
+	mu                sync.Mutex
+	progress          [][2]int
+	logs              []string
+	result            any
 }
 
 func (r *purgeOpReporter) OpID() string { return "op-purge-test" }

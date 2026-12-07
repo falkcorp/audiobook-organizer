@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"runtime"
 	"slices"
@@ -40,7 +41,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/foldercover"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -550,7 +551,7 @@ func (p *Plugin) runCoverTextRead(ctx context.Context, raw json.RawMessage, repo
 		t6g3Base: p.t6g3HeadBase(ctx, reporter, !dryRun),
 		Reader:   newCoverTextReader(),
 		ItemsFor: func(workers int) t6g3ItemsFunc { return t6g3HeadItems(ctx, reporter, workers) },
-		Touch:    func() { registry.TouchLiveness(reporter) },
+		Touch:    func() { opreport.TouchLiveness(reporter) },
 	})
 }
 

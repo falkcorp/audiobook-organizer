@@ -8,6 +8,7 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"testing"
 
@@ -31,7 +32,7 @@ func (g *schedGate) AcquireScanStandDown(context.Context, string, string) (func(
 }
 func (g *schedGate) RenewScanStandDown(string) bool { return true }
 
-type schedReporter struct{ opsregistry.Reporter }
+type schedReporter struct{ opreport.Reporter }
 
 func (schedReporter) OpID() string                               { return "op-sched" }
 func (schedReporter) UpdateProgress(int, int, string) error      { return nil }

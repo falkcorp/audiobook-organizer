@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 
@@ -22,7 +23,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -165,9 +166,9 @@ func t6g7HeadItems(rep taskkit.ItemsReporter) t6g7ItemsFunc {
 		for i := range idx {
 			idx[i] = i
 		}
-		mode := opsregistry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = opsregistry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
 		lbl := o.Label
 		if lbl == nil {
@@ -177,9 +178,9 @@ func t6g7HeadItems(rep taskkit.ItemsReporter) t6g7ItemsFunc {
 		if o.HeadWorkers > 0 {
 			workers = o.HeadWorkers
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return taskkit.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:    workers,
 			ErrMode:        mode,
 			ProgressOffset: o.ProgressBase,
@@ -431,8 +432,8 @@ type t6g7ReporterSink struct {
 }
 
 var (
-	_ sdk.Reporter                = t6g7ReporterSink{}
-	_ opsregistry.LivenessToucher = t6g7ReporterSink{}
+	_ sdk.Reporter             = t6g7ReporterSink{}
+	_ opreport.LivenessToucher = t6g7ReporterSink{}
 )
 
 func (s t6g7ReporterSink) UpdateProgress(current, total int, msg string) error {

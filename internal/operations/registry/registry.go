@@ -1,7 +1,7 @@
 // file: internal/operations/registry/registry.go
-// version: 3.64.1
+// version: 3.64.2
 // guid: f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package registry
 
@@ -803,7 +803,7 @@ func ValidateOpDef(def OperationDef) error {
 	// contract.
 	if def.Liveness == LivenessUnspecified {
 		return fmt.Errorf("registry: OperationDef.Liveness must be declared (id=%s): "+
-			"use LivenessRunItems if the op runs its work through registry.RunItems (preferred), "+
+			"use LivenessRunItems if the op runs its work through taskkit.RunItems (preferred), "+
 			"LivenessManual if it calls reporter.UpdateProgress itself, or LivenessNone with an "+
 			"explicit ProgressTimeout if it genuinely cannot report", def.ID)
 	}

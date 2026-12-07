@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -96,7 +97,7 @@ func runsDuringScan(t *testing.T, opID string, enqueue func(context.Context, *Se
 	scanHolding := make(chan struct{})
 	releaseBook := make(chan struct{})
 	endScan := make(chan struct{})
-	scanDef.Run = func(ctx context.Context, _ json.RawMessage, rep opsregistry.Reporter) error {
+	scanDef.Run = func(ctx context.Context, _ json.RawMessage, rep opreport.Reporter) error {
 		hold, err := scanlock.Books.LockSet(ctx, []string{"book-1"})
 		if err != nil {
 			return err

@@ -9,11 +9,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -175,8 +175,8 @@ type reporterSink struct {
 }
 
 var (
-	_ sdk.Reporter                = reporterSink{}
-	_ opsregistry.LivenessToucher = reporterSink{}
+	_ sdk.Reporter             = reporterSink{}
+	_ opreport.LivenessToucher = reporterSink{}
 )
 
 func (s reporterSink) UpdateProgress(current, total int, msg string) error {

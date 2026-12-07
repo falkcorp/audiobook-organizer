@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"time"
 
@@ -170,7 +171,7 @@ func (c headCollectionRefresh) RefreshRelativeDynamic(ctx context.Context, progr
 	return c.h.RefreshRelativeDynamic(ctx, false, progress)
 }
 
-func (s *Server) runCollectionRefreshOp(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) runCollectionRefreshOp(ctx context.Context, raw json.RawMessage, reporter opreport.Reporter) error {
 	var p collectionRefreshParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {

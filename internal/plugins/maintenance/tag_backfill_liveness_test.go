@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"os"
 	"strings"
 	"sync"
@@ -18,7 +19,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // livenessReporter is a fakeReporter that also implements
@@ -35,7 +35,7 @@ func (r *livenessReporter) UpdateProgress(_, _ int, _ string) error { r.progress
 func (r *livenessReporter) TouchLiveness()                          { r.touches.Add(1) }
 func (r *livenessReporter) SetCurrentItem(_ string)                 { r.items.Add(1) }
 
-var _ registry.LivenessToucher = (*livenessReporter)(nil)
+var _ opreport.LivenessToucher = (*livenessReporter)(nil)
 
 // blockingTagExtractor delegates to a mapTagExtractor except for the files in
 // block, which hang until release is closed -- a stand-in for a TagLib WASM read

@@ -7,6 +7,7 @@ package maintenance
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -14,7 +15,7 @@ import (
 )
 
 // t6g7HeadEnv fills the env from HEAD's Reporter.
-func t6g7HeadEnv(rep opsregistry.Reporter, live bool) t6g7Env {
+func t6g7HeadEnv(rep opreport.Reporter, live bool) t6g7Env {
 	return t6g7Env{
 		Live: live,
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
@@ -25,11 +26,11 @@ func t6g7HeadEnv(rep opsregistry.Reporter, live bool) t6g7Env {
 		},
 		Canceled:  rep.IsCanceled,
 		Logger:    rep.Logger(),
-		OpID:      opsregistry.ReporterOpID(rep),
+		OpID:      opreport.ReporterOpID(rep),
 		Items:     t6g7HeadItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
+		SetResult: func(v any) error { return opreport.ReporterSetResult(rep, v) },
 		SetItem:   rep.SetCurrentItem,
-		Touch:     func() { opsregistry.TouchLiveness(rep) },
+		Touch:     func() { opreport.TouchLiveness(rep) },
 		Reporter:  rep,
 	}
 }

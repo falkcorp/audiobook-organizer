@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -399,7 +400,7 @@ func TestOrganizeRollsBackCreatedCopiesWhenRowWriteFails(t *testing.T) {
 // rowWritersReporter captures what an op writes to its OPERATION record, which
 // is the only observable an op's Run function offers a test.
 type rowWritersReporter struct {
-	opsregistry.Reporter
+	opreport.Reporter
 	mu   sync.Mutex
 	logs []string
 }

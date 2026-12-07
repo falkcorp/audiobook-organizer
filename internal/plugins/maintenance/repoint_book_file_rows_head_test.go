@@ -54,9 +54,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -111,7 +112,7 @@ func (p *Plugin) runRepointBookFileRows(ctx context.Context, raw json.RawMessage
 	}
 	report, runErr := repointBookFileRows(ctx, rbfEnv{store: store, itunesRoots: roots, scan: p.deps}, params, reporter)
 	if report != nil {
-		if sErr := registry.ReporterSetResult(reporter, report); sErr != nil {
+		if sErr := opreport.ReporterSetResult(reporter, report); sErr != nil {
 			reporter.Logger().Warn(rbfOpName+": result not persisted", "err", sErr)
 		}
 		reporter.Logger().Info(rbfOpName+" complete", "summary", report.summary())

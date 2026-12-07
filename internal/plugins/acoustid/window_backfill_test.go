@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"io"
 	"log/slog"
 	"os"
@@ -54,7 +55,7 @@ func (r *wbReporter) Logger() *slog.Logger                       { return slog.N
 func (r *wbReporter) IsCanceled() bool                           { return false }
 func (r *wbReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *wbReporter) SetCurrentItem(string)                      {}
-func (r *wbReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *wbReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, r)
 }
 func (r *wbReporter) Checkpoint(state any) error {

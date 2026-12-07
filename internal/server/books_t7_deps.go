@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -33,7 +34,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -253,7 +254,7 @@ func (p *booksT7Parts) seriesNormalize() headSeriesNormalize {
 // harvest is HEAD's harvest wiring over the server's store, the process-wide
 // Audible client and throttle registry, reporting to rep (nil for the reads,
 // which never report).
-func (p *booksT7Parts) harvest(rep opsregistry.Reporter) headCatalogHarvest {
+func (p *booksT7Parts) harvest(rep opreport.Reporter) headCatalogHarvest {
 	store := p.store()
 	return headCatalogHarvest{
 		store:     store,
@@ -274,7 +275,7 @@ type booksT7Writer struct {
 	gate *writer.Gate
 
 	repOnce sync.Once
-	rep     opsregistry.Reporter
+	rep     opreport.Reporter
 }
 
 // subject is the ref every call is stamped on: the books library as a whole,
@@ -283,7 +284,7 @@ func (w *booksT7Writer) subject() entity.Ref { return writer.Ref(string(ops.ResB
 
 // reporter is the run as a registry.Reporter, for the harvester (HEAD hands it
 // its reporter; a native run hands it this).
-func (w *booksT7Writer) reporter() opsregistry.Reporter {
+func (w *booksT7Writer) reporter() opreport.Reporter {
 	w.repOnce.Do(func() { w.rep = newT7RunReporter(w.rc) })
 	return w.rep
 }
@@ -987,11 +988,11 @@ func (w *booksT7Writer) ExecuteReconcile(ctx context.Context, opID string, saveR
 type t7RunReporter struct{ rc *tasks.RC }
 
 var (
-	_ opsregistry.Reporter        = t7RunReporter{}
-	_ opsregistry.LivenessToucher = t7RunReporter{}
+	_ opreport.Reporter        = t7RunReporter{}
+	_ opreport.LivenessToucher = t7RunReporter{}
 )
 
-func newT7RunReporter(rc *tasks.RC) opsregistry.Reporter { return t7RunReporter{rc: rc} }
+func newT7RunReporter(rc *tasks.RC) opreport.Reporter { return t7RunReporter{rc: rc} }
 
 func (r t7RunReporter) UpdateProgress(current, total int, message string) error {
 	t := tasks.Unknown()
@@ -1013,7 +1014,7 @@ func (r t7RunReporter) Checkpoint(state any) error { return r.rc.Checkpoint(stat
 
 func (r t7RunReporter) IsCanceled() bool { return r.rc.Canceled() }
 
-func (r t7RunReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r t7RunReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opreport.Reporter) error) error {
 	end := r.rc.Phase(name)
 	defer end()
 	return fn(ctx, r)

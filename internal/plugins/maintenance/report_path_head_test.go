@@ -6,10 +6,11 @@
 package maintenance
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"io/fs"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 )
@@ -42,7 +43,7 @@ func (p *Plugin) resolveReportPath(explicit, fileName string) (string, error) {
 // repoint/recover/mark/merge/reap ops use. A reporter that carries no op ID
 // (direct calls in tests) yields "<prefix>-unknown-op.tsv".
 func opReportFileName(reporter sdk.Reporter, prefix string) string {
-	name := registry.ReporterOpID(reporter)
+	name := opreport.ReporterOpID(reporter)
 	if name == "" {
 		name = "unknown-op"
 	}

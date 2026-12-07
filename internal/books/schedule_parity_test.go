@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -386,7 +387,7 @@ func newHeadRig(t *testing.T, setup paritySetup) *headRig {
 	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		if err := r.reg.RegisterOp(opsregistry.OperationDef{
 			ID: id, Plugin: "gotham", ResumePolicy: opsregistry.ResumeDrop, Liveness: opsregistry.LivenessManual,
-			Run: func(context.Context, json.RawMessage, opsregistry.Reporter) error { return nil },
+			Run: func(context.Context, json.RawMessage, opreport.Reporter) error { return nil },
 		}); err != nil {
 			t.Fatalf("register %s: %v", id, err)
 		}

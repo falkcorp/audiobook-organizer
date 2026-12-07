@@ -1,7 +1,7 @@
 // file: internal/operations/registry/watchdog.go
-// version: 1.13.0
+// version: 1.13.1
 // guid: 2b3c4d5e-6f7a-8901-bcde-f01234567890
-// last-edited: 2026-10-14
+// last-edited: 2026-12-07
 
 package registry
 
@@ -232,7 +232,7 @@ func (r *Registry) watchdogCycle() {
 				r.logger.Error("registry: canceling op that never reported progress",
 					"op_id", h.id, "def_id", def.ID, "started_at", lastProgress, "ran_for", idle,
 					"hint", "Run never called reporter.UpdateProgress — run the work through "+
-						"registry.RunItems, or report directly; raising ProgressTimeout only hides this")
+						"taskkit.RunItems, or report directly; raising ProgressTimeout only hides this")
 			}
 			// A watchdog kill is a deliberate decision, not an interruption, and
 			// must not be resumed: the op is stuck or unwired, so resuming it

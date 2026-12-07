@@ -8,6 +8,7 @@ package dedup
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"sync"
@@ -16,7 +17,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -159,7 +160,7 @@ func (r *lrReporter) Log(_ slog.Level, msg string, _ ...slog.Attr) error {
 	return nil
 }
 
-func (r *lrReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r *lrReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opreport.Reporter) error) error {
 	r.lmu.Lock()
 	r.phaseNames = append(r.phaseNames, name)
 	r.lmu.Unlock()

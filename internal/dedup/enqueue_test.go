@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"path/filepath"
 	"sort"
@@ -80,7 +81,7 @@ func TestEnqueueCheckBook_TwoBooksCoalesceIntoOneRun(t *testing.T) {
 		Batchable:    true,
 		BatchWindow:  100 * time.Millisecond,
 		BatchMaxWait: 5 * time.Second,
-		Run: func(_ context.Context, raw json.RawMessage, _ registry.Reporter) error {
+		Run: func(_ context.Context, raw json.RawMessage, _ opreport.Reporter) error {
 			var p subjectsParams
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return err

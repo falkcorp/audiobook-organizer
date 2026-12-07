@@ -17,6 +17,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"time"
 
@@ -1600,9 +1602,9 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 		for i := range idx {
 			idx[i] = i
 		}
-		mode := opsregistry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = opsregistry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
 		lbl := o.Label
 		if lbl == nil {
@@ -1612,9 +1614,9 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 		if o.HeadWorkers > 0 {
 			workers = o.HeadWorkers
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return taskkit.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:    workers,
 			ErrMode:        mode,
 			ProgressOffset: o.ProgressBase,
@@ -1625,7 +1627,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 }
 
 // headEnv fills the env from HEAD's Reporter.
-func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
+func headEnv(rep opreport.Reporter, live bool) kindEnv {
 	return kindEnv{
 		Live: live,
 		Progress: func(current, total int, msg string) {
@@ -1634,9 +1636,9 @@ func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
 		Log:       func(level slog.Level, msg string) { _ = rep.Log(level, msg) },
 		Canceled:  rep.IsCanceled,
 		Logger:    rep.Logger(),
-		OpID:      opsregistry.ReporterOpID(rep),
+		OpID:      opreport.ReporterOpID(rep),
 		Items:     headItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
+		SetResult: func(v any) error { return opreport.ReporterSetResult(rep, v) },
 		Reporter:  rep,
 	}
 }
@@ -1773,7 +1775,7 @@ func runRescoreLabeledExamplesWith(
 // shows which step is running, with the env over that phase's reporter.
 func headPhase(reporter sdk.Reporter) phaseFunc {
 	return func(ctx context.Context, id string, fn func(ctx context.Context, env kindEnv) error) error {
-		return reporter.RunPhase(ctx, id, func(ctx context.Context, rep opsregistry.Reporter) error {
+		return reporter.RunPhase(ctx, id, func(ctx context.Context, rep opreport.Reporter) error {
 			env := headEnv(rep, true)
 			env.Checkpoint = rep.Checkpoint
 			return fn(ctx, env)

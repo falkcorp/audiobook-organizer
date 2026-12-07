@@ -8,6 +8,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestTranscodeTempCleanupTask(t *testing.T) {
 		Plugin:       "test",
 		ResumePolicy: opsregistry.ResumeDrop,
 		Liveness:     opsregistry.LivenessManual,
-		Run: func(context.Context, json.RawMessage, opsregistry.Reporter) error {
+		Run: func(context.Context, json.RawMessage, opreport.Reporter) error {
 			return nil
 		},
 	}))

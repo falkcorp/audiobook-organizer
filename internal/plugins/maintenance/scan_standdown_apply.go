@@ -16,9 +16,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"sync"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -41,7 +41,7 @@ func acquireScanStandDownForApply(ctx context.Context, scan ScanController, repo
 	if scan == nil {
 		return "", false, release, nil
 	}
-	holderID = registry.ReporterOpID(reporter)
+	holderID = opreport.ReporterOpID(reporter)
 	if holderID == "" {
 		return "", false, release, nil
 	}

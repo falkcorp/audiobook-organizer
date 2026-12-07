@@ -1,9 +1,9 @@
-// file: internal/operations/registry/run_items_p2_test.go
-// version: 1.0.1
+// file: internal/taskkit/run_items_p2_test.go
+// version: 2.0.0
 // guid: 4f8a2c6e-1b93-4d57-8e0a-2c9b1d3e4f60
-// last-edited: 2026-08-17
+// last-edited: 2026-12-07
 
-package registry_test
+package taskkit_test
 
 import (
 	"context"
@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // p2ProgReporter records every UpdateProgress current value thread-safely so a
@@ -35,7 +36,7 @@ func (r *p2ProgReporter) Logger() *slog.Logger                       { return sl
 func (r *p2ProgReporter) Checkpoint(any) error                       { return nil }
 func (r *p2ProgReporter) IsCanceled() bool                           { return false }
 func (r *p2ProgReporter) Trigger(context.Context, string, any) error { return nil }
-func (r *p2ProgReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *p2ProgReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, r)
 }
 
@@ -78,8 +79,8 @@ func TestRunItems_ParallelProgressIsCompletionCount(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- registry.RunItems(context.Background(), rep, items, fn,
-			registry.RunItemsOptions{Concurrency: n})
+		done <- taskkit.RunItems(context.Background(), rep, items, fn,
+			taskkit.ItemsOptions{Concurrency: n})
 	}()
 
 	// Wait until the N-1 non-blocking items have all reported completion.

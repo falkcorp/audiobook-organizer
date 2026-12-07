@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"sync"
 	"testing"
@@ -20,7 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
@@ -47,7 +48,7 @@ func (r *fakeReporter) Log(_ slog.Level, msg string, _ ...slog.Attr) error {
 func (r *fakeReporter) Logger() *slog.Logger   { return slog.Default() }
 func (r *fakeReporter) Checkpoint(_ any) error { return nil }
 func (r *fakeReporter) IsCanceled() bool       { return false }
-func (r *fakeReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *fakeReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(context.Background(), r)
 }
 func (r *fakeReporter) Trigger(_ context.Context, _ string, _ any) error { return nil }

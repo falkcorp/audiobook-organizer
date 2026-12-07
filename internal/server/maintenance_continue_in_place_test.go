@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,7 +45,7 @@ func (j *yieldProbeJob) Run(context.Context, maintenance.JobStore, maintenance.P
 // yieldProbeReporter carries the op id the run's activity lines are keyed on and
 // says whether the attempt made progress, as the registry's own reporter does.
 type yieldProbeReporter struct {
-	opsregistry.Reporter
+	opreport.Reporter
 	progressed bool
 }
 

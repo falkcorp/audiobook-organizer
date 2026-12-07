@@ -8,12 +8,13 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // backfillVersionMarker is delegated to the domain package.
@@ -72,7 +73,7 @@ func (r *embeddingBackfillReporter) IsCanceled() bool {
 	return r.ctx != nil && r.ctx.Err() != nil
 }
 
-func (r *embeddingBackfillReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, registry.Reporter) error) error {
+func (r *embeddingBackfillReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, r)
 }
 
@@ -111,7 +112,7 @@ func embedBooksConcurrent(ctx context.Context, books []database.BookCore, concur
 	)
 	reporter := &embeddingBackfillReporter{ctx: ctx, logEvery: 500}
 
-	err := registry.RunItems(ctx, reporter, books, func(ctx context.Context, book database.BookCore) error {
+	err := taskkit.RunItems(ctx, reporter, books, func(ctx context.Context, book database.BookCore) error {
 		status, embedErr := embedFn(ctx, book.ID)
 
 		mu.Lock()
@@ -133,7 +134,7 @@ func embedBooksConcurrent(ctx context.Context, books []database.BookCore, concur
 			stats.SkippedEmptyTitle++
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: concurrency,
 		Label: func(i, total int) string {
 			mu.Lock()
@@ -159,7 +160,7 @@ func embedAuthorsConcurrent(ctx context.Context, authors []database.Author, conc
 	)
 	reporter := &embeddingBackfillReporter{ctx: ctx, logEvery: 500}
 
-	err := registry.RunItems(ctx, reporter, authors, func(ctx context.Context, author database.Author) error {
+	err := taskkit.RunItems(ctx, reporter, authors, func(ctx context.Context, author database.Author) error {
 		if embedErr := embedFn(ctx, author.ID); embedErr != nil {
 			slog.Warn("backfill embed author", "author", author.ID, "err", embedErr)
 			return nil
@@ -168,7 +169,7 @@ func embedAuthorsConcurrent(ctx context.Context, authors []database.Author, conc
 		count++
 		mu.Unlock()
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: concurrency,
 		Label: func(i, total int) string {
 			mu.Lock()

@@ -16,6 +16,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -25,7 +27,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -117,7 +118,7 @@ func (p *headPlugin) runASINBackfill(ctx context.Context, raw json.RawMessage, r
 	res, runErr := asinBackfillCore(ctx, params, asinBackfillEnv{
 		kindEnv: headEnv(reporter, !dry), Store: store, Writer: headASINBackfillWriter{store: store}, NewClient: newClient,
 	})
-	if err := opsregistry.ReporterSetResult(reporter, res); err != nil {
+	if err := opreport.ReporterSetResult(reporter, res); err != nil {
 		logger.New("asin-backfill").Warn("persisting the result failed: %s", logger.SanitizeLogValue(err.Error()))
 	}
 	return runErr
@@ -170,7 +171,7 @@ func (p *headPlugin) runPCacheSweep(ctx context.Context, raw json.RawMessage, re
 	if err != nil {
 		return err
 	}
-	if err := opsregistry.ReporterSetResult(reporter, res); err != nil {
+	if err := opreport.ReporterSetResult(reporter, res); err != nil {
 		logger.New("pcache-sweep").Warn("%s: persisting the result failed: %v", pcacheSweepOpID, err)
 	}
 	return nil
@@ -232,9 +233,9 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return taskkit.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:    par.Workers(),
 			ProgressOffset: o.ProgressBase,
 			ProgressTotal:  o.ProgressTotal,
@@ -259,7 +260,7 @@ func headErrgroupItems() kindItemsFunc {
 }
 
 // headEnv fills the env from HEAD's Reporter.
-func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
+func headEnv(rep opreport.Reporter, live bool) kindEnv {
 	return kindEnv{
 		Live: live,
 		Progress: func(current, total int, msg string) {

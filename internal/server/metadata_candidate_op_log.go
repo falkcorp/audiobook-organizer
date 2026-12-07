@@ -10,6 +10,7 @@ package server
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"sync"
@@ -20,7 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 )
 
@@ -339,7 +340,7 @@ func searchedAuthorPhrase(r CandidateResult) string {
 }
 
 // logCandidateOutcome writes one book's outcome line to the op log.
-func logCandidateOutcome(reporter opsregistry.Reporter, r CandidateResult) {
+func logCandidateOutcome(reporter opreport.Reporter, r CandidateResult) {
 	logCandidateOutcomeVia(func(level slog.Level, msg string, attrs ...slog.Attr) {
 		_ = reporter.Log(level, msg, attrs...)
 	}, r)

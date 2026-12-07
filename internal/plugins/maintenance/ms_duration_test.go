@@ -7,10 +7,9 @@ package maintenance
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"testing"
-
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // mockReporter is a minimal mock implementing registry.Reporter for testing.
@@ -39,7 +38,7 @@ func (m *mockReporter) IsCanceled() bool {
 	return false
 }
 
-func (m *mockReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, registry.Reporter) error) error {
+func (m *mockReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, m)
 }
 

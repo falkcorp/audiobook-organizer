@@ -1,7 +1,7 @@
 // file: internal/operations/registry/worker.go
-// version: 2.42.2
+// version: 2.42.3
 // guid: b8c9d0e1-f2a3-4b5c-6d7e-8f9a0b1c2d3e
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package registry
 
@@ -1394,7 +1394,7 @@ func emitOpFinishedLog(ctx context.Context, rep Reporter, startedAt time.Time, o
 			slog.Int64("duration_ms", durMs),
 			slog.String("hint", "this op ran for "+runDuration.Round(time.Second).String()+
 				" without a single reporter.UpdateProgress call; it will be canceled as stuck once it "+
-				"exceeds ProgressTimeout. Run the work through registry.RunItems, or report directly."),
+				"exceeds ProgressTimeout. Run the work through taskkit.RunItems, or report directly."),
 		)
 	}
 	if runErr != nil {

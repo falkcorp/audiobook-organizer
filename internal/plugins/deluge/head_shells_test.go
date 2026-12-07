@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"time"
 
@@ -17,7 +19,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -344,17 +345,17 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 		for i := range idx {
 			idx[i] = i
 		}
-		mode := opsregistry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = opsregistry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
 		lbl := o.Label
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return taskkit.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:    par.Workers(),
 			ErrMode:        mode,
 			ProgressOffset: o.ProgressBase,
@@ -366,7 +367,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 
 // headEnv fills the env from HEAD's Reporter, Checkpoint included. Only a def
 // whose core calls env.Checkpoint uses it.
-func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
+func headEnv(rep opreport.Reporter, live bool) kindEnv {
 	e := headEnvBase(rep, live)
 	e.Checkpoint = rep.Checkpoint
 	return e
@@ -376,7 +377,7 @@ func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
 // checkpoints (link-backfill resumes through its start_after cursor). Leaving
 // the hook unbound keeps that visible to TestResumeRestartDefsCheckpoint, which
 // would otherwise read a shared binding as a checkpoint the run never writes.
-func headEnvBase(rep opsregistry.Reporter, live bool) kindEnv {
+func headEnvBase(rep opreport.Reporter, live bool) kindEnv {
 	return kindEnv{
 		Live: live,
 		Progress: func(current, total int, msg string) {
@@ -386,8 +387,8 @@ func headEnvBase(rep opsregistry.Reporter, live bool) kindEnv {
 		Canceled:  rep.IsCanceled,
 		Logger:    rep.Logger(),
 		Items:     headItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
-		Touch:     func() { opsregistry.TouchLiveness(rep) },
+		SetResult: func(v any) error { return opreport.ReporterSetResult(rep, v) },
+		Touch:     func() { opreport.TouchLiveness(rep) },
 	}
 }
 

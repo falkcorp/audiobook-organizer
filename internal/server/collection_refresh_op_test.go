@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"log/slog"
 	"strings"
 	"sync"
@@ -19,7 +20,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // The refresh op is registered in a booted server, is a previewed writer gated on
@@ -70,7 +70,7 @@ func (r *refreshOpReporter) Checkpoint(any) error                       { return
 func (r *refreshOpReporter) IsCanceled() bool                           { return false }
 func (r *refreshOpReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *refreshOpReporter) SetCurrentItem(string)                      {}
-func (r *refreshOpReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r *refreshOpReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opreport.Reporter) error) error {
 	return fn(ctx, r)
 }
 

@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -96,7 +97,7 @@ func (r *ExtraOpsRegistrar) metadataUpgradeDef() opsregistry.OperationDef {
 			opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite,
 			opsregistry.CapNetworkAudible, opsregistry.CapNetworkGeneric, opsregistry.CapNetworkOpenAI,
 		},
-		Run: func(ctx context.Context, _ json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, _ json.RawMessage, reporter opreport.Reporter) error {
 			_, err := metadataUpgradeCore(ctx, metadataUpgradeEnv{
 				t7Env:     t7HeadEnv(reporter),
 				Store:     headMetadataUpgrade{r: r},

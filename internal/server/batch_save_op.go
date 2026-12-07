@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/opreport"
 	"sync/atomic"
 	"time"
 
@@ -336,7 +337,7 @@ func (s *Server) batchSaveDef() opsregistry.OperationDef {
 		SummarizeQueued:   summarizeBatchSaveQueued,
 		Permissions:       []auth.Permission{auth.PermLibraryEditMetadata},
 		Capabilities:      []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opreport.Reporter) error {
 			var p batchSaveOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

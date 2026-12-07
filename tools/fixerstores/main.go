@@ -1,7 +1,7 @@
 // file: tools/fixerstores/main.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 4e7c1a93-d2b8-4f60-8a15-6c3b9e0d7f24
-// last-edited: 2026-12-05
+// last-edited: 2026-12-07
 
 // Command fixerstores answers one question about the repairs fixers of
 // internal/plugins/maintenance: which of the plugin's store accessors can a
@@ -119,7 +119,7 @@ var rootMethods = []string{"Plan", "Replan", "Apply", "Meta", "BeginApply", "Aft
 // followed; the callbacks named at each call are (see passedValues). A method
 // is keyed as pkg.Type.method.
 //
-//   - registry.RunItems runs the Label, CheckpointFn and CheckpointStateFn of
+//   - taskkit.RunItems runs the Label, CheckpointFn and CheckpointStateFn of
 //     every caller.
 //   - booksGate.do and gateQuiet are the books module's gated-write trampolines
 //     (internal/plugins/maintenance/deps_gate.go, deps_t6g3.go): each writer
@@ -140,10 +140,10 @@ var rootMethods = []string{"Plan", "Replan", "Apply", "Meta", "BeginApply", "Aft
 //     "reaches" every writer closure of groups 2, 3, 5 and 6 again (20 reports,
 //     F5-18 A6d).
 var joinPoints = map[string]bool{
-	modulePath + "/internal/operations/registry.RunItems": true,
-	modulePath + "/internal/books/writer.Gate.Do":         true,
-	maintenancePkg + ".booksGate.do":                      true,
-	maintenancePkg + ".gateQuiet":                         true,
+	modulePath + "/internal/taskkit.RunItems":     true,
+	modulePath + "/internal/books/writer.Gate.Do": true,
+	maintenancePkg + ".booksGate.do":              true,
+	maintenancePkg + ".gateQuiet":                 true,
 }
 
 // storeFamily are the interface names whose methods are the shell's stores:
