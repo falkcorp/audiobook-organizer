@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g7.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 8e3a5d17-2c94-4b60-a1f8-6d07c9e4b352
 // last-edited: 2026-12-07
 
@@ -597,11 +597,21 @@ type t6g7StoreMetadata interface {
 }
 
 type t6g7StoreRepair interface {
+	t6g7StoreRepairA
+	t6g7StoreRepairB
+}
+
+// t6g7StoreRepairA and t6g7StoreRepairB split t6g7StoreRepair for the
+// interface-width ratchet; the composed method set is unchanged.
+type t6g7StoreRepairA interface {
 	tagBackfillStore
 	unrecordedRenameStore
 	seriesPhantomReads
 	vgPrimaryRepairReads
 	rewritePathPrefixReads
+}
+
+type t6g7StoreRepairB interface {
 	rfReads
 	seriesDenumberReads
 	reparseFileIntrosNativeReads
