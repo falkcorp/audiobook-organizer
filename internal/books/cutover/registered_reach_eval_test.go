@@ -1,7 +1,7 @@
 // file: internal/books/cutover/registered_reach_eval_test.go
-// version: 0.4.0
+// version: 0.4.1
 // guid: 9d4b7e21-5a63-4c18-b0f7-2e8c1a6d3f95
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package cutover_test
 
@@ -1508,7 +1508,7 @@ var registeredDeletedAtFlip = append([]unregisteredRoute{
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
 
-// registeredDeletedAtTasksFlip are the 31 routes of the tasks flip's deletion.
+// registeredDeletedAtTasksFlip are the 32 routes of the tasks flip's deletion.
 var registeredDeletedAtTasksFlip = []unregisteredRoute{
 	{"GET /api/v3/ops/defs", http.StatusNotFound, deletedAtTasksFlipWhy},
 	{"GET /api/v3/ops/defs/:id", http.StatusNotFound, deletedAtTasksFlipWhy},
@@ -1541,6 +1541,7 @@ var registeredDeletedAtTasksFlip = []unregisteredRoute{
 	{"PUT /api/v1/tasks/:name", http.StatusNotFound, deletedAtTasksFlipWhy},
 	{"POST /api/v1/maintenance-window/run", http.StatusNotFound, deletedAtTasksFlipWhy},
 	{"GET /api/v1/maintenance-window/status", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/system/logs", http.StatusNotFound, "route deleted at the tasks flip, replaced by core's GET /api/core/v1/system/logs over the log journal (F5-18 step 5)"},
 }
 
 const deletedAtTasksFlipWhy = "route deleted at the tasks flip, replaced by core's /api/core/v1/tasks routes (F5-18 step 5)"
@@ -1571,7 +1572,7 @@ var registeredCanaryNarrowing = map[string][2]int{
 
 const (
 	registeredR0Routes     = 574
-	registeredProbed       = 472 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes (registeredDeletedAtFlip)
+	registeredProbed       = 471 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs (registeredDeletedAtFlip)
 	registeredDelegated    = 68
 	registeredPrincipals   = 36 // the recorded abk_ keys, sessions and the anonymous caller
 	registeredCoreKeys     = 18 // core-native mck_ twins, held to their imported twin's recording
