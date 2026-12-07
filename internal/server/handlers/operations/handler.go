@@ -1,5 +1,5 @@
 // file: internal/server/handlers/operations/handler.go
-// version: 1.27.7
+// version: 1.27.8
 // guid: 1b7fbd86-cdda-4921-b2d0-786f5cadb438
 // last-edited: 2026-12-07
 
@@ -51,6 +51,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
+	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/sweep"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/gin-gonic/gin"
@@ -142,8 +143,11 @@ type CoreRuns interface {
 	// Visible checks the caller may view run id.
 	Visible(ctx context.Context, id string) error
 	// Result is the run's stored result, as the v2 row's result_data was
-	// (nil when it stored none).
-	Result(ctx context.Context, id string) (json.RawMessage, error)
+	// (nil when it stored none), and the HEAD definition ID its kind maps to
+	// (rule R3; repairs.apply for a Repairs apply run), so the route serves it
+	// under the same per-definition rules (opaccess ResultUserDataDefs,
+	// ServedResult) a v2 row's result was.
+	Result(ctx context.Context, id string) (json.RawMessage, string, error)
 }
 
 // WithCoreRuns serves the operation routes from core's runs when an id names
@@ -649,11 +653,26 @@ func (h *Handler) GetOperationResult(c *gin.Context) {
 		return
 	}
 	if row == nil && h.core != nil {
-		res, err := h.core.Result(c.Request.Context(), id)
+		res, defID, err := h.core.Result(c.Request.Context(), id)
 		if coreRunRefused(c, id, err) {
 			return
 		}
-		httputil.RespondWithOK(c, gin.H{"result_data": res})
+		// Core's view rule decided who may see the run (a Repairs fixer's
+		// included); what the result route adds is per definition, as for a v2
+		// row: a result naming users only with users.manage, and the redactions
+		// of ServedResult.
+		reader := h.repairsAccess.For(c)
+		if res == nil {
+			httputil.RespondWithOK(c, gin.H{"result_data": nil})
+			return
+		}
+		data := string(res)
+		view := &database.OperationV2Row{ID: id, DefID: defID, ResultData: &data}
+		if !reader.MayReadResult(view) {
+			servermiddleware.RespondPermissionDenied(c, auth.PermUsersManage)
+			return
+		}
+		h.respondWithResult(c, reader.ServedResult(view))
 		return
 	}
 	if row == nil {
