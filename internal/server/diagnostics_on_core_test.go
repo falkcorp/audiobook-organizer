@@ -1,7 +1,7 @@
 // file: internal/server/diagnostics_on_core_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1f7a3c58-9d24-4b6e-a0c3-58e2d9b71f06
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -131,7 +131,7 @@ func TestDiagnosticsExportOnCore_DownloadReadsTheCoreRun(t *testing.T) {
 		if id == "run-forged" {
 			who = "u-joker"
 		}
-		require.NoError(t, writeExportSidecar(zip, who, []string{}))
+		require.NoError(t, writeExportSidecar(os.TempDir(), diagnostics.BundleFile(id), who, []string{}))
 	}
 
 	p, pc := adoptPrincipal(coreauth.MethodSession, w.bruce, "test:settings.manage")
@@ -155,4 +155,29 @@ func TestDiagnosticsExportOnCore_DownloadReadsTheCoreRun(t *testing.T) {
 	assert.Equal(t, "PK-body-run-done", rec.Body.String())
 
 	assert.Equal(t, http.StatusInternalServerError, get("run-forged").Code, "a sidecar naming another actor was served")
+}
+
+// TestExportSidecar_ConfinedToTheBundleDir pins the confinement of the sidecar
+// read and write: a bundle name that is not one local file name is refused
+// before any filesystem access, and a symlink out of the directory is not
+// followed (os.Root).
+func TestExportSidecar_ConfinedToTheBundleDir(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "x.json"), []byte(`{"actor_user_id":"u-out"}`), 0o600))
+
+	for _, bad := range []string{"", "..", "../x.zip", "a/b.zip", "/etc/x.zip", filepath.Join(outside, "x.zip")} {
+		_, err := readExportSidecar(dir, bad)
+		require.ErrorIs(t, err, errExportBundleName, "read %q", bad)
+		require.ErrorIs(t, writeExportSidecar(dir, bad, "u", nil), errExportBundleName, "write %q", bad)
+	}
+
+	require.NoError(t, os.Symlink(filepath.Join(outside, "x.json"), filepath.Join(dir, "x.json")))
+	_, err := readExportSidecar(dir, "x.zip")
+	require.Error(t, err, "a symlink out of the bundle directory was followed")
+
+	require.NoError(t, writeExportSidecar(dir, "run-1.zip", "u-1", []string{"a"}))
+	sc, err := readExportSidecar(dir, "run-1.zip")
+	require.NoError(t, err)
+	assert.Equal(t, exportSidecar{ActorUserID: "u-1", NarrowedTo: []string{"a"}}, sc)
 }
