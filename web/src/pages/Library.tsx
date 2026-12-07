@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.tsx
-// version: 1.113.1
+// version: 1.114.0
 // guid: 3f4a5b6c-7d8e-9f0a-1b2c-3d4e5f6a7b8c
-// last-edited: 2026-11-07
+// last-edited: 2026-12-06
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -61,6 +61,7 @@ import { STORAGE_KEYS } from '../lib/storageKeys';
 import { LibraryToolbar } from '../components/library/LibraryToolbar';
 import { LibraryBookGrid } from '../components/library/LibraryBookGrid';
 import { LibraryDialogs } from '../components/library/LibraryDialogs';
+import { ImportFolderDialog } from '../components/library/ImportFolderDialog';
 import type {
   ImportPath,
   BulkActionResult,
@@ -442,6 +443,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   const [importFileOrganize, setImportFileOrganize] = useState(false);
   const [importFileInProgress, setImportFileInProgress] = useState(false);
   const [manualImportDialogOpen, setManualImportDialogOpen] = useState(false);
+  const [importFolderDialogOpen, setImportFolderDialogOpen] = useState(false);
   const [manualImportPath, setManualImportPath] = useState('');
   const [manualImportError, setManualImportError] = useState<string | null>(null);
   const [manualImportInProgress, setManualImportInProgress] = useState(false);
@@ -1145,6 +1147,20 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
     setManualImportError(null);
     setManualImportOp(null);
     setManualImportDialogOpen(true);
+  };
+
+  const handleFolderImported = async (result: api.ImportFolderResult) => {
+    const files = `${result.file_count} file${result.file_count === 1 ? '' : 's'}`;
+    if (result.organize_skipped) {
+      toast(
+        `Imported "${result.title}" (${files}), but did not organize: ${result.organize_skipped}`,
+        'warning'
+      );
+    } else {
+      toast(`Imported "${result.title}" as one book (${files}).`, 'success');
+    }
+    clearLibraryCache();
+    await loadAudiobooks();
   };
 
   const handleAddImportFilePath = () => {
@@ -2540,6 +2556,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
         onRestoreSelected={handleBatchRestore}
         onManualImport={handleManualImport}
         onManualPathImport={handleOpenManualPathImport}
+        onImportFolder={() => setImportFolderDialogOpen(true)}
         onFilterOpen={() => setFilterOpen(true)}
         onOrganizeLibrary={handleOrganizeLibrary}
         onFullRescan={handleFullRescan}
@@ -2693,6 +2710,13 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           tagCloudError={tagCloudError}
         />
 
+        {importFolderDialogOpen && (
+          <ImportFolderDialog
+            open
+            onClose={() => setImportFolderDialogOpen(false)}
+            onImported={(result) => void handleFolderImported(result)}
+          />
+        )}
         <LibraryDialogs
           selectedAudiobooks={selectedAudiobooks}
           setSelectedAudiobooks={setSelectedAudiobooks}

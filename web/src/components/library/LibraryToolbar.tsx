@@ -1,5 +1,5 @@
 // file: web/src/components/library/LibraryToolbar.tsx
-// version: 1.8.1
+// version: 1.9.1
 // guid: b2c3d4e5-f6a7-8901-bcde-f12345678901
 // last-edited: 2026-12-06
 
@@ -24,6 +24,7 @@ import {
   FilterList as FilterListIcon,
   Upload as UploadIcon,
   DriveFolderUpload as ManualImportIcon,
+  CreateNewFolder as ImportFolderIcon,
   Delete as DeleteSweepIcon,
   Refresh as RefreshIcon,
   Bookmark as BookmarkIcon,
@@ -95,6 +96,7 @@ interface LibraryToolbarProps {
   onRestoreSelected: () => void;
   onManualImport: () => void;
   onManualPathImport: () => void;
+  onImportFolder: () => void;
   onFilterOpen: () => void;
   onOrganizeLibrary: () => void;
   onFullRescan: () => void;
@@ -148,6 +150,7 @@ export const LibraryToolbar = ({
   onRestoreSelected,
   onManualImport,
   onManualPathImport,
+  onImportFolder,
   onFilterOpen,
   onOrganizeLibrary,
   onFullRescan,
@@ -241,6 +244,14 @@ export const LibraryToolbar = ({
               size="small"
             >
               Manual import
+            </Button>
+            <Button
+              startIcon={<ImportFolderIcon />}
+              onClick={onImportFolder}
+              variant="outlined"
+              size="small"
+            >
+              Import folder
             </Button>
             <Button
               startIcon={<FilterListIcon />}

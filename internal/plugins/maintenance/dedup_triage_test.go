@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dedup_triage_test.go
-// version: 1.5.0
+// version: 1.6.0
 // guid: 8f9a0b1c-2d3e-4f50-a6b7-c8d9e0f12345
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -28,7 +28,7 @@ func TestClassifyCandidate_Genuine_ExactContentRule(t *testing.T) {
 	// A title rule is not hard evidence. (Different runtimes: equal ones are
 	// evidence of their own since 2026-12-06.)
 	a := makeBook("a", 5*1024*1024, 3600, "itunes-pid-a")
-	b := makeBook("b", 5*1024*1024, 1800, "itunes-pid-b")
+	b := makeBook("b", 5*1024*1024, 1300, "itunes-pid-b")
 	c := database.DedupCandidate{Layer: "exact", ScoreBreakdown: dedup.ExactRuleBreakdown("a", "b", dedup.ExactRuleTitleAuthor, "x", 0)}
 	if cls, _ := ClassifyCandidate(c, a, b); cls == TriageClassGenuine {
 		t.Errorf("title_author rule classified genuine")
@@ -158,7 +158,7 @@ func TestClassifyCandidate_Fragment_EqualDuration_NotFragment(t *testing.T) {
 func TestClassifyCandidate_TitleLeak(t *testing.T) {
 	// Both iTunes, exact layer, no hard signal in breakdown
 	a := makeBook("a", 5*1024*1024, 3600, "itunes-pid-a")
-	b := makeBook("b", 5*1024*1024, 1800, "itunes-pid-b")
+	b := makeBook("b", 5*1024*1024, 1300, "itunes-pid-b")
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
 	cls, reason := ClassifyCandidate(c, a, b)
@@ -334,5 +334,39 @@ func TestClassifyCandidate_SameTitle_UnknownRuntime_IsReview(t *testing.T) {
 	cls, reason := ClassifyCandidate(c, a, b)
 	if IsPurgeable(cls) {
 		t.Errorf("got purgeable %s (%s) for a pair with an unknown runtime", cls, reason)
+	}
+}
+
+// Production 2026-12-07: 7 of 24 sampled title_leak pairs were real duplicates
+// where one book held the same file twice ("01 X 2.mp3" + "01 X 3.mp3"), so its
+// runtime was exactly 2x its twin's (Girls Who Bite 53030 vs 26516). A whole
+// multiple of the runtime goes to review, never to the purge.
+func TestClassifyCandidate_SameTitle_RuntimeMultiple_IsReview(t *testing.T) {
+	for _, tc := range []struct{ durA, durB int }{
+		{53030, 26516}, // 2x, Girls Who Bite
+		{10804, 21608}, // 2x, either order (Carmilla)
+		{30000, 10050}, // 3x within 2%
+	} {
+		a := makeBook("a", 300*1024*1024, tc.durA, "")
+		b := makeBook("b", 300*1024*1024, tc.durB, "")
+		a.Title, b.Title = "Girls Who Bite", "Girls Who Bite"
+		c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
+
+		cls, reason := ClassifyCandidate(c, a, b)
+		if cls != TriageClassUnknown {
+			t.Errorf("%d vs %d: got %s (%s), want unknown (review)", tc.durA, tc.durB, cls, reason)
+		}
+	}
+}
+
+func TestDurationMultiple(t *testing.T) {
+	cases := map[[2]int]int{
+		{100, 200}: 2, {200, 100}: 2, {100, 300}: 3, {100, 199}: 2,
+		{100, 150}: 0, {100, 400}: 0, {0, 200}: 0, {100, 100}: 0,
+	}
+	for in, want := range cases {
+		if got := durationMultiple(in[0], in[1]); got != want {
+			t.Errorf("durationMultiple(%d, %d) = %d, want %d", in[0], in[1], got, want)
+		}
 	}
 }
