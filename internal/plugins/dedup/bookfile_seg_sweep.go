@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/bookfile_seg_sweep.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 7a3b5c8e-d1f2-4e9a-b6c0-3d7f1a2e5b8c
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.bookfile-seg-drop (T020, SPEC 3 §6 item 2).
 //
@@ -29,14 +29,11 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // bookfileSegDropDoneFlag is the versioned key written to Settings when the
@@ -73,29 +70,6 @@ type bookfileSegDropParams struct {
 	// Apply, if true, rewrites rows and sets the completion flag.
 	// Default false (dry-run) — the op only counts and reports.
 	Apply bool `json:"apply"`
-}
-
-// bookfileSegDropDef returns the OperationDef for dedup.bookfile-seg-drop.
-func (p *Plugin) bookfileSegDropDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.bookfile-seg-drop",
-		Preview:         sdk.PreviewSpec{Params: bookfileSegDropParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Drop AcoustID segment fields from BookFile values",
-		Description:     bookfileSegDropHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.bookfile-seg-drop",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runBookfileSegDrop,
-	}
 }
 
 // bookfileSegDropKind is rule R3's native kind for dedup.bookfile-seg-drop.
@@ -238,32 +212,6 @@ func bookfileSegDropCore(ctx context.Context, env bookfileSegDropEnv) (bookfileS
 	env.Logger.Info("bookfile-seg-drop: complete",
 		"rewrite", res.Rewrite, "skipped", res.Skipped, "errors", res.Errors, "conflicts", res.Conflicts, "total", res.Total)
 	return out, nil
-}
-
-// runBookfileSegDrop is the v2 shell: HEAD's Run (capability resolution, params)
-// over bookfileSegDropCore.
-func (p *Plugin) runBookfileSegDrop(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	// Resolve the narrow interface through any decorator chain — only
-	// *PebbleStore satisfies it, and the registry hands this plugin the server's
-	// search-indexing decorator, which embeds database.Store and so cannot
-	// satisfy a capability that lives outside it. A bare p.store.(T) assertion
-	// fails through that decorator.
-	sweepStore, ok := database.AsCapability[BookfileSegDropStore](p.store)
-	if !ok {
-		return fmt.Errorf("store does not implement BookfileSegDropStore (PebbleDB required)")
-	}
-
-	// Parse params.
-	var params bookfileSegDropParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-
-	h := headBookfileSegDrop{s: sweepStore}
-	_, err := bookfileSegDropCore(ctx, bookfileSegDropEnv{kindEnv: headEnv(reporter, params.Apply), Store: h, Writer: h})
-	return err
 }
 
 // isFlagSetStore checks whether the named Settings key holds "true"

@@ -1,5 +1,5 @@
 // file: internal/server/wire_ops_v3_routes.go
-// version: 1.5.3
+// version: 1.5.4
 // guid: 3393014a-b734-46f4-9b8d-64fb73c1a547
 // last-edited: 2026-12-06
 
@@ -186,7 +186,6 @@ func (d *opsV3Defs) info(def ops.Definition, od opsregistry.OperationDef) opsv3.
 // writes or a preview of its own, so the list cannot go stale silently.
 var writesWithoutPreview = map[string]string{
 	"ai.author-scan":              "writes AI scan state and suggestions; paid OpenAI calls",
-	"dedup.split-book-scan":       "saves split-book candidates every run",
 	"diagnostics.ai-analyze":      "paid OpenAI batch on every run",
 	"library.bulk-metadata-fetch": "writes metadata fetch caches every run",
 }

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/purge_legacy_fp.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 3b7a2e9f-c1d4-4f8b-a5e0-6d3c8b2f1e47
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.purge-legacy-fp-candidates (T015, SPEC 1 §8 step 2).
 //
@@ -33,7 +33,6 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -42,7 +41,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // purgeLegacyFPDoneFlag is the versioned key stored in Settings to prevent
@@ -65,30 +63,6 @@ type purgeLegacyFPParams struct {
 	// touched. Defaults to purgeLegacyFPDefaultCutover.
 	// Format: RFC3339, e.g. "2026-05-12T00:00:00Z".
 	CutoverDate string `json:"cutover_date"`
-}
-
-// purgeLegacyFPDef returns the OperationDef for dedup.purge-legacy-fp-candidates.
-func (p *Plugin) purgeLegacyFPDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.purge-legacy-fp-candidates",
-		Preview:         sdk.PreviewSpec{Params: purgeLegacyFPParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Purge legacy fingerprint candidates",
-		Description:     purgeLegacyFPHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityHigh, // user-triggered, runs fast
-		NoWarmupWait:    true,             // so it does not wait out the post-restart warmup
-		ConcurrencyKey:  "dedup.purge-legacy-fp-candidates",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         30 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runPurgeLegacyFP,
-	}
 }
 
 // purgeLegacyFPKind is rule R3's native kind for dedup.purge-legacy-fp-candidates.
@@ -391,32 +365,6 @@ func purgeLegacyFPCore(ctx context.Context, env purgeLegacyFPEnv) (purgeLegacyFP
 		fmt.Sprintf("Complete — %d/%d marked stale-fp (%d changed since the scan, left alone). %s", marked, staleCount, skippedAtWrite, summary))
 	env.Logger.Info("purge-legacy-fp: complete", "marked", marked, "intended", staleCount, "skipped_at_write", skippedAtWrite)
 	return res, nil
-}
-
-// runPurgeLegacyFP is the v2 shell: HEAD's Run (nil checks, params) over
-// purgeLegacyFPCore.
-func (p *Plugin) runPurgeLegacyFP(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-
-	// --- Parse params ---
-	var params purgeLegacyFPParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	cutover, err := purgeLegacyFPCutover(params.CutoverDate)
-	if err != nil {
-		return err
-	}
-	h := headPurgeLegacyFP{emb: p.embeddingStore, store: p.store}
-	_, err = purgeLegacyFPCore(ctx, purgeLegacyFPEnv{kindEnv: headEnv(reporter, params.Apply), Store: h, Writer: h, Cutover: cutover})
-	return err
 }
 
 // purgeLegacyFPBookPage is the GetAllBooksCore page size for the same-path

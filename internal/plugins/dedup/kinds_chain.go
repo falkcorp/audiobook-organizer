@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_chain.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: ca58ea3e-cc42-4a27-b1be-b532eb5a7b6e
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -209,6 +209,41 @@ func nativePhase(env kindEnv) phaseFunc {
 
 // ---- dedup.run-all -------------------------------------------------------
 
+// ---- dedup.label-refinement ---------------------------------------------
+
+// labelRefinementNative is the native dedup.label-refinement kind. It is a
+// report-only chain: HEAD enqueues both children with empty params, so each
+// takes its built-in dry-run default and writes nothing. A native child's mode
+// comes from the start request, not params, so the same guarantee is stated
+// here as Preview on every child start; this op has no way to start one Live.
+// HEAD has no preview of its own, so a Preview run of this op is refused.
+func (p *Plugin) labelRefinementNative(_ ChainKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	c := kindCommon(labelRefinementKind, sched, false)
+	c.Title = "Label refinement (report only)"
+	c.Help = labelRefinementHelp
+	c.Effects = tasks.ReadOnly()
+	c.Resume = tasks.ResumeDrop
+	// HEAD sets no DefaultPriority, and the registry's zero value is Low.
+	c.Enqueues = labelRefinementChildKinds()
+	c.Priority = tasks.PriorityLow
+	c.ConcurrencyKey = tasks.Key("books.dedup.label-refinement")
+	c.Timeout = 2 * time.Hour
+	c.ProgressTimeout = 15 * time.Minute
+	return tasks.Task(labelRefinementKind, tasks.TaskSpec[json.RawMessage, LabelRefinementResult]{
+		Common: c,
+		Run: func(rc *tasks.RC, raw json.RawMessage) (LabelRefinementResult, error) {
+			if err := refuseKindModeKeys(labelRefinementKind, raw); err != nil {
+				return LabelRefinementResult{}, err
+			}
+			if err := kindLiveOnly(rc, labelRefinementKind); err != nil {
+				return LabelRefinementResult{}, err
+			}
+			base := nativeEnv(rc)
+			return labelRefinementCore(rc.Context(), labelRefinementEnv{kindEnv: base, Children: nativeChildDriver(rc), Phase: nativePhase(base), StepFrame: true})
+		},
+	})
+}
+
 // runAllNative is the native dedup.run-all kind. Preview is HEAD's dry run (no
 // child starts; the read-only rescore preview is the result); Live starts each
 // step as a child run in Live mode and waits for it. The run writes nothing
@@ -248,41 +283,6 @@ func (p *Plugin) runAllNative(d ChainKindDeps, sched func(tasks.Kind) *tasks.Sch
 				resuming = ok && len(st.Plan) > 0
 			}
 			return runAllCore(rc.Context(), env, st, resuming)
-		},
-	})
-}
-
-// ---- dedup.label-refinement ---------------------------------------------
-
-// labelRefinementNative is the native dedup.label-refinement kind. It is a
-// report-only chain: HEAD enqueues both children with empty params, so each
-// takes its built-in dry-run default and writes nothing. A native child's mode
-// comes from the start request, not params, so the same guarantee is stated
-// here as Preview on every child start; this op has no way to start one Live.
-// HEAD has no preview of its own, so a Preview run of this op is refused.
-func (p *Plugin) labelRefinementNative(_ ChainKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	c := kindCommon(labelRefinementKind, sched, false)
-	c.Title = "Label refinement (report only)"
-	c.Help = labelRefinementHelp
-	c.Effects = tasks.ReadOnly()
-	c.Resume = tasks.ResumeDrop
-	// HEAD sets no DefaultPriority, and the registry's zero value is Low.
-	c.Enqueues = labelRefinementChildKinds()
-	c.Priority = tasks.PriorityLow
-	c.ConcurrencyKey = tasks.Key("books.dedup.label-refinement")
-	c.Timeout = 2 * time.Hour
-	c.ProgressTimeout = 15 * time.Minute
-	return tasks.Task(labelRefinementKind, tasks.TaskSpec[json.RawMessage, LabelRefinementResult]{
-		Common: c,
-		Run: func(rc *tasks.RC, raw json.RawMessage) (LabelRefinementResult, error) {
-			if err := refuseKindModeKeys(labelRefinementKind, raw); err != nil {
-				return LabelRefinementResult{}, err
-			}
-			if err := kindLiveOnly(rc, labelRefinementKind); err != nil {
-				return LabelRefinementResult{}, err
-			}
-			base := nativeEnv(rc)
-			return labelRefinementCore(rc.Context(), labelRefinementEnv{kindEnv: base, Children: nativeChildDriver(rc), Phase: nativePhase(base), StepFrame: true})
 		},
 	})
 }

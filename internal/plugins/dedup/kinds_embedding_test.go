@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_embedding_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 985da553-5e06-479c-8367-c003bdb6d793
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -17,8 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"

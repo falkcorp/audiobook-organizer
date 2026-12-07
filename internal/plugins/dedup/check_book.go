@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/check_book.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 3f2e1d0c-b9a8-7654-3210-fedcba987654
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // check_book.go implements the dedup.check-book UOS operation (M4).
 //
@@ -30,9 +30,6 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/entity"
-
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // bookChecker is the narrow interface used by runCheckBook. It is satisfied by
@@ -75,71 +72,6 @@ type checkBookParams struct {
 // checkBookDefaultTimeout is the run's timeout: HEAD's registry gives a def with
 // none this one (registry/worker.go), and the native kind carries the same.
 const checkBookDefaultTimeout = 120 * time.Minute
-
-// checkBookDef returns the OperationDef for dedup.check-book.
-func (p *Plugin) checkBookDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "dedup.check-book",
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "dedup",
-		DisplayName: "Dedup check (per-book)",
-		Description: "Runs a per-book dedup check after import, coalescing burst enqueues " +
-			"into a single batch. Requires the book audio signature to be set (book_sig_v1), " +
-			"ensuring fingerprinting has completed before dedup analysis runs.",
-
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.check-book",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         checkBookDefaultTimeout, // what a def with none got from the registry
-
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-
-		// Requires: book_sig_v1 being set guarantees that per-file AcoustID fingerprinting
-		// has been aggregated into the whole-book signature. No discrete fingerprint UOS op
-		// exists at the per-book level, so ReqFieldSet is the correct dependency gate.
-		// Metadata is synchronous in the import pipeline — no separate op requirement needed.
-		Requires: []registry.Requirement{
-			{Kind: registry.ReqFieldSet, Field: "book_sig_v1"},
-		},
-
-		// Batchable: true — burst enqueues from the import path are coalesced by the
-		// M3 batch engine. BatchWindow and BatchMaxWait are left at zero to use registry
-		// defaults (5s window, 60s hard cap).
-		Batchable: true,
-
-		NotifyLevel: registry.NotifyActivity, // background op; no bell badge needed
-
-		Run: p.runCheckBook,
-	}
-}
-
-// runCheckBook is the Run function for dedup.check-book. It receives a batched
-// params payload produced by the M3 batch engine and calls engine.CheckBook for
-// each subject, logging warnings on error. Context cancellation is honoured
-// between books so the op can be cancelled cleanly mid-batch.
-func (p *Plugin) runCheckBook(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	if p.engine == nil {
-		return fmt.Errorf("dedup engine not available")
-	}
-	return runCheckBookWith(ctx, p.engine, raw, reporter)
-}
-
-// runCheckBookWith is HEAD's shell over checkBookCore. It accepts a bookChecker
-// so tests can inject a fake without constructing a real engine.
-func runCheckBookWith(ctx context.Context, checker bookChecker, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params checkBookParams
-	if err := json.Unmarshal(raw, &params); err != nil {
-		return fmt.Errorf("dedup.check-book: unmarshal params: %w", err)
-	}
-	env := headEnv(reporter, true)
-	_, err := checkBookCore(ctx, checkBookEnv{kindEnv: env, Engine: checker}, bookIDsOf(env.Logger, params.Subjects))
-	return err
-}
 
 // bookIDsOf is the book IDs of subjects, in order; a subject that names no book
 // is skipped with a warning, as HEAD's loop did.

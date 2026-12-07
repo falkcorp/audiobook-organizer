@@ -1,5 +1,5 @@
 # file: internal/server/testdata/write_op_modes.golden
-# version: 1.27.6
+# version: 1.27.7
 # guid: 656b77a9-3e50-456c-9945-dbbebbd7e041
 # last-edited: 2026-12-07
 #
@@ -50,41 +50,12 @@
 ai.author-merge-apply	no-mode
 ai.author-review	no-mode
 ai.author-scan-apply	preview
-dedup.auto-resolve	preview
 dedup.book-combine	no-mode
 dedup.book-merge	no-mode
-dedup.book-signature-scan	no-mode
-dedup.bookfile-seg-drop	preview
-dedup.breakdown-backfill	preview
-dedup.build-candidate-status-index	no-mode
-dedup.build-isbn-index	preview
-dedup.calibrate-composite	preview
-dedup.check-book	no-mode
-dedup.cleanup-orphan-author-embeddings	preview
-dedup.cleanup-orphan-embeddings	preview
-dedup.dataset-backfill	preview
-dedup.drain-stale	preview
-dedup.emb-reencode	preview
-dedup.embed-async	no-mode
-dedup.embed-scan	no-mode
-dedup.full-scan	no-mode
-dedup.llm-review	no-mode
-dedup.lsh-index-build	no-mode
-dedup.mine-gold-labels	preview
-dedup.purge-legacy-fp-candidates	preview
-dedup.purge-stale	no-mode
-dedup.quarantine-chapter-artifacts	preview
-dedup.rebuild-gold-labels	preview
-dedup.reembed-embeddings	preview
-dedup.rescore	preview
-dedup.rescore-labeled-examples	preview
-dedup.run-all	preview
 dedup.series-dedup	preview
 dedup.series-merge	no-mode
 dedup.series-normalize	no-mode
 dedup.series-prune	no-mode
-dedup.split-book-bulk-merge	preview
-dedup.window-index-build	preview
 entities.author-merge	no-mode
 entities.author-reclassify	no-mode
 entities.resolve-production-author	no-mode

@@ -1,20 +1,17 @@
 // file: internal/plugins/dedup/split_book_scan.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 4c6e8f0b-3a5b-7c9d-1e2f-4a6b8c0d2e3f
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // splitBookScanKind is rule R3's native kind for dedup.split-book-scan.
@@ -22,31 +19,6 @@ const splitBookScanKind = tasks.Kind("books.dedup.split-book-scan")
 
 // splitBookScanHelp is HEAD's Description, shared by both definitions (rule R5).
 const splitBookScanHelp = "Scans the library for one-Book-per-chapter clusters and saves merge candidates."
-
-// splitBookScanDef registers the split-book backfill scan op. It walks
-// every book in the store, runs the chapter-cluster detector, and
-// persists the resulting candidates to the Pebble split-book keyspace
-// so the HTTP list endpoint and the merge-split-books CLI can consume
-// them.
-func (p *Plugin) splitBookScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.split-book-scan",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Split-book backfill scan",
-		Description:     splitBookScanHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.split-book-scan",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-		},
-		Run: p.runSplitBookScan,
-	}
-}
 
 // splitBookScanReads is the one read the scan core makes: the detector over the
 // main store (it reads books and authors).
@@ -139,25 +111,4 @@ func (h headSplitWriter) Delete(candidateID string) error { return h.candidates.
 func (h headSplitWriter) MergeSplitBookClusterRechecked(bookIDs []string, keepID, suggestedTitle, opID string) (*dedupengine.SplitBookMergeResult, error) {
 	return dedupengine.MergeSplitBookClusterRechecked(h.store, bookIDs, keepID, suggestedTitle,
 		dedupengine.SplitMergeOptions{OperationID: opID})
-}
-
-func (p *Plugin) runSplitBookScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	if p.store == nil {
-		return fmt.Errorf("split-book scan: store not available")
-	}
-	if p.embeddingStore == nil {
-		return fmt.Errorf("split-book scan: embedding store not available (needed for shared Pebble DB)")
-	}
-	_, err := splitBookScanCore(ctx, splitBookScanEnv{
-		kindEnv: headEnv(reporter, true),
-		Reads:   headSplitReads{store: p.store},
-		OpenWriter: func() (splitBookScanWriter, error) {
-			db := p.embeddingStore.PebbleDB()
-			if db == nil {
-				return nil, fmt.Errorf("split-book scan: shared Pebble DB unavailable")
-			}
-			return headSplitWriter{store: p.store, candidates: dedupengine.NewSplitBookStore(db)}, nil
-		},
-	})
-	return err
 }
