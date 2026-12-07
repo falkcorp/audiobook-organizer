@@ -1,5 +1,5 @@
 // file: internal/server/batch_apply_refusal_reset_op.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 23baacd9-d09b-44cf-a9e7-791961ada5b1
 // last-edited: 2026-12-07
 //
@@ -53,12 +53,6 @@ type batchApplyRefusalsResetStore interface {
 // batchApplyRefusalsResetWriter is the one write the reset makes.
 type batchApplyRefusalsResetWriter interface {
 	DeleteRawBatch(keys []string) error
-}
-
-// resetApplyRefusals counts, and unless dryRun deletes, the refusal records of
-// bookIDs (all of them when empty). It returns how many records matched.
-func resetApplyRefusals(ctx context.Context, kv database.RawKVStore, bookIDs []string, dryRun bool) (int, error) {
-	return resetApplyRefusalsVia(ctx, kv, kv, bookIDs, dryRun)
 }
 
 // resetApplyRefusalsVia is resetApplyRefusals with its reads and its one write

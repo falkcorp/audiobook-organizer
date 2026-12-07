@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/chapters_verify.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 5e8a3c71-0b42-4d96-9f17-c2a6d8e40b53
 // last-edited: 2026-12-07
 
@@ -158,12 +158,6 @@ type chaptersVerifyReads interface {
 	repairs.GuardReader
 	ListBookIDs() ([]string, error)
 	GetAllSeries() ([]database.Series, error)
-}
-
-// chapterReader is the read half of chapterPersister. Resolve it with
-// database.AsCapability, never a bare assertion (see chapterPersister).
-type chapterReader interface {
-	GetChaptersForBook(bookID string) ([]database.Chapter, error)
 }
 
 // chaptersVerifyEnv is everything the op body reaches outside itself through,

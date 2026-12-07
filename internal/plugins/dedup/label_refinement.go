@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/label_refinement.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: 4b8e2d7a-91c3-4f05-b6a8-3d0e5c7f1a92
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // dedup.label-refinement is the parent op behind the scheduled label_refinement
 // task. It runs dedup.rebuild-gold-labels and then dedup.calibrate-composite as
@@ -34,8 +34,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -98,19 +96,6 @@ type labelRefinementEnv struct {
 	// the child's own queued or running frame at base+1), so HEAD's shell leaves
 	// it false and its output stays what it was.
 	StepFrame bool
-}
-
-// headOuterPhase is HEAD's label-refinement phase wrapper: Reporter.RunPhase for
-// the Operations page's per-step phase, but fn gets the OUTER env, not one over
-// the phase's reporter. HEAD's label-refinement ignored the phase reporter and
-// reported and logged through the outer one, so a step's lines carry no `phase`
-// attribute (dedup.run-all, by contrast, logs through its phase reporters).
-func headOuterPhase(rep sdk.Reporter, outer kindEnv) phaseFunc {
-	return func(ctx context.Context, id string, fn func(ctx context.Context, env kindEnv) error) error {
-		return rep.RunPhase(ctx, id, func(ctx context.Context, _ opsregistry.Reporter) error {
-			return fn(ctx, outer)
-		})
-	}
 }
 
 // labelRefinementCore is the label-refinement body, shared by both shells: each

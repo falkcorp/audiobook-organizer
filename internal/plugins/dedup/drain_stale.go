@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/drain_stale.go
-// version: 1.5.2
+// version: 1.5.3
 // guid: a6103a90-d68c-4db5-ace4-e2a9fb2a51e1
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.drain-stale (DEDUP-1 / CONS-16 / CONS-17).
 //
@@ -57,12 +57,6 @@ const drainStaleDoneFlag = "dedup_stale_drain_v3_done"
 // scan. A constant is safe because ConcurrencyKey serialises runs, so no two
 // drain-stale runs ever checkpoint concurrently.
 const drainStaleCheckpointID = "dedup.drain-stale"
-
-type drainStaleParams struct {
-	// Apply, if true, soft-reclassifies would-purge candidates to "stale-drain".
-	// Default false (dry-run) — the op only reports counts/samples.
-	Apply bool `json:"apply"`
-}
 
 // drainStaleKind is rule R3's native kind for dedup.drain-stale.
 const drainStaleKind = tasks.Kind("books.dedup.drain-stale")

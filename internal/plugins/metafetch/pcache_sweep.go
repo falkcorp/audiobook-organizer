@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/pcache_sweep.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 1817dbb3-1b63-474d-af55-ff93d468ae1b
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package metafetch
 
@@ -70,18 +70,6 @@ const (
 	pcacheSweepResolveConcurrency = 8
 )
 
-type pcacheSweepParams struct {
-	DryRun      *bool `json:"dry_run,omitempty"`
-	DryRunCamel *bool `json:"dryRun,omitempty"`
-}
-
-// pcacheSweepStore is the raw key space plus the one library read the
-// pointer-row check needs.
-type pcacheSweepStore interface {
-	database.RawKVStore
-	GetBookByID(id string) (*database.Book, error)
-}
-
 // pcacheSweepReads is the reads the core takes (rule R10): the walk, the
 // delete-time re-check and the pointer rows' book lookup. It has no write.
 type pcacheSweepReads interface {
@@ -103,13 +91,6 @@ type pcacheSweepEnv struct {
 	kindEnv
 	Store  pcacheSweepReads
 	Writer pcacheSweepWriter
-}
-
-// headPCacheSweepWriter is HEAD's write for the core: the raw store's batch delete.
-type headPCacheSweepWriter struct{ store pcacheSweepStore }
-
-func (h headPCacheSweepWriter) DeleteRawBatch(keys []string) error {
-	return h.store.DeleteRawBatch(keys)
 }
 
 // pcacheSweepResult is the run's accounting, persisted as the op result.
