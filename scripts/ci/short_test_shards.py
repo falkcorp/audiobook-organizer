@@ -173,7 +173,7 @@ _NO_TESTS_WEIGHT = 1.0
 # The number of root shards (K/N, N = this) every workflow runs, plus the one
 # core shard `core/N`. scripts/ci/go_shard_matrix.py builds ci.yml's and
 # nightly.yml's matrices from this constant: change it here and both follow.
-SHORT_SHARDS = 4
+SHORT_SHARDS = 5
 # Linux caps a single argv string at 131072 bytes (MAX_ARG_STRLEN); macOS has
 # no such cap, so a local run cannot catch an oversized -run pattern. The
 # largest today is ~76 KB (all of internal/plugins/maintenance in one group).
