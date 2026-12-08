@@ -13,10 +13,38 @@ Org-wide coding standards are in the `.standards/` git submodule (cloned from `h
 Always clone with `git clone --recurse-submodules` so these are available.
 
 Key files:
-- **File headers (MANDATORY):** `.standards/instructions/file-headers.md`
+- **File headers (MANDATORY):** `.standards/instructions/file-headers.md` — **except the
+  bump rule: this repo bumps header versions only at release.** See "File Headers — Bump
+  Only At Release" below; it overrides the standard's "every change bumps the version".
 - **Go rules:** `.standards/instructions/go.md`
 - **TypeScript rules:** `.standards/instructions/typescript.md`
 - **Commit format:** `.standards/instructions/commit-messages.md`
+
+## File Headers — Bump Only At Release (MANDATORY)
+
+Owner rule, 2026-12-07. Overrides `.standards/instructions/file-headers.md`, which says
+every change bumps the version.
+
+- **New file:** give it a full header (`file`/`version: 1.0.0`/`guid`/`last-edited`).
+- **Existing file:** do **not** touch its `version:` or `last-edited:` lines in a normal PR.
+  No bump, no date refresh, not even "while you're in there".
+- **Release:** `release-prod.yml`'s `release-headers` job runs
+  `scripts/bump_release_headers.py` after a stable tag and opens one PR that bumps the
+  patch version and `last-edited` of every file changed since the previous stable tag.
+  `make release-headers` is the manual fallback (`RELEASE_HEADERS_ARGS="--to HEAD
+  --dry-run"` to preview before tagging).
+- **Merge conflicts on a header line:** take the base side (`main`'s) and move on. A
+  header line is never a reason to re-cut a PR.
+- **Tools must not bump either.** The TODO collector (`todo.d/todo.ini`
+  `bump_version = false`), the brief regenerator (`scripts/check_task_briefs.py`) and the
+  nightly readiness fold (`scripts/ci/fold_split_readiness.py`) leave headers alone.
+  Generator-owned headers (`DO NOT EDIT` files, `*.golden`) are skipped by the release
+  bump; list any other one in `scripts/release-headers-exclude.txt`.
+
+**Why:** a version line that every PR rewrites is a guaranteed merge conflict between any
+two PRs touching the same file. With dozens of PRs in flight, re-cutting PRs over header
+lines alone was a large, pointless time sink. One bump per release keeps the version
+meaningful (it changes when a release ships the file) at a single moment.
 
 ## Concurrency — Prefer Multi-Core Design (MANDATORY)
 
@@ -275,8 +303,8 @@ the entire sequence:
 ## Critical Rules
 
 1. **Git:** Use MCP GitHub tools first. Native git as fallback. Conventional commits mandatory.
-2. **File headers:** All files need versioned headers. Bump version on every change.
-3. **Docs:** Edit files directly. Update version headers. No legacy doc-update scripts.
+2. **File headers:** All files need versioned headers. New files start at 1.0.0; existing headers are bumped only at release (see "File Headers — Bump Only At Release").
+3. **Docs:** Edit files directly. Don't bump version headers. No legacy doc-update scripts.
 4. **Scripts:** Python for anything non-trivial. Shell only for simple ops under 20 lines.
 
 ## Post-Task Hygiene

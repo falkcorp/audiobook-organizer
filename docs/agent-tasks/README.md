@@ -147,8 +147,11 @@ When finished, clean up: `git -C "$REPO" worktree remove "$REPO/.worktrees/$SLUG
 
 ### 2. File version headers (MANDATORY)
 
-Every file you create or modify must carry an updated header. Bump the version
-and `last-edited` on **every** change.
+Every file you **create** gets a header (`version: 1.0.0`, a fresh `guid`). Do
+**not** bump `version` or `last-edited` on files you modify: headers are bumped
+once per release by `scripts/bump_release_headers.py` (CLAUDE.md, "File Headers —
+Bump Only At Release"). On a header merge conflict, take `main`'s side. Older
+briefs that say "bump the header" are superseded by this rule.
 
 - **Go files** (first lines, before `package`):
   ```go
@@ -190,7 +193,7 @@ go test ./<changed-packages>/ -count=1     # exact packages named in the task
 - [ ] Worked in a worktree branched off fresh `origin/main`.
 - [ ] All acceptance criteria in the task file are checked.
 - [ ] Changed-package tests pass locally; new behavior has a test.
-- [ ] File headers bumped on every touched file.
+- [ ] New files have headers; existing headers left alone (bumped only at release).
 - [ ] Conventional commit with the Co-Authored-By trailer.
 - [ ] PR opened and rebase-merged.
 - [ ] Worktree removed.
