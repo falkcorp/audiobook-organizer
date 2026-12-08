@@ -1115,13 +1115,17 @@ func (p *Plugin) runQuarantineChapterArtifacts(ctx context.Context, rawParams js
 
 func (p *Plugin) rebuildGoldLabelsDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.rebuild-gold-labels",
-		Preview:         sdk.PreviewSpec{Params: rebuildGoldLabelsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Rebuild mechanically-derived gold labels",
-		Description:     rebuildGoldLabelsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.rebuild-gold-labels",
+		Preview:     sdk.PreviewSpec{Params: rebuildGoldLabelsParams{}},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Rebuild mechanically-derived gold labels",
+		Description: rebuildGoldLabelsHelp,
+		// ResumeRequeue: the fresh set is written before the stale rows are
+		// deleted and is re-derived from current state, so a from-zero re-run
+		// after an interrupt anywhere writes the same set and deletes the same
+		// stale rows.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.rebuild-gold-labels",
 		Cancellable:     true,
