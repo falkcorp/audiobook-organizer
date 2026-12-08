@@ -69,11 +69,19 @@ steps:
       # compressed with utf8only=on and normalization=formD, so a zero-filled
       # test file reads back as a few KiB of blocks and a long Hangul file name
       # fails with ENOTSUP (pipeline 6081, internal/server and
-      # internal/organizer). Builds keep GOTMPDIR on ZFS.
+      # internal/organizer). GOTMPDIR moves too: pipeline 6088 set only TMPDIR
+      # and the tests' temp dirs still landed on the ZFS scratch. This host
+      # only (host=u1): u0-local's /tmp is a 16G tmpfs, see cache_env.sh.
+      #
+      # FIXTURE_JOBS=3, as on GitHub: the default is the CPU count, and six
+      # shards on one host each running that many -race binaries at once ran
+      # slices 2-2.5x over their estimates in 6088 (books/cutover#2/5 hit the
+      # 25m go test timeout).
       - export TMPDIR="/tmp/ci-fixtures-$${CI_PIPELINE_NUMBER}-$${CI_WORKFLOW_NUMBER}"
+      - export GOTMPDIR="$${TMPDIR}"
       - mkdir -p "$${TMPDIR}"
       - echo "fixtures-pr shard ${FIXTURE_SHARD} (TMPDIR $${TMPDIR})"
-      - make --no-print-directory test-fixtures FIXTURE_SHARD=${FIXTURE_SHARD} FIXTURE_TIMEOUT=25m
+      - make --no-print-directory test-fixtures FIXTURE_SHARD=${FIXTURE_SHARD} FIXTURE_TIMEOUT=25m FIXTURE_JOBS=3
 
   - name: cleanup
     image: bash
