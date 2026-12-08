@@ -10,10 +10,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/stretchr/testify/require"
 )
 
@@ -323,4 +325,124 @@ func TestMergeSamePathRun_MergesUnderTheRunID(t *testing.T) {
 	require.NoError(t, p.runMergeSamePathDupes(context.Background(),
 		[]byte(`{"apply":true}`), &opIDReporter{id: "op-same-path-run"}))
 	require.Equal(t, []string{"op-same-path-run"}, opIDs)
+}
+
+// The resume hazard: an apply of max=2 over three mergeable groups merged one
+// and was interrupted. A merged group leaves the plan, so a plain re-run would
+// merge the NEXT two, three in all. The resume restores the one group it spent
+// (here through the checkpoint merged into params, as HEAD's registry does) and
+// merges ONE more.
+func TestMergeSamePath_AResumedApplyTakesOnlyWhatMaxHasLeft(t *testing.T) {
+	mk := func(id, path string) database.BookCore { return database.BookCore{ID: id, FilePath: path} }
+	store := &mergeFakeStore{
+		books: []database.BookCore{
+			mk("a1", "/lib/A.m4b"), mk("a2", "/lib/A.m4b"),
+			mk("b1", "/lib/B.m4b"), mk("b2", "/lib/B.m4b"),
+			mk("c1", "/lib/C.m4b"), mk("c2", "/lib/C.m4b"),
+		},
+		rows: map[string][]database.BookFile{
+			"a1": {{FilePath: "/lib/A.m4b", FileHash: "HA"}}, "a2": {{FilePath: "/lib/A.m4b", FileHash: "HA"}},
+			"b1": {{FilePath: "/lib/B.m4b", FileHash: "HB"}}, "b2": {{FilePath: "/lib/B.m4b", FileHash: "HB"}},
+			"c1": {{FilePath: "/lib/C.m4b", FileHash: "HC"}}, "c2": {{FilePath: "/lib/C.m4b", FileHash: "HC"}},
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	merges := 0
+	mergeFn := func(ids []string, primary string) (int, error) {
+		merges++
+		for i := range store.books { // the losers go to the trash, as merge.Service does
+			for _, id := range ids {
+				if id != primary && store.books[i].ID == id {
+					store.books[i].MarkedForDeletion = new(true)
+				}
+			}
+		}
+		cancel() // the restart lands after the first merge
+		return len(ids) - 1, nil
+	}
+	rep := &capReporter{}
+	params := mergeSamePathParams{Apply: true, Max: 2}
+	env := t6g5MergeEnv(ctx, true, rep)
+	env.Resume = runcap.Resume{Save: rep.Checkpoint}
+	_, err := planMergeSamePathDupesVia(ctx, store, mergeFn, params, env)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, 1, merges)
+
+	resume, err := (&ckptHeadRun{t: t, raw: resumedParams(t, `{"apply":true,"max":2}`, rep.checkpoint())}).resume()
+	require.NoError(t, err)
+	require.Equal(t, 1, resume.Applied)
+	env = t6g5MergeEnv(context.Background(), true, rep)
+	env.Resume = resume
+	cancel = func() {}
+	plan, err := planMergeSamePathDupesVia(context.Background(), store, mergeFn, params, env)
+	require.NoError(t, err)
+	require.Equal(t, 2, plan.Mergeable, "the merged group no longer qualifies")
+	require.Equal(t, 1, plan.Merged, "max 2, one spent before the restart")
+	require.Equal(t, 1, plan.Capped)
+	require.Equal(t, 2, merges, "two groups over both attempts")
+}
+
+// trashingMergeDeps merges by putting the losers in the trash (as merge.Service
+// does), and runs after once per merge.
+type trashingMergeDeps struct {
+	fakeDeps
+	st    *database.PebbleStore
+	after func()
+}
+
+func (d trashingMergeDeps) MergeBooks(_ string, bookIDs []string, primaryID string) (int, error) {
+	n := 0
+	for _, id := range bookIDs {
+		if id == primaryID {
+			continue
+		}
+		if _, err := d.st.ModifyBook(id, func(b *database.Book) error { b.MarkedForDeletion = new(true); return nil }); err != nil {
+			return n, err
+		}
+		n++
+	}
+	d.after()
+	return n, nil
+}
+
+// The report hazard, through HEAD's shell: the per-group report is the only full
+// record of which losers were trashed. An apply interrupted after its first
+// merge still writes it, and the resumed attempt appends to it rather than
+// overwrite the line that records that merge.
+func TestMergeSamePathRun_AResumedApplyKeepsTheFirstAttemptsReport(t *testing.T) {
+	st, err := database.NewPebbleStoreInMemory(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	for _, g := range []string{"A", "B", "C"} {
+		path := "/lib/" + g + ".m4b"
+		for _, n := range []string{"1", "2"} {
+			id := g + n
+			_, err := st.CreateBook(&database.Book{ID: id, Title: "Book " + g, FilePath: path})
+			require.NoError(t, err)
+			require.NoError(t, st.CreateBookFile(&database.BookFile{BookID: id, FilePath: path, FileHash: "H" + g}))
+		}
+	}
+	root := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stop := cancel
+	deps := trashingMergeDeps{fakeDeps: fakeDeps{store: st, root: root}, st: st, after: func() { stop() }}
+	rep := &capReporter{opIDReporter: opIDReporter{id: "op-same-path-resume"}}
+	const params = `{"apply":true,"max":2}`
+	err = New(deps).runMergeSamePathDupes(ctx, []byte(params), rep)
+	require.ErrorIs(t, err, context.Canceled)
+
+	reportPath := filepath.Join(root, ".reports", "merge-same-path-dupes-op-same-path-resume.tsv")
+	first, err := os.ReadFile(reportPath)
+	require.NoError(t, err, "an interrupted apply still writes its report")
+	require.Contains(t, string(first), "merged\t")
+
+	stop = func() {}
+	require.NoError(t, New(deps).runMergeSamePathDupes(context.Background(),
+		resumedParams(t, params, rep.checkpoint()), rep))
+	now, err := os.ReadFile(reportPath)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(string(now), string(first)), "the resume overwrote the first attempt's report:\n%s", now)
+	require.Equal(t, 2, strings.Count(string(now), "merged\t"), "one merge per attempt, max 2 over both:\n%s", now)
 }

@@ -12,10 +12,12 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
 )
 
@@ -254,5 +256,60 @@ func TestBuildFolderBookFiles_TwoBooksOneFolderAreBothSkipped(t *testing.T) {
 	}
 	if s.writes != 0 {
 		t.Fatalf("writes = %d, want 0", s.writes)
+	}
+}
+
+// The resume hazard: an apply of limit 2 over three rowless folder books built
+// one and was interrupted (its next checkpoint could not be saved). A built book
+// leaves scope, so a plain re-run would build the NEXT two, three in all. The
+// resume restores the one book it spent and builds ONE more.
+func TestBuildFolderBookFiles_AResumedApplyTakesOnlyWhatLimitHasLeft(t *testing.T) {
+	s := newFolderBuildStore(t)
+	stubProbe(t, map[string]int{"01.mp3": 100})
+	for _, title := range []string{"A", "B", "C"} {
+		absBook(t, s, title, makeFolder(t, "01.mp3"))
+	}
+	rep := &capReporter{}
+	saves := 0
+	var smu sync.Mutex
+	params := folderBuildParams{Apply: true, Limit: 2, resume: runcap.Resume{Save: func(v any) error {
+		smu.Lock()
+		saves++
+		n := saves
+		smu.Unlock()
+		if n > 1 {
+			// The restart lands once the book that took the first slot is
+			// built (the pool runs the books at once; without this wait the
+			// abort could cancel that build too).
+			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+				s.mu.Lock()
+				w := s.writes
+				s.mu.Unlock()
+				if w > 0 {
+					break
+				}
+			}
+			return errors.New("the restart")
+		}
+		return rep.Checkpoint(v)
+	}}}
+	r, err := buildFolderBookFiles(context.Background(), s, params, rep)
+	if err == nil {
+		t.Fatal("the interrupted attempt must fail")
+	}
+	if r.Counts[fbBuilt] != 1 {
+		t.Fatalf("first attempt counts = %v, want one built", r.Counts)
+	}
+
+	resume, err := (&ckptHeadRun{t: t, raw: resumedParams(t, `{"apply":true,"limit":2}`, rep.checkpoint())}).resume()
+	if err != nil || resume.Applied != 1 {
+		t.Fatalf("resume = %+v %v, want 1 spent", resume, err)
+	}
+	r, err = buildFolderBookFiles(context.Background(), s, folderBuildParams{Apply: true, Limit: 2, resume: resume}, rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Counts[fbBuilt] != 1 || r.Counts[fbLimitReached] != 1 {
+		t.Fatalf("resume counts = %v, want one built and one left at the limit", r.Counts)
 	}
 }

@@ -287,7 +287,7 @@ func t6g5Wants() []t6g5Want {
 		{"itunes.regroup", (*Plugin).itunesRegroupDef, tasks.ResumeFromZero, false},
 		{"maintenance.repair-library-state", (*Plugin).repairLibraryStateDef, tasks.ResumeFromZero, false},
 		{"maintenance.mark-missing-files", (*Plugin).markMissingFilesDef, tasks.ResumeFromZero, false},
-		{"maintenance.merge-same-path-dupes", (*Plugin).mergeSamePathDupesDef, tasks.ResumeDrop, false},
+		{"maintenance.merge-same-path-dupes", (*Plugin).mergeSamePathDupesDef, tasks.ResumeContinue, false},
 		{"maintenance.metadata-refresh", (*Plugin).metadataRefreshDef, tasks.ResumeFromZero, true},
 		{"maintenance.metadata-cache-reap", (*Plugin).metadataCacheReapDef, tasks.ResumeFromZero, false},
 		{"maintenance.missing-file-audit", (*Plugin).missingFileAuditDef, tasks.ResumeFromZero, true},
@@ -295,7 +295,7 @@ func t6g5Wants() []t6g5Want {
 		{"maintenance.missing-file-repoint", (*Plugin).missingFileRepointDef, tasks.ResumeFromZero, false},
 		{"maintenance.move-book-file-rows", (*Plugin).moveBookFileRowsDef, tasks.ResumeFromZero, false},
 		{"maintenance.purge-empty-narrators", (*Plugin).purgeEmptyNarratorsDef, tasks.ResumeFromZero, false},
-		{"maintenance.split-joined-narrators", (*Plugin).splitJoinedNarratorsDef, tasks.ResumeDrop, false},
+		{"maintenance.split-joined-narrators", (*Plugin).splitJoinedNarratorsDef, tasks.ResumeContinue, false},
 	}
 }
 

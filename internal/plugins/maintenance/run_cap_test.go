@@ -6,6 +6,7 @@
 package maintenance
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	sdn "github.com/falkcorp/audiobook-organizer/internal/seriesdenumber"
+	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // The report writers' overwrite forms, for the tests that write a fresh report.
@@ -29,6 +31,15 @@ func writeReportRows(path string, rows []sdn.ReportRow) error {
 
 func writeRewritePathPrefixReport(path string, decisions []rewriteDecision) error {
 	return writeRewritePathPrefixReportMode(path, decisions, false)
+}
+
+func writeMergeReport(path string, decisions []mergeGroupDecision) error {
+	return writeMergeReportMode(path, decisions, false)
+}
+
+// splitJoinedNarrators is a fresh run of the v2 shell (no earlier attempt).
+func (p *Plugin) splitJoinedNarrators(ctx context.Context, params splitJoinedNarratorsParams, reporter sdk.Reporter) (splitJoinedReport, error) {
+	return p.splitJoinedNarratorsResumed(ctx, params, reporter, runcap.Resume{})
 }
 
 // capReporter is opIDReporter that keeps the last checkpoint, as the
@@ -115,4 +126,17 @@ func TestWriteReportFileResumable_AppendsOnAResume(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "fresh\n" {
 		t.Fatalf("a first attempt overwrites: %q", got)
 	}
+}
+
+// ckptHeadRun reads a HEAD resume's params the way a shell does (headRunCap),
+// for a test that calls a core directly.
+type ckptHeadRun struct {
+	t   *testing.T
+	raw json.RawMessage
+}
+
+func (c *ckptHeadRun) resume() (runcap.Resume, error) {
+	c.t.Helper()
+	r, _, err := headRunCap(c.raw, &capReporter{})
+	return r, err
 }
