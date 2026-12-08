@@ -28,9 +28,9 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/coretest/crashmatrix"
@@ -178,7 +178,7 @@ func aboRestoreFixture(t *testing.T, mk func(string, func(string)) crashmatrix.F
 	src := mk(name+"-source", nil)
 	require.NoError(t, crashmatrix.Boot(t, aboStorageBuild(src), src))
 	backups := filepath.Join(filepath.Dir(src.DBDir), "backups")
-	info, err := backup.CreateBackup(src.DBDir, "pebble", backup.BackupConfig{BackupDir: backups, MaxBackups: 5})
+	info, err := legacybackup.CreateBackup(src.DBDir, "pebble", legacybackup.BackupConfig{BackupDir: backups, MaxBackups: 5})
 	require.NoError(t, err)
 	stager := newCoreRestoreStager(t, coreStagerSite{dir: backups, stateDir: f.StateDir, dbPath: f.DBDir, buildID: buildID, clock: crashmatrix.Now},
 		nil, func(string) {})

@@ -7,7 +7,6 @@ package backup
 
 import (
 	"context"
-	"path/filepath"
 )
 
 func extractArchive(archivePath, targetPath string, snapshotDirs []string) error {
@@ -25,11 +24,4 @@ func extractStore(ctx context.Context, archivePath, storeDir string) (string, bo
 // stages through StageRestore and ExtractStore (R1-25).
 func extractBackup(backupPath, targetPath string) error {
 	return extractArchive(backupPath, targetPath, nil)
-}
-
-// DeleteBackup deletes the archive at backupPath and its checksum sidecar. It
-// exists only for tests that already hold a full path; production callers pass
-// a backup directory and a raw filename to DeleteBackupIn.
-func DeleteBackup(backupPath string) error {
-	return DeleteBackupIn(filepath.Dir(backupPath), filepath.Base(backupPath))
 }

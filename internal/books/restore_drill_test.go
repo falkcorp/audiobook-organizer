@@ -29,6 +29,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
@@ -157,7 +158,7 @@ func restoreOffline(t *testing.T, work string, args ...string) {
 func legacyArchive(t *testing.T, pristine string) string {
 	t.Helper()
 	src := copyCorpus(t, corpus{dir: pristine})
-	info, err := backup.CreateBackup(storeDB(src), "pebble", backup.BackupConfig{BackupDir: t.TempDir(), MaxBackups: 1})
+	info, err := legacybackup.CreateBackup(storeDB(src), "pebble", legacybackup.BackupConfig{BackupDir: t.TempDir(), MaxBackups: 1})
 	require.NoError(t, err)
 	return info.Path
 }

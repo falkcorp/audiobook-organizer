@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
 	corebackup "github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/storage"
@@ -286,9 +287,9 @@ func newCoreRestoreStager(t testing.TB, site coreStagerSite, stager corebackup.S
 
 // makeArchive is HEAD's own archive of h's store (a legacy-abo/0 file with its
 // checksum sidecar).
-func (h *offlineABO) makeArchive() *backup.BackupInfo {
+func (h *offlineABO) makeArchive() *legacybackup.BackupInfo {
 	h.t.Helper()
-	info, err := backup.CreateBackup(h.path, "pebble", backup.BackupConfig{BackupDir: backup.ResolveDir("", h.path), MaxBackups: 5})
+	info, err := legacybackup.CreateBackup(h.path, "pebble", legacybackup.BackupConfig{BackupDir: backup.ResolveDir("", h.path), MaxBackups: 5})
 	require.NoError(h.t, err)
 	return info
 }
@@ -339,7 +340,7 @@ func TestCoreRestoreStager_RefusesAStoreThisBuildCannotOpen(t *testing.T) {
 	require.NoError(t, db.Set([]byte("c/rogue"), []byte("x"), pebble.Sync))
 	require.NoError(t, db.Close())
 	backups := backup.ResolveDir("", h.path)
-	info, err := backup.CreateBackup(src, "pebble", backup.BackupConfig{BackupDir: backups, MaxBackups: 5})
+	info, err := legacybackup.CreateBackup(src, "pebble", legacybackup.BackupConfig{BackupDir: backups, MaxBackups: 5})
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(h.marker), 0o700))
 	require.NoError(t, os.WriteFile(h.marker, []byte(`{"version":1,"model":""}`+"\n"), 0o644))

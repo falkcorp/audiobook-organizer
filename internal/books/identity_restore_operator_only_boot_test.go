@@ -23,6 +23,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 )
 
 // Restoring a backup through the API on the sign-in build, through the real
@@ -53,7 +54,7 @@ func bootRestoreScene(t *testing.T, ownerSet bool) *restoreScene {
 	w := bootWorld(t, ownerSet, true, func(m module.Module) module.Module { return m })
 	c := config.Snapshot()
 	dir := backup.ResolveDir(c.BackupDir, c.DatabasePath)
-	info, err := backup.CreateBackupWithCheckpoint(w.r.store, c.DatabasePath, "pebble", backup.BackupConfig{BackupDir: dir, MaxBackups: 5})
+	info, err := legacybackup.CreateBackupWithCheckpoint(w.r.store, c.DatabasePath, "pebble", legacybackup.BackupConfig{BackupDir: dir, MaxBackups: 5})
 	require.NoError(t, err)
 	_, err = os.Stat(filepath.Join(dir, info.Filename))
 	require.NoError(t, err, "the archive is not in the backup directory the handler reads")

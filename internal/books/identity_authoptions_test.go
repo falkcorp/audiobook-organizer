@@ -19,9 +19,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/auth/password"
 	"github.com/falkcorp/mediacore/storage"
@@ -65,7 +65,7 @@ func TestArchivePrefix_IsWhatHEADsWriterNames(t *testing.T) {
 	db := filepath.Join(dir, "books.pebble")
 	require.NoError(t, os.MkdirAll(db, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(db, "CURRENT"), []byte("MANIFEST-000001\n"), 0o600))
-	info, err := backup.CreateBackup(db, "pebble", backup.BackupConfig{BackupDir: filepath.Join(dir, "backups"), MaxBackups: 5, CompressionLevel: 1})
+	info, err := legacybackup.CreateBackup(db, "pebble", legacybackup.BackupConfig{BackupDir: filepath.Join(dir, "backups"), MaxBackups: 5, CompressionLevel: 1})
 	require.NoError(t, err)
 
 	rest, ok := strings.CutPrefix(info.Filename, archivePrefix)
