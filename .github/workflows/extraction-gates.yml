@@ -14,6 +14,8 @@
 #                         rules name is served (TestDeployReferencedSeriesServed),
 #                         and promtool checks and unit-tests the rules
 #                         (TestPromRules_Promtool), never skipped (R1-10)
+#   boot-crash-matrix-core core's boot crash matrix (hello's
+#                         TestBootCrashMatrix), never skipped
 #   boot-crash-matrix-abo ABO's boot crash matrix (TestBootCrashMatrix_ABO)
 #                         and its writer coverage check (R1-23), the
 #                         mid-M3 cells (TestMidM3_*, F4-08) and
@@ -426,6 +428,45 @@ jobs:
             fi
           done
 
+  # Core's boot crash matrix (hello's TestBootCrashMatrix, 05-storage §5S.10).
+  # It skips under -short, like TestBootCrashMatrix_ABO: under -race in the
+  # core short shard it outgrew the 25-minute test binary timeout (about 31
+  # CPU-minutes of boots). This job runs it without -race on its own runner
+  # and fails unless its PASS line appears, so a rename cannot skip it.
+  boot-crash-matrix-core:
+    name: boot-crash-matrix-core
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+
+      - name: Restore Go build cache (plain)
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: plain
+          save: never
+
+      - name: Core boot crash matrix (must not skip)
+        working-directory: core
+        run: |
+          set -euo pipefail
+          out="$(go test ./examples/hello/ -run '^TestBootCrashMatrix$' -count=1 -v -timeout 25m 2>&1)" || { echo "$out"; exit 1; }
+          grep -E -- '^(--- |PASS|FAIL|ok)|run\.go:[0-9]+: crashmatrix:' <<<"$out" || true
+          if ! grep -q -- '--- PASS: TestBootCrashMatrix ' <<<"$out"; then
+            echo "$out"
+            echo "::error::TestBootCrashMatrix did not run and pass (skipped, renamed or removed?)"
+            exit 1
+          fi
+
   # F2-14 (09 §9.3 item 1, "Boot time"): the third leg of the R2 corpus. The
   # generator grows F2-12's stage-1 store to the owner's P1 counts and sizes
   # (internal/books/testdata/r2corpus/p1_counts.json, 09 §9.7 P1) and the test
@@ -602,7 +643,7 @@ jobs:
   # success, a failed or cancelled one fails this job.
   extraction-gates:
     name: extraction-gates
-    needs: [changes, check-commits-build, dashboard-reference, boot-crash-matrix-abo, production-shaped-store, production-shaped-store-r2, r2-cutover-suite]
+    needs: [changes, check-commits-build, dashboard-reference, boot-crash-matrix-abo, boot-crash-matrix-core, production-shaped-store, production-shaped-store-r2, r2-cutover-suite]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
