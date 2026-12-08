@@ -239,7 +239,7 @@ class CompletenessTest(unittest.TestCase):
             total = sum(len(v) for v in NAMES.values())
             self.assertEqual(
                 buf.getvalue().strip(),
-                f"OK: {total} tests across 4 shards, 0 duplicates, 0 missing",
+                f"OK: {total} tests across {sts.SHORT_SHARDS} shards, 0 duplicates, 0 missing",
             )
 
 
@@ -465,7 +465,7 @@ class StaleWeightsTest(unittest.TestCase):
                     loader=lambda: BOTH,
                 )
             self.assertEqual(rc, 0)
-            self.assertIn("across 4 shards and the core shard", buf.getvalue())
+            self.assertIn(f"across {sts.SHORT_SHARDS} shards and the core shard", buf.getvalue())
 
 
 def _unit(key: str, weight: float, group: int = 0) -> sts.Unit:
