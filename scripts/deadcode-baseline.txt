@@ -256,6 +256,7 @@ core/internal/authz.Compile
 core/internal/authz.addClosure
 core/internal/authz.confinedSet
 core/internal/backuphttp.Register
+core/internal/backuphttp.api.applyRefused
 core/internal/backuphttp.api.authorise
 core/internal/backuphttp.api.cancel
 core/internal/backuphttp.api.create
@@ -287,6 +288,7 @@ core/internal/backuphttp.cleanReason
 core/internal/backuphttp.decodeOptional
 core/internal/backuphttp.dispositionOf
 core/internal/backuphttp.errNotFound
+core/internal/backuphttp.errOperatorOnly
 core/internal/backuphttp.errTooLarge
 core/internal/backuphttp.filePart
 core/internal/backuphttp.holds
