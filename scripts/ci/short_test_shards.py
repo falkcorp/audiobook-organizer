@@ -162,7 +162,11 @@ _SPLIT_CAP = 450.0
 # shard 4/4 scored 28.2k and peaked at 18.0 GB, inside 0.9 GB of the runner's
 # total, and #5187's shard 3/4 scored 31.4k and lost its runner. 24k sits
 # under every composition that stayed clear of the edge.
-_MEMORY_BUDGET_MIB = 24000.0
+# Recalibrated 2026-12-08: PR 5283's shard 2/5 scored 23.5k and lost its
+# runner twice (avail 331 MiB, swap 2.7 GB, then the runner's shutdown
+# signal), so 24k no longer sits under every composition. With five root
+# shards there is room for a lower budget: 20k.
+_MEMORY_BUDGET_MIB = 20000.0
 # A package not in the table: about the measured 75th percentile (176 MiB) of
 # the 126 packages measured, rounded up; the median was 105.
 _DEFAULT_MEMORY_MIB = 200.0
