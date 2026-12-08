@@ -86,11 +86,9 @@ type relocationOutboxSetter interface{ SetRelocationOutbox(outbox.Writer) }
 // for one, and the follow-up would not run.
 //
 // That makes "the store has a relocation outbox" the follow-up's predicate by
-// construction, and the organize request's two Deluge arms read it as such: the
-// request's direct NotifyDelugeAfterOrganize runs when this installed nothing
-// (the tasks switch is off), and does not run when it did
-// (organizer.Service.StagesRelocationFollowUp, which asks the store). It reports
-// whether it installed.
+// construction: with the tasks flip on for good (F5-18) it is the organize
+// copy's only Deluge arm, so Register refuses a boot that installed nothing
+// (requireRelocationWiring). It reports whether it installed.
 func installRelocationOutbox(store relocationOutboxSetter, out outbox.Writer) bool {
 	if !relocationFollowUpOn() || out == (outbox.Writer{}) {
 		return false
