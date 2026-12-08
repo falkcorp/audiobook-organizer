@@ -193,9 +193,18 @@ func (k *Kernel) runP0a(ctx context.Context) error {
 		return err
 	}
 	clock := bootClock(ctx)
-	sw, err := restoreswap.New(restoreswap.Options{FS: fs, StateDir: k.cfg.StateDir, BuildID: build, Clock: clock,
+	so := restoreswap.Options{FS: fs, StateDir: k.cfg.StateDir, BuildID: build, Clock: clock,
 		Owners: k.storageOwners(), Probe: bootProbe(ctx, fs), Logger: k.coreLog("restoreswap"), RewriteStep: k.rewriteID(),
-		ExtendStart: k.extendStart(coreOwner)})
+		ExtendStart: k.extendStart(coreOwner)}
+	var sw *restoreswap.Swapper
+	if k.cfg.BackupBoot {
+		// The backup switch stages restores through core backup, which stages
+		// a manifest beside each archive intent: P0a's step b checks it as
+		// well as the swapper's default (backupRecheck).
+		sw, err = newBackupSwapper(so, k.backupRehashOnBoot)
+	} else {
+		sw, err = restoreswap.New(so)
+	}
 	if err != nil {
 		return fmt.Errorf("kernel: pre-boot swap (P0a): %w", err)
 	}

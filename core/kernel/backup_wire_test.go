@@ -612,16 +612,12 @@ func TestMountBackup(t *testing.T) {
 	}
 }
 
-// TestRegisterBackupTasks: a built service records the four core.backup.* kinds
-// on the registrar, in that order, with no problem; a nil one records none.
-func TestRegisterBackupTasks(t *testing.T) {
-	newReg := func() *module.Registrar {
-		return module.NewRegistrar(module.RegistrarConfig{Deps: module.Deps{Module: "core"}})
-	}
-	r := newReg()
-	registerBackupTasks(r, nil)
-	if got := r.Close().Tasks; len(got) != 0 {
-		t.Fatalf("a nil service recorded %d definitions", len(got))
+// TestBackupTaskDefinitions: a built service is the four core.backup.* kinds,
+// in that order, which core's Registrar records with no problem; a nil one is
+// none.
+func TestBackupTaskDefinitions(t *testing.T) {
+	if got := backupTaskDefinitions(nil); len(got) != 0 {
+		t.Fatalf("a nil service has %d definitions", len(got))
 	}
 
 	fx := newRxFx(t, nil)
@@ -629,8 +625,8 @@ func TestRegisterBackupTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = newReg()
-	registerBackupTasks(r, svc)
+	r := module.NewRegistrar(module.RegistrarConfig{Deps: module.Deps{Module: "core"}})
+	r.Tasks(backupTaskDefinitions(svc)...)
 	if err := r.Err(); err != nil {
 		t.Fatal(err)
 	}
@@ -650,4 +646,110 @@ func countRoutes(r *httpapi.Router) int {
 		n++
 	}
 	return n
+}
+
+// TestAppBeforeStage_Order: the app's step runs after the swapper's own check
+// and before its Stage; a refused check runs no step and stages nothing; a
+// failed step stages nothing; no step is the swapper itself.
+func TestAppBeforeStage_Order(t *testing.T) {
+	var order []string
+	st := &orderStager{log: &order}
+	s := withAppBeforeStage(st, func(context.Context, restorejournal.Intent) error {
+		order = append(order, "app")
+		return nil
+	})
+	if err := s.Stage(t.Context(), restorejournal.Intent{ID: "r1"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"check", "app", "stage"}; !slices.Equal(order, want) {
+		t.Fatalf("order = %v, want %v", order, want)
+	}
+
+	order = nil
+	st.checkErr = errors.New("rename refused")
+	if err := s.Stage(t.Context(), restorejournal.Intent{ID: "r2"}); !errors.Is(err, st.checkErr) {
+		t.Fatalf("err = %v, want the check's refusal", err)
+	}
+	if want := []string{"check"}; !slices.Equal(order, want) {
+		t.Fatalf("a refused check ran %v", order)
+	}
+
+	order, st.checkErr = nil, nil
+	boom := errors.New("marker discard failed")
+	s = withAppBeforeStage(st, func(context.Context, restorejournal.Intent) error { return boom })
+	if err := s.Stage(t.Context(), restorejournal.Intent{ID: "r3"}); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the step's", err)
+	}
+	if slices.Contains(order, "stage") {
+		t.Fatalf("a failed step still staged: %v", order)
+	}
+
+	if got := withAppBeforeStage(st, nil); got != backup.CheckedStager(st) {
+		t.Fatalf("no step wrapped the swapper: %T", got)
+	}
+}
+
+type orderStager struct {
+	log      *[]string
+	checkErr error
+}
+
+func (s *orderStager) CheckStage(restorejournal.Intent) error {
+	*s.log = append(*s.log, "check")
+	return s.checkErr
+}
+
+func (s *orderStager) Stage(context.Context, restorejournal.Intent) error {
+	*s.log = append(*s.log, "stage")
+	return nil
+}
+
+// TestBackupEnqueuer_StartsCreateLive: POST /backups's start is one Live
+// core.backup.create run with the request's reason and inclusions.
+func TestBackupEnqueuer_StartsCreateLive(t *testing.T) {
+	var got struct {
+		kind tasks.Kind
+		req  tasks.StartRequest
+	}
+	e := backupEnqueuer{tasks: startFunc(func(_ context.Context, k tasks.Kind, r tasks.StartRequest) (tasks.RunRef, error) {
+		got.kind, got.req = k, r
+		return tasks.RunRef{ID: "run-7"}, nil
+	})}
+	id, err := e.EnqueueCreate(t.Context(), backup.CreateOptions{Reason: "manual", IncludeDerived: true}, "u1")
+	if err != nil || id != "run-7" {
+		t.Fatalf("EnqueueCreate = %q, %v", id, err)
+	}
+	if got.kind != backup.KindCreate || got.req.Mode != tasks.ModeRequestLive || got.req.Trigger != tasks.TriggerManual {
+		t.Fatalf("start = %s %+v", got.kind, got.req)
+	}
+	var p backup.CreateParams
+	if err := json.Unmarshal(got.req.Params, &p); err != nil || p.Reason != "manual" || !p.IncludeDerived || p.IncludeRecreatable {
+		t.Fatalf("params = %s (%v)", got.req.Params, err)
+	}
+	if _, err := (backupEnqueuer{}).EnqueueCreate(t.Context(), backup.CreateOptions{}, "u1"); err == nil {
+		t.Fatal("an enqueuer with no executor started a run")
+	}
+}
+
+type startFunc func(context.Context, tasks.Kind, tasks.StartRequest) (tasks.RunRef, error)
+
+func (f startFunc) Start(ctx context.Context, k tasks.Kind, r tasks.StartRequest) (tasks.RunRef, error) {
+	return f(ctx, k, r)
+}
+
+// TestBuildBackup_SwitchRules: without the switch nothing is built and
+// Deps.Backup is an untyped nil; with it and without identity or tasks the
+// boot fails before it reads a handle.
+func TestBuildBackup_SwitchRules(t *testing.T) {
+	k := &Kernel{}
+	if err := k.buildBackup(t.Context()); err != nil || k.backup != nil {
+		t.Fatalf("no switch: err = %v, built = %v", err, k.backup != nil)
+	}
+	if k.backupEnsurer() != nil {
+		t.Fatal("Deps.Backup is a non-nil interface over no service")
+	}
+	k = &Kernel{cfg: Config{BackupBoot: true}}
+	if err := k.buildBackup(t.Context()); !errors.Is(err, errBackupBoot) {
+		t.Fatalf("switch without identity or tasks: err = %v, want errBackupBoot", err)
+	}
 }

@@ -37,6 +37,7 @@ import (
 	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/auth/oidc"
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
@@ -70,6 +71,19 @@ type Config struct {
 	TasksBoot bool
 	// Interim are the late-owner kinds' backends, read only with TasksBoot.
 	Interim InterimBackends
+	// BackupBoot is the F8 backup switch (app.Options.BackupBoot): the kernel
+	// builds core backup over the identity boot's handles (backup_wire.go),
+	// hands it to every module as Deps.Backup, registers the four
+	// core.backup.* kinds, mounts /api/core/v1/backups* and builds P0a's
+	// swapper with the archive recheck. It requires IdentityBoot and
+	// TasksBoot; a boot that sets it without both fails (fail closed).
+	BackupBoot bool
+	// BackupBeforeStage is the app's step before a restore's intent is
+	// written (app.Options.BackupBeforeStage): it runs after the swapper's
+	// own refusals and before its create, for every restore the service
+	// stages, so a refused restore never runs it. nil runs nothing. Read only
+	// with BackupBoot.
+	BackupBeforeStage backup.BeforeStageFunc
 	// Logger replaces the log.Logging the kernel would build (tests).
 	Logger *slog.Logger
 	// LogOutput is where the kernel's log.Logging writes; nil = the stream of
@@ -345,7 +359,10 @@ type Kernel struct {
 	auditSc         *metrics.Scope // "<namespace>.audit"
 	healthReg       *health.Registry
 	reporters       kernelReporters
-	tasks           *kernelTasks
+	// backup is core backup (backup_wire.go), built at P6 before the modules
+	// register when Config.BackupBoot holds; nil otherwise.
+	backup *backup.Svc
+	tasks  *kernelTasks
 	// core is core's own task registration (core_kinds.go), set at the end of P6
 	// when the tasks switch is on; nil otherwise.
 	core    *entry
@@ -694,7 +711,8 @@ func (k *Kernel) register(ctx context.Context) error {
 		deps := module.Deps{Module: id, Log: k.moduleLog(id), Metrics: scope, ExtendStart: k.extendStart(id),
 			RequestRestart: k.lifecycle.RequestRestart, Storage: k.storageHandles(id), Secrets: k.secretsScope(id),
 			State: k.moduleState(ctx), SecretsKeyringExported: k.keyringExported(),
-			Config: k.configAccess(e.man), Tasks: e.tasksDep, Health: e.healthDep, TaskRows: e.rowsDep}
+			Config: k.configAccess(e.man), Tasks: e.tasksDep, Health: e.healthDep, TaskRows: e.rowsDep,
+			Backup: k.backupEnsurer()}
 		k.applyIdentityDeps(&deps, e.man)
 		r := module.NewRegistrar(module.RegistrarConfig{
 			Context:  regCtx,

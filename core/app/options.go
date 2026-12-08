@@ -14,6 +14,7 @@ import (
 
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/auth/oidc"
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
@@ -192,6 +193,19 @@ type Options struct {
 	// batch jobs or no diagnostics export registers none of the three. F7 and F8
 	// move each backend into its owner and delete the field.
 	InterimBackends InterimBackends
+
+	// BackupBoot declares the F8 backup switch (F8-04a): the kernel builds
+	// core backup, hands it to modules as module.Deps.Backup, registers the
+	// core.backup.* kinds and mounts /api/core/v1/backups*. Requires
+	// IdentityBoot and TasksBoot. false, the default, builds none of it.
+	// Temporary like TasksBoot.
+	BackupBoot bool
+
+	// BackupBeforeStage runs, for every restore the backup service stages,
+	// after the swapper's refusals and before the intent is written (ABO:
+	// books marks its vector index diverged and discards the index's
+	// clean-stop marker). Read only with BackupBoot; nil runs nothing.
+	BackupBeforeStage backup.BeforeStageFunc
 
 	// ResolveAtom is the app's atom table for stage 13: it resolves the
 	// rbac.LegacyAtom and rbac.LegacyCheck requirements of the routes it

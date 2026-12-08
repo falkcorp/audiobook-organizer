@@ -7,6 +7,7 @@ package kernel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,19 +21,20 @@ import (
 	"github.com/falkcorp/mediacore/internal/backuphttp"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/restoreswap"
-	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
-// The kernel's core.backup service (seams.d/F8-01.md, F8-04a slice G2): the
-// backup.Options the kernel binds from handles it already holds, the service
-// built over them, and the one function that mounts its routes and returns its
-// four task definitions. It is dark: nothing in boot calls newBackup or
-// mountBackup, so an app that has not flipped (ABO, today) runs its own backup
-// task and routes unchanged. F5-18 and the F8-04 fold register the tasks and
-// mount the routes (G3); this file only makes them buildable, and tested.
+// The kernel's core.backup service (seams.d/F8-01.md, F8-04a slices G2 and
+// G3): the backup.Options the kernel binds from handles it already holds, the
+// service built over them, its routes and its four task definitions. With
+// Config.BackupBoot (the F8 backup switch) boot builds it at P6 before the
+// modules register (buildBackup: Deps.Backup is the service), registers the
+// four kinds with core's own (registerCoreKinds), mounts the routes with the
+// task routes (constructTasks) and builds P0a's swapper with the archive
+// recheck (runP0a). Without the switch none of it is built.
 //
 // It opens nothing. In particular it builds no journal component: the one the
 // identity boot's P4d made is k.ident.journal, and a second component over the
@@ -156,9 +158,10 @@ func backupRecheck(base func(context.Context, restorejournal.Intent) error, reha
 }
 
 // newBackupSwapper is restoreswap.New with Recheck composed by backupRecheck.
-// P0a still builds its swapper without it (runP0a, swap.go): the manifest
-// check reads a staged manifest that only a core backup stages, so installing
-// it before the flip would reject ABO's live restores.
+// P0a builds its swapper with it only under the backup switch (runP0a,
+// swap.go): the manifest check reads a staged manifest that only a core backup
+// stages, so a restore a pre-switch build staged (HEAD's stager wrote no
+// manifest) is rejected by the first switched boot, leaving the live store.
 func newBackupSwapper(o restoreswap.Options, rehash func() bool) (*restoreswap.Swapper, error) {
 	var sw *restoreswap.Swapper
 	o.Recheck = backupRecheck(func(ctx context.Context, in restorejournal.Intent) error {
@@ -333,7 +336,7 @@ func (k *Kernel) backupWireInput(ctx context.Context) (backupWireIn, error) {
 		Settings: backupSettingsOf(bh.Get), Owners: base.Owners,
 		Store: admin, Keyring: k.sec.store,
 		Markers:   k.backupMarkers(),
-		Stager:    k.swap.s,
+		Stager:    withAppBeforeStage(k.swap.s, k.cfg.BackupBeforeStage),
 		Inspector: &backup.StorageInspector{Base: base, Admin: admin, Secrets: k.sec.store},
 		Probe:     bootProbe(ctx, bootseam.FS(ctx)),
 		Audit:     backupAudit(k.audit), Actor: backupActor, Restart: backupRestart(k.lifecycle),
@@ -342,7 +345,7 @@ func (k *Kernel) backupWireInput(ctx context.Context) (backupWireIn, error) {
 	}, nil
 }
 
-// newBackup is the kernel's core backup service. It is called by nothing yet.
+// newBackup is the kernel's core backup service (buildBackup).
 func (k *Kernel) newBackup(ctx context.Context) (*backup.Svc, error) {
 	in, err := k.backupWireInput(ctx)
 	if err != nil {
@@ -369,9 +372,9 @@ type backupMount struct {
 	Log            *slog.Logger
 }
 
-// mountBackup mounts 05-backup §5B.3.8's routes on g. It is not called at boot
-// today: a nil Svc mounts nothing, so a caller that has no service fails
-// closed. The four task kinds are registerBackupTasks'.
+// mountBackup mounts 05-backup §5B.3.8's routes on g (constructTasks, under
+// the backup switch). A nil Svc mounts nothing, so a caller that has no
+// service fails closed. The four task kinds are backupTaskDefinitions'.
 func mountBackup(g *httpapi.Group, m backupMount) {
 	if m.Svc == nil {
 		return
@@ -382,15 +385,148 @@ func mountBackup(g *httpapi.Group, m backupMount) {
 	})
 }
 
-// registerBackupTasks records the four core.backup.* kinds (create, verify,
-// prune, stage-restore) on r, the one place the kernel builds them. A nil Svc
-// records nothing: the kinds would fail closed anyway (tasks.Problems reports
-// a definition with no Run), and an unwired service must not look registered.
-// Nothing calls it at boot: registering core's own kinds is G3, after F5-18,
-// which also settles whose Registrar this is.
-func registerBackupTasks(r *module.Registrar, svc *backup.Svc) {
+// backupTaskDefinitions are the four core.backup.* kinds (create, verify,
+// prune, stage-restore), the one place the kernel builds them; registerCoreKinds
+// registers them with core's own kinds through core's Registrar. A nil Svc has
+// none: the kinds would fail closed anyway (tasks.Problems reports a
+// definition with no Run), and an unwired service must not look registered.
+func backupTaskDefinitions(svc *backup.Svc) []tasks.Definition {
 	if svc == nil {
+		return nil
+	}
+	return []tasks.Definition{backup.CreateTask(svc), backup.VerifyTask(svc), backup.PruneTask(svc), backup.StageRestoreTask(svc)}
+}
+
+// errBackupBoot is a boot that set the backup switch without what it is built
+// over: the identity boot's journal and secret store, and core's task kinds.
+var errBackupBoot = errors.New("kernel: the backup switch (Config.BackupBoot) needs the identity boot (IdentityBoot) and the tasks switch (TasksBoot)")
+
+// buildBackup is P6's first step under the backup switch: core backup over the
+// identity boot's handles (backupWireInput), kept on the kernel so the modules'
+// Deps.Backup, core's task kinds and the routes all hold the one service. It
+// runs before the modules register, so Deps.Backup is never a handle to a
+// service that does not exist yet. Without the switch it builds nothing; with
+// it and without its inputs the boot fails (fail closed).
+func (k *Kernel) buildBackup(ctx context.Context) error {
+	if !k.cfg.BackupBoot {
+		return nil
+	}
+	if !k.identityBootDeclared() || !k.tasksFlipOn() {
+		return errBackupBoot
+	}
+	svc, err := k.newBackup(ctx)
+	if err != nil {
+		return err
+	}
+	k.backup = svc
+	return nil
+}
+
+// backupEnsurer is module.Deps.Backup: nil (an untyped nil, so a module's nil
+// check holds) unless buildBackup built the service.
+func (k *Kernel) backupEnsurer() backup.Ensurer {
+	if k.backup == nil {
+		return nil
+	}
+	return k.backup
+}
+
+// backupRehashOnBoot is core.backup.restore.rehash_on_boot, read when P0a's
+// recheck runs; false when the section is not registered (the recheck then
+// compares sizes only, its default).
+func (k *Kernel) backupRehashOnBoot() bool {
+	if k.cfgBoot == nil {
+		return false
+	}
+	bh, ok := handleOf[backupSettings](k.cfgBoot.handles)
+	return ok && bh.Get().Restore.RehashOnBoot
+}
+
+// appBeforeStage is a CheckedStager that runs the app's before-stage step
+// (Config.BackupBeforeStage) for every restore: the swapper's own refusals
+// first (CheckStage writes nothing), then the step, then the swapper's Stage.
+// backup.New wraps it once more with BeforeStage, so a request's own hook
+// (backup.WithBeforeStage) runs after the swapper's refusals and before this.
+type appBeforeStage struct {
+	backup.CheckedStager
+	before backup.BeforeStageFunc
+}
+
+// Stage checks, runs the app's step, then stages. A refused intent runs no
+// step and a step that fails stages nothing.
+func (a appBeforeStage) Stage(ctx context.Context, in restorejournal.Intent) error {
+	if err := a.CheckStage(in); err != nil {
+		return err
+	}
+	if err := a.before(ctx, in); err != nil {
+		return fmt.Errorf("kernel: backup: the app's before-stage step: %w", err)
+	}
+	return a.CheckedStager.Stage(ctx, in)
+}
+
+// withAppBeforeStage is s with the app's step, or s itself when there is
+// none. backupWireInput passes the P0a swapper, which it checked is built.
+func withAppBeforeStage(s backup.CheckedStager, before backup.BeforeStageFunc) backup.CheckedStager {
+	if before == nil {
+		return s
+	}
+	return appBeforeStage{CheckedStager: s, before: before}
+}
+
+// backupStarter is the executor's Start (tasks.Client), the request principal
+// in ctx stamped as the run's actor (taskhttp.Principal, COR-21).
+type backupStarter interface {
+	Start(ctx context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error)
+}
+
+// backupEnqueuer is backuphttp.Enqueuer over the executor: POST /backups
+// starts core.backup.create in Live mode (the route already judged the
+// caller; the kind's own Start permission is judged again by the executor).
+type backupEnqueuer struct{ tasks backupStarter }
+
+var _ backuphttp.Enqueuer = backupEnqueuer{}
+
+// EnqueueCreate starts one core.backup.create run with o's reason and
+// inclusions. requestedBy is the route's subject; the run's actor is the
+// principal the executor reads from ctx, which is the same request's.
+func (e backupEnqueuer) EnqueueCreate(ctx context.Context, o backup.CreateOptions, _ string) (string, error) {
+	if e.tasks == nil {
+		return "", errors.New("kernel: backup enqueuer has no executor")
+	}
+	raw, err := json.Marshal(backup.CreateParams{Reason: o.Reason, IncludeDerived: o.IncludeDerived, IncludeRecreatable: o.IncludeRecreatable})
+	if err != nil {
+		return "", fmt.Errorf("kernel: backup create params: %w", err)
+	}
+	ref, err := e.tasks.Start(ctx, backup.KindCreate, tasks.StartRequest{
+		Mode: tasks.ModeRequestLive, Params: raw, Trigger: tasks.TriggerManual,
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(ref.ID), nil
+}
+
+// mountBackupRoutes mounts the routes over the built service and the executor
+// x (constructTasks): OwnerRequired is auth's, OwnerSet the kernel's owner
+// reader over the authenticators. A boot without the service mounts nothing.
+func (k *Kernel) mountBackupRoutes(g *httpapi.Group, x backupStarter) {
+	if k.backup == nil {
 		return
 	}
-	r.Tasks(backup.CreateTask(svc), backup.VerifyTask(svc), backup.PruneTask(svc), backup.StageRestoreTask(svc))
+	var ownerRequired func() bool
+	if k.ident != nil && k.ident.svc.Auth != nil {
+		ownerRequired = k.ident.svc.Auth.OwnerRequired
+	}
+	mountBackup(g, backupMount{
+		Svc: k.backup, Enqueuer: backupEnqueuer{tasks: x}, Audit: k.audit,
+		OwnerRequired: ownerRequired, OwnerSet: ownerSetOf(k.cfg.Authenticators),
+		Log: k.coreLog("backuphttp"),
+	})
+}
+
+// describeBackupRoutes is Describe's counterpart: the same routes over no
+// collaborator (each would answer 503), so the OpenAPI document carries them
+// exactly when a switched boot serves them.
+func describeBackupRoutes(g *httpapi.Group) {
+	backuphttp.Register(g, backuphttp.Deps{})
 }

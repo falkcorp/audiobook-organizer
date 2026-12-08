@@ -113,6 +113,9 @@ func (k *Kernel) registerCoreKinds(ctx context.Context) error {
 	if b := k.cfg.Interim.Export; b != nil {
 		defs = append(defs, diagnostics.ExportTask(b))
 	}
+	// core.backup.{create,verify,prune,stage-restore} over the service
+	// buildBackup built (the backup switch); none without it.
+	defs = append(defs, backupTaskDefinitions(k.backup)...)
 
 	r := module.NewRegistrar(module.RegistrarConfig{Context: ctx, Deps: module.Deps{Module: coreModuleID}})
 	r.Resources(coreResourceKinds(defs)...)
