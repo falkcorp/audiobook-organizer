@@ -68,12 +68,15 @@ interface MockImportPath {
   book_count: number;
 }
 
+/** One archive as core's GET /api/core/v1/backups lists it (backuphttp archiveDTO). */
 interface MockBackup {
-  filename: string;
+  id: string;
+  name: string;
   size: number;
   created_at: string;
-  auto?: boolean;
-  trigger?: string;
+  format: string;
+  provenance: string;
+  reason?: string;
 }
 
 interface MockBlockedHash {
@@ -818,58 +821,63 @@ export async function setupMockApiRoutes(
       }
     }
 
-    // Backup endpoints - CRITICAL for backup-restore tests
-    // GET only: without the method guard this branch also answered
-    // `DELETE /api/v1/backup/list` ahead of the DELETE catch-all below.
-    if (pathname === '/api/v1/backup/list' && method === 'GET') {
-      const f = maybeFailStatus(mockState.failures.listBackups, 'Failed to list backups'); if (f) return f;
-      return route.fulfill(
-        jsonResponse({
-          backups: mockState.backups,
-          count: mockState.backups.length,
-        })
-      );
+    // Backup endpoints - CRITICAL for backup-restore tests. Core's routes
+    // (F8-04a): bare bodies, problem+json errors, create answers 202 with a
+    // task id, restore answers 202 with the staged pending restore.
+    const backupsPath = '/api/core/v1/backups';
+    const backupProblem = (failure: number | string | undefined, detail: string) =>
+      typeof failure === 'number' ? route.fulfill(coreProblem(failure, 'internal', detail)) : null;
+    if (pathname === backupsPath && method === 'GET') {
+      const f = backupProblem(mockState.failures.listBackups, 'Failed to list backups'); if (f) return f;
+      return route.fulfill(jsonResponse({ backups: mockState.backups }));
     }
 
-    if (pathname === '/api/v1/backup/create' && method === 'POST') {
-      const f = maybeFailStatus(mockState.failures.createBackup, 'Failed to create backup'); if (f) return f;
-      const filename = `backup-${Date.now()}.db.gz`;
-      const created = {
-        filename,
+    if (pathname === backupsPath && method === 'POST') {
+      const f = backupProblem(mockState.failures.createBackup, 'Failed to create backup'); if (f) return f;
+      // The mock finishes the task at once, so the next list shows the archive.
+      const created: MockBackup = {
+        id: '01JZZZZZZZZZZZZZZZZZZZZZZZ',
+        name: `backup-${Date.now()}.tar.zst`,
         size: 25 * 1024 * 1024,
         created_at: new Date().toISOString(),
-        auto: false,
+        format: 'core/1',
+        provenance: 'own',
+        reason: 'manual',
       };
       mockState.backups.unshift(created);
-      return route.fulfill(jsonResponse({ backup: created }));
+      return route.fulfill(jsonResponse({ task_id: 'task-backup-1' }, 202));
     }
 
-    if (pathname === '/api/v1/backup/restore' && method === 'POST') {
-      if (mockState.failures.restoreBackup) {
-        return route.fulfill(jsonResponse({ error: 'Backup file is corrupt.' }, mockState.failures.restoreBackup as number));
+    const backupRestore = pathname.match(/^\/api\/core\/v1\/backups\/([^/]+)\/restore$/);
+    if (backupRestore && method === 'POST') {
+      if (typeof mockState.failures.restoreBackup === 'number') {
+        return route.fulfill(
+          coreProblem(mockState.failures.restoreBackup, 'verify_failed', 'Backup file is corrupt.')
+        );
       }
       // The server stages the restore and restarts to apply it (202).
       return route.fulfill(
         jsonResponse(
           {
-            message: 'restore staged; the service restarts now to apply it',
+            pending: {
+              archive_id: decodeURIComponent(backupRestore[1]),
+              kind: 'archive',
+              staged_at: new Date().toISOString(),
+              expires_at: new Date(Date.now() + 3600_000).toISOString(),
+              warnings: [],
+            },
             restart_required: true,
-            restore_id: '20261109T010203Z-0a1b2c3d',
-            verified: true,
-            verify_requested: true,
           },
           202
         )
       );
     }
 
-    if (pathname.startsWith('/api/v1/backup/') && method === 'DELETE') {
-      const f = maybeFailStatus(mockState.failures.deleteBackup, 'Failed to delete backup'); if (f) return f;
-      const filename = pathname.split('/').pop() || '';
-      mockState.backups = mockState.backups.filter(
-        (item) => item.filename !== filename
-      );
-      return route.fulfill(jsonResponse({ message: 'Deleted' }));
+    if (pathname.startsWith(`${backupsPath}/`) && method === 'DELETE') {
+      const f = backupProblem(mockState.failures.deleteBackup, 'Failed to delete backup'); if (f) return f;
+      const id = decodeURIComponent(pathname.slice(backupsPath.length + 1));
+      mockState.backups = mockState.backups.filter((item) => item.id !== id);
+      return route.fulfill({ status: 204, body: '' });
     }
 
     // Import paths

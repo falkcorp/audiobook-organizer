@@ -7,6 +7,7 @@
 // Provides typed functions for all backend endpoints
 
 import type { FilterOptions } from '../types';
+import type { BackupArchive } from './coreBackups';
 
 import { withOptimisticOperation } from '../utils/withOptimisticOperation';
 import { apiFetch } from '../utils/apiFetch';
@@ -4744,84 +4745,12 @@ export async function includeFilesystemPath(path: string): Promise<void> {
   }
 }
 
-export interface BackupInfo {
-  filename: string;
-  path?: string;
-  size: number;
-  checksum?: string;
-  database_type?: string;
-  created_at: string;
-  auto?: boolean;
-  trigger?: string;
-  status?: string;
-}
-
-export interface BackupListResponse {
-  backups: BackupInfo[];
-  count: number;
-}
-
-export async function createBackup(maxBackups?: number): Promise<BackupInfo> {
-  const response = await apiFetch(`${API_BASE}/backup/create`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(typeof maxBackups === 'number' ? { max_backups: maxBackups } : {}),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to create backup');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-export async function listBackups(): Promise<BackupListResponse> {
-  const response = await apiFetch(`${API_BASE}/backup/list`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to list backups');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
 /**
- * POST /backup/restore's answer (202). The server does not restore in place:
- * it stages the archive in its one restore slot and restarts, and the swap
- * runs at the next boot, before the database opens. `verified` is whether
- * the archive was checked against its checksum file; a requested check that
- * cannot run (no checksum file) or fails is refused instead (400 or 409).
+ * One backup archive. Backups are core's since the F8-04a flip: the list, create,
+ * restore and delete calls go through services/coreBackups (/api/core/v1/backups*),
+ * whose catalogue entry this is (`id` names it in every call, `name` is the file).
  */
-export interface RestoreStagedResponse {
-  message: string;
-  restart_required: boolean;
-  restore_id: string;
-  verified: boolean;
-  verify_requested: boolean;
-}
-
-export async function restoreBackup(
-  filename: string,
-  verify = true
-): Promise<RestoreStagedResponse> {
-  const response = await apiFetch(`${API_BASE}/backup/restore`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ backup_filename: filename, verify }),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to restore backup');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-export async function deleteBackup(filename: string): Promise<void> {
-  const response = await apiFetch(`${API_BASE}/backup/${filename}`, {
-    method: 'DELETE',
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to delete backup');
-  }
-}
+export type BackupInfo = BackupArchive;
 
 // Blocked Hashes Management
 export interface BlockedHash {

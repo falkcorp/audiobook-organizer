@@ -10,6 +10,7 @@
 // request, route or permission.
 
 import { ApiError } from '../services/apiError';
+import { BackupRequestError } from '../services/coreBackups/types';
 
 export const SIGN_IN_REQUIRED_MESSAGE = 'Turn on sign-in to do this';
 
@@ -31,6 +32,9 @@ export function isAuthOff(authEnabled: boolean | null | undefined, initialized =
 
 /** The refusal's code, or '' when the error is not a 403 carrying one. */
 function refusalCode(err: unknown): string {
+  // Core's routes (the backups, since F8-04a) refuse with problem+json, which their
+  // clients raise as a BackupRequestError carrying the same code.
+  if (err instanceof BackupRequestError) return err.status === 403 ? err.code : '';
   if (!(err instanceof ApiError) || err.status !== 403) return '';
   const code = (err.data as { code?: unknown } | null | undefined)?.code;
   return typeof code === 'string' ? code : '';

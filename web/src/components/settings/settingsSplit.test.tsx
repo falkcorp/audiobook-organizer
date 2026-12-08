@@ -52,10 +52,14 @@ const viewOf = (values: Record<string, unknown>) => ({
   })),
 });
 
+// A catalogue entry of core's GET /api/core/v1/backups (the backup flip, F8-04a).
 const BACKUP = {
-  filename: 'backup-year-one.tar.gz',
+  id: 'legacy-backup-year-one',
+  name: 'backup-year-one.tar.gz',
   size: 2048,
   created_at: '2026-11-01T00:00:00Z',
+  format: 'legacy-abo/0',
+  provenance: 'pre_provenance',
 };
 
 // The `set` half of each PUT /config body: the keys a save named.
@@ -97,7 +101,13 @@ function stubFetch() {
         return json(viewOf(CONFIG));
       }
       if (url.includes('/import-paths')) return json({ import_paths: [] });
-      if (url.includes('/backup/list')) return json({ backups: [BACKUP], count: 1 });
+      if (url.includes('/api/core/v1/backups')) {
+        // Core answers the bare body, no `data` envelope.
+        return new Response(JSON.stringify({ backups: [BACKUP] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       return json({});
     })
   );
@@ -160,7 +170,7 @@ describe('Settings page', () => {
     renderSettings();
     expect(await screen.findByDisplayValue(CONFIG.root_dir)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save Settings' })).toBeEnabled();
-    expect(await screen.findByText(BACKUP.filename)).toBeInTheDocument();
+    expect(await screen.findByText(BACKUP.name)).toBeInTheDocument();
   });
 
   it('shows the footer actions', async () => {
@@ -251,11 +261,11 @@ describe('Settings page', () => {
 
   it('opens the restore dialog for a listed backup', async () => {
     renderSettings();
-    await screen.findByText(BACKUP.filename);
+    await screen.findByText(BACKUP.name);
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Restore Backup')).toBeInTheDocument();
-    expect(within(dialog).getByText(BACKUP.filename)).toBeInTheDocument();
+    expect(within(dialog).getByText(BACKUP.name)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
