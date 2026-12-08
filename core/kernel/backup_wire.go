@@ -226,6 +226,9 @@ type backupWireIn struct {
 	Logger   *slog.Logger
 	Modules  map[string]string
 	CoreVers string
+	// Artifacts are the enabled modules' Registrar.Backup declarations,
+	// read at each archive run (moduleArtifacts).
+	Artifacts func() []backup.Artifact
 }
 
 // backupOptions is the backup.Options over in. The Stager is the swapper
@@ -244,7 +247,7 @@ func backupOptions(in backupWireIn) backup.Options {
 		Store: in.Store, Keyring: in.Keyring, Markers: in.Markers,
 		Stager: stager, Inspector: in.Inspector,
 		Actor: in.Actor, Probe: in.Probe, Restart: in.Restart, PruneJournal: in.Prune,
-		Audit: in.Audit, Clock: in.Clock, Logger: in.Logger,
+		Audit: in.Audit, Clock: in.Clock, Logger: in.Logger, Artifacts: in.Artifacts,
 	}
 }
 
@@ -342,7 +345,24 @@ func (k *Kernel) backupWireInput(ctx context.Context) (backupWireIn, error) {
 		Audit:     backupAudit(k.audit), Actor: backupActor, Restart: backupRestart(k.lifecycle),
 		Prune: backupPrune(jh),
 		Clock: bootClock(ctx), Logger: k.coreLog("backup"),
+		Artifacts: k.moduleArtifacts,
 	}, nil
+}
+
+// moduleArtifacts is every enabled module's Registrar.Backup artifacts, in
+// module order then call order (05-backup §5B.3.2). Only an enabled module
+// registers (P6), so a disabled one declares nothing; the enabled check keeps
+// that true here too. The registrar already confined each name to its module
+// and checked it with backup.CheckArtifact, so names cannot collide across
+// modules.
+func (k *Kernel) moduleArtifacts() []backup.Artifact {
+	var out []backup.Artifact
+	for _, e := range k.entries {
+		if e.enabled {
+			out = append(out, e.rec.Backup...)
+		}
+	}
+	return out
 }
 
 // newBackup is the kernel's core backup service (buildBackup).
