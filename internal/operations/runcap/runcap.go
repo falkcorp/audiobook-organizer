@@ -144,6 +144,9 @@ type Resume struct {
 // Budget is a cap the core resolved (its default applied) together with what
 // earlier attempts spent of it. It is safe for concurrent use: Take serialises
 // the saves, so the saved count never goes backwards.
+//
+// A nil *Budget is a run with no cap that saves nothing (a dry run): every
+// method answers for it, so a core need not branch on the mode.
 type Budget struct {
 	mu       sync.Mutex
 	limit    int
@@ -163,18 +166,31 @@ func (r Resume) Budget(limit int) *Budget {
 }
 
 // Limit is the cap as resolved (0: none).
-func (b *Budget) Limit() int { return b.limit }
+func (b *Budget) Limit() int {
+	if b == nil {
+		return 0
+	}
+	return b.limit
+}
 
 // Resumed reports whether an earlier attempt of this run spent any of the cap,
 // i.e. this attempt continues one that applied something. A report the first
 // attempt wrote is appended to, not overwritten, when this is true.
-func (b *Budget) Resumed() bool { return b.prior > 0 }
+func (b *Budget) Resumed() bool { return b != nil && b.prior > 0 }
 
 // Prior is how many slots earlier attempts spent.
-func (b *Budget) Prior() int { return b.prior }
+func (b *Budget) Prior() int {
+	if b == nil {
+		return 0
+	}
+	return b.prior
+}
 
 // Applied is how many slots this run has spent over all attempts.
 func (b *Budget) Applied() int {
+	if b == nil {
+		return 0
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.applied
@@ -183,7 +199,7 @@ func (b *Budget) Applied() int {
 // Remaining is what this attempt may still spend. With no cap it is 0 and
 // unlimited is true; with a cap, exhausted is remaining == 0.
 func (b *Budget) Remaining() (remaining int, unlimited bool) {
-	if b.limit == 0 {
+	if b == nil || b.limit == 0 {
 		return 0, true
 	}
 	b.mu.Lock()
@@ -206,6 +222,9 @@ func (b *Budget) Exhausted() bool {
 // is nothing to subtract on resume, only the fact that this attempt applied
 // something (Resumed) to hand on.
 func (b *Budget) Take() error {
+	if b == nil {
+		return nil
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.limit > 0 && b.applied >= b.limit {
@@ -227,6 +246,9 @@ func (b *Budget) Take() error {
 // refused or failed). It saves the lowered count; a crash before that save
 // leaves the slot spent, which under-spends the cap, never over-spends it.
 func (b *Budget) Refund() error {
+	if b == nil {
+		return nil
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.applied <= b.prior {
