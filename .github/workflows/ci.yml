@@ -1398,10 +1398,13 @@ jobs:
   # go_shard_matrix.py --coverage-profiles, not a literal here) and applies the
   # floor. The core shard writes none.
   #
-  # The fifth leg, `core/4`, is the one core shard (09 §9.4 R1's CI
+  # The `core/K/C` legs are the core shards (09 §9.4 R1's CI
   # classification): every package of the nested core module, which `./...`
-  # from the root never reaches, runs there under `go -C core test` in one
-  # `go test` call. It writes no coverage profile (core has no floor until
+  # from the root never reaches, runs in one of them under `go -C core test`,
+  # balanced by short_test_weights.json's `core/` entries. It was one leg
+  # (`core/N`) until 2026-12-08, and at 34 minutes of tests after an 8-minute
+  # prelude it was the longest job of every pull request; CORE_SHARDS in
+  # short_test_shards.py sets the count. A core shard writes no coverage profile (core has no floor until
   # R1-23, and the root floor must keep comparing the same four-profile
   # total), so it uploads no artifact and the coverage job below merges legs
   # 1-4 only. `core-ci` runs core's short tests as well, from an export of
@@ -1611,11 +1614,13 @@ jobs:
           key: ${{ steps.gocache.outputs.key }}
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
-          # race-short's saver is whichever of four shards finishes first;
-          # the others' test variants are unused in it, so prune only what no
-          # saving shard has touched in 3 days. core/4 saves its own flavour
-          # alone.
-          prune-unused-minutes: ${{ startsWith(matrix.shard, 'core/') && '65' || '4320' }}
+          # race-short's saver is whichever root shard finishes first, and
+          # race-short-core's whichever core shard does; the others' test
+          # variants are unused in it, so prune only what no saving shard has
+          # touched in 3 days. (Core was one shard and pruned at 65 minutes
+          # until it was split into core/K/C: a 65-minute prune would now drop
+          # the other core shards' test binaries from the saved entry.)
+          prune-unused-minutes: '4320'
 
       - name: Upload shard coverage profile
         if: ${{ !startsWith(matrix.shard, 'core/') }}

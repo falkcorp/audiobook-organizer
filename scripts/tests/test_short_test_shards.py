@@ -307,13 +307,36 @@ class CoreShardTest(unittest.TestCase):
         errors = sts.verify(bins[:4] + [[]], BOTH, listed)
         self.assertIn("core shard has no units", errors)
 
+    def test_core_packages_spread_over_core_count_bins_longest_first(self) -> None:
+        units = [sts.Unit(p, 0, (), w) for p, w in zip(CORE_PKGS, (300.0, 200.0, 1.0))]
+        bins = sts.assign(units, 4, core_count=2)
+        self.assertEqual(len(bins), 6)
+        self.assertEqual([u.pkg.key for u in bins[4]], ["core/auth"])
+        self.assertEqual(sorted(u.pkg.key for u in bins[5]), ["core/buildid", "core/storage/keys"])
+        errors = sts.verify(bins, CORE_PKGS, {}, core_count=2)
+        self.assertEqual([e for e in errors if "core" in e], [])  # root bins are empty here
+
+    def test_an_empty_one_of_several_core_shards_fails(self) -> None:
+        units = [sts.Unit(p, 0, (), 10.0) for p in CORE_PKGS]
+        bins = sts.assign(units, 4, core_count=4)
+        self.assertIn("core shard 4/4 has no units", sts.verify(bins, CORE_PKGS, {}, core_count=4))
+
+    def test_a_heavy_core_package_is_never_split(self) -> None:
+        heavy = {"core/auth": sts._SPLIT_CAP * 3}
+        units, listed = sts.build_units(CORE_PKGS, heavy, {}, ["-short"], stub_lister)
+        self.assertEqual(listed, {})
+        self.assertEqual([u.group for u in units if u.pkg.key == "core/auth"], [0])
+
     def test_a_root_only_plan_has_no_core_shard(self) -> None:
         bins, _ = plan()
         self.assertEqual(len(bins), 4)
 
     def test_core_shard_spec(self) -> None:
-        self.assertEqual(sts._parse_shard("core/4"), (5, 4))
-        for spec in ("core", "core/0", "core/x", "1/core"):
+        self.assertEqual(sts._parse_shard("core/4"), (5, 4, 1))
+        n = sts.SHORT_SHARDS
+        self.assertEqual(sts._parse_shard("core/1/3"), (n + 1, n, 3))
+        self.assertEqual(sts._parse_shard("core/3/3"), (n + 3, n, 3))
+        for spec in ("core", "core/0", "core/x", "1/core", "core/0/3", "core/4/3", "core/1/x"):
             with self.assertRaises(SystemExit):
                 sts._parse_shard(spec)
 
@@ -465,7 +488,9 @@ class StaleWeightsTest(unittest.TestCase):
                     loader=lambda: BOTH,
                 )
             self.assertEqual(rc, 0)
-            self.assertIn(f"across {sts.SHORT_SHARDS} shards and the core shard", buf.getvalue())
+            self.assertIn(
+                f"across {sts.SHORT_SHARDS} shards and {sts.CORE_SHARDS} core shards", buf.getvalue()
+            )
 
 
 def _unit(key: str, weight: float, group: int = 0) -> sts.Unit:
@@ -640,7 +665,7 @@ class ShardSpecTest(unittest.TestCase):
         for spec in ("0/4", "5/4", "1-4", "x"):
             with self.assertRaises(SystemExit):
                 sts._parse_shard(spec)
-        self.assertEqual(sts._parse_shard("2/4"), (2, 4))
+        self.assertEqual(sts._parse_shard("2/4"), (2, 4, sts.CORE_SHARDS))
 
 
 class DriftGuardTest(unittest.TestCase):

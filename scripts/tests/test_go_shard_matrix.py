@@ -141,8 +141,11 @@ def step_block(block: str, name_prefix: str) -> str:
 
 class MatrixScriptTest(unittest.TestCase):
     def test_short_is_every_root_shard_then_the_core_shard(self) -> None:
-        n = sts.SHORT_SHARDS
-        self.assertEqual(gsm.short_shards(), [f"{k}/{n}" for k in range(1, n + 1)] + [f"core/{n}"])
+        n, c = sts.SHORT_SHARDS, sts.CORE_SHARDS
+        self.assertEqual(
+            gsm.short_shards(),
+            [f"{k}/{n}" for k in range(1, n + 1)] + [f"core/{k}/{c}" for k in range(1, c + 1)],
+        )
 
     def test_fixture_matches_the_script_constant(self) -> None:
         n = ftp.SHARDS
