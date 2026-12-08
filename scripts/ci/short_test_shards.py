@@ -35,8 +35,10 @@ Modules (R1-03, 09 §9.4 R1's CI classification). `go list ./...` from the
 root never reaches the nested core/ module, so core's packages are listed with
 `go -C core list ./...` and keyed `core/<path>`: a weights entry for core can
 never collide with a root package. The root packages fill the N numbered
-shards; every core package goes to the one extra core shard (`--shard core/N`),
-which runs `go -C core test` and writes no coverage profile: core's floor
+shards; the core packages fill CORE_SHARDS extra core shards (`--shard
+core/K/C`, longest first, like the root shards; `--shard core/N` is the older
+single core shard that takes every core package). A core shard runs
+`go -C core test` and writes no coverage profile: core's floor
 (core/.ci/coverage-floor.txt, from R1-23) is enforced by core-ci.yml's
 `make -C core ci` over the profile core's own test-short writes, and the root
 floor must keep comparing the same four-profile total. A weights entry that names no package of either module
@@ -44,7 +46,13 @@ fails the plan ("stale weight"): the entry would otherwise sit unread, and the
 balance it was written for would silently stop applying.
 
 Weights (short_test_weights.json, package -> seconds; JSON carries no header,
-so its provenance is recorded here). Since 2026-11-28 every value is GitHub
+so its provenance is recorded here). The `core/` entries (2026-12-08) are the
+`ok` times of every core package that took 30 s or more in the single core
+shard of pull_request run 48073631708 (job 147503034092, -short -race, all 117
+core packages in one call on a 4-vCPU runner), so they carry that call's
+contention. They only balance the core shards against each other, which no
+drift guard checks, and core packages are never split, so their scale against
+the root entries does not matter. Since 2026-11-28 every value is GitHub
 seconds under `go test -short -race`: the package's own `ok <pkg> <N>s` time
 (summed over its split groups), the larger of main's push run 46191351878 and
 #5067's run 46181238048, rounded up, for every root package that took 30 s or
@@ -111,6 +119,7 @@ package's tests grow, and say where the numbers came from here.
 Usage:
   short_test_shards.py --shard K/N --out FILE [--jobs J] [--weights FILE]
       [--timings FILE] -- -short -race -covermode=atomic -timeout 25m
+  short_test_shards.py --shard core/K/C --out FILE -- -short -race -covermode=atomic -timeout 25m
   short_test_shards.py --shard core/N --out FILE -- -short -race -covermode=atomic -timeout 25m
   short_test_shards.py --shard K/N --plan -- -short -race
   short_test_shards.py [--shard K/N] --check -- -short -race
@@ -178,6 +187,12 @@ _NO_TESTS_WEIGHT = 1.0
 # core shard `core/N`. scripts/ci/go_shard_matrix.py builds ci.yml's and
 # nightly.yml's matrices from this constant: change it here and both follow.
 SHORT_SHARDS = 6
+# The number of core shards `core/K/C` (C = this). One core shard ran every
+# core package in one `go test` call and was the longest job of a pull
+# request: 34 minutes of tests after an 8-minute prelude on 2026-12-08 (run
+# 48073631708), against 20-30 minutes for a root shard. The core weights in
+# short_test_weights.json balance these bins.
+CORE_SHARDS = 3
 # Linux caps a single argv string at 131072 bytes (MAX_ARG_STRLEN); macOS has
 # no such cap, so a local run cannot catch an oversized -run pattern. The
 # largest today is ~76 KB (all of internal/plugins/maintenance in one group).
@@ -304,7 +319,12 @@ def build_units(
     split = {}
     for p in pkgs:
         w = package_weight(p, weights, timings)
-        if p.has_tests and w > _SPLIT_CAP:
+        # Core packages are never split by test name: every shard builds the
+        # whole plan, so splitting one would make each root shard compile that
+        # core test binary under -race just to `go test -list` it. The core
+        # shards balance on whole packages (CORE_SHARDS bins of ~1935 s each
+        # on the 2026-12-08 weights; the largest package is 1169 s).
+        if p.has_tests and p.module == "." and w > _SPLIT_CAP:
             split[p.path] = math.ceil(w / _SPLIT_CAP)
     listed = _list_all([p for p in pkgs if p.path in split], go_args, lister)
 
@@ -346,13 +366,17 @@ def memory_score(units: list[Unit], memory: dict[str, float]) -> float:
 
 
 def assign(
-    units: list[Unit], count: int, memory: dict[str, float] | None = None
+    units: list[Unit],
+    count: int,
+    memory: dict[str, float] | None = None,
+    core_count: int = 1,
 ) -> list[list[Unit]]:
     """Longest-processing-time-first into `count` bins; deterministic.
 
-    Root units fill the `count` numbered bins. Core units are not balanced: they
-    all go to one extra bin after them (the core shard), present only when the
-    plan has core units. A root-only plan is exactly `count` bins.
+    Root units fill the `count` numbered bins. Core units fill `core_count`
+    extra bins after them (the core shards) the same way, by seconds alone:
+    present only when the plan has core units. A root-only plan is exactly
+    `count` bins.
 
     With `memory` (short_test_memory.json), a unit goes to the least-loaded bin
     whose memory_score stays within _MEMORY_BUDGET_MIB with it; only when no bin
@@ -376,15 +400,33 @@ def assign(
         loads[b] += u.weight
     core = [u for u in units if u.pkg.module != "."]
     if core:
-        bins.append(sorted(core, key=lambda u: (-u.weight, u.label)))
+        core_bins: list[list[Unit]] = [[] for _ in range(core_count)]
+        core_loads = [0.0] * core_count
+        for u in sorted(core, key=lambda u: (-u.weight, u.label)):
+            b = min(range(core_count), key=lambda k: (core_loads[k], k))
+            core_bins[b].append(u)
+            core_loads[b] += u.weight
+        bins += core_bins
     return bins
 
 
-def memory_errors(bins: list[list[Unit]], memory: dict[str, float]) -> list[str]:
+def _root_count(bins: list[list[Unit]], has_core: bool, core_count: int) -> int:
+    return len(bins) - core_count if has_core else len(bins)
+
+
+def _core_name(i: int, root_count: int, core_count: int) -> str:
+    if core_count == 1:
+        return f"core shard (of {root_count})"
+    return f"core shard {i - root_count}/{core_count}"
+
+
+def memory_errors(
+    bins: list[list[Unit]], memory: dict[str, float], core_count: int = 1
+) -> list[str]:
     """Root shards whose memory_score is over _MEMORY_BUDGET_MIB."""
     errors = []
     has_core = any(u.pkg.module != "." for b in bins for u in b)
-    root = bins[:-1] if has_core else bins
+    root = bins[: _root_count(bins, has_core, core_count)]
     for i, b in enumerate(root, start=1):
         score = memory_score(b, memory)
         if score > _MEMORY_BUDGET_MIB:
@@ -399,15 +441,20 @@ def memory_errors(bins: list[list[Unit]], memory: dict[str, float]) -> list[str]
     return errors
 
 
-def verify(bins: list[list[Unit]], pkgs: list[Package], listed: dict[str, list[str]]) -> list[str]:
+def verify(
+    bins: list[list[Unit]],
+    pkgs: list[Package],
+    listed: dict[str, list[str]],
+    core_count: int = 1,
+) -> list[str]:
     """Problems with the plan: empty shards, packages or split names not assigned exactly once."""
     has_core = any(p.module != "." for p in pkgs)
-    root_count = len(bins) - 1 if has_core else len(bins)
+    root_count = _root_count(bins, has_core, core_count)
     errors = []
     for i, b in enumerate(bins, start=1):
         if not b:
             errors.append(
-                "core shard has no units"
+                ("core shard has no units" if core_count == 1 else f"{_core_name(i, root_count, core_count)} has no units")
                 if i > root_count
                 else f"shard {i}/{root_count} has no units"
             )
@@ -491,11 +538,21 @@ def _load_json(path: str, required: bool) -> dict:
         return {}
 
 
-def _print_plan(bins: list[list[Unit]], index: int, memory: dict[str, float] | None = None) -> None:
-    root_count = len(bins) - 1 if any(u.pkg.module != "." for b in bins for u in b) else len(bins)
+def _print_plan(
+    bins: list[list[Unit]],
+    index: int,
+    memory: dict[str, float] | None = None,
+    core_count: int = 1,
+) -> None:
+    has_core = any(u.pkg.module != "." for b in bins for u in b)
+    root_count = _root_count(bins, has_core, core_count)
     for i, b in enumerate(bins, start=1):
         mark = " <- this shard" if i == index else ""
-        name = f"shard {i}/{root_count}" if i <= root_count else f"core shard (of {root_count})"
+        name = (
+            f"shard {i}/{root_count}"
+            if i <= root_count
+            else _core_name(i, root_count, core_count)
+        )
         mem = (
             f", memory score {memory_score(b, memory):.0f} MiB"
             if memory is not None and i <= root_count
@@ -800,16 +857,25 @@ def merge(out: str, inputs: list[str]) -> int:
     return 0
 
 
-def _parse_shard(spec: str) -> tuple[int, int]:
-    """`K/N` is root shard K of N; `core/N` is the core shard after the N root shards."""
+def _parse_shard(spec: str) -> tuple[int, int, int]:
+    """(bin index, root shard count, core shard count) of a --shard spec.
+
+    `K/N` is root shard K of N; `core/N` is the one core shard after the N root
+    shards; `core/K/C` is core shard K of C, after the SHORT_SHARDS root shards
+    (the root plan does not depend on how core is split).
+    """
+    split = re.fullmatch(r"core/(\d+)/(\d+)", spec or "")
+    if split and 1 <= int(split.group(1)) <= int(split.group(2)):
+        return SHORT_SHARDS + int(split.group(1)), SHORT_SHARDS, int(split.group(2))
     m = re.fullmatch(r"(\d+|core)/(\d+)", spec or "")
     if m and m.group(1) == "core" and int(m.group(2)) >= 1:
-        return int(m.group(2)) + 1, int(m.group(2))
+        return int(m.group(2)) + 1, int(m.group(2)), 1
     if not m or m.group(1) == "core" or not 1 <= int(m.group(1)) <= int(m.group(2)):
         raise SystemExit(
-            f"short_test_shards: bad --shard {spec!r}; want K/N with 1 <= K <= N, or core/N"
+            f"short_test_shards: bad --shard {spec!r}; want K/N with 1 <= K <= N, core/N, "
+            "or core/K/C with 1 <= K <= C"
         )
-    return int(m.group(1)), int(m.group(2))
+    return int(m.group(1)), int(m.group(2)), CORE_SHARDS
 
 
 def module_lister(lister: Lister, pkgs: list[Package]) -> Lister:
@@ -886,9 +952,9 @@ def main(
         return merge(a.merge[0], a.merge[1:])
 
     if a.shard:
-        index, count = _parse_shard(a.shard)
+        index, count, core_count = _parse_shard(a.shard)
     elif a.check:
-        index, count = 0, SHORT_SHARDS
+        index, count, core_count = 0, SHORT_SHARDS, CORE_SHARDS
     else:
         ap.error("--shard K/N is required (except with --check or --merge)")
     if not (a.plan or a.check or a.out):
@@ -911,21 +977,21 @@ def main(
         for k in stale_weights(memory, pkgs)
     ]
     units, listed = build_units(pkgs, weights, timings, go_args, lister)
-    bins = assign(units, count, memory)
-    errors += verify(bins, pkgs, listed)
-    errors += memory_errors(bins, memory)
+    bins = assign(units, count, memory, core_count)
+    errors += verify(bins, pkgs, listed, core_count)
+    errors += memory_errors(bins, memory, core_count)
     for e in errors:
         print(f"::error::{e}", flush=True)
     if errors:
         return 1
 
     if a.plan:
-        _print_plan(bins, index, memory)
+        _print_plan(bins, index, memory, core_count)
     if a.check:
         total, dup, missing = full_check(bins, pkgs, listed, go_args, lister)
         print(
             f"{'OK' if not dup and not missing else 'FAIL'}: {total} tests across {count} shards"
-            f"{' and the core shard' if len(bins) > count else ''}, {dup} duplicates, {missing} missing",
+            f"{(' and the core shard' if core_count == 1 else f' and {core_count} core shards') if len(bins) > count else ''}, {dup} duplicates, {missing} missing",
             flush=True,
         )
         if dup or missing:
@@ -936,7 +1002,7 @@ def main(
     if index > len(bins):
         raise SystemExit(f"::error::--shard {a.shard}: the plan has no core shard (no core module)")
     mine = bins[index - 1]
-    name = f"shard {index}/{count}" if index <= count else f"core shard (of {count})"
+    name = f"shard {index}/{count}" if index <= count else _core_name(index, count, core_count)
     mem = f", memory score {memory_score(mine, memory):.0f} MiB" if index <= count else ""
     print(f"{name}: {len(mine)} units, est. {sum(u.weight for u in mine):.0f}s{mem}", flush=True)
     return run_shard(mine, go_args, a.out, a.jobs)
