@@ -95,7 +95,7 @@ var defaultHeader = []string{
 	"# the correct fix for legitimate dependency growth -- the point is that the",
 	"# growth shows up as a diff here, in code review, rather than silently.",
 	"#",
-	"# Bump the version line above when you regenerate.",
+	"# Leave the version line alone: headers are bumped only at release.",
 	"",
 }
 
@@ -162,7 +162,7 @@ func run(module, snapshotPath string, update bool) (bool, error) {
 			return false, err
 		}
 		fmt.Printf("sdkguard: wrote %s (%d internal packages)\n", snapshotPath, len(closure))
-		fmt.Printf("sdkguard: review the diff and bump the version line before committing\n")
+		fmt.Printf("sdkguard: review the diff before committing (do not bump the header; releases do)\n")
 		return true, nil
 	}
 

@@ -14,8 +14,9 @@ document, between marker comments, and nothing else:
   * "History": one row per night, newest first (a rerun on the same date
     replaces that date's row; rows past --keep fall off, git keeps them).
 
-The document's header version is bumped and last-edited set only when a region
-changed, so an identical rerun leaves the file untouched and the workflow opens
+The document's file header is left alone: headers are bumped once per release
+by scripts/bump_release_headers.py, never by a nightly fold (CLAUDE.md, File
+headers). An identical rerun leaves the file untouched and the workflow opens
 no PR. Exit 0 either way; the number of changes is printed.
 
 A root-side file: cutover step 6 drops it with the nightly job (12 §12.8.2).
@@ -46,8 +47,6 @@ LATEST_RE = re.compile(
 HISTORY_RE = re.compile(
     r"(<!-- readiness:history:start -->\n)(.*?)(<!-- readiness:history:end -->)", re.S
 )
-VERSION_RE = re.compile(r"^(<!-- version: )(\d+)\.(\d+)\.(\d+)( -->)$", re.M)
-EDITED_RE = re.compile(r"^(<!-- last-edited: )\d{4}-\d{2}-\d{2}( -->)$", re.M)
 
 
 def load_night(
@@ -97,16 +96,6 @@ def render_history(existing: str, date: str, row: str, keep: int) -> str:
     return "\n".join(head + rows[:keep]) + "\n"
 
 
-def bump_header(text: str, date: str) -> str:
-    def bump(m: re.Match) -> str:
-        return f"{m.group(1)}{m.group(2)}.{m.group(3)}.{int(m.group(4)) + 1}{m.group(5)}"
-
-    text, n = VERSION_RE.subn(bump, text, count=1)
-    if n != 1:
-        raise ValueError("the document has no '<!-- version: X.Y.Z -->' header line")
-    return EDITED_RE.sub(lambda m: f"{m.group(1)}{date}{m.group(2)}", text, count=1)
-
-
 def fold(
     doc_text: str, date: str, commit: str, results: dict[str, lib.Result], keep: int = KEEP
 ) -> str:
@@ -125,7 +114,7 @@ def fold(
         new,
         count=1,
     )
-    return doc_text if new == doc_text else bump_header(new, date)
+    return new
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -544,7 +544,10 @@ Closed enums. `task` is one of `filename_parse`, `audiobook_parse`, `batch_parse
 
 ## File Header Convention
 
-All files require versioned headers. Bump version on every change:
+All files require versioned headers. A new file starts at `1.0.0`. Do **not** bump an
+existing file's `version`/`last-edited` in a normal PR: headers are bumped once per
+release by `scripts/bump_release_headers.py` (CLAUDE.md, "File Headers — Bump Only At
+Release"). On a header merge conflict, take `main`'s side.
 ```go
 // file: internal/server/itunes.go
 // version: 2.11.1

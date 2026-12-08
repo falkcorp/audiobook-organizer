@@ -43,7 +43,7 @@ When reviewing Go code in this repo, check:
 - [ ] No new wide interface parameters — the GitHub-only interface-width ratchet (`ci.yml` job `interface-width`) fails on growth; narrow or close over the store instead
 - [ ] Background goroutines have proper cancellation context
 - [ ] `go vet ./...` passes on changed packages
-- [ ] Conventional commit message; file version header bumped; changelog fragment under `changelog.d/` (headerless)
+- [ ] Conventional commit message; new files have a header (existing headers are NOT bumped; that happens at release); changelog fragment under `changelog.d/` (headerless)
 
 ## CI reality
 

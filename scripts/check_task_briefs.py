@@ -42,8 +42,8 @@ BLOCKS_RE = re.compile(
 )
 GENERATED_DATE_RE = re.compile(r" on \d{4}-\d{2}-\d{2};")
 # The four header lines, each a closed one-line comment. An unclosed line (a dropped " -->")
-# turns the rest of the brief into one HTML comment when rendered, and bump_header's regexes
-# silently stop matching it, so later regens leave the header stale without complaint.
+# turns the rest of the brief into one HTML comment when rendered, and header-parsing
+# regexes silently stop matching it.
 HEADER_RE = re.compile(
     r"\A<!-- file: (\S+) -->\n<!-- version: \d+\.\d+\.\d+ -->\n"
     r"<!-- guid: [0-9a-f-]{36} -->\n<!-- last-edited: \d{4}-\d{2}-\d{2} -->\n"
@@ -147,18 +147,6 @@ def verify(briefs: dict[str, dict]) -> int:
     return problems
 
 
-def bump_header(text: str, today: str) -> str:
-    text = re.sub(
-        r"<!-- version: (\d+)\.(\d+)\.(\d+) -->",
-        lambda m: f"<!-- version: {m.group(1)}.{m.group(2)}.{int(m.group(3)) + 1} -->",
-        text,
-        count=1,
-    )
-    return re.sub(
-        r"<!-- last-edited: \d{4}-\d{2}-\d{2} -->", f"<!-- last-edited: {today} -->", text, count=1
-    )
-
-
 def replace_row(text: str, name: str, cell: str) -> tuple[str, int]:
     """Replace one header-table row; the replacement is passed through a function so no escapes are processed."""
     row = f"| {name} | {cell} |"
@@ -188,7 +176,7 @@ def regen_blocks(briefs: dict[str, dict]) -> int:
         if n != 1:
             print(f"{bid}: no Blocks row")
             continue
-        write(b["path"], bump_header(text, today))
+        write(b["path"], text)  # header untouched: bumped only at release
         changed += 1
     print(f"Blocks rewritten: {changed}")
     return 0
@@ -228,19 +216,7 @@ def regen_index(briefs: dict[str, dict], root: str) -> int:
         print("README.md: counts box or brief table not found")
         return 1
     if src != old:
-        src = re.sub(
-            r"<!-- version: (\d+)\.(\d+)\.(\d+) -->",
-            lambda m: f"<!-- version: {m.group(1)}.{int(m.group(2)) + 1}.0 -->",
-            src,
-            count=1,
-        )
-        today = datetime.date.today().isoformat()
-        src = re.sub(
-            r"<!-- last-edited: \d{4}-\d{2}-\d{2} -->",
-            f"<!-- last-edited: {today} -->",
-            src,
-            count=1,
-        )
+        # Header untouched: file headers are bumped only at release.
         write(readme, src)
     live = {w: n for w, n in waves.items() if n}
     suffix = "" if src != old else " (unchanged)"
