@@ -26,7 +26,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -319,7 +318,7 @@ func CreateBackup(databasePath, databaseType string, config BackupConfig) (*Back
 		incoming = 0
 	}
 	if err := enforceRetention(config.BackupDir, config.MaxBackups, config.MaxTotalBytes, incoming); err != nil {
-		slog.Warn("backup pre-write retention failed", "error", err)
+		writerLog.Warn("backup pre-write retention failed: %s", logger.SanitizeLogValue(err.Error()))
 	}
 
 	// Refuse rather than filling the filesystem the live database writes to.
@@ -409,7 +408,7 @@ func CreateBackup(databasePath, databaseType string, config BackupConfig) (*Back
 	// Clean up old backups
 	if err := enforceRetention(config.BackupDir, config.MaxBackups, config.MaxTotalBytes, 0); err != nil {
 		// Log error but don't fail the backup
-		slog.Warn("backup failed to clean up old backups", "error", err)
+		writerLog.Warn("backup failed to clean up old backups: %s", logger.SanitizeLogValue(err.Error()))
 	}
 
 	return info, nil
@@ -461,7 +460,7 @@ func CreateBackupWithCheckpoint(store Checkpointable, dbSourcePath, databaseType
 		incoming = 0
 	}
 	if err := enforceRetention(config.BackupDir, config.MaxBackups, config.MaxTotalBytes, incoming); err != nil {
-		slog.Warn("backup pre-checkpoint retention failed", "error", err)
+		writerLog.Warn("backup pre-checkpoint retention failed: %s", logger.SanitizeLogValue(err.Error()))
 	}
 
 	// Checked here as well as in CreateBackup below. The checkpoint itself is
@@ -552,6 +551,10 @@ const staleCheckpointAge = 24 * time.Hour
 // checkpointSweepLog routes the sweep through internal/logger (the
 // log-injection barrier) rather than adding direct slog calls.
 var checkpointSweepLog = logger.New("backup.checkpoint-sweep")
+
+// writerLog is the writer's and its retention's log (internal/logger, so every
+// value passes the log-injection barrier).
+var writerLog = logger.New("backup.legacy-writer")
 
 // deviceIDFn is swapped by tests to simulate a cross-device layout.
 var deviceIDFn = deviceID
@@ -789,8 +792,8 @@ func DeleteBackupIn(backupDir, filename string) error {
 	if sidecarEntry != nil {
 		sidecarPath := filepath.Join(backupDir, sidecarEntry.Name())
 		if err := os.Remove(sidecarPath); err != nil && !os.IsNotExist(err) {
-			slog.Warn("backup failed to delete checksum sidecar",
-				"filename", sidecarEntry.Name(), "error", logger.SanitizeLogValue(err.Error()))
+			writerLog.Warn("backup failed to delete checksum sidecar %s: %s",
+				logger.SanitizeLogValue(sidecarEntry.Name()), logger.SanitizeLogValue(err.Error()))
 		}
 	}
 	return nil
@@ -1030,22 +1033,22 @@ func enforceRetention(backupDir string, maxBackups int, maxTotalBytes, incomingB
 		if err := os.Remove(backups[i].Path); err != nil {
 			// Deliberately do NOT decrement `remaining` or `total`: the archive
 			// is still occupying the directory and the budget.
-			slog.Warn("backup failed to delete old backup", "filename", backups[i].Filename, "error", err)
+			writerLog.Warn("backup failed to delete old backup %s: %s", logger.SanitizeLogValue(backups[i].Filename), logger.SanitizeLogValue(err.Error()))
 			continue
 		}
 		// Best-effort, same as DeleteBackupIn: an orphaned sidecar cannot be
 		// mistaken for a backup (hasArchiveExtension never matches ".sha256"),
 		// so a failure here does not affect the budget accounting above.
 		if err := os.Remove(sidecarPath(backups[i].Path)); err != nil && !os.IsNotExist(err) {
-			slog.Warn("backup retention failed to delete checksum sidecar",
-				"filename", backups[i].Filename, "error", logger.SanitizeLogValue(err.Error()))
+			writerLog.Warn("backup retention failed to delete checksum sidecar of %s: %s",
+				logger.SanitizeLogValue(backups[i].Filename), logger.SanitizeLogValue(err.Error()))
 		}
 		remaining--
 		if backups[i].Size > 0 {
 			total -= uint64(backups[i].Size)
 		}
-		slog.Info("backup retention removed old archive",
-			"filename", backups[i].Filename, "size", backups[i].Size, "remaining_bytes", total)
+		writerLog.Info("backup retention removed old archive %s (size %d, remaining_bytes %d)",
+			logger.SanitizeLogValue(backups[i].Filename), backups[i].Size, total)
 	}
 
 	// Say so plainly. A silent "retention ran" hides the fact that the bound is
@@ -1053,8 +1056,8 @@ func enforceRetention(backupDir string, maxBackups int, maxTotalBytes, incomingB
 	// either a larger budget or a backup directory that is not on the database's
 	// own filesystem.
 	if floor > 0 && len(backups) > 0 && overBudget(remaining) {
-		slog.Warn("backup retention cannot satisfy its budget without deleting the last archive; keeping it",
-			"max_total_bytes", maxTotalBytes, "incoming_bytes", incomingBytes, "retained_bytes", total)
+		writerLog.Warn("backup retention cannot satisfy its budget without deleting the last archive; keeping it (max_total_bytes %d, incoming_bytes %d, retained_bytes %d)",
+			maxTotalBytes, incomingBytes, total)
 	}
 
 	return nil

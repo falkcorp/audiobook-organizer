@@ -148,6 +148,9 @@ export interface Transport {
   send(op: string, r: RawRequest): Promise<Response>;
 }
 
+/** Statuses whose Response must have a null body (Fetch's null body status). */
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
+
 /**
  * A Response with the status and headers of `res` whose body ends in `abortError()` when
  * `signal` aborts (the deadline or the caller), even if the platform's own body stream does
@@ -164,6 +167,18 @@ function boundBody(
   if (!src) {
     finish();
     return res;
+  }
+  // A null-body status (204, 205, 304) may still arrive with an empty stream (Chromium hands
+  // one back for a fulfilled or proxied 204), and the Response constructor throws on a body
+  // for such a status. It has nothing to bound: release the stream and answer as is.
+  if (NULL_BODY_STATUSES.has(res.status)) {
+    src.cancel().catch(() => {});
+    finish();
+    return new Response(null, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+    });
   }
   const reader = src.getReader();
   let over = false;

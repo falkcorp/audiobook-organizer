@@ -493,7 +493,7 @@ func (e backupEnqueuer) EnqueueCreate(ctx context.Context, o backup.CreateOption
 	if e.tasks == nil {
 		return "", errors.New("kernel: backup enqueuer has no executor")
 	}
-	raw, err := json.Marshal(backup.CreateParams{Reason: o.Reason, IncludeDerived: o.IncludeDerived, IncludeRecreatable: o.IncludeRecreatable})
+	raw, err := json.Marshal(backup.CreateParams(o))
 	if err != nil {
 		return "", fmt.Errorf("kernel: backup create params: %w", err)
 	}

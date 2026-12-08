@@ -372,21 +372,22 @@ func TestStartupTable_MatchesRunCallSites(t *testing.T) {
 	}
 }
 
-// TestStartupDegradedTokensMatchTheTable pins the token set /health may carry
-// for a degraded startup step (handlers/system's startupTokens, which sits
-// below the packages that declare the rows) to the Degraded rows' tokens.
+// TestStartupDegradedTokensMatchTheTable pins the tokens /health may carry for
+// a degraded startup step (handlers/system's constants, which sit below the
+// packages that declare the rows) to the table's Degraded rows: every row's
+// token is one of them, and each of them is a row's.
 func TestStartupDegradedTokensMatchTheTable(t *testing.T) {
-	var want []string
+	var got []string
 	for _, st := range processStartupTable() {
 		if st.Class == health.Degraded {
-			want = append(want, st.Token)
+			got = append(got, st.Token)
 		}
 	}
-	slices.Sort(want)
-	got := systemhandlers.StartupDegradedTokens()
 	slices.Sort(got)
+	want := []string{systemhandlers.DegradedGapFillStrip, systemhandlers.DegradedSearchIndex}
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Fatalf("handlers/system's startup tokens = %v, the table's Degraded tokens = %v", got, want)
+		t.Fatalf("the table's Degraded tokens = %v, handlers/system's startup tokens = %v", got, want)
 	}
 }
 
