@@ -1510,3 +1510,57 @@ func TestRunSeriesDenumber_AFailedDeleteIsCounted(t *testing.T) {
 		t.Errorf("summary %q does not count the failed delete", joinLogs(rep))
 	}
 }
+
+// The resume hazard (RESUME AUDIT 2026-09-11 (b)): a canary of limit 3 over
+// four independent plans that applied one and was interrupted resumes with the
+// one plan it spent, so it applies TWO more, not the next three (all of the
+// rest); and the resumed attempt appends its outcomes to the .applied report
+// the first attempt wrote instead of overwriting them.
+func TestRunSeriesDenumber_AResumedCanaryAppliesOnlyWhatItsLimitHasLeft(t *testing.T) {
+	l := newDenumberLib(t)
+	for i, base := range []string{"Alpha Wing", "Bravo Wing", "Charlie Wing", "Delta Wing"} {
+		id := 30 + 10*i
+		l.addSeries(id, base+" 03", denumberAuthor)
+		l.addBook(fmt.Sprintf("wing-%d", i), id, 3, "")
+		l.addRunAround(base, denumberAuthor, 3, id+1)
+	}
+	params := l.withReport(`{"apply": true, "limit": 3}`)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	inner := l.store.DeleteSeriesFunc
+	l.store.DeleteSeriesFunc = func(id int) error {
+		err := inner(id)
+		cancel() // the restart lands after the first plan
+		return err
+	}
+	rep := &capReporter{opIDReporter: opIDReporter{id: denumberOpID}}
+	l.cache = &spCacheDeps{store: l.restoring(), root: l.root}
+	err := (&Plugin{deps: l.cache}).runSeriesDenumber(ctx, json.RawMessage(params), rep)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("first attempt: err = %v, want the cancellation", err)
+	}
+	if got := movedBooks(l); len(got) != 1 || got[0] != "wing-0" {
+		t.Fatalf("first attempt moved %v, want wing-0", got)
+	}
+	first := readFile(t, l.reportPath+".applied")
+	l.store.DeleteSeriesFunc = inner
+
+	l.cache = &spCacheDeps{store: l.restoring(), root: l.root}
+	if err := (&Plugin{deps: l.cache}).runSeriesDenumber(context.Background(),
+		resumedParams(t, params, rep.checkpoint()), rep); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	if got := movedBooks(l); strings.Join(got, ",") != "wing-0,wing-1,wing-2" {
+		t.Fatalf("after the resume moved %v, want wing-0,wing-1,wing-2: limit 3 over both attempts", got)
+	}
+	applied := readFile(t, l.reportPath+".applied")
+	if !strings.HasPrefix(applied, first) {
+		t.Errorf("the resume overwrote the first attempt's outcomes:\nfirst:\n%s\nnow:\n%s", first, applied)
+	}
+	for _, id := range []string{"wing-0", "wing-1", "wing-2"} {
+		if !strings.Contains(applied, id) {
+			t.Errorf("the .applied report lacks %s:\n%s", id, applied)
+		}
+	}
+}

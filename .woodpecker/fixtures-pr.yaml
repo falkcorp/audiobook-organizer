@@ -1,0 +1,105 @@
+# file: .woodpecker/fixtures-pr.yaml
+# version: 1.0.0
+# guid: 72758a22-01e3-4fe5-86ae-b5c737e1de93
+# last-edited: 2026-12-08
+#
+# The fixture suite (`make test-fixtures`, every package whose tests skip
+# under -short, run without -short and with -race) for pull requests, on U1.
+#
+# Why here and not on GitHub (2026-12-08): ci.yml's six `Fixture Tests` jobs
+# took about 150 runner-minutes per pull request (20-30 minutes each) and six
+# of the org's 60 concurrent GitHub-hosted jobs, which busy hours already fill
+# (59-63 measured). U1 (251 GB, up to 10 workflows) sat idle most of the day.
+# The fixture jobs gate nothing on GitHub (no required check and no gate job
+# needs them; the merge queue skips them), so moving them changes no merge
+# rule. ci.yml still runs them on pushes to main (they seed the race-fixture
+# Go cache and catch what lands) and on pull requests when the repository
+# variable FIXTURES_ON_GITHUB is 'true', the switch to flip while U1 is down.
+# race-nightly.yaml runs them again on main every night.
+#
+# `host: u1` pins the run to U1: `heavy` and `taglib` also match u0-local, the
+# production host, which must never run this. U1's quiet hours (its agent is
+# paused 22:00-08:30 America/New_York) hold a run queued at night until the
+# morning; nothing on GitHub waits on it.
+#
+# The matrix is fixture_test_packages.SHARDS (6) shards;
+# scripts/tests/test_go_shard_matrix.py fails if the two disagree.
+
+labels:
+  host: u1
+
+when:
+  - event: [pull_request, manual]
+    path:
+      exclude:
+        - 'docs/**'
+        - '**/*.md'
+        - 'web/**'
+        - 'core/web/**'
+        - 'changelog.d/**'
+        - 'todo.d/**'
+
+matrix:
+  FIXTURE_SHARD:
+    - 1/6
+    - 2/6
+    - 3/6
+    - 4/6
+    - 5/6
+    - 6/6
+
+clone:
+  - name: clone
+    image: woodpeckerci/plugin-git:2.10.1@sha256:550075c844fcec0af41d9d28f9860aa5d8c43e1e9419be4b9266dc02c2f29804
+    settings:
+      lfs: false  # GitHub's LFS budget is exhausted; no test reads LFS content
+      depth: 50
+
+steps:
+  - name: fixtures
+    image: bash
+    environment:
+      GOTOOLCHAIN: go1.27.4
+      GOFLAGS: -trimpath
+    commands:
+      - . scripts/ci/cache_env.sh || exit 1
+      - command -v ffmpeg && command -v ffprobe && command -v fpcalc && python3 --version
+      # Tests' temp files (t.TempDir, os.CreateTemp) go to U1's /tmp, a 126G
+      # tmpfs, not the ZFS scratch cache_env.sh picks: tank/ci is zstd-
+      # compressed with utf8only=on and normalization=formD, so a zero-filled
+      # test file reads back as a few KiB of blocks and a long Hangul file name
+      # fails with ENOTSUP (pipeline 6081, internal/server and
+      # internal/organizer). GOTMPDIR moves too: pipeline 6088 set only TMPDIR
+      # and the tests' temp dirs still landed on the ZFS scratch. This host
+      # only (host=u1): u0-local's /tmp is a 16G tmpfs, see cache_env.sh.
+      #
+      # FIXTURE_JOBS=3, as on GitHub: the default is the CPU count, and six
+      # shards on one host each running that many -race binaries at once ran
+      # slices 2-2.5x over their estimates in 6088 (books/cutover#2/5 hit the
+      # 25m go test timeout).
+      #
+      # FIXTURE_TIMEOUT=50m, not GitHub's 25m: U1 runs these slices about 2x
+      # slower than a hosted runner (pipeline 6090, FIXTURE_JOBS=3: books#5/6
+      # 1150 s against a 542 s estimate, and books/cutover#2/5 timed out again
+      # inside TestRegisteredReach_Oracle, still making progress, as in 6088).
+      # Nothing gates on this pipeline, so a longer run costs only U1 time.
+      - export TMPDIR="/tmp/ci-fixtures-$${CI_PIPELINE_NUMBER}-$${CI_WORKFLOW_NUMBER}"
+      - export GOTMPDIR="$${TMPDIR}"
+      - mkdir -p "$${TMPDIR}"
+      - echo "fixtures-pr shard ${FIXTURE_SHARD} (TMPDIR $${TMPDIR})"
+      - make --no-print-directory test-fixtures FIXTURE_SHARD=${FIXTURE_SHARD} FIXTURE_TIMEOUT=50m FIXTURE_JOBS=3
+
+  - name: cleanup
+    image: bash
+    when:
+      - status: [success, failure]
+    commands:
+      - . scripts/ci/cache_env.sh || true
+      - '[ -n "$${GOCACHE}" ] && python3 scripts/ci/trim_go_cache.py "$${GOCACHE}" --max-gb 40 --target-gb 30 || true'
+      - '[ -n "$${CI_WORKSPACE}" ] && [ "$${CI_WORKSPACE}" != / ] && find "$${CI_WORKSPACE}" -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true'
+      - '[ -n "$${HOME}" ] && [ -d "$${HOME}/go" ] && chmod -R u+w "$${HOME}/go" && rm -rf "$${HOME}/go" || true'
+      - 'find "$${TMPDIR:-/tmp}" -maxdepth 1 -name "go-build*" -type d -mmin +60 -exec rm -rf {} + 2>/dev/null || true'
+      - '[ -n "$${CI_RUN_TMPDIR}" ] && chmod -R u+w "$${CI_RUN_TMPDIR}" && rm -rf "$${CI_RUN_TMPDIR}" || true'
+      - 'D="/tmp/ci-fixtures-$${CI_PIPELINE_NUMBER}-$${CI_WORKFLOW_NUMBER}" && [ -d "$$D" ] && chmod -R u+w "$$D" && rm -rf "$$D" || true'
+      - 'find /tmp -maxdepth 1 -name "ci-fixtures-*" -type d -user "$$(id -u)" -mmin +360 -exec sh -c "chmod -R u+w \"\$$@\" && rm -rf \"\$$@\"" _ {} + 2>/dev/null || true'
+      - '[ -n "$${HOME}" ] && W=$$(dirname "$${HOME}") && R=$$(dirname "$$W") && case "$$(basename "$$W")" in woodpecker-local-*) find "$$R" -mindepth 1 -maxdepth 1 -name "woodpecker-local-*" -type d ! -path "$$W" -mmin +180 -exec sh -c "chmod -R u+w \"\$$@\" && rm -rf \"\$$@\"" _ {} + ;; esac || true'

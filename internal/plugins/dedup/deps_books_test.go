@@ -35,7 +35,7 @@ type booksEngine struct {
 	modelName string
 }
 
-func (e *booksEngine) AutoResolveCertain(context.Context, bool, int, int) (dedupengine.AutoResolveResult, error) {
+func (e *booksEngine) AutoResolveCertain(context.Context, bool, int, int, dedupengine.AutoResolveCap) (dedupengine.AutoResolveResult, error) {
 	return dedupengine.AutoResolveResult{}, nil
 }
 func (e *booksEngine) BookSignatureScan(context.Context, func(done, total int)) error { return nil }
@@ -165,8 +165,8 @@ func bwCalls(w *booksWriter) map[string]func() error {
 		"UpsertLabeledExample": func() error {
 			return w.UpsertLabeledExample(database.LabeledExample{CandidateID: 1, Label: "true_dup"})
 		},
-		"DeleteLabeledExamplesBySource": func() error {
-			_, err := w.DeleteLabeledExamplesBySource("rule")
+		"DeleteLabeledExamplesBySourceExcept": func() error {
+			_, err := w.DeleteLabeledExamplesBySourceExcept(nil, "rule")
 			return err
 		},
 		"ReencodeRows":                 func() error { return w.ReencodeRows(nil) },

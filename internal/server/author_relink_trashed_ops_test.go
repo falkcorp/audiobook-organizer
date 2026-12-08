@@ -45,8 +45,12 @@ func (r *relinkOpReporter) OpID() string { return "op-relink-test" }
 
 func (r *relinkOpReporter) UpdateProgress(_, _ int, _ string) error { return nil }
 func (r *relinkOpReporter) IsCanceled() bool                        { return false }
-func (r *relinkOpReporter) SetCurrentItem(string)                   {}
-func (r *relinkOpReporter) Logger() *slog.Logger                    { return slog.New(slog.DiscardHandler) }
+
+// Checkpoint accepts and drops the state: dedup.series-normalize checkpoints
+// its worklist before the first rename.
+func (r *relinkOpReporter) Checkpoint(any) error  { return nil }
+func (r *relinkOpReporter) SetCurrentItem(string) {}
+func (r *relinkOpReporter) Logger() *slog.Logger  { return slog.New(slog.DiscardHandler) }
 func (r *relinkOpReporter) Log(_ slog.Level, message string, _ ...slog.Attr) error {
 	r.logs = append(r.logs, message)
 	return nil

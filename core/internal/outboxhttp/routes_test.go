@@ -302,17 +302,28 @@ func toJSON(t testing.TB, v any) string {
 
 // ---- the route table --------------------------------------------------------
 
+// operatorPerm is the requirement of every route, spelled out (not read from the
+// package under test): all seven core scopes of HEAD's settings.manage atom, reads
+// and writes alike. core:system.manage and core:system.view alone are not enough.
+const operatorPerm = "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+
+// operatorScopes is operatorPerm as the scopes a caller holds.
+var operatorScopes = []rbac.Permission{
+	"core:settings.manage", "core:tasks.manage", "core:system.view", "core:system.manage",
+	"core:library.manage", "core:library.browse", "core:integrations.manage",
+}
+
 var wantRoutes = []struct {
 	method, path, name string
 	perm               string
 	interactive        bool
 }{
-	{http.MethodGet, "/api/core/v1/outbox/dead", "listDeadLetters", "core:system.manage", false},
-	{http.MethodPost, "/api/core/v1/outbox/dead/{consumer}/{seq}/retry", "retryDeadLetter", "core:system.manage", false},
-	{http.MethodDelete, "/api/core/v1/outbox/dead/{consumer}/{seq}", "discardDeadLetter", "core:system.manage", false},
-	{http.MethodDelete, "/api/core/v1/outbox/consumers/{consumer}/backlog", "purgeConsumerBacklog", "core:system.manage", true},
-	{http.MethodGet, "/api/core/v1/outbox/consumers", "listOutboxConsumers", "core:system.view", false},
-	{http.MethodGet, "/api/core/v1/events/topics", "listEventTopics", "core:system.view", false},
+	{http.MethodGet, "/api/core/v1/outbox/dead", "listDeadLetters", operatorPerm, false},
+	{http.MethodPost, "/api/core/v1/outbox/dead/{consumer}/{seq}/retry", "retryDeadLetter", operatorPerm, false},
+	{http.MethodDelete, "/api/core/v1/outbox/dead/{consumer}/{seq}", "discardDeadLetter", operatorPerm, false},
+	{http.MethodDelete, "/api/core/v1/outbox/consumers/{consumer}/backlog", "purgeConsumerBacklog", operatorPerm, true},
+	{http.MethodGet, "/api/core/v1/outbox/consumers", "listOutboxConsumers", operatorPerm, false},
+	{http.MethodGet, "/api/core/v1/events/topics", "listEventTopics", operatorPerm, false},
 }
 
 func registered(t testing.TB) *httpapi.Router {
@@ -546,11 +557,16 @@ func (c stage13Caller) principal(cat *rbac.Catalog) *auth.Principal {
 
 var (
 	noCaller   = stage13Caller{name: "no principal", anonymous: true}
-	viewer     = stage13Caller{name: "view only", method: auth.MethodSession, scopes: []rbac.Permission{permView}}
-	manager    = stage13Caller{name: "manage", method: auth.MethodSession, scopes: []rbac.Permission{permManage}}
-	managerKey = stage13Caller{name: "manage by api key", method: auth.MethodAPIKey, scopes: []rbac.Permission{permManage}}
-	managerABS = stage13Caller{name: "manage by delegated session", method: auth.MethodSessionDelegated, scopes: []rbac.Permission{permManage}}
-	managerOff = stage13Caller{name: "manage with auth off", method: auth.MethodAuthDisabled, scopes: []rbac.Permission{permManage}}
+	viewer     = stage13Caller{name: "view only", method: auth.MethodSession, scopes: []rbac.Permission{"core:system.view"}}
+	manager    = stage13Caller{name: "manage", method: auth.MethodSession, scopes: operatorScopes}
+	managerKey = stage13Caller{name: "manage by api key", method: auth.MethodAPIKey, scopes: operatorScopes}
+	managerABS = stage13Caller{name: "manage by delegated session", method: auth.MethodSessionDelegated, scopes: operatorScopes}
+	managerOff = stage13Caller{name: "manage with auth off", method: auth.MethodAuthDisabled, scopes: operatorScopes}
+	// systemManageOnly is a custom role holding core:system.manage and nothing else,
+	// and nearlyOperator one holding six of the seven operator scopes: neither is an
+	// operator, so every route refuses both, reads included.
+	systemManageOnly = stage13Caller{name: "system.manage alone", method: auth.MethodSession, scopes: []rbac.Permission{"core:system.manage"}}
+	nearlyOperator   = stage13Caller{name: "six of the seven operator scopes", method: auth.MethodSession, scopes: slices.DeleteFunc(slices.Clone(operatorScopes), func(p rbac.Permission) bool { return p == "core:library.browse" })}
 )
 
 // stage12 stands in for auth.Service's stage 12: it binds the principal the
@@ -713,12 +729,14 @@ func wantStage13(t *testing.T, res stage13Result, want stage13Want) {
 	}
 }
 
-// TestOutboxHTTP_DeadLetterRoutesNeedSystemManage: the dead-letter list and both
-// dead-letter writes answer 401 with no principal, 403 to a holder of
-// core:system.view alone, and let a holder of core:system.manage through; the
+// TestOutboxHTTP_DeadLetterRoutesNeedTheOperatorRequirement: the dead-letter list
+// and both dead-letter writes answer 401 with no principal, 403 to a holder of
+// core:system.view alone, of core:system.manage alone, or of six of the seven
+// operator scopes, and let the operator requirement's holder through; the
 // purge's own table (it also has the interactive guard) is
-// TestOutboxHTTP_PurgeNeedsInteractive.
-func TestOutboxHTTP_DeadLetterRoutesNeedSystemManage(t *testing.T) {
+// TestOutboxHTTP_PurgeNeedsInteractive. A 403 names the first operator scope the
+// caller lacks (stage 13's missingScope for an AllOf).
+func TestOutboxHTTP_DeadLetterRoutesNeedTheOperatorRequirement(t *testing.T) {
 	for _, c := range []struct {
 		name, method, path string
 	}{
@@ -732,7 +750,9 @@ func TestOutboxHTTP_DeadLetterRoutesNeedSystemManage(t *testing.T) {
 				want   stage13Want
 			}{
 				{noCaller, unauthenticated},
-				{viewer, lacking(permManage)},
+				{viewer, lacking("core:settings.manage")},
+				{systemManageOnly, lacking("core:settings.manage")},
+				{nearlyOperator, lacking("core:library.browse")},
 				{manager, letThrough},
 			} {
 				t.Run(cell.caller.name, func(t *testing.T) {
@@ -744,12 +764,12 @@ func TestOutboxHTTP_DeadLetterRoutesNeedSystemManage(t *testing.T) {
 }
 
 // TestOutboxHTTP_PurgeNeedsInteractive: the purge answers 401 with no principal,
-// 403 permission_denied to an interactive session holding core:system.view
-// alone, 403 interactive_required to a holder of core:system.manage whose
+// 403 permission_denied to an interactive session holding core:system.view or
+// core:system.manage alone, 403 interactive_required to an operator whose
 // credential may not change credentials (an API key, the auth-off principal:
-// Guards.Interactive), and lets through a session holding core:system.manage
-// and a delegated session holding it (a delegated session may change
-// credentials, owner ruling 2026-11-06).
+// Guards.Interactive), and lets through an operator's session and an operator's
+// delegated session (a delegated session may change credentials, owner ruling
+// 2026-11-06).
 func TestOutboxHTTP_PurgeNeedsInteractive(t *testing.T) {
 	const path = "/outbox/consumers/core.notify.deliver/backlog"
 	for _, cell := range []struct {
@@ -757,11 +777,12 @@ func TestOutboxHTTP_PurgeNeedsInteractive(t *testing.T) {
 		want   stage13Want
 	}{
 		{noCaller, unauthenticated},
-		{viewer, lacking(permManage)},
+		{viewer, lacking("core:settings.manage")},
+		{systemManageOnly, lacking("core:settings.manage")},
 		{managerKey, interactiveOnly},
 		// A delegated session (temp-login, invite) may change credentials and so
 		// passes Guards.Interactive (owner ruling 2026-11-06, core/auth/method.go):
-		// it holds core:system.manage, so the purge is let through, as at HEAD.
+		// it holds the operator requirement, so the purge is let through, as at HEAD.
 		{managerABS, letThrough},
 		{managerOff, interactiveOnly},
 		{manager, letThrough},
@@ -772,10 +793,12 @@ func TestOutboxHTTP_PurgeNeedsInteractive(t *testing.T) {
 	}
 }
 
-// TestOutboxHTTP_ConsumersAndTopicsNeedSystemView: both read routes answer 401
-// with no principal, 403 to a caller holding neither scope, and let a holder of
-// core:system.view through.
-func TestOutboxHTTP_ConsumersAndTopicsNeedSystemView(t *testing.T) {
+// TestOutboxHTTP_ConsumersAndTopicsNeedTheOperatorRequirement: both read routes
+// answer 401 with no principal and 403 to a caller holding no scope, core:system.view
+// alone (the reads are not opened to viewers: they list what an operator may then
+// retry, discard or purge), core:system.manage alone, or six of the seven operator
+// scopes, and let an operator through.
+func TestOutboxHTTP_ConsumersAndTopicsNeedTheOperatorRequirement(t *testing.T) {
 	nothing := stage13Caller{name: "no scope", method: auth.MethodSession}
 	for _, c := range []struct{ name, path string }{
 		{"consumers", "/outbox/consumers"},
@@ -787,8 +810,11 @@ func TestOutboxHTTP_ConsumersAndTopicsNeedSystemView(t *testing.T) {
 				want   stage13Want
 			}{
 				{noCaller, unauthenticated},
-				{nothing, lacking(permView)},
-				{viewer, letThrough},
+				{nothing, lacking("core:settings.manage")},
+				{viewer, lacking("core:settings.manage")},
+				{systemManageOnly, lacking("core:settings.manage")},
+				{nearlyOperator, lacking("core:library.browse")},
+				{manager, letThrough},
 			} {
 				t.Run(cell.caller.name, func(t *testing.T) {
 					wantStage13(t, stage13Do(t, http.MethodGet, c.path, cell.caller), cell.want)

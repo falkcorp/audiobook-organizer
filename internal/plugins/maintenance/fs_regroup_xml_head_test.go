@@ -61,7 +61,13 @@ func (p *Plugin) fsRegroupXMLDef() sdk.OperationDef {
 			"chapter_folder_layout (one book whose files sit in per-chapter folders: reported only). Never " +
 			"deletes a book_file row, skips the iTunes tree and protected paths, journals every change. " +
 			"Default dry-run reports the per-group plan; set dryRun=false to apply.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRestart with a checkpoint (run_cap.go). The writes are journaled
+		// and re-checked under the merge lock, so a replan of a half-applied
+		// group finishes it or reports it mixed; but limit is the canary
+		// ("limit=1 for the first canary apply") and applied groups leave the
+		// plan, so a plain re-run applied limit NEW groups, for up to twice the
+		// approved count. A resume takes what limit has left.
+		ResumePolicy:    sdk.ResumeRestart,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.fs-regroup-xml",
 		// Declared write-set (dispatcher Gate 3b): this op never runs beside another
@@ -81,12 +87,17 @@ func (p *Plugin) fsRegroupXMLDef() sdk.OperationDef {
 
 // runFSRegroupXML is the v2 shell around runFSRegroupXMLCore (rule R2 item 2).
 func (p *Plugin) runFSRegroupXML(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+	resume, raw, err := headRunCap(raw, reporter)
+	if err != nil {
+		return err
+	}
 	var params fsRegroupParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
 			return fmt.Errorf("invalid params: %w", err)
 		}
 	}
+	params.resume = resume
 	dryRun, err := opmode.ResolveDryRun("maintenance.fs-regroup-xml", params.DryRunSnake, params.DryRun)
 	if err != nil {
 		return err
