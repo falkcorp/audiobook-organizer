@@ -489,7 +489,8 @@ class StaleWeightsTest(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertIn(
-                f"across {sts.SHORT_SHARDS} shards and {sts.CORE_SHARDS} core shards", buf.getvalue()
+                f"across {sts.SHORT_SHARDS} shards and {sts.CORE_SHARDS} core shards",
+                buf.getvalue(),
             )
 
 
