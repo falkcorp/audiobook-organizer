@@ -244,6 +244,9 @@ func TestYieldHold_NamesQueuedAndFoldsUnderTheQueuedRule(t *testing.T) {
 	}
 	id := bref.ID
 	eventually(t, "the yield to be held", func() bool { _, held := r.e.heldEnd(id); return held })
+	// The hold is recorded before its log line is written, so wait for the line
+	// rather than read it once (a loaded -race runner saw it empty).
+	eventually(t, "the yield hold to be logged", func() bool { _, ok := r.logs.attr(id, "intended_state"); return ok })
 	if got, _ := r.logs.attr(id, "intended_state"); got != string(tasks.StateQueued) {
 		t.Fatalf("yield hold logged intended_state %q, want queued", got)
 	}
