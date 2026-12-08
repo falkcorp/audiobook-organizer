@@ -151,6 +151,7 @@ func TestDiscard_NeedsManageAndTheCancelRequirement(t *testing.T) {
 			h := newHarness(t, defs, withManageCatalog(t))
 			ref := h.startAs(asUser(runOwner, scopeGothamGo), kind.name, tasks.StartRequest{})
 			h.waitState(ref.ID, tasks.StateSucceeded)
+			h.idle(ref.ID) // Discard refuses a run a live worker still holds
 			shapes := manageShapes([]rbac.Permission{kind.op}, scopeGothamManage)
 			if kind.name == "gotham.vault" {
 				shapes = append([]manageShape{{name: "Start scope and Manage without the Cancel scope",
@@ -266,6 +267,9 @@ func TestInternalCaller_ControlIsUnchanged(t *testing.T) {
 		t.Fatalf("internal Cancel: %v, want admitted", err)
 	}
 	h.waitState(ref.ID, tasks.StateCanceled)
+	// The canceled state is stored before the attempt's goroutine leaves, and
+	// Discard refuses a run a live worker still holds (ErrRunActive, by design).
+	h.idle(ref.ID)
 	if err := h.x.Discard(context.Background(), ref.ID); err != nil {
 		t.Fatalf("internal Discard: %v, want admitted", err)
 	}
