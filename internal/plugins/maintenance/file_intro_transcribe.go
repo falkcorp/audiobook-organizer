@@ -117,6 +117,11 @@ type fileIntroParams struct {
 	// ClearRunID switches the op to rollback: it removes the per-file results
 	// the named run wrote, and the book-level fills that came from them.
 	ClearRunID string `json:"clear_run_id,omitempty"`
+	// BookIDs, when set, confines selection to these books' files (donors are
+	// still found library-wide, since a donor is only read). Omitted means the
+	// whole library; an explicitly empty list is refused rather than read as
+	// "everything". Not combinable with ClearRunID.
+	BookIDs []string `json:"book_ids,omitempty"`
 	// DryRun omitted means PREVIEW. Both spellings are resolved together by
 	// opmode.ResolveDryRun.
 	DryRun      *bool `json:"dry_run,omitempty"`
@@ -185,6 +190,31 @@ type fileIntroSelectOpts struct {
 	// its book: any other file is left out of every group. Donors are still
 	// found library-wide: a donor is only read.
 	scope map[string]string
+	// books, when non-nil, confines selection to files of these books (the
+	// book_ids param). Unlike scope it is a whole-book filter.
+	books map[string]bool
+}
+
+// fileIntroBookFilter validates the book_ids param and returns the selection
+// filter: nil for "whole library".
+func fileIntroBookFilter(bookIDs []string, clearRunID string) (map[string]bool, error) {
+	if bookIDs == nil {
+		return nil, nil
+	}
+	if len(bookIDs) == 0 {
+		return nil, fmt.Errorf("%s: book_ids is empty; omit it to transcribe the whole library", fileIntroOpID)
+	}
+	if clearRunID != "" {
+		return nil, fmt.Errorf("%s: book_ids cannot be combined with clear_run_id", fileIntroOpID)
+	}
+	set := make(map[string]bool, len(bookIDs))
+	for _, id := range bookIDs {
+		if id = strings.TrimSpace(id); id == "" {
+			return nil, fmt.Errorf("%s: book_ids holds an empty id", fileIntroOpID)
+		}
+		set[id] = true
+	}
+	return set, nil
 }
 
 func isTranscribable(f *database.BookFileCore) bool {
@@ -208,6 +238,9 @@ func selectFileIntroWork(cores []database.BookFileCore, opts fileIntroSelectOpts
 	byBook := make(map[string][]*database.BookFileCore)
 	for i := range cores {
 		f := &cores[i]
+		if opts.books != nil && !opts.books[f.BookID] {
+			continue
+		}
 		if !isTranscribable(f) {
 			sel.skippedUnsupported++
 			continue
@@ -414,9 +447,10 @@ type fileIntroEnv struct {
 // from the start request, so dry_run, dryRun and apply are accepted only to be
 // refused.
 type fileIntroNativeParams struct {
-	OnlyMissing *bool  `json:"only_missing,omitempty"`
-	RetryFailed *bool  `json:"retry_failed,omitempty"`
-	ClearRunID  string `json:"clear_run_id,omitempty"`
+	OnlyMissing *bool    `json:"only_missing,omitempty"`
+	RetryFailed *bool    `json:"retry_failed,omitempty"`
+	ClearRunID  string   `json:"clear_run_id,omitempty"`
+	BookIDs     []string `json:"book_ids,omitempty"`
 	t6g4ModeKeys
 }
 
@@ -453,7 +487,7 @@ type fileIntroWorkerWrites interface {
 func (p *Plugin) fileIntroTranscribeKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Definition {
 	return tasks.Task(fileIntroKind, tasks.TaskSpec[fileIntroNativeParams, fileIntroResult]{
 		Title: "Transcribe file intros",
-		Help:  "Transcribes the first 90 seconds of every present audio file, not just each book's first, and stores the result on the file's own record (keyed by the file's hash, so identical files are transcribed once and a rescan keeps the result). The server does no audio decoding: each file's path goes to the whisper worker, which reads and cuts the clip itself. A book's first file is handled first, and its result fills the book's transcript only when that is empty; an existing book transcript is never overwritten. Resumable: a file is done once its stored marker matches its hash, so a restart or a repeat run does only what is left. The run waits to start while a library scan or a bulk metadata apply is running, and holds its writes until one has finished. A preview only counts the work and estimates the time. Param clear_run_id=<op id> removes what that run wrote (preview first for the count); it returns files to untranscribed and cannot restore a transcript a forced re-run (only_missing=false) replaced. A live run writes nothing itself: it starts one child run per 100 books, one at a time, and each child holds only its own books and files (plus the metadata cache and identity index).",
+		Help:  "Transcribes the first 90 seconds of every present audio file, not just each book's first, and stores the result on the file's own record (keyed by the file's hash, so identical files are transcribed once and a rescan keeps the result). The server does no audio decoding: each file's path goes to the whisper worker, which reads and cuts the clip itself. A book's first file is handled first, and its result fills the book's transcript only when that is empty; an existing book transcript is never overwritten. Resumable: a file is done once its stored marker matches its hash, so a restart or a repeat run does only what is left. The run waits to start while a library scan or a bulk metadata apply is running, and holds its writes until one has finished. A preview only counts the work and estimates the time. Param clear_run_id=<op id> removes what that run wrote (preview first for the count); it returns files to untranscribed and cannot restore a transcript a forced re-run (only_missing=false) replaced. A live run writes nothing itself: it starts one child run per 100 books, one at a time, and each child holds only its own books and files (plus the metadata cache and identity index). Param book_ids=[...] confines the run to those books' files.",
 		// The Effects are the first native cut's, unchanged: the executor starts a
 		// kind with no declared writes in Live when the mode is omitted (core/
 		// internal/executor/start.go:149-152) where a writer kind starts in Preview.
@@ -520,6 +554,10 @@ func (p *Plugin) runFileIntroTranscribeCore(ctx context.Context, params fileIntr
 		return fileIntroResult{DryRun: dryRun, RunID: params.ClearRunID, Cleared: &cleared}, err
 	}
 
+	books, err := fileIntroBookFilter(params.BookIDs, params.ClearRunID)
+	if err != nil {
+		return fileIntroResult{}, err
+	}
 	onlyMissing := params.OnlyMissing == nil || *params.OnlyMissing
 	retryFailed := params.RetryFailed != nil && *params.RetryFailed
 	mark := introModeMarker(dryRun)
@@ -550,7 +588,7 @@ func (p *Plugin) runFileIntroTranscribeCore(ctx context.Context, params fileIntr
 	if err != nil {
 		return fileIntroResult{}, fmt.Errorf("%s: read book files: %w", fileIntroOpID, err)
 	}
-	sel := selectFileIntroWork(cores, fileIntroSelectOpts{onlyMissing: onlyMissing, retryFailed: retryFailed, scope: owners})
+	sel := selectFileIntroWork(cores, fileIntroSelectOpts{onlyMissing: onlyMissing, retryFailed: retryFailed, scope: owners, books: books})
 	cores = nil
 	res := fileIntroResult{DryRun: dryRun, Eligible: sel.eligible, Selected: sel.selected}
 
