@@ -301,7 +301,7 @@ func TestAutoResolveCertain_DryRun(t *testing.T) {
 	mustSeed(t, es, "A2", "B2", unified.BandCertain, unified.SigExactAcoustID, unified.SigMetaSrcHash)
 	mustSeed(t, es, "A3", "B3", unified.BandHigh, unified.SigExactFile, unified.SigISBNASIN)
 
-	res, err := engine.AutoResolveCertain(context.Background(), false, 200, 50)
+	res, err := engine.AutoResolveCertain(context.Background(), false, 200, 50, nil)
 	if err != nil {
 		t.Fatalf("AutoResolveCertain: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestAutoResolveCertain_ApplyRequiresKillSwitch(t *testing.T) {
 	config.SetForTest(func(c *config.Config) { c.Dedup.AutoResolveEnabled = false })
 	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.Dedup.AutoResolveEnabled = prev }) })
 
-	res, err := engine.AutoResolveCertain(context.Background(), true, 200, 50)
+	res, err := engine.AutoResolveCertain(context.Background(), true, 200, 50, nil)
 	if err == nil {
 		t.Fatal("expected error when apply=true with kill switch off")
 	}
@@ -400,7 +400,7 @@ func TestAutoResolveCertain_ApplyMergesAndJournals(t *testing.T) {
 	mustSeed(t, es, "BC", "BD", unified.BandCertain, unified.SigExactAcoustID, unified.SigMetaSrcHash)
 
 	// max_merges=1 so we can prove the cap stops the second eligible pair.
-	res, err := engine.AutoResolveCertain(context.Background(), true, 1, 50)
+	res, err := engine.AutoResolveCertain(context.Background(), true, 1, 50, nil)
 	if err != nil {
 		t.Fatalf("AutoResolveCertain apply: %v", err)
 	}
@@ -483,7 +483,7 @@ func TestAutoResolveCertain_SkipsAlreadyMergedBook(t *testing.T) {
 	}
 	mustSeed(t, es, "PA", "PB", unified.BandCertain, unified.SigExactFile, unified.SigISBNASIN)
 
-	res, err := engine.AutoResolveCertain(context.Background(), true, 10, 50)
+	res, err := engine.AutoResolveCertain(context.Background(), true, 10, 50, nil)
 	if err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
@@ -499,7 +499,7 @@ func TestAutoResolveCertain_SkipsAlreadyMergedBook(t *testing.T) {
 	// Seed a fresh CERTAIN candidate pairing the now-soft-deleted loser with PE.
 	mustSeed(t, es, loserID, "PE", unified.BandCertain, unified.SigExactFile, unified.SigISBNASIN)
 
-	res2, err := engine.AutoResolveCertain(context.Background(), true, 10, 50)
+	res2, err := engine.AutoResolveCertain(context.Background(), true, 10, 50, nil)
 	if err != nil {
 		t.Fatalf("second apply: %v", err)
 	}
