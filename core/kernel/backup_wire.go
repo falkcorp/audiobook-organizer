@@ -526,7 +526,9 @@ func (k *Kernel) mountBackupRoutes(g *httpapi.Group, x backupStarter) {
 
 // describeBackupRoutes is Describe's counterpart: the same routes over no
 // collaborator (each would answer 503), so the OpenAPI document carries them
-// exactly when a switched boot serves them.
+// exactly when a switched boot serves them. Its owner reader is closed (no owner,
+// ever): Describe answers no request, and the decision is made, not left to the
+// zero value (archtest BackuphttpRegisterCallers).
 func describeBackupRoutes(g *httpapi.Group) {
-	backuphttp.Register(g, backuphttp.Deps{})
+	backuphttp.Register(g, backuphttp.Deps{OwnerSet: func() bool { return false }})
 }
