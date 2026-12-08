@@ -64,7 +64,15 @@ steps:
     commands:
       - . scripts/ci/cache_env.sh || exit 1
       - command -v ffmpeg && command -v ffprobe && command -v fpcalc && python3 --version
-      - echo "fixtures-pr shard ${FIXTURE_SHARD}"
+      # Tests' temp files (t.TempDir, os.CreateTemp) go to U1's /tmp, a 126G
+      # tmpfs, not the ZFS scratch cache_env.sh picks: tank/ci is zstd-
+      # compressed with utf8only=on and normalization=formD, so a zero-filled
+      # test file reads back as a few KiB of blocks and a long Hangul file name
+      # fails with ENOTSUP (pipeline 6081, internal/server and
+      # internal/organizer). Builds keep GOTMPDIR on ZFS.
+      - export TMPDIR="/tmp/ci-fixtures-$${CI_PIPELINE_NUMBER}-$${CI_WORKFLOW_NUMBER}"
+      - mkdir -p "$${TMPDIR}"
+      - echo "fixtures-pr shard ${FIXTURE_SHARD} (TMPDIR $${TMPDIR})"
       - make --no-print-directory test-fixtures FIXTURE_SHARD=${FIXTURE_SHARD} FIXTURE_TIMEOUT=25m
 
   - name: cleanup
@@ -78,4 +86,6 @@ steps:
       - '[ -n "$${HOME}" ] && [ -d "$${HOME}/go" ] && chmod -R u+w "$${HOME}/go" && rm -rf "$${HOME}/go" || true'
       - 'find "$${TMPDIR:-/tmp}" -maxdepth 1 -name "go-build*" -type d -mmin +60 -exec rm -rf {} + 2>/dev/null || true'
       - '[ -n "$${CI_RUN_TMPDIR}" ] && chmod -R u+w "$${CI_RUN_TMPDIR}" && rm -rf "$${CI_RUN_TMPDIR}" || true'
+      - 'D="/tmp/ci-fixtures-$${CI_PIPELINE_NUMBER}-$${CI_WORKFLOW_NUMBER}" && [ -d "$$D" ] && chmod -R u+w "$$D" && rm -rf "$$D" || true'
+      - 'find /tmp -maxdepth 1 -name "ci-fixtures-*" -type d -user "$$(id -u)" -mmin +360 -exec sh -c "chmod -R u+w \"\$$@\" && rm -rf \"\$$@\"" _ {} + 2>/dev/null || true'
       - '[ -n "$${HOME}" ] && W=$$(dirname "$${HOME}") && R=$$(dirname "$$W") && case "$$(basename "$$W")" in woodpecker-local-*) find "$$R" -mindepth 1 -maxdepth 1 -name "woodpecker-local-*" -type d ! -path "$$W" -mmin +180 -exec sh -c "chmod -R u+w \"\$$@\" && rm -rf \"\$$@\"" _ {} + ;; esac || true'
