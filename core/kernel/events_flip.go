@@ -53,11 +53,11 @@ import (
 //   - P6 end, registerCoreKinds: the relay is one of core's own task kinds
 //     (eventsTaskDefinitions), so
 //     the executor starts for an app that declared the flip; the executor gets
-//     the bus to publish core.task.* on, and the outbox gets the executor
-//     (bindOutboxRuns);
+//     the bus to publish core.task.* on;
 //   - Run: the bus opens (openEvents), then the journal tail starts (it
 //     publishes, so only after the bus is open) and the hub runs
-//     (startRealtime); the nudger starts with the executor;
+//     (startRealtime); startTasks, after the restore sweep, hands the outbox
+//     its runs handle (bindOutboxRuns) and starts the nudger with the executor;
 //   - the listener's shutdown: the hub is closed (shutdownHooks), so open
 //     streams are told closed{shutdown} and the drain is not held open by them;
 //   - stop: the nudger stops before the executor drains; the tail and the hub
@@ -217,16 +217,18 @@ func (k *Kernel) anyOutboxHandler() bool {
 // keeps the argument a minted handle, and the minters guard keeps the call in
 // this package).
 //
-// constructTasks is its only caller, after executor.BindOutboxTargets bound the
-// declared target set (OutboxRuns refuses until it is, so a bind that ran first
-// would fail the boot closed). buildTasks returns before constructTasks, with no
-// executor, in two cases (no task store is open, or no kind is registered and no
-// run is stored); on those paths this is never reached, so the outbox keeps no
-// Runs, nothing is bound and no raw executor is ever handed over, and the relay
-// never starts either (startTasks does nothing without an executor). That skip
-// is structural: do not call this from buildTasks, and do not call
-// executor.BindOutboxTargets from here (the kernel binds the set once, in
-// constructTasks; archtest's TestTasklint_OutboxCallSites pins that).
+// startTasks is its only caller, before the executor runs: once the handle is
+// bound the relay and the consumers start runs, and nothing may start one before
+// the restore sweep committed (F5-18 ordering row 35; internal/arch
+// TestRelayStartsOnlyAfterTheRestoreSweep). constructTasks has already bound the
+// declared target set with executor.BindOutboxTargets (OutboxRuns refuses until
+// it is, so a bind that ran first would fail the boot closed). buildTasks returns
+// before constructTasks, with no executor, in two cases (no task store is open,
+// or no kind is registered and no run is stored); startTasks then does nothing,
+// so the outbox keeps no Runs, nothing is bound and no raw executor is ever
+// handed over. Do not call executor.BindOutboxTargets from here (the kernel
+// binds the set once, in constructTasks; archtest's TestTasklint_OutboxCallSites
+// pins that).
 func (k *Kernel) bindOutboxRuns(x tasks.Executor) error {
 	if k.events == nil || k.events.flip == nil {
 		return nil

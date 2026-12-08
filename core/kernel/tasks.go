@@ -469,9 +469,6 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	kt.defs, kt.exec, kt.sched, kt.server, kt.ops = defs, x, s, srv, ops
 	run := s.RunWindow
 	kt.runWindow.Store(&run)
-	if err := k.bindOutboxRuns(x); err != nil {
-		return err
-	}
 	return k.bindModuleTasks(x)
 }
 
@@ -489,6 +486,14 @@ func (k *Kernel) startTasks(ctx context.Context) error {
 	defer kt.mu.Unlock()
 	if kt.started || kt.stopped {
 		return nil
+	}
+	// The outbox gets its runs handle here, not in constructTasks: once bound,
+	// the relay and the consumers start runs, and nothing may start a run before
+	// the restore sweep (a P4d hook) has committed (F5-18 ordering row 35,
+	// internal/arch TestRelayStartsOnlyAfterTheRestoreSweep). It binds before the
+	// executor runs, so a refused bind leaves nothing started.
+	if err := k.bindOutboxRuns(kt.exec); err != nil {
+		return err
 	}
 	if err := kt.exec.Run(ctx); err != nil {
 		return fmt.Errorf("kernel: tasks: start the executor: %w", err)
