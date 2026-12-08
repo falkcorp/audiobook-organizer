@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/merge_cleanup_fixer.go
-// version: 1.7.3
+// version: 1.7.4
 // guid: 0e4c7d58-a1b3-4f26-8c19-6d5a3e7f9b02
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -27,8 +27,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"golang.org/x/sync/errgroup"
 )
@@ -265,7 +265,7 @@ type mcRun struct {
 	merged []string
 }
 
-func (f *mergeCleanupFixer) newRun(ctx context.Context, rep registry.Reporter) (*mcRun, error) {
+func (f *mergeCleanupFixer) newRun(ctx context.Context, rep repairs.Reporter) (*mcRun, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil {
 		return nil, fmt.Errorf("%s: database not initialized", mergeCleanupFixerID)
@@ -299,7 +299,7 @@ func (f *mergeCleanupFixer) newRun(ctx context.Context, rep registry.Reporter) (
 		return nil, fmt.Errorf("%s: the store cannot list the trash", mergeCleanupFixerID)
 	}
 	r := &mcRun{store: ops, alts: alts, trash: trash, ops: ops, vetoes: vetoes, syncIDs: database.AsSyncIdentityStore(ops),
-		applier: &vgApplier{store: ops, reporter: rep, seriesNames: names, paths: repairs.NewPathResolver()},
+		applier: &vgApplier{store: ops, seriesNames: names, paths: repairs.NewPathResolver()},
 		loader:  versionprimary.Loader{Files: ops, Chapters: vps, RootDir: config.Snapshot().RootDir, Probe: probe}}
 	return r, nil
 }
@@ -2174,12 +2174,12 @@ func mcErrorRow(id, title string, err error, flags []string) repairs.Row {
 // ---- plan and replan ----
 
 // Plan classifies every merged book that is not in the trash. Read-only.
-func (f *mergeCleanupFixer) Plan(ctx context.Context, params json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *mergeCleanupFixer) Plan(ctx context.Context, params json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	rows, _, err := f.plan(ctx, params, rep)
 	return rows, err
 }
 
-func (f *mergeCleanupFixer) plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, mcCensus, error) {
+func (f *mergeCleanupFixer) plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, mcCensus, error) {
 	var census mcCensus
 	run, err := f.newRun(ctx, rep)
 	if err != nil {
@@ -2220,7 +2220,7 @@ func (f *mergeCleanupFixer) plan(ctx context.Context, _ json.RawMessage, rep reg
 	var done atomic.Int64
 	// Each worker writes only outs[i] for its own i and reads the run's caches
 	// through sync.Map. The plan writes no book, so no two workers can touch one.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(ids)), func(ctx context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(ids)), func(ctx context.Context, i int) error {
 		defer done.Add(1)
 		o, err := run.classify(ctx, ids[i].id)
 		switch {
@@ -2235,9 +2235,9 @@ func (f *mergeCleanupFixer) plan(ctx context.Context, _ json.RawMessage, rep reg
 			outs[i] = mcOutcome{row: mcErrorRow(ids[i].id, ids[i].title, err, run.errorFlags(ids[i].id))}
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: f.workers(),
-		ErrMode:     registry.ErrModeFail,
+		ErrMode:     taskkit.ErrModeFail,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string {
 			return fmt.Sprintf("Merge cleanup preview %d/%d", done.Load(), total)
@@ -2280,7 +2280,7 @@ func (f *mergeCleanupFixer) plan(ctx context.Context, _ json.RawMessage, rep reg
 // (gone, or no_longer_merged) with a different fingerprint, never an error.
 // Each call reads its own snapshot: an apply path that replans row by row
 // should hold one run across the session.
-func (f *mergeCleanupFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, rep registry.Reporter) (repairs.Row, error) {
+func (f *mergeCleanupFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, rep repairs.Reporter) (repairs.Row, error) {
 	run, err := f.newRun(ctx, rep)
 	if err != nil {
 		return repairs.Row{}, err

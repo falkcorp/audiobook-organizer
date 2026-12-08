@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -114,35 +115,37 @@ func TestOnStartWhen_HeldKindNothing(t *testing.T) {
 // hours, is absent from the window's opening, and is not started by the
 // window run; opening the gate puts it back at the next opening.
 func TestWindowWhen_ClosedLeavesInterval(t *testing.T) {
-	toggle := false
-	f := newFixture(t, []tasks.Definition{
-		gotham(tombstone, tasks.ScheduleFromConfig(tombstoneKey).WindowWhen(func() bool { return toggle })),
-	}, fixtureOpts{schedules: map[string]tasks.ScheduleConfig{tombstoneKey: bothCfg(24*time.Hour, 7)}, windows: nightly()})
-	f.boot(day(1, 1, 30))
-	f.poll(day(1, 1, 30))
-	f.rec.take()
-	f.poll(day(2, 1, 30))
-	f.expectSome(
-		"01-02T01:30 advance gotham.tombstone last_due=01-02T01:30",
-		"01-02T01:30 enqueue gotham.tombstone schedule",
-		"01-02T01:30 window nightly []",
-	)
-	if rs := runsOf(t, f.st, tombstone); len(rs) != 1 || rs[0].Trigger != tasks.TriggerSchedule {
-		t.Fatalf("runs %+v, want the interval's run", rs)
-	}
-	f.finish(tombstone, tasks.StateSucceeded)
-	f.windowRun(day(2, 1, 31))
-	if rs := runsOf(t, f.st, tombstone); len(rs) != 1 {
-		t.Fatalf("the window started a member whose WindowWhen gate is closed: %+v", rs)
-	}
-	// Members (the executor's permission check) stays pre-gate.
-	if got := f.scheduler().Members("nightly"); !slices.Equal(got, []tasks.Kind{tombstone}) {
-		t.Fatalf("Members = %v, want the gated member listed", got)
-	}
-	toggle = true
-	f.rec.take()
-	f.poll(day(3, 1, 0))
-	f.expectWindow("window nightly [gotham.tombstone]")
+	synctest.Test(t, func(t *testing.T) {
+		toggle := false
+		f := newFixture(t, []tasks.Definition{
+			gotham(tombstone, tasks.ScheduleFromConfig(tombstoneKey).WindowWhen(func() bool { return toggle })),
+		}, fixtureOpts{schedules: map[string]tasks.ScheduleConfig{tombstoneKey: bothCfg(24*time.Hour, 7)}, windows: nightly()})
+		f.boot(day(1, 1, 30))
+		f.poll(day(1, 1, 30))
+		f.rec.take()
+		f.poll(day(2, 1, 30))
+		f.expectSome(
+			"01-02T01:30 advance gotham.tombstone last_due=01-02T01:30",
+			"01-02T01:30 enqueue gotham.tombstone schedule",
+			"01-02T01:30 window nightly []",
+		)
+		if rs := runsOf(t, f.st, tombstone); len(rs) != 1 || rs[0].Trigger != tasks.TriggerSchedule {
+			t.Fatalf("runs %+v, want the interval's run", rs)
+		}
+		f.finish(tombstone, tasks.StateSucceeded)
+		f.windowRun(day(2, 1, 31))
+		if rs := runsOf(t, f.st, tombstone); len(rs) != 1 {
+			t.Fatalf("the window started a member whose WindowWhen gate is closed: %+v", rs)
+		}
+		// Members (the executor's permission check) stays pre-gate.
+		if got := f.scheduler().Members("nightly"); !slices.Equal(got, []tasks.Kind{tombstone}) {
+			t.Fatalf("Members = %v, want the gated member listed", got)
+		}
+		toggle = true
+		f.rec.take()
+		f.poll(day(3, 1, 0))
+		f.expectWindow("window nightly [gotham.tombstone]")
+	})
 }
 
 // TestWhen_ClosesIntervalAndWindow: When, unlike WindowWhen, closes both the

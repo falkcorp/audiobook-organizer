@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_test.go
-// version: 1.0.1
+// version: 1.1.2
 // guid: 7fde7363-424f-4234-80ee-914af5f156bd
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package acoustid
 
@@ -20,11 +20,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
-	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/acoustid"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -289,7 +290,7 @@ var settingsManageLiteral = []rbac.Permission{
 func kindRows() []kindRow {
 	fp := []ops.Resource{ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache}
 	return []kindRow{
-		{HeadID: "acoustid.scan", Title: "AcoustID fingerprint scan", HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+		{HeadID: "acoustid.scan", Title: "AcoustID fingerprint scan", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 6 * time.Hour, HeadTimeout: 6 * time.Hour,
 			Writes: []ops.Resource{ops.ResEmbeddings}, HeadKey: "acoustid.fingerprint"},
 		{HeadID: "acoustid.backfill", Title: "AcoustID backfill", HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue,
@@ -297,21 +298,21 @@ func kindRows() []kindRow {
 			HeadWrites: []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
 			Writes:     []ops.Resource{ops.ResBookFiles, ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache},
 			Par:        []string{"fixed(4): "}, ParGot: []tasks.Parallelism{backfillParallelism(4)}, HeadKey: "acoustid.fingerprint"},
-		{HeadID: "acoustid.fingerprint-rescan", Title: "Fingerprint rescan", HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+		{HeadID: "acoustid.fingerprint-rescan", Title: "Fingerprint rescan", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 12 * time.Hour, HeadTimeout: 12 * time.Hour,
 			Writes: []ops.Resource{ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFiles, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache},
 			Par:    []string{"fixed(4): "}, ParGot: []tasks.Parallelism{fingerprintRescanParallelism(4)}, HeadKey: "acoustid.fingerprint"},
-		{HeadID: "acoustid.reset-all", Title: "Reset all AcoustID fingerprints", HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+		{HeadID: "acoustid.reset-all", Title: "Reset all AcoustID fingerprints", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityHigh, Timeout: 2 * time.Hour, HeadTimeout: 2 * time.Hour,
 			Writes: []ops.Resource{ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResEmbeddings, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache},
 			Par:    []string{"cpu", "sequential: "}, ParGot: []tasks.Parallelism{resetAllSlowParallelism(), resetAllChunkParallelism()}, HeadKey: "acoustid.fingerprint"},
-		{HeadID: "acoustid.lsh-backfill", Title: "Backfill LSH fingerprint index", HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+		{HeadID: "acoustid.lsh-backfill", Title: "Backfill LSH fingerprint index", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 2 * time.Hour, HeadTimeout: 2 * time.Hour,
 			Writes: fp, Par: []string{"cpu"}, ParGot: []tasks.Parallelism{lshBackfillParallelism()}, HeadKey: "acoustid.fingerprint"},
 		{HeadID: "acoustid.lookup-online", Title: "Look up fingerprints on AcoustID.org", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 24 * time.Hour, HeadTimeout: 24 * time.Hour,
 			Writes: fp, HeadKey: "acoustid.online"},
-		{HeadID: "acoustid.fingerprint-duration-repair", Title: "Repair fingerprint duration (re-runs fpcalc)", HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+		{HeadID: "acoustid.fingerprint-duration-repair", Title: "Repair fingerprint duration (re-runs fpcalc)", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 6 * time.Hour, HeadTimeout: 6 * time.Hour,
 			Writes: fp, Par: []string{"fixed(4): "}, ParGot: []tasks.Parallelism{durationRepairParallelism(4)}, HeadKey: "acoustid.fingerprint"},
 		{HeadID: "acoustid.window-backfill", Title: "AcoustID window backfill", HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue,
@@ -371,7 +372,7 @@ func TestAcoustidKinds_Conformance(t *testing.T) {
 // definition it came from with the same literal row; the rows and the list are
 // the same set (rule R8).
 func TestAcoustidKinds_MatchHEADDefs(t *testing.T) {
-	p := &Plugin{}
+	p := &headPlugin{}
 	defs := p.Kinds(fakeKindDeps(t), nil)
 	heads := map[string]sdk.OperationDef{}
 	for _, h := range p.OperationDefs() {
@@ -405,9 +406,13 @@ func TestAcoustidKinds_MatchHEADDefs(t *testing.T) {
 			require.Equal(t, r.HeadKey, head.ConcurrencyKey)
 			require.Equal(t, tasks.Key("books."+r.HeadKey), c.ConcurrencyKey)
 			require.Empty(t, c.NotWhile)
-			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind(), "every acoustid definition is settings.manage")
-			require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start)
-			require.Equal(t, rbac.AllOf(settingsManageLiteral...), c.Perms.Start, "the requirement is the literal settings.manage scope list")
+			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind())
+			if scanButtonDefs[r.HeadID] {
+				require.Equal(t, rbac.AllOf("books:scan"), c.Perms.Start, "a scan.trigger button's kind keeps the button's access")
+			} else {
+				require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start)
+				require.Equal(t, rbac.AllOf(settingsManageLiteral...), c.Perms.Start, "the requirement is the literal settings.manage scope list")
+			}
 			require.Empty(t, c.Perms.StartableByViewers)
 			require.Nil(t, c.Schedule, "sched is nil in the test; no conversion declares a schedule itself")
 			require.Empty(t, head.DependsOn)
@@ -561,9 +566,9 @@ type writeProbe struct {
 func writeProbes(t *testing.T) []writeProbe {
 	t.Helper()
 	stubFingerprint(t)
-	p := &Plugin{}
+	p := &headPlugin{}
 	var out []writeProbe
-	add := func(k *kit, store kindStore, plug *Plugin, kind tasks.Kind, params, want string) {
+	add := func(k *kit, store kindStore, plug *headPlugin, kind tasks.Kind, params, want string) {
 		defs := plug.Kinds(k.deps(store), nil)
 		out = append(out, writeProbe{Kind: kind, Def: byKind(t, defs, kind), Params: params, Kit: k, Want: want})
 	}
@@ -687,4 +692,10 @@ func (h *kindHost) ReportUpdate(done int64, total tasks.Total, msg string) {
 	if msg != "" {
 		h.Note(msg)
 	}
+}
+
+// scanButtonDefs are the definitions HEAD's scan.trigger routes enqueue
+// (/dedup/scan-acoustid, /reset-acoustid, /fingerprint-rescan).
+var scanButtonDefs = map[string]bool{
+	"acoustid.scan": true, "acoustid.reset-all": true, "acoustid.fingerprint-rescan": true,
 }

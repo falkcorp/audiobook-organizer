@@ -1,7 +1,7 @@
 // file: internal/server/wire_system_routes.go
-// version: 1.7.4
+// version: 1.8.0
 // guid: a7b8c9d0-e1f2-3456-abcd-789012345678
-// last-edited: 2026-11-08
+// last-edited: 2026-12-07
 
 package server
 
@@ -28,7 +28,11 @@ func (s *Server) wireSystemRoutes(
 	protected.GET("/system/status", s.perm(auth.PermSettingsManage), systemH.GetSystemStatus)
 	protected.GET("/system/announcements", s.perm(auth.PermSettingsManage), systemH.GetSystemAnnouncements)
 	protected.GET("/system/storage", s.perm(auth.PermSettingsManage), systemH.GetSystemStorage)
-	protected.GET("/system/logs", s.perm(auth.PermSettingsManage), systemH.GetSystemLogs)
+	// Under the tasks flip GET /api/core/v1/system/logs (the core log journal)
+	// replaces it (routesDeletedAtTheTasksFlip).
+	if !s.deletedAtTheFlip(http.MethodGet, "/api/v1/system/logs") {
+		protected.GET("/system/logs", s.perm(auth.PermSettingsManage), systemH.GetSystemLogs)
+	}
 	protected.GET("/system/activity-log", s.perm(auth.PermSettingsManage), systemH.GetSystemActivityLog)
 	// POST /system/reset and /system/factory-reset are gone: the reset runs only
 	// offline, through `audiobook-organizer storage reset`, with the service stopped.

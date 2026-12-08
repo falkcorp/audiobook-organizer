@@ -82,11 +82,24 @@ func readForUpdate(ctx context.Context, st *taskstore.Store, b *storage.Batch, k
 	return v, found, err
 }
 
-// decodeRun decodes a stored run row.
-func decodeRun(v []byte) (RunRecord, error) {
+// decodeRun decodes the run row stored under the key of run id. A row that
+// does not decode, or that names another run's ID, is ErrRunMalformed: the key
+// is what the run guard, the queue and every index agree on, so a record under
+// it that says it is a different run, or no kind at all (a forged or damaged
+// archive), is not served by any reader, and so cannot be acted on through the
+// key it was planted under.
+func decodeRun(id string, v []byte) (RunRecord, error) {
 	r, err := decodeValue[RunRecord](v)
 	if err != nil {
-		return RunRecord{}, fmt.Errorf("tasks: undecodable run record: %w", err)
+		return RunRecord{}, fmt.Errorf("%w: undecodable run record: %w", ErrRunMalformed, err)
+	}
+	if string(r.ID) != id {
+		return RunRecord{}, fmt.Errorf("%w: the row under run %s names run %q", ErrRunMalformed, id, r.ID)
+	}
+	if r.Kind == "" {
+		// No definition, resume rule or approval can be looked up for it, and the
+		// store's validation refuses to write one: it is not a run of anything.
+		return RunRecord{}, fmt.Errorf("%w: the row under run %s names no kind", ErrRunMalformed, id)
 	}
 	return r, nil
 }
@@ -118,13 +131,13 @@ func unfinishedStates() []RunState {
 func validRecord(r RunRecord) error {
 	switch {
 	case r.ID == "":
-		return errors.New("tasks: run record without an ID")
+		return fmt.Errorf("%w: run record without an ID", ErrRunMalformed)
 	case r.Kind == "":
-		return fmt.Errorf("tasks: run %s without a kind", r.ID)
+		return fmt.Errorf("%w: run %s without a kind", ErrRunMalformed, r.ID)
 	case !knownState(r.State):
-		return fmt.Errorf("tasks: run %s in unknown state %q", r.ID, r.State)
+		return fmt.Errorf("%w: run %s in unknown state %q", ErrRunMalformed, r.ID, r.State)
 	case r.State.Terminal() && r.Finished.IsZero():
-		return fmt.Errorf("tasks: run %s is %s without a finish time", r.ID, r.State)
+		return fmt.Errorf("%w: run %s is %s without a finish time", ErrRunMalformed, r.ID, r.State)
 	}
 	return nil
 }
@@ -148,13 +161,14 @@ func runIndex(r RunRecord) taskstore.RunIndex {
 // putRun stages r as the run row and moves its derived keys from prev (nil
 // for a new run). Held is computed at read time and never stored (5T.3.11);
 // so are the deferral fields (Deferred, BlockedBy, DeferredSince), which the
-// executor's dispatch pass owns in memory.
+// executor's dispatch pass owns in memory, and EndHeld, which its held ends do.
 func putRun(st *taskstore.Store, b *storage.Batch, r RunRecord, prev *taskstore.RunIndex) error {
 	if err := validRecord(r); err != nil {
 		return err
 	}
 	r.Held = false
 	r.Deferred, r.BlockedBy, r.DeferredSince = "", "", time.Time{}
+	r.EndHeld = ""
 	r.Params, r.Result = jsonOrNil(r.Params), jsonOrNil(r.Result)
 	raw, err := encodeValue(r)
 	if err != nil {
@@ -273,7 +287,14 @@ func stageStamp(st *taskstore.Store, b *storage.Batch, subject entity.Ref, k Kin
 // later Last (the stored side on a tie) unless that side has none. Order of
 // staging does not decide: RenameKind merges from's bucket into to's, and the
 // later bucket's parameters win either way.
-// A d whose First is zero is a flush: it deletes the bucket.
+// A d whose First is zero is a flush: it deletes the bucket. A flush that names
+// FlushIfRev deletes only a bucket whose stored revision is that, read through b
+// under the same guard that makes the commit fail if the bucket changes after
+// the read: a bucket merged into since the caller read it is left alone and the
+// flush gets ErrDebounceChanged, so a hold is never deleted by a decision made
+// before it changed. The revision, not Last, is compared because two arrivals
+// can carry the same Last. A bucket already gone is a no-op either way. Every
+// merge increments the revision.
 func stageDebounce(ctx context.Context, st *taskstore.Store, b *storage.Batch, d DebounceBucket) error {
 	if d.Kind == "" {
 		return errors.New("tasks: debounce bucket without a kind")
@@ -287,15 +308,25 @@ func stageDebounce(ctx context.Context, st *taskstore.Store, b *storage.Batch, d
 		if !found {
 			return nil
 		}
+		if d.FlushIfRev != 0 {
+			cur, err := decodeValue[DebounceBucket](v)
+			if err != nil {
+				return fmt.Errorf("tasks: debounce bucket %s/%s: %w", d.Kind, d.Bucket, err)
+			}
+			if effectiveRev(cur.Rev) != d.FlushIfRev {
+				return fmt.Errorf("%w: %s/%s", ErrDebounceChanged, d.Kind, d.Bucket)
+			}
+		}
 		return st.Delete(b, key)
 	}
-	merged := DebounceBucket{Kind: d.Kind, Bucket: d.Bucket, First: d.First, Last: d.Last, Params: jsonOrNil(d.Params)}
+	merged := DebounceBucket{Kind: d.Kind, Bucket: d.Bucket, First: d.First, Last: d.Last, Params: jsonOrNil(d.Params), Rev: 1}
 	if found {
 		cur, err := decodeValue[DebounceBucket](v)
 		if err != nil {
 			return fmt.Errorf("tasks: debounce bucket %s/%s: %w", d.Kind, d.Bucket, err)
 		}
 		merged.Subjects = cur.Subjects
+		merged.Rev = effectiveRev(cur.Rev) + 1
 		if !cur.First.IsZero() && cur.First.Before(merged.First) {
 			merged.First = cur.First
 		}
@@ -314,10 +345,12 @@ func stageDebounce(ctx context.Context, st *taskstore.Store, b *storage.Batch, d
 	return putValue(st, b, key, merged)
 }
 
-// nativeRuns is NativeStores' RunStore.
+// nativeRuns is NativeStores' RunStore (and its KindCounter).
 type nativeRuns struct {
 	st *taskstore.Store
 }
+
+var _ KindCounter = (*nativeRuns)(nil)
 
 // NewBatch is an indexed batch over the c/tasks/ keyspace, for a build that
 // holds no other handle (WriteRuns' open, a test). It is indexed so that a
@@ -347,7 +380,7 @@ func (r *nativeRuns) Get(ctx context.Context, id RunID) (RunRecord, error) {
 	if !found {
 		return RunRecord{}, fmt.Errorf("%w: %s", ErrRunNotFound, id)
 	}
-	return decodeRun(v)
+	return decodeRun(string(id), v)
 }
 
 // readRun reads a run through b under its guard precondition.
@@ -359,7 +392,7 @@ func (r *nativeRuns) readRun(ctx context.Context, b *storage.Batch, id RunID) (R
 	if !found {
 		return RunRecord{}, fmt.Errorf("%w: %s", ErrRunNotFound, id)
 	}
-	return decodeRun(v)
+	return decodeRun(string(id), v)
 }
 
 // openRun reads a run under its guard precondition and, for the
@@ -436,7 +469,7 @@ func (r *nativeRuns) records(ctx context.Context, ids iter.Seq2[string, error]) 
 			if !found {
 				continue
 			}
-			rec, err := decodeRun(v)
+			rec, err := decodeRun(id, v)
 			if err != nil {
 				if !yield(RunRecord{}, fmt.Errorf("run %s: %w", id, err)) {
 					return
@@ -556,7 +589,14 @@ func (r *nativeRuns) candidates(ctx context.Context, q RunQuery) iter.Seq2[RunRe
 					yield(RunRecord{}, err)
 					return
 				}
-				rec, err := decodeRun(kv.Value)
+				id, err := taskstore.ParseRunKey(kv.Key)
+				if err != nil {
+					err = fmt.Errorf("%w: %w", ErrRunMalformed, err)
+				}
+				var rec RunRecord
+				if err == nil {
+					rec, err = decodeRun(id, kv.Value)
+				}
 				if !yield(rec, err) {
 					return
 				}
@@ -609,6 +649,23 @@ func (r *nativeRuns) Counts(ctx context.Context) (map[RunState]int64, error) {
 	out := make(map[RunState]int64, len(raw))
 	for s, n := range raw {
 		out[RunState(s)] = n
+	}
+	return out, nil
+}
+
+// CountsByKind implements KindCounter from the kind and state indexes.
+func (r *nativeRuns) CountsByKind(ctx context.Context) (map[Kind]map[RunState]int64, error) {
+	raw, err := r.st.KindStateCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[Kind]map[RunState]int64, len(raw))
+	for k, byState := range raw {
+		m := make(map[RunState]int64, len(byState))
+		for s, n := range byState {
+			m[RunState(s)] = n
+		}
+		out[Kind(k)] = m
 	}
 	return out, nil
 }
@@ -695,7 +752,7 @@ func (r *nativeRuns) Pages(ctx context.Context, id RunID, q PageQuery) iter.Seq2
 			}
 			e, err := decodePage(q.Page, kv)
 			if err != nil {
-				yield(PageEntry{}, fmt.Errorf("tasks: page of run %s: %w", id, err))
+				yield(PageEntry{}, fmt.Errorf("%w: page of run %s: %w", ErrRunMalformed, id, err))
 				return
 			}
 			if q.Page == PageItems && q.Outcome != "" && !strings.HasPrefix(e.Item.Outcome, q.Outcome) {
@@ -876,10 +933,21 @@ func (r *nativeRuns) Debounce(ctx context.Context, b *storage.Batch, d DebounceB
 	return stageDebounce(ctx, r.st, b, d)
 }
 
-// DebounceBuckets implements RunStore.DebounceBuckets, kind by kind.
+// DebounceBuckets implements RunStore.DebounceBuckets, kind by kind. A bucket
+// stored before revisions existed reads with Rev 1.
 func (r *nativeRuns) DebounceBuckets(ctx context.Context) iter.Seq2[DebounceBucket, error] {
-	return scanValues[DebounceBucket](ctx, r.st, taskstore.DebouncePrefix(""))
+	return func(yield func(DebounceBucket, error) bool) {
+		for b, err := range scanValues[DebounceBucket](ctx, r.st, taskstore.DebouncePrefix("")) {
+			b.Rev = effectiveRev(b.Rev)
+			if !yield(b, err) {
+				return
+			}
+		}
+	}
 }
+
+// effectiveRev is a bucket's revision, 1 for one stored without it.
+func effectiveRev(rev uint64) uint64 { return max(rev, 1) }
 
 // Strike implements RunStore.Strike: each strike takes a fresh number from
 // a durable sequence, so two strikes never share a key.
@@ -984,7 +1052,7 @@ func (r *nativeRuns) pruneChunk(ctx context.Context, page []taskstore.DoneEntry,
 				}
 				continue
 			}
-			rec, err := decodeRun(v)
+			rec, err := decodeRun(e.ID, v)
 			if err != nil {
 				continue // undecodable rows are left for an operator, never guessed at
 			}

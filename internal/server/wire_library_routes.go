@@ -1,15 +1,18 @@
 // file: internal/server/wire_library_routes.go
-// version: 1.17.6
+// version: 1.17.7
 // guid: b2c3d4e5-f6a7-8901-bcde-f23456789012
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package server
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	"github.com/gin-gonic/gin"
 	"net/http"
+
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	"github.com/falkcorp/mediacore/tasks"
+	"github.com/gin-gonic/gin"
 )
 
 // wireLibraryRoutes registers cache, activity, split-book, filesystem, organize,
@@ -207,13 +210,14 @@ func (s *Server) wireLibraryRoutes(
 	// registered op replaces it, flushing a stale cache takes a restart.
 	s.adminRoute(protected, adminRouteAlwaysAuthenticated, http.MethodPost, "/cache/invalidate", gone(""))
 	// POST /admin/recompact-digests only enqueued the
-	// maintenance.recompact-activity-digests op, which POST /operations/v2
-	// starts just as well, and it had no caller in the repo (01-P81g). It
+	// maintenance.recompact-activity-digests op, which core's start route
+	// starts just as well as its native kind since the tasks flip (POST
+	// /operations/v2 is gone with it), and it had no caller in the repo (01-P81g). It
 	// answers 410 Gone for one release (owner decision D9) and is then
 	// removed. It stays behind RequireAdmin, so an unauthenticated caller
 	// still gets 401, a non-admin 403, and only an admin learns it is gone.
 	s.adminRoute(protected, adminRouteAlwaysAuthenticated, http.MethodPost, "/admin/recompact-digests",
-		gone(`POST /api/v1/operations/v2 with {"def_id":"maintenance.recompact-activity-digests"}`))
+		gone("POST /api/core/v1/tasks/definitions/"+string(recompactActivityDigestsKind)+"/runs"))
 	// Per-guest Cloudflare service tokens (guest_service_tokens.go,
 	// guest_key_reissue.go). All four are credential routes, GET included: the
 	// list names guests and their token ids and makes the server call
@@ -234,3 +238,11 @@ func (s *Server) wireLibraryRoutes(
 	s.ownerCredRoute(s.adminGroup(protected, adminRouteAlwaysAuthenticated, http.MethodPost, "/admin/guest-service-tokens/:userId/reissue"),
 		http.MethodPost, "/admin/guest-service-tokens/:userId/reissue", s.handleReissueGuestServiceToken)
 }
+
+// recompactActivityDigestsKind is the native kind the retired
+// /admin/recompact-digests route's 410 names, read from kindrename rather than
+// spelled again (the maintenance plugin declares it).
+var recompactActivityDigestsKind = func() tasks.Kind {
+	t, _ := kindrename.Lookup("maintenance.recompact-activity-digests")
+	return t.Kind
+}()

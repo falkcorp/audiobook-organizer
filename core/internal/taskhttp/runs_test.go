@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/runs_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 3e096d62-c3b4-483f-a43d-5760e209fdbd
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -135,7 +135,7 @@ func TestRunGet(t *testing.T) {
 	var got map[string]any
 	decode(t, rec, &got)
 	want := map[string]any{"id": "run-1", "kind": "batcave.sweep", "mode": "live", "state": "succeeded", "held": true,
-		"reason": "module missing", "parent": "run-0", "plan_ref": "run-p", "done": 3.0, "total": 9.0, "trigger": "manual",
+		"reason": "module missing", "parent": "run-0", "plan_ref": "run-p", "done": 3.0, "total": 9.0, "trigger": "manual", "notify": "alert",
 		"created": "2026-11-11T01:00:00Z", "actor": map[string]any{"user_id": "bruce", "auth_method": "session"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("run =\n%v\nwant exactly\n%v", got, want)

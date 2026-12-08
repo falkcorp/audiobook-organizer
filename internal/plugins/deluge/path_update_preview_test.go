@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/path_update_preview_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: f7ea2f7c-4454-4eb8-881b-09016a583879
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -108,7 +108,7 @@ func TestPreviewBehaviour_PathUpdate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p := &Plugin{client: client, store: store}
+			p := &headPlugin{client: client, store: store}
 			def := p.pathUpdateDef()
 
 			params, err := def.Preview.Resolve(json.RawMessage(`{"book_id":"b1"}`), tc.mode)
@@ -131,7 +131,7 @@ func TestPreviewBehaviour_PathUpdate(t *testing.T) {
 
 // An omitted mode resolves to a preview, and dry_run=false decodes as live.
 func TestPathUpdate_ModeDefaults(t *testing.T) {
-	def := (&Plugin{}).pathUpdateDef()
+	def := (&headPlugin{}).pathUpdateDef()
 	raw, err := def.Preview.Resolve(json.RawMessage(`{"book_id":"b1"}`), "")
 	if err != nil {
 		t.Fatal(err)

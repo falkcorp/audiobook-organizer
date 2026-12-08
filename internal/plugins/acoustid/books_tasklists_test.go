@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/books_tasklists_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 91e7c4a2-3b58-4d06-a1f9-60d2e8b53c47
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -11,8 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
@@ -199,7 +200,7 @@ func TestBooksTaskLists_ReceiverIsTheRegisteredPlugin(t *testing.T) {
 	require.Same(t, in.Plugin, booksReceiver(in))
 	hub := in.Plugin.WorkerHub()
 	require.Same(t, hub, booksReceiver(in).windowHooks(booksDeps(t, in).Window).Hub)
-	require.NotSame(t, hub, (&Plugin{}).windowHooks(WindowKindDeps{}).Hub, "a zero plugin has a hub of its own")
+	require.NotSame(t, hub, (&headPlugin{}).windowHooks(WindowKindDeps{}).Hub, "a zero plugin has a hub of its own")
 }
 
 // Every field of KindDeps the builder owns is set; the allowlist names why each

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_protected_roots.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 6e1a9d47-2c8b-4f35-b9d0-73a5e4c1f826
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -18,3 +18,7 @@ import (
 func itunesProtectedRoots() ([]string, error) {
 	return merge.ITunesProtectedRoots(config.Snapshot().ITunes)
 }
+
+// ITunesProtectedRoots is itunesProtectedRoots for the books module's wiring of
+// the group-6 kinds (HeldTaskInputs.ITunesRoots), over the same one read.
+func ITunesProtectedRoots() ([]string, error) { return itunesProtectedRoots() }

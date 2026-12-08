@@ -1,7 +1,7 @@
 // file: internal/server/repairs_op_visibility_followup_test.go
-// version: 1.3.2
+// version: 1.3.3
 // guid: 3e8a51c7-b240-4d96-9f1a-7c05d2e8b463
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 // The operations v3 routes (/api/v3/ops) and the activity log as the server
 // wires them, driven through the real router: a Repairs run (repairs.plan,
@@ -251,43 +251,17 @@ func TestOpsV3_RunReadsNeedTheFixersPermissions(t *testing.T) {
 	}
 }
 
-// TestOpsV3_TimelineAndDefsLeaveOutWhatTheCallerMayNotRead: the timeline lists
-// only readable runs, and a definition's last_run is null for a caller who may
-// not read the run it would name (repairs.plan and repairs.apply each have one
-// def for every fixer).
+// TestOpsV3_TimelineLeavesOutWhatTheCallerMayNotRead: the timeline lists only
+// readable runs. Its defs half (a definition's last_run is null for a caller
+// who may not read the run it names) left with the repairs.plan and
+// repairs.apply HEAD defs at F5-18 step 4b.
 // Not parallel: it swaps the process-wide config.
-func TestOpsV3_TimelineAndDefsLeaveOutWhatTheCallerMayNotRead(t *testing.T) {
+func TestOpsV3_TimelineLeavesOutWhatTheCallerMayNotRead(t *testing.T) {
 	f := newRepairsOpAccessFixture(t)
 	for _, who := range allRoles {
 		tl := decodeAs[v3Page](t, getAs(f.srv, f.token(who), "/api/v3/ops/timeline?limit=100"))
 		require.ElementsMatch(t, f.readable(who), tl.ids(), "%s: timeline", who)
 	}
-
-	type defs struct {
-		Items []struct {
-			ID      string          `json:"id"`
-			LastRun json.RawMessage `json:"last_run"`
-		} `json:"items"`
-	}
-	lastRunOf := func(who, def string) string {
-		d := decodeAs[defs](t, getAs(f.srv, f.token(who), "/api/v3/ops/defs"))
-		for _, it := range d.Items {
-			if it.ID == def {
-				return string(it.LastRun)
-			}
-		}
-		t.Fatalf("def %s not listed", def)
-		return ""
-	}
-	// repairs.plan's only run is the scoped one: only an admin may see it as the
-	// last run. repairs.apply's newest readable run depends on the role, but for a
-	// viewer there is none.
-	require.Equal(t, "null", lastRunOf("viewer", repairs.PlanOpID))
-	require.Equal(t, "null", lastRunOf("editor", repairs.PlanOpID))
-	require.NotEqual(t, "null", lastRunOf("admin", repairs.PlanOpID))
-	require.Equal(t, "null", lastRunOf("viewer", repairs.ApplyOpID))
-	// The def names one run, its newest; a caller who may not read that run gets
-	// null, not an older run they may read.
 }
 
 // TestOpsV3_CancelNeedsToReadTheRun: a caller who may not read a Repairs run is
@@ -861,101 +835,6 @@ func postJSONAs(srv *Server, token, path, body string) *httptest.ResponseRecorde
 	w := httptest.NewRecorder()
 	srv.router.ServeHTTP(w, req)
 	return w
-}
-
-// TestGenericStartRoutes_ApplyTheFixersPermissions: POST /operations/v2, a retry
-// through /operations/v2/:id/retry, POST /api/v3/ops/runs and POST
-// /api/v3/ops/defs/:id/runs start a Repairs run only for a caller who holds the
-// permissions of the fixer the params name, as the Repairs routes require. A
-// custom role with settings.manage but not users.manage is refused 403 naming
-// users.manage for the Audible read-status fixer (owner decision 2026-10-24) on
-// every one, for plan and apply alike, and nothing is queued; the same role
-// starts a fixer that needs only settings.manage; an admin starts both; params
-// naming no fixer are a 400 and a fixer this build does not register a 404, for
-// everyone. Not parallel: it swaps the process-wide config.
-func TestGenericStartRoutes_ApplyTheFixersPermissions(t *testing.T) {
-	const ars = "maintenance.audible-read-status"
-	f := newRepairsOpAccessFixture(t)
-	mgr := opsManagerToken(t, f)
-
-	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
-	queued := func() int {
-		rows, err := store.ListOperationsV2Since(time.Time{}, 500)
-		require.NoError(t, err)
-		return len(rows)
-	}
-
-	denied := func(w *httptest.ResponseRecorder, what string) {
-		t.Helper()
-		require.Equal(t, http.StatusForbidden, w.Code, what+": "+w.Body.String())
-		require.Contains(t, w.Body.String(), "permission denied: users.manage", what)
-	}
-
-	v2 := func(token, def, params string) *httptest.ResponseRecorder {
-		return postJSONAs(f.srv, token, "/api/v1/operations/v2", `{"def_id":"`+def+`","params":`+params+`}`)
-	}
-	v3 := func(token, def, params string) *httptest.ResponseRecorder {
-		return postJSONAs(f.srv, token, "/api/v3/ops/runs", `{"def":"`+def+`","params":`+params+`}`)
-	}
-	v3Nested := func(token, def, params string) *httptest.ResponseRecorder {
-		return postJSONAs(f.srv, token, "/api/v3/ops/defs/"+def+"/runs", `{"params":`+params+`}`)
-	}
-	routes := map[string]func(token, def, params string) *httptest.ResponseRecorder{
-		"POST /operations/v2": v2, "POST /api/v3/ops/runs": v3, "POST /api/v3/ops/defs/:id/runs": v3Nested,
-	}
-
-	before := queued()
-	for name, start := range routes {
-		for _, def := range []string{repairs.PlanOpID, repairs.ApplyOpID} {
-			denied(start(mgr, def, `{"fixer_id":"`+ars+`"}`), name+" "+def+" by the custom role")
-		}
-	}
-	// A retry of an Audible read-status run: the route's own gate is
-	// settings.manage, which the custom role holds.
-	res := `{"fixer_id":"` + ars + `"}`
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-ars-failed", DefID: repairs.ApplyOpID, Plugin: "test", Status: "failed",
-		Params: res, QueuedAt: time.Now().UTC(),
-	}))
-	denied(postJSONAs(f.srv, mgr, "/api/v1/operations/v2/op-ars-failed/retry", `{}`), "retry by the custom role")
-	require.Equal(t, before+1, queued(), "a refused start queued a run (only the seeded failed run is new)")
-	// "Finish without resuming" re-queues a waiting Repairs run, so it is
-	// gated by the same fixer check as the retry.
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-ars-asking", DefID: repairs.ApplyOpID, Plugin: "test", Status: "interrupted_ask",
-		Params: res, QueuedAt: time.Now().UTC(),
-	}))
-	denied(postJSONAs(f.srv, mgr, "/api/v1/operations/v2/op-ars-asking/finish", `{}`), "finish by the custom role")
-	asking, err := store.GetOperationV2("op-ars-asking")
-	require.NoError(t, err)
-	require.Equal(t, "interrupted_ask", asking.Status, "a refused finish re-queued the run")
-
-	// No fixer and an unknown fixer are refused to everyone, an admin included.
-	for name, start := range routes {
-		w := start(f.admin, repairs.PlanOpID, `{}`)
-		require.Equal(t, http.StatusBadRequest, w.Code, name+": "+w.Body.String())
-		w = start(f.admin, repairs.PlanOpID, `{"fixer_id":"fixer.removed-since"}`)
-		require.Equal(t, http.StatusNotFound, w.Code, name+": "+w.Body.String())
-	}
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-nofixer-failed", DefID: repairs.ApplyOpID, Plugin: "test", Status: "failed",
-		Params: `{}`, QueuedAt: time.Now().UTC(),
-	}))
-	w := postJSONAs(f.srv, f.admin, "/api/v1/operations/v2/op-nofixer-failed/retry", `{}`)
-	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
-
-	// The custom role and the admin start a settings.manage-only fixer; the
-	// admin starts the Audible read-status fixer. Same shape, so a 403 above is
-	// the fixer check and nothing else.
-	for name, start := range routes {
-		w := start(mgr, repairs.PlanOpID, `{"fixer_id":"`+scopedFixerID+`"}`)
-		require.Equal(t, http.StatusAccepted, w.Code, name+" custom role, settings.manage fixer: "+w.Body.String())
-	}
-	for name, start := range routes {
-		w := start(f.admin, repairs.PlanOpID, `{"fixer_id":"`+ars+`"}`)
-		require.Equal(t, http.StatusAccepted, w.Code, name+" admin, Audible read-status: "+w.Body.String())
-	}
 }
 
 // TestPlanResultParams_NamingATargetUserNeedsUsersManage: a plan whose params

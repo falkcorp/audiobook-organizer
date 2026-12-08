@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_duration.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5b0a0f4e-2f0e-4a54-9f5b-8f0c0c2f6a11
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package acoustid
 
@@ -29,8 +29,9 @@ func (p *Plugin) durationRepairNative(d KindDeps, sched func(tasks.Kind) *tasks.
 	// its book aggregate; the fpidx rows the index hook writes inside the call are
 	// fingerprint_index, declared on top of the row (seams.d/F5-05.md).
 	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...)
-	// HEAD Drop: no checkpoint is kept or read.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): the scope is files with a fingerprint
+	// but zero duration, so rows already repaired drop out of a re-run; writes set values.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = fingerprintKey
 	c.Timeout = 6 * time.Hour

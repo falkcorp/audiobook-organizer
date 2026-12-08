@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_lsh.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1424c98c-df69-4ed6-b47b-b008743b5cb1
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package acoustid
 
@@ -28,8 +28,9 @@ func (p *Plugin) lshBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 	// are fingerprint_index, which the table row does not name; it is declared
 	// here on top of the row (seams.d/F5-05.md). HEAD declares no Writes.
 	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...)
-	// HEAD Drop: the body keeps no checkpoint and reads none; the pass is idempotent.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): the pass is idempotent, and rows
+	// HasLSHIndex already covers are skipped on a re-run.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = fingerprintKey
 	c.Timeout = 2 * time.Hour

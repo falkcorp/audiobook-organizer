@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/markers.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: b4e81d27-6c3f-4a90-8d52-1f07a9c6e3b5
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package m4
 
@@ -41,11 +41,11 @@ func (m *Migration) stepPause(ctx context.Context, kv storage.KV, w *datamigrate
 			}
 			m.markers.Add(1)
 			w.Count(OutcomePause)
-			return w.Delete(kv.Key)
+			return m.importedRow(w, kv.Key)
 		}
 	}
 	w.Count(OutcomeMarkerCleared)
-	return w.Delete(kv.Key)
+	return m.droppedRow(w, kv.Key)
 }
 
 // stepStandDown imports the scan stand-down marker for the converted scan
@@ -72,17 +72,17 @@ func (m *Migration) stepStandDown(ctx context.Context, kv storage.KV, w *datamig
 			}
 			m.markers.Add(1)
 			w.Count(OutcomeStandDown)
-			return w.Delete(kv.Key)
+			return m.importedRow(w, kv.Key)
 		}
 	}
 	w.Count(OutcomeMarkerCleared)
-	return w.Delete(kv.Key)
+	return m.droppedRow(w, kv.Key)
 }
 
 func (m *Migration) quarantineOne(kv storage.KV, w *datamigrate.StepWriter, reason string) error {
 	m.logger.Warn("m4: a row is quarantined", "key", string(kv.Key), "reason", reason)
 	m.rowsQuarantined.Add(1)
-	return w.Quarantine(kv.Key, kv.Value, reason)
+	return m.setAside(w, kv.Key, kv.Value, reason)
 }
 
 // stepBucket handles one op:batch: row. HEAD keeps a debounce bucket as one row
@@ -140,7 +140,7 @@ func (m *Migration) stepBucket(ctx context.Context, kv storage.KV, w *datamigrat
 	case tg.Rule == kindrename.RuleRetired:
 		// A retired kind's pending starts would start nothing.
 		for _, row := range rows {
-			if err := w.Delete(row.Key); err != nil {
+			if err := m.droppedRow(w, row.Key); err != nil {
 				return err
 			}
 		}
@@ -175,7 +175,7 @@ func (m *Migration) stepBucket(ctx context.Context, kv storage.KV, w *datamigrat
 		return err
 	}
 	for _, row := range good {
-		if err := w.Delete(row.Key); err != nil {
+		if err := m.importedRow(w, row.Key); err != nil {
 			return err
 		}
 	}

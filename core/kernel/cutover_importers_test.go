@@ -61,7 +61,7 @@ func callAll(imp module.Importers) []error {
 // step that runs before the kernel bound the stores writes nowhere.
 func TestLateImporters_RefuseUntilBound(t *testing.T) {
 	var l lateImporters
-	for i, err := range callAll(l.values()) {
+	for i, err := range callAll(l.valuesFor("gcpd")) {
 		if !errors.Is(err, module.ErrImporterNotBound) {
 			t.Errorf("unbound call %d = %v, want ErrImporterNotBound", i, err)
 		}
@@ -69,7 +69,7 @@ func TestLateImporters_RefuseUntilBound(t *testing.T) {
 	// Binding only one importer leaves the other refusing.
 	c := &fakeConfigImporter{}
 	l.bind(c, nil)
-	errs := callAll(l.values())
+	errs := callAll(l.valuesFor("gcpd"))
 	if errs[0] != nil || errs[1] != nil || !errors.Is(errs[2], module.ErrImporterNotBound) || !errors.Is(errs[3], module.ErrImporterNotBound) {
 		t.Errorf("config bound, secrets not: %v", errs)
 	}
@@ -78,7 +78,7 @@ func TestLateImporters_RefuseUntilBound(t *testing.T) {
 	}
 	s := &fakeSecretsImporter{}
 	l.bind(nil, s)
-	errs = callAll(l.values())
+	errs = callAll(l.valuesFor("gcpd"))
 	if !errors.Is(errs[0], module.ErrImporterNotBound) || !errors.Is(errs[1], module.ErrImporterNotBound) || errs[2] != nil || errs[3] != nil {
 		t.Errorf("secrets bound, config not: %v", errs)
 	}
@@ -90,7 +90,7 @@ func TestLateImporters_RefuseUntilBound(t *testing.T) {
 // Values handed out before the bind see it: the Cutover func ran at P2.
 func TestLateImporters_BindReachesValuesHandedOutEarlier(t *testing.T) {
 	var l lateImporters
-	imp := l.values()
+	imp := l.valuesFor("gcpd")
 	c, s := &fakeConfigImporter{}, &fakeSecretsImporter{}
 	l.bind(c, s)
 	for i, err := range callAll(imp) {
@@ -282,7 +282,7 @@ func TestConfigBoot_AllowKeyRegenReachesTheImporters(t *testing.T) {
 		c.ConfigOptions = config.Options{Environ: tc.env}
 		c.StateDirDefault = h.state
 		k := h.mustBoot(c)
-		if got := k.importers().values().AllowKeyRegen(); got != tc.want {
+		if got := k.importers().valuesFor("gcpd").AllowKeyRegen(); got != tc.want {
 			t.Errorf("env %v: Importers.AllowKeyRegen = %v, want %v", tc.env, got, tc.want)
 		}
 		h.close(k)
@@ -294,7 +294,7 @@ func TestConfigBoot_AllowKeyRegenReachesTheImporters(t *testing.T) {
 // a free key or an unregistered one.
 func TestLateImporters_OperatorSet(t *testing.T) {
 	l := &lateImporters{}
-	imp := l.values()
+	imp := l.valuesFor("gcpd")
 	if by, set := imp.OperatorSet("core.auth.oidc.providers"); set || by != "" {
 		t.Fatalf("unbound OperatorSet = %q, %v; want \"\", false", by, set)
 	}

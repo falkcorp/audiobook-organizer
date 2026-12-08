@@ -1,7 +1,7 @@
 // file: internal/server/diagnostics_ai_ops.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 5c8f2a91-3d6e-4b07-9e14-8a2f7c0d3b56
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // diagnostics_ai_ops registers the diagnostics.ai-analyze OperationDef, which
 // replaces the bare goroutine in handlers.SubmitAI that used to mint a legacy
@@ -19,10 +19,8 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -62,10 +60,10 @@ func diagnosticsAICore(ctx context.Context, p handlers.DiagnosticsAIOpParams, en
 	// Fail loudly instead of the old nil-parser branch, which marked the
 	// operation completed with a "pending-<opID>" batch id and no
 	// results — a run that reported success having submitted nothing.
-	if config.AppConfig.OpenAIAPIKey == "" || !config.AppConfig.EnableAIParsing {
+	parser, enabled := batchSubmitParser()
+	if !enabled {
 		return nil, fmt.Errorf("diagnostics.ai-analyze: OpenAI batch submission is not enabled")
 	}
-	parser := ai.NewOpenAIParser(&config.AppConfig, config.AppConfig.OpenAIAPIKey, config.AppConfig.EnableAIParsing)
 
 	env.progress(10, 100, "Generating export data")
 	allBooks, err := env.Store.CollectDiagnosticsBooks()
@@ -158,11 +156,7 @@ func diagnosticsAICore(ctx context.Context, p handlers.DiagnosticsAIOpParams, en
 type headDiagnosticsAIStore struct{ s *Server }
 
 func (h headDiagnosticsAIStore) CollectDiagnosticsBooks() ([]database.BookCore, error) {
-	ds := h.s.diagnosticsService
-	if ds == nil {
-		ds = diagnostics.NewService(h.s.storeForWiring(), nil, config.AppConfig.ITunes.LibraryReadPath)
-	}
-	return ds.CollectAllBooks()
+	return h.s.diagnosticsServiceOrNew().CollectAllBooks()
 }
 
 // diagnosticsAIDef is HEAD's definition. Its Run is the v2 shell.
@@ -252,8 +246,4 @@ func countJSONLRequests(jsonlData []byte) int {
 		count++
 	}
 	return count
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterDiagnosticsAIOp(reg) })
 }

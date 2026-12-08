@@ -1,7 +1,7 @@
 // file: internal/server/batch_save_op.go
-// version: 1.16.0
+// version: 1.16.2
 // guid: 3f2a1b4c-5d6e-7f8a-9b0c-1d2e3f4a5b6c
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 //
 // batch_save_op registers the "metadata.batch-save" v2 OperationDef.
 // The HTTP handler batchWriteBackAudiobooks creates a v1 op record for
@@ -319,16 +319,18 @@ func (h headBatchSave) OrganizeAfterWriteBack(bookID, operationID string) (bool,
 // dbReporter.Log holds logMu, so this is safe from the worker pool.
 func (s *Server) batchSaveDef() opsregistry.OperationDef {
 	return opsregistry.OperationDef{
-		ID:                batchSaveOpID,
-		Liveness:          opsregistry.LivenessRunItems,
-		Plugin:            "metadata",
-		DisplayName:       "Batch Save to Files",
-		Description:       "Write metadata from database back to audio file tags for a set of books, with optional re-organize.",
-		DefaultPriority:   opsregistry.PriorityNormal,
-		Cancellable:       true,
-		Isolate:           false,
-		Timeout:           4 * time.Hour,
-		ResumePolicy:      opsregistry.ResumeDrop,
+		ID:              batchSaveOpID,
+		Liveness:        opsregistry.LivenessRunItems,
+		Plugin:          "metadata",
+		DisplayName:     "Batch Save to Files",
+		Description:     "Write metadata from database back to audio file tags for a set of books, with optional re-organize.",
+		DefaultPriority: opsregistry.PriorityNormal,
+		Cancellable:     true,
+		Isolate:         false,
+		Timeout:         4 * time.Hour,
+		// ResumeRequeue: books already written are skipped unless force is set, tag writes
+		// are set-values, and organize adopts a book that already landed, so a re-run is safe.
+		ResumePolicy:      opsregistry.ResumeRequeue,
 		ConcurrencyKey:    batchSaveOpID,
 		MergeQueuedParams: mergeBatchSaveQueuedParams,
 		SummarizeQueued:   summarizeBatchSaveQueued,
@@ -359,7 +361,9 @@ func (s *Server) RegisterBatchSaveToFilesOp(reg *opsregistry.Registry) error {
 
 // batchSaveNative is the native books.metadata.batch-save kind. HEAD runs it only
 // live (no preview), so a Preview run is refused. Its pool is HEAD's file-write
-// worker count (writeBackWorkers); HEAD never checkpoints it (ResumeDrop).
+// worker count (writeBackWorkers); it keeps no checkpoint, so after a restart it
+// re-runs from the start, which skips books already written (UpdatedAt <=
+// LastWrittenAt) unless force is set, and rewrites identical tags if it is.
 func (s *Server) batchSaveNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(batchSaveOpID)
 	c := t7Common(s.batchSaveDef(), sched)
@@ -392,8 +396,4 @@ func (s *Server) batchSaveNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sche
 			})
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterBatchSaveToFilesOp(reg) })
 }

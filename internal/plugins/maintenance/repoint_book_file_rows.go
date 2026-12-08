@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/repoint_book_file_rows.go
-// version: 1.5.7
+// version: 1.5.9
 // guid: 9f2c4e71-3b8a-4d06-a5e2-7c1d8b6f0a39
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.repoint-book-file-rows.
 //
@@ -68,9 +68,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -205,14 +203,6 @@ type rbfReport struct {
 	After     []rbfBookState `json:"books_after,omitempty"`
 }
 
-func (r *rbfReport) summary() string {
-	mode := "LIVE"
-	if r.DryRun {
-		mode = "DRY RUN"
-	}
-	return fmt.Sprintf("%s: %d planned, %d refused, %d repointed, %d failed", mode, r.Planned, r.Refused, r.Repointed, r.Failed)
-}
-
 // rbfStore is the narrow store the op needs. Every method is on
 // database.Store, so a Store-embedding decorator satisfies it.
 //
@@ -264,57 +254,6 @@ const rbfHelp = "Repoints named MISSING book_file rows at a file on disk that no
 	"A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row " +
 	"first. Never deletes anything and never touches files. DRY-RUN BY DEFAULT: {\"dry_run\":false} to write."
 
-func (p *Plugin) repointBookFileRowsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              rbfOpID,
-		Preview:         sdk.PreviewSpec{Params: rbfParams{}},
-		DisplayName:     "Repoint missing book_file rows at a named file",
-		Description:     rbfHelp,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  rbfOpID,
-		Writes:          []sdk.Resource{sdk.ResBookFiles},
-		// A re-run is safe: a repointed row's file is present, so it is refused
-		// at the old-path-missing gate.
-		ResumePolicy: sdk.ResumeDrop,
-		Cancellable:  true,
-		Liveness:     sdk.LivenessManual,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runRepointBookFileRows,
-	}
-}
-
-func (p *Plugin) runRepointBookFileRows(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params rbfParams
-	if err := decodeStrictParams(raw, &params); err != nil {
-		return fmt.Errorf("%s: decode params: %w", rbfOpName, err)
-	}
-	if _, err := params.dryRun(); err != nil {
-		return err
-	}
-	ops := p.deps.OpsStore()
-	if ops == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	store, ok := any(ops).(rbfStore)
-	if !ok {
-		return fmt.Errorf("%s: store cannot repoint book_file rows; refusing to run", rbfOpName)
-	}
-	// Fail closed: without resolvable iTunes roots the op cannot prove a path
-	// is outside them.
-	roots, err := itunesProtectedRoots()
-	if err != nil {
-		return fmt.Errorf("%s: resolve iTunes roots: %w", rbfOpName, err)
-	}
-	report, runErr := repointBookFileRows(ctx, rbfEnv{store: store, itunesRoots: roots, scan: p.deps}, params, reporter)
-	if report != nil {
-		if sErr := registry.ReporterSetResult(reporter, report); sErr != nil {
-			reporter.Logger().Warn(rbfOpName+": result not persisted", "err", sErr)
-		}
-		reporter.Logger().Info(rbfOpName+" complete", "summary", report.summary())
-	}
-	return runErr
-}
-
 // rbfClaims maps each cleaned new_path in the request to the IDs of every row
 // holding it, from ONE pass over every row's core. Missing rows count: a row
 // flagged missing still names the path.
@@ -339,25 +278,6 @@ func rbfClaims(allCores func() ([]database.BookFileCore, error), want map[string
 		}
 	}
 	return claims, nil
-}
-
-// repointBookFileRows plans every repoint and, on a live run, applies the
-// planned ones. The list is hand-picked and small (rbfMaxRepoints), so it runs
-// sequentially; the one whole-library read is the claim pass, done once per
-// phase.
-func repointBookFileRows(ctx context.Context, env rbfEnv, params rbfParams, reporter sdk.Reporter) (*rbfReport, error) {
-	if env.allCores == nil {
-		store := env.store
-		env.allCores = func() ([]database.BookFileCore, error) {
-			return database.AllBookFilesCoreIncludingRetired(store)
-		}
-	}
-	core := t6g6HeadEnv(reporter, false)
-	// The progress hook keeps HEAD's "progress not recorded" warning, which
-	// the generic hook would drop with the error.
-	core.Progress = func(done, total int, msg string) { rbfProgress(reporter, done, total, msg) }
-	core.StandDown = t6g6HeadStandDown(env.scan, reporter)
-	return repointBookFileRowsCore(ctx, env, params, core)
 }
 
 // rbfKind is rule R3's kind for the def above.
@@ -405,7 +325,7 @@ func (p *Plugin) repointBookFileRowsNative(deps t6g6Deps, sched func(tasks.Kind)
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
 	// A re-run is safe: a repointed row's file is present, so it is refused at
 	// the old-path-missing gate.
-	c.Resume = tasks.ResumeDrop
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books." + rbfOpID)
 	return tasks.Task(rbfKind, tasks.TaskSpec[json.RawMessage, rbfReport]{
@@ -589,16 +509,6 @@ func repointBookFileRowsCore(ctx context.Context, env rbfEnv, params rbfParams, 
 
 	report.After = rbfBookStates(env.store, touched)
 	return report, nil
-}
-
-// rbfProgress stamps liveness. A failed progress write is logged, not fatal.
-func rbfProgress(reporter sdk.Reporter, done, total int, msg string) {
-	if reporter == nil {
-		return
-	}
-	if err := reporter.UpdateProgress(done, total, msg); err != nil {
-		reporter.Logger().Warn(rbfOpName+": progress not recorded", "err", err)
-	}
 }
 
 // rbfIsITunes reports whether p is under a configured iTunes root or the frozen

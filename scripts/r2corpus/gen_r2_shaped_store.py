@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/gen_r2_shaped_store.py
-# version: 0.1.0
+# version: 0.2.1
 # guid: e8d41b7a-52c9-4f06-9a3e-1b70c6d2f485
-# last-edited: 2026-11-28
+# last-edited: 2026-12-07
 """Generate the R2-shaped production store: the frozen R2 fixture grown to P1 scale.
 
 ``internal/books/testdata/r2store`` is the store the R2 release leaves behind, frozen
@@ -23,10 +23,13 @@ The script:
    out);
 3. builds and runs the Go row writer (``scripts/r2corpus/shapedr2``, build tag
    ``r2corpus_shaped_r2``), which clones the fixture's own entity groups (an
-   activity entry with its index rows, an operation with its run, index, event and
-   progress rows) until each family reaches its P1 count at ``--scale``;
-   identity is not among them: the R2 cutover moved it into core's ``c/auth/``,
-   which the row writer never writes;
+   activity entry with its index rows) until each family reaches its P1 count at
+   ``--scale``, and its tasks stage, which grows core's ``c/tasks/`` keyspace to
+   the P1 operation families: M4 imported every HEAD operation into core as a
+   run, so the fixture holds runs and no ``opv2:``/``opv3:`` row, and the stage
+   clones its terminal runs through core's own importer (``tasks_stage`` in the
+   report). Identity is not among them: the R2 cutover moved it into core's
+   ``c/auth/``, which the row writer never writes;
 4. runs the identity stage, ``TestShapedR2Identity_Mint`` (internal/books): it
    boots the composition on the store and mints the API keys P1 holds beyond the
    fixture's through core's own ``AdminCreateAPIKey``, then prunes what the boots
@@ -47,8 +50,9 @@ The script:
    because no R2 writer ever wrote a row of it, its P1 key count and its share of
    the P1 bytes (what the shaped store lacks of production, in numbers).
 
-The fixture's rows are never deleted, and nothing under ``c/`` (core's keyspace) or
-in a sidecar file is written. ``--scale`` is for local runs and the job's fast cell;
+The fixture's rows are never deleted, and nothing under ``c/`` (core's keyspace) is
+written except the tasks stage's ``c/tasks/`` rows, which core's importer builds;
+no sidecar file is written. ``--scale`` is for local runs and the job's fast cell;
 the job's full run uses scale 1.
 """
 
@@ -143,13 +147,25 @@ def load_counts(path: pathlib.Path) -> list[dict]:
         raise GenerateError(f"{path}: no families")
     seen = set()
     for f in fams:
-        if not isinstance(f, dict) or set(f) != {"prefix", "keys", "raw_key_bytes", "raw_value_bytes"}:
-            raise GenerateError(f"{path}: a family row is not {{prefix, keys, raw_key_bytes, raw_value_bytes}}: {f!r}")
+        if not isinstance(f, dict) or set(f) != {
+            "prefix",
+            "keys",
+            "raw_key_bytes",
+            "raw_value_bytes",
+        }:
+            raise GenerateError(
+                f"{path}: a family row is not {{prefix, keys, raw_key_bytes, raw_value_bytes}}: {f!r}"
+            )
         if not f["prefix"] or f["prefix"] in seen:
             raise GenerateError(f"{path}: empty or repeated prefix {f['prefix']!r}")
         seen.add(f["prefix"])
-        if any(not isinstance(f[k], int) or f[k] < 0 for k in ("keys", "raw_key_bytes", "raw_value_bytes")):
-            raise GenerateError(f"{path}: {f['prefix']} has a count that is not a non-negative integer")
+        if any(
+            not isinstance(f[k], int) or f[k] < 0
+            for k in ("keys", "raw_key_bytes", "raw_value_bytes")
+        ):
+            raise GenerateError(
+                f"{path}: {f['prefix']} has a count that is not a non-negative integer"
+            )
     return fams
 
 
@@ -205,12 +221,26 @@ def run_identity_stage(go: str, store: pathlib.Path, scale: float, out_json: pat
     env["R2STORE_SHAPED_IDENTITY_STORE"] = str(store)
     env["R2STORE_SHAPED_IDENTITY_SCALE"] = repr(float(scale))
     env["R2STORE_SHAPED_IDENTITY_OUT"] = str(out_json)
-    cmd = [go, "test", f"./{BOOKS_REL}/", "-run", f"^{IDENTITY_TEST}$", "-count=1", "-v", "-timeout", "20m"]
-    proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    cmd = [
+        go,
+        "test",
+        f"./{BOOKS_REL}/",
+        "-run",
+        f"^{IDENTITY_TEST}$",
+        "-count=1",
+        "-v",
+        "-timeout",
+        "20m",
+    ]
+    proc = subprocess.run(
+        cmd, cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
     if proc.returncode != 0:
         raise GenerateError(f"the identity stage exited {proc.returncode}:\n{proc.stdout[-4000:]}")
     if f"--- PASS: {IDENTITY_TEST} " not in proc.stdout:
-        raise GenerateError(f"the identity stage did not run and pass (skipped, renamed or removed?):\n{proc.stdout[-2000:]}")
+        raise GenerateError(
+            f"the identity stage did not run and pass (skipped, renamed or removed?):\n{proc.stdout[-2000:]}"
+        )
     return json.loads(out_json.read_text(encoding="utf-8"))
 
 
@@ -218,6 +248,11 @@ def run_identity_stage(go: str, store: pathlib.Path, scale: float, out_json: pat
 # composition (never runs it), which writes a few activity entries of its own.
 STAGE_MAY_ADD = ("act:",)
 STAGE_MAX_ADDED = 100
+# The c/tasks/ families the identity stage's boot may add to. It builds the
+# composition, never runs it, so no run starts; the kernel stores the definition
+# snapshot of each kind the build registers that the fixture's did not
+# (core/kernel/tasks.go upsertDefinitions).
+TASKS_STAGE_MAY_ADD = ("c/tasks/def",)
 
 
 def fold_stage_counts(report: dict, scan: dict) -> list[str]:
@@ -243,6 +278,28 @@ def fold_stage_counts(report: dict, scan: dict) -> list[str]:
             problems.append(f"{fam['prefix']} lost {-delta} keys in the identity stage")
         elif delta and not (fam["prefix"].startswith(STAGE_MAY_ADD) and delta <= STAGE_MAX_ADDED):
             problems.append(f"{fam['prefix']} gained {delta} keys in the identity stage")
+    # core's c/tasks/ families, the tasks stage's report, the same way.
+    tasks = report["tasks_stage"]
+    by_family = {f["prefix"]: f for f in scan["tasks"]}
+    known = {f["family"] for f in tasks["families"]}
+    for name in sorted(by_family.keys() - known):
+        tasks["families"].append(
+            {"family": name, "fixture_keys": 0, "generated_keys": 0, "keys": 0}
+        )
+    for fam in tasks["families"]:
+        now = by_family.get(fam["family"], {}).get("keys", 0)
+        delta = now - fam["keys"]
+        fam["keys_generated"] = fam["keys"]
+        fam["stage_added_keys"] = delta
+        fam["keys"] = now
+        if fam.get("p1"):
+            fam["deviation"] = fam["target_keys"] - now
+        if delta < 0:
+            problems.append(f"{fam['family']} lost {-delta} keys in the identity stage")
+        elif delta and not (
+            fam["family"].startswith(TASKS_STAGE_MAY_ADD) and delta <= STAGE_MAX_ADDED
+        ):
+            problems.append(f"{fam['family']} gained {delta} keys in the identity stage")
     return problems
 
 
@@ -252,9 +309,12 @@ def record_invalid_json(report: dict, fixture_scan: dict, store_scan: dict) -> l
     store after the identity stage, with both totals. Returns the problems: a
     family holding more torn values than the fixture did. The fixture plants a
     torn row on purpose; a store with more has cloned one, which P1 never held."""
-    before = {f["prefix"]: f.get("invalid_json", 0) for f in fixture_scan["families"]}
+    before = {
+        f["prefix"]: f.get("invalid_json", 0)
+        for f in fixture_scan["families"] + fixture_scan["tasks"]
+    }
     fams, problems = [], []
-    for f in store_scan["families"]:
+    for f in store_scan["families"] + store_scan["tasks"]:
         now, was = f.get("invalid_json", 0), before.get(f["prefix"], 0)
         if now or was:
             fams.append({"prefix": f["prefix"], "fixture": was, "store": now})
@@ -262,7 +322,9 @@ def record_invalid_json(report: dict, fixture_scan: dict, store_scan: dict) -> l
             problems.append(f"{f['prefix']} holds {now} torn values, the fixture {was}")
     report["invalid_json"] = {
         "fixture": sum(before.values()),
-        "store": sum(f.get("invalid_json", 0) for f in store_scan["families"]),
+        "store": sum(
+            f.get("invalid_json", 0) for f in store_scan["families"] + store_scan["tasks"]
+        ),
         "families": fams,
     }
     return problems
@@ -271,16 +333,23 @@ def record_invalid_json(report: dict, fixture_scan: dict, store_scan: dict) -> l
 def scan_store(exe: pathlib.Path, pebble_dir: pathlib.Path, out_json: pathlib.Path) -> dict:
     proc = subprocess.run(
         [str(exe), "-mode", "scan", "-store", str(pebble_dir), "-report", str(out_json)],
-        cwd=REPO_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        cwd=REPO_ROOT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
     )
     if proc.returncode != 0:
-        raise GenerateError(f"the row writer's scan exited {proc.returncode}:\n{proc.stderr[-4000:]}")
+        raise GenerateError(
+            f"the row writer's scan exited {proc.returncode}:\n{proc.stderr[-4000:]}"
+        )
     return json.loads(out_json.read_text(encoding="utf-8"))
 
 
 def build_row_writer(go: str, dest: pathlib.Path) -> pathlib.Path:
     exe = dest / "shapedr2"
-    subprocess.run([go, "build", "-tags", SHAPED_TAG, "-o", str(exe), SHAPED_PKG], cwd=REPO_ROOT, check=True)
+    subprocess.run(
+        [go, "build", "-tags", SHAPED_TAG, "-o", str(exe), SHAPED_PKG], cwd=REPO_ROOT, check=True
+    )
     return exe
 
 
@@ -290,7 +359,9 @@ def strip_line(ident: dict) -> str:
     a stage report without the record is refused."""
     strip = (ident.get("upgrade_boot") or {}).get("gap_fill_strip")
     if not strip:
-        raise GenerateError("the identity stage recorded nothing about the gap-fill strip (identity_stage.upgrade_boot.gap_fill_strip)")
+        raise GenerateError(
+            "the identity stage recorded nothing about the gap-fill strip (identity_stage.upgrade_boot.gap_fill_strip)"
+        )
     if strip.get("exercised"):
         return f"gap-fill strip: {strip['result']}"
     return f"gap-fill strip: strip not exercised in the upgrade boot ({strip['result']}); the store lacks {strip['fixture_lacks']}"
@@ -300,7 +371,10 @@ def print_report(report: dict, skipped: list[dict], out=None) -> None:
     out = out or sys.stdout
     fams = report["families"]
     print(f"R2-shaped store at scale {report['scale']}: {len(fams)} families", file=out)
-    print(f"{'family':40} {'disposition':>11} {'target':>12} {'fixture':>8} {'generated':>12} {'keys':>12}", file=out)
+    print(
+        f"{'family':40} {'disposition':>11} {'target':>12} {'fixture':>8} {'generated':>12} {'keys':>12}",
+        file=out,
+    )
     for f in fams:
         print(
             f"{f['prefix']:40} {f['disposition']:>11} {f['target_keys']:>12} {f['fixture_keys']:>8} "
@@ -309,6 +383,23 @@ def print_report(report: dict, skipped: list[dict], out=None) -> None:
         )
         for note in f.get("notes") or []:
             print(f"{'':40}   note: {note}", file=out)
+    tasks = report["tasks_stage"]
+    print(
+        f"tasks stage (core's c/tasks/): {tasks['templates']} template runs, "
+        f"{tasks['skipped_templates']} skipped as torn",
+        file=out,
+    )
+    print(
+        f"{'family':40} {'p1':>24} {'target':>12} {'fixture':>8} {'generated':>12} {'keys':>12}",
+        file=out,
+    )
+    for f in tasks["families"]:
+        p1 = "+".join(f.get("p1") or []) or "follows runs"
+        print(
+            f"{f['family']:40} {p1:>24} {f.get('target_keys', 0):>12} {f['fixture_keys']:>8} "
+            f"{f['generated_keys']:>12} {f['keys']:>12}",
+            file=out,
+        )
     ident = report["identity_stage"]
     print(
         f"identity (core's c/auth/): apikey: P1 {ident['p1_keys']}, target {ident['target_keys']}, "
@@ -319,9 +410,11 @@ def print_report(report: dict, skipped: list[dict], out=None) -> None:
     print(strip_line(ident), file=out)
     print(f"skipped families ({len(skipped)}):", file=out)
     for s in skipped:
-        print(f"  {s['prefix']:40} p1 keys {s['p1_keys']:>8}  p1 byte share {s['p1_byte_share']:.6f}", file=out)
+        print(
+            f"  {s['prefix']:40} p1 keys {s['p1_keys']:>8}  p1 byte share {s['p1_byte_share']:.6f}",
+            file=out,
+        )
     print(f"fixture keys outside every family, left as they were: {report['other_keys']}", file=out)
-
 
 
 def generate(args: argparse.Namespace) -> tuple[dict, list[dict]]:
@@ -337,7 +430,9 @@ def generate(args: argparse.Namespace) -> tuple[dict, list[dict]]:
     if problems:
         shown = "\n  ".join(problems[:20])
         more = f"\n  ... and {len(problems) - 20} more" if len(problems) > 20 else ""
-        raise GenerateError(f"the R2 fixture {fixture} does not match {args.fixture_manifest}:\n  {shown}{more}")
+        raise GenerateError(
+            f"the R2 fixture {fixture} does not match {args.fixture_manifest}:\n  {shown}{more}"
+        )
 
     out.mkdir(parents=True, exist_ok=True)
     shutil.copytree(fixture, out, dirs_exist_ok=True)
@@ -349,11 +444,17 @@ def generate(args: argparse.Namespace) -> tuple[dict, list[dict]]:
         exe = build_row_writer(args.go, tmp_dir)
         fixture_scan = scan_store(exe, out / PEBBLE_REL, tmp_dir / "fixture_scan.json")
         cmd = [
-            str(exe), "-mode", "generate",
-            "-store", str(out / PEBBLE_REL),
-            "-counts", str(counts),
-            "-scale", repr(float(args.scale)),
-            "-report", str(tmp_dir / "report.json"),
+            str(exe),
+            "-mode",
+            "generate",
+            "-store",
+            str(out / PEBBLE_REL),
+            "-counts",
+            str(counts),
+            "-scale",
+            repr(float(args.scale)),
+            "-report",
+            str(tmp_dir / "report.json"),
         ]
         if args.workers:
             cmd += ["-workers", str(args.workers)]
@@ -361,18 +462,27 @@ def generate(args: argparse.Namespace) -> tuple[dict, list[dict]]:
             cmd += ["-settle=false"]
         # Its stdout is the report (read from the file); its stderr is Pebble's
         # recovery log, shown only when it fails.
-        proc = subprocess.run(cmd, cwd=REPO_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        proc = subprocess.run(
+            cmd, cwd=REPO_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+        )
         if proc.returncode != 0:
             raise GenerateError(f"the row writer exited {proc.returncode}:\n{proc.stderr[-4000:]}")
         report = json.loads((tmp_dir / "report.json").read_text(encoding="utf-8"))
-        report["identity_stage"] = run_identity_stage(args.go, out, args.scale, tmp_dir / "identity.json")
+        report["identity_stage"] = run_identity_stage(
+            args.go, out, args.scale, tmp_dir / "identity.json"
+        )
         store_scan = scan_store(exe, out / PEBBLE_REL, tmp_dir / "scan.json")
         problems = fold_stage_counts(report, store_scan)
         if problems:
-            raise GenerateError("the identity stage changed the grown families:\n  " + "\n  ".join(problems))
+            raise GenerateError(
+                "the identity stage changed the grown families:\n  " + "\n  ".join(problems)
+            )
         problems = record_invalid_json(report, fixture_scan, store_scan)
         if problems:
-            raise GenerateError("the generated store holds torn values the fixture did not:\n  " + "\n  ".join(problems))
+            raise GenerateError(
+                "the generated store holds torn values the fixture did not:\n  "
+                + "\n  ".join(problems)
+            )
 
     report["pruned_after_boot"] = prune_to_kept(out)
     entries = store_files(out, exclude=frozenset({STORE_MANIFEST}))
@@ -389,12 +499,27 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--counts", default=str(DEFAULT_COUNTS), help="p1_counts.json")
     p.add_argument("--out", required=True, help="directory to write the store to (empty or absent)")
-    p.add_argument("--scale", type=float, default=1.0, help="fraction of the P1 counts (the job's fast cell uses 0.1)")
+    p.add_argument(
+        "--scale",
+        type=float,
+        default=1.0,
+        help="fraction of the P1 counts (the job's fast cell uses 0.1)",
+    )
     p.add_argument("--fixture", default=str(FIXTURE_DIR), help="the frozen R2 store")
-    p.add_argument("--fixture-manifest", default=str(FIXTURE_MANIFEST), help="r2store.json, the fixture's file list")
+    p.add_argument(
+        "--fixture-manifest",
+        default=str(FIXTURE_MANIFEST),
+        help="r2store.json, the fixture's file list",
+    )
     p.add_argument("--report", help="also write the generator's counts-only JSON report here")
-    p.add_argument("--workers", type=int, default=0, help="concurrent batch writers (default: one per CPU)")
-    p.add_argument("--no-settle", action="store_true", help="skip the row writer's final full-range compaction: the store keeps the bulk load's compaction debt (reproduces the stop-time finding in the PR; never used by the job)")
+    p.add_argument(
+        "--workers", type=int, default=0, help="concurrent batch writers (default: one per CPU)"
+    )
+    p.add_argument(
+        "--no-settle",
+        action="store_true",
+        help="skip the row writer's final full-range compaction: the store keeps the bulk load's compaction debt (reproduces the stop-time finding in the PR; never used by the job)",
+    )
     p.add_argument("--go", default=os.environ.get("GO", "go"), help="the go command")
     args = p.parse_args(argv)
     if args.scale <= 0:
@@ -405,7 +530,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"gen_r2_shaped_store: {e}", file=sys.stderr)
         return 1
     except subprocess.CalledProcessError as e:
-        print(f"gen_r2_shaped_store: {' '.join(map(str, e.cmd))} exited {e.returncode}", file=sys.stderr)
+        print(
+            f"gen_r2_shaped_store: {' '.join(map(str, e.cmd))} exited {e.returncode}",
+            file=sys.stderr,
+        )
         return 1
     print_report(report, skipped)
     return 0

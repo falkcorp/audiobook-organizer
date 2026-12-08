@@ -1,11 +1,12 @@
 // file: internal/dedup/merge_journaled.go
-// version: 1.14.0
+// version: 1.15.0
 // guid: 1d7c3e58-4a09-42b6-8f31-5c0e9b247a63
-// last-edited: 2026-11-17
+// last-edited: 2026-12-06
 
 package dedup
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -53,10 +54,16 @@ import (
 // snapshots, which is harmless: step 4 looks for the EARLIEST snapshot after
 // the baseline, so later ones cannot displace it.
 func (de *Engine) MergeJournaled(candidateID int64, aID, bID, keepID, tag string) (*merge.Result, string, error) {
+	return de.mergeJournaled(context.Background(), candidateID, aID, bID, keepID, tag)
+}
+
+// mergeJournaled is MergeJournaled with each write through ctx's gate
+// (write_gate.go).
+func (de *Engine) mergeJournaled(ctx context.Context, candidateID int64, aID, bID, keepID, tag string) (*merge.Result, string, error) {
 	if aID == "" || bID == "" {
 		return nil, "", fmt.Errorf("merge-journaled: both book ids are required")
 	}
-	result, keys, err := de.MergeBooksJournaled(candidateID, []string{aID, bID}, keepID, tag)
+	result, keys, err := de.mergeBooksJournaled(ctx, candidateID, []string{aID, bID}, keepID, tag)
 	journalKey := ""
 	if len(keys) > 0 {
 		journalKey = keys[0]
@@ -69,35 +76,50 @@ var journaledMergeLog = logger.New("dedup.merge-journaled")
 // putJournal writes one auto-merge journal entry, replacing whatever is at its
 // key (see Engine.journalPut). Only the post-merge patch uses it: a row's first
 // write goes through createJournal, which never replaces another merge's row.
-func (de *Engine) putJournal(e database.AutoMergeJournalEntry) (string, error) {
-	if de.journalPut != nil {
-		return de.journalPut(e)
-	}
-	return de.embedStore.PutAutoMergeJournalEntry(e)
+func (de *Engine) putJournal(ctx context.Context, e database.AutoMergeJournalEntry) (string, error) {
+	return gatedValue(ctx, WritePutMergeJournal, embSubject(e.Key), func() (string, error) {
+		if de.journalPut != nil {
+			return de.journalPut(e)
+		}
+		return de.embedStore.PutAutoMergeJournalEntry(e)
+	})
 }
 
 // createJournal writes a provisional row only if its key is free. created=false
 // means another row holds the key and nothing was written. The journalPut seam,
 // when set, takes the write (and always reports it created): a test that injects
 // a failure sees the same sequence of writes it always did.
-func (de *Engine) createJournal(e database.AutoMergeJournalEntry) (key string, created bool, err error) {
-	if de.journalPut != nil {
-		key, err = de.journalPut(e)
-		return key, err == nil, err
-	}
-	return de.embedStore.PutAutoMergeJournalEntryIfAbsent(e)
+func (de *Engine) createJournal(ctx context.Context, e database.AutoMergeJournalEntry) (key string, created bool, err error) {
+	err = gatedWrite(ctx, WriteCreateMergeJournal, embSubject(""), func() error {
+		if de.journalPut != nil {
+			var e2 error
+			key, e2 = de.journalPut(e)
+			created = e2 == nil
+			return e2
+		}
+		var e2 error
+		key, created, e2 = de.embedStore.PutAutoMergeJournalEntryIfAbsent(e)
+		return e2
+	})
+	return key, created, err
 }
 
 // closeJournal closes the provisional row e (written by this call, so e.Key and
 // e.RowID are set) unless the stored row is no longer the one this call wrote.
 // closed=false with a nil error means it was left alone for that reason.
-func (de *Engine) closeJournal(e database.AutoMergeJournalEntry, at int64) (closed bool, err error) {
-	if de.journalPut != nil {
-		e.AbortedAt = at
-		_, err = de.journalPut(e)
-		return err == nil, err
-	}
-	return de.embedStore.CloseAutoMergeJournalEntry(e.Key, e.RowID, at)
+func (de *Engine) closeJournal(ctx context.Context, e database.AutoMergeJournalEntry, at int64) (closed bool, err error) {
+	err = gatedWrite(ctx, WriteCloseMergeJournal, embSubject(e.Key), func() error {
+		if de.journalPut != nil {
+			e.AbortedAt = at
+			_, e2 := de.journalPut(e)
+			closed = e2 == nil
+			return e2
+		}
+		var e2 error
+		closed, e2 = de.embedStore.CloseAutoMergeJournalEntry(e.Key, e.RowID, at)
+		return e2
+	})
+	return closed, err
 }
 
 // journalNanos is the clock that stamps journal keys.
@@ -117,9 +139,9 @@ const provisionalKeyAttempts = 8
 // time the key it wanted is taken by another merge's row. It never replaces an
 // existing row. The returned entry carries the key it was stored at and the
 // MergedAt that key was made from.
-func (de *Engine) createProvisional(e database.AutoMergeJournalEntry) (database.AutoMergeJournalEntry, error) {
+func (de *Engine) createProvisional(ctx context.Context, e database.AutoMergeJournalEntry) (database.AutoMergeJournalEntry, error) {
 	for range provisionalKeyAttempts {
-		key, created, err := de.createJournal(e)
+		key, created, err := de.createJournal(ctx, e)
 		if err != nil {
 			return e, err
 		}
@@ -186,6 +208,12 @@ func journalSiblings(result *merge.Result, loserID string) []database.AutoMergeJ
 // offset by its index to keep the keys distinct (and chronologically ordered);
 // nothing reads MergedAt as anything but the key.
 func (de *Engine) MergeBooksJournaled(candidateID int64, bookIDs []string, keepID, tag string) (*merge.Result, []string, error) {
+	return de.mergeBooksJournaled(context.Background(), candidateID, bookIDs, keepID, tag)
+}
+
+// mergeBooksJournaled is MergeBooksJournaled with each write (the journal rows
+// and the merge itself) through ctx's gate (write_gate.go).
+func (de *Engine) mergeBooksJournaled(ctx context.Context, candidateID int64, bookIDs []string, keepID, tag string) (*merge.Result, []string, error) {
 	if de == nil || de.embedStore == nil || de.bookStore == nil || de.mergeService == nil {
 		return nil, nil, fmt.Errorf("merge-journaled: engine not fully initialised")
 	}
@@ -282,20 +310,37 @@ func (de *Engine) MergeBooksJournaled(candidateID int64, bookIDs []string, keepI
 			BaselinesRecorded: true,
 			Participants:      participants,
 		}
-		written, err := de.createProvisional(entry)
+		written, err := de.createProvisional(ctx, entry)
 		if err != nil {
 			// A provisional entry that cannot be written means this merge would
 			// be irreversible, which is a worse outcome than no merge at all.
 			// Entries already written for it are closed here when that can be
 			// proven harmless: the merge never started, so they describe nothing.
-			de.abortProvisional(provisional, "the next provisional entry could not be written")
+			de.abortProvisional(ctx, provisional, "the next provisional entry could not be written")
 			return nil, journalKeys, fmt.Errorf("merge-journaled: write provisional journal entry (merge skipped): %w", err)
 		}
 		journalKeys = append(journalKeys, written.Key)
 		provisional = append(provisional, written)
 	}
 
-	result, mergeErr := de.mergeService.MergeBooks(ids, keepID)
+	// One gated write for the whole merge: MergeBooks is one store call whose
+	// chain writes every member's book row, external ids, listening state, sync
+	// ids and the sibling-move journal (the MergeBooks row of the books gate).
+	var result *merge.Result
+	mergeCalled := false
+	mergeErr := gatedWrite(ctx, WriteMergeBooks, bookSubject(strings.Join(ids, ",")), func() error {
+		mergeCalled = true
+		var e error
+		result, e = de.mergeService.MergeBooks(ids, keepID)
+		return e
+	})
+	if mergeErr != nil && !mergeCalled {
+		// The gate refused the merge (fenced, Preview, outside the run's
+		// Effects): nothing was written, the same proof a read-only-phase
+		// refusal gives.
+		de.abortProvisional(ctx, provisional, "the run's write gate refused the merge")
+		return nil, journalKeys, fmt.Errorf("merge-journaled: merge books: %w", mergeErr)
+	}
 	if mergeErr != nil {
 		// A refusal from the merge's read-only phase proves it wrote nothing, so
 		// the entries describe a merge that never happened: close them, which
@@ -304,7 +349,7 @@ func (de *Engine) MergeBooksJournaled(candidateID int64, bookIDs []string, keepI
 		// part-way merge) may have written, so its entries stay provisional and
 		// keep pinning the one snapshot per book an operator would need.
 		if _, ok := errors.AsType[*merge.RefusedBeforeWriteError](mergeErr); ok {
-			de.abortProvisional(provisional, "the merge was refused before it wrote anything")
+			de.abortProvisional(ctx, provisional, "the merge was refused before it wrote anything")
 			return nil, journalKeys, fmt.Errorf("merge-journaled: merge books: %w", mergeErr)
 		}
 		// A merge that failed after its first write may have moved siblings.
@@ -382,7 +427,7 @@ func (de *Engine) MergeBooksJournaled(candidateID int64, bookIDs []string, keepI
 		// back with its state left on the flag holder and its ABS id still
 		// redirected there.
 		entry.SiblingJournalID = result.SiblingJournalID
-		if _, err := de.putJournal(entry); err != nil {
+		if _, err := de.putJournal(ctx, entry); err != nil {
 			// The merge is complete, so log rather than fail a done merge.
 			// The provisional entry stands and UnmergeAuto refuses it (it
 			// records no snapshot and no siblings); the loser is still
@@ -417,10 +462,10 @@ func (e *BaselineReadError) Unwrap() error { return e.Err }
 // wrote (its RowID): a different merge that took the key since is left alone. A
 // failure to close is logged and leaves the entry provisional, which is the safe
 // state: it keeps its pin and UnmergeAuto refuses it.
-func (de *Engine) abortProvisional(entries []database.AutoMergeJournalEntry, why string) {
+func (de *Engine) abortProvisional(ctx context.Context, entries []database.AutoMergeJournalEntry, why string) {
 	now := de.journalNanos()
 	for _, e := range entries {
-		closed, err := de.closeJournal(e, now)
+		closed, err := de.closeJournal(ctx, e, now)
 		switch {
 		case err != nil:
 			journaledMergeLog.Warn("merge-journaled: could not close a provisional journal entry for a merge that never wrote anything (candidate %d, winner %s, loser %s, %s); it stays provisional and keeps pinning one snapshot per book: %v",

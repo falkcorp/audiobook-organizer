@@ -1,7 +1,7 @@
 // file: internal/server/library_size_refresh_op.go
-// version: 1.2.0
+// version: 1.2.2
 // guid: 9f1c2d3e-4b5a-6c7d-8e9f-0a1b2c3d4e5f
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // library.size-refresh: walks the library root + import-path trees to
 // recompute physical on-disk sizes. Runs nightly via the maintenance
@@ -89,10 +89,12 @@ func (s *Server) librarySizeRefreshDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         2 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "library.size-refresh",
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead},
+		// ResumeRequeue: read-only, and the cache it fills is in memory, so a re-run after a
+		// restart is exactly what is wanted.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "library.size-refresh",
+		Permissions:    []auth.Permission{auth.PermSettingsManage},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead},
 		Run: func(ctx context.Context, _ json.RawMessage, reporter opsregistry.Reporter) error {
 			env := librarySizeRefreshEnv{t7Env: t7HeadEnv(reporter, true)}
 			if store := s.Ops(); store != nil {
@@ -127,8 +129,4 @@ func (s *Server) librarySizeRefreshNative(deps t7Deps, sched func(tasks.Kind) *t
 			return struct{}{}, librarySizeRefreshCore(rc.Context(), env)
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterLibrarySizeRefreshOp(reg) })
 }

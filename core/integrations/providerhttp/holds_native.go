@@ -8,9 +8,15 @@ package providerhttp
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/falkcorp/mediacore/tasks"
 )
+
+// errNamedProviderUnsupported is the refusal of a run that names a provider: the
+// native body releases every hold or none, and has no per-provider filter yet
+// (F7-09 (a)). It names no provider and no scope.
+var errNamedProviderUnsupported = errors.New("release-holds: the native body cannot release one provider's holds yet (F7-09); no hold was released, and an empty provider releases every hold")
 
 // ReleaseHolds is the NATIVE body of core.integrations.release-holds (05-metadata
 // M2.4): it lists every active hold of every scope (quota, auth and rate-limit
@@ -23,8 +29,17 @@ import (
 // ReleaseHoldsTask(registry) is the native registration. F7-09 switches the
 // registration to it and deletes the interface; until then ABO registers its
 // own backend and nothing calls this.
-func (r *Registry) ReleaseHolds(rc *tasks.RC, _ ReleaseHoldsParams) (ReleaseHoldsResult, error) {
+func (r *Registry) ReleaseHolds(rc *tasks.RC, p ReleaseHoldsParams) (ReleaseHoldsResult, error) {
 	var res ReleaseHoldsResult
+	// HEAD's release-holds names an optional provider and releases only that
+	// provider's holds. This body has no such filter yet, and releasing every
+	// hold for a run that named one would release the others unasked, so a named
+	// provider is refused before any hold is read or touched (fail closed). The
+	// filter is F7-09 (a): it matches the provider instance Ref only, never a
+	// hold's Policy.Scope, and no error or log line may print a scope.
+	if strings.TrimSpace(p.Provider) != "" {
+		return res, errNamedProviderUnsupported
+	}
 	var errs []error
 	live := rc.Mode() == tasks.ModeLive
 	for h := range r.Holds() {

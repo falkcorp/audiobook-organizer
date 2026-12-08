@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/kinds_native_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: e2745473-88af-4f8a-a81d-54e5e9a3b2d2
-// last-edited: 2026-11-16
+// last-edited: 2026-12-07
 
 package jobs_test
 
@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -18,17 +17,14 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -263,14 +259,37 @@ func (nopReporter) SetTotal(int)                {}
 func (nopReporter) Increment()                  {}
 func (nopReporter) Log(string, string, *string) {}
 
+// headWrapperDef is the definition HEAD's wrapper (server
+// registerMaintenanceJobOp) built for job, frozen as the last HEAD's rule when
+// F5-18 step 4b took the wrapper out of the server's registration: the job's
+// name and description, its policy's resume, timeout and key (the def ID when
+// it declares none), a preview exactly when the job advertises dry_run=true,
+// and settings.manage unless the job names its own permission.
+func headWrapperDef(job maintenance.MaintenanceJob) (def opsregistry.OperationDef, previews bool) {
+	policy := job.Policy()
+	id := "maintenance." + job.ID()
+	required := auth.PermSettingsManage
+	if pa, ok := job.(maintenance.PermissionAware); ok && pa.Permission() != "" {
+		required = auth.Permission(pa.Permission())
+	}
+	key := policy.ConcurrencyKey
+	if key == "" {
+		key = id
+	}
+	return opsregistry.OperationDef{
+		ID:             id,
+		DisplayName:    job.Name(),
+		Description:    job.Description(),
+		Timeout:        policy.Timeout,
+		ResumePolicy:   policy.ResumePolicy,
+		ConcurrencyKey: key,
+		Permissions:    []auth.Permission{required},
+	}, jobs.AdvertisedDryRunDefault(job)
+}
+
 // TestJobKinds_MatchHEADWrapper compares every kind with the definition HEAD's
-// wrapper registers for the same job, read back from a real registry (the
-// oracle is the wrapper's own code, so a drift in either fails here).
+// wrapper registered for the same job (headWrapperDef).
 func TestJobKinds_MatchHEADWrapper(t *testing.T) {
-	m := dbmocks.NewMockStore(t)
-	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	reg := opsregistry.New(m, slog.New(slog.DiscardHandler), 1, nil)
-	require.NoError(t, (&server.Server{}).RegisterMaintenanceJobOps(reg))
 
 	var asked []tasks.Kind
 	scheduled := tasks.Kind("books.maintenance.dedup-books")
@@ -301,8 +320,7 @@ func TestJobKinds_MatchHEADWrapper(t *testing.T) {
 	var readOnly []string
 	for i, job := range all {
 		id := "maintenance." + job.ID()
-		head, ok := reg.Def(id)
-		require.Truef(t, ok, "HEAD registers no def %s", id)
+		head, previews := headWrapperDef(job)
 		d := defs[i]
 		c := tasks.CommonOf(d)
 
@@ -332,8 +350,7 @@ func TestJobKinds_MatchHEADWrapper(t *testing.T) {
 
 		// ReadOnly exactly when HEAD declares no preview (the jobs that advertise
 		// dry_run=false); a previewable job is a declared writer.
-		noPreview := reflect.DeepEqual(head.Preview, opsregistry.PreviewSpec{})
-		assert.Equal(t, noPreview, c.Effects.IsReadOnly(), "%s: ReadOnly <=> no preview", id)
+		assert.Equal(t, !previews, c.Effects.IsReadOnly(), "%s: ReadOnly <=> no preview", id)
 		assert.True(t, c.Effects.Declared(), id)
 		if c.Effects.IsReadOnly() {
 			readOnly = append(readOnly, job.ID())

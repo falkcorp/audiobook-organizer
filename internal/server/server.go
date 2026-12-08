@@ -1,13 +1,14 @@
 // file: internal/server/server.go
-// version: 2.117.1
+// version: 2.119.7
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
-// last-edited: 2026-11-29
+// last-edited: 2026-12-07
 
 package server
 
 import (
 	"context"
 	"fmt"
+	"iter"
 
 	"errors"
 	"log/slog"
@@ -56,6 +57,7 @@ import (
 	diagflight "github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	imail "github.com/falkcorp/mediacore/integrations/notify/mail"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -71,11 +73,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
-	// opscatalog is the one list of op bundles and of service-registry
-	// plugins (it replaced internal/plugins/plugins.go, 05-PR7): importing it
-	// links the five plugin packages, whose init() registers them.
-	"github.com/falkcorp/audiobook-organizer/internal/opscatalog"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
+	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/realtime"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -190,7 +189,16 @@ type Server struct {
 	accessVerifier cfaccess.CFAssertionVerifier
 	// accessAllowList is WithAccessAllowList's value (keepGuestPolicyEmail).
 	accessAllowList func() (string, error)
-	store           database.Store
+	// tasksOnCore is WithTasksOnCore's value: set, HEAD's op registry forwards
+	// every enqueue to core's executor and HEAD's scheduler is not started.
+	tasksOnCore opsregistry.StartForward
+	// taskClient is WithTasksOnCore's client getter: the module's task
+	// client, read per call (the kernel binds it at P7). nil off the flip.
+	taskClient func() tasks.Client
+	// taskRows is WithTaskRows' value: the books module's own-kinds run-store
+	// handle under the tasks flip (core_repairs_lane.go).
+	taskRows func() TaskRows
+	store    database.Store
 	// credRoutes records every route registered through credRoute /
 	// credRouteWhen ("METHOD /full/path"), for credential_routes_test.go.
 	credRoutes map[string]credRouteKind
@@ -361,6 +369,9 @@ type Server struct {
 	// shares (candidate_refetch.go), built once from the enabled sources'
 	// budgets like the candidate-fetch op's own.
 	candidateRefetchGate candidateRefetchGate
+	// candidateFetchRuns are the books each running native candidate fetch
+	// owns (candidate_fetch_in_flight.go).
+	candidateFetchRuns candidateFetchRunBooks
 	// candidateFetchClaims serialises per-book candidate fetches: the
 	// metadata.candidate-fetch op's workers and the lost-candidates refetch
 	// claim a book before fetching it (candidate_refetch.go).
@@ -509,7 +520,7 @@ type Server struct {
 	container *serviceregistry.Container
 
 	// extraOpsRegistrar holds the ExtraOpsRegistrar for the one scheduler op
-	// (scheduler.metadata-upgrade) that was extracted from scheduler_extra_ops.go (SERVER-THIN-RESIDUAL).
+	// (scheduler.metadata-upgrade), extracted from the server (SERVER-THIN-RESIDUAL).
 	// Constructed early (before opRegistrars loop) with empty deps; deps are
 	// filled in after all services are wired so closures see correct values
 	// at run time.
@@ -818,6 +829,9 @@ type serverOptions struct {
 	accessVerifier cfaccess.CFAssertionVerifier
 	// accessAllowList reads the Cloudflare Access allow-list under core identity.
 	accessAllowList func() (string, error)
+	tasksOnCore     opsregistry.StartForward
+	taskClient      func() tasks.Client
+	taskRows        func() TaskRows
 	// cloudflareHTTP is WithCloudflareHTTPClient's client.
 	cloudflareHTTP *http.Client
 }
@@ -848,6 +862,40 @@ func WithCloudflareHTTPClient(c *http.Client) ServerOption {
 // it cannot rule out.
 func WithAccessAllowList(read func() (string, error)) ServerOption {
 	return func(o *serverOptions) { o.accessAllowList = read }
+}
+
+// WithTasksOnCore is the F5-18 tasks flip's server half: ABO's runs are core's,
+// so HEAD's op registry forwards every EnqueueOp to fwd (which starts the def's
+// native kind) instead of writing HEAD's retired op families, its dispatcher
+// does not start, and HEAD's task scheduler does not start either (core's
+// scheduler fires the native kinds' schedules; both would double every run).
+// A bridge until step 4 rewires the callers and deletes HEAD's engine.
+func WithTasksOnCore(fwd opsregistry.StartForward) ServerOption {
+	return func(o *serverOptions) { o.tasksOnCore = fwd }
+}
+
+// WithTaskClient is the module's task client under the tasks flip, read per
+// call: the routes step 4 re-points from HEAD's run store to core's runs start
+// and read through it (diagnostics_on_core.go). Without it those routes keep
+// HEAD's registry.
+func WithTaskClient(client func() tasks.Client) ServerOption {
+	return func(o *serverOptions) { o.taskClient = client }
+}
+
+// TaskRows is the part of the books module's own-kinds run-store handle
+// (core's module.TaskRows, which only the composition root may import) the
+// server reads.
+type TaskRows interface {
+	List(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunRecord, error]
+	Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error]
+	Marks(ctx context.Context, id tasks.RunID) iter.Seq2[string, error]
+}
+
+// WithTaskRows is the module's own-kinds run-store handle under the tasks
+// flip, read per call: the Repairs lane reads its plan runs' rows and its
+// apply runs' marks through it (core_repairs_lane.go).
+func WithTaskRows(rows func() TaskRows) ServerOption {
+	return func(o *serverOptions) { o.taskRows = rows }
 }
 
 // WithAccessVerifier is the verifier of the Cloudflare Access assertion the
@@ -1017,6 +1065,9 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		identity:               so.identity,
 		accessVerifier:         so.accessVerifier,
 		accessAllowList:        so.accessAllowList,
+		tasksOnCore:            so.tasksOnCore,
+		taskClient:             so.taskClient,
+		taskRows:               so.taskRows,
 		audiobookUpdateService: NewAudiobookUpdateService(store),
 		authorSeriesService:    audiobookspkg.NewAuthorSeriesService(store),
 		importService:          importer.NewImportService(store),
@@ -1170,24 +1221,24 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// available — same lifecycle as before.
 
 	// SERVER-THIN-RESIDUAL: build the ExtraOpsRegistrar before the opRegistrars
-	// loop so the scheduler op (scheduler_extra_ops.go shim) can delegate
-	// to it. Fields available from wireServerFromContainer are set now;
+	// loop so the scheduler op's registrar (head_op_registrars_test.go, the
+	// HEAD-mode test fixtures only since F5-18 step 4b) can delegate to it. Fields available from wireServerFromContainer are set now;
 	// closures see the updated values at op run time.
 	server.extraOpsRegistrar = scheduler.NewExtraOpsRegistrar(store, scheduler.ExtraOpsDeps{
 		MetadataFetchService: server.metadataFetchService,
 		ScanStandDown:        server,
 	})
 
-	// Every op registration path -- the maintenance plugin, the adapted v2
-	// registrars and the native bundles of opscatalog.All -- runs through
-	// registerAll. Failures are collected, and Start() refuses to come up
+	// Every op registration path runs through registerAll. Production
+	// registers no HEAD op def since the tasks flip (F5-18 step 4b); only this
+	// package's HEAD-mode test fixtures add registrars. Failures are collected, and Start() refuses to come up
 	// with any (see opRegistrationErrs).
 	server.opRegistrationErrs = append(server.opRegistrationErrs, registerAll(server, server.opRegistry)...)
 
-	// iTunes service + plugin are both container-built and registered via
-	// PostInit. See internal/server/registry_wire.go ("itunes") and
-	// internal/plugins/itunes/register.go ("itunesplugin"). No inline
-	// wiring is needed here.
+	// The iTunes service is container-built (internal/server/registry_wire.go,
+	// "itunes"). Its plugin registers no HEAD operation since the tasks flip
+	// (F5-18 step 4b): the plugin's kind is books'. No inline wiring is needed
+	// here.
 
 	// updater + updateScheduler are container-built and started by
 	// Container.Start() during Server.Start (SERVER-LIFECYCLE-FLIP).
@@ -1320,11 +1371,25 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		}
 	}
 
+	// A dedup.signals save starts its re-band on core (F5-18 step 4b).
+	if dedupPlug, ok := serviceregistry.TryGet[*dedupplugin.Plugin](regContainer, "dedupplugin"); ok && dedupPlug != nil {
+		server.wireDedupRescoreStarter(dedupPlug)
+	}
+
+	// The metafetch ASIN backfill queue starts core runs (F5-18 step 4b).
+	if mfPlug, ok := serviceregistry.TryGet[*metafetchplugin.Plugin](regContainer, "metafetchplugin"); ok && mfPlug != nil {
+		server.wireASINBackfillQueue(mfPlug)
+	}
+
 	// Remote fingerprint worker API (windowed-fingerprint PR 6): its routes
 	// reach the lease manager the acoustid plugin owns. Left nil (every
 	// worker route 503s) when the plugin is not registered.
 	if acoustidPlug, ok := serviceregistry.TryGet[*acoustidplugin.Plugin](regContainer, "acoustidplugin"); ok && acoustidPlug != nil {
 		server.fpWorkerHub = acoustidPlug.WorkerHub()
+		// The window backfill and the hub yield to a running library.scan.
+		if probe := server.libraryScanProbe(); probe != nil {
+			acoustidPlug.SetLibraryScanProbe(probe)
+		}
 	}
 
 	// Start embedding backfill if dedup engine is ready. Tracked via
@@ -1837,63 +1902,35 @@ func (server *Server) ensureSingleFileBookFile(book *database.Book) (bool, error
 	return true, nil
 }
 
-// registerAll registers every operation the server owns, in the order that
-// existed before 05-PR7, and returns every failure (never just the first):
-//
-//  1. the maintenance plugin (UOS-12). Registration is UNCONDITIONAL. It
-//     used to be gated on config.AppConfig.RootDir != "" purely for test
-//     convenience (the mock store had no UpsertOpDefinitionV2 expectations),
-//     which made an unset RootDir silently drop the maintenance plugin AND
-//     every registrar in opRegistrars -- a server with no operations at all,
-//     still reporting healthy. The tests set up the expectation instead; see
-//     expectOpDefinitionUpserts in the server test helpers.
-//  2. the adapted v2 registrars (op_registrars.go), each file's init()
-//     appending one, so new v2 ops never touch this function. Every one of
-//     the RegisterOp call sites returns its error; this loop was once the
-//     single place that threw them away.
-//  3. the native ops v3 bundles of opscatalog.All, built from the server's
-//     catalog Deps (none exist yet; each port wave adds one).
+// registerAll runs the adapted v2 registrars (op_registrars.go) and returns
+// every failure (never just the first). Production appends none since the
+// tasks flip (F5-18 step 4b): core runs the native kinds, and HEAD's registry
+// forwards an ID with no def to core. This package's HEAD-mode test fixtures
+// append them (head_op_registrars_test.go).
+// Every one of the RegisterOp call sites returns its error; this loop was once
+// the single place that threw them away. The maintenance plugin (UOS-12) used
+// to register here first; its HEAD defs left production at the tasks flip
+// (F5-18 step 4b), and only this package's HEAD-mode test fixtures register
+// them (maintenance_plugin_head_test.go).
 //
 // The service-registry plugins are not here: they register from the
-// container's PostInit. The startup catalog check (opCatalogGate) reads the
-// whole registry after that, with every v2 def wrapped by registry.FromV2
-// (Registry.Catalog), so adapted and native defs are validated together.
+// container's PostInit. The native ops v3 bundle list (opscatalog.All) and
+// the startup catalog check that read it were deleted at the F5-18 flip
+// (step 4a): no bundle was ever added, and core's task registry validates
+// the native kinds.
 func registerAll(s *Server, reg *opsregistry.Registry) []error {
 	var errs []error
-	maintPlugin := maintenanceplugin.New(s)
-	// The Repairs lane's fixers live in the maintenance plugin; the
-	// /api/v1/repairs handlers read the same registry the repairs.plan /
-	// repairs.apply ops run.
-	s.repairFixers = maintPlugin.Repairs()
-	if err := maintPlugin.Register(reg); err != nil {
-		slog.Error("maintenance plugin register", "err", err)
-		errs = append(errs, fmt.Errorf("maintenance plugin register: %w", err))
-	}
+	// The Repairs lane's fixers live in the maintenance plugin. Its HEAD op
+	// defs are not registered: under the tasks flip core runs their native
+	// kinds (F5-18 step 4b).
+	s.repairFixers = maintenanceplugin.New(s).Repairs()
 	for _, r := range opRegistrars {
 		if err := r(s, reg); err != nil {
 			slog.Error("op registrar", "err", err)
 			errs = append(errs, err)
 		}
 	}
-	bundles, err := opscatalog.Build(s.catalogDeps())
-	if err != nil {
-		lifecycleLog.Error("op catalog build: %v", err)
-		return append(errs, err)
-	}
-	for _, b := range bundles {
-		if err := opsregistry.RegisterBundle(reg, b); err != nil {
-			lifecycleLog.Error("op bundle %s register: %v", b.Plugin, err)
-			errs = append(errs, fmt.Errorf("bundle %s: %w", b.Plugin, err))
-		}
-	}
 	return errs
-}
-
-// catalogDeps builds the catalog's Deps from the server. It is empty until
-// the first native bundle needs a narrow store interface or a service; each
-// port wave adds the fields its bundles use, taken from s.store here.
-func (s *Server) catalogDeps() opscatalog.Deps {
-	return opscatalog.Deps{}
 }
 
 // outcomeLedgerOptions injects the settings the outcome ledger needs: how long

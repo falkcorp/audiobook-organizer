@@ -1,7 +1,7 @@
 // file: internal/server/author_reclassify_op_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 23b520a4-9079-4e61-acf1-e2caab81d462
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package server
 
@@ -99,7 +99,8 @@ func TestAuthorReclassifyOp_DeclaresCapabilitiesPermissionAndTheMergeKey(t *test
 		"the op is gated by the permission the route already required")
 	require.Equal(t, "entities.author-merge", def.ConcurrencyKey,
 		"it rewrites book_authors and deletes authors, so it serializes with the merge")
-	require.Equal(t, opsregistry.ResumeDrop, def.ResumePolicy)
+	require.Equal(t, opsregistry.ResumeRequeue, def.ResumePolicy,
+		"a re-run after a restart finds the author gone or only the unmoved books still linked")
 }
 
 // The reason the route became an op: the delete and the moved credits are journaled

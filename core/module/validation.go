@@ -1,7 +1,7 @@
 // file: core/module/validation.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: bd6fcb40-45ea-4d20-b0a1-cb2fe9ec8105
-// last-edited: 2026-11-07
+// last-edited: 2026-12-06
 
 package module
 
@@ -111,6 +111,7 @@ const (
 	ProblemImportedRole        // a Manifest.ImportedRoleIDs entry listed by two manifests or equal to a core seed role ID (P1, COR5-5)
 	ProblemResetHook           // a second manifest declares a ResetHook (P1; 05-storage §5S.3.15 allows one per App)
 	ProblemInvalidRegistration // coined in R1-13, appended: a registration that breaks a rule no kind above names (a hook name not "<ID>.<name>" or used twice, a nil worker Run, a second LogOtherUserData, a route httpapi refuses for its shape: binding, schema, JSON name, duplicate or conflicting pattern, Public outside PublicRoutes, no auth service)
+	ProblemStartCoRequirement  // app.Options.TaskStartCoRequirements: a row is malformed, or a registered kind has no row (tasks.CheckStartCoRequirements)
 
 	// ProblemUIAppIDMismatch is appended with ui (06 §6.4.7), after
 	// ProblemInvalidRegistration, so adding it renumbers no built kind; the
@@ -155,6 +156,7 @@ var (
 	ErrImportedRole             = errors.New("module: imported role")
 	ErrResetHook                = errors.New("module: reset hook")
 	ErrInvalidRegistration      = errors.New("module: invalid registration")
+	ErrStartCoRequirement       = errors.New("module: task start co-requirement")
 )
 
 // String is the kind's name without the Problem prefix, e.g. "CoreTooOld".
@@ -232,6 +234,8 @@ func (k ProblemKind) String() string {
 		return "ResetHook"
 	case ProblemInvalidRegistration:
 		return "InvalidRegistration"
+	case ProblemStartCoRequirement:
+		return "StartCoRequirement"
 	default:
 		return fmt.Sprintf("ProblemKind(%d)", int(k))
 	}
@@ -312,6 +316,8 @@ func (k ProblemKind) sentinel() error {
 		return ErrResetHook
 	case ProblemInvalidRegistration:
 		return ErrInvalidRegistration
+	case ProblemStartCoRequirement:
+		return ErrStartCoRequirement
 	default:
 		return nil
 	}

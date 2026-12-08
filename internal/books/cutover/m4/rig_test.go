@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/rig_test.go
-// version: 1.5.0
+// version: 1.8.0
 // guid: d82c4a15-9e63-4f07-b1a9-7035e8c6f241
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package m4_test
 
@@ -105,6 +105,12 @@ type lazyImporter struct {
 	runs map[tasks.RunID]int
 	// clocks counts the Clock calls per kind.
 	clocks map[tasks.Kind]int
+	// stamps counts the StampView calls per kind.
+	stamps map[tasks.Kind]int
+	// runData counts the RunData calls; onRunData, when set, runs before each
+	// and can fail it (a crash between a big run's batches).
+	runData   int
+	onRunData func(tasks.RunID, tasks.RunData) error
 }
 
 func (l *lazyImporter) bind(ks storage.Keyspace) {
@@ -136,7 +142,21 @@ func (l *lazyImporter) Run(ctx context.Context, b *storage.Batch, r tasks.RunRec
 }
 
 func (l *lazyImporter) RunData(ctx context.Context, b *storage.Batch, id tasks.RunID, d tasks.RunData) error {
+	l.mu.Lock()
+	l.runData++
+	hook := l.onRunData
+	l.mu.Unlock()
+	if hook != nil {
+		if err := hook(id, d); err != nil {
+			return err
+		}
+	}
 	return l.get().RunData(ctx, b, id, d)
+}
+
+// ImportedRun forwards tasks.ImportedRunReader, as the kernel's importer does.
+func (l *lazyImporter) ImportedRun(ctx context.Context, b *storage.Batch, id tasks.RunID) (tasks.RunRecord, bool, error) {
+	return l.get().(tasks.ImportedRunReader).ImportedRun(ctx, b, id)
 }
 
 func (l *lazyImporter) clockCalls(k tasks.Kind) int {
@@ -171,8 +191,41 @@ func (l *lazyImporter) Stamp(ctx context.Context, b *storage.Batch, s entity.Ref
 	return l.get().Stamp(ctx, b, s, k, at)
 }
 
+// StampView forwards tasks.ViewStamper to the native importer, and records the
+// kinds stamped (calls counted per kind, so a test can tell a stamp from none).
+func (l *lazyImporter) StampView(ctx context.Context, b *storage.Batch, k tasks.Kind, v tasks.KindView) error {
+	l.mu.Lock()
+	if l.stamps == nil {
+		l.stamps = map[tasks.Kind]int{}
+	}
+	l.stamps[k]++
+	l.mu.Unlock()
+	st, ok := l.get().(tasks.ViewStamper)
+	if !ok {
+		return errors.New("the native importer cannot stamp a view")
+	}
+	return st.StampView(ctx, b, k, v)
+}
+
+func (l *lazyImporter) stampCalls(k tasks.Kind) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.stamps[k]
+}
+
 func (l *lazyImporter) RenameKind(ctx context.Context, b *storage.Batch, from, to tasks.Kind, cursor string, limit int) (string, error) {
 	return l.get().RenameKind(ctx, b, from, to, cursor, limit)
+}
+
+// defaultViewOf stamps every kind unrestricted: the rule HEAD gave an operation
+// that is not a Repairs one. The cells that pin a restricted kind set their own.
+func defaultViewOf(tasks.Kind) (tasks.KindView, bool, error) { return tasks.KindView{}, true, nil }
+
+func (r *rig) viewOfOrDefault() m4.ViewOfFunc {
+	if r.viewOf != nil {
+		return r.viewOf
+	}
+	return defaultViewOf
 }
 
 // ---- the rig ----
@@ -188,10 +241,16 @@ type rig struct {
 	parallelism func(*datamigrate.DataMigration)
 	imp         *lazyImporter
 	logs        *lockedBuffer
+	// runBatch is Config.RunBatchBytes (0: the default).
+	runBatch int
 	// legacy is books' legacy range of the booted store, bound between Prepare
 	// and Migrate (Config.Legacy).
 	legacy   atomic.Pointer[storage.LegacyRange]
 	reconcil atomic.Int64
+	// sourceRows is the number of rows in M4's Source as Migrate starts, the
+	// independent count the Verify report's Read must equal (05-storage
+	// §5S.3.13's count rule is in Source rows).
+	sourceRows atomic.Int64
 	// corpus is "stage1" or "overlay" (copied from the R2 corpus), or "" for an
 	// empty store with synthetic rows.
 	corpus string
@@ -204,10 +263,14 @@ type rig struct {
 	// scanHide, when set, drops the keys it reports from the legacy range's
 	// scans (a row another worker's commit took, as a scan would see it).
 	scanHide func(key string) bool
+	// viewOf is Config.ViewOf; nil is defaultViewOf.
+	viewOf m4.ViewOfFunc
 	// zone is the window clock's zone; the default is gotham.
 	zone *time.Location
-	// reconcileFn, when set, is what HEAD's reconcile does in the rig.
-	reconcileFn func(ctx context.Context) error
+	// reconcileFn, when set, is what HEAD's reconcile does in the rig. With
+	// realReconcile it is the store's projection over the rig's legacy range.
+	reconcileFn   func(ctx context.Context) (m4.Reconciled, error)
+	realReconcile bool
 	// actRuns, when set, is the run reader the activity step gets: the kind of
 	// each run it names (ActivityConfig.Runs). Unset, the activity step reads
 	// the booted task store, which holds whatever M4 imported in the boot.
@@ -358,13 +421,22 @@ func (r *rig) config() m4.Config {
 			}
 			return *lr
 		},
+		ViewOf:           r.viewOfOrDefault(),
 		ScanStandDownKey: scanKey,
+		RunBatchBytes:    r.runBatch,
 		StampAt:          stampAt,
 		Location:         cmp.Or(r.zone, gotham),
-		Reconcile: func(ctx context.Context) error {
+		Reconcile: func(ctx context.Context) (m4.Reconciled, error) {
 			r.reconcil.Add(1)
+			if r.realReconcile {
+				p, _, err := store.ProjectOpsV3ForCutover(ctx, *r.legacy.Load())
+				if err != nil {
+					return m4.Reconciled{}, err
+				}
+				return m4.Reconciled{Rows: p.Rows, Hidden: p.Hidden}, nil
+			}
 			if r.reconcileFn == nil {
-				return nil
+				return m4.Reconciled{}, nil
 			}
 			return r.reconcileFn(ctx)
 		},
@@ -485,6 +557,16 @@ func (r *rig) bootAll(ctx context.Context, fsys vfs.FS, dms []datamigrate.DataMi
 	r.runs.Store(&runs)
 	lr, _ := db.Legacy(cutover.BooksOwner)
 	r.legacy.Store(&lr)
+	var rows int64
+	for _, rg := range m4.SourceRanges() {
+		for _, err := range lr.Scan(ctx, storage.ScanOptions{Start: rg.Start, End: rg.End, KeysOnly: true}) {
+			if err != nil {
+				return errors.Join(err, db.Close())
+			}
+			rows++
+		}
+	}
+	r.sourceRows.Store(rows)
 	err = db.Migrate(ctx)
 	if err == nil && observe != nil {
 		err = observe(ctx, db)
@@ -643,6 +725,11 @@ func (r *rig) runObserve(t testing.TB, observe func(ctx context.Context, s *snap
 		s, err := read(ctx, t, db, dm)
 		if err != nil {
 			return err
+		}
+		// The count rule, against the rig's own scan: every Source row read once,
+		// and what was neither imported nor quarantined was deleted by rule.
+		if v := s.Verify; v.Read != r.sourceRows.Load() || v.Read-v.Written-v.Quarantined-v.Held < 0 {
+			t.Errorf("the count rule: verify %+v over %d Source rows", v, r.sourceRows.Load())
 		}
 		observe(ctx, s)
 		return nil

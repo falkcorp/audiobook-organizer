@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_scan.go
-// version: 1.0.0
+// version: 1.1.1
 // guid: 04a8cd3a-045c-426b-9265-47a2fa73406c
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package acoustid
 
@@ -19,6 +19,7 @@ import (
 // refused (kindLiveOnly).
 func (p *Plugin) scanNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(scanKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "AcoustID fingerprint scan"
 	c.Help = scanHelp
 	// Writes found by reading: Engine.AcoustIDScan upserts the dedup candidate
@@ -28,8 +29,9 @@ func (p *Plugin) scanNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) 
 	// scan reads books, book_files and the LSH index and writes no other family.
 	// HEAD declares no Writes.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...)
-	// HEAD Drop: the body keeps no checkpoint and reads none.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): the body keeps no checkpoint, and the
+	// scan only upserts candidates and labels, so a re-run is the same as the next scan.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = fingerprintKey
 	c.Timeout = 6 * time.Hour

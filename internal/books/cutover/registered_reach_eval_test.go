@@ -1,7 +1,7 @@
 // file: internal/books/cutover/registered_reach_eval_test.go
-// version: 0.1.0
+// version: 0.4.1
 // guid: 9d4b7e21-5a63-4c18-b0f7-2e8c1a6d3f95
-// last-edited: 2026-11-22
+// last-edited: 2026-12-07
 
 package cutover_test
 
@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/storage"
@@ -466,6 +467,10 @@ type oraclePass struct {
 	canary map[string]int
 	// canaryDrift lists principals whose canary changed over their pass.
 	canaryDrift []string
+	// noKind[def ID][principal name] is the status of a recorded task start whose
+	// def core has no kind for (tasks.unknown_kind): nothing can start, so the cell
+	// carries no reach information and registeredTasksWithoutKind pins the set.
+	noKind map[string]map[string]int
 	// logoutLeftSession lists session principals whose session HEAD's logout
 	// route ended (it answers 410 under core identity and must change nothing),
 	// or whose session core's logout, sent right after it, did not end.
@@ -580,12 +585,117 @@ func (h *Registered) runOracle(r0 r0Recording) *oraclePass {
 
 // ---- task starts and approvals ----
 
+// Under the tasks flip HEAD's v3 start and approve routes are deleted
+// (routesDeletedAtTheTasksFlip) and core's task routes replace them: a start is
+// POST /api/core/v1/tasks/definitions/{kind}/runs, the kind kindrename's for the
+// recorded def ID, and an approval is POST /api/core/v1/tasks/runs/{id}/approve.
 const (
-	taskStartRoute   = "/api/v3/ops/defs/:id/runs"
-	taskApproveRoute = "/api/v3/ops/runs/:id/approve"
+	taskStartRoute   = "/api/core/v1/tasks/definitions/:kind/runs"
+	taskApproveRoute = "/api/core/v1/tasks/runs/:id/approve"
 	taskStartKey     = "TASK-START "
 	taskApproveKey   = "TASK-APPROVE "
+	// taskProbeRow names no row of any plan: an approval that gets past every
+	// check fails on it (ErrRowNotInPlan) and approves nothing.
+	taskProbeRow = "r2reach-no-such-row"
 )
+
+// taskProbeBody is the start every recorded task is sent. PrioritySystem is
+// refused on a module kind after the start permission (permitPriority), and the
+// params, a JSON string, decode into no kind's params (5T.5: validated at start,
+// also after the permission): a core kind, which may take PrioritySystem, fails
+// there. An admitted start therefore begins no run.
+var taskProbeBody = map[string]any{"priority": "system", "params": "r2reach-not-params"}
+
+// taskButtonRoutes are HEAD's scan.trigger button routes that start a task
+// without the task API's settings.manage (owner decision 2026-12-06: the native
+// kind keeps the button's access, scanButtonStart in internal/plugins/dedup and
+// acoustid, reconcile_ops.go). Under the tasks flip one start rule serves both
+// ways in, so HEAD's reach to start the kind is the union of the two: the task
+// start's recorded letter, or the button route's.
+var taskButtonRoutes = map[string]string{
+	"dedup.full-scan":             "POST /api/v1/dedup/scan",
+	"dedup.llm-review":            "POST /api/v1/dedup/scan-llm",
+	"dedup.purge-stale":           "POST /api/v1/dedup/purge-stale",
+	"dedup.embed-scan":            "POST /api/v1/dedup/embed",
+	"dedup.split-book-scan":       "POST /api/v1/dedup/split-book-scan",
+	"acoustid.scan":               "POST /api/v1/dedup/scan-acoustid",
+	"acoustid.reset-all":          "POST /api/v1/dedup/reset-acoustid",
+	"acoustid.fingerprint-rescan": "POST /api/v1/dedup/fingerprint-rescan",
+	"reconcile.scan":              "POST /api/v1/operations/reconcile/scan",
+}
+
+// taskSettingsRoute is HEAD's settings-only start, POST /api/v1/tasks/:name/run
+// (settings.manage). The tasks flip deletes it, and a kind HEAD started that way
+// keeps a Start that names the settings.manage expansion in full, with no start
+// floor (design task-start-app-corequirement-design.md v1.5.1, ruling D3: the
+// books table's reasonSettingsRoute rows). Its HEAD reach to start the kind is
+// therefore the union of the recorded task start and this route.
+const taskSettingsRoute = "POST /api/v1/tasks/:name/run"
+
+// taskSettingsRouteDefs are the recorded defs whose native kind is one of the
+// settings-route kinds (internal/books task_start_corequirements.go,
+// reasonSettingsRoute, plus the two HEAD maintenance defs kindrename sends to
+// core kinds that HEAD started on the same route: purge-old-logs and
+// db-optimize, reasonCoreNotInClass). The cutover package cannot import books,
+// so the list is pinned here, and the oracle fails on a listed def R0 did not
+// record a start of.
+var taskSettingsRouteDefs = []string{
+	"acoustid.backfill",
+	"acoustid.lookup-online",
+	"catalog.harvest-authors",
+	"dedup.label-refinement",
+	"identification.advance",
+	"library.size-refresh",
+	"maintenance.ai-dedup-batch",
+	"maintenance.author-split-scan",
+	"maintenance.cleanup-activity-log",
+	"maintenance.cleanup-old-backups",
+	"maintenance.db-optimize",
+	"maintenance.file-integrity-check",
+	"maintenance.metadata-refresh",
+	"maintenance.nightly-compact-activity-log",
+	"maintenance.orphan-book-files-cleanup",
+	"maintenance.prune-ai-journal",
+	"maintenance.purge-deleted",
+	"maintenance.purge-old-logs",
+	"maintenance.reports-prune",
+	"maintenance.resolve-production-authors",
+	"maintenance.temp-file-cleanup",
+	"maintenance.tombstone-cleanup",
+	"maintenance.transcode-temp-cleanup",
+	"maintenance.trash-cleanup",
+	"metafetch.asin-backfill",
+	"scheduler.metadata-upgrade",
+}
+
+// taskStartUnion is a recorded task start's letters and statuses with its
+// button route's admits folded in (taskButtonRoutes), or HEAD's settings route's
+// (taskSettingsRouteDefs): a principal the route admitted is an A with no
+// recorded status.
+func taskStartUnion(r0 r0Recording, t r0Task) (string, []int) {
+	route, ok := taskButtonRoutes[t.ID]
+	if !ok && slices.Contains(taskSettingsRouteDefs, t.ID) {
+		route, ok = taskSettingsRoute, true
+	}
+	if !ok {
+		return t.Verdict, t.Status
+	}
+	for _, rt := range r0.Routes {
+		if rt.key() != route {
+			continue
+		}
+		v, st := []byte(t.Verdict), slices.Clone(t.Status)
+		for i := range v {
+			if i < len(rt.Verdict) && rt.Verdict[i] == 'A' && v[i] == 'D' {
+				// The button answered its own request, not the probe's: only
+				// the letter carries over (status 0: no class to compare).
+				v[i], st[i] = 'A', 0
+			}
+		}
+		return string(v), st
+	}
+	return t.Verdict, t.Status
+}
 
 // taskRoutes are R0's recorded task starts and approvals as pseudo-routes of the
 // recording, in the key form the comparison uses: one letter per recorded
@@ -593,7 +703,8 @@ const (
 func taskRoutes(r0 r0Recording) []r0Route {
 	var out []r0Route
 	for _, t := range r0.Tasks {
-		out = append(out, r0Route{Method: "TASK-START", Path: t.ID, Verdict: t.Verdict, Status: t.Status})
+		v, st := taskStartUnion(r0, t)
+		out = append(out, r0Route{Method: "TASK-START", Path: t.ID, Verdict: v, Status: st})
 	}
 	for _, a := range r0.Approvals {
 		def, _ := a.Run["def_id"].(string)
@@ -602,11 +713,28 @@ func taskRoutes(r0 r0Recording) []r0Route {
 	return out
 }
 
+// taskKind is the core kind a start of the recorded def ID goes to: kindrename's
+// target, with a run-level rule applied to empty params (a repairs def, whose
+// kind needs a fixer_id, has none and answers ok false).
+func taskKind(defID string) (string, bool) {
+	tgt, err := kindrename.Resolve(defID)
+	if err != nil {
+		return "", false
+	}
+	rt, err := tgt.ForRun(nil)
+	if err != nil || rt.Kind == "" {
+		return "", false
+	}
+	return string(rt.Kind), true
+}
+
 // runTasks sends the recorder's task starts and approvals as every principal of an
 // auth-on boot and adds each answer to pass.cells under its pseudo-route key.
 // A task start that an authorized principal gets past the checks must fail
 // validation: a status that starts a run is a finding (pass.noVerdict), because
-// the cell proves reach and the probe may have started work.
+// the cell proves reach and the probe may have started work (taskProbeBody says
+// why an admitted start fails). A start of a def core has no kind for answers
+// 404 tasks.unknown_kind to everyone; it goes to pass.noKind, not to the cells.
 func (h *Registered) runTasks(r0 r0Recording, pass *oraclePass) {
 	h.t.Helper()
 	start := h.match(http.MethodPost, probePath(taskStartRoute))
@@ -621,13 +749,30 @@ func (h *Registered) runTasks(r0 r0Recording, pass *oraclePass) {
 		before := h.canaryFor(p)
 		for _, t := range r0.Tasks {
 			key := taskStartKey + t.ID
-			res, err := h.probeOnce(p, http.MethodPost, "/api/v3/ops/defs/"+t.ID+"/runs", map[string]any{"params": []any{}}, start)
-			h.recordTaskCell(pass, key, p, res, err, map[int]bool{400: true, 404: true, 409: true, 422: true})
+			kind, ok := taskKind(t.ID)
+			if !ok {
+				kind = "r2reach-no-kind" // fails the kind grammar: 404 tasks.unknown_kind
+			}
+			res, err := h.probeOnce(p, http.MethodPost, "/api/core/v1/tasks/definitions/"+kind+"/runs", taskProbeBody, start)
+			if err == nil && res.Status == http.StatusNotFound && problemCode(res) == "tasks.unknown_kind" {
+				if pass.noKind == nil {
+					pass.noKind = map[string]map[string]int{}
+				}
+				if pass.noKind[t.ID] == nil {
+					pass.noKind[t.ID] = map[string]int{}
+				}
+				pass.noKind[t.ID][p.Name] = res.Status
+				continue
+			}
+			h.recordTaskCell(pass, key, p, res, err, map[int]bool{400: true, 409: true, 422: true})
 		}
 		for _, a := range r0.Approvals {
 			def, _ := a.Run["def_id"].(string)
-			res, err := h.probeOnce(p, http.MethodPost, "/api/v3/ops/runs/"+a.RunID+"/approve", map[string]any{"decision": "maybe"}, approve)
-			h.recordTaskCell(pass, taskApproveKey+def, p, res, err, map[int]bool{400: true})
+			res, err := h.probeOnce(p, http.MethodPost, "/api/core/v1/tasks/runs/"+a.RunID+"/approve", map[string]any{"rows": []string{taskProbeRow}}, approve)
+			if p.Name == "session:admin" {
+				h.t.Logf("approval probe of %s (%s) as session:admin: %d %s", a.RunID, def, res.Status, res.excerpt())
+			}
+			h.recordTaskCell(pass, taskApproveKey+def, p, res, err, map[int]bool{400: true, 409: true, 422: true})
 		}
 		if after := h.canaryFor(p); after != before {
 			pass.canaryDrift = append(pass.canaryDrift, fmt.Sprintf("%s: canary %d before its task pass, %d after", p.Name, before, after))
@@ -650,6 +795,10 @@ func (h *Registered) recordTaskCell(pass *oraclePass, key string, p *Principal, 
 	}
 	switch {
 	case res.Status == http.StatusUnauthorized || res.Status == http.StatusForbidden:
+		pass.cells[key][p.Name] = cellOf('D', res)
+	case res.Status == http.StatusNotFound && problemCode(res) == "tasks.run_not_found":
+		// core answers a run the caller may not view as not found (05-tasks); the
+		// approval's run exists (the admin session's probe reaches the approver).
 		pass.cells[key][p.Name] = cellOf('D', res)
 	case reached[res.Status]:
 		pass.cells[key][p.Name] = cellOf('A', res)
@@ -803,6 +952,12 @@ func handlerCells(authOff bool) []string {
 	}
 	if authOff {
 		for _, route := range cutover.ReachHandlerRefusalCells() {
+			// A route the flip deleted is not swept (registeredDeletedAtFlip):
+			// TestReachRegisteredPath_HandlerRefusals holds the cell on its
+			// successor (POST /api/v3/ops/runs/:id/approve: core's approve).
+			if method, path, _ := strings.Cut(route, " "); deletedAtFlip(method, path) {
+				continue
+			}
 			out = append(out, route+" / "+Authoff)
 		}
 	}
@@ -1131,6 +1286,78 @@ var registeredRetiredRotate = diffTable{
 	}},
 }
 
+// registeredOwnerRouteOnly: under the tasks flip R0's task starts go to core's
+// start route, which refuses a kind that declares OwnerRouteOnly to every caller
+// who holds its Start (403 tasks.owner_route_only, after the permission check).
+// The file-move kinds (internal/server t7GuardFileMoves) start only through
+// their metadata routes, which judge the params (library.organize for a
+// rename); diagnostics.export only through POST /api/v1/diagnostics/export;
+// maintenance.user-merge only through the Users page's merge routes, which ask
+// an interactive owner session and mint the grant a Live run redeems.
+// HEAD's v3 start admitted the same callers (F5-18 step 5; 05-tasks OwnerRouteOnly).
+var registeredOwnerRouteOnly = diffTable{
+	name:     "owner-route-only kinds refuse the generic start (F5-18 step 5)",
+	want:     6*6 + 4*3,
+	wantTwin: 6*4 + 4*2,
+	rows: []diffRow{
+		{
+			routes: []string{"TASK-START diagnostics.export", "TASK-START library.bulk-write-back", "TASK-START metadata.apply-when-scanned",
+				"TASK-START metadata.batch-apply-cached", "TASK-START metadata.batch-save", "TASK-START maintenance.user-merge"},
+			who: []string{"session:admin", "session:custom-all", "key:admin:every", "key:admin:empty", "key:custom-all:every", "key:custom-all:empty"},
+			r0:  'A', flip: 'D', status: 403, code: "tasks.owner_route_only", handler: true,
+			why: "the kind starts only through its owner's route, which judges what the generic start cannot (05-tasks OwnerRouteOnly)",
+		},
+		{
+			routes: []string{"TASK-START library.bulk-write-back", "TASK-START metadata.apply-when-scanned",
+				"TASK-START metadata.batch-apply-cached", "TASK-START metadata.batch-save"},
+			who: []string{"session:editor", "key:editor:every", "key:editor:empty"},
+			r0:  'A', flip: 'D', status: 403, code: "tasks.owner_route_only", handler: true,
+			why: "the kind starts only through its owner's route, which judges what the generic start cannot (05-tasks OwnerRouteOnly)",
+		},
+	},
+}
+
+// registeredApproveVerifiedMethod: core's approve needs an interactive sign-in,
+// or an API key that names the approval scope (taskhttp DefaultVerifiedMethod,
+// 05-tasks 5T.3.7). HEAD's v3 approve admitted any key holding the definition's
+// approver atom; under the tasks flip an admin or custom-all key is refused
+// (403 tasks.verified_method_required) where HEAD's handler failed the bad
+// decision (400). The sessions are unchanged.
+var registeredApproveVerifiedMethod = diffTable{
+	name:     "approve needs a verified method (F5-18 step 5)",
+	want:     4,
+	wantTwin: 4,
+	rows: []diffRow{{
+		routes: []string{"TASK-APPROVE repairs.plan"},
+		who:    []string{"key:admin:every", "key:admin:empty", "key:custom-all:every", "key:custom-all:empty"},
+		r0:     'A', flip: 'D', status: 403, code: "tasks.verified_method_required", handler: true,
+		why: "an approval needs an interactive sign-in or a key naming the approval scope (core DefaultVerifiedMethod)",
+	}},
+}
+
+// registeredApproveRunHidden: core's approve reads the run through the caller's
+// view before any other check, and a run the caller may not view is not found
+// (404 tasks.run_not_found, 05-tasks), where HEAD's v3 approve answered 403. The
+// run exists: the admin session's probe reaches the approver. A refusal either
+// way; the class changes (F5-18 step 5).
+var registeredApproveRunHidden = diffTable{
+	name:     "approve hides a run the caller may not view (F5-18 step 5)",
+	want:     21,
+	wantTwin: 10,
+	rows: []diffRow{{
+		routes: []string{"TASK-APPROVE repairs.plan"},
+		who: []string{
+			"session:editor", "session:viewer", "session:custom-subset", "session:custom-unknown",
+			"key:admin:view", "key:admin:settings", "key:admin:users",
+			"key:editor:view", "key:editor:settings", "key:editor:users", "key:editor:worker", "key:editor:every", "key:editor:empty",
+			"key:viewer:view", "key:viewer:settings", "key:viewer:users", "key:viewer:worker", "key:viewer:every", "key:viewer:empty",
+			"key:custom-subset:outside", "key:custom-subset:empty",
+		},
+		r0: 'D', flip: 'D', r0Class: "denied", status: 404, code: "tasks.run_not_found", handler: true,
+		why: "a run the caller may not view is not found (core taskhttp viewable)",
+	}},
+}
+
 // recordedPrincipals are the principals verdicts.json records on the auth-on boot, in
 // its order: everyone but the auth-disabled one (TestRecordedPrincipalsAreTheRecording
 // holds the list to the file). The tables that name "every principal" are built from it.
@@ -1270,12 +1497,54 @@ var registeredAuthOffExportRefused = diffTable{
 // /api/core/v1/auth/temp-login/consume replace them. No boot judges them, so the
 // verdict sweep does not send them (TestRegisteredHarness_DeletedRoutesAreNotRegistered
 // holds them to 404 instead) and the oracle pins them in registeredUnregistered.
-var registeredDeletedAtFlip = []unregisteredRoute{
+//
+// The tasks flip (F5-18 step 5; internal/server routesDeletedAtTheTasksFlip)
+// deletes HEAD's run and task routes the same way: core's /api/core/v1/tasks
+// routes replace them, and runTasks sends R0's task starts and approvals there.
+var registeredDeletedAtFlip = append([]unregisteredRoute{
 	{"GET /auth/temp-login", http.StatusNotFound, deletedAtFlipWhy},
 	{"POST /api/v1/auth/temp-tokens", http.StatusNotFound, deletedAtFlipWhy},
-}
+}, registeredDeletedAtTasksFlip...)
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
+
+// registeredDeletedAtTasksFlip are the 32 routes of the tasks flip's deletion.
+var registeredDeletedAtTasksFlip = []unregisteredRoute{
+	{"GET /api/v3/ops/defs", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v3/ops/defs/:id", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v3/ops/defs/:id/runs", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v3/ops/runs", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v3/ops/runs", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v3/ops/runs/:id", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v3/ops/runs/:id/rows", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v3/ops/runs/:id/cancel", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v3/ops/runs/:id/approve", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v3/ops/counts", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v3/ops/timeline", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v3/ops/events", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/op-defs", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/op-defs/:id", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/operations/timeline", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/operations/events", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/operations/v2/:id/logs/download", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/operations/v2/:id", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"DELETE /api/v1/operations/v2/:id", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v1/operations/v2/:id/retry", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v1/operations/v2/:id/finish", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"DELETE /api/v1/operations/v2/:id/record", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v1/operations/v2", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v1/operations/pause", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/operations/pause", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v1/operations/resume", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/tasks", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v1/tasks/:name/run", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"PUT /api/v1/tasks/:name", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"POST /api/v1/maintenance-window/run", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/maintenance-window/status", http.StatusNotFound, deletedAtTasksFlipWhy},
+	{"GET /api/v1/system/logs", http.StatusNotFound, "route deleted at the tasks flip, replaced by core's GET /api/core/v1/system/logs over the log journal (F5-18 step 5)"},
+}
+
+const deletedAtTasksFlipWhy = "route deleted at the tasks flip, replaced by core's /api/core/v1/tasks routes (F5-18 step 5)"
 
 // unregisteredRoute is an R0 route no registered pattern matches, with the status the
 // flip answers every principal and why.
@@ -1303,7 +1572,7 @@ var registeredCanaryNarrowing = map[string][2]int{
 
 const (
 	registeredR0Routes     = 574
-	registeredProbed       = 503 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens (registeredDeletedAtFlip)
+	registeredProbed       = 471 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs (registeredDeletedAtFlip)
 	registeredDelegated    = 68
 	registeredPrincipals   = 36 // the recorded abk_ keys, sessions and the anonymous caller
 	registeredCoreKeys     = 18 // core-native mck_ twins, held to their imported twin's recording
@@ -1317,6 +1586,16 @@ const (
 	registeredTasks     = 236
 	registeredApprovals = 1
 )
+
+// registeredTasksWithoutKind are R0's recorded task starts whose def core has no
+// kind for under the flip, so every principal is answered 404
+// tasks.unknown_kind and nothing can start. Pinned so a def that loses its kind
+// fails here by name.
+var registeredTasksWithoutKind = map[string]string{
+	"operations.backfill-legacy-status": "retired at the flip (kindrename.FlipRetired, 05-tasks 5T.8.2 rule 5): books.retired.<id> is a ledger name, never a definition",
+	"repairs.plan":                      "the repairs kinds are books.repairs.<fixer>: a start with no fixer_id names no kind (kindrename MarkerRepairsPlan)",
+	"repairs.apply":                     "the repairs kinds are books.repairs.<fixer>, and an apply starts only through approve (kindrename MarkerRepairsApply)",
+}
 
 // noFingerprintBackend puts the boot where R0's recording was made: with no fpcalc and
 // no ffmpeg on PATH. POST /dedup/fingerprint-rescan answers 503 "no fingerprint backend"
@@ -1564,12 +1843,36 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			}
 		}
 
+		for def, route := range taskButtonRoutes {
+			if !slices.ContainsFunc(r0.Routes, func(rt r0Route) bool { return rt.key() == route }) {
+				t.Errorf("task %s: its button route %s is not in R0's recording", def, route)
+			}
+		}
+		if !slices.ContainsFunc(r0.Routes, func(rt r0Route) bool { return rt.key() == taskSettingsRoute }) {
+			t.Errorf("HEAD's settings start route %s is not in R0's recording", taskSettingsRoute)
+		}
+		for _, def := range taskSettingsRouteDefs {
+			if !slices.ContainsFunc(r0.Tasks, func(tk r0Task) bool { return tk.ID == def }) {
+				t.Errorf("task %s: a settings-route def R0 recorded no start of", def)
+			}
+		}
+		for def, why := range registeredTasksWithoutKind {
+			if len(pass.noKind[def]) == 0 {
+				t.Errorf("task %s: pinned without a kind (%s), but core has one now", def, why)
+			}
+		}
+		for def, got := range pass.noKind {
+			if _, ok := registeredTasksWithoutKind[def]; !ok {
+				t.Errorf("task %s: core has no kind for it (404 tasks.unknown_kind for %d principals), and it is not pinned", def, len(got))
+			}
+		}
+
 		diffs, compared := compareToR0(r0, pass)
 		if len(r0.Tasks) != registeredTasks || len(r0.Approvals) != registeredApprovals {
 			t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
 		}
 		t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
-		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredRestoreOperatorOnly, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState}
+		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredRestoreOperatorOnly, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden}
 		h.checkDiffs(t, diffs, tables)
 		h.checkR2OnlyLetters(t, r0, false)
 		hc, hcStage13 := h.checkHandlerCells(t, pass, false)

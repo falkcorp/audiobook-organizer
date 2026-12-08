@@ -225,6 +225,7 @@ func (k *Kit) boot(defs []tasks.Definition, run bool, edits []Opt) tasks.Executo
 			return nil
 		},
 	}
+	WithPrincipal()(&o)
 	for _, e := range edits {
 		e(&o)
 	}
@@ -270,7 +271,10 @@ func (k *Kit) Start(kind tasks.Kind, params any) tasks.RunID {
 		}
 		raw = b
 	}
-	ref, err := k.X.Start(context.Background(), kind, tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: raw})
+	// A start names who made it (a start with no principal is refused), so the
+	// kit starts as a signed-in test operator who holds every scope; cases about
+	// WHO may start use AsUser.
+	ref, err := k.X.Start(AsAll(), kind, tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: raw})
 	if err != nil {
 		k.T.Fatalf("start %s: %v", kind, err)
 	}
@@ -804,6 +808,15 @@ func Grace(d time.Duration) DefOpt {
 // Yields lets a stand-down quiesce the run (requires ResumeContinue).
 func Yields() DefOpt { return func(c *tasks.Common) { c.Yields = true } }
 
+// Debounced makes the kind a Debounce kind (the executor holds its starts and
+// flushes them as one run); it declares the SystemStart reason the flush needs.
+func Debounced() DefOpt {
+	return func(c *tasks.Common) {
+		c.Debounce = &tasks.Debounce{}
+		c.Perms.SystemStart = "a run the executor's debounce flush enqueues for the subjects it collected"
+	}
+}
+
 // Key sets the concurrency key.
 func Key(k string) DefOpt { return func(c *tasks.Common) { c.ConcurrencyKey = tasks.Key(k) } }
 
@@ -961,8 +974,26 @@ func AsUser(user string, perms ...rbac.Permission) context.Context {
 	return context.WithValue(context.Background(), callerKey{}, callerID{tasks.Actor{UserID: user, AuthMethod: "session"}, g})
 }
 
-// WithPrincipal makes the executor read callers from AsUser's contexts; any
-// other context is a kernel-internal call with no identity.
+// holdsAll is the checker of a caller who holds every scope.
+type holdsAll struct{}
+
+func (holdsAll) Has(rbac.Permission) bool        { return true }
+func (holdsAll) Satisfies(rbac.Requirement) bool { return true }
+func (holdsAll) Confined() bool                  { return false }
+func (holdsAll) Concrete() []rbac.Permission     { return nil }
+
+// AsAll is a request context of a signed-in test operator who holds every
+// scope: the kit's stand-in for "a caller the executor can name", for a start
+// that is not about permissions. It is a principal, never an origin: it vouches
+// for nothing a person could not do.
+func AsAll() context.Context {
+	return context.WithValue(context.Background(), callerKey{}, callerID{tasks.Actor{UserID: "kit-operator", AuthMethod: "session"}, holdsAll{}})
+}
+
+// WithPrincipal makes the executor read callers from AsUser's and AsAll's
+// contexts; any other context is a kernel-internal call with no identity.
+// Boot applies it before the caller's options, so every kit executor resolves
+// them.
 func WithPrincipal() Opt {
 	return func(o *executor.Options) {
 		o.Principal = func(ctx context.Context) (tasks.Actor, rbac.Checker, bool) {

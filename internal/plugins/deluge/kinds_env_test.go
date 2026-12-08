@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/kinds_env_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: c27a6e90-4b18-4d53-a6f1-0e9d83b52c47
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -15,13 +15,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
-	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // itemsRun runs the same n-item loop on both pools and returns what each
@@ -174,47 +174,6 @@ func TestDelugeEnv_NativeEnvLiveAndProgress(t *testing.T) {
 	require.False(t, env.Canceled())
 }
 
-func TestDelugeEnv_ReporterSink(t *testing.T) {
-	var got []string
-	var touched, ckpt int
-	canceled := false
-	s := reporterSink{
-		progress:   func(c, tot int, msg string) { got = append(got, fmt.Sprintf("%d/%d %s", c, tot, msg)) },
-		touch:      func() { touched++ },
-		canceled:   func() bool { return canceled },
-		checkpoint: func(any) error { ckpt++; return nil },
-	}
-	require.NoError(t, s.UpdateProgress(1, 2, "half"))
-	require.Equal(t, []string{"1/2 half"}, got)
-	s.TouchLiveness()
-	require.Equal(t, 1, touched)
-	require.NoError(t, s.Checkpoint(struct{}{}))
-	require.Equal(t, 1, ckpt)
-	require.False(t, s.IsCanceled())
-	canceled = true
-	require.True(t, s.IsCanceled())
-	require.NotNil(t, s.Logger(), "a sink without a logger discards, never nil")
-	require.NoError(t, s.Log(slog.LevelInfo, "msg"))
-	s.SetCurrentItem("anything")
-	require.Error(t, s.Trigger(context.Background(), "event", nil))
-
-	var ran bool
-	require.NoError(t, s.RunPhase(context.Background(), "p", func(_ context.Context, r sdk.Reporter) error {
-		ran = true
-		require.IsType(t, reporterSink{}, r)
-		return nil
-	}))
-	require.True(t, ran)
-
-	// The zero sink: every hook is a no-op or a refusal, never a nil call.
-	var z reporterSink
-	require.NoError(t, z.UpdateProgress(1, 1, ""))
-	z.TouchLiveness()
-	require.False(t, z.IsCanceled())
-	require.Error(t, z.Checkpoint(1))
-	require.NotNil(t, z.Logger())
-}
-
 // The retired-row reads of HEAD's store adapter resolve through the store's
 // capability, and fail closed with the sentinel when no layer has it.
 func TestDelugeEnv_HeadKindStoreRetiredFallback(t *testing.T) {
@@ -245,11 +204,11 @@ func TestDelugeEnv_HeadKindStoreRetiredFallback(t *testing.T) {
 // A plugin with no store or client hands the cores untyped nils, so their own nil
 // checks (HEAD's p.store == nil, p.client == nil) stay true.
 func TestDelugeEnv_HeadAdaptersNilWhenUnset(t *testing.T) {
-	p := &Plugin{}
+	p := &headPlugin{}
 	require.Nil(t, p.headStore())
 	require.Nil(t, p.headClient())
 	var typedNil *delugeclient.Client
-	require.Nil(t, (&Plugin{client: typedNil}).headClient())
+	require.Nil(t, (&headPlugin{client: typedNil}).headClient())
 	require.NotNil(t, p.headImporter(), "the importer adapter is always present: a nil client never moves storage")
 	require.NotNil(t, p.headWriter())
 }
@@ -267,7 +226,7 @@ func TestDelugeEnv_HeadKindWriterForwards(t *testing.T) {
 			return errors.New("boom")
 		},
 	}
-	w := (&Plugin{store: m}).headWriter()
+	w := (&headPlugin{store: m}).headWriter()
 	got, err := w.ModifyBookFile("book-hush", "bf-1", nil)
 	require.NoError(t, err)
 	require.Equal(t, "bf-1", got.ID)
@@ -293,5 +252,4 @@ func TestDelugeEnv_CanceledWiring(t *testing.T) {
 	require.False(t, nenv.Canceled())
 	cancel()
 	require.True(t, nenv.Canceled(), "the run's cancel")
-	require.True(t, nenv.Reporter.IsCanceled(), "the sink the shared helpers get carries it")
 }

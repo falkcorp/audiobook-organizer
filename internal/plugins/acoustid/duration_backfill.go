@@ -1,21 +1,18 @@
 // file: internal/plugins/acoustid/duration_backfill.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: e5f6a7b8-c9d0-4e1f-9a2b-3c4d5e6f7a8b
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync/atomic"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // durationRepairKind is rule R3's native kind for
@@ -61,69 +58,6 @@ func durationRepairParallelism(workers int) tasks.Parallelism {
 // read-only dry run. Callers must explicitly pass {"live": true} to write.
 type DurationBackfillParams struct {
 	Live bool `json:"live,omitempty"`
-}
-
-func (p *Plugin) durationBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		// Renamed from "acoustid.duration-backfill" on 2026-09-21. That name sat
-		// next to maintenance.duration-backfill and read as its twin, when the
-		// two share nothing: this one re-runs fpcalc (a full audio DECODE) to
-		// repopulate BookFile.AcoustIDFingerprintDurationSec, while the
-		// maintenance op fills in book durations from values already stored.
-		// They are sequential stages — this one produces the field the
-		// maintenance op prefers as its first source of truth — not duplicates.
-		ID:              "acoustid.fingerprint-duration-repair",
-		Preview:         sdk.PreviewSpec{Params: DurationBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "acoustid",
-		DisplayName:     "Repair fingerprint duration (re-runs fpcalc)",
-		Description:     durationRepairHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		Isolate:         false,
-		Timeout:         6 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runDurationBackfill,
-	}
-}
-
-// runDurationBackfill is the v2 shell: HEAD's lenient params decode (a bad
-// body is logged and means a dry run) over durationRepairCore.
-func (p *Plugin) runDurationBackfill(ctx context.Context, params json.RawMessage, reporter sdk.Reporter) error {
-	env := p.headDurationRepairEnv(reporter)
-	if env.Store != nil {
-		var req DurationBackfillParams
-		if len(params) > 0 {
-			if err := json.Unmarshal(params, &req); err != nil {
-				reporter.Logger().Error("failed to unmarshal params", "error", err)
-				req = DurationBackfillParams{}
-			}
-		}
-		env.Live = req.Live
-		if req.Live {
-			env.Writer = headKindWriter{store: p.store}
-		}
-	}
-	_, err := durationRepairCore(ctx, env)
-	return err
-}
-
-// headDurationRepairEnv is HEAD's env before the params are read: the plugin's
-// store for reads (a plugin with no store hands the core a nil Store, which it
-// refuses with HEAD's message), a dry run, and no writer.
-func (p *Plugin) headDurationRepairEnv(reporter sdk.Reporter) durationRepairEnv {
-	env := durationRepairEnv{kindEnv: headEnv(reporter, false), Host: headHostHooks()}
-	if p.store != nil {
-		env.Store = p.store
-	}
-	return env
 }
 
 // durationRepairCore scopes to exactly the rows where AcoustIDFingerprint is
