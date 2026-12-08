@@ -87,20 +87,11 @@ func attachTestMetrics(t testing.TB, s *Server) *prometheus.Registry {
 // and the package took 585s. On an in-memory FS the same work costs 0.01s and
 // the package takes 42s. See database.NewPebbleStoreInMemory for the profile.
 //
-// If your test needs the database to exist as bytes on disk — it copies, backs
-// up, or re-opens the DB by path — use setupTestServerRealFS instead.
+// A test that needs the database to exist as bytes on disk (it copies or
+// re-opens the DB by path) builds its own store with database.NewPebbleStore
+// and uses setupTestServerWithStore. The real-FS variant of this helper went
+// with the gin backup handlers' tests, its last callers (F8-04a).
 func setupTestServer(t *testing.T) (*Server, func()) {
-	return setupTestServerFS(t, true)
-}
-
-// setupTestServerRealFS builds a test server whose database is real files on
-// disk. Only for tests that operate on those files directly; everything else
-// should use setupTestServer, which is ~150x faster to construct.
-func setupTestServerRealFS(t *testing.T) (*Server, func()) {
-	return setupTestServerFS(t, false)
-}
-
-func setupTestServerFS(t *testing.T, inMemory bool) (*Server, func()) {
 	// Set Gin to test mode
 	gin.SetMode(gin.TestMode)
 
@@ -123,12 +114,7 @@ func setupTestServerFS(t *testing.T, inMemory bool) (*Server, func()) {
 	})
 
 	// Initialize database
-	var store *database.PebbleStore
-	if inMemory {
-		store, err = database.NewPebbleStoreInMemory(config.Get().DatabasePath)
-	} else {
-		store, err = database.NewPebbleStore(config.Get().DatabasePath)
-	}
+	store, err := database.NewPebbleStoreInMemory(config.Get().DatabasePath)
 	require.NoError(t, err)
 	// Wait for the async memdb warmup: the fail-closed reads (BookFilesAtPath,
 	// BookFilesWithHash, ...) refuse until it is serving, and a purge with

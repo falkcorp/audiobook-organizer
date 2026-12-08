@@ -15,7 +15,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
 )
 
 // DeleteBackup deletes the archive at backupPath and its checksum sidecar. It

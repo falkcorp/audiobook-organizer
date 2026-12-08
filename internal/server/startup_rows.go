@@ -6,16 +6,18 @@
 package server
 
 import (
+	"context"
 	"fmt"
-	"log/slog"
 
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	"github.com/falkcorp/mediacore/health"
 )
 
 // TokenSearchIndex is the token /health reports while the "searchindex" step
 // is degraded: a fixed string, never error text, because /health is
 // unauthenticated.
-const TokenSearchIndex = "search_index"
+const TokenSearchIndex = systemhandlers.DegradedSearchIndex
 
 // StartupSteps are the rows of the App's startup table (05-health §5H.3.2)
 // that the server runs and core does not: books registers them with
@@ -37,7 +39,7 @@ func StartupSteps() []health.StartupStep {
 // the server's, attached to no registry, so /health's degraded list still
 // reports a failed step.
 func standaloneStartup() (*health.Startup, error) {
-	st, err := health.NewStartup(nil, slog.Default().With("subsystem", "startup"),
+	st, err := health.NewStartup(nil, logger.FromContext(context.Background()).With("subsystem", "startup"),
 		append(health.CoreStartupSteps(), StartupSteps()...)...)
 	if err != nil {
 		return nil, fmt.Errorf("server: startup table: %w", err)

@@ -6,16 +6,17 @@
 package books
 
 import (
-	"log/slog"
+	"context"
 
-	"github.com/falkcorp/mediacore/health"
-
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
+	system "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
+	"github.com/falkcorp/mediacore/health"
 )
 
 // tokenGapFillStrip is the token /health reports while the gapFillStrip step
 // is degraded: a fixed string, never error text (/health is unauthenticated).
-const tokenGapFillStrip = "gap_fill_strip"
+const tokenGapFillStrip = system.DegradedGapFillStrip
 
 // startupSteps are books' rows of the App's startup table (05-health
 // §5H.3.2), which Register declares with Registrar.StartupSteps: its own
@@ -35,6 +36,6 @@ func startupSteps() []health.StartupStep {
 // none (Deps.Startup nil: app.Describe, a test's hand-built Registrar): core's
 // rows and books', attached to no registry.
 func standaloneStartup() (*health.Startup, error) {
-	return health.NewStartup(nil, slog.Default().With("subsystem", "startup"),
+	return health.NewStartup(nil, logger.FromContext(context.Background()).With("subsystem", "startup"),
 		append(health.CoreStartupSteps(), startupSteps()...)...)
 }
