@@ -24,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -1670,4 +1671,52 @@ func fsApplyPlan(ctx context.Context, store fsRepairStore, scan ScanController, 
 	plan *fsRepairPlan, params fsRegroupParams, reporter sdk.Reporter,
 ) (fsRepairResult, error) {
 	return t6g4ApplyFSRepairPlan(ctx, store, scan, queue, t6g4RunEachHEAD(reporter), plan, params, reporter)
+}
+
+// The resume hazard: limit is the canary, and an applied group leaves the plan.
+// An apply of limit 2 over three duplicate groups applied one and was
+// interrupted (its next checkpoint could not be saved); a plain re-run would
+// apply the NEXT two, three in all. The resume restores the one group it spent
+// and applies ONE more.
+func TestFsRegroupApply_AResumedApplyTakesOnlyWhatLimitHasLeft(t *testing.T) {
+	s := regroupStore(t)
+	for _, base := range []string{"/lib/A/Metal Swarm", "/lib/B/Metal Swarm", "/lib/C/Metal Swarm"} {
+		seedDuplicates(t, s, base)
+	}
+	plan := fsPlan(t, s)
+	if n := len(fsGroupsOf(plan, fsCatDuplicates)); n != 3 {
+		t.Fatalf("duplicate groups = %d, want 3 (plan %s)", n, plan.summary())
+	}
+	rep := &capReporter{opIDReporter: opIDReporter{id: "op-dup-resume"}}
+	saves := 0
+	params := fsRegroupParams{Limit: 2, resume: runcap.Resume{Save: func(v any) error {
+		if saves++; saves > 1 {
+			return errors.New("the restart")
+		}
+		return rep.Checkpoint(v)
+	}}}
+	g := &fsGuardStore{pebbleAPI: s}
+	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, params, rep)
+	if err == nil || res.Groups != 1 {
+		t.Fatalf("first attempt: groups %d err %v, want 1 group and the stop", res.Groups, err)
+	}
+
+	resume, err := (&ckptHeadRun{t: t, raw: resumedParams(t, `{"dryRun":false,"limit":2}`, rep.checkpoint())}).resume()
+	if err != nil || resume.Applied != 1 {
+		t.Fatalf("resume = %+v %v, want 1 spent", resume, err)
+	}
+	plan = fsPlan(t, s)
+	if n := len(fsGroupsOf(plan, fsCatDuplicates)); n != 2 {
+		t.Fatalf("after the first attempt %d groups are left, want 2", n)
+	}
+	res, err = fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{Limit: 2, resume: resume}, rep)
+	if err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	if res.Groups != 1 {
+		t.Fatalf("resume applied %d groups, want 1: limit 2, one spent before the restart", res.Groups)
+	}
+	if n := len(fsGroupsOf(fsPlan(t, s), fsCatDuplicates)); n != 1 {
+		t.Fatalf("%d groups left, want 1 for the next run", n)
+	}
 }

@@ -63,6 +63,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/linkintegrity"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/mediacore/tasks"
@@ -79,8 +80,14 @@ type folderBuildParams struct {
 	BookIDs []string `json:"book_ids"`
 	// Limit caps how many in-scope books are probed (and, with apply, built),
 	// in book-id order. 0 = no cap. Detection still covers every id, so the
-	// counts show how many were left for the next run.
+	// counts show how many were left for the next run. An apply resumed after
+	// a restart counts the books its interrupted attempt took against the same
+	// Limit (run_cap.go).
 	Limit int `json:"limit"`
+
+	// resume is what earlier attempts of this run spent of Limit, and how to
+	// checkpoint more. Not a param: the shells fill it (run_cap.go).
+	resume runcap.Resume
 }
 
 // Decisions, one per examined book.
@@ -244,6 +251,22 @@ func buildFolderBookFilesCore(ctx context.Context, reads t6g2FolderReads, creato
 	}
 
 	report := &folderBuildReport{DryRun: !params.Apply, Counts: map[string]int{}}
+
+	// Limit counts the books an apply takes over every attempt of the run, so a
+	// resume after a restart takes only what is left (run_cap.go). A dry run
+	// spends nothing and caps at Limit.
+	var budget *runcap.Budget
+	capBooks := params.Limit
+	if params.Apply {
+		budget = params.resume.Budget(params.Limit)
+		if left, unlimited := budget.Remaining(); !unlimited {
+			capBooks = left
+		}
+		if budget.Resumed() {
+			env.Log(slog.LevelInfo, fmt.Sprintf("resumed: %d book(s) already taken against limit %d; %d left",
+				budget.Prior(), params.Limit, capBooks))
+		}
+	}
 	scope := database.ABSLibraryFilter()
 
 	// ── Phase 1: scope ───────────────────────────────────────────────────────
@@ -362,7 +385,7 @@ func buildFolderBookFilesCore(ctx context.Context, reads t6g2FolderReads, creato
 			record(c.result, true)
 			continue
 		}
-		if params.Limit > 0 && len(work) >= params.Limit {
+		if params.Limit > 0 && len(work) >= capBooks {
 			c.result.Decision = fbLimitReached
 			record(c.result, false)
 			continue
@@ -386,6 +409,14 @@ func buildFolderBookFilesCore(ctx context.Context, reads t6g2FolderReads, creato
 		},
 	}, func(ctx context.Context, wi int) error {
 		c := work[wi]
+		// The book's slot of limit is spent and checkpointed before it is
+		// probed and built, so a resume never takes it again. A slot that
+		// cannot be saved stops the pass: a resume could not know about it.
+		if params.Apply {
+			if err := budget.Take(); err != nil {
+				return err
+			}
+		}
 		onFile := func(i, n int, name string) {
 			// Stamp mid-book: RunItems only stamps between items, and a
 			// 142-file folder of slow reads can outlast the progress watchdog.
@@ -632,8 +663,10 @@ func t6g2BuildFolderBookFilesMeta() t6g2Meta {
 		Help:  t6g2BuildFolderBookFilesHelp,
 		// BatchCreateBookFiles recomputes the books aggregate: the shared row of
 		// t6WriterResources, not a retyped list (kinds_resources.go).
-		Effects:  tasks.Writes(t6g2Res(t6WriterResources["BatchCreateBookFiles"]...)...),
-		Resume:   tasks.ResumeDrop,
+		Effects: tasks.Writes(t6g2Res(t6WriterResources["BatchCreateBookFiles"]...)...),
+		// HEAD: ResumeRestart. Continue: the body restores the books an
+		// interrupted apply spent against limit (run_cap.go).
+		Resume:   tasks.ResumeContinue,
 		Priority: tasks.PriorityNormal,
 		Timeout:  240 * time.Minute,
 		// Shares relink's key, as HEAD does.
@@ -673,7 +706,11 @@ func t6g2BuildFolderBookFilesKind(deps t6g2Deps, sched func(tasks.Kind) *tasks.S
 			// building without it could claim another book's files.
 			return nil, fmt.Errorf("store %s cannot list book_file rows by path; refusing to build without the ownership check", env.Store.Describe())
 		}
-		params := folderBuildParams{Apply: t6g2Live(rc), BookIDs: np.BookIDs, Limit: np.Limit}
+		resume, err := nativeRunCap(rc)
+		if err != nil {
+			return nil, fmt.Errorf("build-folder-book-files: %w", err)
+		}
+		params := folderBuildParams{Apply: t6g2Live(rc), BookIDs: np.BookIDs, Limit: np.Limit, resume: resume}
 		return buildFolderBookFilesCore(rc.Context(), env.Store, env.Writer, params, env)
 	}
 	return tasks.Task(m.Kind, tasks.TaskSpec[json.RawMessage, *folderBuildReport]{Common: m.common(sched), Run: run})
