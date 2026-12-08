@@ -22,6 +22,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
@@ -42,6 +43,9 @@ type scoringSpy struct {
 
 	autoRes dedupengine.AutoResolveResult
 	autoErr error
+	// autoEligible, when > 0, makes an apply spend the budget over that many
+	// pairs; autoKillAfter stops it after that many merges, as a restart would.
+	autoEligible, autoKillAfter int
 
 	fullScanErr error
 
@@ -130,7 +134,7 @@ func (s *scoringSpy) PurgeStaleCandidates(context.Context) (int, error) {
 	return s.purgeDeleted, s.purgeErr
 }
 
-func (s *scoringSpy) AutoResolveCertain(_ context.Context, apply bool, maxMerges, sampleCap int) (dedupengine.AutoResolveResult, error) {
+func (s *scoringSpy) AutoResolveCertain(_ context.Context, apply bool, maxMerges, sampleCap int, budget dedupengine.AutoResolveCap) (dedupengine.AutoResolveResult, error) {
 	call := fmt.Sprintf("AutoResolveCertain apply=%v max=%d cap=%d", apply, maxMerges, sampleCap)
 	if apply {
 		s.recWrite(call)
@@ -139,6 +143,23 @@ func (s *scoringSpy) AutoResolveCertain(_ context.Context, apply bool, maxMerges
 	}
 	r := s.autoRes
 	r.DryRun = !apply
+	if budget != nil && s.autoEligible > 0 {
+		// The engine's apply loop over autoEligible pairs, against the budget,
+		// stopping as a kill would after autoKillAfter merges.
+		for range s.autoEligible {
+			if s.autoKillAfter > 0 && r.Merged == s.autoKillAfter {
+				return r, context.Canceled
+			}
+			if err := budget.Take(); err != nil {
+				if budget.IsExhausted(err) {
+					r.SkippedCap++
+					continue
+				}
+				return r, err
+			}
+			r.Merged++
+		}
+	}
 	return r, s.autoErr
 }
 
@@ -374,7 +395,7 @@ func scoringRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.auto-resolve", Title: "Auto-resolve CERTAIN dedup candidates (Tier 1)",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue,
 			Priority: tasks.PriorityHigh, Timeout: 30 * time.Minute,
 			Writes: merge, Reads: []ops.Resource{ops.ResBookFiles}, HeadKey: "dedup.auto-resolve",
 		},
@@ -620,6 +641,84 @@ func TestDedupScoring_AutoResolvePreviewReportsAndWritesNothing(t *testing.T) {
 	require.NoError(t, json.Unmarshal(out, &res))
 	require.True(t, res.DryRun)
 	require.NotNil(t, res.Report)
+}
+
+// The hazard: an apply of max_merges=3 is interrupted after 2 merges and
+// resumed. The resume restores the 2 spent merges from its checkpoint and merges
+// ONE more, though 5 pairs are eligible; before the fix the cap restarted at the
+// resume and the run merged 2+3.
+func TestDedupScoring_AutoResolveResumeMergesOnlyWhatTheCapHasLeft(t *testing.T) {
+	enableAutoResolve(t, true)
+	spy, d := newScoringSpy()
+	spy.autoEligible, spy.autoKillAfter = 5, 2
+	def := autoResolveBuild(&Plugin{}, d)
+	h := newKindHost(def, tasks.ModeLive, &sentinelWriter{})
+	_, err := runKindResultOn(t, h, def, `{"max_merges":3}`)
+	require.ErrorIs(t, err, context.Canceled)
+
+	spy.autoKillAfter = 0
+	out, err := runKindResultOn(t, h, def, `{"max_merges":3}`)
+	require.NoError(t, err)
+	var res autoResolveResult
+	require.NoError(t, json.Unmarshal(out, &res))
+	require.Equal(t, 1, res.Merged, "the resume merges only the one merge the cap has left")
+	require.Equal(t, 4, res.SkippedCap)
+}
+
+// HEAD's side of the same resume: the checkpoint the core saves through the
+// reporter, merged into params as the registry does, gives the resumed shell
+// the spent count, and the op's own params still decode.
+func TestDedupScoring_AutoResolveHeadCheckpointRoundTrips(t *testing.T) {
+	enableAutoResolve(t, true)
+	spy, _ := newScoringSpy()
+	spy.autoEligible, spy.autoKillAfter = 5, 2
+	var saved []byte
+	env := autoResolveEnv{
+		kindEnv: headEnv(&mockReporter{}, true), Engine: spy, MaxMerges: 3, Enabled: true,
+		Resume: runcap.Resume{Save: func(v any) error { b, err := json.Marshal(v); saved = b; return err }},
+	}
+	_, err := autoResolveCore(context.Background(), env)
+	require.ErrorIs(t, err, context.Canceled)
+
+	merged := mergeTopLevel(t, `{"apply":true,"max_merges":3}`, saved)
+	applied, rest, err := runcap.FromParams(merged)
+	require.NoError(t, err)
+	require.Equal(t, 2, applied)
+	require.JSONEq(t, `{"apply":true,"max_merges":3}`, string(rest))
+
+	spy.autoKillAfter = 0
+	env.Resume = runcap.Resume{Applied: applied}
+	res, err := autoResolveCore(context.Background(), env)
+	require.NoError(t, err)
+	require.Equal(t, 1, res.Merged)
+}
+
+// mergeTopLevel overlays overlay's keys onto base, as the registry's resume
+// merges a checkpoint into params.
+func mergeTopLevel(t *testing.T, base string, overlay []byte) json.RawMessage {
+	t.Helper()
+	m := map[string]any{}
+	require.NoError(t, json.Unmarshal([]byte(base), &m))
+	require.NoError(t, json.Unmarshal(overlay, &m))
+	b, err := json.Marshal(m)
+	require.NoError(t, err)
+	return b
+}
+
+// runKindResultOn runs d on an existing host, so a second run sees the first's
+// checkpoint, as a ResumeContinue attempt does.
+func runKindResultOn(t *testing.T, h *kindHost, d tasks.Definition, params string) (json.RawMessage, error) {
+	t.Helper()
+	r, ok := d.(interface {
+		ExecutorRunners() (func(json.RawMessage) (any, error), *tasks.TaskSpec[any, json.RawMessage], *tasks.BatchSpec[any, any, json.RawMessage], *tasks.FixerSpec[any, any])
+	})
+	require.True(t, ok)
+	decode, task, _, _ := r.ExecutorRunners()
+	p, err := decode(json.RawMessage(params))
+	if err != nil {
+		return nil, err
+	}
+	return task.Run(tasks.NewRC(h), p)
 }
 
 func TestDedupScoring_AutoResolveRefusesModeKeysInParams(t *testing.T) {
