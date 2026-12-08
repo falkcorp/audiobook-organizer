@@ -585,7 +585,7 @@ func (f *fakeNormalize) GetBookByID(id string) (*database.Book, error) {
 	}
 	return b, nil
 }
-func (f *fakeNormalize) NormalizeSeries(context.Context, string) ([]string, error) {
+func (f *fakeNormalize) NormalizeSeries(_ context.Context, _ string, _ map[string]int, planned func([]string, map[string]int)) ([]string, error) {
 	f.add("Normalize")
 	return f.affected, f.normErr
 }
@@ -615,7 +615,7 @@ func TestSeriesNormalizeCore(t *testing.T) {
 		}
 	}
 	run := func(f *fakeNormalize) error {
-		return seriesNormalizeCore(context.Background(), seriesNormalizeEnv{t7Env: dedupTestEnv(true, "op-n", nil), Store: f, Writer: f})
+		return seriesNormalizeCore(context.Background(), seriesNormalizeCheckpoint{}, seriesNormalizeEnv{t7Env: dedupTestEnv(true, "op-n", nil), Store: f, Writer: f})
 	}
 
 	t.Run("unresolved and conflicting books are refusals, the rest are failures", func(t *testing.T) {
@@ -685,7 +685,7 @@ func TestSeriesNormalizeCore(t *testing.T) {
 		f.normErr = errors.New("rename failed for series 4")
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		err := seriesNormalizeCore(ctx, seriesNormalizeEnv{t7Env: dedupTestEnv(true, "op-n", nil), Store: f, Writer: f})
+		err := seriesNormalizeCore(ctx, seriesNormalizeCheckpoint{}, seriesNormalizeEnv{t7Env: dedupTestEnv(true, "op-n", nil), Store: f, Writer: f})
 		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "rename failed for series 4") {
 			t.Fatalf("err = %v", err)
 		}
