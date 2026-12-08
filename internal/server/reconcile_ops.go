@@ -1,5 +1,5 @@
 // file: internal/server/reconcile_ops.go
-// version: 1.10.1
+// version: 1.10.0
 // guid: 5c2d8f41-a3e7-4b19-8d60-9f1e2c3a4b5d
 // last-edited: 2026-11-19
 

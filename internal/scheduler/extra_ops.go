@@ -1,7 +1,7 @@
 // file: internal/scheduler/extra_ops.go
-// version: 1.32.1
+// version: 1.32.0
 // guid: a9b8c7d6-e5f4-3210-fedc-ba9876543210
-// last-edited: 2026-12-07
+// last-edited: 2026-11-18
 
 // extra_ops registers the OperationDef for the scheduler task that previously
 // used the legacy triggerOperation / triggerOperationWithID helpers.  The def

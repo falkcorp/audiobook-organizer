@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/probe_directory_books.go
-// version: 1.4.7
+// version: 1.4.6
 // guid: 6f2a90d4-3c81-4e57-b0a6-9d47e1c85b23
-// last-edited: 2026-12-07
+// last-edited: 2026-11-15
 
 // Package maintenance — op maintenance.probe-directory-books.
 //

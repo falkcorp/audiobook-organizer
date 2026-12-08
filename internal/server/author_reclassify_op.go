@@ -1,5 +1,5 @@
 // file: internal/server/author_reclassify_op.go
-// version: 1.1.1
+// version: 1.1.0
 // guid: 40643c5c-2000-4271-813a-297ab2aa23e1
 // last-edited: 2026-11-18
 

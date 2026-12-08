@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/reports_prune.go
-// version: 1.1.1
+// version: 1.1.0
 // guid: 6f0c5b0e-2d57-4a39-9a41-3c8e1f7a52d4
-// last-edited: 2026-12-07
+// last-edited: 2026-11-19
 
 package maintenance
 

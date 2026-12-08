@@ -1,5 +1,5 @@
 // file: internal/server/series_rename_ops.go
-// version: 1.9.1
+// version: 1.9.0
 // guid: f9b6a9b0-62cc-40eb-8c93-e281b6dce050
 // last-edited: 2026-11-18
 

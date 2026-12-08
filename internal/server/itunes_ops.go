@@ -1,5 +1,5 @@
 // file: internal/server/itunes_ops.go
-// version: 1.5.1
+// version: 1.5.0
 // guid: 4b7e9f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
 // last-edited: 2026-11-18
 

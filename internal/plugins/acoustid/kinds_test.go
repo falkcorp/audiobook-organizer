@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_test.go
-// version: 1.0.2
+// version: 1.0.1
 // guid: 7fde7363-424f-4234-80ee-914af5f156bd
-// last-edited: 2026-12-07
+// last-edited: 2026-11-19
 
 package acoustid
 

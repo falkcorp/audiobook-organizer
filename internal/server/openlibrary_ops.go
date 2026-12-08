@@ -1,5 +1,5 @@
 // file: internal/server/openlibrary_ops.go
-// version: 1.4.1
+// version: 1.4.0
 // guid: 3c7e9a21-f4b5-4d68-8e2f-1a6c0b9d7f43
 // last-edited: 2026-11-18
 

@@ -1,7 +1,7 @@
 // file: internal/server/library_ai_parse_op_test.go
-// version: 1.5.2
+// version: 1.5.1
 // guid: 32147e60-f02b-47a1-8b05-cf56ca320f50
-// last-edited: 2026-12-07
+// last-edited: 2026-11-09
 
 package server
 

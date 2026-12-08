@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/move_book_file_rows.go
-// version: 1.3.5
+// version: 1.3.4
 // guid: 43feca72-a61b-4386-97c9-17d58ba2bf8c
-// last-edited: 2026-12-07
+// last-edited: 2026-11-15
 
 // Package maintenance — op maintenance.move-book-file-rows.
 //

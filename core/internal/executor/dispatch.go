@@ -1,7 +1,7 @@
 // file: core/internal/executor/dispatch.go
-// version: 1.6.3
+// version: 1.6.2
 // guid: 159fa4ea-e5b1-45c1-abd9-61611bd6e318
-// last-edited: 2026-12-07
+// last-edited: 2026-11-15
 
 package executor
 

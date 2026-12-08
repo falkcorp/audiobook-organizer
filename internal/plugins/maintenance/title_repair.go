@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/title_repair.go
-// version: 1.6.2
+// version: 1.6.1
 // guid: 13bedd46-9b61-41a2-b791-36813d7ffcb9
-// last-edited: 2026-12-07
+// last-edited: 2026-11-19
 
 package maintenance
 

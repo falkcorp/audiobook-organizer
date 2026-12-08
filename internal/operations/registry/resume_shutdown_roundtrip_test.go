@@ -1,7 +1,7 @@
 // file: internal/operations/registry/resume_shutdown_roundtrip_test.go
-// version: 1.3.5
+// version: 1.3.4
 // guid: 0b5c4a19-7e2d-4f83-9a61-3c8d5e7f012a
-// last-edited: 2026-12-07
+// last-edited: 2026-11-09
 
 package registry_test
 

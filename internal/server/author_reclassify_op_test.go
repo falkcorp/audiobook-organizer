@@ -1,7 +1,7 @@
 // file: internal/server/author_reclassify_op_test.go
-// version: 1.0.3
+// version: 1.0.2
 // guid: 23b520a4-9079-4e61-acf1-e2caab81d462
-// last-edited: 2026-12-07
+// last-edited: 2026-11-09
 
 package server
 

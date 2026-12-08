@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_purge_empty.go
-// version: 1.9.4
+// version: 1.9.3
 // guid: 6a2f9c31-84d7-4e05-b1a3-7f92c60d8e54
-// last-edited: 2026-12-07
+// last-edited: 2026-11-15
 
 package maintenance
 

@@ -1,5 +1,5 @@
 // file: internal/server/library_size_refresh_op.go
-// version: 1.2.1
+// version: 1.2.0
 // guid: 9f1c2d3e-4b5a-6c7d-8e9f-0a1b2c3d4e5f
 // last-edited: 2026-11-18
 

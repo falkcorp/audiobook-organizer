@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/prune_book_snapshots.go
-// version: 1.4.1
+// version: 1.4.0
 // guid: f3714dde-e788-468a-958a-5514eebcd952
-// last-edited: 2026-12-07
+// last-edited: 2026-11-17
 
 package jobs
 

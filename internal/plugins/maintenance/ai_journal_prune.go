@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/ai_journal_prune.go
-// version: 1.2.3
+// version: 1.2.2
 // guid: d906856e-dcfc-4b03-a4ad-ca561f540095
-// last-edited: 2026-12-07
+// last-edited: 2026-11-14
 
 package maintenance
 

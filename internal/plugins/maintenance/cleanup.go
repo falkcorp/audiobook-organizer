@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/cleanup.go
-// version: 1.35.8
+// version: 1.35.7
 // guid: c3d4e5f6-a7b8-9012-cdef-234567890123
-// last-edited: 2026-12-07
+// last-edited: 2026-11-21
 
 package maintenance
 
