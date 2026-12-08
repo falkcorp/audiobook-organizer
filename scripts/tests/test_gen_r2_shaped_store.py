@@ -438,10 +438,12 @@ class JobWorkflows(unittest.TestCase):
             self.assertNotRegex(job, r"uses: [\w./-]+@v\d", name)
 
     def test_the_r0_job_is_unchanged(self):
-        # The R0 job stays R2's scale gate until R3-02e-1: same script, same 30-minute bound.
-        for name, text in (("extraction-gates", self.gates), ("nightly", self.nightly)):
+        # The R0 job stays R2's scale gate until R3-02e-1: same script. The PR
+        # gate keeps the 30-minute bound; nightly holds the flip's one-time M4
+        # migration budget (owner, 2026-12-08).
+        for name, text, minutes in (("extraction-gates", self.gates, 30), ("nightly", self.nightly, 240)):
             job = self.job(text, "production-shaped-store")
-            self.assertIn("timeout-minutes: 30", job, name)
+            self.assertIn(f"timeout-minutes: {minutes}", job, name)
             self.assertIn("scripts/ci/run_production_shaped_store.sh", job, name)
             self.assertNotIn("_r2.sh", job, name)
 
