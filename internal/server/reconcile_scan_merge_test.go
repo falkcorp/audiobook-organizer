@@ -1,7 +1,7 @@
 // file: internal/server/reconcile_scan_merge_test.go
-// version: 1.2.4
+// version: 1.2.3
 // guid: 8b2e4f61-9d03-4a75-b6c8-1e7f3a5d9c02
-// last-edited: 2026-12-07
+// last-edited: 2026-11-18
 
 package server
 

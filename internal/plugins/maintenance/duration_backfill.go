@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/duration_backfill.go
-// version: 2.18.1
+// version: 2.18.0
 // guid: 9c2f7a14-6d83-4e51-b0a9-2f5c8e1d4b67
-// last-edited: 2026-12-08
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.duration-reextract.
 //

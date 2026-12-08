@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/calibrate_scoring.go
-// version: 1.6.2
+// version: 1.6.1
 // guid: 4e1c8b2a-6d90-4f37-9b1a-2c3d4e5f6a70
-// last-edited: 2026-12-07
+// last-edited: 2026-11-19
 
 // Package metafetch — op metafetch.calibrate-scoring (INIT-3-T1).
 //

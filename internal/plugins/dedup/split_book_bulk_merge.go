@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/split_book_bulk_merge.go
-// version: 1.5.1
+// version: 1.5.0
 // guid: 3f8eb2e1-b4b7-4d83-b176-fc427cc5d98c
-// last-edited: 2026-12-07
+// last-edited: 2026-11-18
 
 package dedup
 

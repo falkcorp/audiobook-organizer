@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/credit_census.go
-// version: 1.2.3
+// version: 1.2.2
 // guid: 1df256d6-add9-41de-bf6d-622ed04e2944
-// last-edited: 2026-12-07
+// last-edited: 2026-11-14
 
 package maintenance
 

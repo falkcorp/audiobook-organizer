@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_strip_merge.go
-// version: 1.19.2
+// version: 1.19.1
 // guid: dbd16a1f-eada-4c33-b5c4-6a61ce342396
-// last-edited: 2026-12-07
+// last-edited: 2026-11-19
 
 package maintenance
 

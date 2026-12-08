@@ -1,7 +1,7 @@
 // file: internal/operations/registry/zombie_v3_test.go
-// version: 1.1.4
+// version: 1.1.3
 // guid: b2d29b34-41c4-40f1-93e1-3d616e6251bc
-// last-edited: 2026-12-07
+// last-edited: 2026-11-09
 
 package registry_test
 

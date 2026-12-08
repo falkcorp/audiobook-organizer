@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dedup_triage.go
-// version: 1.9.1
+// version: 1.9.0
 // guid: 3a4b5c6d-7e8f-9012-abcd-ef1234567890
-// last-edited: 2026-12-08
+// last-edited: 2026-12-07
 
 package maintenance
 

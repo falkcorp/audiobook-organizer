@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_labels_test.go
-// version: 1.1.1
+// version: 1.1.0
 // guid: 0aabdd46-6c86-4f1e-a2cd-6dc9ff6f2e64
-// last-edited: 2026-12-07
+// last-edited: 2026-11-18
 
 package dedup
 

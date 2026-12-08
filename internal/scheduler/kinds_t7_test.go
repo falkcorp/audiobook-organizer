@@ -1,7 +1,7 @@
 // file: internal/scheduler/kinds_t7_test.go
-// version: 1.0.1
+// version: 1.0.0
 // guid: 6e80510a-91e5-407b-a8cf-c873596cb2e4
-// last-edited: 2026-12-07
+// last-edited: 2026-11-18
 
 package scheduler
 

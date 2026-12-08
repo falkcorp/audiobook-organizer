@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/book_atpath_index.go
-// version: 1.7.4
+// version: 1.7.3
 // guid: 6d2a9e41-7c3b-4f85-a0d6-8b1e5c9f2a74
-// last-edited: 2026-12-07
+// last-edited: 2026-11-14
 
 package maintenance
 

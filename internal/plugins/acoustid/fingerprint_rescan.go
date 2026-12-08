@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/fingerprint_rescan.go
-// version: 1.10.1
+// version: 1.10.0
 // guid: a7b8c9d0-e1f2-3456-def0-123456789abc
-// last-edited: 2026-12-07
+// last-edited: 2026-11-19
 
 package acoustid
 

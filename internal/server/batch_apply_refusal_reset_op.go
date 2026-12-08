@@ -1,5 +1,5 @@
 // file: internal/server/batch_apply_refusal_reset_op.go
-// version: 1.1.1
+// version: 1.1.0
 // guid: 23baacd9-d09b-44cf-a9e7-791961ada5b1
 // last-edited: 2026-11-18
 //

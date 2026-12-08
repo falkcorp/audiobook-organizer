@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/book_shape_report.go
-// version: 1.3.5
+// version: 1.3.4
 // guid: 3f0c5a71-8d4e-4a92-9b16-2c7e5d40ab31
-// last-edited: 2026-12-07
+// last-edited: 2026-11-18
 
 package maintenance
 

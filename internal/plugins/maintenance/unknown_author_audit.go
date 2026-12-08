@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/unknown_author_audit.go
-// version: 1.1.1
+// version: 1.1.0
 // guid: 730dab79-4f62-426a-9ab9-ac727bf31a58
-// last-edited: 2026-12-07
+// last-edited: 2026-11-19
 
 package maintenance
 

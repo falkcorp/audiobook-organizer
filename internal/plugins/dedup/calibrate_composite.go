@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/calibrate_composite.go
-// version: 1.8.1
+// version: 1.8.0
 // guid: 4c2f7a91-8d3b-4e6a-9f10-5b7c2d1e8a34
-// last-edited: 2026-12-07
+// last-edited: 2026-11-18
 
 // Package dedup — op dedup.calibrate-composite (INIT-1 T5).
 //

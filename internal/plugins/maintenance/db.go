@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/db.go
-// version: 1.5.2
+// version: 1.5.1
 // guid: d4e5f6a7-b8c9-0123-def0-345678901234
-// last-edited: 2026-12-07
+// last-edited: 2026-11-18
 
 package maintenance
 

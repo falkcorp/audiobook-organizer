@@ -1,7 +1,7 @@
 // file: internal/operations/registry/resume.go
-// version: 1.20.0
+// version: 1.19.0
 // guid: 3c4d5e6f-7a8b-9012-cdef-012345678901
-// last-edited: 2026-12-07
+// last-edited: 2026-12-04
 
 package registry
 
