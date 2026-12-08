@@ -14,6 +14,7 @@ import (
 
 	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/health"
@@ -87,6 +88,13 @@ type Deps struct {
 	// secrets_undecryptable while the keyring is also unexported. Never nil
 	// from the kernel.
 	SecretsKeyringExported func() bool
+
+	// Backup is core backup's module handle (05-backup §5B.10; 06 §6.4):
+	// Ensure(ctx, maxAge, reason) archives unless an archive verified within
+	// maxAge exists (organizer's pre-organize backup). nil unless the app
+	// declared the backup switch (app.Options.BackupBoot) and the kernel built
+	// the service, so a module nil-checks it, as it does Config.
+	Backup backup.Ensurer
 
 	// Config is the App's layered config store (05-config): every key of
 	// core and of every module, read and written as the caller's Actor, plus

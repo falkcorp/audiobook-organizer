@@ -161,6 +161,13 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 	// open store once its gauge exists; Run starts it after readiness.
 	k.newSweeper()
 	if err := k.phase(phaseP6, func() error {
+		// Core backup first under the backup switch: the modules' Deps.Backup
+		// is the service it builds (backup_wire.go).
+		if !describe {
+			if err := k.buildBackup(ctx); err != nil {
+				return err
+			}
+		}
 		if err := k.register(ctx); err != nil {
 			return err
 		}

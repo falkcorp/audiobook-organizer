@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/integrations/providerhttp"
@@ -37,6 +38,10 @@ func CoreTaskKinds() []tasks.Kind {
 		providerhttp.ReleaseHoldsKind,
 		ai.BatchPollKind,
 		diagnostics.ExportKind,
+		backup.KindCreate,
+		backup.KindVerify,
+		backup.KindPrune,
+		backup.KindStageRestore,
 	}
 }
 

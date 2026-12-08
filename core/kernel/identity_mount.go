@@ -285,6 +285,11 @@ func (k *Kernel) describeIdentity() error {
 		if err := describeLogRoutes(k.router.CoreGroup()); err != nil {
 			return err
 		}
+		// The backup routes mount with the task routes under the backup
+		// switch (constructTasks), so Describe carries them then too.
+		if k.cfg.BackupBoot {
+			describeBackupRoutes(k.router.CoreGroup())
+		}
 	}
 	return mountIdentityRoutes(k.router, identityRoutes{
 		Auth: new(auth.Service), RBAC: new(rbac.Service), Review: review, Audit: new(audit.Store),
