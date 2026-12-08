@@ -1,5 +1,5 @@
 // file: core/kernel/backup_wire_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 9e3c7b15-4a28-4d61-8f0b-d2a6c15e7384
 // last-edited: 2026-11-22
 
@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/restoreswap"
+	"github.com/falkcorp/mediacore/internal/taskhttp"
 	"github.com/falkcorp/mediacore/internal/taskstore"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/secrets"
@@ -380,8 +381,9 @@ func TestBackupSvc_PlainRestoreThroughTheTaskIsRefused(t *testing.T) {
 	stores := bwTaskStores(t)
 	x, err := executor.New(executor.Options{
 		Stores: stores, Definitions: []tasks.Definition{backup.StageRestoreTask(svc)}, InstrumentsOff: true,
-		Config: executor.Config{DispatchTick: 20 * time.Millisecond, WatchdogInterval: time.Hour},
-		Logger: slog.New(slog.DiscardHandler),
+		Config:    executor.Config{DispatchTick: 20 * time.Millisecond, WatchdogInterval: time.Hour},
+		Logger:    slog.New(slog.DiscardHandler),
+		Principal: taskhttp.Principal, // as the kernel wires it (tasks.go)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -396,7 +398,7 @@ func TestBackupSvc_PlainRestoreThroughTheTaskIsRefused(t *testing.T) {
 		"restart": {ArchiveID: "arch_gotham_01", Restart: true},
 	} {
 		raw, _ := json.Marshal(p)
-		ref, err := x.Start(context.Background(), backup.KindStageRestore, tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: raw, Trigger: tasks.TriggerManual})
+		ref, err := x.Start(asAdmin(context.Background()), backup.KindStageRestore, tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: raw, Trigger: tasks.TriggerManual})
 		if err != nil {
 			t.Fatalf("%s: start: %v", name, err)
 		}
