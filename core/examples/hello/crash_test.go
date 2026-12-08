@@ -45,11 +45,20 @@ import (
 // by a kill and by an error return, over every starting state below, then
 // rebooted to readiness with I2, I3, I5 and I6 checked.
 func TestBootCrashMatrix(t *testing.T) {
+	// One subtest per fixture, as TestBootCrashMatrix_ABO does: the plain
+	// scenario's fixtures run serially inside one crashmatrix.Run otherwise,
+	// and that one cell alone reached the 25-minute test binary timeout
+	// under -race. Each fixture's census, kills and errors are independent
+	// of every other fixture's (run.go), so splitting loses no coverage.
 	for _, s := range crashScenarios(t) {
-		t.Run(s.name, func(t *testing.T) {
-			t.Parallel()
-			crashmatrix.Run(t, s.Scenario)
-		})
+		for _, f := range s.Fixtures {
+			sc := s.Scenario
+			sc.Fixtures = []crashmatrix.Fixture{f}
+			t.Run(s.name+"/"+f.Name, func(t *testing.T) {
+				t.Parallel()
+				crashmatrix.Run(t, sc)
+			})
+		}
 	}
 	for _, c := range dataMigrationCells() {
 		t.Run("data-migration/"+c.label, func(t *testing.T) {
