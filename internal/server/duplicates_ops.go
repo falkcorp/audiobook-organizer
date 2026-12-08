@@ -1637,8 +1637,14 @@ func (s *Server) seriesMergeDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         1 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "dedup.series-merge",
+		// ResumeRestart with a checkpoint (seriesMergeCheckpoint): the
+		// authors to link are read from the series rows the merge deletes, so
+		// they are checkpointed before the first write and a resumed run
+		// links them too. The rest of the merge is replay-safe (a moved book
+		// is skipped, a renamed series is not renamed again, a deleted series
+		// is not deleted again).
+		ResumePolicy:   opsregistry.ResumeRestart,
+		ConcurrencyKey: "dedup.series-merge",
 		// Writes: renames the kept series, so the write-set gate serializes it
 		// against entities.series-rename and series-normalize.
 		Writes:       []opsregistry.Resource{opsregistry.ResSeries},
@@ -1658,9 +1664,16 @@ func (s *Server) seriesMergeDef() opsregistry.OperationDef {
 			if err := s.dedupStoreReady(dedupSeriesMergeOpID); err != nil {
 				return err
 			}
+			// The checkpoint rides in params: resumeRestart overlays it.
+			var ck seriesMergeCheckpoint
+			if len(rawParams) > 0 {
+				if err := json.Unmarshal(rawParams, &ck); err != nil {
+					return fmt.Errorf("dedup.series-merge: decode checkpoint: %w", err)
+				}
+			}
 			// Scan: s is the ScanStandDownController.
-			return seriesMergeCore(ctx, p, seriesMergeEnv{
-				t7Env:  t7HeadEnv(reporter, true),
+			return seriesMergeCore(ctx, p, ck, seriesMergeEnv{
+				t7Env:  t7HeadCheckpointing(t7HeadEnv(reporter, true), reporter),
 				Writer: s.headDedupOps(),
 				Scan:   s,
 			})
@@ -1688,9 +1701,18 @@ type seriesMergeEnv struct {
 	Scan dedup.ScanStandDownController
 }
 
+// seriesMergeCheckpoint is dedup.series-merge's resume state: the authors the
+// merge links onto the kept series' books. They are read from the series rows
+// the merge deletes, so a re-run after an interrupt could not read them again.
+// HEAD's resumeRestart overlays it onto params (its key must not collide with
+// dedup.SeriesMergeParams'); the native kind restores it with rc.Restore.
+type seriesMergeCheckpoint struct {
+	AuthorIDs []int `json:"merge_author_ids,omitempty"`
+}
+
 // seriesMergeCore is the body of dedup.series-merge, shared by HEAD's shell and
-// the native kind.
-func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, env seriesMergeEnv) error {
+// the native kind. ck is an interrupted attempt's checkpoint (zero when fresh).
+func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, ck seriesMergeCheckpoint, env seriesMergeEnv) error {
 	// opID is the run's own id. It keys structured logging, the
 	// activity log, and the OperationChange ledger rows this op writes.
 	opID := env.OpID
@@ -1711,7 +1733,17 @@ func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, env seriesM
 	// Merge All used to be one dedup.series-dedup op, which had both
 	// protections -- so they cannot be opt-in.
 	result, err := env.Writer.MergeSeries(ctx, opID, p.KeepID, p.MergeIDs, p.CustomName, progress,
-		dedup.MergeSeriesOptions{HonorLocks: p.HonorLocks == nil || *p.HonorLocks, Scan: env.Scan})
+		dedup.MergeSeriesOptions{
+			HonorLocks:     p.HonorLocks == nil || *p.HonorLocks,
+			Scan:           env.Scan,
+			PriorAuthorIDs: ck.AuthorIDs,
+			AuthorsCollected: func(ids []int) error {
+				if env.Checkpoint == nil {
+					return nil
+				}
+				return env.Checkpoint(seriesMergeCheckpoint{AuthorIDs: ids})
+			},
+		})
 	if err != nil {
 		// A cancel or a lost lease returns here after deleting some of the
 		// series; the cached list must not keep offering them.
@@ -1737,8 +1769,8 @@ func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, env seriesM
 	// operator: the reporter's op_errors_v2 table only records
 	// error-level entries, and MergeSeries's own digest goes out at
 	// warn. executeSeriesPrune already reports its refusals this way.
-	// The op is ResumeDrop with no retry policy, so failing here marks
-	// the run and does not re-attempt the merge.
+	// Failing here marks the run; nothing re-attempts the merge (a restart
+	// resumes only a run the process lost, not one that returned).
 	env.Writer.InvalidateDedupCache()
 	logger.InfoCtx(ctx, "series merge complete", "kept_id", p.KeepID,
 		"merged_count", result.MergedCount,
@@ -1779,6 +1811,9 @@ func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, env seriesM
 func (s *Server) seriesMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupSeriesMergeOpID)
 	c := t7Common(s.seriesMergeDef(), sched)
+	// ResumeContinue: the body restores seriesMergeCheckpoint (the authors
+	// read from series rows an interrupted attempt may already have deleted).
+	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = t7Writes(ops.ResSeries)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
@@ -1791,7 +1826,11 @@ func (s *Server) seriesMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, seriesMergeCore(rc.Context(), p, seriesMergeEnv{
+			var ck seriesMergeCheckpoint
+			if _, err := rc.Restore(&ck); err != nil {
+				return struct{}{}, fmt.Errorf("%s: restore checkpoint: %w", kind, err)
+			}
+			return struct{}{}, seriesMergeCore(rc.Context(), p, ck, seriesMergeEnv{
 				t7Env:  t7NativeEnv(rc),
 				Writer: w,
 				Scan:   &t7ScanController{acquire: t7NativeStandDown(rc, deps.StandDownKey)},

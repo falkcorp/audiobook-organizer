@@ -1,4 +1,4 @@
-// file: internal/server/series_normalize_resume_test.go
+// file: internal/server/series_ops_resume_test.go
 // version: 1.0.0
 // guid: a9e39fb3-7a9d-45fa-ae40-1963f2941aff
 // last-edited: 2026-12-08
@@ -14,6 +14,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
@@ -188,5 +189,54 @@ func TestSeriesNormalize_ResumePolicies(t *testing.T) {
 	var back seriesNormalizeCheckpoint
 	if err := json.Unmarshal(b, &back); err != nil || !reflect.DeepEqual(back, ck) {
 		t.Fatalf("round trip = %+v, %v", back, err)
+	}
+}
+
+// dedup.series-merge hands the merge the authors an interrupted attempt
+// checkpointed, and checkpoints the ones the merge collects before its first
+// write, on both shells.
+func TestSeriesMerge_CheckpointsAuthorsAndResumes(t *testing.T) {
+	w := &fakeSeriesMerge{dedupCallLog: &dedupCallLog{}, res: dedup.SeriesMergeResult{MergedCount: 1}}
+	env := dedupTestEnv(true, "op-s", nil)
+	var saved []byte
+	env.Checkpoint = func(v any) error {
+		b, err := json.Marshal(v)
+		saved = b
+		return err
+	}
+	// The resumed params as HEAD sees them: the request with the checkpoint
+	// overlaid.
+	raw := []byte(`{"keep_id":5,"merge_ids":[6],"merge_author_ids":[3,4]}`)
+	var p dedup.SeriesMergeParams
+	var ck seriesMergeCheckpoint
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &ck); err != nil {
+		t.Fatal(err)
+	}
+	if err := seriesMergeCore(context.Background(), p, ck, seriesMergeEnv{t7Env: env, Writer: w}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(w.opts.PriorAuthorIDs, []int{3, 4}) {
+		t.Fatalf("PriorAuthorIDs = %v, want the checkpointed authors", w.opts.PriorAuthorIDs)
+	}
+	if w.opts.AuthorsCollected == nil {
+		t.Fatal("the merge has no way to checkpoint its authors")
+	}
+	if err := w.opts.AuthorsCollected([]int{3, 4, 9}); err != nil {
+		t.Fatal(err)
+	}
+	var back seriesMergeCheckpoint
+	if err := json.Unmarshal(saved, &back); err != nil || !reflect.DeepEqual(back.AuthorIDs, []int{3, 4, 9}) {
+		t.Fatalf("checkpoint = %s (%v)", saved, err)
+	}
+
+	s := &Server{}
+	if got := s.seriesMergeDef().ResumePolicy; got != opsregistry.ResumeRestart {
+		t.Fatalf("HEAD ResumePolicy = %v, want ResumeRestart", got)
+	}
+	if got := tasks.CommonOf(s.seriesMergeNative(t7Deps{}, nil)).Resume; got != tasks.ResumeContinue {
+		t.Fatalf("native Resume = %v, want ResumeContinue", got)
 	}
 }

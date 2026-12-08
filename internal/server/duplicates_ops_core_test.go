@@ -512,7 +512,7 @@ func TestSeriesMergeCore(t *testing.T) {
 		w := &fakeSeriesMerge{dedupCallLog: &dedupCallLog{}, res: dedup.SeriesMergeResult{MergedCount: 2}}
 		p := dedup.SeriesMergeParams{KeepID: 5, MergeIDs: []int{6, 7}, CustomName: "Year One"}
 		scan := stubScan{}
-		if err := seriesMergeCore(context.Background(), p, seriesMergeEnv{t7Env: dedupTestEnv(true, "op-s", nil), Writer: w, Scan: scan}); err != nil {
+		if err := seriesMergeCore(context.Background(), p, seriesMergeCheckpoint{}, seriesMergeEnv{t7Env: dedupTestEnv(true, "op-s", nil), Writer: w, Scan: scan}); err != nil {
 			t.Fatal(err)
 		}
 		if !w.opts.HonorLocks || w.opts.Scan != dedup.ScanStandDownController(scan) {
@@ -523,7 +523,7 @@ func TestSeriesMergeCore(t *testing.T) {
 		}
 		off := false
 		p.HonorLocks = &off
-		_ = seriesMergeCore(context.Background(), p, seriesMergeEnv{t7Env: dedupTestEnv(true, "op-s", nil), Writer: w, Scan: scan})
+		_ = seriesMergeCore(context.Background(), p, seriesMergeCheckpoint{}, seriesMergeEnv{t7Env: dedupTestEnv(true, "op-s", nil), Writer: w, Scan: scan})
 		if w.opts.HonorLocks {
 			t.Fatal("an explicit honor_locks=false was overridden")
 		}
@@ -531,7 +531,7 @@ func TestSeriesMergeCore(t *testing.T) {
 
 	t.Run("merge: an engine error still invalidates", func(t *testing.T) {
 		w := &fakeSeriesMerge{dedupCallLog: &dedupCallLog{}, err: errors.New("cancelled")}
-		err := seriesMergeCore(context.Background(), dedup.SeriesMergeParams{KeepID: 5, MergeIDs: []int{6}}, seriesMergeEnv{t7Env: dedupTestEnv(true, "op-s", nil), Writer: w})
+		err := seriesMergeCore(context.Background(), dedup.SeriesMergeParams{KeepID: 5, MergeIDs: []int{6}}, seriesMergeCheckpoint{}, seriesMergeEnv{t7Env: dedupTestEnv(true, "op-s", nil), Writer: w})
 		if err == nil || !reflect.DeepEqual(w.calls, []string{"MergeSeries(op-s,5,[6],)", "Invalidate"}) {
 			t.Fatalf("err %v calls %v", err, w.calls)
 		}
@@ -542,7 +542,7 @@ func TestSeriesMergeCore(t *testing.T) {
 
 	t.Run("merge: refused deletes fail the run and say INCOMPLETE", func(t *testing.T) {
 		w := &fakeSeriesMerge{dedupCallLog: &dedupCallLog{}, res: dedup.SeriesMergeResult{MergedCount: 1, LeftIDs: []int{7}, Errors: []string{"delete refused"}}}
-		err := seriesMergeCore(context.Background(), dedup.SeriesMergeParams{KeepID: 5, MergeIDs: []int{6, 7}}, seriesMergeEnv{t7Env: dedupTestEnv(true, "op-s", nil), Writer: w})
+		err := seriesMergeCore(context.Background(), dedup.SeriesMergeParams{KeepID: 5, MergeIDs: []int{6, 7}}, seriesMergeCheckpoint{}, seriesMergeEnv{t7Env: dedupTestEnv(true, "op-s", nil), Writer: w})
 		if err == nil || !strings.HasPrefix(err.Error(), SeriesMergeFailedIDsPrefix+"7]") {
 			t.Fatalf("err = %v", err)
 		}
