@@ -1,11 +1,10 @@
 // file: web/src/stores/useOperationsStore.ts
-// version: 3.14.1
+// version: 4.0.0
 // guid: 2a3b4c5d-6e7f-8a9b-0c1d-2e3f4a5b6c7d
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 import { create } from 'zustand';
 import * as api from '../services/api';
-import { type OperationSSEEventName } from '../services/api';
 import { useAppStore } from './useAppStore';
 import { isTerminal } from '../utils/operationPolling';
 import { groupOperations, type OperationGroup } from './operationGrouping';
@@ -40,7 +39,7 @@ export interface ActiveOperation {
    *  until 2026-09-08) and a day of finished jobs renders in map order. */
   finishedAt?: number; // timestamp ms
   resumed?: boolean;
-  // V2 fields (populated from v2 timeline/SSE)
+  // Run fields (populated from core's task timeline)
   parent_id?: string | null;
   current_phase?: string | null;
   current_item?: string | null;
@@ -94,10 +93,13 @@ interface OperationsState {
    *  Activity page can say "couldn't refresh" rather than "no operations" — the
    *  two looked identical until 2026-09-11 (WEB-05). */
   loadError: string | null;
+  /** The latest live log line of any operation. Nothing sets it while core's
+   *  task routes have no event stream (F6 feeds it from core.task.log-appended.v1);
+   *  until then the viewers re-read a live op's log themselves. */
   latestLogEvent: OperationLogEvent | null;
   polling: boolean;
-  // SSE EventSource instance — kept here so it can be closed on unmount.
-  _sseSource: EventSource | null;
+  /** The live-updates timer, kept here so stopLiveUpdates can clear it. */
+  _liveTimer: ReturnType<typeof setTimeout> | null;
 
   startPolling: (operationId: string, type: string, resumed?: boolean) => void;
   /** beginOptimistic inserts a placeholder queued op IMMEDIATELY so the bell
@@ -106,7 +108,7 @@ interface OperationsState {
    *  reconcileOptimistic once the server returns the real operation id. */
   beginOptimistic: (type: string) => string;
   /** reconcileOptimistic finalises a placeholder. If realId is non-null the
-   *  placeholder is renamed in place (so SSE updates land on it) and the
+   *  placeholder is renamed in place (so the next timeline load lands on it) and the
    *  normal startPolling side-effects (toast, server refresh) fire. If
    *  realId is null the placeholder is removed silently — used when the
    *  API call failed or returned no operation_id (e.g. nothing to do). */
@@ -114,12 +116,18 @@ interface OperationsState {
   removeOperation: (operationId: string) => void;
   updateOperation: (op: ActiveOperation) => void;
   loadFromServer: () => Promise<void>;
-  // openSSE opens the SSE connection and subscribes to op.* events.
-  // Calling it again while a connection is already open is a no-op.
-  openSSE: () => void;
-  // closeSSE tears down the SSE connection.
-  closeSSE: () => void;
+  /** startLiveUpdates polls the timeline (loadFromServer) until stopLiveUpdates:
+   *  every LIVE_POLL_MS while any operation is live, every IDLE_POLL_MS otherwise.
+   *  Core's task routes have no event stream yet (F6), so this is how the bell
+   *  hears about runs nobody in this tab started. Calling it again while it runs
+   *  is a no-op. */
+  startLiveUpdates: () => void;
+  stopLiveUpdates: () => void;
 }
+
+/** The timeline poll while an operation is live, and while none is. */
+export const LIVE_POLL_MS = 3000;
+export const IDLE_POLL_MS = 15000;
 
 // Converts v2 operation to unified ActiveOperation.
 //
@@ -168,13 +176,6 @@ function fromV2(op: api.OperationV2): ActiveOperation {
   };
 }
 
-// Throttle flag for the "unknown op id → reload timeline" path. Without it,
-// a server-resumed op that emits a burst of op.updated events would trigger
-// one loadFromServer per event until the first reload returns. We coalesce
-// to a single reload per 500ms window.
-let unknownOpReloadPending = false;
-let logEventSequence = 0;
-
 // Helper to derive activeOperations and alertOperations arrays from operations map
 function deriveOperationArrays(operations: Record<string, ActiveOperation>): {
   activeOperations: ActiveOperation[];
@@ -210,22 +211,18 @@ export const useOperationsStore = create<OperationsState>()((set, get) => ({
   loadError: null,
   latestLogEvent: null,
   polling: false,
-  _sseSource: null,
+  _liveTimer: null,
 
   loadFromServer: async () => {
     try {
-      // Load exclusively from v2 timeline endpoint, over the last 24 hours.
+      // Load from core's task timeline, over the last 24 hours.
       //
       // This REPLACES the operations map below rather than merging into it, so
       // the window it asks for is exactly the history the UI has. It asked for
       // 15 minutes until 2026-09-08, which made the operations list read as
-      // EMPTY after every server restart: a restart drops the SSE stream, the
-      // onError path re-invokes this function, and a quarter-hour window on a
-      // just-booted server matches nothing. The records were never lost —
-      // at the time nothing deleted `opv2:op:` rows at all; since 2026-09-10
-      // only the Activity page's Discard button does, one row at a time and
-      // on the user's say-so — but the view discarded them, which looks
-      // identical to losing them.
+      // EMPTY after every server restart: a quarter-hour window on a
+      // just-booted server matches nothing. The records were never lost, but
+      // the view discarded them, which looks identical to losing them.
       const v2Ops = await api.getOperationTimeline(api.OPERATION_TIMELINE_WINDOW_MINUTES);
 
       set(() => {
@@ -260,7 +257,7 @@ export const useOperationsStore = create<OperationsState>()((set, get) => ({
     notify(resumed ? `${label} resumed` : `${label} started`, 'info');
 
     // Insert an optimistic entry so the bell shows activity immediately.
-    // The SSE op.created/op.updated events will update it with real data.
+    // The next timeline load replaces it with the run's real data.
     const op: ActiveOperation = {
       id: operationId,
       type,
@@ -332,7 +329,7 @@ export const useOperationsStore = create<OperationsState>()((set, get) => ({
       return;
     }
 
-    // Rename the placeholder to the real id so SSE op.updated events land
+    // Rename the placeholder to the real id so the next timeline load lands
     // on the same entry rather than creating a duplicate.
     set((state) => {
       const { [tempId]: _, ...rest } = state.operations;
@@ -375,108 +372,30 @@ export const useOperationsStore = create<OperationsState>()((set, get) => ({
     });
   },
 
-  openSSE: () => {
-    // Guard: don't open a second connection if one is already active.
-    if (get()._sseSource !== null) return;
-
-    const es = api.openOperationsSSE({
-      onEvent: (name: OperationSSEEventName, payload: unknown) => {
-        const p = payload as Record<string, unknown>;
-        const opId = (p?.op_id ?? '') as string;
-
-        if (name === 'op.created') {
-          // A new v2 op appeared — re-fetch the full timeline to pick it up.
-          get().loadFromServer();
-        } else if (name === 'op.updated' && opId) {
-          // Partial progress update: merge into existing operation if present.
-          // If the op is unknown locally (e.g. server resumed it after a
-          // restart, so no op.created ever fired), pull the full timeline
-          // so the bar shows up. Throttle the reload to avoid hammering
-          // the API when many updates arrive in a burst.
-          set((state) => {
-            const existing = state.operations[opId];
-            if (!existing) {
-              if (!unknownOpReloadPending) {
-                unknownOpReloadPending = true;
-                setTimeout(() => {
-                  unknownOpReloadPending = false;
-                  get().loadFromServer();
-                }, 500);
-              }
-              return state;
-            }
-            const updated: ActiveOperation = {
-              ...existing,
-              progress: (p.progress_current as number | undefined) ?? existing.progress,
-              total: (p.progress_total as number | undefined) ?? existing.total,
-              message: (p.message as string | undefined) ?? existing.message,
-            };
-            const operations = { ...state.operations, [opId]: updated };
-            return { operations, ...deriveOperationArrays(operations) };
-          });
-        } else if (name === 'op.terminal' && opId) {
-          // Operation reached a terminal state — refresh from server.
-          get().loadFromServer();
-        } else if (name === 'op.current_item' && opId) {
-          // High-frequency ephemeral label: no DB write, just patch in-memory.
-          const label = (p.label as string | undefined) ?? '';
-          set((state) => {
-            const existing = state.operations[opId];
-            if (!existing) return state;
-            const updated: ActiveOperation = { ...existing, current_item: label || null };
-            const operations = { ...state.operations, [opId]: updated };
-            return { operations, ...deriveOperationArrays(operations) };
-          });
-        } else if (name === 'op.log' && opId) {
-          const message = (p.message as string | undefined) ?? '';
-          if (message) {
-            set({
-              latestLogEvent: {
-                op_id: opId,
-                level: (p.level as string | undefined) ?? 'info',
-                message,
-                created_at: (p.created_at as string | undefined) ?? new Date().toISOString(),
-                sequence: ++logEventSequence,
-              },
-            });
-          }
-        }
-      },
-      onError: () => {
-        // The native EventSource auto-reconnects on TRANSIENT drops (network
-        // blip, laptop sleep/wake, a server restart) — on those it sets
-        // readyState back to CONNECTING and keeps this exact `es` alive with
-        // no action needed from us. It only reaches CLOSED when it has
-        // permanently given up (e.g. a fatal HTTP status). openSSE() is only
-        // ever called once per login (App.tsx effect keyed on auth state),
-        // with nothing that re-invokes it on error, so unconditionally
-        // closing `es` here would kill live reconnect on the first blip.
-        //
-        // So: only tear down + clear the ref once the browser has truly
-        // given up (readyState === CLOSED). That still fixes the leak this
-        // guard exists for — on a transient drop the ref stays valid so
-        // closeSSE() (e.g. on logout) can still reach and close this same
-        // `es`, and the `_sseSource !== null` guard keeps blocking a second
-        // openSSE() from spawning a duplicate live source.
-        if (es.readyState === EventSource.CLOSED) {
-          es.close();
-          set({ _sseSource: null });
-        }
-        // Reconcile after a likely server restart: pull the timeline so any
-        // ops the server auto-resumed (which won't emit op.created) show up
-        // in the bell again. Delay so we don't fire during transient blips.
-        setTimeout(() => get().loadFromServer(), 1500);
-      },
-    });
-
-    set({ _sseSource: es });
+  startLiveUpdates: () => {
+    if (get()._liveTimer !== null) return;
+    // One timer at the live cadence; an idle tick only loads once IDLE_POLL_MS
+    // has passed since the last load, so a run started from this tab (which
+    // makes liveOperations non-empty at once) is followed at the live cadence.
+    let lastLoad = Date.now();
+    const tick = async () => {
+      const live = get().liveOperations.length > 0;
+      if (live || Date.now() - lastLoad >= IDLE_POLL_MS) {
+        lastLoad = Date.now();
+        await get().loadFromServer();
+      }
+      // stopLiveUpdates ran while the load was in flight.
+      if (get()._liveTimer === null) return;
+      set({ _liveTimer: setTimeout(tick, LIVE_POLL_MS) });
+    };
+    set({ _liveTimer: setTimeout(tick, LIVE_POLL_MS) });
   },
 
-  closeSSE: () => {
-    const es = get()._sseSource;
-    if (es) {
-      es.close();
-      set({ _sseSource: null });
+  stopLiveUpdates: () => {
+    const t = get()._liveTimer;
+    if (t !== null) {
+      clearTimeout(t);
+      set({ _liveTimer: null });
     }
   },
 }));

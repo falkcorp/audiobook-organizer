@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/worker_hub_test.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: 23143bc2-39af-48f3-a47c-8c1f392e2ab9
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -677,7 +677,7 @@ func TestWorkerHub_NoLeasesDuringLibraryScan(t *testing.T) {
 	e.addFile("", "book/a.m4b", true, 3600)
 	probe := &scanSwitch{}
 	probe.running.Store(true)
-	e.plugin.setScanProbe(probe)
+	e.plugin.SetLibraryScanProbe(probe)
 	h := attachHub(t, e)
 	require.Nil(t, h.lease("w1", 1), "no lease while library.scan runs")
 	require.Zero(t, h.hub.inFlight())

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/cleanup.go
-// version: 1.35.7
+// version: 1.35.9
 // guid: c3d4e5f6-a7b8-9012-cdef-234567890123
-// last-edited: 2026-11-21
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -41,14 +41,16 @@ import (
 func (p *Plugin) purgeDeletedDef() sdk.OperationDef {
 	sched := "0 3 * * *" // 03:00 daily
 	return sdk.OperationDef{
-		ID:              "maintenance.purge-deleted",
-		FormerIDs:       []string{"scheduler.purge-deleted"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Purge soft-deleted books past retention",
-		Description:     "Permanently removes soft-deleted books that have exceeded the retention period.",
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "maintenance.purge-deleted",
+		FormerIDs:   []string{"scheduler.purge-deleted"},
+		Permissions: []auth.Permission{auth.PermSettingsManage},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "maintenance",
+		DisplayName: "Purge soft-deleted books past retention",
+		Description: "Permanently removes soft-deleted books that have exceeded the retention period.",
+		// ResumeRequeue: each book's carry and delete happen in one merge-lock hold and a
+		// file removal is journaled with the row delete, so a re-run picks up what is left.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.purge-deleted",
 		Cancellable:     false,
@@ -136,14 +138,15 @@ func (p *Plugin) purgeDeletedKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.S
 func (p *Plugin) tombstoneCleanupDef() sdk.OperationDef {
 	sched := "0 4 * * *" // 04:00 daily
 	return sdk.OperationDef{
-		ID:              "maintenance.tombstone-cleanup",
-		FormerIDs:       []string{"scheduler.tombstone-cleanup"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Resolve author tombstone chains",
-		Description:     "Flattens multi-hop author tombstone chains (A→B→C becomes A→C).",
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "maintenance.tombstone-cleanup",
+		FormerIDs:   []string{"scheduler.tombstone-cleanup"},
+		Permissions: []auth.Permission{auth.PermSettingsManage},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "maintenance",
+		DisplayName: "Resolve author tombstone chains",
+		Description: "Flattens multi-hop author tombstone chains (A→B→C becomes A→C).",
+		// ResumeRequeue: flattening tombstone chains is idempotent.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.tombstone-cleanup",
 		Cancellable:     false,
@@ -233,7 +236,8 @@ func (p *Plugin) tempFileCleanupDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Clean orphaned temp files",
 		Description:     "Removes orphaned *.tmp.m4b / *.tmp.m4a files left by crashed ffmpeg operations.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: deleting orphaned temp files is idempotent.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.temp-file-cleanup",
 		Cancellable:     false,
@@ -330,7 +334,8 @@ func (p *Plugin) transcodeTempCleanupDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Clean stale transcode temp files",
 		Description:     "Removes transcode temp files older than 2 hours under every import path. Previews (counts only) unless dry_run is false.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: an age-guarded delete of temp files is idempotent.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.temp-file-cleanup",
 		Cancellable:     false,
@@ -450,7 +455,9 @@ func (p *Plugin) cleanupActivityLogDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Clean activity log",
 		Description:     "Compacts old change entries into daily digests, prunes old debug entries, and removes orphaned activity index entries.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: compaction commits each chunk exactly once and prune/repair are
+		// idempotent; the worst a re-run can do is write one extra summary row.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.cleanup-activity-log",
 		Cancellable:     false,
@@ -557,66 +564,6 @@ func runCleanupActivityLogCore(ctx context.Context, env cleanupActivityLogEnv) (
 }
 
 // --- purge-old-logs ---
-
-func (p *Plugin) purgeOldLogsDef() sdk.OperationDef {
-	sched := "0 2 * * 0" // 02:00 every Sunday
-	return sdk.OperationDef{
-		ID: "maintenance.purge-old-logs",
-		// LivenessManual: runPurgeOldLogs reports after every committed chunk
-		// (5,000 rows) AND every 10,000 scanned rows (the store's scan
-		// heartbeat), so a run that scans months of unexpired rows with nothing
-		// to delete still reports. Before 2026-10-11 the whole backlog went in
-		// one commit and the op could not report, so it was LivenessNone with a
-		// 30-minute silence budget. The budget stays at 30 minutes: a row-count
-		// heartbeat cannot fire while a single iterator step is skipping a long
-		// run of point tombstones (what the first purge leaves at the front of
-		// the syslog: keyspace until compaction drops them), and that stretch
-		// is slow but not stuck.
-		Liveness:        sdk.LivenessManual,
-		ProgressTimeout: 30 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Prune old logs",
-		Description:     "Prunes system log entries and legacy operation log rows older than the configured retention period (log_retention_days). Never touches undo history.",
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.purge-old-logs",
-		// Cancellable: the prune checks ctx between chunks and every 10,000
-		// scanned rows, so a cancel (or the
-		// Timeout below) stops it with every committed chunk kept and the rest
-		// left for the next run. It was false while one batch could not be
-		// interrupted.
-		Cancellable:  true,
-		Isolate:      false,
-		Timeout:      30 * time.Minute,
-		Schedule:     &sched,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runPurgeOldLogs,
-	}
-}
-
-func (p *Plugin) runPurgeOldLogs(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	retentionDays := p.deps.LogRetentionDays()
-	if retentionDays <= 0 {
-		_ = reporter.Log(slog.LevelInfo, "Log purge disabled (log_retention_days is -1, keep forever), skipping")
-		return nil
-	}
-	_ = reporter.UpdateProgress(0, 0, fmt.Sprintf("Pruning logs older than %d days", retentionDays))
-	total, err := p.deps.PruneOldLogs(ctx, retentionDays, func(kind string, scanned, totalPruned int) {
-		// Called per committed chunk and per scan heartbeat; either way it
-		// stamps the watchdog's liveness clock.
-		_ = reporter.UpdateProgress(totalPruned, 0, fmt.Sprintf(
-			"Pruned %d records so far; scanning %s (%d rows checked)", totalPruned, kind, scanned))
-	})
-	if err != nil {
-		// Chunks committed before the failure or cancel stay deleted; say how
-		// many, then return the error unchanged so the run is recorded as
-		// failed or canceled rather than as a clean prune.
-		_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("Log purge stopped after pruning %d records: %v", total, err))
-		return err
-	}
-	_ = reporter.Log(slog.LevelInfo, fmt.Sprintf("Pruned %d records older than %d days", total, retentionDays))
-	return nil
-}
 
 // --- cleanup-old-backups ---
 
@@ -774,7 +721,9 @@ func (p *Plugin) trashCleanupDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Purge trashed book versions",
 		Description:     "Purges trashed book file versions past their 14-day TTL, then sweeps the files those purges left in place because another row or book named them (report-only until kept_sweep_apply_enabled is on; a file it cannot settle for 3 nights in a row moves its version to purge_failed).",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: purge states (purging/purge_failed) make a re-run finish a
+		// cut-off purge, and the night counter grows at most once per calendar day.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.trash-cleanup",
 		Cancellable:     false,

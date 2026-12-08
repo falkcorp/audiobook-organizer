@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/window_backfill_test.go
-// version: 1.4.2
+// version: 1.4.4
 // guid: 28adbfaa-a61f-4e34-ae2b-516e70cf775f
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -84,7 +84,7 @@ type wbEnv struct {
 	store  *database.PebbleStore
 	lib    string
 	log    string
-	plugin *Plugin
+	plugin *headPlugin
 	tools  fingerprint.WindowTools
 }
 
@@ -162,7 +162,7 @@ printf '{"duration": 0.00, "fingerprint": [%s]}\n'
 
 	e.tools = fingerprint.WindowTools{FpcalcPath: fpcalc, FFmpegPath: ffmpeg,
 		Versions: fingerprint.ToolVersionInfo{Fpcalc: "1.6.0-fake", FFmpeg: "8.0.1-fake"}}
-	e.plugin = &Plugin{store: store}
+	e.plugin = &headPlugin{store: store}
 	e.plugin.windowToolsFn = func(context.Context) (fingerprint.WindowTools, error) { return e.tools, nil }
 	return e
 }
@@ -258,7 +258,7 @@ func TestWindowWorkers_ExplicitAndClamped(t *testing.T) {
 }
 
 func TestWindowBackfill_DefUsesFingerprintKey(t *testing.T) {
-	def := (&Plugin{}).windowBackfillDef()
+	def := (&headPlugin{}).windowBackfillDef()
 	require.Equal(t, "acoustid.window-backfill", def.ID)
 	require.Equal(t, "acoustid.fingerprint", def.ConcurrencyKey)
 	require.NotEqual(t, "library.scan", def.ConcurrencyKey)
@@ -267,7 +267,7 @@ func TestWindowBackfill_DefUsesFingerprintKey(t *testing.T) {
 
 	// Register publishes it, and no two of the plugin's defs share an ID.
 	seen := map[string]bool{}
-	for _, d := range (&Plugin{}).OperationDefs() {
+	for _, d := range (&headPlugin{}).OperationDefs() {
 		require.NoError(t, registry.ValidateOpDef(d), d.ID)
 		require.False(t, seen[d.ID], "duplicate def %s", d.ID)
 		seen[d.ID] = true
@@ -522,7 +522,7 @@ func TestWindowBackfill_Integration_RealBinaries(t *testing.T) {
 	reg := tools.NewToolRegistry(&tools.ToolsConfig{Fpcalc: tools.ToolConfig{Mode: tools.ToolModeSystem}})
 	reg.Register(tools.ToolDef{Name: "fpcalc"})
 	reg.Register(tools.ToolDef{Name: "ffmpeg"})
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	p.SetToolRegistry(reg)
 
 	res, err := p.windowBackfill(context.Background(), &wbReporter{}, WindowBackfillParams{Live: true, Concurrency: 2})
@@ -699,7 +699,7 @@ func TestWindowBackfill_PausesWhileLibraryScanRuns(t *testing.T) {
 	_, id := e.addFile("", "a/x.m4b", true, 300)
 	probe := &fakeScanProbe{}
 	probe.busy.Store(3) // "running" for the first three checks
-	e.plugin.setScanProbe(probe)
+	e.plugin.SetLibraryScanProbe(probe)
 	_, err := e.run(context.Background(), nil, WindowBackfillParams{Live: true})
 	require.NoError(t, err)
 	require.Less(t, probe.busy.Load(), int64(0), "the probe was not polled until the scan ended")

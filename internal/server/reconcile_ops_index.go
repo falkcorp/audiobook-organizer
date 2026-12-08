@@ -1,7 +1,7 @@
 // file: internal/server/reconcile_ops_index.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 2c8f5b91-7a34-4e60-b9d2-1f6e0a83c574
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package server
 
@@ -132,11 +132,17 @@ func recentReconcileScans(store reconcileOpLister, limit int, canonical func(str
 	// minted a v1 row since the minter was retired, so it could only ever return
 	// pre-2026-08-23 history. Dropping that history is deliberate and authorized.
 
-	sort.SliceStable(out, func(i, j int) bool {
-		return out[i].CreatedAt.After(out[j].CreatedAt)
-	})
+	sortOperationsNewestFirst(out)
 	if len(out) > limit {
 		out = out[:limit]
 	}
 	return out
+}
+
+// sortOperationsNewestFirst orders ops by CreatedAt, newest first, keeping the
+// order of equal times.
+func sortOperationsNewestFirst(ops []*database.Operation) {
+	sort.SliceStable(ops, func(i, j int) bool {
+		return ops[i].CreatedAt.After(ops[j].CreatedAt)
+	})
 }

@@ -1,7 +1,7 @@
 // file: web/src/pages/activityPage.equivalence.test.tsx
-// version: 0.1.0
+// version: 0.2.0
 // guid: 6a3d9c1e-4f72-4b85-a0e6-1d8c52f7b394
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 /**
  * Pins what the Activity page shows and does, written against the page BEFORE the
@@ -344,8 +344,10 @@ describe('Activity page: actions', () => {
     expect(names('Arkham Audit')).toEqual(['Refresh', 'Copy link', 'Copy']);
     expect(names('Batcave Backup')).toEqual(['Refresh', 'Copy link', 'Copy']);
     expect(names('Wayne Tower Index')).toEqual(['Copy link', 'Copy']);
-    expect(names('Joker Import')).toEqual(['Retry', 'Copy link', 'Copy']);
-    expect(names('Penguin Sync')).toEqual(['Retry', 'Discard', 'Copy link', 'Copy']);
+    // Retry is only for a run awaiting a decision: core keeps no params to re-run
+    // a failed one with, and an interrupted one resumes at core's next start.
+    expect(names('Joker Import')).toEqual(['Copy link', 'Copy']);
+    expect(names('Penguin Sync')).toEqual(['Discard', 'Copy link', 'Copy']);
     expect(within(rowOf('Arkham Audit')).getByRole('button', { name: /^Cancel/ })).toBeInTheDocument();
     expect(within(rowOf('Wayne Tower Index')).queryByRole('button', { name: /^Cancel/ })).not.toBeInTheDocument();
   });

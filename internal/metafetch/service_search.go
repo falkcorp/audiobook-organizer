@@ -1,7 +1,7 @@
 // file: internal/metafetch/service_search.go
-// version: 1.46.0
+// version: 1.47.0
 // guid: bcba782a-8ed4-4285-be91-2af3eddc90e3
-// last-edited: 2026-11-17
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -103,6 +103,11 @@ func (mfs *Service) buildSearchContext(book *database.Book, searchTitle, author,
 // returned slice must be treated as read-only (callers append to NEW slices, never
 // mutate in place) — the underlying clients are shared and concurrency-safe.
 func (mfs *Service) BuildSourceChain() []metadata.MetadataSource {
+	// A per-run service (ForRunStore) uses its process service's chain, so the
+	// Hardcover limiter and the circuit breakers stay process-wide.
+	if mfs.chainFrom != nil {
+		return mfs.chainFrom.BuildSourceChain()
+	}
 	fp := sourceChainFingerprint()
 	mfs.chainMu.Lock()
 	defer mfs.chainMu.Unlock()

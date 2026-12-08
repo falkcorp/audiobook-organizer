@@ -1,11 +1,12 @@
 // file: internal/dedup/engine_filehash_holders_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5b8e2d71-9c40-4f13-a6d8-3e7a0c1b9f52
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package dedup
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -49,7 +50,7 @@ func TestCheckExactFileHash_OlderBookSeesTheNewerHolder(t *testing.T) {
 		return newer, nil
 	}
 
-	merged, err := engine.checkExactFileHash(older, "")
+	merged, err := engine.checkExactFileHash(context.Background(), older, "")
 	if err != nil {
 		t.Fatalf("checkExactFileHash: %v", err)
 	}
@@ -80,7 +81,7 @@ func TestCheckExactFileHash_TrashedHolderDoesNotHideALiveOne(t *testing.T) {
 	holderFixture(mock, hash, trashed, live, self)
 	mock.GetBookByIDFunc = func(id string) (*database.Book, error) { return self, nil }
 
-	if _, err := engine.checkExactFileHash(self, ""); err != nil {
+	if _, err := engine.checkExactFileHash(context.Background(), self, ""); err != nil {
 		t.Fatalf("checkExactFileHash: %v", err)
 	}
 	cands, _, err := es.ListCandidates(database.CandidateFilter{Limit: 10})
@@ -122,7 +123,7 @@ func TestCheckExactFileHash_TrashedTwinOnBookHashDoesNotSkipThePerFileCheck(t *t
 	}
 	mock.GetBookByIDFunc = func(id string) (*database.Book, error) { return winner, nil }
 
-	if _, err := engine.checkExactFileHash(winner, ""); err != nil {
+	if _, err := engine.checkExactFileHash(context.Background(), winner, ""); err != nil {
 		t.Fatalf("checkExactFileHash: %v", err)
 	}
 	cands, _, err := es.ListCandidates(database.CandidateFilter{Limit: 10})
@@ -160,7 +161,7 @@ func TestCheckExactFileHash_SameGroupHolderDoesNotSkipThePerFileCheck(t *testing
 	}
 	mock.GetBookByIDFunc = func(id string) (*database.Book, error) { return self, nil }
 
-	if _, err := engine.checkExactFileHash(self, ""); err != nil {
+	if _, err := engine.checkExactFileHash(context.Background(), self, ""); err != nil {
 		t.Fatalf("checkExactFileHash: %v", err)
 	}
 	cands, _, err := es.ListCandidates(database.CandidateFilter{Limit: 10})
@@ -181,7 +182,7 @@ func TestCheckExactFileHash_StoreWithoutHolderListingFailsClosed(t *testing.T) {
 	holderFixture(mock, hash, book)
 	engine.bookStore = struct{ Store }{engine.bookStore} // embeds only the interface's methods
 
-	if _, err := engine.checkExactFileHash(book, ""); !errors.Is(err, database.ErrNoFileHashHolderLookup) {
+	if _, err := engine.checkExactFileHash(context.Background(), book, ""); !errors.Is(err, database.ErrNoFileHashHolderLookup) {
 		t.Fatalf("want ErrNoFileHashHolderLookup, got %v", err)
 	}
 }

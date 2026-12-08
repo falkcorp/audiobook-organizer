@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/consolidation_leftovers_fixer.go
-// version: 1.14.0
+// version: 1.14.1
 // guid: 6df37df9-b008-41ad-bd69-47b00e4cb50c
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -26,8 +26,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/mediacore/library"
 )
@@ -996,7 +996,7 @@ func (f *consolidationLeftoversFixer) sizeIndex(store OpsStore) (map[int64][]dat
 }
 
 // Plan lists every leftover in the library.
-func (f *consolidationLeftoversFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *consolidationLeftoversFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store := st.OpsStore()
 	if store == nil {
@@ -1045,7 +1045,7 @@ func (f *consolidationLeftoversFixer) Plan(ctx context.Context, _ json.RawMessag
 	var done atomic.Int64
 	// Each worker writes only out[i] and keep[i] for its own i; the stat
 	// memo is locked inside leftoverSource.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(cands)), func(ctx context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(ctx context.Context, i int) error {
 		defer done.Add(1)
 		r, ok, err := src.decide(ctx, cands[i], nil)
 		if err != nil {
@@ -1057,9 +1057,9 @@ func (f *consolidationLeftoversFixer) Plan(ctx context.Context, _ json.RawMessag
 		}
 		out[i], keep[i] = r, ok
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: leftoverStatWorkers,
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Consolidation leftovers %d/%d", done.Load(), total) },
 	})
@@ -1077,7 +1077,7 @@ func (f *consolidationLeftoversFixer) Plan(ctx context.Context, _ json.RawMessag
 
 // Replan re-reads the leftover, its rows, every same-size candidate and the
 // disk, fresh. A book that is no leftover any more comes back changed.
-func (f *consolidationLeftoversFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *consolidationLeftoversFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	id, ok := strings.CutPrefix(planned.RowID, "leftover:")
 	if !ok {
 		return changedRow(planned, "not a leftovers row"), nil

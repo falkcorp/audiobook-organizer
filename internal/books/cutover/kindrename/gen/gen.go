@@ -1,40 +1,38 @@
 // file: internal/books/cutover/kindrename/gen/gen.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: a3f60d12-8b7e-45c9-b0d4-6e21c9f5a873
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package gen builds the kind-rename map (05-tasks §5T.8.2) from its inputs
 // and renders map_gen.go. kindrename's TestKindRenameMap_UpToDate calls
 // Generate and compares the bytes with the checked-in file; ./cmd is the
 // program `go generate` runs.
 //
-// Inputs, read at the generator's commit:
+// Inputs, all frozen under kindrename/testdata at the F5-18 flip (step 4a,
+// 2026-12-06). M4 classifies rows HEAD wrote, and HEAD stops changing at the
+// flip, so the generator's inputs are the last HEAD's record, not a live
+// check against a registry step 4 deletes:
 //
-//   - internal/server/testdata/op_ids.golden: every canonical ID and
-//     FormerIDs alias HEAD ever registered;
-//   - kindrename/testdata/head_registry.golden: the booted registry's
-//     canonical IDs and alias table (written and checked by
-//     internal/server's TestKindRenameInputs_RegistryDump);
-//   - internal/opscatalog/tombstones.go: the Tombstones keys;
-//   - internal/scheduler/maintenance.go: the taskV2DefIDs pairs.
+//   - head_op_ids.golden: every canonical ID and FormerIDs alias HEAD ever
+//     registered (a copy of internal/server/testdata/op_ids.golden);
+//   - head_registry.golden: the booted registry's canonical IDs and alias
+//     table (written by internal/server's TestKindRenameInputs_RegistryDump
+//     until the flip deleted it);
+//   - head_tombstones.golden: internal/opscatalog.Tombstones' keys;
+//   - head_scheduler_tasks.golden: internal/scheduler's taskV2DefIDs pairs.
 //
-// The two Go files are parsed, not imported: the generator is a leaf program,
-// and importing opscatalog or scheduler would pull the registry and the
-// store into a tool that must run before either builds.
+// The generator reads only its own testdata, so it builds and runs with
+// opscatalog, the scheduler and the registry gone.
 package gen
 
 import (
 	"bytes"
 	"fmt"
-	"go/ast"
 	"go/format"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
@@ -52,10 +50,10 @@ const (
 
 // Relative paths of the inputs and the output, from the repository root.
 const (
-	LedgerPath     = "internal/server/testdata/op_ids.golden"
+	LedgerPath     = "internal/books/cutover/kindrename/testdata/head_op_ids.golden"
 	RegistryPath   = "internal/books/cutover/kindrename/testdata/head_registry.golden"
-	TombstonesPath = "internal/opscatalog/tombstones.go"
-	SchedulerPath  = "internal/scheduler/maintenance.go"
+	TombstonesPath = "internal/books/cutover/kindrename/testdata/head_tombstones.golden"
+	SchedulerPath  = "internal/books/cutover/kindrename/testdata/head_scheduler_tasks.golden"
 	OutputPath     = "internal/books/cutover/kindrename/map_gen.go"
 )
 
@@ -119,15 +117,28 @@ func ReadInputs(root string) (Inputs, error) {
 			return in, fmt.Errorf("%s: malformed line %q", RegistryPath, l)
 		}
 	}
-	tomb, err := mapLiteral(filepath.Join(root, filepath.FromSlash(TombstonesPath)), "Tombstones")
+	tomb, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(TombstonesPath)))
 	if err != nil {
 		return in, err
 	}
-	for k := range tomb {
-		in.Tombstones = append(in.Tombstones, k)
+	for _, l := range parseLines(string(tomb)) {
+		f := strings.Fields(l)
+		if len(f) != 2 || f[0] != "tombstone" {
+			return in, fmt.Errorf("%s: malformed line %q", TombstonesPath, l)
+		}
+		in.Tombstones = append(in.Tombstones, f[1])
 	}
-	if in.TaskDefIDs, err = mapLiteral(filepath.Join(root, filepath.FromSlash(SchedulerPath)), "taskV2DefIDs"); err != nil {
+	tasks, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(SchedulerPath)))
+	if err != nil {
 		return in, err
+	}
+	in.TaskDefIDs = map[string]string{}
+	for _, l := range parseLines(string(tasks)) {
+		f := strings.Fields(l)
+		if len(f) != 3 || f[0] != "task" {
+			return in, fmt.Errorf("%s: malformed line %q", SchedulerPath, l)
+		}
+		in.TaskDefIDs[f[1]] = f[2]
 	}
 	return in, nil
 }
@@ -143,56 +154,6 @@ func parseLines(s string) []string {
 		out = append(out, l)
 	}
 	return out
-}
-
-// mapLiteral parses path and returns the string pairs of the package-level
-// map[string]string composite literal named name.
-func mapLiteral(path, name string) (map[string]string, error) {
-	f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
-	if err != nil {
-		return nil, err
-	}
-	for _, d := range f.Decls {
-		gd, ok := d.(*ast.GenDecl)
-		if !ok || gd.Tok != token.VAR {
-			continue
-		}
-		for _, sp := range gd.Specs {
-			vs := sp.(*ast.ValueSpec)
-			for i, n := range vs.Names {
-				if n.Name != name || i >= len(vs.Values) {
-					continue
-				}
-				cl, ok := vs.Values[i].(*ast.CompositeLit)
-				if !ok {
-					return nil, fmt.Errorf("%s: %s is not a composite literal", path, name)
-				}
-				out := map[string]string{}
-				for _, el := range cl.Elts {
-					kv, ok := el.(*ast.KeyValueExpr)
-					if !ok {
-						return nil, fmt.Errorf("%s: %s has a non key-value element", path, name)
-					}
-					k, kerr := stringLit(kv.Key)
-					v, verr := stringLit(kv.Value)
-					if kerr != nil || verr != nil {
-						return nil, fmt.Errorf("%s: %s holds a non-literal pair; the generator reads string literals only", path, name)
-					}
-					out[k] = v
-				}
-				return out, nil
-			}
-		}
-	}
-	return nil, fmt.Errorf("%s: no package-level var %s", path, name)
-}
-
-func stringLit(e ast.Expr) (string, error) {
-	bl, ok := e.(*ast.BasicLit)
-	if !ok || bl.Kind != token.STRING {
-		return "", fmt.Errorf("not a string literal")
-	}
-	return strconv.Unquote(bl.Value)
 }
 
 // Build applies rules 1-6 to every ID the inputs name and derives the

@@ -1,13 +1,12 @@
 // file: internal/plugins/maintenance/dedupe_book_file_rows.go
-// version: 1.13.11
+// version: 1.13.13
 // guid: 1c7f4b93-6a05-42e8-9d31-8b0e5a2f7c46
-// last-edited: 2026-12-05
+// last-edited: 2026-12-07
 
 package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -19,8 +18,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -100,52 +99,6 @@ func (p DedupeBookFileRowsParams) bookScope() []string {
 // pruneSupersededEnabled reports the PruneSuperseded setting, default true.
 func (p DedupeBookFileRowsParams) pruneSupersededEnabled() bool {
 	return p.PruneSuperseded == nil || *p.PruneSuperseded
-}
-
-func (p *Plugin) dedupeBookFileRowsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.dedupe-book-file-rows",
-		Preview:         sdk.PreviewSpec{Params: DedupeBookFileRowsParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "De-duplicate book_file rows",
-		Description:     "Finds books holding MORE THAN ONE book_file row for the same file_path and removes the redundant rows, then recomputes the book's aggregates. Duplicated rows inflate a book's total duration and file size by the duplication factor. Optional: book_ids scopes the run; cross_folder:true also deletes a missing row whose basename and size match exactly one present row in the same book; remove_row_ids removes named rows that have an identical-hash present twin (or confirmed_duplicate:true). Dry-run by default — pass {\"apply\": true} to delete.",
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.dedupe-book-file-rows",
-		// Declared write-set (dispatcher Gate 3b): never runs beside another op
-		// that rewrites book_file rows, e.g. maintenance.fs-regroup-xml, which
-		// looks a path up and then creates a row for it.
-		Writes:      []sdk.Resource{sdk.ResBookFiles},
-		Cancellable: true,
-		Isolate:     false,
-		Timeout:     2 * time.Hour,
-		// The registry watchdog cancels an op that goes ProgressTimeout without an
-		// UpdateProgress stamp (default 5m — see
-		// internal/operations/registry/watchdog.go). The first full production run
-		// was killed at book 19/194 by exactly that:
-		//
-		//   registry: strike recorded kind=stuck message="no progress for 5m12s"
-		//   registry: canceling stuck op
-		//
-		// Per-book cost is highly variable — a book with 47 duplicate rows does far
-		// more work than one with 2 — so a single heavy book could exceed the window
-		// on its own. Liveness is now primarily handled by RunItems, which stamps
-		// UpdateProgress on every book completion; this override remains as defence
-		// in depth for one book pathological enough to outlast even that, and it
-		// matches the precedent malformed-m4b-transcode (backfill.go) set for a
-		// slow-but-healthy per-item op.
-		ProgressTimeout: 30 * time.Minute,
-		// DEFENCE IN DEPTH, NOT THE GUARD. Dispatcher Gate 4
-		// (internal/operations/registry/dispatcher.go) defers DISPATCH while a
-		// named def is RUNNING. It cannot see a QUEUED library.scan, and it
-		// cannot be conditional on params.Apply — so it would also hold back a
-		// harmless dry run. The real protection is the in-run refusal at the top
-		// of runDedupeBookFileRows; this only narrows the window at dispatch.
-		DependsOn:    []string{"library.scan"},
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runDedupeBookFileRows,
-	}
 }
 
 // dupGroup is one (book, file_path) that has more than one row.
@@ -319,25 +272,6 @@ type dedupeBookFileRowsNativeParams struct {
 	t6g4ModeKeys
 }
 
-// runDedupeBookFileRows is the v2 shell around runDedupeBookFileRowsCore (rule R2 item 2).
-func (p *Plugin) runDedupeBookFileRows(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params DedupeBookFileRowsParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	_, err := p.runDedupeBookFileRowsCore(ctx, params, dedupeBookFileRowsEnv{
-		t6g4Base: t6g4HeadBase(reporter, params.Apply,
-			headT6G4Store{OpsStore: store, deps: p.deps}, headT6G4Writer{store: store}),
-	})
-	return err
-}
-
 // dedupeBookFileRowsKind is the native shell (rule R2 item 3). HEAD has a
 // preview, so a preview run reads and reports and deletes nothing. DependsOn
 // library.scan carries over as NotWhile, mapped by rule R3 (books.library.scan)
@@ -361,7 +295,7 @@ func (p *Plugin) dedupeBookFileRowsKind(deps t6g4Deps, sched *tasks.Schedule) ta
 		// The file-row methods it calls recompute the books aggregate, so the row also carries
 		// the rest of the ModifyBook row: metadata_cache, indexes (THE RULE, internal/maintenance/resources).
 		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFingerprintIndex, ops.ResSyncIdentity, ops.ResOperations, ops.ResFiles)...),
-		Perms:   tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
+		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// HEAD is ResumeRestart with no checkpoint (a restartWithoutCheckpoint entry in
 		// internal/arch: a removed duplicate row no longer matches the selection), so the 05-tasks mapping is
 		// ResumeFromZero, not Continue (a resumed run re-enters Run from the top).

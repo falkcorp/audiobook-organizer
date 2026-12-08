@@ -1,7 +1,7 @@
 // file: internal/dedup/engine_fullscan_score_parallel_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 7e5b9f24-4a3d-4b8e-9c2a-1d6f8e0b3a57
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Regression test for CONC-2: FullScan's unified-scoring second pass is now
 // sharded across a bounded worker pool (registry.RunItems) instead of running
@@ -107,16 +107,16 @@ func runFullScanLayer1AndScoreSerially(t *testing.T, engine *Engine, books []dat
 	for i := range books {
 		book := &books[i]
 		authorName := ""
-		if _, err := engine.checkExactFileHash(book, authorName); err != nil {
+		if _, err := engine.checkExactFileHash(context.Background(), book, authorName); err != nil {
 			t.Fatalf("checkExactFileHash(%s): %v", book.ID, err)
 		}
-		if err := engine.checkExactISBN(book); err != nil {
+		if err := engine.checkExactISBN(context.Background(), book); err != nil {
 			t.Fatalf("checkExactISBN(%s): %v", book.ID, err)
 		}
-		if err := engine.checkExactTitle(book, authorName); err != nil {
+		if err := engine.checkExactTitle(context.Background(), book, authorName); err != nil {
 			t.Fatalf("checkExactTitle(%s): %v", book.ID, err)
 		}
-		if err := engine.checkDurationMatch(book, authorName); err != nil {
+		if err := engine.checkDurationMatch(context.Background(), book, authorName); err != nil {
 			t.Fatalf("checkDurationMatch(%s): %v", book.ID, err)
 		}
 	}

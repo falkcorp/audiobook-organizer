@@ -1,7 +1,7 @@
 // file: web/src/components/OperationActivityPanel.tsx
-// version: 1.5.0
+// version: 1.7.0
 // guid: f7a1e2c3-9b4d-4e5a-8c6f-1d3b5a7e9c0f
-// last-edited: 2026-09-10
+// last-edited: 2026-12-06
 
 import { useCallback, useEffect, useState, useRef, useMemo } from 'react';
 import {
@@ -26,6 +26,7 @@ import {
   type OperationActivityEntry,
 } from '../services/activityApi';
 import { useOperationsStore } from '../stores/useOperationsStore';
+import { operationLogDownloadUrl } from '../services/api';
 import { useToast } from './toast/ToastProvider';
 
 interface OperationActivityPanelProps {
@@ -329,6 +330,15 @@ export function OperationActivityPanel({ operationId, memberIds, limit }: Operat
     }
   }, [logsAsText, toast]);
 
+  // The run's whole log as a text file, streamed by the browser from core's
+  // download route (GET /api/core/v1/tasks/runs/{id}/log/download).
+  const handleDownload = useCallback(() => {
+    const a = document.createElement('a');
+    a.href = operationLogDownloadUrl(operationId);
+    a.download = `run-${operationId}.log`;
+    a.click();
+  }, [operationId]);
+
   const status = op?.status ?? inferStatusFromEntries(entries);
   const operationType = op?.displayName || op?.def_id || entries[0]?.operation_type || 'operation';
   const memberCount = isGroup ? memberIds.length : 0;
@@ -394,16 +404,10 @@ export function OperationActivityPanel({ operationId, memberIds, limit }: Operat
               </IconButton>
             </span>
           </Tooltip>
-          {/* The download is one op's log file; a group has no single file. */}
+          {/* The download is one op's log; a group has no single log. */}
           {!isGroup && (
-            <Button
-              component="a"
-              href={`/api/v1/operations/v2/${encodeURIComponent(operationId)}/logs/download`}
-              download
-              size="small"
-              sx={{ textTransform: 'none' }}
-            >
-              Download full log (.gz)
+            <Button size="small" onClick={handleDownload} sx={{ textTransform: 'none' }}>
+              Download log
             </Button>
           )}
           <Tooltip title="Refresh activity">

@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/centralization_test.go
-// version: 1.5.2
+// version: 1.5.3
 // guid: d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -98,7 +98,7 @@ func TestRunCentralization_HydratesBeforeWriteback(t *testing.T) {
 		},
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &centralizationTestReporter{}
 
 	if err := p.runCentralization(context.Background(), nil, r); err != nil {
@@ -146,7 +146,7 @@ func TestRunCentralization_ExistingDestinationNeverOverwritten(t *testing.T) {
 			return nil
 		},
 	}
-	if err := (&Plugin{store: store}).runCentralization(context.Background(), nil, &centralizationTestReporter{}); err != nil {
+	if err := (&headPlugin{store: store}).runCentralization(context.Background(), nil, &centralizationTestReporter{}); err != nil {
 		t.Fatalf("runCentralization: %v", err)
 	}
 	got, err := os.ReadFile(dest)
@@ -209,7 +209,7 @@ func TestRunCentralization_InPlaceProtectedLeftPending(t *testing.T) {
 					return nil
 				},
 			}
-			p := &Plugin{store: store}
+			p := &headPlugin{store: store}
 			if tc.seeding {
 				tor := delugeclient.TorrentDetail{Hash: linkTorrentID(1), SavePath: dir}
 				_, client := newFakeDelugeClient(t, tor)
@@ -292,7 +292,7 @@ func TestRunCentralization_FailureLeavesNoOrphanCopy(t *testing.T) {
 			},
 			GetBookFileByIDFunc: func(string, string) (*database.BookFile, error) { return nil, errors.New("read failed") },
 		}
-		if err := (&Plugin{store: store}).runCentralization(context.Background(), nil, &centralizationTestReporter{}); err != nil {
+		if err := (&headPlugin{store: store}).runCentralization(context.Background(), nil, &centralizationTestReporter{}); err != nil {
 			t.Fatalf("runCentralization: %v", err)
 		}
 		assertNoDest(t, dest)
@@ -314,7 +314,7 @@ func TestRunCentralization_FailureLeavesNoOrphanCopy(t *testing.T) {
 				return nil
 			},
 		}
-		p := &Plugin{store: store}
+		p := &headPlugin{store: store}
 		if err := p.runCentralization(context.Background(), nil, &centralizationTestReporter{}); err != nil {
 			t.Fatalf("runCentralization: %v", err)
 		}
@@ -360,7 +360,7 @@ func TestRunCentralization_StaticProtectedSourceNotCopied(t *testing.T) {
 			return nil
 		},
 	}
-	if err := (&Plugin{store: store}).runCentralization(context.Background(), nil, &centralizationTestReporter{}); err != nil {
+	if err := (&headPlugin{store: store}).runCentralization(context.Background(), nil, &centralizationTestReporter{}); err != nil {
 		t.Fatalf("runCentralization: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(root, "book.mp3")); !os.IsNotExist(err) {

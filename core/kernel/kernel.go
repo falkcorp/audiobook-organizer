@@ -1,7 +1,7 @@
 // file: core/kernel/kernel.go
-// version: 1.2.1
+// version: 1.4.0
 // guid: 2f2f54dc-093c-4cea-9ec3-7078e672dc38
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 // Package kernel is core's boot machinery (06 §6.4.6): the boot-phase runner
 // of 06 §6.5.1, the Registrar and Deps of each module, the collision checks
@@ -46,6 +46,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/ui"
 	"github.com/falkcorp/mediacore/version"
 
@@ -60,6 +61,15 @@ type Config struct {
 	ServiceName           string // "" = AppID
 	Version               string // the app's release version: the resource's service.version
 	ReservedAPINamespaces []string
+	// TasksBoot is the F5 tasks switch (app.Options.TasksBoot): core registers
+	// its own task kinds and the interim backends' kinds, and the start rule
+	// (tasksNeeded) then starts the executor and the scheduler over them. false,
+	// the default, registers none of core's kinds, so a boot whose modules
+	// register no kind and find no stored run builds and starts nothing, exactly
+	// as before the flip. Requires an open store (StoragePath).
+	TasksBoot bool
+	// Interim are the late-owner kinds' backends, read only with TasksBoot.
+	Interim InterimBackends
 	// Logger replaces the log.Logging the kernel would build (tests).
 	Logger *slog.Logger
 	// LogOutput is where the kernel's log.Logging writes; nil = the stream of
@@ -206,6 +216,12 @@ type Config struct {
 	// builds the same router): without auth wiring a non-empty list is
 	// refused.
 	RouteCoRequirements []httpapi.CoRequirement
+	// TaskStartCoRequirements is app.Options.TaskStartCoRequirements: one row
+	// per task kind, a floor or a reviewed None. P7 judges it
+	// (startCoRequirementProblems), completeness included, whenever a kind is
+	// registered; constructTasks hands the floors to the executor and the task
+	// routes.
+	TaskStartCoRequirements []tasks.StartCoRequirement
 	// DisplayName is the app's human name (app.Options.DisplayName), reported
 	// by GET /api/core/v1/modules. Read only when IdentityBoot is true.
 	DisplayName string
@@ -285,8 +301,9 @@ type Kernel struct {
 	entries []*entry // every module, in ID order (P1)
 	timings []phaseTiming
 
-	log       *slog.Logger // core's kernel logger
-	logging   *log.Logging // nil when Config.Logger is set
+	log       *slog.Logger   // core's kernel logger
+	logging   *log.Logging   // nil when Config.Logger is set
+	journal   *kernelJournal // the system-log journal; nil unless the tasks switch is on (journal.go)
 	redactor  *log.Redactor
 	provider  *metrics.Provider
 	uiScope   *metrics.Scope // uiMetricsScope; P8 only, single goroutine
@@ -317,6 +334,10 @@ type Kernel struct {
 	// bootseam.Seams (read at the start of the boot), for the layered store
 	// P0 builds and the core config built at P7; nil in every production boot.
 	sectionCache *config.SectionCache
+	// stageSvcs are the core services that stage module runs
+	// (stageServices): the ones a test's bootseam.Seams.StageServices
+	// declared; none in a production boot on a branch that wires no service.
+	stageSvcs []stageService
 	// configStoreSeen is bootseam.Seams.ConfigStore (newConfigStore); nil in
 	// every production boot.
 	configStoreSeen func(any)
@@ -325,7 +346,10 @@ type Kernel struct {
 	healthReg       *health.Registry
 	reporters       kernelReporters
 	tasks           *kernelTasks
-	dataMig         *DataMigrations
+	// core is core's own task registration (core_kinds.go), set at the end of P6
+	// when the tasks switch is on; nil otherwise.
+	core    *entry
+	dataMig *DataMigrations
 	// imp are the importers Manifest.Cutover receives, bound at the start of
 	// P4b once the stores they write through are open (cutover_importers.go).
 	// importerCfg and importerSec are what P4b binds: nil until the config
@@ -386,6 +410,12 @@ type entry struct {
 	// (config_boot.go applyBootEnabled); "" = the manifest default.
 	disabledBy string
 	rec        module.Registrations // P6, enabled modules only
+	// tasksDep and healthDep are the forwarders behind the module's Deps.Tasks
+	// and Deps.Health, built at P6 and bound at P7 (module_tasks.go); nil for
+	// a disabled module, which never ran Register.
+	tasksDep  *moduleTasks
+	rowsDep   *moduleTaskRows
+	healthDep *moduleHealth
 }
 
 // New runs the boot phases that exist (P1, P5, P6, P7, P8). It starts no
@@ -609,7 +639,7 @@ func (k *Kernel) catalog(describe bool) error {
 	// Every manifest's TaskLedger and DataMigrations, enabled or not: they stay
 	// known while the module is disabled (06 §6.4.2).
 	probs = append(probs, ledgerProblems(k.entries)...)
-	probs = append(probs, dataMigrationProblems(k.entries, k.importers().values())...)
+	probs = append(probs, dataMigrationProblems(k.entries, k.importers())...)
 	probs = append(probs, settingsProblems(k.entries)...)
 	probs = append(probs, rewriteProblems(k.entries)...)
 	return joined(probs)
@@ -660,10 +690,11 @@ func (k *Kernel) register(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("kernel: metrics scope of module %s: %w", id, err))
 			continue
 		}
+		e.tasksDep, e.healthDep, e.rowsDep = &moduleTasks{}, &moduleHealth{}, &moduleTaskRows{}
 		deps := module.Deps{Module: id, Log: k.moduleLog(id), Metrics: scope, ExtendStart: k.extendStart(id),
 			RequestRestart: k.lifecycle.RequestRestart, Storage: k.storageHandles(id), Secrets: k.secretsScope(id),
 			State: k.moduleState(ctx), SecretsKeyringExported: k.keyringExported(),
-			Config: k.configAccess(e.man)}
+			Config: k.configAccess(e.man), Tasks: e.tasksDep, Health: e.healthDep, TaskRows: e.rowsDep}
 		k.applyIdentityDeps(&deps, e.man)
 		r := module.NewRegistrar(module.RegistrarConfig{
 			Context:  regCtx,

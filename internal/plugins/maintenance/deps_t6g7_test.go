@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_t6g7_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: d27b4e08-6a93-4c51-8e1f-3b905a7c4d26
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -91,6 +91,12 @@ func g7WriterCalls(bookID string) map[string]func(w t6g7Writer) {
 		},
 		"RecordPathChange": func(w t6g7Writer) {
 			_ = w.RecordPathChange(&database.BookPathChange{BookID: bookID})
+		},
+		"ModifyBookPreservingUpdatedAt": func(w t6g7Writer) {
+			_, _ = w.ModifyBookPreservingUpdatedAt(bookID, func(*database.Book) error { return nil })
+		},
+		"ReparseBookFileIntro": func(w t6g7Writer) {
+			_, _ = w.ReparseBookFileIntro(bookID, "none", func(database.IntroReparseRow) (*database.IntroParse, bool) { return nil, false })
 		},
 		"SetUserPreferenceForUser": func(w t6g7Writer) { _ = w.SetUserPreferenceForUser("u", "k", "v") },
 		"UpdateBookFiles":          func(w t6g7Writer) { _, _ = w.UpdateBookFiles(ctx, nil, nil) },
@@ -222,7 +228,7 @@ func TestBooksT6G7Writer_EveryKindsCallsAreAdmittedByItsOwnEffects(t *testing.T)
 		}
 		checked++
 	}
-	require.Equal(t, 12, checked, "the kinds that write through a writer interface")
+	require.Equal(t, 14, checked, "the kinds that write through a writer interface")
 }
 
 // A Preview run reaches no store write and no service: the gate refuses before

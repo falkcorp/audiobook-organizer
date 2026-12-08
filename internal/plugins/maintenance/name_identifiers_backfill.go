@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/name_identifiers_backfill.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 449c6134-229e-40c6-80e3-9c1518c4b147
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -22,67 +21,11 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/nameident"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // nameIdentifiersBackfillID is the op id.
 const nameIdentifiersBackfillID = "maintenance.name-identifiers-backfill"
-
-// maintenance.name-identifiers-backfill fills Book.NameIdentifiers for books
-// the scanner has not rewritten since the field existed.
-//
-// The scanner reads an ASIN and an ISBN out of a book's file and folder names
-// (internal/nameident) only when a scan rewrites the book's row, so most of
-// the library has none, and the metadata identifier stage
-// (internal/metafetch/identifier_stage.go) has nothing to read for it. This op
-// runs the same extraction over every book and stores the result.
-//
-// 🔴 What it writes: Book.NameIdentifiers, and nothing else. Never the book's
-// own ASIN, ISBN10 or ISBN13 (a name is EVIDENCE of an edition, not proof of
-// one), never a tag, never a book_file row, never a file. The field is filled
-// only when the book has none stored: a value already there is left alone
-// (counted already_set_equal / already_set_differs), so a rerun changes
-// nothing and the scanner's later rewrite is the only thing that refreshes one.
-//
-// 🔴 What it reads: the book's book_file rows (GetBookFiles), never
-// book.file_path. The scanner's own extraction also reads the book's FilePath;
-// this op deliberately does not, so a stale or folder-shaped book.file_path
-// cannot put an identifier on a book. A book with no live book_file row is
-// counted skipped_no_files and gets nothing. A row for a file that is missing
-// on disk still counts: its NAME is the evidence, and the op touches no file.
-//
-// 🔴 The gate, the same shape as metafetch.asin-backfill's:
-//
-//	preview  (the default, dry_run omitted or true) walks the library, writes
-//	         nothing, and returns every proposal (book id, values, sources)
-//	         plus sample_book_ids: 20 of them, spread evenly through the
-//	         id-sorted proposals, so the sample is not the oldest 20.
-//	live     (dry_run=false) takes EXPLICIT book_ids only and refuses a run
-//	         with none. The 20 sample ids are judged against the preview
-//	         first, then run live; the apply is the preview's proposal ids in
-//	         chunks. There is no whole-library live mode.
-//
-// Doctor Who, Big Finish, Torchwood and Battlestar Galactica books are skipped
-// by a code guard (counted skipped_manual_only), preview and live alike, and
-// the guard runs again on the fresh row immediately before a write. The first
-// three come from applygate.BookManualOnly (the whole-book check: row, series,
-// credits, tags, every file path); Battlestar Galactica has no entry in
-// internal/franchise, so this op carries its own match (nameIdentIsBSG) over
-// the title, series name, every path and the transcribed fields. A guard read
-// that fails leaves the book alone and counts skipped_guard_error: it is never
-// read as "not held".
-//
-// Concurrency: the books are processed in disjoint chunks through
-// registry.RunItems with an explicit Concurrency (runtime.NumCPU by default).
-// No two workers can touch the same book. A write is ModifyBookPreservingUpdatedAt,
-// ModifyBook that leaves UpdatedAt alone: it serialises with the scanner's own
-// write of the same book on the per-book lock and re-reads the row under it, so
-// neither can revert the other. The stamp is left alone because metadata.batch-save
-// skips a book only when UpdatedAt is not after LastWrittenAt, and no tag carries
-// NameIdentifiers: a stamped write would make the next batch-save rewrite
-// identical tags into the audio files of every book this op filled.
 
 const (
 	// nameIdentChunkSize is how many books one work item names.
@@ -130,9 +73,9 @@ const (
 	nameIdentWriteFailed     = "write_failed"
 )
 
-// nameIdentifiersBackfillParams: dry_run omitted means PREVIEW.
+// nameIdentifiersBackfillParams are the run's params apart from its mode: HEAD
+// read dry_run beside them (omitted meant PREVIEW); a native run's mode decides.
 type nameIdentifiersBackfillParams struct {
-	opmode.DryRunParams
 	// BookIDs limits the run to these books. Required for a live run.
 	BookIDs []string `json:"book_ids,omitempty"`
 	// AfterBookID and Limit slice a PREVIEW walk (ids sort ascending): start
@@ -215,70 +158,21 @@ type nameIdentWriter interface {
 
 // nameIdentEnv is what the core reaches the world through.
 type nameIdentEnv struct {
-	reads    nameIdentReads
-	tags     applygate.ManualOnlyTagReader
-	writer   nameIdentWriter // nil on a preview
-	reporter sdk.Reporter
+	reads  nameIdentReads
+	tags   applygate.ManualOnlyTagReader
+	writer nameIdentWriter // nil on a preview
+	// items runs the chunk loop on the shell's pool: HEAD's registry.RunItems
+	// or the run's tasks.RunItems (nameIdentNativeItems).
+	items nameIdentPool
 	// workers is the pool size; 0 means runtime.NumCPU().
 	workers int
 }
 
-func (p *Plugin) nameIdentifiersBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:           nameIdentifiersBackfillID,
-		Preview:      sdk.PreviewSpec{Params: nameIdentifiersBackfillParams{}},
-		Liveness:     sdk.LivenessRunItems,
-		Plugin:       "maintenance",
-		DisplayName:  "Backfill identifiers read from file and folder names",
-		Description:  nameIdentifiersBackfillHelp,
-		ResumePolicy: sdk.ResumeDrop,
-		// A restart has nothing to resume: the live path takes explicit ids and
-		// fills only empty fields, so running the same ids again changes nothing.
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  nameIdentifiersBackfillID,
-		Writes:          []sdk.Resource{sdk.ResBooks},
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         2 * time.Hour,
-		ProgressTimeout: 10 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runNameIdentifiersBackfill,
-	}
-}
-
-func (p *Plugin) runNameIdentifiersBackfill(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	var params nameIdentifiersBackfillParams
-	if len(rawParams) > 0 && string(rawParams) != "null" {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("%s: decode params: %w", nameIdentifiersBackfillID, err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun(nameIdentifiersBackfillID, params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	env := nameIdentEnv{reads: store, tags: p.deps.BookTagReader(), reporter: reporter, workers: params.Workers}
-	if !dryRun {
-		// Resolved with AsCapability because the store is not Store (it may be
-		// wrapped by a decorator that hides capabilities). A store without it is
-		// refused, never written with ModifyBook: that would stamp UpdatedAt and
-		// bring back the batch-save rewrite this write exists to avoid.
-		w, ok := database.AsCapability[database.BookModifierPreservingUpdatedAt](store)
-		if !ok {
-			return fmt.Errorf("%s: the store cannot write a book without stamping UpdatedAt (no ModifyBookPreservingUpdatedAt); refusing a live run", nameIdentifiersBackfillID)
-		}
-		env.writer = w
-	}
-	res, err := nameIdentifiersBackfillCore(ctx, params, dryRun, env)
-	if serr := registry.ReporterSetResult(reporter, res); serr != nil {
-		reporter.Logger().Warn("name-identifiers-backfill: could not persist result data", "err", serr)
-	}
-	return err
-}
+// nameIdentPool runs fn over the chunks with the parallelism par. Its own type,
+// not group 7's t6g7ItemsFunc, so the chunk body never flows through the
+// group's shared pool, which the fixer-stores call-graph pass would merge into
+// every group 7 fixer (as reparsePool).
+type nameIdentPool func(ctx context.Context, par tasks.Parallelism, chunks [][]database.BookCore, o t6g7ItemsOptions, fn func(ctx context.Context, chunk []database.BookCore) error) error
 
 // nameIdentTally is the run's shared state. Counters are atomics (the progress
 // label reads them from inside the workers); the rows take a mutex.
@@ -423,14 +317,16 @@ func nameIdentifiersBackfillCore(ctx context.Context, params nameIdentifiersBack
 	tally.notFound.Store(notFound)
 	tally.processed.Add(notFound)
 
+	// The pool is NumCPU (tasks.CPU) unless the workers param or the shell
+	// names a count, clamped to nameIdentMaxWorkers (tasks.MaxFixed).
+	par := tasks.CPU()
 	workers := params.Workers
 	if env.workers > 0 {
 		workers = env.workers
 	}
-	if workers < 1 {
-		workers = runtime.NumCPU()
+	if workers > 0 {
+		par = tasks.Fixed(min(workers, nameIdentMaxWorkers), "the workers param, at most 64")
 	}
-	workers = min(workers, nameIdentMaxWorkers)
 
 	chunks := make([][]database.BookCore, 0, (len(cores)+nameIdentChunkSize-1)/nameIdentChunkSize)
 	for i := 0; i < len(cores); i += nameIdentChunkSize {
@@ -440,17 +336,20 @@ func nameIdentifiersBackfillCore(ctx context.Context, params nameIdentifiersBack
 	if live {
 		mark = ""
 	}
-	opts := registry.RunItemsOptions{
-		Concurrency: workers,
+	opts := t6g7ItemsOptions{
 		// A failed chunk must not stop the others.
-		ErrMode:       registry.ErrModeCollect,
+		Collect:       true,
 		ProgressTotal: len(chunks),
-		// Label runs inside the worker goroutines, so it reads only atomics.
+		// Label runs inside the worker goroutines, so it reads only atomics. The
+		// native pool drops it (a counter label; tasks.ItemsOptions.Label is pure).
 		Label: func(i, total int) string {
 			return mark + fmt.Sprintf("Name identifiers — chunk %d/%d, %d books processed, %d to write", i+1, total, tally.processed.Load(), tally.wouldWrite.Load()+tally.written.Load())
 		},
 	}
-	runErr := registry.RunItems(ctx, env.reporter, chunks, func(ctx context.Context, chunk []database.BookCore) error {
+	if env.items == nil {
+		return fail(errors.New("name-identifiers-backfill: no item pool"))
+	}
+	runErr := env.items(ctx, par, chunks, opts, func(ctx context.Context, chunk []database.BookCore) error {
 		for i := range chunk {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -459,7 +358,7 @@ func nameIdentifiersBackfillCore(ctx context.Context, params nameIdentifiersBack
 			tally.processed.Add(1)
 		}
 		return nil
-	}, opts)
+	})
 
 	res := tally.result(dryRun)
 	res.SliceNextAfter = nextAfter
@@ -717,5 +616,100 @@ func (t *nameIdentTally) countKinds(w database.NameIdentifiers) {
 	}
 	if w.ISBN13 != "" {
 		t.withISBN.Add(1)
+	}
+}
+
+// nameIdentifiersBackfillKind is rule R3's kind for the op. The op came in from
+// main after the R3 kind sweep, so it is converted on its own, on the group 7
+// pattern (reparse-file-intros).
+const nameIdentifiersBackfillKind = tasks.Kind("books." + nameIdentifiersBackfillID)
+
+// nameIdentifiersBackfillNativeHelp is HEAD's Description with the run mode
+// worded for a native run, whose mode comes from the start request (the params
+// refuse dry_run).
+var nameIdentifiersBackfillNativeHelp = strings.NewReplacer(
+	"dry_run defaults to true: the preview writes nothing", "A run started in preview mode (the default) writes nothing",
+	"A live run (dry_run=false) takes", "A live run takes",
+	"Params: dry_run, book_ids,", "Params: book_ids,",
+).Replace(nameIdentifiersBackfillHelp)
+
+// nameIdentNativeReads is what the native shell reads: the op's reads, with
+// GetBookAuthors and GetAuthorByID (the manual-only guard's) and the tag rows
+// resolved from the store as optional capabilities (booksT6G7Store).
+type nameIdentNativeReads interface {
+	nameIdentReads
+	applygate.ManualOnlyTagReader
+}
+
+// nameIdentNativeWriter is the op's one write through the run's gated writer:
+// ModifyBook without the UpdatedAt stamp.
+type nameIdentNativeWriter interface {
+	database.BookModifierPreservingUpdatedAt
+}
+
+// nameIdentifiersBackfillNative is the native kind. Preview is HEAD's dry run
+// (its default); Live writes through the run's gated writer, whose
+// ModifyBookPreservingUpdatedAt refuses on a store without it, as HEAD's shell
+// refused the run. The pool is NumCPU (tasks.CPU) unless the workers param
+// names a count; the chunk label reads running counters, so the native pool
+// drops it.
+func (p *Plugin) nameIdentifiersBackfillNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	c := t6g7Common(nameIdentifiersBackfillKind, sched)
+	c.Title = "Backfill identifiers read from file and folder names"
+	c.Help = nameIdentifiersBackfillNativeHelp
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBookPreservingUpdatedAt"]...)...)
+	// From zero (HEAD dropped it): the live path takes explicit ids and fills
+	// only empty fields, so a restart re-runs the same ids and changes nothing
+	// already written; a preview writes nothing.
+	c.Resume = tasks.ResumeFromZero
+	c.Priority = tasks.PriorityLow
+	c.ConcurrencyKey = tasks.Key("books." + nameIdentifiersBackfillID)
+	c.Timeout = 2 * time.Hour
+	c.ProgressTimeout = 10 * time.Minute
+	return tasks.Task(nameIdentifiersBackfillKind, tasks.TaskSpec[json.RawMessage, nameIdentifiersBackfillResult]{
+		Common: c,
+		Run: func(rc *tasks.RC, raw json.RawMessage) (nameIdentifiersBackfillResult, error) {
+			params, err := t6g7DecodeNative[nameIdentifiersBackfillParams](nameIdentifiersBackfillKind, raw)
+			if err != nil {
+				return nameIdentifiersBackfillResult{}, err
+			}
+			if err := t6g7NeedDep(nameIdentifiersBackfillKind, "Store", deps.Store != nil); err != nil {
+				return nameIdentifiersBackfillResult{}, err
+			}
+			live := rc.Mode() == tasks.ModeLive
+			env := nameIdentEnv{reads: deps.Store, tags: deps.Store, items: nameIdentNativeItems(rc)}
+			if live {
+				w, err := t6g7NewWriter(nameIdentifiersBackfillKind, deps, rc)
+				if err != nil {
+					return nameIdentifiersBackfillResult{}, err
+				}
+				env.writer = w
+			}
+			return nameIdentifiersBackfillCore(rc.Context(), params, !live, env)
+		},
+	})
+}
+
+// nameIdentNativeItems is the native pool: tasks.RunItems over the chunks. A
+// failed chunk's own error comes back (every one joined in Collect mode, else the
+// first), not the ItemsError around it, as reparseNativeItems does.
+func nameIdentNativeItems(rc *tasks.RC) nameIdentPool {
+	return func(_ context.Context, par tasks.Parallelism, chunks [][]database.BookCore, o t6g7ItemsOptions, fn func(ctx context.Context, chunk []database.BookCore) error) error {
+		mode := tasks.FailFast
+		if o.Collect {
+			mode = tasks.Collect
+		}
+		_, err := tasks.RunItems(rc, par, chunks, func(ic *tasks.ItemRC, chunk []database.BookCore) error {
+			return fn(ic.Context(), chunk)
+		}, tasks.ItemsOptions[[]database.BookCore]{OnError: mode, ProgressTotal: o.ProgressTotal})
+		if ie, ok := errors.AsType[*tasks.ItemsError](err); ok {
+			if o.Collect && len(ie.Errs) > 0 {
+				return errors.Join(ie.Errs...)
+			}
+			if ie.First != nil {
+				return ie.First
+			}
+		}
+		return err
 	}
 }

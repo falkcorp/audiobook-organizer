@@ -1,7 +1,7 @@
 // file: scripts/r2corpus/shapedr2/scan.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 52e9b0a7-3f14-4d68-b7c2-91a8d5e60f3c
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 //go:build r2corpus_shaped_r2
 
@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/cockroachdb/pebble/v2"
 )
@@ -25,13 +26,17 @@ type scanFamily struct {
 }
 
 type scanReport struct {
-	Families  []scanFamily `json:"families"`
+	Families []scanFamily `json:"families"`
+	// Tasks is core's c/tasks/ keyspace per family (taskFamily), which the
+	// tasks stage grows; Prefix names the family. Its keys are not in OtherKeys.
+	Tasks     []scanFamily `json:"tasks"`
 	OtherKeys int64        `json:"other_keys"`
 }
 
 // tornJSON reports a value that opens like a JSON object or array and does not
-// parse: a torn row. The scan counts these per family, and buildOps refuses a
-// template that holds one, so the generator never multiplies one.
+// parse: a torn row. The scan counts these per family, and buildSeed refuses a
+// template that holds one, so the generator never multiplies one (the tasks
+// stage does the same for core's rows with tornCore).
 func tornJSON(v []byte) bool {
 	return len(v) > 0 && (v[0] == '{' || v[0] == '[') && !json.Valid(v)
 }
@@ -54,7 +59,22 @@ func scanStore(path string) (rep *scanReport, err error) {
 	for i, f := range famTable {
 		rep.Families[i].Prefix = f.prefix
 	}
+	tasks := map[string]*scanFamily{}
 	for ok := it.First(); ok; ok = it.Next() {
+		if tf := taskFamily(it.Key()); tf != "" {
+			sf := tasks[tf]
+			if sf == nil {
+				sf = &scanFamily{Prefix: tf}
+				tasks[tf] = sf
+			}
+			sf.Keys++
+			sf.RawKeyBytes += int64(len(it.Key()))
+			sf.RawValueBytes += int64(len(it.Value()))
+			if tornCore(it.Value()) {
+				sf.InvalidJSON++
+			}
+			continue
+		}
 		fam := cl.of(it.Key())
 		if fam < 0 {
 			rep.OtherKeys++
@@ -72,5 +92,10 @@ func scanStore(path string) (rep *scanReport, err error) {
 		_ = it.Close()
 		return nil, err
 	}
+	rep.Tasks = []scanFamily{}
+	for _, sf := range tasks {
+		rep.Tasks = append(rep.Tasks, *sf)
+	}
+	sort.Slice(rep.Tasks, func(i, j int) bool { return rep.Tasks[i].Prefix < rep.Tasks[j].Prefix })
 	return rep, it.Close()
 }

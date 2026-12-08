@@ -1,7 +1,7 @@
 // file: internal/books/composed_test.go
-// version: 1.6.1
+// version: 1.6.3
 // guid: 4b8f2e61-9a3d-4c75-a0e2-6d1f8b3c5e97
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package books
 
@@ -33,7 +33,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/startup"
@@ -402,7 +401,6 @@ func TestABOMetricsGatherNoDuplicate(t *testing.T) {
 
 	w := c.serve(http.MethodGet, "/api/v1/health", nil)
 	require.Equal(t, http.StatusOK, w.Code, "GET /api/v1/health: %s", w.Body.String())
-	opsmetrics.Default().Started("batcave-scan")
 
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {
@@ -430,8 +428,9 @@ func TestABOMetricsGatherNoDuplicate(t *testing.T) {
 	}
 	// Each leg reached the served registry: the legacy client_golang
 	// families, the OTel recorders through the global meter provider, and the
-	// kernel's own.
-	for _, re := range []string{`^http_server_request_duration_seconds$`, `^audiobook_organizer_ops_runs_total$`,
+	// kernel's own. The ops families are core's executor's under the tasks flip
+	// (HEAD's recorder is retired): opsCoreFamily is exported before any run.
+	for _, re := range []string{`^http_server_request_duration_seconds$`, "^" + opsCoreFamily + "$",
 		`^ai_requests_total$`, `^audiobook_organizer_kernel_`, `^audiobook_organizer_pebble_`} {
 		if !slices.ContainsFunc(names, regexp.MustCompile(re).MatchString) {
 			t.Errorf("no gathered family matches %s; the leg did not reach the served registry:\n%s", re, strings.Join(names, "\n"))
@@ -843,7 +842,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		"kernel: boot P7", "kernel: boot P8", "kernel: run mark checkpoint served",
 		"kernel: hook start books.repairs", "gapFillStrip", "books boot repairs",
 		"kernel: hook start books.server", "books server start", "opRegistrationGate", "container.Start",
-		"service start searchindex", "opCatalogGate", "searchindex",
+		"service start searchindex", "searchindex",
 		"kernel: run start core services", "kernel: run open listener",
 	}
 	last := -1

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/move_book_file_rows.go
-// version: 1.3.4
+// version: 1.3.5
 // guid: 43feca72-a61b-4386-97c9-17d58ba2bf8c
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.move-book-file-rows.
 //
@@ -171,7 +171,7 @@ func (p *Plugin) moveBookFileRowsDef() sdk.OperationDef {
 		Writes:          []sdk.Resource{sdk.ResBookFiles},
 		// A re-run is safe: a moved row is found under its new owner and
 		// refused as a self-move.
-		ResumePolicy: sdk.ResumeDrop,
+		ResumePolicy: sdk.ResumeRequeue,
 		Cancellable:  true,
 		// The move list is small and walked by hand; each plan step and each
 		// target's apply reports progress.

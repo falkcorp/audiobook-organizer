@@ -2,8 +2,8 @@
   "_header": {
     "file": "internal/books/testdata/r2corpus/m4/answers.json",
     "guid": "4c8d1e72-a05b-4f36-b9d4-7e2f60a1c853",
-    "last-edited": "2026-11-18",
-    "version": "1.0.0"
+    "last-edited": "2026-12-06",
+    "version": "1.1.0"
   },
   "activity_stage1": {
     "distinct_references_after": 15,
@@ -60,8 +60,8 @@
       "marks": 25,
       "plan_rows": 2
     },
-    "verify_read": 62,
-    "verify_written": 61
+    "verify_read": 1167,
+    "verify_written": 691
   },
   "stage1": {
     "imported_by_kind": {
@@ -100,7 +100,7 @@
       "marks": 0,
       "plan_rows": 0
     },
-    "verify_read": 44,
-    "verify_written": 44
+    "verify_read": 902,
+    "verify_written": 496
   }
 }

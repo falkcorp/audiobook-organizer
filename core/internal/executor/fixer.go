@@ -1,7 +1,7 @@
 // file: core/internal/executor/fixer.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 9689d192-751d-423a-b144-61fe27e2a8d1
-// last-edited: 2026-11-11
+// last-edited: 2026-12-07
 
 package executor
 
@@ -202,7 +202,7 @@ func (a *attempt) fixerApply(rc *tasks.RC, p any) (json.RawMessage, error) {
 	case err != nil:
 		return nil, err
 	case dec == eventReject:
-		return nil, fmt.Errorf("%w: %s", ErrPlanRejected, ref)
+		return nil, fmt.Errorf("%w: %s", tasks.ErrPlanRejected, ref)
 	case dec != eventApprove:
 		return nil, fmt.Errorf("%w: plan %s carries no approval", ErrNoApproval, ref)
 	}

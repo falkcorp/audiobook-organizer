@@ -1,7 +1,7 @@
 // file: internal/dedup/engine_isbn_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: b3c4d5e6-f7a8-9012-bcde-f01234567890
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Tests for checkExactISBN: verifies that the indexed fast path is used when
 // the isbn-index-build flag is set, and that the O(N) GetAllBooks fallback is
@@ -10,6 +10,7 @@
 package dedup
 
 import (
+	"context"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -78,7 +79,7 @@ func TestCheckExactISBN_IndexedPathUsed(t *testing.T) {
 		return nil, nil
 	}
 
-	err := engine.checkExactISBN(bookA)
+	err := engine.checkExactISBN(context.Background(), bookA)
 	require.NoError(t, err)
 
 	assert.Equal(t, 0, getAllCallCount, "GetAllBooks must not be called when indexed path is active")
@@ -121,7 +122,7 @@ func TestCheckExactISBN_FallbackWhenIndexNotBuilt(t *testing.T) {
 		return nil, nil
 	}
 
-	err := engine.checkExactISBN(bookA)
+	err := engine.checkExactISBN(context.Background(), bookA)
 	require.NoError(t, err)
 
 	assert.Greater(t, getAllCallCount, 0, "GetAllBooks must be called on the fallback path")
@@ -147,7 +148,7 @@ func TestCheckExactISBN_FallbackWhenNoIndexStore(t *testing.T) {
 		return nil, nil
 	}
 
-	err := engine.checkExactISBN(bookA)
+	err := engine.checkExactISBN(context.Background(), bookA)
 	require.NoError(t, err)
 
 	assert.Greater(t, getAllCallCount, 0, "GetAllBooks must be called when ISBNIndexStore is nil")
@@ -174,7 +175,7 @@ func TestCheckExactISBN_SkipsSelf(t *testing.T) {
 		return nil, nil
 	}
 
-	err := engine.checkExactISBN(bookA)
+	err := engine.checkExactISBN(context.Background(), bookA)
 	require.NoError(t, err)
 
 	_, total, err := es.ListCandidates(database.CandidateFilter{EntityType: "book"})
@@ -207,7 +208,7 @@ func TestCheckExactISBN_SkipsMarkedForDeletion(t *testing.T) {
 		return nil, nil
 	}
 
-	err := engine.checkExactISBN(bookA)
+	err := engine.checkExactISBN(context.Background(), bookA)
 	require.NoError(t, err)
 
 	_, total, err := es.ListCandidates(database.CandidateFilter{EntityType: "book"})
@@ -247,7 +248,7 @@ func TestCheckExactISBN_SkipsImplausibleAudio(t *testing.T) {
 		return nil, nil
 	}
 
-	err := engine.checkExactISBN(bookA)
+	err := engine.checkExactISBN(context.Background(), bookA)
 	require.NoError(t, err)
 
 	_, total, err := es.ListCandidates(database.CandidateFilter{EntityType: "book"})
@@ -280,7 +281,7 @@ func TestCheckExactISBN_AnchorImplausibleAudio(t *testing.T) {
 		return nil, nil
 	}
 
-	err := engine.checkExactISBN(bookA)
+	err := engine.checkExactISBN(context.Background(), bookA)
 	require.NoError(t, err)
 
 	assert.Equal(t, 0, fakeIdx.getCallCount, "GetBookIDsByISBNASIN must not be called for implausible anchor")
@@ -381,7 +382,7 @@ func TestCheckExactISBN_ScanIndexedEquivalence(t *testing.T) {
 	// Scan path: index not built → checkExactISBN falls through to the scan.
 	scanSet := candidateSet(t, func(engine *Engine) {
 		engine.SetISBNIndexStore(&fakeISBNIndexStore{built: false})
-		require.NoError(t, engine.checkExactISBN(bookA))
+		require.NoError(t, engine.checkExactISBN(context.Background(), bookA))
 	})
 
 	// Indexed path: a fake index returns every book that shares any of A's
@@ -393,7 +394,7 @@ func TestCheckExactISBN_ScanIndexedEquivalence(t *testing.T) {
 			built:     true,
 			returnIDs: []string{"BOOK_A", "BOOK_B", "BOOK_G", "BOOK_H"},
 		})
-		require.NoError(t, engine.checkExactISBN(bookA))
+		require.NoError(t, engine.checkExactISBN(context.Background(), bookA))
 	})
 
 	assert.Equal(t, map[string]struct{}{"BOOK_B": {}}, scanSet, "scan path should match only B")

@@ -1,7 +1,7 @@
 // file: web/src/pages/ActivityLog.test.tsx
-// version: 1.17.1
+// version: 1.18.0
 // guid: 3f7a1c58-9b2e-4d16-8c40-7e5a2b9d61c3
-// last-edited: 2026-11-07
+// last-edited: 2026-12-06
 
 /**
  * Regression tests for the Activity Log outage of 2026-08-11.
@@ -733,7 +733,8 @@ describe('Active Operations retry and discard controls', () => {
       op('op-running', 'running', 'Library Scan'),
       op('op-done', 'completed', 'Author Duplicate Scan'),
       op('op-failed', 'failed', 'Metadata Fetch'),
-      op('op-interrupted', 'interrupted_restart', 'Hash Backfill'),
+      op('op-interrupted', 'interrupted_ask', 'Hash Backfill'),
+      op('op-restart', 'interrupted_restart', 'Tag Backfill'),
     ];
   });
 
@@ -751,21 +752,24 @@ describe('Active Operations retry and discard controls', () => {
     expect(within(row).queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
   });
 
-  it('a failed row offers Retry, which requeues the op by id and reloads', async () => {
-    const user = userEvent.setup();
-    await renderPageExpanded(user);
+  // Core keeps no params on a run, so a failed run cannot be re-run as it was:
+  // Retry is offered only on a run awaiting a decision (api.retryOperation).
+  it('a failed row offers no Retry', async () => {
+    await renderPageExpanded(userEvent.setup());
     await screen.findByText('Metadata Fetch');
 
     const row = rowOf('Metadata Fetch');
     expect(within(row).queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
-    loadActiveOpsFromServer.mockClear();
+    expect(within(row).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
 
-    await user.click(within(row).getByRole('button', { name: 'Retry' }));
+  it('an interrupted row core resumes at its next start offers Discard but no Retry', async () => {
+    await renderPageExpanded(userEvent.setup());
+    await screen.findByText('Tag Backfill');
 
-    expect(mockedRetryOperation).toHaveBeenCalledWith('op-failed');
-    await waitFor(() => expect(loadActiveOpsFromServer).toHaveBeenCalled());
-    // The new id, so the user can find the requeued run.
-    expect(await screen.findByText(/Requeued as op-reque/)).toBeInTheDocument();
+    const row = rowOf('Tag Backfill');
+    expect(within(row).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Discard' })).toBeInTheDocument();
   });
 
   // An interrupted op is resumed IN PLACE: same id, so the toast must not claim
@@ -812,15 +816,15 @@ describe('Active Operations retry and discard controls', () => {
     const user = userEvent.setup();
     mockedRetryOperation.mockRejectedValueOnce(new Error('operation def has no retry'));
     await renderPageExpanded(user);
-    await screen.findByText('Metadata Fetch');
+    await screen.findByText('Hash Backfill');
 
-    await user.click(within(rowOf('Metadata Fetch')).getByRole('button', { name: 'Retry' }));
+    await user.click(within(rowOf('Hash Backfill')).getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText(/operation def has no retry/)).toBeInTheDocument();
   });
 
   // Discard DELETES the record; it does not cancel. The fixture row is
-  // interrupted_restart, a status the server treats as already finished —
+  // interrupted_ask, a run nothing executes until a decision —
   // exactly the shape that answered 404 to the old cancel-based Discard.
   it('an interrupted row offers Retry and Discard; Discard deletes the record', async () => {
     const user = userEvent.setup();

@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/env.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 12973561-d1ec-48c5-a942-90c2e29ae2de
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -18,19 +18,17 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
-// F5-05: the engine-neutral half of the acoustid plugin's dark conversion. Every
-// definition has one shared core taking (ctx, params, env) and two shells over
-// it: HEAD's v2 Run (this file's headEnv) and the native books kind
-// (kinds*.go, nativeEnv). The core reaches the run only through the env it is
-// handed. This file imports the sdk (HEAD's Reporter) so that no kinds*.go file
-// has to: the T5 gate is that the native shells do not import pkg/plugin/sdk
-// (05-tasks 5T.8.2). Modelled on internal/plugins/dedup/env.go (F5-04); the
-// helpers are duplicated per package on purpose.
+// F5-05: the engine-neutral half of the acoustid plugin's conversion. Every
+// definition has one shared core taking (ctx, params, env); the native books
+// kind (kinds*.go, nativeEnv) is its shell. HEAD's v2 shell (headEnv) is a
+// test fixture since F5-18 step 4b (head_shells_test.go). The core reaches the
+// run only through the env it is handed. Modelled on
+// internal/plugins/dedup/env.go (F5-04); the helpers are duplicated per
+// package on purpose.
 
 // kindEnv is what every core takes from its shell besides the stores, the
 // writer and the services (each definition's own env struct embeds it and adds
@@ -56,10 +54,6 @@ type kindEnv struct {
 	// (fingerprint-rescan, fingerprint-duration-repair). HEAD's shell keeps
 	// that exact pool; the native shell hands the core the executor's.
 	Pool kindItemsFunc
-	// Reporter is the sdk.Reporter the shared helpers that take one
-	// (sdk.NewProgress) are handed: HEAD's own Reporter, or a sink over Progress
-	// for a native run.
-	Reporter sdk.Reporter
 	// Checkpoint saves state for the run's resume: HEAD's Reporter.Checkpoint,
 	// or rc.Checkpoint (HEAD's checkpoint struct types unchanged, so a native
 	// Restore decodes the bytes HEAD wrote).
@@ -96,67 +90,6 @@ type kindItemsOptions struct {
 // kindItemsFunc runs fn over the indexes 0..n-1 on the shell's pool with the
 // parallelism par (the core's own, rule R4).
 type kindItemsFunc func(ctx context.Context, par tasks.Parallelism, n int, o kindItemsOptions, fn func(ctx context.Context, i int) error) error
-
-// registryItemsOptions is the one place a kindItemsOptions becomes HEAD's
-// RunItemsOptions, so a test of a core's options (backfillRunOptions,
-// windowRunOptions) runs the very conversion HEAD's pool does.
-func registryItemsOptions(par tasks.Parallelism, o kindItemsOptions) opsregistry.RunItemsOptions {
-	lbl := o.Label
-	if lbl == nil {
-		lbl = o.PureLabel
-	}
-	return opsregistry.RunItemsOptions{
-		Concurrency:       par.Workers(),
-		ProgressOffset:    o.ProgressBase,
-		ProgressTotal:     o.ProgressTotal,
-		Label:             lbl,
-		CheckpointEvery:   o.CheckpointEvery,
-		CheckpointStateFn: o.CheckpointState,
-	}
-}
-
-// headItems is HEAD's pool: registry.RunItems over the indexes with the worker
-// count the parallelism names (RunItems clamps below 1 up to 1, so a Sequential
-// parallelism is the plain loop it was).
-func headItems(rep sdk.Reporter) kindItemsFunc {
-	return func(ctx context.Context, par tasks.Parallelism, n int, o kindItemsOptions, fn func(ctx context.Context, i int) error) error {
-		idx := make([]int, n)
-		for i := range idx {
-			idx[i] = i
-		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
-			return fn(ctx, i)
-		}, registryItemsOptions(par, o))
-	}
-}
-
-// headPool is HEAD's hand-rolled pool, exactly as fingerprint-rescan and
-// fingerprint-duration-repair wrote it: a buffered-channel semaphore of the
-// worker count, one goroutine per item (sync.WaitGroup.Go), a ctx check before
-// every dispatch, and on cancel a wait for the in-flight items and ctx.Err().
-// fn's error is not part of this shape (those bodies return nothing from an
-// item); a non-nil one is dropped, as HEAD had nothing to return it to.
-func headPool() kindItemsFunc {
-	return func(ctx context.Context, par tasks.Parallelism, n int, _ kindItemsOptions, fn func(ctx context.Context, i int) error) error {
-		sem := make(chan struct{}, par.Workers())
-		var wg sync.WaitGroup
-		for i := range n {
-			select {
-			case <-ctx.Done():
-				wg.Wait()
-				return ctx.Err()
-			default:
-			}
-			sem <- struct{}{}
-			wg.Go(func() {
-				defer func() { <-sem }()
-				_ = fn(ctx, i)
-			})
-		}
-		wg.Wait()
-		return nil
-	}
-}
 
 // kindWatermark is registry.completionTracker: the contiguous completed prefix
 // of the items.
@@ -265,35 +198,10 @@ func nativeItems(rc *tasks.RC) kindItemsFunc {
 	}
 }
 
-// headEnv fills the env from HEAD's Reporter.
-//
-// A nil reporter gives an env with no hooks set: a HEAD run that refuses before
-// it reports anything (the server-decode guard is tested with a nil reporter)
-// never reaches one.
-func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
-	if rep == nil {
-		return kindEnv{Live: live}
-	}
-	progress := func(current, total int, msg string) {
-		_ = rep.UpdateProgress(current, total, msg)
-	}
-	return kindEnv{
-		Live:         live,
-		Progress:     progress,
-		ItemProgress: progress,
-		Canceled:     rep.IsCanceled,
-		Logger:       rep.Logger(),
-		Items:        headItems(rep),
-		Pool:         headPool(),
-		Reporter:     rep,
-		Checkpoint:   rep.Checkpoint,
-	}
-}
-
 // nativeEnv fills the env from the native run. Pool is the same executor pool
 // as Items: the native shell has one.
 func nativeEnv(rc *tasks.RC) kindEnv {
-	e := kindEnv{
+	return kindEnv{
 		Live: rc.Mode() == tasks.ModeLive,
 		Progress: func(current, total int, msg string) {
 			t := tasks.Unknown()
@@ -314,89 +222,6 @@ func nativeEnv(rc *tasks.RC) kindEnv {
 		Checkpoint: rc.Checkpoint,
 		Restore:    rc.Restore,
 	}
-	e.Reporter = reporterSink{
-		progress:   e.Progress,
-		touch:      rc.Progress().Tick,
-		logger:     e.Logger,
-		canceled:   e.Canceled,
-		checkpoint: e.Checkpoint,
-	}
-	return e
-}
-
-// reporterSink is the sdk.Reporter a native shell hands the shared helpers
-// that take one (sdk.NewProgress). Every method is backed by the run's own
-// hooks or, where the run has none, is a plain no-op or a refusal, so a helper
-// that reaches a method the sink does not carry fails loudly instead of
-// dereferencing a nil embedded Reporter. It implements
-// registry.LivenessToucher: the executor stamps liveness from a progress
-// report, a Touch and a Tick alike.
-type reporterSink struct {
-	progress   func(current, total int, msg string)
-	touch      func()
-	logger     *slog.Logger
-	canceled   func() bool
-	checkpoint func(state any) error
-}
-
-var (
-	_ sdk.Reporter                = reporterSink{}
-	_ opsregistry.LivenessToucher = reporterSink{}
-)
-
-func (s reporterSink) UpdateProgress(current, total int, msg string) error {
-	if s.progress != nil {
-		s.progress(current, total, msg)
-	}
-	return nil
-}
-
-func (s reporterSink) Log(level slog.Level, msg string, attrs ...slog.Attr) error {
-	s.Logger().LogAttrs(context.Background(), level, msg, attrs...)
-	return nil
-}
-
-func (s reporterSink) Logger() *slog.Logger {
-	if s.logger != nil {
-		return s.logger
-	}
-	// Only a sink built without a logger gets here (a test's); a native run
-	// always sets one. Discard, not the global logger: slog_guard_test bars a
-	// direct slog.Default from this package.
-	return slog.New(slog.DiscardHandler)
-}
-
-func (s reporterSink) Checkpoint(state any) error {
-	if s.checkpoint == nil {
-		return errors.New("checkpoint is not available in this run")
-	}
-	return s.checkpoint(state)
-}
-
-func (s reporterSink) IsCanceled() bool { return s.canceled != nil && s.canceled() }
-
-func (s reporterSink) RunPhase(ctx context.Context, _ string, fn func(context.Context, sdk.Reporter) error) error {
-	return fn(ctx, s)
-}
-
-func (s reporterSink) Trigger(context.Context, string, any) error {
-	return errors.New("triggering an event is not available in this run")
-}
-
-func (s reporterSink) SetCurrentItem(string) {}
-
-// TouchLiveness stamps the run's liveness clock (rc.Progress().Tick) without
-// reporting progress.
-func (s reporterSink) TouchLiveness() {
-	if s.touch != nil {
-		s.touch()
-	}
-}
-
-// newProgress is sdk.NewProgress over the env's reporter: the same frames a
-// HEAD run reports, replicated natively through the sink's Progress hook.
-func newProgress(env kindEnv, n int) *sdk.Progress {
-	return sdk.NewProgress(env.Reporter, n)
 }
 
 // errNeed refuses a run whose owner left a dependency unset, before the core
@@ -533,40 +358,7 @@ type candidateReads interface {
 	ListCandidates(f database.CandidateFilter) ([]database.DedupCandidate, int, error)
 }
 
-// headKindWriter is HEAD's kindWriter: each method calls exactly what HEAD's
-// body called, on HEAD's own store (rule R10 item 5). cands is the candidate
-// store the reset pass deletes from (nil when the plugin has none).
-type headKindWriter struct {
-	store pluginStore
-	cands resetCandidateStore
-}
-
-var _ kindWriter = headKindWriter{}
-
-func (w headKindWriter) UpdateBookFile(id string, f *database.BookFile) error {
-	return w.store.UpdateBookFile(id, f)
-}
-
-func (w headKindWriter) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
-	return w.store.ModifyBook(id, fn)
-}
-
-func (w headKindWriter) ClearBookSignature(id string) error { return w.store.ClearBookSignature(id) }
-
-func (w headKindWriter) ReplaceFingerprintWindows(ref database.FingerprintWindowRef, ws []database.FingerprintWindow) error {
-	return w.store.ReplaceFingerprintWindows(ref, ws)
-}
-
-func (w headKindWriter) RecordFingerprintWindowFailure(f *database.FingerprintWindowFailure) error {
-	return w.store.RecordFingerprintWindowFailure(f)
-}
-
-func (w headKindWriter) DeleteCandidates(ids []int64) (int, error) {
-	return w.cands.DeleteCandidates(ids)
-}
-
-// FingerprintResetter is the batched wipe resolved through the decorator walk
-// HEAD used (resolveFingerprintResetter), nil on a backend without it.
-func (w headKindWriter) FingerprintResetter() fingerprintResetter {
-	return resolveFingerprintResetter(w.store)
+// newProgress is taskkit.Progress over the env's Progress hook.
+func newProgress(env kindEnv, n int) *taskkit.Progress {
+	return taskkit.NewProgress(taskkit.ProgressFunc(env.Progress), n)
 }

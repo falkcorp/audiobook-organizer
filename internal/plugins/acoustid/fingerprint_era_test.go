@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/fingerprint_era_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 8c1f3e76-4a2b-4d9e-9f05-b7e2a6c4d830
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -164,7 +164,7 @@ func TestBackfill_ReFingerprintsLegacyRowsOnly(t *testing.T) {
 				sigTouched++
 				return &book, nil
 			}
-			p := &Plugin{store: m}
+			p := &headPlugin{store: m}
 			var tally backfillTally
 			if err := p.backfillBook(context.Background(), book, &tally, make(chan struct{}, 2), slog.New(slog.DiscardHandler)); err != nil {
 				t.Fatalf("backfillBook: %v", err)

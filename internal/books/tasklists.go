@@ -1,7 +1,7 @@
 // file: internal/books/tasklists.go
-// version: 0.1.0
+// version: 0.2.2
 // guid: 7d3a9e52-1c64-4b08-a5f7-92e0d4b6c183
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package books
 
@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
+	"github.com/falkcorp/audiobook-organizer/internal/server"
 )
 
 // taskListInputs is everything bookTaskLists builds the module's task lists
@@ -30,10 +31,12 @@ import (
 type taskListInputs struct {
 	Schedules   func(tasks.Kind) *tasks.Schedule
 	Maintenance maintenance.BooksTaskInputs
-	Metafetch   metafetch.BooksTaskInputs
-	Deluge      deluge.BooksTaskInputs
-	ITunes      itunes.BooksTaskInputs
-	Acoustid    acoustid.BooksTaskInputs
+	// Held is the 14 group-6 kinds' inputs (maintenance.BooksHeldTaskLists).
+	Held      maintenance.HeldTaskInputs
+	Metafetch metafetch.BooksTaskInputs
+	Deluge    deluge.BooksTaskInputs
+	ITunes    itunes.BooksTaskInputs
+	Acoustid  acoustid.BooksTaskInputs
 	// DedupEnabled is whether the server has a dedup plugin at all. HEAD builds
 	// it only when the dedup engine and the embedding store both exist
 	// (dedupplugin in plugins/dedup/register.go; ScheduleHooks.HasDedupPlugin in
@@ -46,23 +49,20 @@ type taskListInputs struct {
 	Dedup        dedup.BooksTaskInputs
 	Scheduler    scheduler.BooksTaskInputs
 	Repairs      repairs.BooksTaskInputs
+	// ServerT7 is internal/server's own kinds (server.T7TaskLists).
+	ServerT7 server.T7TaskInputs
 }
 
 // bookTaskLists is every task definition the books module registers through
-// Registrar.Tasks at the F5-18 flip, built over in. It is NOT called by
-// Module(): until the flip's registration commit nothing reaches it, so no
-// native kind is registered by it (F5-18 A6, dark).
+// Registrar.Tasks, built over in. Its one caller is registerTaskLists
+// (tasks_register.go), which Register reaches only with the tasks-flip predicate
+// on (tasksFlipOn); with it off nothing reaches this function and no native kind
+// is registered. Manifest is pure and never builds the lists
+// (taskLedgerForManifest carries their kinds).
 //
-// Not built yet (F5-18 A6 carries them, each its own slice of work, named in
-// notYetBuilt in tasklists_test.go with the kinds it will bring):
-//
-//   - TODO-F5-18-A6-SERVER-T7: internal/server's t7Deps builder, in a new file.
-//
-// Left out on purpose: the 14 group-6 maintenance kinds. They hold a
-// library-scan stand-down for an apply's whole length and must not register
-// before core has Hold.Renew. TODO-F5-11-HOLD-RENEW (slice F5-18e):
-// once that merges, append maintenance.BooksHeldTaskLists here and delete
-// the group-6 entries from notYetBuilt in the registration test.
+// The 14 group-6 maintenance kinds are their own list (BooksHeldTaskLists):
+// they hold a library-scan stand-down for an apply's whole length over core's
+// renewing hold (Hold.Renew, slice F5-18e).
 func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 	var out []tasks.Definition
 
@@ -73,6 +73,14 @@ func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 		return nil, fmt.Errorf("books task lists: %w", err)
 	}
 	out = append(out, m...)
+
+	hi := in.Held
+	hi.Schedules = in.Schedules
+	m, err = maintenance.BooksHeldTaskLists(hi)
+	if err != nil {
+		return nil, fmt.Errorf("books task lists: %w", err)
+	}
+	out = append(out, withoutWithheld(m)...)
 
 	mf := in.Metafetch
 	mf.Schedules = in.Schedules
@@ -104,7 +112,7 @@ func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 	if err != nil {
 		return nil, fmt.Errorf("books task lists: %w", err)
 	}
-	out = append(out, l...)
+	out = append(out, withoutWithheld(l)...)
 
 	if in.DedupEnabled {
 		dd := in.Dedup
@@ -140,7 +148,41 @@ func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 	}
 	out = append(out, l...)
 
+	st := in.ServerT7
+	st.Schedules = in.Schedules
+	l, err = server.T7TaskLists(st)
+	if err != nil {
+		return nil, fmt.Errorf("books task lists: %w", err)
+	}
+	out = append(out, l...)
+
 	return out, nil
+}
+
+// withheldKinds are kinds a plugin's list builds that bookTaskLists leaves out
+// on purpose, each with the reason, because registering them now would give a
+// kind that refuses every run. They are not in the manifest ledger either
+// (Manifest.TaskLedger is the kinds bookTaskLists returns). A fresh map per call.
+//
+// Empty since F5-18's gated dedup engine (TODO-F5-18-GATED-ENGINE):
+// books.acoustid.scan was withheld until then, because the scan runs the dedup
+// engine and the engine wrote its candidates around the run's gate. The server
+// now hands acoustid.BooksTaskInputs.NewEngine the engine behind each run's
+// gated writer (dedup.NewGatedEngine).
+func withheldKinds() map[tasks.Kind]string {
+	return map[tasks.Kind]string{}
+}
+
+// withoutWithheld is defs less the kinds withheldKinds names.
+func withoutWithheld(defs []tasks.Definition) []tasks.Definition {
+	withheld := withheldKinds()
+	out := make([]tasks.Definition, 0, len(defs))
+	for _, d := range defs {
+		if _, skip := withheld[d.Kind()]; !skip {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // atomScopes resolves a HEAD permission atom to the native scopes books' atom

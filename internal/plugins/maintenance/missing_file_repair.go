@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/missing_file_repair.go
-// version: 2.2.2
+// version: 2.2.3
 // guid: 50b5022c-9d86-467d-991e-2be9cddf4847
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -97,7 +97,8 @@ func (p *Plugin) missingFileRepairDef() sdk.OperationDef {
 			"found that rows this op classified as safe to prune are the only pointer to " +
 			"files that exist on disk under a different name. Passing {\"apply\": true} is " +
 			"an error, not a no-op.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: report-only (apply is refused), so a re-run is just the stat sweep again.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.missing-file-repair",
 		Cancellable:     true,

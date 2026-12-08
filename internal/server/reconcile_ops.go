@@ -1,7 +1,7 @@
 // file: internal/server/reconcile_ops.go
-// version: 1.10.0
+// version: 1.11.2
 // guid: 5c2d8f41-a3e7-4b19-8d60-9f1e2c3a4b5d
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // reconcile_ops registers the v2 OperationDefs for the reconcile scan and
 // reconcile apply operations. The HTTP handlers in reconcile.go enqueue these
@@ -21,6 +21,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/mediacore/tasks"
 
@@ -121,8 +123,9 @@ func (s *Server) reconcileScanDef() opsregistry.OperationDef {
 		// 3h is the retired nightly op's budget, the larger of the two: the scan
 		// stats every book path and hashes every untracked file, which on a large
 		// library over network storage outran the survivor's old 2h.
-		Timeout:        3 * time.Hour,
-		ResumePolicy:   opsregistry.ResumeDrop,
+		Timeout: 3 * time.Hour,
+		// ResumeRequeue: read-only; a re-run overwrites the saved match result.
+		ResumePolicy:   opsregistry.ResumeRequeue,
 		ConcurrencyKey: "reconcile.scan",
 		Permissions:    []auth.Permission{auth.PermSettingsManage},
 		// CapFilesRead: the scan stats book paths, walks the library, import and
@@ -184,6 +187,8 @@ func reconcileScanCore(ctx context.Context, env reconcileScanEnv) (json.RawMessa
 func (s *Server) reconcileScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(reconcileScanOpID)
 	c := t7Common(s.reconcileScanDef(), sched)
+	// HEAD's button route needs only scan.trigger; keep that access (owner decision 2026-12-06).
+	c.Perms.Start = rbac.AllOf("books:scan")
 	c.Effects = tasks.ReadOnly()
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, json.RawMessage]{
 		Common: c,
@@ -230,10 +235,12 @@ func (s *Server) reconcileApplyDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         1 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "reconcile.apply",
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
+		// ResumeRequeue: a book already at its path is nothing to apply, a stranded match is
+		// finished from the earlier journal, and stale reads are refused.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "reconcile.apply",
+		Permissions:    []auth.Permission{auth.PermSettingsManage},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p reconcileApplyOpParams
 			if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -336,9 +343,4 @@ func (h headReconcile) RunReconcileScan(ctx context.Context, saveResult reconcil
 
 func (h headReconcile) ExecuteReconcile(ctx context.Context, opID string, saveResult reconcile.SaveResultFunc, matches []reconcile.ReconcileApplyItem, log logger.Logger) error {
 	return reconcile.ExecuteReconcile(ctx, h.s.storeForWiring(), opID, saveResult, matches, log)
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterReconcileScanOpV2(reg) })
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterReconcileApplyOp(reg) })
 }

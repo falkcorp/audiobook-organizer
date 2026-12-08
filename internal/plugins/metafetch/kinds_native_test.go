@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/kinds_native_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: d7a40c58-31be-4e29-8f6a-b2c5917e03d4
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -19,8 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -144,7 +145,7 @@ func nativeASIN(t *testing.T, fx *asinFixture, mode tasks.Mode, params string) (
 // headASIN runs HEAD's v2 shell over fx.
 func headASIN(t *testing.T, fx *asinFixture, params string) asinBackfillResult {
 	t.Helper()
-	p := New(fx.store, nil)
+	p := newHeadPlugin(fx.store, nil)
 	p.newAudible = func() audibleIdentitySearcher { return fx.audible }
 	return runASIN(t, p, params).res(t)
 }
@@ -433,7 +434,7 @@ func TestMetafetchNative_ASINBackfillCoreReturnsResultWithError(t *testing.T) {
 	fx := newBatmanASINFixture(t)
 	bad := &failingWalkStore{kindStore: fx.store}
 	rep := &asinTestReporter{}
-	p := New(fx.store, nil)
+	p := newHeadPlugin(fx.store, nil)
 	p.newAudible = func() audibleIdentitySearcher { return fx.audible }
 	// HEAD's shell, with the walk failing: the error comes back and the result is stored.
 	res, err := asinBackfillCore(context.Background(), asinBackfillParams{}, asinBackfillEnv{
@@ -640,7 +641,7 @@ func (w *syncWriter) Write(p []byte) (int, error) {
 func TestMetafetchNative_CalibrateScoringMatchesHEAD(t *testing.T) {
 	hf := newCalibrateFixture(t)
 	rep := &captureReporter{}
-	p := New(hf.store, metafetch.NewService(hf.store))
+	p := newHeadPlugin(hf.store, metafetch.NewService(hf.store))
 	require.NoError(t, p.runCalibrateScoring(context.Background(), nil, rep))
 
 	for _, mode := range []tasks.Mode{tasks.ModePreview, tasks.ModeLive} {
@@ -746,7 +747,7 @@ func TestMetafetchNative_CalibrateScoringErrorsAndCancel(t *testing.T) {
 // applyOriginVia is applyOrigin over the store the core was handed.
 func TestMetafetchNative_ApplyOriginVia(t *testing.T) {
 	cf := newCalibrateFixture(t)
-	p := New(cf.store, nil)
+	p := newHeadPlugin(cf.store, nil)
 	for _, id := range []string{"m1", "m2", "e3"} {
 		b := &database.Book{ID: id}
 		require.Equal(t, p.applyOrigin(b), applyOriginVia(cf.store, b), id)
@@ -762,7 +763,7 @@ func TestMetafetchEnv_HEADShellsKeepTheirReporterContract(t *testing.T) {
 	fx := newBatmanASINFixture(t)
 	rep := &captureReporter{}
 	cp := &checkpointRecorder{captureReporter: rep}
-	p := New(fx.store, nil)
+	p := newHeadPlugin(fx.store, nil)
 	p.newAudible = func() audibleIdentitySearcher { return fx.audible }
 	require.NoError(t, p.runASINBackfill(context.Background(), nil, cp))
 	require.Equal(t, []any{asinBackfillCheckpoint{AfterBookID: bookHush}}, cp.saved(), "one page, one checkpoint, HEAD's struct")
@@ -803,7 +804,7 @@ func TestMetafetchEnv_HEADCalibrateStopsOnTheReportersCancel(t *testing.T) {
 	cf := newCalibrateFixture(t)
 	reads := 0
 	cf.store.GetAllBooksFullFromFunc = func(string, int) ([]database.Book, error) { reads++; return nil, nil }
-	p := New(cf.store, metafetch.NewService(cf.store))
+	p := newHeadPlugin(cf.store, metafetch.NewService(cf.store))
 	err := p.runCalibrateScoring(context.Background(), nil, &canceledReporter{})
 	require.ErrorIs(t, err, context.Canceled)
 	require.Zero(t, reads, "no book was read after the cancel")
@@ -883,7 +884,7 @@ func TestMetafetchEnv_HEADASINShellBuildsTheSourceChainFirst(t *testing.T) {
 	})
 	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.MetadataSources = saved }) })
 	_, s := newASINTestPlugin(t, &fakeAudible{})
-	p := New(s, metafetch.NewService(s)) // no newAudible seam: the shell builds the chain
+	p := newHeadPlugin(s, metafetch.NewService(s)) // no newAudible seam: the shell builds the chain
 	require.NoError(t, p.runASINBackfill(context.Background(), nil, &asinTestReporter{}))
 	require.True(t, providerhttp.HasOverride(id), "the run applied the configured source's budget")
 }
@@ -936,7 +937,7 @@ func TestMetafetchEnv_HEADCalibrateLogsTheEmptyReport(t *testing.T) {
 	store := &database.MockStore{}
 	store.GetAllBooksFullFromFunc = func(string, int) ([]database.Book, error) { return nil, nil }
 	rep := &captureReporter{}
-	require.NoError(t, New(store, metafetch.NewService(store)).runCalibrateScoring(context.Background(), nil, rep))
+	require.NoError(t, newHeadPlugin(store, metafetch.NewService(store)).runCalibrateScoring(context.Background(), nil, rep))
 	rep.mu.Lock()
 	defer rep.mu.Unlock()
 	require.Contains(t, rep.logs.String(), "calibrate-scoring report")

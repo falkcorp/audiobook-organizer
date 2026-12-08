@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/combine_journal_check.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 2b7d4e91-6c35-4a08-9f12-8d0a5e3c7b64
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -50,7 +50,8 @@ func (p *Plugin) combineJournalCheckDef() sdk.OperationDef {
 			"The purge refuses while any exist, because such a row may be an undo that still needs a " +
 			"trashed book and cannot say which. Fails (naming the keys) when any is found. REPORT-ONLY: " +
 			"modifies nothing; fix or remove the rows by hand, then purge again.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: report-only, so a re-run after a restart is safe.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  combineJournalCheckID,
 		Cancellable:     false,

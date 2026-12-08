@@ -1,7 +1,7 @@
 // file: internal/server/server_maintenance_deps.go
-// version: 1.77.1
+// version: 1.78.1
 // guid: b4c5d6e7-f8a9-0123-7890-345678901234
-// last-edited: 2026-11-21
+// last-edited: 2026-12-07
 
 // This file implements the maintenance.ServerDeps interface on *Server, giving
 // the maintenance plugin access to server internals without creating an import
@@ -151,6 +151,11 @@ func (s *Server) UserMerge() *usermerge.Service {
 		// (usermerge.CheckAvailable).
 		if id := s.identity; id != nil && id.Admin != nil && id.Users != nil && id.Refresh != nil {
 			opts = append(opts, usermerge.WithCoreIdentity(usermerge.CoreIdentity{Admin: id.Admin, Users: id.Users, Refresh: id.Refresh}))
+		}
+		// Under the tasks flip the runs that could write under the absorbed id
+		// are core's, which HEAD's active index does not hold.
+		if runs := s.userMergeActiveRuns(); runs != nil {
+			opts = append(opts, usermerge.WithActiveRuns(runs))
 		}
 		svc, err := usermerge.New(s.store, opts...)
 		if err != nil {
@@ -816,11 +821,35 @@ func (s *Server) FetchMetadataByTitle(ctx context.Context, bookID string) (*int,
 // fetched for an ASIN the book no longer carries) is not a candidate either:
 // ApplyTranscriptionCandidate refuses it (transcriptionCacheIdentity), and the
 // op's dry run must skip the same books its real run skips.
-func (s *Server) SearchTranscriptionCandidate(_ context.Context, bookID, transTitle, _ string) (maintenanceplugin.TranscriptionCandidate, bool, error) {
-	if s.metadataFetchService == nil {
+func (s *Server) SearchTranscriptionCandidate(ctx context.Context, bookID, transTitle, transAuthor string) (maintenanceplugin.TranscriptionCandidate, bool, error) {
+	return s.transcriptionRunner(s.metadataFetchService).SearchTranscriptionCandidate(ctx, bookID, transTitle, transAuthor)
+}
+
+// transcriptionRunner is the transcription auto-match over one fetch service:
+// the process service for HEAD (the two Server methods), a run's gated service
+// for the native kind (TaskInputs, NewTranscriptionRunners). books serves the
+// reads only; every write is the service's apply, through the service's store.
+type transcriptionRunner struct {
+	svc   *metafetch.Service
+	books bookReader
+}
+
+var _ maintenanceplugin.TranscriptionRunners = transcriptionRunner{}
+
+func (s *Server) transcriptionRunner(svc *metafetch.Service) transcriptionRunner {
+	r := transcriptionRunner{svc: svc}
+	if s.store != nil {
+		r.books = s.store
+	}
+	return r
+}
+
+// SearchTranscriptionCandidate is Server.SearchTranscriptionCandidate over r.
+func (r transcriptionRunner) SearchTranscriptionCandidate(_ context.Context, bookID, transTitle, _ string) (maintenanceplugin.TranscriptionCandidate, bool, error) {
+	if r.svc == nil {
 		return maintenanceplugin.TranscriptionCandidate{}, false, nil
 	}
-	entry, _, err := s.metadataFetchService.GetCachedCandidates(bookID)
+	entry, _, err := r.svc.GetCachedCandidates(bookID)
 	if err != nil {
 		return maintenanceplugin.TranscriptionCandidate{}, false, err
 	}
@@ -846,7 +875,7 @@ func (s *Server) SearchTranscriptionCandidate(_ context.Context, bookID, transTi
 	}
 	// The ASIN leg needs the book. Without a store there is no apply either
 	// (ApplyTranscriptionCandidate refuses "database not initialized").
-	store := s.Ops()
+	store := r.books
 	if store == nil {
 		return maintenanceplugin.TranscriptionCandidate{}, false, nil
 	}
@@ -861,7 +890,7 @@ func (s *Server) SearchTranscriptionCandidate(_ context.Context, bookID, transTi
 	// re-orders the row (owner_rejected_rerank.go), so a rejected slot 0
 	// means no other candidate is left. An unreadable rejection list is an
 	// error (the op skips and logs the book), never "nothing rejected".
-	if why, rerr := transcriptionOwnerRejected(s.store, bookID, &best); rerr != nil {
+	if why, rerr := transcriptionOwnerRejected(r.books, bookID, &best); rerr != nil {
 		return maintenanceplugin.TranscriptionCandidate{}, false, rerr
 	} else if why != "" {
 		return maintenanceplugin.TranscriptionCandidate{}, false, nil
@@ -871,7 +900,7 @@ func (s *Server) SearchTranscriptionCandidate(_ context.Context, bookID, transTi
 	// candidate is still returned (found) with RuntimeUnverified set, so the
 	// op counts the book in its dry run instead of silently dropping it;
 	// ApplyTranscriptionCandidate re-checks and refuses it.
-	runtimeUnverified := transcriptionRuntimeUnverified(s.store, book, &best) != nil
+	runtimeUnverified := transcriptionRuntimeUnverified(r.books, book, &best) != nil
 	return maintenanceplugin.TranscriptionCandidate{Title: best.Title, Author: best.Author, Series: best.Series, ManualOnly: best.ManualOnly, Score: best.Score, RuntimeUnverified: runtimeUnverified}, true, nil
 }
 
@@ -984,11 +1013,16 @@ func transcriptionASINConflict(book *database.Book, cand metafetch.MetadataCandi
 // narrator/series shape, so it refused every batch row hashed with the live
 // author or a transcribed query. Legacy rows with an empty hash fail open with
 // a warning, as in the planner. Both guards are kept.
-func (s *Server) ApplyTranscriptionCandidate(_ context.Context, bookID, gatedTitle, gatedAuthor string) error {
-	if s.metadataFetchService == nil {
+func (s *Server) ApplyTranscriptionCandidate(ctx context.Context, bookID, gatedTitle, gatedAuthor string) error {
+	return s.transcriptionRunner(s.metadataFetchService).ApplyTranscriptionCandidate(ctx, bookID, gatedTitle, gatedAuthor)
+}
+
+// ApplyTranscriptionCandidate is Server.ApplyTranscriptionCandidate over r.
+func (r transcriptionRunner) ApplyTranscriptionCandidate(_ context.Context, bookID, gatedTitle, gatedAuthor string) error {
+	if r.svc == nil {
 		return fmt.Errorf("metadata fetch service not initialized")
 	}
-	entry, _, err := s.metadataFetchService.GetCachedCandidates(bookID)
+	entry, _, err := r.svc.GetCachedCandidates(bookID)
 	if err != nil {
 		return fmt.Errorf("get cached candidates for book %s: %w", bookID, err)
 	}
@@ -999,7 +1033,7 @@ func (s *Server) ApplyTranscriptionCandidate(_ context.Context, bookID, gatedTit
 	// SourceHash guard: recompute the cache row's search-input hash over the
 	// book's CURRENT fields and refuse if it drifted since the write. A missing
 	// store or book is anomalous at apply time — fail closed (skip + log).
-	store := s.Ops()
+	store := r.books
 	if store == nil {
 		return fmt.Errorf("database not initialized")
 	}
@@ -1014,7 +1048,7 @@ func (s *Server) ApplyTranscriptionCandidate(_ context.Context, bookID, gatedTit
 	if err := json.Unmarshal(entry.Candidates[transcriptionCandidateSlot(entry, gatedTitle)], &cand); err != nil {
 		return fmt.Errorf("decode cached candidate for book %s: %w", bookID, err)
 	}
-	if verr := transcriptionCacheIdentity(s.metadataFetchService, s.store, entry, book, cand); verr != nil {
+	if verr := transcriptionCacheIdentity(r.svc, r.books, entry, book, cand); verr != nil {
 		slog.Warn("apply-transcription-candidate: cache identity does not match the book",
 			"book_id", bookID, "error", verr)
 		return verr
@@ -1031,7 +1065,7 @@ func (s *Server) ApplyTranscriptionCandidate(_ context.Context, bookID, gatedTit
 	}
 	// OWNER-REJECTED: re-checked here against the row as it is now, not
 	// trusted from the search half -- the row may have changed between them.
-	if why, rerr := transcriptionOwnerRejected(s.store, bookID, &cand); rerr != nil {
+	if why, rerr := transcriptionOwnerRejected(r.books, bookID, &cand); rerr != nil {
 		return rerr
 	} else if why != "" {
 		return fmt.Errorf("%w: book %s: %s", errTranscriptionOwnerRejected, bookID, why)
@@ -1068,7 +1102,7 @@ func (s *Server) ApplyTranscriptionCandidate(_ context.Context, bookID, gatedTit
 	if book.TranscribedTitle != nil {
 		transcribed = *book.TranscribedTitle
 	}
-	guard := applygate.BulkManualOnlyGuard(applygate.ManualOnlyReaders{Files: s.store, Series: s.store, Authors: s.store, Tags: s.store}, book, transcribed)
+	guard := applygate.BulkManualOnlyGuard(applygate.ManualOnlyReaders{Files: r.books, Series: r.books, Authors: r.books, Tags: r.books}, book, transcribed)
 	if reason, detail := applygate.ManualOnlyDetail(book, &cand,
 		applygate.TranscribedSearch{Query: transcribed}, guard); reason != "" {
 		return fmt.Errorf("book %s: %w: %s: %s", bookID, maintenanceplugin.ErrTranscriptionOwnerManualOnly, reason, detail)
@@ -1125,11 +1159,11 @@ func (s *Server) ApplyTranscriptionCandidate(_ context.Context, bookID, gatedTit
 	// LIVE RUNTIME GATE: this op's match is a transcription agreement, which
 	// alone no longer confirms a book (a CD-sized fragment of a long book
 	// carries the same intro). Re-checked against the files as they are now.
-	if chk := transcriptionRuntimeUnverified(s.store, book, &cand); chk != nil {
+	if chk := transcriptionRuntimeUnverified(r.books, book, &cand); chk != nil {
 		return fmt.Errorf("%w: book %s: %s: %s", maintenanceplugin.ErrTranscriptionRuntimeUnverified, bookID, chk.Verdict, chk.Detail)
 	}
 
-	_, err = s.metadataFetchService.ApplyMetadataCandidateWithOptions(bookID, cand, fields,
+	_, err = r.svc.ApplyMetadataCandidateWithOptions(bookID, cand, fields,
 		metafetch.ApplyOptions{FillOnly: true, RefuseEmptyWrite: true})
 	if errors.Is(err, metafetch.ErrNothingToApply) {
 		return fmt.Errorf("book %s: %w", bookID, maintenanceplugin.ErrTranscriptionNothingToFill)

@@ -1,7 +1,7 @@
 // file: internal/plugins/itunes/kinds.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 25691fdf-6436-4a9a-a129-12a7cd7c0179
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package itunes
 
@@ -12,17 +12,18 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
+
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // Native books Task kind for the iTunes plugin (F5-05, 05-tasks 5T.8.2 group
 // T5): the plugin's one converted v2 definition, itunes.position-sync, as a
-// tasks.Task kind named "books.itunes.position-sync". It is DARK: nothing
-// registers it before the tasks flip (F5-18), which also removes HEAD's v2
-// shell. No kinds*.go file imports pkg/plugin/sdk (the T5 gate).
+// tasks.Task kind named "books.itunes.position-sync". Books registers it under
+// the tasks flip (F5-18), which deleted HEAD's v2 shell (step 4b). No kinds*.go
+// file imports pkg/plugin/sdk (the T5 gate).
 //
-// The definition has one shared core and two shells over it: HEAD's Run (the v2
-// shell, in position_sync.go) and the native tasks.Task below. The core is the
-// stub's refusal and reads and writes nothing, so it takes no env, and
+// The core is the stub's refusal and reads and writes nothing, so it takes no
+// env, and
 // KindDeps declares nothing the owner must wire: there is no store, writer or
 // service to hand it (rule R10 has nothing to route). itunes.import, the
 // plugin's other def, is an excluded stub whose real implementation is
@@ -62,8 +63,7 @@ func kindStartRequirement() rbac.Requirement {
 type KindDeps struct{}
 
 // Kinds returns every native kind this plugin declares, with Schedule:
-// sched(kind) on each (rule R9; a nil sched means no schedule). Nothing calls it
-// in production before F5-18.
+// sched(kind) on each (rule R9; a nil sched means no schedule).
 func (p *Plugin) Kinds(deps KindDeps, sched func(tasks.Kind) *tasks.Schedule) []tasks.Definition {
 	return kindList(p, deps, sched)
 }
@@ -79,7 +79,6 @@ func kindList(p *Plugin, deps KindDeps, sched func(tasks.Kind) *tasks.Schedule) 
 // kindListRoot names kindList from non-test code so tasklint's
 // unregistered-kind rule counts it a registration root (a list function nothing
 // references registers nothing, and the analyzer does not load test files).
-// F5-18 deletes it with the HEAD shells.
 var _ = kindList
 
 // The brief's list-function line, kept so the method stays referenced.
@@ -101,9 +100,7 @@ func (p *Plugin) positionSyncNative(_ KindDeps, sched func(tasks.Kind) *tasks.Sc
 		ConcurrencyKey: tasks.Key(kindPrefix + "itunes.position-sync"),
 		Timeout:        30 * time.Minute,
 	}
-	if sched != nil {
-		c.Schedule = sched(positionSyncKind)
-	}
+	taskkit.SetSchedule(&c, positionSyncKind, sched)
 	return tasks.Task(positionSyncKind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(_ *tasks.RC, _ json.RawMessage) (struct{}, error) {

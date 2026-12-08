@@ -7,6 +7,7 @@ package kernel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/backup/journal"
+	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/internal/restoreswap"
 	"github.com/falkcorp/mediacore/metrics"
 	"github.com/falkcorp/mediacore/module"
@@ -127,20 +129,98 @@ func (k *Kernel) storageOptions(ctx context.Context) (storage.OpenOptions, error
 	if err != nil {
 		return storage.OpenOptions{}, err
 	}
+	maxBatch, err := k.maxBatchBytes()
+	if err != nil {
+		return storage.OpenOptions{}, err
+	}
 	return storage.OpenOptions{
-		Path:         k.cfg.StoragePath,
-		FS:           k.cfg.StorageFS,
-		Owners:       owners,
-		DataSteps:    steps,
-		Build:        build,
-		Logger:       k.coreLog("storage"),
-		ExtendStart:  k.extendStart(coreOwner),
-		Clock:        bootClock(ctx),
-		StateFiles:   slices.Clone(k.cfg.StorageStateFiles),
-		FromRelease:  k.cfg.FromRelease,
-		ClaimsShadow: k.cfg.StorageClaimsShadow,
-		JournalHead:  journalHeadSeq,
+		Path:          k.cfg.StoragePath,
+		FS:            k.cfg.StorageFS,
+		Owners:        owners,
+		DataSteps:     steps,
+		Build:         build,
+		Logger:        k.coreLog("storage"),
+		ExtendStart:   k.extendStart(coreOwner),
+		Clock:         bootClock(ctx),
+		StateFiles:    slices.Clone(k.cfg.StorageStateFiles),
+		FromRelease:   k.cfg.FromRelease,
+		ClaimsShadow:  k.cfg.StorageClaimsShadow,
+		JournalHead:   journalHeadSeq,
+		MaxBatchBytes: maxBatch,
 	}, nil
+}
+
+// The bounds of core.storage.max_batch_bytes. The floor is the storage
+// migration's batch default (storageMigration.MaxBatchBytes, 64 MiB): a
+// migration step's batch commits under this limit too, so a lower value would
+// refuse a step the migration limit allows and the store would fail to boot
+// after an upgrade. The ceiling is half of Pebble's own cap on one batch (4 GiB
+// less one byte, a panic and not an error when a batch grows past it): a value
+// at or above that cap would let a runaway writer reach the engine's panic
+// before this limit's ErrBatchTooLarge.
+//
+// The key was read by nothing until F5-18 D-d, so an installation may carry any
+// value for it. A value that was ignored yesterday must not stop the start
+// today: an out-of-range one is clamped to the nearest bound with a warning
+// (maxBatchBytes), and config check reports it as a problem
+// (checkMaxBatchBytes).
+const (
+	minMaxBatchBytes = 64 * mib
+	maxMaxBatchBytes = 2 * gib
+
+	maxBatchBytesKey config.Path = "core.storage.max_batch_bytes"
+)
+
+// clampMaxBatchBytes is n limited to [minMaxBatchBytes, maxMaxBatchBytes], and
+// whether that moved it.
+func clampMaxBatchBytes(n int64) (used int64, clamped bool) {
+	used = min(max(n, int64(minMaxBatchBytes)), int64(maxMaxBatchBytes))
+	return used, used != n
+}
+
+// maxBatchBytes is core.storage.max_batch_bytes as the pre-boot layers give it,
+// for OpenOptions.MaxBatchBytes (05-storage 5S.7): read once here, so a change
+// takes effect at the next start. A value outside the bounds is clamped to the
+// nearest one with one WARN naming the key, the value given and the value used;
+// the start goes on. With no config boot there is no section to read and the
+// result is 0, which storage reads as its 256 MiB default.
+func (k *Kernel) maxBatchBytes() (int64, error) {
+	if k.cfgBoot == nil {
+		return 0, nil
+	}
+	h, ok := handleOf[storageSettings](k.cfgBoot.handles)
+	if !ok {
+		return 0, errors.New("kernel: the core.storage section is not registered")
+	}
+	given := h.Get().MaxBatchBytes
+	used, clamped := clampMaxBatchBytes(given)
+	if clamped {
+		k.log.Warn("kernel: core.storage.max_batch_bytes is outside its bounds; using the nearest bound",
+			"key", string(maxBatchBytesKey), "given", given, "used", used,
+			"min", int64(minMaxBatchBytes), "max", int64(maxMaxBatchBytes))
+	}
+	return used, nil
+}
+
+// checkMaxBatchBytes is config check's judgement of core.storage.max_batch_bytes
+// over the operator layers st holds: an out-of-range value is a problem, though
+// a start only clamps it, so the operator fixes the layer instead of running on
+// a bound they did not choose. A key not registered, or a value that is not a
+// number (Load already refused it), is not judged here.
+func checkMaxBatchBytes(st *config.Store) error {
+	ks, ok := st.Lookup(maxBatchBytesKey)
+	if !ok {
+		return nil
+	}
+	var n int64
+	if err := json.Unmarshal(ks.Effective, &n); err != nil {
+		return nil
+	}
+	if used, clamped := clampMaxBatchBytes(n); clamped {
+		return fmt.Errorf("kernel: config check: %s is %d, outside %d to %d bytes: a start would use %d and log a warning",
+			maxBatchBytesKey, n, int64(minMaxBatchBytes), int64(maxMaxBatchBytes), used)
+	}
+	return nil
 }
 
 // dataSteps builds the data-migration runner over every manifest's
@@ -156,7 +236,7 @@ func (k *Kernel) storageOptions(ctx context.Context) (storage.OpenOptions, error
 // store, level owner and cutover preflight (config_boot.go).
 func (k *Kernel) dataSteps(ctx context.Context, owners []storage.OwnerSpec, build string, clock func() time.Time) ([]storage.DataStep, error) {
 	var migs []datamigrate.DataMigration
-	imp := k.importers().values()
+	imp := k.importers()
 	for _, e := range k.entries {
 		migs = append(migs, manifestMigrations(e.man, imp)...)
 	}
@@ -281,6 +361,11 @@ func (k *Kernel) migrateStorage(ctx context.Context) error {
 	// P4b); with no config or secrets store wired (the gate off) they stay
 	// unbound and a step that reaches one fails with module.ErrImporterNotBound.
 	k.importers().bind(k.importerCfg, k.importerSec)
+	// Importers.Tasks and Log bind over c/tasks/ and c/log/ (F5-18): books' M4
+	// and M5 stage into them.
+	if err := bindNativeImporters(k.importers(), db); err != nil {
+		return err
+	}
 	// Importers.Legacy and AllowKeyRegen bind with them: the legacy ranges exist
 	// as soon as Prepare returned the DB, gate or no gate.
 	k.importers().bindLegacy(db, k.importerAllowRegen)

@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/prune_book_snapshots.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: f3714dde-e788-468a-958a-5514eebcd952
-// last-edited: 2026-11-17
+// last-edited: 2026-12-07
 
 package jobs
 
@@ -59,12 +59,13 @@ func (j *pruneBookSnapshotsJob) Description() string {
 // Policy is DefaultPolicy. Two earlier justifications for deviating from it did
 // not survive checking:
 //
-//   - ResumeRestart "so keep_count survives a restart" — but ResumeDrop never
-//     resumes, so it never needs to reconstruct params at all. The argument was
-//     against ResumeRequeue (which mints a fresh operation id and would lose the
-//     params), not in favour of Restart over Drop. Dropping an in-flight prune is
-//     acceptable: the job is idempotent and cheap to re-trigger, and CanResume()
-//     is false because it genuinely does not checkpoint.
+//   - ResumeRestart "so keep_count survives a restart" — the default policy
+//     (ResumeRequeue since 2026-12-07) already keeps it: a requeue copies the
+//     stored params, keep_count included, into the replacement row, and the
+//     native kind's ResumeFromZero keeps the run's params too. A re-run from
+//     the start is right here: the job is idempotent (a book already at
+//     keep_count prunes zero), and CanResume() is false because it genuinely
+//     does not checkpoint.
 //   - A ConcurrencyKey "because concurrent runs issue overlapping deletes" — they
 //     do, but a Pebble delete of an already-deleted key is a no-op, so two
 //     simultaneous runs waste work without corrupting anything. Wasteful is not

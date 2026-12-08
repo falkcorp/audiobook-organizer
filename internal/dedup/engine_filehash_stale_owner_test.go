@@ -1,11 +1,12 @@
 // file: internal/dedup/engine_filehash_stale_owner_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 4e7c1b9a-3d2f-4a86-b5e0-8c9d1f2a3b4c
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package dedup
 
 import (
+	"context"
 	"sync/atomic"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestCheckExactFileHash_SoftDeletedIndexOwner_IsNotADuplicate(t *testing.T) 
 		return b, nil
 	}
 
-	merged, err := engine.checkExactFileHash(winner, "")
+	merged, err := engine.checkExactFileHash(context.Background(), winner, "")
 	if err != nil {
 		t.Fatalf("checkExactFileHash: %v", err)
 	}
@@ -77,7 +78,7 @@ func TestCheckExactFileHash_SameVersionGroup_IsNotADuplicate(t *testing.T) {
 		return bk, nil
 	}
 
-	merged, err := engine.checkExactFileHash(a, "")
+	merged, err := engine.checkExactFileHash(context.Background(), a, "")
 	if err != nil {
 		t.Fatalf("checkExactFileHash: %v", err)
 	}
@@ -108,7 +109,7 @@ func TestCheckExactFileHash_SoftDeletedUngroupedOwner_NoCandidate(t *testing.T) 
 	gone := &database.Book{ID: "GONE2", Title: "Deleted Twin", FileHash: &hash, MarkedForDeletion: &yes}
 	mock.GetBookByFileHashFunc = func(h string) (*database.Book, error) { cp := *gone; return &cp, nil }
 
-	merged, err := engine.checkExactFileHash(live, "")
+	merged, err := engine.checkExactFileHash(context.Background(), live, "")
 	if err != nil || merged {
 		t.Fatalf("checkExactFileHash: merged=%v err=%v", merged, err)
 	}
@@ -144,7 +145,7 @@ func TestCheckExactFileHash_AutoMerge_ElectsOnMeritNotIndexOwnership(t *testing.
 		return nil, nil
 	}
 
-	merged, err := engine.checkExactFileHash(rs.get("SCANNED"), "")
+	merged, err := engine.checkExactFileHash(context.Background(), rs.get("SCANNED"), "")
 	if err != nil {
 		t.Fatalf("checkExactFileHash: %v", err)
 	}
@@ -181,7 +182,7 @@ func TestCheckExactFileHash_SamePath_NeverAutoMerges_StillBecomesCandidate(t *te
 	mock.GetBookByFileHashFunc = func(h string) (*database.Book, error) { return rs.get("ROW2"), nil }
 	mock.GetBookFilesFunc = func(bookID string) ([]database.BookFile, error) { return nil, nil }
 
-	merged, err := engine.checkExactFileHash(rs.get("ROW1"), "")
+	merged, err := engine.checkExactFileHash(context.Background(), rs.get("ROW1"), "")
 	if err != nil {
 		t.Fatalf("checkExactFileHash: %v", err)
 	}

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/check_book_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 9a8b7c6d-5e4f-3210-fedc-ba9876543210
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Tests for the dedup.check-book op (M4).
 //
@@ -22,9 +22,10 @@ import (
 	"errors"
 	"testing"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // fakeBookChecker is a test double for bookChecker.
@@ -44,7 +45,9 @@ func (f *fakeBookChecker) CheckBook(_ context.Context, bookID string) (bool, err
 // buildSubjectsParams builds the JSON params accepted by runCheckBookWith.
 func buildSubjectsParams(t *testing.T, subs []database.OpSubject) json.RawMessage {
 	t.Helper()
-	raw, err := json.Marshal(checkBookParams{Subjects: subs})
+	raw, err := json.Marshal(struct {
+		Subjects []database.OpSubject `json:"subjects"`
+	}{Subjects: subs})
 	require.NoError(t, err)
 	return raw
 }

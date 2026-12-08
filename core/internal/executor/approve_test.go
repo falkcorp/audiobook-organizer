@@ -1,7 +1,7 @@
 // file: core/internal/executor/approve_test.go
-// version: 1.3.0
+// version: 1.3.2
 // guid: a500492e-f488-4dcd-aaeb-3ffe778b43c1
-// last-edited: 2026-11-11
+// last-edited: 2026-12-07
 
 package executor
 
@@ -79,6 +79,45 @@ func principal(ctx context.Context) (tasks.Actor, rbac.Checker, bool) {
 }
 
 func withPrincipal(o *Options) { o.Principal = principal }
+
+// holdsAll is the checker of a caller who holds every scope: the test kit's
+// stand-in for "someone the executor can name who may start anything", so a
+// start that is not about permissions still has the caller the executor demands.
+type holdsAll struct{}
+
+func (holdsAll) Has(rbac.Permission) bool        { return true }
+func (holdsAll) Satisfies(rbac.Requirement) bool { return true }
+func (holdsAll) Confined() bool                  { return false }
+func (holdsAll) Concrete() []rbac.Permission     { return nil }
+
+// kitActor is the person behind asAll's contexts.
+var kitActor = tasks.Actor{UserID: "kit-operator", AuthMethod: "session"}
+
+// kitStager is the stager a test uses to stage a start into its own batch when
+// the cell is about what the batch does (fold, publish), not about who may start:
+// the scheduler's handle, the one production stager that needs no run to stage
+// from. A plain Executor.StartIn carries no origin and is refused for a system
+// actor.
+func kitStager(t testing.TB, x tasks.Executor) tasks.Stager {
+	t.Helper()
+	st, err := ScheduleStager(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// asKit is a request context of the given person holding every scope: a start
+// whose cell is about the actor it records (dedupe's SameActorOnly), not about
+// what the actor may do.
+func asKit(actor tasks.Actor) context.Context {
+	return context.WithValue(context.Background(), callerKey{}, callerID{actor, holdsAll{}})
+}
+
+// asAll is a request context of a signed-in user who holds every scope.
+func asAll() context.Context {
+	return context.WithValue(context.Background(), callerKey{}, callerID{kitActor, holdsAll{}})
+}
 
 // catalogWith is core's scopes plus perms (fixture module scopes).
 func catalogWith(t testing.TB, perms ...rbac.Permission) *rbac.Catalog {
@@ -234,32 +273,34 @@ func TestApprove_RefusesCallerWithoutApprovePermission(t *testing.T) {
 		rejectErr   error
 		wantActor   tasks.Actor
 	}{
-		{name: "start scope only", ctx: asUser("harley", scopeRun), approveErr: ErrNotPermitted, rejectErr: ErrNotPermitted},
-		{name: "view scope only", ctx: asUser("vicki", scopeTasksView), approveErr: ErrNotPermitted, rejectErr: ErrNotPermitted},
+		{name: "start scope only", ctx: asUser("harley", scopeRun), approveErr: tasks.ErrNotPermitted, rejectErr: tasks.ErrNotPermitted},
+		{name: "view scope only", ctx: asUser("vicki", scopeTasksView), approveErr: tasks.ErrNotPermitted, rejectErr: tasks.ErrNotPermitted},
 		// A reject is the approver's call and needs no start scope, but it is
 		// still an approve operation: Manage ANDs into it (owner ruling 2026-11-22).
-		{name: "approve and manage without start", ctx: asUser("gordon", scopeApprov, scopeArkManage), approveErr: ErrNotPermitted,
+		{name: "approve and manage without start", ctx: asUser("gordon", scopeApprov, scopeArkManage), approveErr: tasks.ErrNotPermitted,
 			wantActor: tasks.Actor{UserID: "gordon", AuthMethod: "session"}},
-		{name: "approve scope without start or manage", ctx: asUser("gordon", scopeApprov), approveErr: ErrNotPermitted, rejectErr: ErrNotPermitted},
-		{name: "approve and start without manage", ctx: asUser("gordon", scopeApprov, scopeRun), approveErr: ErrNotPermitted, rejectErr: ErrNotPermitted},
-		{name: "manage and start without approve", ctx: asUser("gordon", scopeRun, scopeArkManage), approveErr: ErrNotPermitted, rejectErr: ErrNotPermitted},
-		{name: "core:tasks.manage alone", ctx: asUser("gordon", scopeApprov, scopeRun, scopeTasksManage), approveErr: ErrNotPermitted, rejectErr: ErrNotPermitted},
+		{name: "approve scope without start or manage", ctx: asUser("gordon", scopeApprov), approveErr: tasks.ErrNotPermitted, rejectErr: tasks.ErrNotPermitted},
+		{name: "approve and start without manage", ctx: asUser("gordon", scopeApprov, scopeRun), approveErr: tasks.ErrNotPermitted, rejectErr: tasks.ErrNotPermitted},
+		{name: "manage and start without approve", ctx: asUser("gordon", scopeRun, scopeArkManage), approveErr: tasks.ErrNotPermitted, rejectErr: tasks.ErrNotPermitted},
+		{name: "core:tasks.manage alone", ctx: asUser("gordon", scopeApprov, scopeRun, scopeTasksManage), approveErr: tasks.ErrNotPermitted, rejectErr: tasks.ErrNotPermitted},
 		{name: "approve and start", ctx: asUser("gordon", scopeApprov, scopeRun, scopeArkManage),
 			wantActor: tasks.Actor{UserID: "gordon", AuthMethod: "session"}},
-		{name: "no identity", ctx: context.Background(), approveErr: ErrNotPermitted, rejectErr: ErrNotPermitted},
+		{name: "no identity", ctx: context.Background(), approveErr: tasks.ErrNotPermitted, rejectErr: tasks.ErrNotPermitted},
 		{name: "executor without a Principal", ctx: asUser("gordon", scopeApprov, scopeRun, scopeArkManage), noPrincipal: true,
-			approveErr: ErrNotPermitted, rejectErr: ErrNotPermitted},
+			approveErr: tasks.ErrNotPermitted, rejectErr: tasks.ErrNotPermitted},
 	}
 	for _, c := range cells {
 		t.Run(c.name, func(t *testing.T) {
 			log := &applyLog{}
-			edit := withPrincipal
-			if c.noPrincipal {
-				edit = nil
-			}
-			h := newHarness(t, []tasks.Definition{fixerDef(log)}, edit)
+			h := newHarness(t, []tasks.Definition{fixerDef(log)}, withPrincipal)
 
-			plan := h.plan()
+			plan, other := h.plan(), h.plan()
+			if c.noPrincipal {
+				// The plan needed a caller to start it (a start with none is refused);
+				// from here the executor resolves no Principal, as one built without
+				// Options.Principal would.
+				h.e.opts.Principal = nil
+			}
 			err := h.x.Approve(c.ctx, plan, tasks.ApproveRequest{Rows: []string{"joker"}})
 			if c.approveErr != nil {
 				if !isErr(err, c.approveErr) {
@@ -282,7 +323,6 @@ func TestApprove_RefusesCallerWithoutApprovePermission(t *testing.T) {
 				}
 			}
 
-			other := h.plan()
 			err = h.x.Approve(c.ctx, other, tasks.ApproveRequest{Reject: true, Reason: "not tonight"})
 			ev, rejected := h.rejectEvent(other)
 			if c.rejectErr != nil {
@@ -334,11 +374,17 @@ func TestStart_PlanRefOnlyThroughApprove(t *testing.T) {
 			t.Errorf("Start %v naming the plan: %v, want ErrApprovalRequired", mode, err)
 		}
 	}
+	// A stager that carries an origin (the scheduler's): the plain StartIn has none
+	// and is refused as a system actor with no origin before plan_ref is looked at.
+	sched, err := ScheduleStager(h.x)
+	if err != nil {
+		t.Fatal(err)
+	}
 	b := h.ks.NewIndexedBatch()
-	if _, err := h.x.StartIn(context.Background(), b, relocate, tasks.StartRequest{Mode: tasks.ModeRequestPreview}); err != nil {
+	if _, err := sched.StartIn(context.Background(), b, relocate, tasks.StartRequest{Mode: tasks.ModeRequestPreview}); err != nil {
 		t.Fatalf("StartIn of a plan (the system actor may start the kind): %v", err)
 	}
-	if _, err := h.x.StartIn(context.Background(), b, relocate, tasks.StartRequest{Mode: tasks.ModeRequestLive, PlanRef: plan}); !isErr(err, ErrApprovalRequired) {
+	if _, err := sched.StartIn(context.Background(), b, relocate, tasks.StartRequest{Mode: tasks.ModeRequestLive, PlanRef: plan}); !isErr(err, ErrApprovalRequired) {
 		t.Errorf("StartIn naming the plan: %v, want ErrApprovalRequired", err)
 	}
 	_ = b.Close()
@@ -372,8 +418,8 @@ func TestApprove_RejectedPlanRefused(t *testing.T) {
 		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Reject: true, Reason: "wrong wing"}); err != nil {
 			t.Fatalf("reject: %v", err)
 		}
-		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, ErrPlanRejected) {
-			t.Fatalf("approve after reject: %v, want ErrPlanRejected", err)
+		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, tasks.ErrPlanRejected) {
+			t.Fatalf("approve after reject: %v, want tasks.ErrPlanRejected", err)
 		}
 		if n := len(h.applyRuns(plan)); n != 0 {
 			t.Fatalf("%d runs of a rejected plan", n)
@@ -448,7 +494,7 @@ func TestFixer_ApplyFailsClosedWithoutApproval(t *testing.T) {
 			h.markDecided(other, eventApprove)
 			return &approvalRecord{Plan: other, Rows: []string{"joker"}}
 		}},
-		{name: "plan carries a reject", wantErr: ErrPlanRejected, setup: func(h *harness, plan, _ tasks.RunID) *approvalRecord {
+		{name: "plan carries a reject", wantErr: tasks.ErrPlanRejected, setup: func(h *harness, plan, _ tasks.RunID) *approvalRecord {
 			h.markDecided(plan, eventReject)
 			return &approvalRecord{Plan: plan, Rows: []string{"joker"}}
 		}},
@@ -533,13 +579,17 @@ func TestFixer_PlanRefAgeAndRowsOnly(t *testing.T) {
 	gordon := asUser("gordon", scopeApprov, scopeRun, scopeArkManage)
 
 	plan := h.plan()
-	if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"bane"}}); !isErr(err, ErrRowNotInPlan) {
-		t.Fatalf("approve a row the plan lacks: %v, want ErrRowNotInPlan", err)
+	if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"bane"}}); !isErr(err, tasks.ErrRowNotInPlan) {
+		t.Fatalf("approve a row the plan lacks: %v, want tasks.ErrRowNotInPlan", err)
 	}
-	if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"riddler", "joker", "joker"}}); err != nil {
+	ref, err := h.x.(*executor).approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"riddler", "joker", "joker"}})
+	if err != nil {
 		t.Fatalf("approve: %v", err)
 	}
 	apply := h.onlyApplyRun(plan)
+	if ref.ID != apply.ID || ref.Existing {
+		t.Fatalf("approve returned %+v, want the apply run %s", ref, apply.ID)
+	}
 	r := h.waitState(apply.ID, tasks.StateSucceeded, tasks.StateFailed)
 	if got := log.got(); !slices.Equal(got, []string{"joker", "riddler"}) {
 		t.Fatalf("applied %v, want exactly the approved [joker riddler]", got)
@@ -547,14 +597,14 @@ func TestFixer_PlanRefAgeAndRowsOnly(t *testing.T) {
 	if res := result(t, r); res.Applied != 2 {
 		t.Fatalf("result %+v, want 2 applied", res)
 	}
-	if err := h.x.Approve(gordon, apply.ID, tasks.ApproveRequest{}); !isErr(err, ErrPlanInvalid) {
-		t.Fatalf("approve of a Live run: %v, want ErrPlanInvalid", err)
+	if err := h.x.Approve(gordon, apply.ID, tasks.ApproveRequest{}); !isErr(err, tasks.ErrPlanInvalid) {
+		t.Fatalf("approve of a Live run: %v, want tasks.ErrPlanInvalid", err)
 	}
 
 	old := h.plan()
 	skew.Store(int64(time.Hour + time.Minute))
-	if err := h.x.Approve(gordon, old, tasks.ApproveRequest{Rows: inmates}); !isErr(err, ErrPlanTooOld) {
-		t.Fatalf("approve of a plan past MaxPlanAge: %v, want ErrPlanTooOld", err)
+	if err := h.x.Approve(gordon, old, tasks.ApproveRequest{Rows: inmates}); !isErr(err, tasks.ErrPlanTooOld) {
+		t.Fatalf("approve of a plan past MaxPlanAge: %v, want tasks.ErrPlanTooOld", err)
 	}
 	if n := len(h.applyRuns(old)); n != 0 {
 		t.Fatalf("%d runs of a stale plan", n)
@@ -590,11 +640,11 @@ func TestApprove_DecidesAPlanOnce(t *testing.T) {
 		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"joker"}}); err != nil {
 			t.Fatalf("approve: %v", err)
 		}
-		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, ErrPlanDecided) {
-			t.Fatalf("second approve: %v, want ErrPlanDecided", err)
+		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, tasks.ErrPlanDecided) {
+			t.Fatalf("second approve: %v, want tasks.ErrPlanDecided", err)
 		}
-		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Reject: true, Reason: "too late"}); !isErr(err, ErrPlanDecided) {
-			t.Fatalf("reject after approve: %v, want ErrPlanDecided", err)
+		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Reject: true, Reason: "too late"}); !isErr(err, tasks.ErrPlanDecided) {
+			t.Fatalf("reject after approve: %v, want tasks.ErrPlanDecided", err)
 		}
 		if _, rejected := h.rejectEvent(plan); rejected {
 			t.Fatal("a refused reject was recorded")
@@ -610,8 +660,8 @@ func TestApprove_DecidesAPlanOnce(t *testing.T) {
 		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Reject: true}); err != nil {
 			t.Fatalf("reject: %v", err)
 		}
-		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Reject: true}); !isErr(err, ErrPlanRejected) {
-			t.Fatalf("second reject: %v, want ErrPlanRejected", err)
+		if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Reject: true}); !isErr(err, tasks.ErrPlanRejected) {
+			t.Fatalf("second reject: %v, want tasks.ErrPlanRejected", err)
 		}
 	})
 	t.Run("an approve that commits while another is staged", func(t *testing.T) {
@@ -632,8 +682,8 @@ func TestApprove_DecidesAPlanOnce(t *testing.T) {
 		if first != nil {
 			t.Fatalf("the approve that committed first: %v", first)
 		}
-		if !isErr(second, ErrPlanDecided) {
-			t.Fatalf("the approve staged across another's commit: %v, want ErrPlanDecided", second)
+		if !isErr(second, tasks.ErrPlanDecided) {
+			t.Fatalf("the approve staged across another's commit: %v, want tasks.ErrPlanDecided", second)
 		}
 		if runs := h.applyRuns(plan); len(runs) != 1 {
 			t.Fatalf("%d apply runs of one plan, want 1", len(runs))
@@ -668,8 +718,8 @@ func TestApprove_DecidesAPlanOnce(t *testing.T) {
 			switch err := <-errs; {
 			case err == nil:
 				won++
-			case !isErr(err, ErrPlanDecided):
-				t.Errorf("a losing approve: %v, want ErrPlanDecided", err)
+			case !isErr(err, tasks.ErrPlanDecided):
+				t.Errorf("a losing approve: %v, want tasks.ErrPlanDecided", err)
 			}
 		}
 		if won != 1 {
@@ -837,8 +887,8 @@ func TestApprove_NeverFoldsIntoAnotherRun(t *testing.T) {
 		if err := h.x.Approve(gordon, plans[1], tasks.ApproveRequest{Rows: []string{"penguin", "riddler"}}); err != nil {
 			t.Fatalf("approve P2: %v", err)
 		}
-		if err := h.x.Approve(gordon, plans[1], tasks.ApproveRequest{Reject: true}); !isErr(err, ErrPlanDecided) {
-			t.Fatalf("reject of the approved P2: %v, want ErrPlanDecided", err)
+		if err := h.x.Approve(gordon, plans[1], tasks.ApproveRequest{Reject: true}); !isErr(err, tasks.ErrPlanDecided) {
+			t.Fatalf("reject of the approved P2: %v, want tasks.ErrPlanDecided", err)
 		}
 		if err := h.x.Run(context.Background()); err != nil {
 			t.Fatal(err)
@@ -876,19 +926,21 @@ func TestDecide_NeedsACallerWhoMayDecide(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			started := make(chan tasks.RunID, 1)
 			defs := []tasks.Definition{taskDef("gotham.stakeout", blockUntilCtx(started), withResume(tasks.ResumeAsk))}
-			edit := func(o *Options) {
-				o.Catalog = catalogWith(t, "gotham:run", "arkham:run")
-				if c.principal {
-					withPrincipal(o)
-				}
-			}
+			edit := func(o *Options) { o.Catalog = catalogWith(t, "gotham:run", "arkham:run") }
 			h := newHarness(t, defs, edit)
 			id := h.start("gotham.stakeout", tasks.StartRequest{})
 			<-started
 			if err := h.x.Shutdown(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			h = h.reboot(defs, edit)
+			// The first boot had a caller to start the run (a start with none is
+			// refused); the cell is the second boot's, with or without a Principal.
+			h = h.reboot(defs, func(o *Options) {
+				edit(o)
+				if !c.principal {
+					o.Principal = nil
+				}
+			})
 			h.waitState(id, tasks.StateAwaitingDecision)
 			err := h.x.Decide(c.ctx, id, tasks.DecideDrop)
 			if c.allowed {
@@ -898,8 +950,8 @@ func TestDecide_NeedsACallerWhoMayDecide(t *testing.T) {
 				h.waitState(id, tasks.StateInterruptedDropped)
 				return
 			}
-			if !errors.Is(err, ErrNotPermitted) {
-				t.Fatalf("decide: %v, want ErrNotPermitted", err)
+			if !errors.Is(err, tasks.ErrNotPermitted) {
+				t.Fatalf("decide: %v, want tasks.ErrNotPermitted", err)
 			}
 			if r := h.get(id); r.State != tasks.StateAwaitingDecision {
 				t.Fatalf("a refused decide left the run %s", r.State)

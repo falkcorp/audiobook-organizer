@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -95,8 +96,8 @@ func TestReleaseHoldsTask_Conformance(t *testing.T) {
 	if c.Schedule != nil {
 		t.Errorf("Schedule must be none, got key %q", c.Schedule.ConfigKey())
 	}
-	if c.Perms.Start.Kind() != rbac.KindAllOf || c.Perms.Start.String() != "core:integrations.manage" {
-		t.Errorf("Perms.Start = %v (kind %v), want Need(core:integrations.manage)", c.Perms.Start, c.Perms.Start.Kind())
+	if c.Perms.Start.Kind() != rbac.KindAllOf || !slices.Equal(c.Perms.Start.Permissions(), rbac.OperatorRequirement().Permissions()) {
+		t.Errorf("Perms.Start = %v (kind %v), want the operator requirement (HEAD's throttle reset sat behind settings.manage)", c.Perms.Start, c.Perms.Start.Kind())
 	}
 	if !c.Perms.Cancel.IsZero() || !c.Perms.Approve.IsZero() || !c.Perms.View.IsZero() || c.Perms.StartableByViewers != "" {
 		t.Errorf("only Perms.Start is declared, got %+v", c.Perms)

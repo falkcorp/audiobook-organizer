@@ -1,7 +1,7 @@
 // file: internal/dedup/auto_resolve_test.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 2f4b8c19-7a03-4d56-9e18-5c0d7f2a6b91
-// last-edited: 2026-11-17
+// last-edited: 2026-12-06
 
 // Tests for the Tier-1 (Band CERTAIN) auto-resolution pass:
 // Engine.AutoResolveCertain, autoResolveEligible, and UnmergeAuto.
@@ -555,7 +555,7 @@ func TestAutoMergeCertain_ProvisionalJournalFailureSkipsMerge(t *testing.T) {
 	}
 
 	c := database.DedupCandidate{ID: 4242, EntityType: "book", EntityAID: "JA", EntityBID: "JB"}
-	winner, err := engine.autoMergeCertain(c)
+	winner, err := engine.autoMergeCertain(context.Background(), c)
 	if err == nil {
 		t.Fatalf("expected error when provisional journal write fails, got winner=%q nil err", winner)
 	}

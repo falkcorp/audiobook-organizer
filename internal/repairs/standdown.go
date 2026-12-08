@@ -1,7 +1,7 @@
 // file: internal/repairs/standdown.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 0f6d3b82-9e14-4c7a-b25d-7a1e8c4f9d03
-// last-edited: 2026-10-20
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -12,8 +12,6 @@ import (
 	"log/slog"
 	"sync"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // StandDown is the library-scan stand-down control
@@ -101,7 +99,7 @@ var ErrNoHolderID = errors.New("repairs: no operation id to hold the scan stand-
 // no-op release with held=false, the same contract as the maintenance
 // plugin's acquireScanStandDownForApply. holderOpID must not be empty.
 func AcquireStandDownWaiting(ctx context.Context, sd StandDown, holderOpID, reason string,
-	reporter registry.Reporter, opts WaitOptions) (release func(), held bool, err error) {
+	reporter Reporter, opts WaitOptions) (release func(), held bool, err error) {
 	noop := func() {}
 	if sd == nil {
 		return noop, false, nil
@@ -130,7 +128,7 @@ func AcquireStandDownWaiting(ctx context.Context, sd StandDown, holderOpID, reas
 			return rel, true, nil
 		}
 		if reporter != nil {
-			registry.TouchLiveness(reporter)
+			touchLiveness(reporter)
 			_ = reporter.Log(slog.LevelWarn, fmt.Sprintf(
 				"%s: library scan has not stood down yet (attempt %d: %v); waiting %s and retrying",
 				reason, attempt, aerr, opts.RetryInterval))
@@ -140,7 +138,7 @@ func AcquireStandDownWaiting(ctx context.Context, sd StandDown, holderOpID, reas
 				reason, attempt, aerr, err)
 		}
 		if reporter != nil {
-			registry.TouchLiveness(reporter)
+			touchLiveness(reporter)
 		}
 	}
 }
@@ -148,7 +146,7 @@ func AcquireStandDownWaiting(ctx context.Context, sd StandDown, holderOpID, reas
 // acquireOnce makes one acquire attempt, stamping liveness every TouchEvery
 // while it blocks.
 func acquireOnce(ctx context.Context, sd StandDown, holderOpID, reason string,
-	reporter registry.Reporter, opts WaitOptions) (func(), error) {
+	reporter Reporter, opts WaitOptions) (func(), error) {
 	actx := ctx
 	if opts.AttemptTimeout > 0 {
 		var cancel context.CancelFunc
@@ -166,7 +164,7 @@ func acquireOnce(ctx context.Context, sd StandDown, holderOpID, reason string,
 				case <-done:
 					return
 				case <-t.C:
-					registry.TouchLiveness(reporter)
+					touchLiveness(reporter)
 				}
 			}
 		})
@@ -194,5 +192,13 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 		return ctx.Err()
 	case <-t.C:
 		return nil
+	}
+}
+
+// touchLiveness stamps the run's liveness when the reporter can (rcReporter
+// and HEAD's reporter both can), without reporting progress.
+func touchLiveness(r Reporter) {
+	if t, ok := r.(interface{ TouchLiveness() }); ok {
+		t.TouchLiveness()
 	}
 }

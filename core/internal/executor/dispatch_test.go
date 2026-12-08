@@ -348,7 +348,7 @@ func TestMode_OmittedIsPreviewForWriters(t *testing.T) {
 	})
 	h := newHarness(t, []tasks.Definition{taskDef("gotham.writer", okBody), taskDef("gotham.reader", okBody, readOnly("gotham.reader")), child, parent},
 		func(o *Options) { o.Catalog = catalogWith(t, "gotham:run") }) // gotham's system actor may start its kinds
-	ctx := context.Background()
+	ctx := asAll()
 	for kind, want := range map[tasks.Kind]tasks.Mode{"gotham.writer": tasks.ModePreview, "gotham.reader": tasks.ModeLive} {
 		ref, err := h.x.Start(ctx, kind, tasks.StartRequest{})
 		if err != nil {
@@ -360,7 +360,7 @@ func TestMode_OmittedIsPreviewForWriters(t *testing.T) {
 	}
 	b := h.ks.NewIndexedBatch()
 	defer func() { _ = b.Close() }()
-	if _, err := h.x.StartIn(ctx, b, "gotham.writer", tasks.StartRequest{}); !errors.Is(err, tasks.ErrModeUnset) {
+	if _, err := kitStager(t, h.x).StartIn(ctx, b, "gotham.writer", tasks.StartRequest{}); !errors.Is(err, tasks.ErrModeUnset) {
 		t.Errorf("StartIn with no mode: %v, want ErrModeUnset", err)
 	}
 	for _, mode := range []tasks.ModeRequest{tasks.ModeRequestLive, tasks.ModeRequestPreview} {
@@ -456,7 +456,7 @@ func TestPriority_SystemIsCoreOnly(t *testing.T) {
 		// is the priority's, not the permission's.
 		h := newHarness(t, []tasks.Definition{taskDef("gotham.signal", okBody), taskDef("core.signal", okBody)},
 			func(o *Options) { o.Catalog = catalogWith(t, "gotham:run") })
-		ctx := context.Background()
+		ctx := asAll()
 		for _, c := range []struct {
 			kind    tasks.Kind
 			prio    tasks.Priority
@@ -484,7 +484,7 @@ func TestPriority_SystemIsCoreOnly(t *testing.T) {
 		}
 		b := h.ks.NewIndexedBatch()
 		defer func() { _ = b.Close() }()
-		if _, err := h.x.StartIn(ctx, b, "gotham.signal", tasks.StartRequest{Mode: tasks.ModeRequestLive, Priority: tasks.PrioritySystem}); !errors.Is(err, ErrInvalidPriority) {
+		if _, err := kitStager(t, h.x).StartIn(ctx, b, "gotham.signal", tasks.StartRequest{Mode: tasks.ModeRequestLive, Priority: tasks.PrioritySystem}); !errors.Is(err, ErrInvalidPriority) {
 			t.Errorf("StartIn of a module kind at PrioritySystem: %v, want ErrInvalidPriority", err)
 		}
 	})
@@ -518,14 +518,18 @@ func TestDedupe_FoldsIntoQueuedOrRunningRun(t *testing.T) {
 		started := make(chan tasks.RunID, 4)
 		def := taskDef("gotham.stakeout", blockUntilCtx(started), func(c *tasks.Common) { c.Dedupe = pol })
 		h := newHarness(t, []tasks.Definition{def}, nil)
-		id := h.start("gotham.stakeout", tasks.StartRequest{Params: mustParams(t, "narrows"), Actor: bruce})
+		ref, err := h.x.Start(asKit(bruce), "gotham.stakeout", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: mustParams(t, "narrows")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := ref.ID
 		<-started
 		h.waitState(id, tasks.StateRunning)
 		return h, id
 	}
 	start := func(h *harness, mode tasks.ModeRequest, c string, by tasks.Actor) tasks.RunRef {
 		h.t.Helper()
-		ref, err := h.x.Start(context.Background(), "gotham.stakeout", tasks.StartRequest{Mode: mode, Params: mustParams(h.t, c), Actor: by})
+		ref, err := h.x.Start(asKit(by), "gotham.stakeout", tasks.StartRequest{Mode: mode, Params: mustParams(h.t, c)})
 		if err != nil {
 			h.t.Fatalf("start %s: %v", c, err)
 		}

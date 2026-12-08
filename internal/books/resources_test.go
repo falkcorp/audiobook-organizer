@@ -1,7 +1,7 @@
 // file: internal/books/resources_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5c9a2d3e-81b4-4f07-b6a1-3e7d0c42f958
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package books
 
@@ -19,7 +19,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/module"
@@ -149,10 +148,10 @@ func (batmanFixer) ID() string          { return "mend-the-batsignal" }
 func (batmanFixer) Title() string       { return "Mend the bat signal" }
 func (batmanFixer) Description() string { return "Replaces a cracked lens." }
 func (batmanFixer) Meta() repairs.Meta  { return repairs.Meta{} }
-func (batmanFixer) Plan(context.Context, json.RawMessage, registry.Reporter) ([]repairs.Row, error) {
+func (batmanFixer) Plan(context.Context, json.RawMessage, repairs.Reporter) ([]repairs.Row, error) {
 	return nil, nil
 }
-func (batmanFixer) Replan(context.Context, json.RawMessage, repairs.Row, registry.Reporter) (repairs.Row, error) {
+func (batmanFixer) Replan(context.Context, json.RawMessage, repairs.Row, repairs.Reporter) (repairs.Row, error) {
 	return repairs.Row{}, nil
 }
 func (batmanFixer) Apply(context.Context, *repairs.Writer, repairs.Row) error { return nil }

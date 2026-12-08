@@ -1,7 +1,7 @@
 // file: internal/server/handlers/activity.go
-// version: 1.21.4
+// version: 1.21.5
 // guid: d4e5f6a7-b8c9-0123-def0-234567890123
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package handlers
 
@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/sync/errgroup"
 )
@@ -120,6 +121,25 @@ type ActivityHandler struct {
 	repairsAccess *opaccess.Repairs
 	opRows        ActivityOperationReader
 	opRuns        ActivityRunReader // may be nil
+	// coreRuns judges an operation id that names neither record: under the tasks
+	// flip a run is core's, and its activity entries (the Activity Log mirror's)
+	// carry its run id. nil: no core lookup (off the flip).
+	coreRuns ActivityCoreRuns
+}
+
+// ActivityCoreRuns is what the activity handler asks core of a run id under the
+// tasks flip (F5-18). Visible reads as the request's caller, so core's view rule
+// for the run's kind decides: nil when the caller may view it,
+// tasks.ErrNotPermitted when not, tasks.ErrRunNotFound when no such run exists.
+type ActivityCoreRuns interface {
+	Visible(ctx context.Context, id string) error
+}
+
+// WithActivityCoreRuns judges an operation id with no v2 row or v3 run as a
+// core run (ActivityCoreRuns). Without it such an id is unknown, and its
+// entries are judged by their own type and tags.
+func WithActivityCoreRuns(core ActivityCoreRuns) ActivityHandlerOption {
+	return func(h *ActivityHandler) { h.coreRuns = core }
 }
 
 // ActivityOperationReader is what the activity handler reads of an operation to
@@ -234,6 +254,7 @@ type opVerdict struct{ known, ok bool }
 // from its scan and the merged read from a worker pool, so it is locked.
 type opVisibility struct {
 	h      *ActivityHandler
+	ctx    context.Context // the request's, for the core run lookup
 	reader *opaccess.Reader
 	mu     sync.Mutex
 	seen   map[string]opVerdict
@@ -255,7 +276,7 @@ type opVisibility struct {
 // other users' data still is.
 func (h *ActivityHandler) visibility(c *gin.Context) *opVisibility {
 	return &opVisibility{
-		h: h, reader: h.repairsAccess.For(c), seen: map[string]opVerdict{}, failed: map[string]struct{}{},
+		h: h, ctx: requestContext(c), reader: h.repairsAccess.For(c), seen: map[string]opVerdict{}, failed: map[string]struct{}{},
 		resolve: h.opRows != nil, seeAll: h.mayReadOthersUserData(c),
 	}
 }
@@ -285,6 +306,17 @@ func (v *opVisibility) verdict(id string) (opVerdict, error) {
 			}
 			if rec != nil {
 				r = opVerdict{known: true, ok: v.reader.MayReadRun(rec)}
+			}
+		}
+		if !r.known && v.h.coreRuns != nil {
+			switch err := v.h.coreRuns.Visible(v.ctx, id); {
+			case err == nil:
+				r = opVerdict{known: true, ok: true}
+			case errors.Is(err, tasks.ErrNotPermitted):
+				r = opVerdict{known: true}
+			case errors.Is(err, tasks.ErrRunNotFound):
+			default:
+				return opVerdict{}, err
 			}
 		}
 	}
@@ -1166,4 +1198,13 @@ func operationLogTags(opID, level, opType string, attrs map[string]any) []string
 	}
 	activity.EnrichTags(&entry)
 	return entry.Tags
+}
+
+// requestContext is c's request context, or Background for a context with no
+// request (a handler test's bare gin context).
+func requestContext(c *gin.Context) context.Context {
+	if c == nil || c.Request == nil {
+		return context.Background()
+	}
+	return c.Request.Context()
 }
