@@ -160,3 +160,13 @@ func TestBudget_RefundGivesTheSlotBack(t *testing.T) {
 		t.Fatal("IsExhausted")
 	}
 }
+
+func TestBudget_NilIsNoCap(t *testing.T) {
+	var b *Budget
+	if b.Take() != nil || b.Refund() != nil || b.Exhausted() || b.Resumed() || b.Limit() != 0 || b.Prior() != 0 || b.Applied() != 0 {
+		t.Fatal("a nil budget is no cap and saves nothing")
+	}
+	if _, unl := b.Remaining(); !unl {
+		t.Fatal("nil budget is unlimited")
+	}
+}

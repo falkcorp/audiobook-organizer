@@ -24,18 +24,16 @@ func (p *Plugin) seriesDenumberDef() sdk.OperationDef {
 		Plugin:      "maintenance",
 		DisplayName: "Merge series that carry a book number in their name",
 		Description: seriesDenumberHelp,
-		// RESUME AUDIT 2026-09-11 (b): ResumeDrop, was ResumeRestart with no
-		// checkpoint. A from-zero restart recomputes the plan from the current
-		// series table, and the already-merged series are gone from it, so the
-		// merges themselves would not repeat — but two things the operator
-		// relies on would silently break: Limit caps the APPLY set per run, so a
-		// canary of 10 would apply the NEXT 10 on resume; and the report at
-		// ReportPath would be overwritten with a plan that no longer lists the
-		// series the first attempt merged, losing the audit trail for them (the
-		// undo journal is unaffected). Apply is a reviewed, deliberate step; an
-		// interrupted one is surfaced as interrupted_dropped for the operator to
-		// re-run.
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRestart with a checkpoint (run_cap.go). A from-zero restart
+		// recomputes the plan from the current series table, and the
+		// already-merged series are gone from it, so the merges themselves do
+		// not repeat. What broke a plain restart (RESUME AUDIT 2026-09-11 (b),
+		// when this was made ResumeDrop) is fixed by the checkpoint: Limit caps
+		// the APPLY set over every attempt, so a canary of 10 interrupted after
+		// 4 applies 6 more on resume, not the NEXT 10; and a resumed attempt
+		// appends its report and its .applied outcomes to the first attempt's,
+		// so the audit trail of the series that attempt merged is kept.
+		ResumePolicy:    sdk.ResumeRestart,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.series-denumber",
 		Cancellable:     true,
@@ -116,6 +114,10 @@ func (s seriesDenumberHead) DeleteSeriesIfUnreferenced(id int, expectName string
 
 // runSeriesDenumber is HEAD's shell over seriesDenumberCore.
 func (p *Plugin) runSeriesDenumber(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+	resume, raw, err := headRunCap(raw, reporter)
+	if err != nil {
+		return err
+	}
 	var params SeriesDenumberParams
 	if err := decodeStrictParams(raw, &params); err != nil {
 		return fmt.Errorf("invalid params: %w", err)
@@ -135,6 +137,7 @@ func (p *Plugin) runSeriesDenumber(ctx context.Context, raw json.RawMessage, rep
 			return p.resolveReportPath(explicit, opReportFileName(reporter, "series-denumber"))
 		},
 		InvalidateSeriesCache: p.deps.InvalidateSeriesCache,
+		Resume:                resume,
 	}
 	if params.Apply {
 		env.Writer = head

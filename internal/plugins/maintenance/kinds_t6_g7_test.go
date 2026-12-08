@@ -806,8 +806,9 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 		{head: p.versionGroupPrimaryRepairDef(), resume: tasks.ResumeFromZero, timeout: 2 * time.Hour,
 			par: &vgPrimaryPar, wantPar: "fixed(4): "},
 		// HEAD's two RunItems pools (the check sweep and the write phase) are both 24
-		// workers; the def sets no timeout. HEAD is ResumeDrop.
-		{head: p.rewritePathPrefixDef(), resume: tasks.ResumeDrop,
+		// workers; the def sets no timeout. HEAD is ResumeRestart with a
+		// checkpoint of the books spent against max (run_cap.go): Continue.
+		{head: p.rewritePathPrefixDef(), resume: tasks.ResumeContinue,
 			par: &rewritePar, wantPar: "fixed(24): "},
 		// HEAD's three RunItems pools: the stat sweep (missingFileStatConcurrency, 24),
 		// the read-only plan (4) and the one-book-per-item write (4). No timeout is
@@ -819,8 +820,9 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 			}{{rfPlanParallelism(), "fixed(4): "}, {rfWriteParallelism(), "fixed(4): "}}},
 		// HEAD's apply is one sequential loop over plans (a plan's books and the
 		// delete of its emptied series depend on the plans before it), so the kind
-		// declares no pool. HEAD is ResumeDrop.
-		{head: p.seriesDenumberDef(), resume: tasks.ResumeDrop, timeout: 2 * time.Hour},
+		// declares no pool. HEAD is ResumeRestart with a checkpoint of the plans
+		// spent against limit (run_cap.go): Continue.
+		{head: p.seriesDenumberDef(), resume: tasks.ResumeContinue, timeout: 2 * time.Hour},
 		{head: p.tagBackfillDef(), resume: tasks.ResumeFromZero, timeout: 120 * time.Minute,
 			par: &tagBackfillPar, wantPar: fmt.Sprintf("fixed(%d): ", min(runtime.NumCPU()*4, tasks.MaxFixed))},
 		{head: p.titleRepairDef(), resume: tasks.ResumeFromZero, timeout: 4 * time.Hour,
