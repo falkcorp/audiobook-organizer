@@ -1735,12 +1735,20 @@ func (l *R1Listener) Shutdown(ctx context.Context) error {
 	s.life.afterGate.seal(ctx)
 	s.beforeDrain()
 	lifecycleLog.Info("Stopping HTTP servers...")
+	// HTTP/3 drains gracefully (GOAWAY, then the requests in flight) beside the
+	// main server, both bounded by ctx. Close would cut every QUIC connection
+	// under a request that is still being answered.
+	var h3Done chan error
 	if s.http3Server != nil {
-		if err := s.http3Server.Close(); err != nil {
-			lifecycleLog.Warn("HTTP/3 server close error: %v", err)
-		}
+		h3Done = make(chan error, 1)
+		go func() { h3Done <- s.http3Server.Shutdown(ctx) }()
 	}
 	err := s.httpServer.Shutdown(ctx)
+	if h3Done != nil {
+		if herr := <-h3Done; herr != nil {
+			lifecycleLog.Warn("HTTP/3 server shutdown error: %v", herr)
+		}
+	}
 	if s.httpRedirectServer != nil {
 		if rerr := s.httpRedirectServer.Shutdown(ctx); rerr != nil {
 			lifecycleLog.Warn("HTTP->HTTPS redirect server forced shutdown: %v", rerr)

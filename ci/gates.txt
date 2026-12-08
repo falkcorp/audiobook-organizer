@@ -40,9 +40,10 @@
 #   core-pprof, core-mocks, core-coverage-floor  core halves of the root's pprof-check,
 #                                      mocks-check and coverage-check-short; mocks-check prints
 #                                      "not applicable" until core/.mockery.yaml exists;
-#                                      coverage-floor (from R1-23) holds the total of the
-#                                      coverage.out core's test-short writes at or above
-#                                      core/.ci/coverage-floor.txt, so it runs after test-short
+#                                      coverage-floor (from R1-23) holds the total of
+#                                      core/coverage.out at or above core/.ci/coverage-floor.txt;
+#                                      in CI it is ci.yml's coverage job (own-job) over the
+#                                      merged core shard profiles, locally it runs after test-short
 #                                      inside `make -C core ci`, never alone
 #   embed-context                      root: scripts/ci/check_embed_context.py judges every
 #                                      //go:embed input of both modules against .dockerignore
@@ -61,7 +62,7 @@
 #   root         memory-leak-scan.yml (web/src; core/web does not exist yet), fixture-tests,
 #                Woodpecker test-native-taglib (no core package carries the tag)
 #   root + core  go-test-short-shards: the root's packages in the numbered shards plus
-#                one core shard (scripts/ci/short_test_shards.py)
+#                the core shards core/K/C (scripts/ci/short_test_shards.py)
 # Blank lines and lines starting with # are ignored.
 errcheck	bash scripts/check-errcheck-ratchet.sh	.errcheck-baseline	ratchet	bash scripts/check-errcheck-ratchet.sh --measure	own-job
 interface-width	bash scripts/check-interface-width.sh	.interface-width-baseline	ratchet	bash scripts/check-interface-width.sh --measure	own-job
@@ -82,6 +83,6 @@ core-errcheck	make -C core errcheck-ratchet	core/.errcheck-baseline	ratchet	bash
 core-interface-width	make -C core interface-width	core/.interface-width-baseline	ratchet	bash core/scripts/ci/check-interface-width.sh --measure	core-job
 core-pprof	make -C core pprof-check	-	check	-	core-job
 core-mocks	make -C core mocks-check	-	check	-	core-job
-core-coverage-floor	make -C core coverage-floor	-	check	-	core-job
+core-coverage-floor	make -C core coverage-floor	-	check	-	own-job
 embed-context	python3 scripts/ci/check_embed_context.py	-	check	-	own-job
 unit-lifecycle	python3 -m unittest -v scripts/tests/test_unit_lifecycle.py	-	check	-	own-job

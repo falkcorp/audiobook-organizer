@@ -4,8 +4,10 @@
 # last-edited: 2026-12-06
 
 # core's merge gate (09 §9.2.1 core-ci row; 12 SC4). `./...` from the root
-# never reaches the nested core/ module, so core's own `make -C core ci` runs
-# here, plus the root-side checks registered with job core-job in
+# never reaches the nested core/ module, so core's own gates run here
+# (`make -C core ci-gates`: everything in `make -C core ci` except the short
+# suite and its coverage floor, which ci.yml's sharded core shards and coverage
+# job run since 2026-12-08), plus the root-side checks registered with job core-job in
 # ci/gates.txt: the module-skew check, the genproto exclude root probe, and a
 # root `go build ./...` whenever core/go.mod or core/go.sum changes (tidy
 # coupling, 03 §3.2 item 4: a core-only tidy can leave the root red).
@@ -154,8 +156,8 @@ jobs:
         uses: ./.github/actions/go-build-cache/restore
         with:
           flavour: core-ci
-          # Same condition as TEST_SHORT_RACE below: a no-race run never saves
-          # under this race flavour's key.
+          # A merge-queue or race=false run never saves (the flavour's key
+          # predates ci-gates, when this job ran the race suite).
           save: ${{ !(github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.race == false)) && 'main' || 'never' }}
           module-dir: core
 
@@ -168,10 +170,6 @@ jobs:
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      # No race detector in the merge queue (owner 2026-11-20), the same rule
-      # as ci.yml's `race` step in its changes job: -race stays on pull
-      # requests and pushes. `'-race' || ''`, not `'' || '-race'`: an empty
-      # string is falsy in an expression.
       # The step's own limit sits inside the job's (60 m) with room for
       # the cache save after it. A job that hits its job limit is cancelled
       # and runs no later step, so a cold build that ran out of time used to
@@ -184,11 +182,14 @@ jobs:
       # 2400 s limit, and 3 more were killed at it with every package passing.
       # 50 m is that maximum plus about a quarter. A fuller cache, not a
       # longer limit, is the real fix (#5100).
-      - name: make -C core ci
+      # ci-gates, not ci: core's short suite (`test-short`, 28-40 minutes in
+      # one unsharded go test) and its coverage floor run in ci.yml's core
+      # shards and coverage job, so running them here too was the same tests
+      # twice per pull request (2026-12-08). The limits below were sized for
+      # the whole `ci` and are left as they are.
+      - name: make -C core ci-gates
         timeout-minutes: ${{ github.event_name == 'merge_group' && 60 || 50 }}
-        env:
-          TEST_SHORT_RACE: ${{ !(github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.race == false)) && '-race' || '' }}
-        run: make -C core ci TEST_SHORT_RACE="$TEST_SHORT_RACE"
+        run: make -C core ci-gates
 
       - name: Module skew (root-side, blocking)
         run: make module-skew

@@ -115,6 +115,46 @@ func SetDedupVerdictApplier(applier DedupVerdictApplier) {
 	dedupVerdictApplier = applier
 }
 
+// dedupReviewJobType is the aijobs type of a dedup review batch.
+const dedupReviewJobType = "dedup_review"
+
+// DedupReviewInFlightCandidates returns the IDs of the candidates that a dedup
+// review job not yet settled (any status aijobs.IsTerminalJob does not call
+// terminal: pending, submitted, apply_failed) already carries to the LLM. A
+// review run leaves them out, so a run re-started after a restart, or started
+// by the schedule while an earlier batch is still at OpenAI, never pays for a
+// second verdict on the same pair. A "pending" job is counted too: its batch
+// may already exist at OpenAI (ReconcileOrphans settles it), and once it is
+// settled failed its candidates are free again.
+//
+// A non-terminal job whose payload cannot be read is an error rather than a
+// job skipped: the caller cannot tell which pairs it holds, and guessing
+// "none" is the duplicate paid batch this guard exists to prevent.
+func DedupReviewInFlightCandidates(store database.AIJobReader) (map[int64]bool, error) {
+	jobs, err := store.ListAIJobs(dedupReviewJobType, "", 0, 0)
+	if err != nil {
+		return nil, fmt.Errorf("list dedup review jobs: %w", err)
+	}
+	held := map[int64]bool{}
+	for _, job := range jobs {
+		if aijobs.IsTerminalJob(job) {
+			continue
+		}
+		raw, err := store.GetAIJobPayload(job.ID)
+		if err != nil {
+			return nil, fmt.Errorf("read payload of dedup review job %s (%s): %w", job.ID, job.Status, err)
+		}
+		var payload dedupReviewPayload
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return nil, fmt.Errorf("decode payload of dedup review job %s (%s): %w", job.ID, job.Status, err)
+		}
+		for _, id := range payload.ByIndex {
+			held[id] = true
+		}
+	}
+	return held, nil
+}
+
 // SubmitDedupReviewJob enqueues an aijobs batch for dedup LLM review.
 // Inputs are split into sub-batches of dedupReviewBatchSize pairs.
 // Returns the job ID immediately; verdicts apply asynchronously when the batch completes.
@@ -163,7 +203,7 @@ func SubmitDedupReviewJob(ctx context.Context, deps aijobs.Deps, model string, i
 	}
 
 	return aijobs.Submit(ctx, deps, aijobs.SubmitRequest{
-		Type:        "dedup_review",
+		Type:        dedupReviewJobType,
 		ItemCount:   subBatchCount,
 		PayloadJSON: payloadJSON,
 		Build:       buildFn,
@@ -240,5 +280,5 @@ func dedupReviewCallback(ctx context.Context, itemsJSON []byte, results []aijobs
 
 // init registers the callback at package load time.
 func init() {
-	aijobs.Register("dedup_review", dedupReviewCallback)
+	aijobs.Register(dedupReviewJobType, dedupReviewCallback)
 }

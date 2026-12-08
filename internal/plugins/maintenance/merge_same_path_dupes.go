@@ -44,6 +44,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
@@ -79,7 +80,9 @@ type mergeSamePathParams struct {
 	// PathPrefixAlias is the "path_prefix" spelling of PathPrefix. Never read
 	// it directly: decodeOpParams folds it into PathPrefix and clears it.
 	PathPrefixAlias string `json:"path_prefix,omitempty"`
-	// Max bounds merged groups per run. <=0 uses mergeSamePathDefaultMax.
+	// Max bounds merged groups per run. <=0 uses mergeSamePathDefaultMax. A run
+	// resumed after a restart counts the groups its interrupted attempt took
+	// against the same Max (run_cap.go).
 	Max int `json:"max"`
 	// ReportPath overrides where the full per-group TSV lands.
 	ReportPath string `json:"reportPath,omitempty"`
@@ -171,10 +174,15 @@ func (p *Plugin) mergeSamePathDupesDef() sdk.OperationDef {
 		// that rewrites book_file rows, e.g. maintenance.fs-regroup-xml, which
 		// looks a path up and then creates a row for it.
 		Writes: []sdk.Resource{sdk.ResBookFiles},
-		// ResumeDrop: this op WRITES (soft-deletes), and an apply interrupted
-		// midway must not silently resume. Re-running is safe — a collapsed group
-		// no longer has two live records, so it is simply not selected again.
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRestart with a checkpoint (run_cap.go). Re-running is safe per
+		// group — a collapsed group no longer has two live records, so it is not
+		// selected again — but max (a sample, default 200) took the NEXT max
+		// groups on a plain re-run, for up to twice the approved sample, and the
+		// per-group report (the only full record of which losers were
+		// soft-deleted) was overwritten. A resume takes what max has left and
+		// appends to the interrupted attempt's report. The native kind derives
+		// ResumeContinue from this (t6g5Resume).
+		ResumePolicy: sdk.ResumeRestart,
 		Liveness:     sdk.LivenessRunItems,
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
@@ -198,11 +206,17 @@ const mergeSamePathDupesKind tasks.Kind = "books.maintenance.merge-same-path-dup
 type mergeSamePathDupesEnv struct {
 	t6g5Base
 	Items t6g5ItemsFunc
+	// Resume is what earlier attempts of this run spent of Max (run_cap.go).
+	Resume runcap.Resume
 }
 
 // runMergeSamePathDupes is the v2 shell: HEAD's strict params decode and its
 // "database not initialized" check, then the shared core.
 func (p *Plugin) runMergeSamePathDupes(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+	resume, rawParams, err := headRunCap(rawParams, reporter)
+	if err != nil {
+		return fmt.Errorf("merge-same-path-dupes: %w", err)
+	}
 	var params mergeSamePathParams
 	if err := decodeOpParams(rawParams, &params); err != nil {
 		return fmt.Errorf("merge-same-path-dupes: decode params: %w", err)
@@ -210,8 +224,8 @@ func (p *Plugin) runMergeSamePathDupes(ctx context.Context, rawParams json.RawMe
 	if p.deps.OpsStore() == nil {
 		return fmt.Errorf("database not initialized")
 	}
-	env := mergeSamePathDupesEnv{t6g5Base: p.t6g5HeadBase(ctx, reporter, params.Apply), Items: t6g5HeadItems(reporter)}
-	_, err := runMergeSamePathDupesCore(ctx, params, env)
+	env := mergeSamePathDupesEnv{t6g5Base: p.t6g5HeadBase(ctx, reporter, params.Apply), Items: t6g5HeadItems(reporter), Resume: resume}
+	_, err = runMergeSamePathDupesCore(ctx, params, env)
 	return err
 }
 
@@ -245,7 +259,11 @@ func (p *Plugin) mergeSamePathDupesKind(deps t6g5Deps, sched func(tasks.Kind) *t
 			if err != nil {
 				return mergeSamePathPlan{}, err
 			}
-			return runMergeSamePathDupesCore(rc.Context(), params, mergeSamePathDupesEnv{t6g5Base: base, Items: t6g5NativeItems(rc)})
+			resume, err := nativeRunCap(rc)
+			if err != nil {
+				return mergeSamePathPlan{}, fmt.Errorf("merge-same-path-dupes: %w", err)
+			}
+			return runMergeSamePathDupesCore(rc.Context(), params, mergeSamePathDupesEnv{t6g5Base: base, Items: t6g5NativeItems(rc), Resume: resume})
 		},
 	})
 }
@@ -279,17 +297,24 @@ func runMergeSamePathDupesCore(ctx context.Context, params mergeSamePathParams, 
 		return env.Writer.MergeBooks(opID, bookIDs, primaryID)
 	}
 	plan, err := planMergeSamePathDupesVia(ctx, env.Store, mergeFn, params, env)
-	if err != nil {
+	if err != nil && len(plan.all) == 0 {
 		return mergeSamePathPlan{}, err
 	}
 
-	if wErr := writeMergeReport(reportPath, plan.all); wErr != nil {
+	// Written for a run that stopped mid-apply too (cancelled, interrupted by a
+	// shutdown): the report is the only full record of the losers it did
+	// soft-delete. An apply resumed after such an attempt appends to its report
+	// rather than overwrite those lines (run_cap.go).
+	if wErr := writeMergeReportMode(reportPath, plan.all, env.Live && env.Resume.Applied > 0); wErr != nil {
 		log.Error("merge-same-path-dupes: FAILED to write the per-group report",
 			"path", reportPath, "err", wErr, "groups", len(plan.all))
 	} else {
 		plan.ReportPath = reportPath
 		log.Info("merge-same-path-dupes: per-group report written",
 			"path", reportPath, "groups", len(plan.all))
+	}
+	if err != nil {
+		return plan, err
 	}
 
 	if b, mErr := json.Marshal(plan); mErr == nil {
@@ -381,6 +406,19 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 	maxMerges := params.Max
 	if maxMerges <= 0 {
 		maxMerges = mergeSamePathDefaultMax
+	}
+	// An apply counts the groups it takes against maxMerges over every attempt
+	// of the run, so a resume after a restart takes only what is left
+	// (run_cap.go). A dry run spends nothing.
+	var budget *runcap.Budget
+	capGroups := maxMerges
+	if env.Live {
+		budget = env.Resume.Budget(maxMerges)
+		capGroups, _ = budget.Remaining()
+		if budget.Resumed() {
+			log.Info("merge-same-path-dupes: resumed; groups already taken against max",
+				"spent", budget.Prior(), "max", maxMerges, "left", capGroups)
+		}
 	}
 	log.Info("merge-same-path-dupes start", "apply", env.Live, "path_prefix", params.PathPrefix, "max", maxMerges)
 
@@ -537,18 +575,22 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 			"read_error", plan.ReadError, "mergeable", plan.Mergeable)
 	}
 
-	if len(mergeable) > maxMerges {
+	if len(mergeable) > capGroups {
 		plan.CappedAt = maxMerges
-		plan.Capped = len(mergeable) - maxMerges
+		plan.Capped = len(mergeable) - capGroups
 		// Record the deferred groups BEFORE truncating so the "full TSV on every
 		// run" promise holds — a capped-but-mergeable group must be visible, not
 		// silently absent from the report.
-		for _, r := range mergeable[maxMerges:] {
-			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "capped",
-				PrimaryID: r.primaryID, LoserIDs: r.loserIDs,
-				Reason: "mergeable but beyond this run's cap; re-run to continue"})
+		reason := "mergeable but beyond this run's cap; re-run to continue"
+		if budget.Resumed() {
+			reason = fmt.Sprintf("mergeable but beyond this run's cap of %d (%d taken before a restart); re-run to continue",
+				maxMerges, budget.Prior())
 		}
-		mergeable = mergeable[:maxMerges]
+		for _, r := range mergeable[capGroups:] {
+			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "capped",
+				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, Reason: reason})
+		}
+		mergeable = mergeable[:capGroups]
 	}
 
 	if !env.Live {
@@ -567,6 +609,11 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 	for _, r := range mergeable {
 		if err := ctx.Err(); err != nil {
 			return plan, err
+		}
+		// The group's slot of max is spent and checkpointed before the merge,
+		// so a resume never takes it again.
+		if terr := budget.Take(); terr != nil {
+			return plan, fmt.Errorf("merge-same-path-dupes: %w", terr)
 		}
 		allIDs := append([]string{r.primaryID}, r.loserIDs...)
 		merged, mErr := mergeFn(allIDs, r.primaryID)
@@ -606,7 +653,9 @@ func preflightReportPath(path string) error {
 	return library.PreflightReportFile(path, library.FileMode)
 }
 
-func writeMergeReport(path string, decisions []mergeGroupDecision) error {
+// writeMergeReportMode writes the per-group TSV, or appends it (appendTo) for an
+// apply resumed after an interrupted attempt (run_cap.go).
+func writeMergeReportMode(path string, decisions []mergeGroupDecision, appendTo bool) error {
 	clean := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace
 	var b strings.Builder
 	b.WriteString("bucket\tpath\tprimary_id\tloser_ids\treason\n")
@@ -614,5 +663,5 @@ func writeMergeReport(path string, decisions []mergeGroupDecision) error {
 		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\n",
 			d.Bucket, clean(d.Path), d.PrimaryID, strings.Join(d.LoserIDs, ","), clean(d.Reason))
 	}
-	return library.WriteReportFile(path, []byte(b.String()), library.FileMode)
+	return writeReportFileResumable(path, []byte(b.String()), appendTo)
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -40,13 +41,18 @@ import (
 // dedup.Engine.AutoResolveCertain for the eligibility rules and safety rails.
 func (p *Plugin) autoResolveDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.auto-resolve",
-		Preview:         sdk.PreviewSpec{Params: autoResolveParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Auto-resolve CERTAIN dedup candidates (Tier 1)",
-		Description:     "Dry-run by default: reports which Band-CERTAIN dedup candidates WOULD auto-merge (≥2 primary signals or a whole-book-signature true_dup label). apply=true performs the merges, gated by the dedup.auto_resolve_enabled kill switch, and stops after max_merges successful merges (it is not bound to a reviewed dry run).",
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.auto-resolve",
+		Preview:     sdk.PreviewSpec{Params: autoResolveParams{}},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Auto-resolve CERTAIN dedup candidates (Tier 1)",
+		Description: "Dry-run by default: reports which Band-CERTAIN dedup candidates WOULD auto-merge (≥2 primary signals or a whole-book-signature true_dup label). apply=true performs the merges, gated by the dedup.auto_resolve_enabled kill switch, and stops after max_merges successful merges (it is not bound to a reviewed dry run).",
+		// ResumeRestart with a checkpoint of the merges spent against max_merges
+		// (runcap): the merges themselves are replay-safe (a pair with a
+		// trashed book is skipped, MergeJournaled journals first), but the cap
+		// restarted at a re-run, so a run killed after N merges could do N +
+		// max_merges in all. The resumed attempt merges only what is left.
+		ResumePolicy:    sdk.ResumeRestart,
 		DefaultPriority: sdk.PriorityHigh,
 		ConcurrencyKey:  "dedup.auto-resolve",
 		Cancellable:     true,
@@ -65,18 +71,25 @@ func (p *Plugin) runAutoResolve(ctx context.Context, raw json.RawMessage, report
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
+	// A resume carries the merges already spent as runcap.ParamKey (the
+	// registry merges the checkpoint into params); it is not an op param.
+	applied, raw, err := runcap.FromParams(raw)
+	if err != nil {
+		return fmt.Errorf("parse auto-resolve params: %w", err)
+	}
 	var params autoResolveParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
 			return fmt.Errorf("parse auto-resolve params: %w", err)
 		}
 	}
-	_, err := autoResolveCore(ctx, autoResolveEnv{
+	_, err = autoResolveCore(ctx, autoResolveEnv{
 		kindEnv:   headEnv(reporter, params.Apply),
 		Engine:    p.engine,
 		MaxMerges: params.MaxMerges,
 		SampleCap: params.SampleCap,
 		Enabled:   config.AppConfig.Dedup.AutoResolveEnabled,
+		Resume:    runcap.Resume{Applied: applied, Save: reporter.Checkpoint},
 	})
 	return err
 }
@@ -814,12 +827,17 @@ func (p *Plugin) llmReviewDef() sdk.OperationDef {
 		// (naming audit class 8). scheduler.dedup-llm-review was a third, the
 		// scheduler task's copy, retired 2026-10-14 (04-P14b, D54); both IDs
 		// resolve here. Soak: todo.d/2026-10-14-p14b-alias-soak.md.
-		FormerIDs:    []string{"maintenance.dedup-llm-review", "scheduler.dedup-llm-review"},
-		Liveness:     sdk.LivenessManual,
-		Plugin:       "dedup",
-		DisplayName:  "LLM review of candidates",
-		Description:  llmReviewHelp,
-		ResumePolicy: sdk.ResumeDrop,
+		FormerIDs:   []string{"maintenance.dedup-llm-review", "scheduler.dedup-llm-review"},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "LLM review of candidates",
+		Description: llmReviewHelp,
+		// Re-run from the start after a restart (native: ResumeFromZero). The
+		// review lists pending ambiguous candidates and leaves out every one a
+		// dedup review job not yet settled already carries
+		// (ai.DedupReviewInFlightCandidates), so a run killed after or during
+		// its submit is re-run without paying for a second batch on its pairs.
+		ResumePolicy: sdk.ResumeRequeue,
 		// The retired scheduler def was cancellable; this one declared no value,
 		// which the registry reads as "reject Cancel" (04-P14b). RunLLMReviewWithHooks
 		// checks ctx between listing pages, between the two listings, at the top
@@ -1097,13 +1115,17 @@ func (p *Plugin) runQuarantineChapterArtifacts(ctx context.Context, rawParams js
 
 func (p *Plugin) rebuildGoldLabelsDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              "dedup.rebuild-gold-labels",
-		Preview:         sdk.PreviewSpec{Params: rebuildGoldLabelsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Rebuild mechanically-derived gold labels",
-		Description:     rebuildGoldLabelsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "dedup.rebuild-gold-labels",
+		Preview:     sdk.PreviewSpec{Params: rebuildGoldLabelsParams{}},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "Rebuild mechanically-derived gold labels",
+		Description: rebuildGoldLabelsHelp,
+		// ResumeRequeue: the fresh set is written before the stale rows are
+		// deleted and is re-derived from current state, so a from-zero re-run
+		// after an interrupt anywhere writes the same set and deletes the same
+		// stale rows.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.rebuild-gold-labels",
 		Cancellable:     true,

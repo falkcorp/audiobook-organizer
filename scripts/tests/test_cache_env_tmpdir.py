@@ -28,6 +28,7 @@ def source(root, extra_env=None):
         "CI_CACHE_ROOT_CANDIDATES": root,
         "CI_PIPELINE_NUMBER": "4897",
         "CI_WORKFLOW_NAME": "test-native-taglib",
+        "CI_WORKFLOW_NUMBER": "3",
     }
     env.update(extra_env or {})
     return subprocess.run(
@@ -47,8 +48,19 @@ class CacheEnvTmpdirTest(unittest.TestCase):
             gotmp, tmp, run = r.stdout.strip().splitlines()[-1].split("|")
             self.assertEqual(gotmp, tmp)
             self.assertEqual(tmp, run)
-            self.assertEqual(run, os.path.join(root, "tmp", "4897-test-native-taglib"))
+            self.assertEqual(run, os.path.join(root, "tmp", "4897-test-native-taglib-3"))
             self.assertTrue(os.path.isdir(run))
+
+    def test_matrix_entries_of_one_workflow_get_their_own_dirs(self):
+        # Pipeline 6081: six fixtures-pr shards share a workflow name; one
+        # shard's cleanup removed the others' scratch while they ran.
+        with tempfile.TemporaryDirectory() as root:
+            runs = set()
+            for number in ("2", "3"):
+                r = source(root, {"CI_WORKFLOW_NAME": "fixtures-pr", "CI_WORKFLOW_NUMBER": number})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                runs.add(r.stdout.strip().splitlines()[-1].split("|")[2])
+            self.assertEqual(len(runs), 2)
 
     def test_sweeps_only_stale_dirs(self):
         with tempfile.TemporaryDirectory() as root:

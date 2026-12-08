@@ -210,8 +210,8 @@ func (h headDedupOps) MergeSeries(ctx context.Context, opID string, keepID int, 
 	return dedup.MergeSeries(ctx, h.s.storeForWiring(), opID, keepID, mergeIDs, customName, progress, opts)
 }
 
-func (h headDedupOps) NormalizeSeries(ctx context.Context, opID string) ([]string, error) {
-	return executeSeriesNormalizeCore(ctx, h.s.storeForWiring(), opID)
+func (h headDedupOps) NormalizeSeries(ctx context.Context, opID string, priorPositions map[string]int, planned func([]string, map[string]int)) ([]string, error) {
+	return executeSeriesNormalizeCore(ctx, h.s.storeForWiring(), opID, priorPositions, planned)
 }
 
 func (h headDedupOps) GetBookByID(id string) (*database.Book, error) {
@@ -1637,8 +1637,14 @@ func (s *Server) seriesMergeDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         1 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "dedup.series-merge",
+		// ResumeRestart with a checkpoint (seriesMergeCheckpoint): the
+		// authors to link are read from the series rows the merge deletes, so
+		// they are checkpointed before the first write and a resumed run
+		// links them too. The rest of the merge is replay-safe (a moved book
+		// is skipped, a renamed series is not renamed again, a deleted series
+		// is not deleted again).
+		ResumePolicy:   opsregistry.ResumeRestart,
+		ConcurrencyKey: "dedup.series-merge",
 		// Writes: renames the kept series, so the write-set gate serializes it
 		// against entities.series-rename and series-normalize.
 		Writes:       []opsregistry.Resource{opsregistry.ResSeries},
@@ -1658,9 +1664,16 @@ func (s *Server) seriesMergeDef() opsregistry.OperationDef {
 			if err := s.dedupStoreReady(dedupSeriesMergeOpID); err != nil {
 				return err
 			}
+			// The checkpoint rides in params: resumeRestart overlays it.
+			var ck seriesMergeCheckpoint
+			if len(rawParams) > 0 {
+				if err := json.Unmarshal(rawParams, &ck); err != nil {
+					return fmt.Errorf("dedup.series-merge: decode checkpoint: %w", err)
+				}
+			}
 			// Scan: s is the ScanStandDownController.
-			return seriesMergeCore(ctx, p, seriesMergeEnv{
-				t7Env:  t7HeadEnv(reporter, true),
+			return seriesMergeCore(ctx, p, ck, seriesMergeEnv{
+				t7Env:  t7HeadCheckpointing(t7HeadEnv(reporter, true), reporter),
 				Writer: s.headDedupOps(),
 				Scan:   s,
 			})
@@ -1688,9 +1701,18 @@ type seriesMergeEnv struct {
 	Scan dedup.ScanStandDownController
 }
 
+// seriesMergeCheckpoint is dedup.series-merge's resume state: the authors the
+// merge links onto the kept series' books. They are read from the series rows
+// the merge deletes, so a re-run after an interrupt could not read them again.
+// HEAD's resumeRestart overlays it onto params (its key must not collide with
+// dedup.SeriesMergeParams'); the native kind restores it with rc.Restore.
+type seriesMergeCheckpoint struct {
+	AuthorIDs []int `json:"merge_author_ids,omitempty"`
+}
+
 // seriesMergeCore is the body of dedup.series-merge, shared by HEAD's shell and
-// the native kind.
-func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, env seriesMergeEnv) error {
+// the native kind. ck is an interrupted attempt's checkpoint (zero when fresh).
+func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, ck seriesMergeCheckpoint, env seriesMergeEnv) error {
 	// opID is the run's own id. It keys structured logging, the
 	// activity log, and the OperationChange ledger rows this op writes.
 	opID := env.OpID
@@ -1711,7 +1733,17 @@ func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, env seriesM
 	// Merge All used to be one dedup.series-dedup op, which had both
 	// protections -- so they cannot be opt-in.
 	result, err := env.Writer.MergeSeries(ctx, opID, p.KeepID, p.MergeIDs, p.CustomName, progress,
-		dedup.MergeSeriesOptions{HonorLocks: p.HonorLocks == nil || *p.HonorLocks, Scan: env.Scan})
+		dedup.MergeSeriesOptions{
+			HonorLocks:     p.HonorLocks == nil || *p.HonorLocks,
+			Scan:           env.Scan,
+			PriorAuthorIDs: ck.AuthorIDs,
+			AuthorsCollected: func(ids []int) error {
+				if env.Checkpoint == nil {
+					return nil
+				}
+				return env.Checkpoint(seriesMergeCheckpoint{AuthorIDs: ids})
+			},
+		})
 	if err != nil {
 		// A cancel or a lost lease returns here after deleting some of the
 		// series; the cached list must not keep offering them.
@@ -1737,8 +1769,8 @@ func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, env seriesM
 	// operator: the reporter's op_errors_v2 table only records
 	// error-level entries, and MergeSeries's own digest goes out at
 	// warn. executeSeriesPrune already reports its refusals this way.
-	// The op is ResumeDrop with no retry policy, so failing here marks
-	// the run and does not re-attempt the merge.
+	// Failing here marks the run; nothing re-attempts the merge (a restart
+	// resumes only a run the process lost, not one that returned).
 	env.Writer.InvalidateDedupCache()
 	logger.InfoCtx(ctx, "series merge complete", "kept_id", p.KeepID,
 		"merged_count", result.MergedCount,
@@ -1779,6 +1811,9 @@ func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, env seriesM
 func (s *Server) seriesMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupSeriesMergeOpID)
 	c := t7Common(s.seriesMergeDef(), sched)
+	// ResumeContinue: the body restores seriesMergeCheckpoint (the authors
+	// read from series rows an interrupted attempt may already have deleted).
+	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = t7Writes(ops.ResSeries)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
@@ -1791,7 +1826,11 @@ func (s *Server) seriesMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, seriesMergeCore(rc.Context(), p, seriesMergeEnv{
+			var ck seriesMergeCheckpoint
+			if _, err := rc.Restore(&ck); err != nil {
+				return struct{}{}, fmt.Errorf("%s: restore checkpoint: %w", kind, err)
+			}
+			return struct{}{}, seriesMergeCore(rc.Context(), p, ck, seriesMergeEnv{
 				t7Env:  t7NativeEnv(rc),
 				Writer: w,
 				Scan:   &t7ScanController{acquire: t7NativeStandDown(rc, deps.StandDownKey)},
@@ -1820,8 +1859,14 @@ func (s *Server) seriesNormalizeDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         4 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "dedup.series-normalize",
+		// ResumeRestart with a checkpoint (seriesNormalizeCheckpoint): the
+		// renames commit before the organize and write-back, and a run from
+		// zero finds no contaminated name left, so it would never move those
+		// files or rewrite those tags. The worklist and the stripped positions
+		// are checkpointed before the first rename, the organize cursor as it
+		// advances; resumeRestart overlays them onto params.
+		ResumePolicy:   opsregistry.ResumeRestart,
+		ConcurrencyKey: "dedup.series-normalize",
 		// Writes: renames series, so the write-set gate serializes it against
 		// entities.series-rename and dedup.series-merge.
 		Writes: []opsregistry.Resource{opsregistry.ResSeries},
@@ -1851,9 +1896,17 @@ func (s *Server) seriesNormalizeDef() opsregistry.OperationDef {
 			if err := s.dedupStoreReady(dedupSeriesNormalizeOpID); err != nil {
 				return err
 			}
+			// The checkpoint fields ride in params: resumeRestart overlays the
+			// saved checkpoint onto them. A fresh run has none.
+			var ck seriesNormalizeCheckpoint
+			if len(rawParams) > 0 {
+				if err := json.Unmarshal(rawParams, &ck); err != nil {
+					return fmt.Errorf("dedup.series-normalize: decode checkpoint: %w", err)
+				}
+			}
 			h := s.headSeriesNormalize()
-			return seriesNormalizeCore(ctx, seriesNormalizeEnv{
-				t7Env:  t7HeadEnv(reporter, true),
+			return seriesNormalizeCore(ctx, ck, seriesNormalizeEnv{
+				t7Env:  t7HeadCheckpointing(t7HeadEnv(reporter, true), reporter),
 				Store:  h,
 				Writer: h,
 			})
@@ -1873,8 +1926,11 @@ type seriesNormalizeStore interface {
 // write-back of the set, and the activity rows.
 type seriesNormalizeWriter interface {
 	// NormalizeSeries renames and merges contaminated series, journaling the
-	// renames under opID, and returns the ids of the books it changed.
-	NormalizeSeries(ctx context.Context, opID string) ([]string, error)
+	// renames under opID, and returns the ids of the books it changed. It calls
+	// planned with the worklist and the positions it is about to strip before
+	// the first rename commits, and also writes priorPositions (a resumed run's
+	// positions from an interrupted attempt). See executeSeriesNormalizeCore.
+	NormalizeSeries(ctx context.Context, opID string, priorPositions map[string]int, planned func(bookIDs []string, positions map[string]int)) ([]string, error)
 	// InvalidateSeriesCache drops the cached series list.
 	InvalidateSeriesCache()
 	// OrganizeBook re-organizes book in place, recording the move under opID.
@@ -1892,9 +1948,60 @@ type seriesNormalizeEnv struct {
 	Writer seriesNormalizeWriter
 }
 
+// seriesNormalizeCheckpoint is dedup.series-normalize's resume state. HEAD's
+// resumeRestart overlays it onto the row's params (so its keys must not collide
+// with dedup.SeriesNormalizeParams'), and the native kind restores it with
+// rc.Restore. A fresh run has the zero value.
+//
+// Why it exists: the renames and merges commit before the organize and the tag
+// write-back, and normalize is idempotent on the series NAME, so a run from
+// zero after an interrupt finds nothing contaminated and never moves those
+// files or rewrites those tags, and the series positions the rename stripped
+// would be lost unrecorded if the kill came before the position pass.
+type seriesNormalizeCheckpoint struct {
+	// BookIDs is the organize and write-back worklist: every book of every
+	// series this run (or an interrupted attempt of it) renamed or merged.
+	BookIDs []string `json:"normalize_book_ids,omitempty"`
+	// Positions are the series positions the renames strip, by book id, kept so
+	// a resumed run still writes the ones an interrupted attempt did not.
+	Positions map[string]int `json:"normalize_positions,omitempty"`
+	// Organized is how many of BookIDs, from the front, have been examined by
+	// the organize loop (organized, refused or failed).
+	Organized int `json:"normalize_organized,omitempty"`
+	// OrganizeFailed and OrganizeRefused count the outcomes of those books, so
+	// the resumed run reports the whole run, not only its own share.
+	OrganizeFailed  int `json:"normalize_organize_failed,omitempty"`
+	OrganizeRefused int `json:"normalize_organize_refused,omitempty"`
+	// Errors are the normalize-pass failures of earlier attempts: the series
+	// they name were not renamed, and the resumed run must still end failed.
+	Errors []string `json:"normalize_errors,omitempty"`
+}
+
+// seriesNormalizeCheckpointEvery is how many organized books sit between
+// checkpoints. An organize in place of an already-organized book is a no-op, so
+// an interrupt costs at most this many re-checks.
+const seriesNormalizeCheckpointEvery = 25
+
+// appendNewIDs appends the ids of add that dst does not hold yet, keeping
+// dst's order (the organize cursor indexes it).
+func appendNewIDs(dst, add []string) []string {
+	have := make(map[string]bool, len(dst))
+	for _, id := range dst {
+		have[id] = true
+	}
+	for _, id := range add {
+		if !have[id] {
+			have[id] = true
+			dst = append(dst, id)
+		}
+	}
+	return dst
+}
+
 // seriesNormalizeCore is the body of dedup.series-normalize, shared by HEAD's
-// shell and the native kind.
-func seriesNormalizeCore(ctx context.Context, env seriesNormalizeEnv) error {
+// shell and the native kind. ck is the checkpoint of an interrupted attempt
+// (zero for a fresh run).
+func seriesNormalizeCore(ctx context.Context, ck seriesNormalizeCheckpoint, env seriesNormalizeEnv) error {
 	// opID is the run's own id. It keys structured logging, the
 	// activity log, and the OperationChange ledger rows this op writes.
 	opID := env.OpID
@@ -1903,8 +2010,37 @@ func seriesNormalizeCore(ctx context.Context, env seriesNormalizeEnv) error {
 
 	progress := env.reporter()
 
-	logger.InfoCtx(ctx, "series normalization starting")
+	logger.InfoCtx(ctx, "series normalization starting", "resumed_books", len(ck.BookIDs), "resumed_organized", ck.Organized)
 	_ = progress.Log("info", "Starting series name normalization...", nil)
+	if ck.Organized > len(ck.BookIDs) || ck.Organized < 0 {
+		ck.Organized = 0
+	}
+
+	// save persists ck. The store does not take ctx, so it also succeeds on
+	// the way out of a cancelled run. A failed save is logged, not fatal: the
+	// work itself succeeded, and the next save carries the same state.
+	save := func() {
+		if env.Checkpoint == nil {
+			return
+		}
+		if err := env.Checkpoint(ck); err != nil {
+			logger.WarnCtx(ctx, "series normalization checkpoint failed", "err", err)
+		}
+	}
+	// planned runs before the first rename commits: from then on the worklist
+	// and the stripped positions exist only here.
+	planned := func(bookIDs []string, positions map[string]int) {
+		ck.BookIDs = appendNewIDs(ck.BookIDs, bookIDs)
+		if len(positions) > 0 {
+			if ck.Positions == nil {
+				ck.Positions = make(map[string]int, len(positions))
+			}
+			for id, pos := range positions {
+				ck.Positions[id] = pos
+			}
+		}
+		save()
+	}
 
 	// A partial failure must NOT discard the work that succeeded.
 	//
@@ -1917,7 +2053,27 @@ func seriesNormalizeCore(ctx context.Context, env seriesNormalizeEnv) error {
 	// Organizing what was collected and THEN reporting the failure leaves
 	// the files consistent with the series rows that did change. The op
 	// still ends "failed", so the error is not swallowed.
-	affectedBookIDs, opErr := env.Writer.NormalizeSeries(ctx, opID)
+	//
+	// On a resume this runs again: it renames whatever an interrupted attempt
+	// had not reached yet (the names it did reach no longer match), writes the
+	// recorded positions, and its worklist joins the checkpointed one.
+	priorErrs := len(ck.Errors)
+	newIDs, normErr := env.Writer.NormalizeSeries(ctx, opID, ck.Positions, planned)
+	ck.BookIDs = appendNewIDs(ck.BookIDs, newIDs)
+	if normErr != nil && ctx.Err() == nil {
+		ck.Errors = append(ck.Errors, normErr.Error())
+	}
+	save()
+	// Failures of earlier attempts are part of this run's outcome: the series
+	// they name were not renamed, and this attempt does not revisit them unless
+	// their names still match.
+	var opErr error
+	if priorErrs > 0 {
+		opErr = fmt.Errorf("series normalize errors in an interrupted earlier attempt: %s",
+			strings.Join(ck.Errors[:priorErrs], "; "))
+	}
+	opErr = errors.Join(opErr, normErr)
+	affectedBookIDs := ck.BookIDs
 	if opErr != nil {
 		logger.ErrorCtx(ctx, "series normalization reported errors; organizing the books it did collect before failing the operation",
 			"err", opErr, "affected_books", len(affectedBookIDs))
@@ -1943,10 +2099,18 @@ func seriesNormalizeCore(ctx context.Context, env seriesNormalizeEnv) error {
 	logger.InfoCtx(ctx, "series normalization normalize complete, now organizing", "affected_books", len(affectedBookIDs))
 	_ = progress.Log("info", fmt.Sprintf("Renamed/merged series; organizing %d affected books...", len(affectedBookIDs)), nil)
 
-	organizeFailed := 0
-	organizeRefused := 0
-	for _, bookID := range affectedBookIDs {
+	// The organize resumes at the checkpointed cursor. It is sequential, so
+	// the books before ck.Organized are exactly the ones examined. Each
+	// iteration's outcome is counted in ck before the cursor moves past it.
+	for i := ck.Organized; i < len(affectedBookIDs); i++ {
+		bookID := affectedBookIDs[i]
+		if i > ck.Organized && (i-ck.Organized)%seriesNormalizeCheckpointEvery == 0 {
+			ck.Organized = i
+			save()
+		}
 		if ctx.Err() != nil {
+			ck.Organized = i
+			save()
 			op.SetStatus("failed")
 			logger.ErrorCtx(ctx, "series normalization cancelled", "err", ctx.Err())
 			// errors.Join, not a bare ctx.Err(): if the normalize pass already
@@ -1958,7 +2122,7 @@ func seriesNormalizeCore(ctx context.Context, env seriesNormalizeEnv) error {
 		}
 		book, bErr := env.Store.GetBookByID(bookID)
 		if bErr != nil {
-			organizeFailed++
+			ck.OrganizeFailed++
 			_ = progress.Log("warn", fmt.Sprintf(
 				"book %s could not be loaded and was NOT organized; its series row changed but its files did not move: %v",
 				bookID, bErr), nil)
@@ -1975,7 +2139,7 @@ func seriesNormalizeCore(ctx context.Context, env seriesNormalizeEnv) error {
 		// counted as repointFailed and blocks a delete. Here it counted as
 		// nothing.
 		if book == nil {
-			organizeFailed++
+			ck.OrganizeFailed++
 			// Deliberately states BOTH causes, because this code cannot tell
 			// them apart and claiming either one would be a guess presented as
 			// a fact. GetBookByID returns (nil, nil) on ErrNotFound, so a book
@@ -2005,7 +2169,7 @@ func seriesNormalizeCore(ctx context.Context, env seriesNormalizeEnv) error {
 			// teaches its operator to ignore it, which is how the silent
 			// failures this PR exists to fix went unnoticed in the first place.
 			if errors.Is(oErr, organizer.ErrAuthorUnresolved) {
-				organizeRefused++
+				ck.OrganizeRefused++
 				_ = progress.Log("info", fmt.Sprintf(
 					"book %s not organized: its author is unresolved, so organize declined to "+
 						"rename it. Resolve the author via metadata fetch and organize will "+
@@ -2017,14 +2181,17 @@ func seriesNormalizeCore(ctx context.Context, env seriesNormalizeEnv) error {
 			// earlier run) is a recorded refusal, not a failure: the files and
 			// rows are unchanged and a durable skip names the pair.
 			if errors.Is(oErr, organizer.ErrDestinationConflictUnresolved) {
-				organizeRefused++
+				ck.OrganizeRefused++
 				_ = progress.Log("info", fmt.Sprintf("book %s not organized: %v", bookID, oErr), nil)
 				continue
 			}
-			organizeFailed++
+			ck.OrganizeFailed++
 			_ = progress.Log("warn", fmt.Sprintf("organize failed for book %s: %v", bookID, oErr), nil)
 		}
 	}
+	ck.Organized = len(affectedBookIDs)
+	save()
+	organizeFailed, organizeRefused := ck.OrganizeFailed, ck.OrganizeRefused
 	if organizeRefused > 0 {
 		logger.InfoCtx(ctx, "series normalization declined to organize some books by policy",
 			"refused", organizeRefused, "total", len(affectedBookIDs))
@@ -2088,6 +2255,9 @@ func seriesNormalizeCore(ctx context.Context, env seriesNormalizeEnv) error {
 func (s *Server) seriesNormalizeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupSeriesNormalizeOpID)
 	c := t7Common(s.seriesNormalizeDef(), sched)
+	// ResumeContinue: the body restores seriesNormalizeCheckpoint (the
+	// worklist, the stripped positions and the organize cursor).
+	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = t7Writes(ops.ResSeries)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
@@ -2098,11 +2268,15 @@ func (s *Server) seriesNormalizeNative(deps t7Deps, sched func(tasks.Kind) *task
 			if err := t7NeedStore(kind, deps); err != nil {
 				return struct{}{}, err
 			}
+			var ck seriesNormalizeCheckpoint
+			if _, err := rc.Restore(&ck); err != nil {
+				return struct{}{}, fmt.Errorf("%s: restore checkpoint: %w", kind, err)
+			}
 			w, err := t7NewWriter(kind, deps, rc)
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, seriesNormalizeCore(rc.Context(), seriesNormalizeEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
+			return struct{}{}, seriesNormalizeCore(rc.Context(), ck, seriesNormalizeEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
 		},
 	})
 }

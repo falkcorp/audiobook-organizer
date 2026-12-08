@@ -79,7 +79,7 @@ func TestExecuteSeriesNormalize_PartialMergeLeavesTheNameParsedPosition(t *testi
 	}
 
 	// The pass reports the partial merge as an error; the state is what matters.
-	if _, err := executeSeriesNormalizeCore(context.Background(), f.store, ""); err == nil {
+	if _, err := executeSeriesNormalizeCore(context.Background(), f.store, "", nil, nil); err == nil {
 		t.Fatal("want the pass to report the failed repoint, got nil")
 	}
 
