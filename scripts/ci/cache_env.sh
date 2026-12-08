@@ -75,9 +75,13 @@ export npm_config_cache="$CI_CACHE_ROOT/npm"
 # for the pipeline and workflow (not the step or PID) so the workflow's cleanup
 # step, which sources this file again, lands on the same path and removes it;
 # workflows of one pipeline can run at once on an agent, so the workflow name
-# keeps them apart. Dirs a crashed run left behind are swept after six hours.
+# and number keep them apart. The number matters for a matrix: every entry has
+# the same workflow name, and until 2026-12-08 the six fixtures-pr shards of
+# pipeline 6081 shared one directory, so the first shard's cleanup deleted the
+# others' child logs mid-run. Dirs a crashed run left behind are swept after
+# six hours.
 _ci_tmp_root="$CI_CACHE_ROOT/tmp"
-_ci_tmp_name=$(printf '%s-%s' "${CI_PIPELINE_NUMBER:-0}" "${CI_WORKFLOW_NAME:-local}" | tr -c 'A-Za-z0-9._-' '_')
+_ci_tmp_name=$(printf '%s-%s-%s' "${CI_PIPELINE_NUMBER:-0}" "${CI_WORKFLOW_NAME:-local}" "${CI_WORKFLOW_NUMBER:-0}" | tr -c 'A-Za-z0-9._-' '_')
 mkdir -p "$_ci_tmp_root" && find "$_ci_tmp_root" -mindepth 1 -maxdepth 1 -type d -mmin +360 \
   -exec sh -c 'chmod -R u+w "$@" 2>/dev/null; rm -rf "$@"' _ {} + 2>/dev/null
 CI_RUN_TMPDIR="$_ci_tmp_root/$_ci_tmp_name"
