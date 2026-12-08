@@ -160,12 +160,14 @@ func (p *Plugin) rewritePathPrefixDef() sdk.OperationDef {
 		// rewrites Book.FilePath, so declaring only ResBookFiles would let it run
 		// beside a book-writing op.
 		Writes: []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
-		// ResumeDrop, matching missing-file-repoint: an apply interrupted midway
-		// must not silently pick itself back up. Re-running is cheap and safe — a
-		// rewritten row no longer matches old_prefix, so it is simply not selected
-		// again, which is also what makes "re-run after a partial apply completes
-		// the rest" true.
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRestart with a checkpoint (run_cap.go). The rewrite itself is
+		// safe to re-run — a rewritten row no longer matches old_prefix, so it is
+		// not selected again, and nested prefixes are refused — but max (a
+		// sample, default 500) took the NEXT max books on a plain re-run, for up
+		// to twice the approved sample, and the per-row report was overwritten.
+		// A resume now spends only what max has left and appends its report to
+		// the interrupted attempt's.
+		ResumePolicy: sdk.ResumeRestart,
 		Liveness:     sdk.LivenessRunItems,
 		Cancellable:  true,
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
@@ -176,6 +178,10 @@ func (p *Plugin) rewritePathPrefixDef() sdk.OperationDef {
 }
 
 func (p *Plugin) runRewritePathPrefix(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+	resume, rawParams, err := headRunCap(rawParams, reporter)
+	if err != nil {
+		return fmt.Errorf("rewrite-path-prefix: %w", err)
+	}
 	var params rewritePathPrefixParams
 	if err := decodeStrictParams(rawParams, &params); err != nil {
 		return fmt.Errorf("rewrite-path-prefix: decode params: %w", err)
@@ -197,6 +203,7 @@ func (p *Plugin) runRewritePathPrefix(ctx context.Context, rawParams json.RawMes
 		return fmt.Errorf("rewrite-path-prefix: %w", rpErr)
 	}
 	env := rewritePathPrefixHeadEnv(store, p.deps, !params.dryRun(), reporter)
-	_, err := rewritePathPrefixRun(ctx, params, reportPath, env)
+	env.Resume = resume
+	_, err = rewritePathPrefixRun(ctx, params, reportPath, env)
 	return err
 }
