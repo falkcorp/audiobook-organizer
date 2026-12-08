@@ -1173,20 +1173,13 @@ var registeredRuledNarrowings = diffTable{
 	},
 }
 
-// registeredRestoreOperatorOnly: the API restore while no owner is set (F4-08 S1).
-// R0 recorded the handler's own 400 for a session holding settings.manage; the flip
-// refuses every caller 403 operator_only_until_owner_set from the handler, behind an
-// admit by stage 13. The other principals are refused by their guards on both sides.
-var registeredRestoreOperatorOnly = diffTable{
-	name: "the API restore is operator-only while no owner is set (F4-08 S1; 05-backup 5B.3.8)",
-	want: 2,
-	rows: []diffRow{{
-		routes: []string{"POST /api/v1/backup/restore"},
-		who:    []string{"session:admin", "session:custom-all"},
-		r0:     'A', flip: 'D', status: 403, code: "operator_only_until_owner_set", handler: true,
-		why: "restore replaces the store the owner is read from, so before an owner exists it is the operator's, on the server; an owner set later lifts it and the owner-only rule applies unchanged",
-	}},
-}
+// The API restore while no owner is set (F4-08 S1) had a table here,
+// registeredRestoreOperatorOnly, until the backup flip deleted POST
+// /api/v1/backup/restore (registeredDeletedAtBackupFlip). Its successor, core's POST
+// /api/core/v1/backups/{id}/restore, is not a recorded route; the same two cells
+// (R0 A, flip 403 operator_only_until_owner_set) are held on it by
+// TestReachRegisteredPath_HiddenHandlerChecks (rhrKnownNarrowing), and the boot
+// tests in internal/books (identity_restore_operator_only_boot_test.go).
 
 // registeredBootstrapRefused: the books bootstrap route under identity (B10bs). R0
 // recorded 400 for every principal, the probe's empty body read first; the flip's
@@ -1221,7 +1214,7 @@ var (
 	}
 )
 
-// registeredAuthOffTightening: the 10 cells of the auth-disabled principal that HEAD
+// registeredAuthOffTightening: the 9 cells of the auth-disabled principal that HEAD
 // admitted and the flip refuses on purpose. Ruled by the coordinator (2026-11-22): these
 // are RECORDED TIGHTENINGS, not defects. 05-rbac.md section 4.11, "Auth-off tightenings
 // (SEC2-21, SEC5-8)" (a): every Guards.Interactive route refuses the auth-disabled
@@ -1238,16 +1231,15 @@ var (
 // Two cells left the table at the flip (F4-08 r13): POST /api/v1/auth/temp-tokens is
 // deleted (registeredDeletedAtFlip), so no boot judges it; and POST
 // /api/v1/auth/api-keys/:id/rotate answers the auth-disabled principal 410 as HEAD
-// did, now that the credential guard in front of the retired stub is gone.
+// did, now that the credential guard in front of the retired stub is gone. A third
+// left at the backup flip (F8-04a): POST /api/v1/backup/restore is deleted
+// (registeredDeletedAtBackupFlip); its successor, core's backup restore, is
+// Interactive too and refuses the auth-disabled principal the same way
+// (internal/books identity_restore_operator_only_boot_test.go).
 var registeredAuthOffTightening = diffTable{
 	name: "auth-off tightening: Guards.Interactive refuses the auth-disabled principal (05-rbac 4.11(a), 05-authn 4.11, SEC5-8)",
-	want: 10,
+	want: 9,
 	rows: []diffRow{
-		{
-			routes: []string{"POST /api/v1/backup/restore"},
-			who:    []string{Authoff}, r0: 'A', flip: 'D', status: 403, code: "interactive_required",
-			why: "05-rbac 4.11(a), 05-authn 4.11 (SEC5-8): backup restore is Interactive; the release note names it (backup routes)",
-		},
 		{
 			routes: []string{
 				"POST /api/v1/import-paths", "POST /api/v1/tools/:name/install", "POST /api/v1/update/apply", "PUT /api/v1/plugins/:id/settings",
@@ -1504,7 +1496,7 @@ var registeredAuthOffExportRefused = diffTable{
 var registeredDeletedAtFlip = append([]unregisteredRoute{
 	{"GET /auth/temp-login", http.StatusNotFound, deletedAtFlipWhy},
 	{"POST /api/v1/auth/temp-tokens", http.StatusNotFound, deletedAtFlipWhy},
-}, registeredDeletedAtTasksFlip...)
+}, append(slices.Clone(registeredDeletedAtTasksFlip), registeredDeletedAtBackupFlip...)...)
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
 
@@ -1546,6 +1538,21 @@ var registeredDeletedAtTasksFlip = []unregisteredRoute{
 
 const deletedAtTasksFlipWhy = "route deleted at the tasks flip, replaced by core's /api/core/v1/tasks routes (F5-18 step 5)"
 
+// registeredDeletedAtBackupFlip are the 4 routes of the backup flip's deletion
+// (F8-04a): HEAD's gin backup routes are gone and core's /api/core/v1/backups*
+// routes replace them. Their owner gate moves with them: POST
+// /api/core/v1/backups/{id}/restore is the successor of the recorded owner route
+// POST /api/v1/backup/restore and is judged against its owner_set row
+// (registered_owner_test.go ownerRecordedRow, reach_tables_test.go reachOwnerSuccessors).
+var registeredDeletedAtBackupFlip = []unregisteredRoute{
+	{"GET /api/v1/backup/list", http.StatusNotFound, deletedAtBackupFlipWhy},
+	{"POST /api/v1/backup/create", http.StatusNotFound, deletedAtBackupFlipWhy},
+	{"POST /api/v1/backup/restore", http.StatusNotFound, deletedAtBackupFlipWhy},
+	{"DELETE /api/v1/backup/:filename", http.StatusNotFound, deletedAtBackupFlipWhy},
+}
+
+const deletedAtBackupFlipWhy = "route deleted at the backup flip, replaced by core's /api/core/v1/backups routes (F8-04a)"
+
 // unregisteredRoute is an R0 route no registered pattern matches, with the status the
 // flip answers every principal and why.
 type unregisteredRoute struct {
@@ -1572,7 +1579,7 @@ var registeredCanaryNarrowing = map[string][2]int{
 
 const (
 	registeredR0Routes     = 574
-	registeredProbed       = 471 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs (registeredDeletedAtFlip)
+	registeredProbed       = 467 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until the backup flip deleted the 4 gin backup routes (registeredDeletedAtFlip)
 	registeredDelegated    = 68
 	registeredPrincipals   = 36 // the recorded abk_ keys, sessions and the anonymous caller
 	registeredCoreKeys     = 18 // core-native mck_ twins, held to their imported twin's recording
@@ -1872,7 +1879,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
 		}
 		t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
-		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredRestoreOperatorOnly, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden}
+		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden}
 		h.checkDiffs(t, diffs, tables)
 		h.checkR2OnlyLetters(t, r0, false)
 		hc, hcStage13 := h.checkHandlerCells(t, pass, false)
