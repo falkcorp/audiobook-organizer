@@ -343,11 +343,19 @@ type seriesMergeOpReporter struct {
 	// checks: a cancel that lands part-way through a run.
 	cancelAfter  int
 	cancelChecks int
+	checkpoint   any
 }
 
 // OpID is the run's id. The merge op stands the scanner down keyed by it and
 // refuses to apply without one, as DedupSeries does.
 func (r *seriesMergeOpReporter) OpID() string { return "op-series-merge-test" }
+
+// Checkpoint keeps the last state saved: dedup.series-merge checkpoints the
+// authors to link before its first write.
+func (r *seriesMergeOpReporter) Checkpoint(state any) error {
+	r.checkpoint = state
+	return nil
+}
 
 // seriesMergeOpLogLine keeps the LEVEL, not just the text. dbReporter copies an
 // entry into op_errors_v2 only at error level or above, so a digest emitted at

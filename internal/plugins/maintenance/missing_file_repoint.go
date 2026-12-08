@@ -762,7 +762,7 @@ func (p *repointPlan) record(d repointDecision) {
 // writeRepointReport dumps EVERY missing row and what was decided about it, TSV.
 //
 // TSV, and every row rather than the repointable ones, for the same reason
-// writeSeriesDenumberReport does it: the file exists to be read by a person
+// writeSeriesDenumberReportMode does it: the file exists to be read by a person
 // deciding whether to run the apply, and sorted or grepped by bucket while they
 // do. A report containing only the rows that would change cannot answer "what
 // about the other 57,515?", which is the question that actually gates the run.

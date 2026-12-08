@@ -12,6 +12,7 @@ package dedup
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -815,6 +816,16 @@ type MergeSeriesOptions struct {
 	// a concurrent library.scan rewrites the same book rows this loop repoints).
 	// It also makes an empty opID a refusal, since the gate is keyed by it.
 	Scan ScanStandDownController
+	// PriorAuthorIDs are the authors an interrupted earlier attempt of the same
+	// merge collected. They join the ones read now: a series that attempt
+	// already deleted can no longer say which author it carried, so without
+	// them a resumed merge would never link those authors.
+	PriorAuthorIDs []int
+	// AuthorsCollected, when set, is handed the authors to link (sorted) before
+	// the merge's first write, so the caller can make them durable: the merge
+	// deletes the series rows they are read from. An error refuses the merge
+	// before anything is written.
+	AuthorsCollected func(authorIDs []int) error
 }
 
 // MergeSeries reassigns all books from each series in mergeIDs to keepID,
@@ -876,8 +887,56 @@ func MergeSeries(
 		}
 	}
 
-	// Rename the kept series if requested.
-	if customName != "" {
+	// De-duplicate mergeIDs before anything reads them.
+	//
+	// The IDs arrive straight off a JSON params blob and nothing upstream
+	// de-dupes them. A repeated ID was previously harmless-if-odd: the second
+	// visit enumerated nothing and deleted an already-deleted row. With the
+	// reference guard below it becomes a FALSE ALARM instead -- the second visit
+	// sees moved == 0 against a refCounts entry that still holds the pre-delete
+	// count, and reports "N books still reference it" for a series it had just
+	// correctly deleted. That would fail an entirely successful merge.
+	//
+	// Order is preserved so progress reporting stays in the caller's order.
+	seenMergeID := make(map[int]bool, len(mergeIDs))
+	uniqueMergeIDs := make([]int, 0, len(mergeIDs))
+	for _, id := range mergeIDs {
+		if id == keepID || seenMergeID[id] {
+			continue
+		}
+		seenMergeID[id] = true
+		uniqueMergeIDs = append(uniqueMergeIDs, id)
+	}
+	mergeIDs = uniqueMergeIDs
+
+	// Collect all unique author IDs from the full set of series (keep + merge).
+	allAuthorIDs := make(map[int]bool)
+	allSeriesIDs := append([]int{keepID}, mergeIDs...)
+	for _, sid := range allSeriesIDs {
+		s, err := store.GetSeriesByID(sid)
+		if err == nil && s != nil && s.AuthorID != nil {
+			allAuthorIDs[*s.AuthorID] = true
+		}
+	}
+	for _, aid := range opts.PriorAuthorIDs {
+		allAuthorIDs[aid] = true
+	}
+	if opts.AuthorsCollected != nil {
+		ids := make([]int, 0, len(allAuthorIDs))
+		for aid := range allAuthorIDs {
+			ids = append(ids, aid)
+		}
+		slices.Sort(ids)
+		if err := opts.AuthorsCollected(ids); err != nil {
+			return SeriesMergeResult{}, fmt.Errorf("series merge refusing to run: could not record the authors to link "+
+				"before deleting the series that carry them: %w", err)
+		}
+	}
+
+	// Rename the kept series if requested. A kept series that already carries
+	// the name (a re-run of a merge whose rename committed) is left alone: a
+	// rename to the same name would journal an undo row that undoes nothing.
+	if customName != "" && keepSeries.Name != customName {
 		oldName := keepSeries.Name
 		if err := store.UpdateSeriesName(keepID, customName); err != nil {
 			return SeriesMergeResult{}, fmt.Errorf("failed to rename series to %q: %w", customName, err)
@@ -902,28 +961,6 @@ func MergeSeries(
 		}
 	}
 
-	// De-duplicate mergeIDs before anything reads them.
-	//
-	// The IDs arrive straight off a JSON params blob and nothing upstream
-	// de-dupes them. A repeated ID was previously harmless-if-odd: the second
-	// visit enumerated nothing and deleted an already-deleted row. With the
-	// reference guard below it becomes a FALSE ALARM instead -- the second visit
-	// sees moved == 0 against a refCounts entry that still holds the pre-delete
-	// count, and reports "N books still reference it" for a series it had just
-	// correctly deleted. That would fail an entirely successful merge.
-	//
-	// Order is preserved so progress reporting stays in the caller's order.
-	seenMergeID := make(map[int]bool, len(mergeIDs))
-	uniqueMergeIDs := make([]int, 0, len(mergeIDs))
-	for _, id := range mergeIDs {
-		if id == keepID || seenMergeID[id] {
-			continue
-		}
-		seenMergeID[id] = true
-		uniqueMergeIDs = append(uniqueMergeIDs, id)
-	}
-	mergeIDs = uniqueMergeIDs
-
 	total := len(mergeIDs)
 	if progress != nil {
 		_ = progress.Log("info",
@@ -934,16 +971,6 @@ func MergeSeries(
 		}
 		_ = progress.UpdateProgress(0, denom,
 			fmt.Sprintf("Starting series merge... (0/%d, 0.00%%)", total))
-	}
-
-	// Collect all unique author IDs from the full set of series (keep + merge).
-	allAuthorIDs := make(map[int]bool)
-	allSeriesIDs := append([]int{keepID}, mergeIDs...)
-	for _, sid := range allSeriesIDs {
-		s, err := store.GetSeriesByID(sid)
-		if err == nil && s != nil && s.AuthorID != nil {
-			allAuthorIDs[*s.AuthorID] = true
-		}
 	}
 
 	// UNFILTERED reference counts, read ONCE before the merge loop and used
@@ -1011,7 +1038,13 @@ func MergeSeries(
 		// repoints, and it is left holding a series that no longer exists.
 		books := members[mergeID]
 
-		mergeSeries, _ := store.GetSeriesByID(mergeID)
+		mergeSeries, getErr := store.GetSeriesByID(mergeID)
+		// gone: the store answered that the row does not exist, typically
+		// because an interrupted earlier attempt of this merge deleted it. Its
+		// books (phantom references included) are still repointed below; only
+		// the delete and its undo row are skipped, since deleting a missing row
+		// would journal a second series_delete row with no name to restore.
+		gone := getErr == nil && mergeSeries == nil
 		mergeSeriesName := ""
 		if mergeSeries != nil {
 			mergeSeriesName = mergeSeries.Name
@@ -1147,6 +1180,13 @@ func MergeSeries(
 					"whose reassignment failed); the reassignable books were moved, the series row is kept",
 					mergeID, named, stranded, moved, keepID))
 			result.LeftIDs = append(result.LeftIDs, mergeID)
+		} else if gone {
+			result.MergedCount++
+			if progress != nil {
+				_ = progress.Log("info", fmt.Sprintf(
+					"series %d no longer exists (already deleted, e.g. by an interrupted earlier run of this merge); "+
+						"its remaining books were moved to %d and there is nothing to delete", mergeID, keepID), nil)
+			}
 		} else if err := store.DeleteSeries(mergeID); err != nil {
 			result.Errors = append(result.Errors,
 				fmt.Sprintf("failed to delete series %d: %v", mergeID, err))
