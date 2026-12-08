@@ -70,8 +70,6 @@ type verdictRow struct {
 }
 
 var verdictRows = []verdictRow{
-	{Method: "POST", Route: "/api/v1/backup/restore", Class: classKnown, Principals: []string{"session:admin", "session:custom-all"},
-		Why: "F4-08 S1: the API restore is refused to every caller while no owner is set (403 operator_only_until_owner_set, from the handler); HEAD admitted a session holding settings.manage to the handler"},
 	{Method: "DELETE", Route: "/api/v1/audiobooks/:id/status", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "DELETE", Route: "/api/v1/auth/api-keys/:id", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
@@ -491,8 +489,8 @@ func deletedAtFlip(method, route string) bool {
 // 404 with no session cookie. A route re-mounted under identity fails here by name,
 // without the oracle's full sweep.
 func TestRegisteredHarness_DeletedRoutesAreNotRegistered(t *testing.T) {
-	if len(registeredDeletedAtFlip) != 2+32 {
-		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3 and the 32 of the tasks flip", len(registeredDeletedAtFlip))
+	if len(registeredDeletedAtFlip) != 2+32+4 {
+		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3, the 32 of the tasks flip and the 4 of the backup flip", len(registeredDeletedAtFlip))
 	}
 	for _, boot := range []struct {
 		name    string
