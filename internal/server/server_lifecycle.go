@@ -1465,6 +1465,10 @@ type R1Listener struct {
 	tls       bool
 	cfg       ServerConfig
 	afterDone chan struct{} // closed when afterListen has run (Serve starts it)
+	// onShutdown runs ListenOptions.OnShutdown once, however many paths ask: the
+	// stdlib server's own RegisterOnShutdown hook and Shutdown's explicit call
+	// ahead of HTTP/3. nil when the options carry no hook.
+	onShutdown func()
 }
 
 // R1Listen returns books' app.Options.R1Listen for cfg (HEAD's --http3-port,
@@ -1560,11 +1564,22 @@ func (s *Server) listenR1(cfg ServerConfig, o httpapi.ListenOptions, inner http.
 		IdleTimeout:       cfg.IdleTimeout,
 		MaxHeaderBytes:    1 << 20, // 1MB
 	}
-	// o.OnShutdown runs when Shutdown begins: the realtime hub's Close, which
-	// ends the open /api/core/v1/events streams with closed{shutdown} so the
-	// drain is not held open by them (httpapi.ListenOptions.OnShutdown).
-	for _, f := range o.OnShutdown {
-		s.httpServer.RegisterOnShutdown(f)
+	// o.OnShutdown is the realtime hub's Close, which ends the open
+	// /api/core/v1/events streams with closed{shutdown} so the drain is not held
+	// open by them (httpapi.ListenOptions.OnShutdown). R1Listener.Shutdown runs
+	// it BEFORE it drains HTTP/3, so an HTTP/3 client receives the frame; the
+	// stdlib server's hook covers a Shutdown that reaches it first, and the Once
+	// makes the second call a wait on the first.
+	if len(o.OnShutdown) > 0 {
+		hooks := slices.Clone(o.OnShutdown)
+		l.onShutdown = sync.OnceFunc(func() {
+			var wg sync.WaitGroup
+			for _, f := range hooks {
+				wg.Go(f)
+			}
+			wg.Wait()
+		})
+		s.httpServer.RegisterOnShutdown(l.onShutdown)
 	}
 	if cfg.TLSCertFile == "" || cfg.TLSKeyFile == "" {
 		ln, err := s.bindMainListener()
@@ -1714,6 +1729,12 @@ func (l *R1Listener) Shutdown(ctx context.Context) error {
 	// afterListen after this point would race the whole stop.
 	s.life.afterGate.seal(ctx)
 	s.beforeDrain()
+	// The shutdown hooks first (the hub's closed{shutdown} frame), then HTTP/3:
+	// a QUIC server shut down before them sends GOAWAY and the frame never
+	// reaches an HTTP/3 client.
+	if l.onShutdown != nil {
+		l.onShutdown()
+	}
 	lifecycleLog.Info("Stopping HTTP servers...")
 	// HTTP/3 drains gracefully (GOAWAY, then the requests in flight) beside the
 	// main server, both bounded by ctx. Close would cut every QUIC connection
