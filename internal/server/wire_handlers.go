@@ -409,9 +409,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		WithCoreRecentRuns(s.coreRecentRunsHook()).
 		// Lazy: books installs the provider after wiring (SetPostureTokens).
 		WithPostureTokens(s.currentPostureTokens).
-		WithANNSnapshotDivergence(s.markHNSWSnapshotDiverged).
-		// Lazy: books installs the stager after wiring (SetRestoreStager).
-		WithRestoreStager(s.currentRestoreStager).
 		// Lazy: books installs its atom table after wiring (SetConfigAtoms).
 		WithConfigAtoms(s.configAtomsFor).
 		WithConfigFirstRun(s.configFirstRun)

@@ -38,6 +38,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	"github.com/falkcorp/audiobook-organizer/internal/startup"
@@ -333,6 +334,9 @@ func versionSegment(s string) bool {
 func (m *booksModule) Register(r *module.Registrar) error {
 	m.registered.Add(1)
 	m.requestRestart = r.Deps().RequestRestart
+	// The organizer's pre-organize backup is core backup's Ensure (the backup
+	// flip, backup_flip.go); nil skips it, as a process with no service must.
+	organizer.SetBackupEnsurer(r.Deps().Backup)
 	// The resource kinds task definitions may name in their Effects. Nothing
 	// registers a task yet (F5-18 passes the kind lists to Registrar.Tasks), and
 	// the kernel checks a declaration only against registered tasks, so this

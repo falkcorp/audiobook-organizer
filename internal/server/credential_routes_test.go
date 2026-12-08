@@ -53,8 +53,6 @@ var exemptRoutes = map[string]string{
 	// role for a non-interactive caller, whatever value it carries.
 	"PUT /api/v1/config": "protected keys refused by core protection through config.Facade",
 	// Data, not credentials or paths.
-	"POST /api/v1/backup/create":                                "writes a backup to the configured backup_dir",
-	"DELETE /api/v1/backup/:filename":                           "deletes a backup file in backup_dir",
 	"PUT /api/v1/maintenance-window/config":                     "a time window and switches; names no path",
 	"POST /api/v1/maintenance-window/run":                       "runs the configured maintenance",
 	"POST /api/v1/maintenance/jobs/:job_id":                     "runs a built-in job",

@@ -8,15 +8,16 @@ package books
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/stretchr/testify/require"
 
+	corebackup "github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
 
@@ -31,48 +32,25 @@ import (
 // owner set is the one that proves the handler is not refused for want of
 // reading it.
 //
-// Every cell restores an archive that exists, taken from the world's own store
-// the way a backup is taken, with the kernel's restart request counted instead
-// of served: a restore the gate failed to stop would stage in the swap slot and
-// ask for the restart (the real one exits the process with 75). The slot and
-// the count are therefore evidence of the gate, where a refusal for an archive
-// that is not there would hold with or without it.
+// Since the backup flip (F8-04a) the route is core's, POST
+// /api/core/v1/backups/{id}/restore (core/internal/backuphttp), mounted with
+// the kernel's owner reader (Deps.OwnerSet). Every cell restores an archive
+// that exists, taken from the world's own store the way HEAD took a backup (a
+// legacy-abo/0 archive, so a foreign restore), without asking for the restart
+// (restart: false; the real one exits the process with 75): a restore the gate
+// failed to stop would stage in the swap slot. The slot is therefore evidence
+// of the gate, where a refusal for an archive that is not there would hold
+// with or without it.
 
-const opRestorePath = "/api/v1/backup/restore"
-
-// restartCounted wraps the books module so the kernel's restart request, which
-// POST /backup/restore makes after it stages, is counted and not served: the
-// stager Attach builds reads m.requestRestart, which Register sets from the
-// Registrar, so the override runs after it.
-type restartCounted struct {
-	module.Module
-	n *atomic.Int32
-}
-
-func (w restartCounted) Register(r *module.Registrar) error {
-	if err := w.Module.Register(r); err != nil {
-		return err
-	}
-	m, ok := w.Module.(*booksModule)
-	if !ok {
-		panic("restartCounted wraps something that is not the books module")
-	}
-	m.requestRestart = func(string) { w.n.Add(1) }
-	return nil
-}
-
-// restoreScene is a boot with a restorable archive in its backup directory and a
-// count of the restarts the restore asked for.
+// restoreScene is a boot with a restorable archive in its backup directory.
 type restoreScene struct {
 	*opWorld
-	file     string
-	restarts *atomic.Int32
+	archiveID string
 }
 
 func bootRestoreScene(t *testing.T, ownerSet bool) *restoreScene {
 	t.Helper()
-	n := new(atomic.Int32)
-	w := bootWorld(t, ownerSet, true, func(m module.Module) module.Module { return restartCounted{Module: m, n: n} })
+	w := bootWorld(t, ownerSet, true, func(m module.Module) module.Module { return m })
 	c := config.Snapshot()
 	dir := backup.ResolveDir(c.BackupDir, c.DatabasePath)
 	info, err := backup.CreateBackupWithCheckpoint(w.r.store, c.DatabasePath, "pebble", backup.BackupConfig{BackupDir: dir, MaxBackups: 5})
@@ -81,34 +59,33 @@ func bootRestoreScene(t *testing.T, ownerSet bool) *restoreScene {
 	require.NoError(t, err, "the archive is not in the backup directory the handler reads")
 	_, err = os.Stat(filepath.Join(dir, info.Filename+".sha256"))
 	require.NoError(t, err, "the archive has no checksum sidecar, so verify=true could not restore it")
-	return &restoreScene{opWorld: w, file: info.Filename, restarts: n}
+	return &restoreScene{opWorld: w, archiveID: string(corebackup.LegacyArchiveID(info.Filename, info.Checksum))}
 }
 
 func (s *restoreScene) restore(t *testing.T, as func(*http.Request)) *httptest.ResponseRecorder {
 	t.Helper()
-	return opReq(t, s.r, http.MethodPost, opRestorePath, map[string]any{"backup_filename": s.file, "verify": true}, as)
+	return opReq(t, s.r, http.MethodPost, "/api/core/v1/backups/"+url.PathEscape(s.archiveID)+"/restore",
+		map[string]any{"foreign": true, "restart": false}, as)
 }
 
-// requireNothingStaged: no restore is in the swap slot and none asked for the
-// restart.
+// requireNothingStaged: no restore is in the swap slot.
 func (s *restoreScene) requireNothingStaged(t *testing.T, what string) {
 	t.Helper()
 	slot, err := restorejournal.ReadSlot(vfs.Default, stateDirOf(t))
 	require.NoError(t, err)
 	require.False(t, slot.Busy(), "%s: a refused restore left a staged restore: %+v", what, slot)
-	require.Zero(t, s.restarts.Load(), "%s: a refused restore asked for the restart", what)
 }
 
-// requireStaged: the restore was accepted, is in the swap slot, and asked for
-// the restart once.
+// requireStaged: the restore was accepted, is in the swap slot, and the answer
+// says the restart applies it.
 func (s *restoreScene) requireStaged(t *testing.T, what string, rec *httptest.ResponseRecorder) {
 	t.Helper()
 	require.Equal(t, http.StatusAccepted, rec.Code, "%s: %s", what, rec.Body.String())
 	require.NotContains(t, rec.Body.String(), operatorOnly, what)
+	require.Contains(t, rec.Body.String(), `"restart_required":true`, what)
 	slot, err := restorejournal.ReadSlot(vfs.Default, stateDirOf(t))
 	require.NoError(t, err)
 	require.True(t, slot.Busy(), "%s: the accepted restore is not in the swap slot", what)
-	require.EqualValues(t, 1, s.restarts.Load(), "%s: the accepted restore did not ask for the restart", what)
 }
 
 // TestRestoreOperatorOnlyBoot_NoOwnerEveryCallerIsRefused: every kind of admin
@@ -135,20 +112,23 @@ func TestRestoreOperatorOnlyBoot_NoOwnerEveryCallerIsRefused(t *testing.T) {
 	s.requireNothingStaged(t, "api key")
 }
 
-// TestRestoreOperatorOnlyBoot_CoreArchiveRoutesAreNotMounted: core's own
-// backup routes (import, restore and revert of an archive) are not registered by
-// this build, so no second path to the same operation exists. A route that is
-// mounted later must carry the same refusal: core/internal/backuphttp refuses
-// an apply unless Deps.OwnerSet reports an owner (or the mount opts out), and
-// the core archtest TestArchtest_BackuphttpRegisterCallers fails a mount that
-// decides neither. This cell fails when one appears, until the mount passes the
-// kernel's owner reader and the cell is updated to drive the route.
-func TestRestoreOperatorOnlyBoot_CoreArchiveRoutesAreNotMounted(t *testing.T) {
+// TestRestoreOperatorOnlyBoot_CoreArchiveRoutesAreTheOnlyPath: core's backup
+// routes (import, restore and revert of an archive) are mounted by this build
+// with the kernel's owner reader, so the cells above drive them, and HEAD's gin
+// restore is gone, so no second path to the same operation exists.
+func TestRestoreOperatorOnlyBoot_CoreArchiveRoutesAreTheOnlyPath(t *testing.T) {
 	w := bootUnownedWorld(t)
+	var core []string
 	for ri := range w.r.app.Routes() {
-		if strings.HasPrefix(ri.Pattern, "/api/core/v1/backups") || strings.HasPrefix(ri.Pattern, "/api/core/v1/restore") {
-			t.Errorf("%s %s is registered: mount core/internal/backuphttp with Deps.OwnerSet (the kernel's owner reader), then update this cell", ri.Method, ri.Pattern)
+		if strings.HasPrefix(ri.Pattern, "/api/v1/backup") {
+			t.Errorf("%s %s is registered: HEAD's backup routes are core's since F8-04a", ri.Method, ri.Pattern)
 		}
+		if strings.HasPrefix(ri.Pattern, "/api/core/v1/backups") {
+			core = append(core, ri.Method+" "+ri.Pattern)
+		}
+	}
+	for _, want := range []string{"POST /api/core/v1/backups/{id}/restore", "POST /api/core/v1/backups/import", "GET /api/core/v1/backups"} {
+		require.Contains(t, core, want, "core's backup routes are not mounted")
 	}
 }
 
@@ -196,6 +176,5 @@ func TestRestoreOperatorOnlyBoot_AnOwnerClearedRearmsIt(t *testing.T) {
 		rec := s.restore(t, as)
 		require.Equal(t, http.StatusForbidden, rec.Code, "%s: %s", name, rec.Body.String())
 		require.Contains(t, rec.Body.String(), operatorOnly, "%s after the owner was cleared: %s", name, rec.Body.String())
-		require.EqualValues(t, 1, s.restarts.Load(), "%s: a refused restore asked for the restart", name)
 	}
 }

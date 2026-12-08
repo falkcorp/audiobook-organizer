@@ -466,36 +466,28 @@ func TestHandleEventsUnavailable(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, w.Code)
 }
 
-func TestBackupEndpointsErrors(t *testing.T) {
+// TestBackupGinRoutesGone: HEAD's /api/v1/backup/* routes are core's since the
+// backup flip (F8-04a, /api/core/v1/backups*); the gin router serves none of
+// them.
+func TestBackupGinRoutesGone(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	origConfig := config.Snapshot()
-	tempDir := t.TempDir()
-	defer func() {
-		config.ReplaceForTest(origConfig)
-	}()
-
-	cowV1 := filepath.Join(tempDir, "missing.db")
-	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV1 })
-	config.SetForTest(func(c *config.Config) { c.DatabaseType = "sqlite" })
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/backup/create", bytes.NewBufferString(`{}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusInternalServerError, w.Code)
-
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/backup/restore", bytes.NewBufferString(`{}`))
-	req.Header.Set("Content-Type", "application/json")
-	w = httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusBadRequest, w.Code)
-
-	req = httptest.NewRequest(http.MethodDelete, "/api/v1/backup/missing.tar.gz", nil)
-	w = httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusInternalServerError, w.Code)
+	for _, rt := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/backup/create"},
+		{http.MethodGet, "/api/v1/backup/list"},
+		{http.MethodPost, "/api/v1/backup/restore"},
+		{http.MethodDelete, "/api/v1/backup/missing.tar.gz"},
+	} {
+		req := httptest.NewRequest(rt.method, rt.path, bytes.NewBufferString(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		server.router.ServeHTTP(w, req)
+		require.NotEqual(t, http.StatusOK, w.Code, "%s %s is still served", rt.method, rt.path)
+		require.NotEqual(t, http.StatusAccepted, w.Code, "%s %s is still served", rt.method, rt.path)
+		require.NotEqual(t, http.StatusInternalServerError, w.Code, "%s %s still reaches a handler", rt.method, rt.path)
+		require.NotEqual(t, http.StatusBadRequest, w.Code, "%s %s still reaches a handler", rt.method, rt.path)
+	}
 }
 
 // ============================================================================

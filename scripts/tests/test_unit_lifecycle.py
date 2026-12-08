@@ -48,6 +48,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -343,7 +344,7 @@ class UnitLifecycleTest(unittest.TestCase):
 
         answer = self.stage_restore()
         self.assertEqual(answer[0], 202, answer)
-        self.assertTrue(answer[1]["data"]["restart_required"], answer)
+        self.assertTrue(answer[1]["restart_required"], answer)
 
         # The server exits 75 after staging; Restart=on-failure brings it back.
         deadline = time.monotonic() + 180
@@ -393,12 +394,12 @@ class UnitLifecycleTest(unittest.TestCase):
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
 
         def call(
-            method: str, path: str, body: dict, headers: dict | None = None
+            method: str, path: str, body: dict | None, headers: dict | None = None
         ) -> tuple[int, dict]:
             req = urllib.request.Request(
                 BASE_URL + path,
                 method=method,
-                data=json.dumps(body).encode(),
+                data=None if body is None else json.dumps(body).encode(),
                 headers={"Content-Type": "application/json", **(headers or {})},
             )
             try:
@@ -425,12 +426,24 @@ class UnitLifecycleTest(unittest.TestCase):
             },
         )
         self.assertEqual(status, 200, "login failed")
-        status, doc = call("POST", "/api/v1/backup/create", {})
-        self.assertEqual(status, 200, f"backup create failed: {doc}")
+        # Core's backup routes (F8-04a): the create is a core.backup.create
+        # run, so the archive is listed once the run finished.
+        status, doc = call("POST", "/api/core/v1/backups", {"reason": "unit-lifecycle"})
+        self.assertEqual(status, 202, f"backup create failed: {doc}")
+        deadline = time.monotonic() + 300
+        archive = None
+        while archive is None:
+            self.assertLess(time.monotonic(), deadline, f"no archive after the create run {doc}")
+            status, listing = call("GET", "/api/core/v1/backups", None)
+            self.assertEqual(status, 200, f"backup list failed: {listing}")
+            own = [b for b in listing.get("backups") or [] if b.get("provenance") == "own"]
+            archive = own[0] if own else None
+            if archive is None:
+                time.sleep(2)
         return call(
             "POST",
-            "/api/v1/backup/restore",
-            {"backup_filename": doc["data"]["filename"], "verify": True},
+            "/api/core/v1/backups/" + urllib.parse.quote(archive["id"], safe="") + "/restore",
+            {"restart": True},
         )
 
 

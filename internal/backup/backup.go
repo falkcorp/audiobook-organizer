@@ -628,15 +628,6 @@ func sweepStaleCheckpoints(stagingRoot, backupDir string, now time.Time) {
 	sweep(backupDir, "pebble-checkpoint-")
 }
 
-// ErrVerificationUnsupported is returned by StageRestore when the caller
-// requests checksum verification (Verify) but the backup has no checksum
-// sidecar to verify against -- almost always because it was created before
-// this feature existed (see writeChecksumSidecar / checksumSidecarPath).
-// There is no durable reference value to compare a re-computed checksum
-// against in that case, and hashing the file and declaring it "verified"
-// would be a no-op wearing the name.
-var ErrVerificationUnsupported = errors.New("no stored checksum for this backup")
-
 // ErrChecksumMismatch is returned by ExtractStore and StageRestore when the
 // backup archive's current SHA-256 does not match the checksum recorded in
 // its sidecar at creation time -- i.e. the archive has been corrupted,

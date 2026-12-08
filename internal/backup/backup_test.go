@@ -1219,47 +1219,6 @@ func TestDeleteBackupRemovesChecksumSidecar(t *testing.T) {
 	}
 }
 
-// TestLookupArchive_RejectsPathSeparatorFilename is the CodeQL-followup
-// regression test, now on the live restore's lookup (StageRestore's
-// lookupArchive): the filename is resolved only against os.ReadDir's own
-// entries, so one smuggling a path separator or ".." can never match a
-// directory entry (ReadDir never returns entries containing either) and
-// falls through to a not-found error rather than escaping backupDir.
-func TestLookupArchive_RejectsPathSeparatorFilename(t *testing.T) {
-	tempDir := t.TempDir()
-	backupDir := filepath.Join(tempDir, "backups")
-	dbPath := filepath.Join(tempDir, "test.db")
-
-	if err := os.WriteFile(dbPath, []byte("test database"), 0644); err != nil {
-		t.Fatalf("Failed to create test database: %v", err)
-	}
-	if _, err := CreateBackup(dbPath, "sqlite", BackupConfig{BackupDir: backupDir, MaxBackups: 10, CompressionLevel: 1}); err != nil {
-		t.Fatalf("CreateBackup failed: %v", err)
-	}
-
-	// A file that genuinely exists just outside backupDir, so a real escape
-	// (not merely a missing file) would be the only way this could succeed.
-	outsideTarget := filepath.Join(tempDir, "outside.txt")
-	if err := os.WriteFile(outsideTarget, []byte("must not be reachable"), 0644); err != nil {
-		t.Fatalf("failed to create outside file: %v", err)
-	}
-
-	for _, filename := range []string{
-		"../outside.txt",
-		"..%2Foutside.txt",
-		"sub/dir.tar.gz",
-	} {
-		got, _, err := lookupArchive(backupDir, filename)
-		if err == nil {
-			t.Errorf("lookupArchive(%q) = %q; want a not-found error", filename, got)
-			continue
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("lookupArchive(%q) error = %v, want one wrapping os.ErrNotExist", filename, err)
-		}
-	}
-}
-
 // TestDeleteBackupIn_RejectsPathSeparatorFilename mirrors the restore test
 // above for the delete side.
 func TestDeleteBackupIn_RejectsPathSeparatorFilename(t *testing.T) {
@@ -1288,38 +1247,6 @@ func TestDeleteBackupIn_RejectsPathSeparatorFilename(t *testing.T) {
 	}
 	if _, statErr := os.Stat(outsideTarget); statErr != nil {
 		t.Fatalf("outside file was affected: %v", statErr)
-	}
-}
-
-// TestLookupArchive_MatchingFilenameWorks proves the ordinary case: a
-// filename that DOES match a real directory entry resolves to that entry's
-// absolute path, and its checksum sidecar is reported.
-func TestLookupArchive_MatchingFilenameWorks(t *testing.T) {
-	tempDir := t.TempDir()
-	backupDir := filepath.Join(tempDir, "backups")
-	dbPath := filepath.Join(tempDir, "test.db")
-
-	if err := os.WriteFile(dbPath, []byte("test database"), 0644); err != nil {
-		t.Fatalf("Failed to create test database: %v", err)
-	}
-	info, err := CreateBackup(dbPath, "sqlite", BackupConfig{BackupDir: backupDir, MaxBackups: 10, CompressionLevel: 1})
-	if err != nil {
-		t.Fatalf("CreateBackup failed: %v", err)
-	}
-
-	got, sidecar, err := lookupArchive(backupDir, info.Filename)
-	if err != nil {
-		t.Fatalf("lookupArchive(%q) failed: %v", info.Filename, err)
-	}
-	want, _ := filepath.Abs(info.Path)
-	if got != want || !sidecar {
-		t.Fatalf("lookupArchive(%q) = %q, sidecar %v; want %q with its sidecar", info.Filename, got, sidecar, want)
-	}
-	if err := os.Remove(checksumSidecarPath(info.Path)); err != nil {
-		t.Fatal(err)
-	}
-	if _, sidecar, err := lookupArchive(backupDir, info.Filename); err != nil || sidecar {
-		t.Fatalf("after removing the sidecar: sidecar %v, %v; want false, nil", sidecar, err)
 	}
 }
 

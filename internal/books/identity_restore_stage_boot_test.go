@@ -49,7 +49,7 @@ func TestIdentityBoot_ABooksStagedRestoreServesTheRestoredStore(t *testing.T) {
 	require.NoError(t, store.Close())
 
 	restarts := 0
-	_, err = h.liveStager(&restarts).StageRestore(context.Background(), filepath.Dir(info.Path), info.Filename, true, "user:alfred", nil)
+	_, err = h.coreStager(&restarts, nil).StageRestore(ownerProof(context.Background()), filepath.Dir(info.Path), info.Filename, true, "user:alfred", nil)
 	require.NoError(t, err)
 	require.True(t, h.slot().Busy(), "nothing staged")
 	// What the boot reads: the staged intent names the staging directory and

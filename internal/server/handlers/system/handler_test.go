@@ -378,56 +378,6 @@ func TestHandleEvents_DelegatesToHub(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
-// --- CreateBackup ---
-
-func TestCreateBackup_Error(t *testing.T) {
-	h, _ := newTestHandler(t)
-	prev := config.Get().DatabasePath
-	config.SetForTest(func(c *config.Config) { c.DatabasePath = "/nonexistent/path/does-not-exist.db" })
-	defer func() { config.SetForTest(func(c *config.Config) { c.DatabasePath = prev }) }()
-
-	w := run(http.MethodPost, "/backup/create", "/backup/create", []byte(`{}`), func(r *gin.Engine) {
-		r.POST("/backup/create", h.CreateBackup)
-	})
-	// CreateBackup on a missing source DB returns an internal error.
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
-}
-
-// --- ListBackups ---
-
-func TestListBackups_EmptyDir(t *testing.T) {
-	h, _ := newTestHandler(t)
-	prev := config.Get().DatabasePath
-	cowV1 := t.TempDir() + "/audiobooks.db"
-	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV1 })
-	defer func() { config.SetForTest(func(c *config.Config) { c.DatabasePath = prev }) }()
-
-	w := run(http.MethodGet, "/backup/list", "/backup/list", nil, func(r *gin.Engine) {
-		r.GET("/backup/list", h.ListBackups)
-	})
-	assert.Equal(t, http.StatusOK, w.Code)
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, float64(0), resp["data"].(map[string]any)["count"])
-}
-
-// --- DeleteBackup ---
-
-func TestDeleteBackup_RequiresFilename(t *testing.T) {
-	h, _ := newTestHandler(t)
-	w := run(http.MethodDelete, "/backup/:filename", "/backup/", nil, func(r *gin.Engine) {
-		r.DELETE("/backup/:filename", h.DeleteBackup)
-	})
-	// Empty :filename does not match the route; Gin returns 404. Use a slash-only
-	// filename to hit the handler's own "filename required" guard instead.
-	_ = w
-	w2 := run(http.MethodDelete, "/backup/:filename", "/backup/missing.tar.gz", nil, func(r *gin.Engine) {
-		r.DELETE("/backup/:filename", h.DeleteBackup)
-	})
-	// Deleting a non-existent backup returns an internal error.
-	assert.Equal(t, http.StatusInternalServerError, w2.Code)
-}
-
 // --- GetDashboard ---
 
 func TestGetDashboard_OK(t *testing.T) {

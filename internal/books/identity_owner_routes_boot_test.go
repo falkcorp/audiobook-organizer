@@ -123,7 +123,7 @@ const (
 	// operatorOnly is the code of the refusal a restore gets while no owner is set.
 	operatorOnly = "operator_only_until_owner_set"
 
-	ownerRestore  = "/api/v1/backup/restore"
+	ownerRestore  = "/api/core/v1/backups/legacy-batman/restore"
 	ownerMerge    = "/api/v1/users/u-joker/merge-into/u-harley/preview"
 	ownerGuestKey = "/api/v1/admin/guest-service-tokens/plan"
 	ownerCoreKill = "/api/core/v1/system/factory-reset"
@@ -179,17 +179,20 @@ func TestOwnerRoutesBoot_OwnerUnsetKeepsTheOrdinaryGuardsOwnerSetDemandsTheOwner
 		require.False(t, ownerRequiredNow(), "books' owner-required reader disagrees with HEAD's owner_email rule")
 
 		runOwnerCells(t, w.r, "owner unset", []ownerCell{
-			// HEAD admitted these to the handler (its own 400 on an empty body);
-			// here the handler refuses the restore while no owner is set, whoever
-			// asks and whatever the body.
-			{"session:custom on restore", http.MethodPost, ownerRestore, w.gordon, "", http.StatusForbidden, operatorOnly},
+			// HEAD admitted these to the handler (its own 400 on an empty body).
+			// The restore is core's since F8-04a: its route judges
+			// core:backup.restore and the interactive guard first (a custom role
+			// holds HEAD's settings.manage, not core:backup.restore; a delegated
+			// sign-in is not interactive), then refuses every caller who passed
+			// while no owner is set, whatever the body.
+			{"session:custom on restore", http.MethodPost, ownerRestore, w.gordon, "", http.StatusForbidden, "permission_denied"},
 			{"session:admin on restore", http.MethodPost, ownerRestore, w.admin.cookie, "", http.StatusForbidden, operatorOnly},
 			// Merging takes the admin role in the handler at HEAD as here
 			// (handlers/user_merge.go mergeActor): its own 403 means the route's
 			// guards admitted the caller.
 			{"session:custom on merge preview", http.MethodPost, ownerMerge, w.gordon, "", http.StatusForbidden, mergeNeedsAdmin},
-			{"delegated:custom on restore", http.MethodPost, ownerRestore, w.gordonDelegated, "", http.StatusForbidden, operatorOnly},
-			{"delegated:admin on restore", http.MethodPost, ownerRestore, w.luciusDelegated, "", http.StatusForbidden, operatorOnly},
+			{"delegated:custom on restore", http.MethodPost, ownerRestore, w.gordonDelegated, "", http.StatusForbidden, "permission_denied"},
+			{"delegated:admin on restore", http.MethodPost, ownerRestore, w.luciusDelegated, "", http.StatusForbidden, "interactive_required"},
 			{"delegated:custom on merge preview", http.MethodPost, ownerMerge, w.gordonDelegated, "", http.StatusForbidden, mergeNeedsAdmin},
 			{"delegated:admin on merge preview", http.MethodPost, ownerMerge, w.luciusDelegated, "", 0, ""},
 			{"delegated:admin on guest-key plan", http.MethodGet, ownerGuestKey, w.luciusDelegated, "", 0, ""},

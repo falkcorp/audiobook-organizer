@@ -76,9 +76,9 @@ func (s *Server) setupPlaceholder() {
             <code class="api-endpoint"><span class="method">GET</span> /api/v1/operations/:id/status - Get operation status</code>
 
             <h3>Backup:</h3>
-            <code class="api-endpoint"><span class="method">GET</span> /api/v1/backup/list - List backups</code>
-            <code class="api-endpoint"><span class="method">POST</span> /api/v1/backup/create - Create backup</code>
-            <code class="api-endpoint"><span class="method">POST</span> /api/v1/backup/restore - Restore backup</code>
+            <code class="api-endpoint"><span class="method">GET</span> /api/core/v1/backups - List backups</code>
+            <code class="api-endpoint"><span class="method">POST</span> /api/core/v1/backups - Create backup</code>
+            <code class="api-endpoint"><span class="method">POST</span> /api/core/v1/backups/{id}/restore - Restore backup</code>
         </div>
 
         <h3>Quick Links:</h3>
