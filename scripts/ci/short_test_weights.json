@@ -3,7 +3,7 @@
   "cmd": 435,
   "internal/aidispatch": 32,
   "internal/applygate": 793,
-  "internal/arch": 363,
+  "internal/arch": 913,
   "internal/audiobooks": 289,
   "internal/books": 1101,
   "internal/books/appconfig": 114,
