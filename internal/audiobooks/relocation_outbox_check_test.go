@@ -1,7 +1,7 @@
 // file: internal/audiobooks/relocation_outbox_check_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 8e2a47c1-5d93-4f06-b1a8-3c7f90d2e614
-// last-edited: 2026-11-28
+// last-edited: 2026-12-08
 
 package audiobooks
 

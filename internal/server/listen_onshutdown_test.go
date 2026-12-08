@@ -1,7 +1,7 @@
 // file: internal/server/listen_onshutdown_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 5d0c8e37-1fa4-4b92-8c63-e17a9b2d4f05
-// last-edited: 2026-11-22
+// last-edited: 2026-12-08
 
 //go:build !windows
 

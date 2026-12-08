@@ -1,7 +1,7 @@
 // file: core/tasks/topics_view_rule_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 7c3e91a4-2d58-4b06-8f1e-a4d9b60c5e27
-// last-edited: 2026-11-22
+// last-edited: 2026-12-08
 
 package tasks_test
 

@@ -1,7 +1,7 @@
 // file: core/kernel/events_flip_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 9d1e47b2-6c03-4a58-b7e9-2f5a0c83d614
-// last-edited: 2026-11-22
+// last-edited: 2026-12-08
 
 package kernel
 

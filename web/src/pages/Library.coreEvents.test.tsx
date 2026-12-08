@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.coreEvents.test.tsx
-// version: 0.1.0
+// version: 1.0.0
 // guid: 5d1f7a3e-82c4-4b69-9a0e-c3f6d2b81e47
-// last-edited: 2026-11-22
+// last-edited: 2026-12-08
 
 // Library on the core event stream (F6-03 flip): books.book.changed.v1 frames patch the
 // rows on screen (batched per 250 ms by useBookChanges), a reset or reconnect does one

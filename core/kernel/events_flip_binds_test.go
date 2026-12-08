@@ -1,7 +1,7 @@
 // file: core/kernel/events_flip_binds_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 5c2e8a17-93d4-4f60-b1a8-7e3d0c94f2b6
-// last-edited: 2026-11-28
+// last-edited: 2026-12-08
 
 package kernel
 
@@ -89,6 +89,7 @@ func patrolModule(id string, ran chan<- string, deps *module.Deps) testModule {
 			Effects: tasks.ReadOnly(),
 			Perms: tasks.Permissions{
 				Start:       rbac.AllOf("core:settings.manage", "core:tasks.manage", "core:system.manage"),
+				Manage:      rbac.Need("core:settings.manage"),
 				View:        rbac.Need(perm),
 				SystemStart: patrolOutboxReason,
 			},

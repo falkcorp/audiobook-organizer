@@ -1,7 +1,7 @@
 // file: internal/books/cutover/registered_relocation_outbox_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 3c9e7a52-1d84-4b60-a2f5-7e0b6d4c9a18
-// last-edited: 2026-11-22
+// last-edited: 2026-12-08
 
 package cutover_test
 

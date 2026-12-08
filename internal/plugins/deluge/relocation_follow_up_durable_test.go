@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/relocation_follow_up_durable_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 5b1e8d37-2c64-4a90-8e13-d07f4a96c2b5
-// last-edited: 2026-11-28
+// last-edited: 2026-12-08
 
 package deluge
 
