@@ -45,6 +45,9 @@ import (
 // by a kill and by an error return, over every starting state below, then
 // rebooted to readiness with I2, I3, I5 and I6 checked.
 func TestBootCrashMatrix(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the boot crash matrix: extraction-gates' boot-crash-matrix-core runs it")
+	}
 	// One subtest per fixture, as TestBootCrashMatrix_ABO does: the plain
 	// scenario's fixtures run serially inside one crashmatrix.Run otherwise,
 	// and that one cell alone reached the 25-minute test binary timeout
