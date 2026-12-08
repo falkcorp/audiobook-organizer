@@ -400,6 +400,9 @@ func newDB(eng *ipebble.Engine, opts OpenOptions, owners map[Owner]*ownerInfo, c
 // Close closes a store Prepare was never called on.
 func (o *Opened) Close() error { return o.db.Close() }
 
+// CloseWithin is DB.CloseWithin: Close with the lease drain bounded by max too.
+func (o *Opened) CloseWithin(max time.Duration) error { return o.db.CloseWithin(max) }
+
 // Fresh reports whether the store is empty, so Prepare will run a fresh
 // install.
 func (o *Opened) Fresh() bool { return o.db.boot.fresh }

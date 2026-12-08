@@ -335,7 +335,7 @@ func (k *Kernel) swapFailed(ctx context.Context, phase string, cause error) erro
 	if out.Boot != restoreswap.BootRestore {
 		return cause
 	}
-	if err := k.closeStorage(); err != nil {
+	if err := k.closeStorage(time.Time{}); err != nil {
 		return errors.Join(cause, fmt.Errorf("kernel: step x of %s needs the store closed: %w", out.ID, err))
 	}
 	k.store = nil
