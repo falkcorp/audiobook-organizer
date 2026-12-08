@@ -74,7 +74,7 @@ func tarGz(t *testing.T, entries map[string]string) string {
 func TestExtractStore(t *testing.T) {
 	ctx := context.Background()
 	src := gothamStore(t)
-	info, err := CreateBackup(src, "pebble", BackupConfig{BackupDir: t.TempDir(), MaxBackups: 5})
+	info, err := writeLegacyArchive(src, archiveConfig{BackupDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

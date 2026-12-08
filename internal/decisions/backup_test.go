@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 )
 
 // A decision made today must come back from tomorrow's backup: the backup
@@ -39,7 +40,7 @@ func TestBackupRoundTrip_DecisionsSurvive(t *testing.T) {
 	require.Equal(t, 3, rejected)
 
 	backupDir := filepath.Join(t.TempDir(), "backups")
-	info, err := backup.CreateBackupWithCheckpoint(kv, dbPath, "pebble", backup.BackupConfig{BackupDir: backupDir, MaxBackups: 5})
+	info, err := legacybackup.CreateBackupWithCheckpoint(kv, dbPath, "pebble", legacybackup.BackupConfig{BackupDir: backupDir, MaxBackups: 5})
 	require.NoError(t, err)
 	require.NoError(t, kv.Close())
 

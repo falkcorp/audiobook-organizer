@@ -39,11 +39,10 @@ import (
 //     callers fail closed on a miss.
 //
 // A hidden WRITE capability is not always "the write is skipped": the consumer
-// takes its own fallback, and that fallback is not always equivalent.
-// backup.Checkpointable, hidden, makes the organizer's auto-backup take the
-// live-directory walk instead of a checkpoint (racy against a writer); the
-// fetch path never reaches that (autoBackup runs only from PerformOrganizeStats),
-// and a path that does must say so in the seam (F5-18b.md).
+// takes its own fallback, and that fallback is not always equivalent; a path
+// that reaches such a fallback must say so in the seam (F5-18b.md). (The
+// organizer's auto-backup resolved backup.Checkpointable here until the F8
+// backup flip moved it onto core's Deps.Backup.Ensure.)
 //
 // Two places the wrapper cannot match the bare store exactly, both reads:
 //

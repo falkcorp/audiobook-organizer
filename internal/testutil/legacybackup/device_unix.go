@@ -1,11 +1,11 @@
-// file: internal/backup/device_unix.go
+// file: internal/testutil/legacybackup/device_unix.go
 // version: 1.0.0
 // guid: de7ed1b4-0ab9-48be-b810-ce6103f92420
 // last-edited: 2026-09-22
 
 //go:build !windows
 
-package backup
+package legacybackup
 
 import (
 	"fmt"

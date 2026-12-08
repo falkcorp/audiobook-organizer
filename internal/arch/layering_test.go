@@ -280,6 +280,7 @@ var layerOf = map[string]int{
 	"internal/plugins/webhook":            4, // family: internal/plugins/* is jobs
 	"internal/scheduler":                  4, // table: jobs
 	"internal/testutil":                   4, // computed: max of imports=4, floored at 3
+	"internal/testutil/legacybackup":      3, // computed: max of imports=3 (internal/backup); HEAD's backup writer, test fixture code since the F8 backup flip
 	"pkg/ops/opstest":                     4, // computed: max of imports=4 (registry); a test harness, imported by tests only
 	"pkg/plugin/sdk":                      4, // computed: max of imports=4, floored at 3
 

@@ -19,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
@@ -174,7 +175,7 @@ func TestSwapBootVoidsTheCleanStopClaim(t *testing.T) {
 			seedCleanStopRows(t, store, h.path)
 			require.NoError(t, store.Close())
 			if staged {
-				info, err := backup.CreateBackup(h.path, "pebble", backup.BackupConfig{BackupDir: backup.ResolveDir("", h.path), MaxBackups: 5})
+				info, err := legacybackup.CreateBackup(h.path, "pebble", legacybackup.BackupConfig{BackupDir: backup.ResolveDir("", h.path), MaxBackups: 5})
 				require.NoError(t, err)
 				restarts := 0
 				_, err = h.coreStager(&restarts, nil).StageRestore(ownerProof(context.Background()), filepath.Dir(info.Path), info.Filename, true, "user:alfred", nil)

@@ -76,13 +76,6 @@ func ResolveCodec(name string) (Codec, error) {
 	}
 }
 
-// archiveExtensions are every suffix a backup archive can carry. ListBackups
-// matches against all of them so archives written by an older build, or under a
-// since-changed setting, stay visible and restorable.
-func archiveExtensions() []string {
-	return []string{".tar.gz", ".tar.zst", ".tar"}
-}
-
 // safeCloser makes Close idempotent.
 //
 // The archive path both defers a Close and calls it explicitly, because the
@@ -219,33 +212,6 @@ func SniffCodec(r io.ReadSeeker) (Codec, error) {
 		// An uncompressed tar. Not an error: "none" is a supported setting.
 		return noneCodec{}, nil
 	}
-}
-
-// archiveNamePrefix is the prefix CreateBackup gives every archive it writes.
-const archiveNamePrefix = "audiobooks_"
-
-// hasArchiveExtension reports whether name is an archive THIS PROGRAM wrote.
-//
-// Both halves matter. The suffix alone is not enough: backup_dir is an
-// operator-settable absolute path that may be a shared directory, and ".tar" is
-// one of the most common suffixes there is. ListBackups feeds enforceRetention,
-// which DELETES, and the organizer's freshness check, which SUPPRESSES backups
-// -- so a loose predicate has two distinct harms. A stray "nightly-etc.tar"
-// would become a deletion target, and merely being recent would make
-// newestBackupAge report the library as freshly backed up and skip the real
-// backup, logging a healthy-looking line while protection quietly stopped.
-//
-// Requiring the prefix keeps the rule to files this code is responsible for.
-func hasArchiveExtension(name string) bool {
-	if !strings.HasPrefix(name, archiveNamePrefix) {
-		return false
-	}
-	for _, ext := range archiveExtensions() {
-		if strings.HasSuffix(name, ext) {
-			return true
-		}
-	}
-	return false
 }
 
 // ValidateLevel rejects a level the codec cannot use.

@@ -70,11 +70,11 @@ func incompressible(n int) string {
 // sealArchive writes the checksum sidecar CreateBackup would write for path.
 func sealArchive(t *testing.T, path string) {
 	t.Helper()
-	sum, err := calculateFileChecksum(path, nil)
+	sum, err := fileSHA256(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeChecksumSidecar(path, sum); err != nil {
+	if err := writeSidecar(path, sum); err != nil {
 		t.Fatal(err)
 	}
 }

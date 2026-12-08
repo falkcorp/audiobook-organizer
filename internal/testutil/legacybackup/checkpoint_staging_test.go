@@ -1,9 +1,9 @@
-// file: internal/backup/checkpoint_staging_test.go
+// file: internal/testutil/legacybackup/checkpoint_staging_test.go
 // version: 1.0.0
 // guid: 15ce2610-0de8-4e85-87b7-6767657e19bc
 // last-edited: 2026-09-22
 
-package backup
+package legacybackup
 
 import (
 	"archive/tar"
