@@ -395,7 +395,7 @@ func scoringRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.auto-resolve", Title: "Auto-resolve CERTAIN dedup candidates (Tier 1)",
-			HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue,
+			HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue, HeadReadsCheckpoint: true,
 			Priority: tasks.PriorityHigh, Timeout: 30 * time.Minute,
 			Writes: merge, Reads: []ops.Resource{ops.ResBookFiles}, HeadKey: "dedup.auto-resolve",
 		},
