@@ -20,7 +20,6 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
-	"golang.org/x/sync/errgroup"
 )
 
 // The debounce window engine (F5-18).
@@ -621,18 +620,19 @@ func (e *executor) judgeRows(ctx context.Context, d *def, req *tasks.SubjectRequ
 func (e *executor) evaluate(ctx context.Context, d *def, req *tasks.SubjectRequirement, rows []heldRow) ([]tasks.SubjectState, []error) {
 	verdicts := make([]tasks.SubjectState, len(rows))
 	errs := make([]error, len(rows))
-	var g errgroup.Group
-	g.SetLimit(runtime.NumCPU())
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, runtime.NumCPU())
 	for i := range rows {
 		if ctx.Err() != nil {
 			break
 		}
-		g.Go(func() error {
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
 			verdicts[i], errs[i] = e.checkOne(ctx, d, req, rows[i].subject)
-			return nil
 		})
 	}
-	_ = g.Wait() // the closures return nil: failures are per subject, in errs
+	wg.Wait() // failures are per subject, in errs
 	return verdicts, errs
 }
 

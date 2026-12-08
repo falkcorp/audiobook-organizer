@@ -295,20 +295,23 @@ func (s *Server) downloadLog(w http.ResponseWriter, r *http.Request, p *auth.Pri
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	bw := bufio.NewWriterSize(w, 64<<10)
+	var line []byte
 	err = s.eachLogLine(r.Context(), v.ID, func(l tasks.LogLine) error {
 		la := tasks.RedactLogAppended(p.Perms, tasks.NewLogAppended(v.ID, l))
-		bw.WriteString(la.At.UTC().Format(time.RFC3339Nano))
-		bw.WriteByte(' ')
-		bw.WriteString(strings.ToUpper(la.Level))
-		bw.WriteByte(' ')
-		bw.WriteString(la.Message)
+		line = la.At.UTC().AppendFormat(line[:0], time.RFC3339Nano)
+		line = append(line, ' ')
+		line = append(line, strings.ToUpper(la.Level)...)
+		line = append(line, ' ')
+		line = append(line, la.Message...)
 		for _, k := range slices.Sorted(maps.Keys(la.Fields)) {
-			bw.WriteByte(' ')
-			bw.WriteString(k)
-			bw.WriteByte('=')
-			bw.WriteString(strconv.Quote(la.Fields[k]))
+			line = append(line, ' ')
+			line = append(line, k...)
+			line = append(line, '=')
+			line = strconv.AppendQuote(line, la.Fields[k])
 		}
-		return bw.WriteByte('\n')
+		line = append(line, '\n')
+		_, err := bw.Write(line)
+		return err
 	})
 	if err == nil {
 		err = bw.Flush()
