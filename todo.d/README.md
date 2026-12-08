@@ -69,7 +69,8 @@ fragments) — adding a task is optional, not something to enforce on every PR.
 
 - [`scripts/assemble_todo.py`](../scripts/assemble_todo.py) inserts every
   fragment body directly below the `<!-- todo-insert-here -->` marker in
-  `TODO.md`, bumps that file's `version:` header, and `git rm`s the consumed
+  `TODO.md` (leaving its header alone: `bump_version = false`, headers are
+  bumped only at release), and `git rm`s the consumed
   fragments so the insertion and removals land in one commit.
 - [`.github/workflows/todo-collect.yml`](../.github/workflows/todo-collect.yml)
   runs it daily and on `workflow_dispatch`, committing with `[skip ci]`.

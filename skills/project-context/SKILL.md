@@ -57,7 +57,7 @@ DB:    PebbleDB (sole store; activity log too) — SQLite REMOVED, NutsDB dead c
 Process (from CLAUDE.md):
 - NEVER edit the primary checkout: git worktree add ../<repo>-<feature> -b <branch>; never commit to main
 - CHANGELOG.md and new TODO items come from HEADERLESS fragments in changelog.d/ and todo.d/ (CI requires a changelog fragment per PR)
-- Every other file keeps a file/version/guid/last-edited header; bump on every change
+- Every other file keeps a file/version/guid/last-edited header; new files start at 1.0.0, existing headers are bumped only at release (never in a normal PR)
 - Whole-library loops need a bounded worker pool (RunItems with Concurrency set, or errgroup+SetLimit)
 - CI: Woodpecker (coke.jdfalk.com) is manual-only (`make ci-woodpecker`); the interface-width ratchet, errcheck ratchet, coverage floor and memory-leak scan run ONLY on GitHub (ci.yml / memory-leak-scan.yml) — a green Woodpecker run is not the full gate
 

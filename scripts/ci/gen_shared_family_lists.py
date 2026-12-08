@@ -70,8 +70,9 @@ KEYFAMILIES = STORE_PKG / "keyfamilies.go"
 BOOKSCLAIMS = STORE_PKG / "booksclaims.go"
 GOLDEN = REPO_ROOT / "internal" / "books" / "testdata" / "shared_families.golden"
 
-# The golden's own header (file-headers rule). Bump GOLDEN_VERSION and
-# GOLDEN_EDITED whenever the generated content changes.
+# The golden's own header (file-headers rule). The release header bump skips
+# *.golden, so these constants are the only place the golden's header changes;
+# bump them at release time, not when the generated content changes.
 GOLDEN_GUID = "b7d2e4a1-5c39-4f6e-8a01-9e3d6c2f7b58"
 GOLDEN_VERSION = "1.1.0"
 GOLDEN_EDITED = "2026-11-10"
