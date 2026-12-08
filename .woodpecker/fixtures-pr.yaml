@@ -77,11 +77,17 @@ steps:
       # shards on one host each running that many -race binaries at once ran
       # slices 2-2.5x over their estimates in 6088 (books/cutover#2/5 hit the
       # 25m go test timeout).
+      #
+      # FIXTURE_TIMEOUT=50m, not GitHub's 25m: U1 runs these slices about 2x
+      # slower than a hosted runner (pipeline 6090, FIXTURE_JOBS=3: books#5/6
+      # 1150 s against a 542 s estimate, and books/cutover#2/5 timed out again
+      # inside TestRegisteredReach_Oracle, still making progress, as in 6088).
+      # Nothing gates on this pipeline, so a longer run costs only U1 time.
       - export TMPDIR="/tmp/ci-fixtures-$${CI_PIPELINE_NUMBER}-$${CI_WORKFLOW_NUMBER}"
       - export GOTMPDIR="$${TMPDIR}"
       - mkdir -p "$${TMPDIR}"
       - echo "fixtures-pr shard ${FIXTURE_SHARD} (TMPDIR $${TMPDIR})"
-      - make --no-print-directory test-fixtures FIXTURE_SHARD=${FIXTURE_SHARD} FIXTURE_TIMEOUT=25m FIXTURE_JOBS=3
+      - make --no-print-directory test-fixtures FIXTURE_SHARD=${FIXTURE_SHARD} FIXTURE_TIMEOUT=50m FIXTURE_JOBS=3
 
   - name: cleanup
     image: bash
