@@ -135,6 +135,7 @@ var layerOf = map[string]int{
 	"internal/walkresume":              0, // computed: imports no module package
 	"internal/operations/freshness":    0, // computed: imports no module package
 	"internal/operations/opmode":       0, // computed: imports no module package
+	"internal/operations/runcap":       0, // computed: imports no module package
 	"internal/operations/state":        0, // computed: imports no module package
 	"internal/pathutil":                0, // table: leaf
 	"internal/personname":              0, // table: leaf
