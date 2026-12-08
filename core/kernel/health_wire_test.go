@@ -40,7 +40,7 @@ func TestKernel_ReadyzThroughTheBoot(t *testing.T) {
 		}
 		c.Listen = func(o httpapi.ListenOptions, _ http.Handler, _ *slog.Logger) (Server, error) {
 			rec.add("listen:%s", o.Addr)
-			return &drainProbeServer{fakeServer: fakeServer{rec: rec, stopped: make(chan struct{})}, onShutdown: func() {
+			return &drainProbeServer{rec: rec, stopped: make(chan struct{}), onShutdown: func() {
 				mu.Lock()
 				defer mu.Unlock()
 				atDrain = readyz()
