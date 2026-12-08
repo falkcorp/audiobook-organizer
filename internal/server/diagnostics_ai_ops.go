@@ -13,12 +13,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
@@ -32,7 +35,19 @@ import (
 const (
 	diagAIPollInterval = 5 * time.Minute
 	diagAIMaxPolls     = 288 // 24h / 5min
+	// diagAICancelTimeout bounds the CancelBatch call a final stop makes.
+	diagAICancelTimeout = 30 * time.Second
 )
+
+// diagAIRunWillResume reports a run context ended by a restart, after which
+// the run resumes from its checkpoint: process shutdown (HEAD's registry and
+// the kernel both cancel with lifecycle.ErrShutdown, re-exported as
+// tasks.ErrShutdown) or the kernel's quiesce. An operator cancel, a timeout
+// and the watchdog end the run for good.
+func diagAIRunWillResume(ctx context.Context) bool {
+	cause := context.Cause(ctx)
+	return errors.Is(cause, tasks.ErrShutdown) || errors.Is(cause, tasks.ErrQuiesced)
+}
 
 // diagnosticsAIStore is the read the analysis makes: every book, as the
 // diagnostics export collects them.
@@ -48,6 +63,31 @@ type diagnosticsAIEnv struct {
 	Store diagnosticsAIStore
 }
 
+// diagnosticsAIBatchAPI is the part of *ai.OpenAIParser the run calls.
+// newDiagnosticsAIBatch and diagAIPollEvery are the seams a test replaces to
+// drive a run against a fake batch API without waiting five minutes a poll.
+type diagnosticsAIBatchAPI interface {
+	UploadBatchFile(ctx context.Context, data io.Reader) (string, error)
+	CreateBatchWithMetadata(ctx context.Context, fileID, batchType string, extra map[string]string) (string, error)
+	CheckBatchStatus(ctx context.Context, batchID string) (status, outputFileID string, err error)
+	DownloadBatchRaw(ctx context.Context, outputFileID string) ([]ai.BatchRawResult, error)
+	CancelBatch(ctx context.Context, batchID string) error
+}
+
+var (
+	newDiagnosticsAIBatch = func() (diagnosticsAIBatchAPI, error) {
+		// Fail loudly instead of the old nil-parser branch, which marked the
+		// operation completed with a "pending-<opID>" batch id and no
+		// results — a run that reported success having submitted nothing.
+		parser, enabled := batchSubmitParser()
+		if !enabled {
+			return nil, fmt.Errorf("diagnostics.ai-analyze: OpenAI batch submission is not enabled")
+		}
+		return parser, nil
+	}
+	diagAIPollEvery = diagAIPollInterval
+)
+
 // diagnosticsAICore is the body of the op, shared by HEAD's shell and the native
 // kind. It returns the result payload GetAIResults and ApplySuggestions read
 // back, and hands it to env.SetResult where the shell has one, at the point HEAD
@@ -57,56 +97,51 @@ func diagnosticsAICore(ctx context.Context, p handlers.DiagnosticsAIOpParams, en
 		p.Category = "general"
 	}
 
-	// Fail loudly instead of the old nil-parser branch, which marked the
-	// operation completed with a "pending-<opID>" batch id and no
-	// results — a run that reported success having submitted nothing.
-	parser, enabled := batchSubmitParser()
-	if !enabled {
-		return nil, fmt.Errorf("diagnostics.ai-analyze: OpenAI batch submission is not enabled")
+	parser, err := newDiagnosticsAIBatch()
+	if err != nil {
+		return nil, err
 	}
 
-	env.progress(10, 100, "Generating export data")
-	allBooks, err := env.Store.CollectDiagnosticsBooks()
-	if err != nil {
-		return nil, fmt.Errorf("collect books: %w", err)
+	batchID, requestCount := p.BatchID, p.RequestCount
+	if batchID != "" {
+		// A run resumed after a restart: the batch it submitted before the
+		// restart is still running (and billed) at OpenAI. Poll it; uploading
+		// again would pay for a second batch and orphan the first one's results.
+		env.Log(slog.LevelInfo, fmt.Sprintf("Resuming: polling batch %s (%d request(s)) submitted before the restart", batchID, requestCount))
+	} else {
+		if batchID, requestCount, err = diagnosticsAISubmit(ctx, p, env, parser); err != nil {
+			return nil, err
+		}
 	}
-	slimBooks := make([]diagnostics.SlimBook, len(allBooks))
-	for i, b := range allBooks {
-		slimBooks[i] = diagnostics.ToSlimBook(b)
-	}
-
-	env.progress(50, 100, "Building batch JSONL")
-	jsonlData, err := diagnostics.BuildBatchJSONL(p.Category, p.Description, slimBooks, nil, nil, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build batch JSONL: %w", err)
-	}
-	requestCount := countJSONLRequests(jsonlData)
-
-	env.progress(70, 100, "Submitting to OpenAI batch API")
-	fileID, err := parser.UploadBatchFile(ctx, bytes.NewBuffer(jsonlData))
-	if err != nil {
-		return nil, fmt.Errorf("upload batch file: %w", err)
-	}
-	batchID, err := parser.CreateBatchWithMetadata(ctx, fileID, "diagnostics", nil)
-	if err != nil {
-		return nil, fmt.Errorf("create batch: %w", err)
-	}
-	env.Log(slog.LevelInfo, fmt.Sprintf("Batch %s submitted with %d request(s) — polling for completion", batchID, requestCount))
 	env.progress(80, 100, fmt.Sprintf("Batch %s submitted, awaiting completion", batchID))
 
+	// stop ends the run once its context is done. A restart (process shutdown,
+	// or the kernel's quiesce) leaves the batch running: the resumed run polls
+	// it from the checkpoint. Any other end (an operator cancel, the watchdog
+	// failing a stuck run) is final, and the batch keeps costing money on
+	// OpenAI's side if it is left running after the run is gone, so it is
+	// cancelled, best effort, on a context that is not already dead.
+	stop := func() error {
+		if diagAIRunWillResume(ctx) {
+			env.Log(slog.LevelInfo, fmt.Sprintf("Stopping for a restart; batch %s keeps running and the resumed run polls it", batchID))
+			return ctx.Err()
+		}
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), diagAICancelTimeout)
+		defer cancel()
+		if cErr := parser.CancelBatch(cctx, batchID); cErr != nil {
+			env.Log(slog.LevelWarn, fmt.Sprintf("Could not cancel batch %s: %v", batchID, cErr))
+		}
+		return fmt.Errorf("cancelled")
+	}
+
 	for i := range diagAIMaxPolls {
-		if env.Canceled != nil && env.Canceled() {
-			// Best-effort: the batch keeps costing money on OpenAI's side
-			// if it is left running after the op is gone.
-			if cErr := parser.CancelBatch(ctx, batchID); cErr != nil {
-				env.Log(slog.LevelWarn, fmt.Sprintf("Could not cancel batch %s: %v", batchID, cErr))
-			}
-			return nil, fmt.Errorf("cancelled")
+		if ctx.Err() != nil || (env.Canceled != nil && env.Canceled()) {
+			return nil, stop()
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(diagAIPollInterval):
+			return nil, stop()
+		case <-time.After(diagAIPollEvery):
 		}
 
 		status, outputFileID, sErr := parser.CheckBatchStatus(ctx, batchID)
@@ -151,6 +186,52 @@ func diagnosticsAICore(ctx context.Context, p handlers.DiagnosticsAIOpParams, en
 	return nil, fmt.Errorf("batch %s timed out after 24h", batchID)
 }
 
+// diagnosticsAISubmit builds the batch from every book, uploads it and creates
+// the batch, then checkpoints the batch id with the run's params before
+// anything else can happen, so a restart from here on polls this batch instead
+// of submitting another.
+func diagnosticsAISubmit(ctx context.Context, p handlers.DiagnosticsAIOpParams, env diagnosticsAIEnv, parser diagnosticsAIBatchAPI) (string, int, error) {
+	env.progress(10, 100, "Generating export data")
+	allBooks, err := env.Store.CollectDiagnosticsBooks()
+	if err != nil {
+		return "", 0, fmt.Errorf("collect books: %w", err)
+	}
+	slimBooks := make([]diagnostics.SlimBook, len(allBooks))
+	for i, b := range allBooks {
+		slimBooks[i] = diagnostics.ToSlimBook(b)
+	}
+
+	env.progress(50, 100, "Building batch JSONL")
+	jsonlData, err := diagnostics.BuildBatchJSONL(p.Category, p.Description, slimBooks, nil, nil, nil)
+	if err != nil {
+		return "", 0, fmt.Errorf("build batch JSONL: %w", err)
+	}
+	requestCount := countJSONLRequests(jsonlData)
+
+	env.progress(70, 100, "Submitting to OpenAI batch API")
+	fileID, err := parser.UploadBatchFile(ctx, bytes.NewBuffer(jsonlData))
+	if err != nil {
+		return "", 0, fmt.Errorf("upload batch file: %w", err)
+	}
+	batchID, err := parser.CreateBatchWithMetadata(ctx, fileID, "diagnostics", nil)
+	if err != nil {
+		return "", 0, fmt.Errorf("create batch: %w", err)
+	}
+	// The checkpoint is the params with the batch filled in: HEAD's resume
+	// merges it into the row's params, the native shell overlays it on them.
+	// A failed save is logged, not fatal: the batch is already paid for, and
+	// polling it to completion is worth more than the restart it guards.
+	if env.Checkpoint != nil {
+		ck := p
+		ck.BatchID, ck.RequestCount = batchID, requestCount
+		if err := env.Checkpoint(ck); err != nil {
+			env.Log(slog.LevelWarn, fmt.Sprintf("Could not checkpoint batch %s; a restart before it completes would submit it again: %v", batchID, err))
+		}
+	}
+	env.Log(slog.LevelInfo, fmt.Sprintf("Batch %s submitted with %d request(s) — polling for completion", batchID, requestCount))
+	return batchID, requestCount, nil
+}
+
 // headDiagnosticsAIStore is HEAD's read: the server's diagnostics service, or one
 // built over the store when the server has none, as HEAD's body built it.
 type headDiagnosticsAIStore struct{ s *Server }
@@ -186,10 +267,16 @@ func (s *Server) diagnosticsAIDef() opsregistry.OperationDef {
 		// Timeout. The poll loop below reports once per interval, so three
 		// consecutive missed polls is the real "this run is wedged" signal.
 		ProgressTimeout: 3 * diagAIPollInterval,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  handlers.DiagnosticsAIDefID,
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapNetworkOpenAI},
+		// Resume in place after a restart: the run checkpoints its batch id
+		// the moment OpenAI accepts the batch, the registry merges it into the
+		// params, and the resumed run polls that batch instead of paying for a
+		// second one and orphaning the first one's results. A run killed
+		// before the batch existed has no checkpoint and starts over, which
+		// submits nothing twice.
+		ResumePolicy:   opsregistry.ResumeRestart,
+		ConcurrencyKey: handlers.DiagnosticsAIDefID,
+		Permissions:    []auth.Permission{auth.PermSettingsManage},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapNetworkOpenAI},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p handlers.DiagnosticsAIOpParams
 			if len(rawParams) > 0 {
@@ -197,7 +284,8 @@ func (s *Server) diagnosticsAIDef() opsregistry.OperationDef {
 					return fmt.Errorf("diagnostics.ai-analyze: decode params: %w", err)
 				}
 			}
-			_, err := diagnosticsAICore(ctx, p, diagnosticsAIEnv{t7Env: t7HeadEnv(reporter, true), Store: headDiagnosticsAIStore{s: s}})
+			env := diagnosticsAIEnv{t7Env: t7HeadCheckpointing(t7HeadEnv(reporter, true), reporter), Store: headDiagnosticsAIStore{s: s}}
+			_, err := diagnosticsAICore(ctx, p, env)
 			return err
 		},
 	}
@@ -211,9 +299,12 @@ func (s *Server) RegisterDiagnosticsAIOp(reg *opsregistry.Registry) error {
 // diagnosticsAINative is the native books.diagnostics.ai-analyze kind. It reads
 // the library and submits to the OpenAI batch API; it writes no store row, so it
 // is declared ReadOnly. It returns the result HEAD stored with ReporterSetResult.
+// A resumed run reads back the batch id it checkpointed and polls that batch
+// (ResumeContinue) rather than submitting a second paid one.
 func (s *Server) diagnosticsAINative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(handlers.DiagnosticsAIDefID)
 	c := t7Common(s.diagnosticsAIDef(), sched)
+	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = tasks.ReadOnly()
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
@@ -221,6 +312,12 @@ func (s *Server) diagnosticsAINative(deps t7Deps, sched func(tasks.Kind) *tasks.
 			p, err := t7DecodeNative[handlers.DiagnosticsAIOpParams](kind, raw)
 			if err != nil {
 				return nil, err
+			}
+			var ck handlers.DiagnosticsAIOpParams
+			if ok, err := rc.Restore(&ck); err != nil {
+				return nil, fmt.Errorf("%s: restore checkpoint: %w", kind, err)
+			} else if ok && ck.BatchID != "" {
+				p = ck
 			}
 			if err := t7NeedStore(kind, deps); err != nil {
 				return nil, err
