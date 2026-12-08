@@ -19,7 +19,8 @@ With --github-output FILE (the Actions $GITHUB_OUTPUT file) it appends
 `short=<json>` and `fixture=<json>` lines; it always prints them.
 With --coverage-profiles DIR it instead prints the coverage profile paths the
 root short shards upload (`DIR/coverage-1.out ...`), which ci.yml's `coverage`
-job merges, so that job names no shard count either.
+job merges, so that job names no shard count either; --core-coverage-profiles
+DIR does the same for the core shards (`DIR/coverage-core-1.out ...`).
 scripts/tests/test_go_shard_matrix.py pins the workflows to this script.
 Stdlib only.
 """
@@ -63,6 +64,20 @@ def coverage_profiles(directory: str) -> list[str]:
     ]
 
 
+def core_coverage_profiles(directory: str) -> list[str]:
+    """The coverage profile every core shard uploads, as `DIR/coverage-core-K.out`.
+
+    ci.yml's go-test-short-shards names a core shard's artifact `coverage-core-K`
+    (K from its `core/K/C`), and the `coverage` job merges exactly this list
+    into core/coverage.out for `make -C core coverage-floor`.
+    """
+    return [
+        f"{directory}/coverage-core-{spec.split('/')[1]}.out"
+        for spec in short_shards()
+        if spec.startswith("core/")
+    ]
+
+
 def render() -> dict[str, str]:
     return {
         "short": json.dumps(short_shards(), separators=(",", ":")),
@@ -78,7 +93,15 @@ def main(argv: list[str] | None = None) -> int:
         metavar="DIR",
         help="print the root shards' coverage profile paths under DIR, space-separated, and exit",
     )
+    ap.add_argument(
+        "--core-coverage-profiles",
+        metavar="DIR",
+        help="print the core shards' coverage profile paths under DIR, space-separated, and exit",
+    )
     args = ap.parse_args(argv)
+    if args.core_coverage_profiles:
+        print(" ".join(core_coverage_profiles(args.core_coverage_profiles)))
+        return 0
     if args.coverage_profiles:
         print(" ".join(coverage_profiles(args.coverage_profiles)))
         return 0

@@ -340,13 +340,13 @@ class CoreShardTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 sts._parse_shard(spec)
 
-    def test_core_calls_run_in_the_core_module_without_a_coverage_profile(self) -> None:
+    def test_core_calls_run_in_the_core_module_with_coverage(self) -> None:
         bins, _ = both_plan()
         calls = sts.plan_calls(bins[4], ["-short", "-race", "-covermode=atomic", "-timeout", "25m"])
         self.assertTrue(calls)
         for c in calls:
             self.assertEqual(c.module, "core")
-            self.assertFalse(any(a.startswith(("-cover", "-coverprofile")) for a in c.go_args))
+            self.assertIn("-covermode=atomic", c.go_args)
             self.assertIn("-race", c.go_args)
             self.assertIn("25m", c.go_args)
         # Root units keep their coverage flags.
@@ -355,12 +355,16 @@ class CoreShardTest(unittest.TestCase):
             all(c.module == "." and "-covermode=atomic" in c.go_args for c in root_calls)
         )
 
-    def test_core_shard_run_invokes_go_in_core_and_writes_no_profile(self) -> None:
+    def test_core_shard_run_invokes_go_in_core_and_writes_a_profile(self) -> None:
         bins, _ = both_plan()
         seen: list[list[str]] = []
 
         def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
             seen.append(cmd)
+            prof = next(a.split("=", 1)[1] for a in cmd if a.startswith("-coverprofile="))
+            self.assertTrue(os.path.isabs(prof))  # go -C must not move it
+            with open(prof, "w", encoding="utf-8") as fh:
+                fh.write(f"mode: atomic\n{CORE_MOD}/auth/a.go:1.1,2.2 1 1\n")
             return mock.Mock(returncode=0, stdout="ok\n", stderr="")
 
         with contextlib.ExitStack() as stack:
@@ -369,11 +373,12 @@ class CoreShardTest(unittest.TestCase):
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             out = os.path.join(d, "c.out")
             rc = sts.run_shard(bins[4], ["-short", "-race", "-covermode=atomic"], out)
-            self.assertFalse(os.path.exists(out))  # core has no coverage floor yet
+            with open(out, encoding="utf-8") as fh:
+                self.assertIn(f"{CORE_MOD}/auth/a.go", fh.read())
         self.assertEqual(rc, 0)
         self.assertEqual(len(seen), 1)  # every whole core package in one go test call
         self.assertEqual(seen[0][:4], ["go", "-C", "core", "test"])
-        self.assertFalse(any(a.startswith("-cover") for a in seen[0]))
+        self.assertIn("-covermode=atomic", seen[0])
         self.assertIn(f"{CORE_MOD}/auth", seen[0])
 
     def test_go_test_output_with_raw_bytes_is_decoded_not_raised(self) -> None:
