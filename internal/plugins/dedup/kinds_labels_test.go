@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -117,8 +118,13 @@ func (s *labelSpy) UpsertLabeledExample(ex database.LabeledExample) error {
 	s.rec(fmt.Sprintf("Upsert %d %s %s", ex.CandidateID, ex.LabelSource, ex.Band))
 	return s.upsertErr
 }
-func (s *labelSpy) DeleteLabeledExamplesBySource(sources ...string) (int, error) {
-	s.rec("Delete " + strings.Join(sources, ","))
+func (s *labelSpy) DeleteLabeledExamplesBySourceExcept(keep map[int64]bool, sources ...string) (int, error) {
+	kept := make([]int64, 0, len(keep))
+	for id := range keep {
+		kept = append(kept, id)
+	}
+	slices.Sort(kept)
+	s.rec(fmt.Sprintf("Delete %s except %v", strings.Join(sources, ","), kept))
 	if s.deleteErr != nil {
 		return 0, s.deleteErr
 	}
@@ -232,7 +238,7 @@ func labelRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.rebuild-gold-labels", Title: "Rebuild mechanically-derived gold labels",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
 			Writes: []ops.Resource{ops.ResEmbeddings}, Reads: []ops.Resource{ops.ResBooks, ops.ResBookFiles},
 			HeadKey: "dedup.rebuild-gold-labels",
@@ -404,12 +410,15 @@ func TestDedupLabels_RebuildPreviewReportsTheDiffAndWritesNothing(t *testing.T) 
 	require.True(t, strings.HasPrefix(h.lastNote(), "Dry-run — 1 rule + 0 auto_high_conf would change, 2 would become unlabelable."), h.lastNote())
 }
 
-func TestDedupLabels_RebuildLiveWipesTheMechanicalLabelsAndReinsertsTheFreshSet(t *testing.T) {
+func TestDedupLabels_RebuildLiveWritesTheFreshSetThenDeletesTheStaleRows(t *testing.T) {
 	spy, d := newLabelSpy()
 	w := &sentinelWriter{}
 	h, err := runKind(t, labelNative(d)["rebuild"], tasks.ModeLive, w, "")
 	require.NoError(t, err)
-	require.Equal(t, []string{"Delete rule,auto_high_conf", "Upsert 3 rule "}, spy.recorded())
+	// Write first, then delete only what the fresh set no longer holds: an
+	// interrupt between the two must lose no label.
+	// spy.calls, not recorded(): the order is the point, and recorded() sorts.
+	require.Equal(t, []string{"Upsert 3 rule ", "Delete rule,auto_high_conf except [3]"}, spy.calls)
 	require.Equal(t, []tasks.Writer{w}, spy.seenWriters())
 	require.True(t, strings.HasPrefix(h.lastNote(), "Complete — deleted 3, wrote 1 fresh (0 errors)."), h.lastNote())
 }
@@ -423,8 +432,9 @@ func TestDedupLabels_RebuildErrorPaths(t *testing.T) {
 	spy, d = newLabelSpy()
 	spy.deleteErr = errors.New("disk full")
 	_, err = runKind(t, labelNative(d)["rebuild"], tasks.ModeLive, &sentinelWriter{}, "")
-	require.ErrorContains(t, err, "delete rule/auto_high_conf examples")
-	require.NotContains(t, strings.Join(spy.recorded(), ";"), "Upsert", "a failed wipe must not reinsert")
+	require.ErrorContains(t, err, "delete stale rule/auto_high_conf examples")
+	require.Equal(t, []string{"Upsert 3 rule ", "Delete rule,auto_high_conf except [3]"}, spy.calls,
+		"the fresh set is written before the delete is tried")
 }
 
 func TestDedupLabels_RebuildRefusesModeKeysAndUnwiredDeps(t *testing.T) {

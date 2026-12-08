@@ -165,8 +165,8 @@ func bwCalls(w *booksWriter) map[string]func() error {
 		"UpsertLabeledExample": func() error {
 			return w.UpsertLabeledExample(database.LabeledExample{CandidateID: 1, Label: "true_dup"})
 		},
-		"DeleteLabeledExamplesBySource": func() error {
-			_, err := w.DeleteLabeledExamplesBySource("rule")
+		"DeleteLabeledExamplesBySourceExcept": func() error {
+			_, err := w.DeleteLabeledExamplesBySourceExcept(nil, "rule")
 			return err
 		},
 		"ReencodeRows":                 func() error { return w.ReencodeRows(nil) },
