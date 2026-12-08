@@ -1,5 +1,5 @@
 // file: core/audit/highwater_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: a4d7e3b1-5c92-4e08-9f16-2b8a0d6c7e35
 // last-edited: 2026-11-22
 
