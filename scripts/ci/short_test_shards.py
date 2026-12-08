@@ -454,7 +454,11 @@ def verify(
     for i, b in enumerate(bins, start=1):
         if not b:
             errors.append(
-                ("core shard has no units" if core_count == 1 else f"{_core_name(i, root_count, core_count)} has no units")
+                (
+                    "core shard has no units"
+                    if core_count == 1
+                    else f"{_core_name(i, root_count, core_count)} has no units"
+                )
                 if i > root_count
                 else f"shard {i}/{root_count} has no units"
             )
@@ -549,9 +553,7 @@ def _print_plan(
     for i, b in enumerate(bins, start=1):
         mark = " <- this shard" if i == index else ""
         name = (
-            f"shard {i}/{root_count}"
-            if i <= root_count
-            else _core_name(i, root_count, core_count)
+            f"shard {i}/{root_count}" if i <= root_count else _core_name(i, root_count, core_count)
         )
         mem = (
             f", memory score {memory_score(b, memory):.0f} MiB"
