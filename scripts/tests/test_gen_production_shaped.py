@@ -409,9 +409,16 @@ class ShapedStoreJobTrigger(unittest.TestCase):
         return text[start:] if nxt < 0 else text[start:nxt]
 
     def test_jobs_are_bounded_and_upload_the_measurement(self):
-        for name, text in (("extraction-gates", self.gates), ("nightly", self.nightly)):
+        # The PR gate keeps the 30-minute cap and runs the generator's cell
+        # only; nightly times the flip's one-time M4 first boot under a
+        # migration budget (owner, 2026-12-08).
+        for name, text, minutes, scope in (
+            ("extraction-gates", self.gates, 30, "gate"),
+            ("nightly", self.nightly, 240, "full"),
+        ):
             job = self.job(text)
-            self.assertIn("timeout-minutes: 30", job, name)
+            self.assertIn(f"timeout-minutes: {minutes}", job, name)
+            self.assertIn(f"R2_SHAPED_SCOPE: {scope}", job, name)
             self.assertIn("scripts/ci/run_production_shaped_store.sh", job, name)
             self.assertIn("R2_SHAPED_OUT", job, name)
             self.assertIn("actions/upload-artifact@", job, name)
