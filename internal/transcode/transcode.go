@@ -181,6 +181,30 @@ func BuildChapterMetadataWithProber(inputFiles []string, prober func(string) (fl
 	return f.Name(), nil
 }
 
+// outputPaths are the final and temporary output paths of a transcode of book
+// whose inputs are inputFiles: beside the first input, named after the book's
+// file, with the .m4b extension.
+func outputPaths(book *database.Book, inputFiles []string) (outputPath, tmpOutput string) {
+	baseDir := filepath.Dir(inputFiles[0])
+	baseName := strings.TrimSuffix(filepath.Base(book.FilePath), filepath.Ext(book.FilePath))
+	if baseName == "" {
+		baseName = book.Title
+	}
+	return filepath.Join(baseDir, baseName+".m4b"), filepath.Join(baseDir, baseName+"-transcode.tmp.m4b")
+}
+
+// PlannedOutputPath is the path Transcode would write book's M4B to, given its
+// file rows: what a re-run looks for to recognise an output an interrupted
+// earlier run already wrote and recorded.
+func PlannedOutputPath(book *database.Book, files []database.BookFile) (string, error) {
+	inputFiles, err := CollectInputFiles(book, append([]database.BookFile(nil), files...))
+	if err != nil {
+		return "", err
+	}
+	out, _ := outputPaths(book, inputFiles)
+	return out, nil
+}
+
 // Transcode converts audio files for a book into a single M4B.
 func Transcode(ctx context.Context, opts TranscodeOpts, store transcodeStore, progress operations.ProgressReporter) (string, error) {
 	ffmpegPath, err := FindFFmpeg()
@@ -223,14 +247,7 @@ func Transcode(ctx context.Context, opts TranscodeOpts, store transcodeStore, pr
 		progress.Log("info", fmt.Sprintf("  Input %d: %s", i+1, f), nil)
 	}
 
-	// Determine output path: same directory, .m4b extension
-	baseDir := filepath.Dir(inputFiles[0])
-	baseName := strings.TrimSuffix(filepath.Base(book.FilePath), filepath.Ext(book.FilePath))
-	if baseName == "" {
-		baseName = book.Title
-	}
-	outputPath := filepath.Join(baseDir, baseName+".m4b")
-	tmpOutput := filepath.Join(baseDir, baseName+"-transcode.tmp.m4b")
+	outputPath, tmpOutput := outputPaths(book, inputFiles)
 
 	// Track all temp files for cleanup on failure
 	tempFiles := []string{tmpOutput}

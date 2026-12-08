@@ -76,7 +76,7 @@ func booksKindRows() (writer.Rows, error) {
 	rows["EnsureSinglePrimary"] = rows["ModifyBook"]
 	for _, m := range []string{
 		"DeleteEmbedding", "ReclassifyCandidate", "ReencodeRows", "SyncCandidateWrites",
-		"UpdateCandidateScores", "UpsertLabeledExample", "DeleteLabeledExamplesBySource",
+		"UpdateCandidateScores", "UpsertLabeledExample", "DeleteLabeledExamplesBySourceExcept",
 		"WriteCandidateStatusIndexRow", "ReloadScoreConfig",
 	} {
 		rows[m] = one(ops.ResEmbeddings)
@@ -337,9 +337,9 @@ func (w *booksWriter) UpsertLabeledExample(ex database.LabeledExample) error {
 	})
 }
 
-func (w *booksWriter) DeleteLabeledExamplesBySource(sources ...string) (int, error) {
-	return writer.Value(context.Background(), w.gate, "DeleteLabeledExamplesBySource", writer.Ref(string(ops.ResEmbeddings), ""), func() (int, error) {
-		return w.emb.DeleteLabeledExamplesBySource(sources...)
+func (w *booksWriter) DeleteLabeledExamplesBySourceExcept(keep map[int64]bool, sources ...string) (int, error) {
+	return writer.Value(context.Background(), w.gate, "DeleteLabeledExamplesBySourceExcept", writer.Ref(string(ops.ResEmbeddings), ""), func() (int, error) {
+		return w.emb.DeleteLabeledExamplesBySourceExcept(keep, sources...)
 	})
 }
 

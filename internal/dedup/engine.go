@@ -88,6 +88,10 @@ type Engine struct {
 	llmParser     *ai.OpenAIParser
 	mergeService  *merge.Service
 	aiJobsStore   database.AIJobsStore
+	// aiJobsClient, when set, replaces the OpenAI batch client the LLM review
+	// submits through. Tests set it to submit without a network; production
+	// leaves it nil.
+	aiJobsClient aijobs.BatchClient
 	// journalPut, when set, replaces embedStore.PutAutoMergeJournalEntry for
 	// the merge journal writes (putJournal). Tests set it to inject a write
 	// failure; production leaves it nil.
@@ -4015,6 +4019,10 @@ func (de *Engine) LLMReviewConfigured() bool {
 // sets layer='llm'). Candidates already at layer='llm' are skipped: rerunning
 // is cheap in bookkeeping but expensive in API calls, so callers use
 // UpsertCandidate to clear the layer back to 'embedding' for a re-review.
+// Candidates a dedup review job not yet settled already carries are skipped
+// too (ai.DedupReviewInFlightCandidates), so a re-run after a restart, or a
+// run started while the last batch is still at OpenAI, never submits a
+// second paid batch for them.
 //
 // hooks.Progress is optional (H9, 2026-07 error-correction sweep): the
 // input-building loop can iterate up to LLMMaxPairsPerRun (default 10K) pairs,
@@ -4055,6 +4063,29 @@ func (de *Engine) RunLLMReviewWithHooks(ctx context.Context, hooks LLMReviewHook
 	}
 
 	allCandidates := append(bookCandidates, authorCandidates...)
+	// Leave out every candidate a dedup review job not yet settled already
+	// carries: its verdict is paid for and on its way. Without this a run
+	// re-started after a restart that hit after (or during) the submit, or a
+	// scheduled run that fires before the last batch completes, lists the
+	// same pending pairs and pays for a second batch on them. Done before the
+	// per-run cap, so held pairs do not take capped slots.
+	if de.aiJobsStore != nil {
+		held, err := ai.DedupReviewInFlightCandidates(de.aiJobsStore)
+		if err != nil {
+			return fmt.Errorf("list candidates already under review: %w", err)
+		}
+		if len(held) > 0 {
+			kept := allCandidates[:0]
+			for _, c := range allCandidates {
+				if !held[c.ID] {
+					kept = append(kept, c)
+				}
+			}
+			logger.InfoCtx(ctx, "dedup LLM review skipping candidates already in an unsettled review batch",
+				"held", len(held), "skipped", len(allCandidates)-len(kept))
+			allCandidates = kept
+		}
+	}
 	if de.LLMMaxPairsPerRun > 0 && len(allCandidates) > de.LLMMaxPairsPerRun {
 		allCandidates = allCandidates[:de.LLMMaxPairsPerRun]
 	}
@@ -4106,10 +4137,11 @@ func (de *Engine) RunLLMReviewWithHooks(ctx context.Context, hooks LLMReviewHook
 		return fmt.Errorf("dedup: aiJobsStore not configured; cannot submit async batch")
 	}
 
-	deps := aijobs.Deps{
-		Store:  de.aiJobsStore,
-		Client: &ai.AIJobsBatchClient{Parser: de.llmParser},
+	var client aijobs.BatchClient = &ai.AIJobsBatchClient{Parser: de.llmParser}
+	if de.aiJobsClient != nil {
+		client = de.aiJobsClient
 	}
+	deps := aijobs.Deps{Store: de.aiJobsStore, Client: client}
 	model := config.AppConfig.Dedup.ReviewModel // per-feature model knob (AI-MODEL-1)
 	if model == "" {
 		model = "gpt-5-mini"

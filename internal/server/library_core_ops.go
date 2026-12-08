@@ -803,10 +803,15 @@ func (s *Server) libraryTranscodeDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         6 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "", // transcodes can run in parallel
-		Permissions:     []auth.Permission{auth.PermLibraryOrganize},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
+		// ResumeRequeue: a re-run from zero first looks for the output an
+		// interrupted run already recorded (finishInterruptedTranscode) and
+		// finishes that run instead of transcoding again and creating a second
+		// version row for the same file. A run killed inside ffmpeg transcodes
+		// again (the temp file is overwritten, the rename is atomic).
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "", // transcodes can run in parallel
+		Permissions:    []auth.Permission{auth.PermLibraryOrganize},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p libraryTranscodeParams
 			if len(rawParams) > 0 {
@@ -837,6 +842,10 @@ type libraryTranscodeWriter interface {
 	// RecordVersion records the output as a new version of original and decides
 	// the group's primary (recordTranscodedVersion).
 	RecordVersion(ctx context.Context, original *database.Book, outputPath string, bitrate int, rootDir string, logf func(level, msg string)) (newBook *database.Book, inPlace bool, err error)
+	// FinishInterrupted finishes the run an interrupted earlier transcode of
+	// original left after recording its output, and returns that output, or
+	// nil when there is none (finishInterruptedTranscode).
+	FinishInterrupted(ctx context.Context, original *database.Book, bitrate int, rootDir string, logf func(level, msg string)) (*database.Book, error)
 }
 
 // libraryTranscodeEnv is what the shared transcode core takes from its shell.
@@ -856,6 +865,10 @@ func (h headLibraryTranscode) GetBookByID(id string) (*database.Book, error) {
 
 func (h headLibraryTranscode) Transcode(ctx context.Context, opts transcode.TranscodeOpts, progress operations.ProgressReporter) (string, error) {
 	return transcode.Transcode(ctx, opts, h.s.Ops(), progress)
+}
+
+func (h headLibraryTranscode) FinishInterrupted(ctx context.Context, original *database.Book, bitrate int, rootDir string, logf func(level, msg string)) (*database.Book, error) {
+	return finishInterruptedTranscode(ctx, h.s.Ops(), original, bitrate, rootDir, logf)
 }
 
 func (h headLibraryTranscode) RecordVersion(ctx context.Context, original *database.Book, outputPath string, bitrate int, rootDir string, logf func(level, msg string)) (*database.Book, bool, error) {
@@ -891,6 +904,30 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 		Bitrate:      p.Bitrate,
 		KeepOriginal: p.KeepOriginal,
 	}
+	bitrateVal := opts.Bitrate
+	if bitrateVal <= 0 {
+		bitrateVal = 128
+	}
+	logf := func(level, msg string) { progress.Log(level, msg, nil) }
+	rootDir := config.AppConfig.RootDir
+
+	// A re-run of a transcode an interrupt cut short after it recorded the
+	// output finishes that run instead of transcoding again (hours) and
+	// recording a second version row for the same file.
+	if before, gerr := env.Store.GetBookByID(p.BookID); gerr == nil && before != nil {
+		done, ferr := env.Writer.FinishInterrupted(ctx, before, bitrateVal, rootDir, logf)
+		if ferr != nil {
+			op.SetStatus("failed")
+			logger.ErrorCtx(ctx, "transcode: could not check for an earlier run's output", "book_id", p.BookID, "err", ferr)
+			return ferr
+		}
+		if done != nil {
+			op.AddEntity("books", done.ID)
+			op.SetStatus("success")
+			logger.InfoCtx(ctx, "transcode finished from an earlier run's output", "book_id", p.BookID, "new_book_id", done.ID, "output_path", done.FilePath)
+			return nil
+		}
+	}
 
 	outputPath, err := env.Writer.Transcode(ctx, opts, progress)
 	if err != nil {
@@ -911,14 +948,9 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 		return fmt.Errorf("failed to get original book: %s not found", p.BookID)
 	}
 
-	bitrateVal := opts.Bitrate
-	if bitrateVal <= 0 {
-		bitrateVal = 128
-	}
 	// Records the output as a new version and decides the group's
 	// primary with versionprimary; see recordTranscodedVersion.
-	newBook, inPlace, err := env.Writer.RecordVersion(ctx, originalBook, outputPath, bitrateVal,
-		config.AppConfig.RootDir, func(level, msg string) { progress.Log(level, msg, nil) })
+	newBook, inPlace, err := env.Writer.RecordVersion(ctx, originalBook, outputPath, bitrateVal, rootDir, logf)
 	if err != nil {
 		return err
 	}

@@ -187,3 +187,53 @@ func TestAIAuthorMergeApplyOp_ACreditAddedAfterTheReassignRefusesTheDelete(t *te
 	require.Len(t, credits, 1)
 	require.Equal(t, w.from.ID, credits[0].AuthorID, "the late credit is intact")
 }
+
+// A restart re-runs the apply with the same suggestions (ResumeRequeue). The
+// alias action's variant was merge-deleted the first time, and GetAuthorByID
+// follows its tombstone to the kept author, so before the fix the re-run added
+// the kept author's own name as an alias of itself. A re-run of either action
+// must leave the kept author's aliases and the books as the first run left
+// them, and log no error.
+func TestAIAuthorMergeApplyOp_ReRunAfterRestartChangesNothing(t *testing.T) {
+	for _, action := range []string{"merge", "alias"} {
+		t.Run(action, func(t *testing.T) {
+			w := newUndoWorld(t)
+			def := relinkOpDef(t, newRelinkOpServer(w.st).RegisterAIAuthorMergeApplyOp, handlers.AIAuthorMergeApplyDefID)
+			raw, err := json.Marshal(handlers.AIMergeApplyOpParams{Suggestions: []handlers.AIMergeApplySuggestion{{
+				Action: action, CanonicalName: w.keep.Name, KeepID: w.keep.ID, MergeIDs: []int{w.from.ID},
+			}}})
+			require.NoError(t, err)
+			require.NoError(t, def.Run(context.Background(), raw, &opReporter{id: "op-ai-apply-first"}))
+			requireSourceDeleted(t, w.st, w.from.ID)
+			aliasNames := func() []string {
+				keepAliases, err := w.st.GetAuthorAliases(w.keep.ID)
+				require.NoError(t, err)
+				var names []string
+				for _, a := range keepAliases {
+					names = append(names, a.AliasName)
+				}
+				return names
+			}
+			afterFirst := aliasNames()
+			if action == "alias" {
+				require.Contains(t, afterFirst, w.from.Name, "the first run added the variant's name as a pen name")
+			}
+			require.NotContains(t, afterFirst, w.keep.Name)
+
+			rep := &opReporter{id: "op-ai-apply-rerun"}
+			require.NoError(t, def.Run(context.Background(), raw, rep), "the re-run")
+
+			require.Equal(t, afterFirst, aliasNames(), "the re-run added no alias, least of all the kept author's own name")
+			require.False(t, rep.logged("Errors:"), "the re-run logged errors: %v", rep.logs)
+			for id := range w.before {
+				book, err := w.st.GetBookByID(id)
+				require.NoError(t, err)
+				require.NotNil(t, book.AuthorID)
+				require.Equal(t, w.keep.ID, *book.AuthorID, "book %s still credits the kept author", id)
+			}
+			rows, err := w.st.GetOperationChanges("op-ai-apply-rerun")
+			require.NoError(t, err)
+			require.Empty(t, rows, "the re-run journaled nothing: it changed nothing")
+		})
+	}
+}
