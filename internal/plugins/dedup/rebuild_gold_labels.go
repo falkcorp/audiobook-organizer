@@ -17,12 +17,18 @@
 // Dry-run by default: for every existing rule/auto_high_conf example, re-derives
 // what label it would get today and reports a diff (changed / unchanged /
 // newly-unlabelable — candidate gone or the catcher no longer fires) plus a
-// pass-through count of human-labeled examples. Pass {"apply":true} to delete
-// all rule/auto_high_conf rows and reinsert the freshly computed set. Human
-// rows are never deleted or modified by either mode.
+// pass-through count of human-labeled examples. Pass {"apply":true} to write
+// the freshly computed set over the rule/auto_high_conf rows and then delete
+// the ones it no longer holds. Human rows are never deleted or modified by
+// either mode.
 //
 // Idempotent: apply computes the same fresh set from current state each run,
-// so a second apply run is a stable no-op (same counts, same rows).
+// so a second apply run is a stable no-op (same counts, same rows). That holds
+// after an interrupt too, because the fresh set is derived from the existing
+// rows and is written BEFORE anything is deleted: a run killed part-way leaves
+// every row either rewritten or untouched, and a re-run derives the same set.
+// (Deleting first, as this op used to, left the rows not yet reinserted gone,
+// and a re-run could only rebuild the surviving subset: a permanent loss.)
 package dedup
 
 import (
@@ -93,8 +99,8 @@ const rebuildGoldLabelsKind = tasks.Kind("books.dedup.rebuild-gold-labels")
 // rebuildGoldLabelsHelp is HEAD's Description and the native Help (rule R5).
 const rebuildGoldLabelsHelp = "Re-derives label_source=rule and label_source=auto_high_conf gold labels against " +
 	"current candidate/book/embedding state and reports a changed/unchanged/unlabelable diff. " +
-	"Dry-run by default; pass apply=true to delete and reinsert the freshly computed rule/" +
-	"auto_high_conf rows. label_source=human rows are always passed through, never deleted or " +
+	"Dry-run by default; pass apply=true to write the freshly computed rule/auto_high_conf rows " +
+	"and delete the ones that no longer derive. label_source=human rows are always passed through, never deleted or " +
 	"modified. Idempotent: re-running apply against unchanged state yields the same counts."
 
 // rebuildGoldLabelsStore is the reads the core takes.
@@ -104,10 +110,10 @@ type rebuildGoldLabelsStore interface {
 	labelBookReader
 }
 
-// rebuildGoldLabelsWriter is the writes the core makes: the wipe of the
-// mechanical labels and the reinsert of the fresh set.
+// rebuildGoldLabelsWriter is the writes the core makes: the write of the fresh
+// set, then the delete of the mechanical labels it no longer holds.
 type rebuildGoldLabelsWriter interface {
-	DeleteLabeledExamplesBySource(sources ...string) (int, error)
+	DeleteLabeledExamplesBySourceExcept(keep map[int64]bool, sources ...string) (int, error)
 	UpsertLabeledExample(ex database.LabeledExample) error
 }
 
@@ -173,19 +179,25 @@ func rebuildGoldLabelsCore(ctx context.Context, env rebuildGoldLabelsEnv) (rebui
 		return res, nil
 	}
 
-	env.Progress(2, 3, fmt.Sprintf("Applying — deleting %d rule/auto_high_conf rows…", report.Rule.Examined+report.Auto.Examined))
-	deleted, err := env.Writer.DeleteLabeledExamplesBySource("rule", "auto_high_conf")
-	if err != nil {
-		return rebuildGoldLabelsResult{}, fmt.Errorf("delete rule/auto_high_conf examples: %w", err)
-	}
-	env.Logger.Info("rebuild-gold-labels: deleted stale mechanical labels", "deleted", deleted)
-
-	// The reinsert stays sequential: it runs right after the wipe above and
-	// before the run reports, each upsert is one keyed row, and HEAD ran it
+	// Write first, delete second. The fresh set is derived from the existing
+	// rows, so deleting before the write (as this used to) made an interrupt
+	// between the two a permanent loss: the rows not yet reinserted were gone
+	// and a re-run could only rebuild from the survivors. Each upsert replaces
+	// its candidate's row in place (one row per candidate), so after this loop
+	// every row the fresh set holds is current, and the delete below removes
+	// only the rule/auto_high_conf rows that no longer derive.
+	//
+	// The upserts stay sequential: each is one keyed row, and HEAD ran them
 	// serially. (A pool is a candidate follow-up; the rows are disjoint by
 	// candidate id. See the F5-04 report.)
+	env.Progress(2, 3, fmt.Sprintf("Applying — writing %d fresh rows…", len(report.Fresh)))
 	var written, writeErrs int
+	keep := make(map[int64]bool, len(report.Fresh))
 	for _, ex := range report.Fresh {
+		// Kept whether or not the write lands: a failed upsert leaves the old
+		// row in place for the next run to rewrite, where deleting it would
+		// lose the label outright.
+		keep[ex.CandidateID] = true
 		if err := env.Writer.UpsertLabeledExample(ex); err != nil {
 			writeErrs++
 			env.Logger.Error("rebuild-gold-labels: upsert error", "candidate_id", ex.CandidateID, "error", err)
@@ -193,6 +205,12 @@ func rebuildGoldLabelsCore(ctx context.Context, env rebuildGoldLabelsEnv) (rebui
 		}
 		written++
 	}
+
+	deleted, err := env.Writer.DeleteLabeledExamplesBySourceExcept(keep, "rule", "auto_high_conf")
+	if err != nil {
+		return rebuildGoldLabelsResult{}, fmt.Errorf("delete stale rule/auto_high_conf examples: %w", err)
+	}
+	env.Logger.Info("rebuild-gold-labels: deleted stale mechanical labels", "deleted", deleted)
 	res.Deleted, res.Written, res.WriteErrors = deleted, written, writeErrs
 
 	env.Progress(3, 3, fmt.Sprintf(

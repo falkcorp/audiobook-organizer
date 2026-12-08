@@ -11,14 +11,16 @@ script's output through `fromJSON`, so a shard added or removed here reaches
 both workflows and neither can drift from the other. The counts live where the
 code that consumes them lives:
 
-  short    short_test_shards.SHORT_SHARDS root shards `K/N`, then `core/N`
+  short    short_test_shards.SHORT_SHARDS root shards `K/N`, then
+           short_test_shards.CORE_SHARDS core shards `core/K/C`
   fixture  fixture_test_packages.SHARDS shards `K/N`
 
 With --github-output FILE (the Actions $GITHUB_OUTPUT file) it appends
 `short=<json>` and `fixture=<json>` lines; it always prints them.
 With --coverage-profiles DIR it instead prints the coverage profile paths the
 root short shards upload (`DIR/coverage-1.out ...`), which ci.yml's `coverage`
-job merges, so that job names no shard count either.
+job merges, so that job names no shard count either; --core-coverage-profiles
+DIR does the same for the core shards (`DIR/coverage-core-1.out ...`).
 scripts/tests/test_go_shard_matrix.py pins the workflows to this script.
 Stdlib only.
 """
@@ -37,8 +39,8 @@ import short_test_shards as sts  # noqa: E402
 
 
 def short_shards() -> list[str]:
-    n = sts.SHORT_SHARDS
-    return [f"{k}/{n}" for k in range(1, n + 1)] + [f"core/{n}"]
+    n, c = sts.SHORT_SHARDS, sts.CORE_SHARDS
+    return [f"{k}/{n}" for k in range(1, n + 1)] + [f"core/{k}/{c}" for k in range(1, c + 1)]
 
 
 def fixture_shards() -> list[str]:
@@ -62,6 +64,20 @@ def coverage_profiles(directory: str) -> list[str]:
     ]
 
 
+def core_coverage_profiles(directory: str) -> list[str]:
+    """The coverage profile every core shard uploads, as `DIR/coverage-core-K.out`.
+
+    ci.yml's go-test-short-shards names a core shard's artifact `coverage-core-K`
+    (K from its `core/K/C`), and the `coverage` job merges exactly this list
+    into core/coverage.out for `make -C core coverage-floor`.
+    """
+    return [
+        f"{directory}/coverage-core-{spec.split('/')[1]}.out"
+        for spec in short_shards()
+        if spec.startswith("core/")
+    ]
+
+
 def render() -> dict[str, str]:
     return {
         "short": json.dumps(short_shards(), separators=(",", ":")),
@@ -77,7 +93,15 @@ def main(argv: list[str] | None = None) -> int:
         metavar="DIR",
         help="print the root shards' coverage profile paths under DIR, space-separated, and exit",
     )
+    ap.add_argument(
+        "--core-coverage-profiles",
+        metavar="DIR",
+        help="print the core shards' coverage profile paths under DIR, space-separated, and exit",
+    )
     args = ap.parse_args(argv)
+    if args.core_coverage_profiles:
+        print(" ".join(core_coverage_profiles(args.core_coverage_profiles)))
+        return 0
     if args.coverage_profiles:
         print(" ".join(coverage_profiles(args.coverage_profiles)))
         return 0

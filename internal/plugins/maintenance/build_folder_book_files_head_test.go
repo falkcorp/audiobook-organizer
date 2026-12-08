@@ -61,13 +61,18 @@ import (
 
 func (p *Plugin) buildFolderBookFilesDef() sdk.OperationDef {
 	return sdk.OperationDef{
-		ID:              t6g2BuildFolderBookFilesID,
-		Preview:         sdk.PreviewSpec{Params: folderBuildParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BuildFolderBookFilesTitle,
-		Description:     t6g2BuildFolderBookFilesHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          t6g2BuildFolderBookFilesID,
+		Preview:     sdk.PreviewSpec{Params: folderBuildParams{}},
+		Liveness:    sdk.LivenessRunItems,
+		Plugin:      "maintenance",
+		DisplayName: t6g2BuildFolderBookFilesTitle,
+		Description: t6g2BuildFolderBookFilesHelp,
+		// ResumeRestart with a checkpoint (run_cap.go). A re-run is otherwise
+		// safe: only rowless books are in scope, "no rows" is re-checked under
+		// the write, and each book's rows are one atomic batch. But a built book
+		// leaves scope, so a plain re-run of limit:N built the NEXT N, for up to
+		// twice the approved count; a resume takes what limit has left.
+		ResumePolicy:    sdk.ResumeRestart,
 		DefaultPriority: sdk.PriorityNormal,
 		// Shares relink's key: relink, probe-directory-books and this op all
 		// create rows for rowless books, and two of them at once would each
@@ -82,6 +87,10 @@ func (p *Plugin) buildFolderBookFilesDef() sdk.OperationDef {
 }
 
 func (p *Plugin) runBuildFolderBookFiles(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+	resume, raw, err := headRunCap(raw, reporter)
+	if err != nil {
+		return err
+	}
 	params := folderBuildParams{}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
@@ -101,6 +110,7 @@ func (p *Plugin) runBuildFolderBookFiles(ctx context.Context, raw json.RawMessag
 		// building without it could claim another book's files.
 		return fmt.Errorf("store %T cannot list book_file rows by path; refusing to build without the ownership check", ops)
 	}
+	params.resume = resume
 	report, err := buildFolderBookFiles(ctx, store, params, reporter)
 	if report != nil {
 		if serr := registry.ReporterSetResult(reporter, report); serr != nil {

@@ -28,7 +28,7 @@ const dedupLabelPfx = "dedup:label:"
 //
 // It deliberately does NOT live under dedupLabelPfx ("dedup:label:e:..."):
 // every whole-keyspace label scan (listLabeledExamples,
-// DeleteLabeledExamplesBySource, the JSONL export) would then meet the empty
+// DeleteLabeledExamplesBySourceExcept, the JSONL export) would then meet the empty
 // index values and fail to decode them as examples.
 //
 // The index may hold stale rows (a label rewritten with other entity ids by a
@@ -307,12 +307,15 @@ func (s *EmbeddingStore) DeleteLabeledExample(candidateID int64) error {
 	return b.Commit(pebble.Sync)
 }
 
-// DeleteLabeledExamplesBySource deletes every labeled example whose
-// LabelSource matches one of the given sources, returning the count deleted.
-// Used by dedup.rebuild-gold-labels to wipe mechanically-derived labels
-// ("rule", "auto_high_conf") before reinserting a freshly computed set, while
-// leaving "human"-sourced (and any other) rows untouched.
-func (s *EmbeddingStore) DeleteLabeledExamplesBySource(sources ...string) (int, error) {
+// DeleteLabeledExamplesBySourceExcept deletes every labeled example whose
+// LabelSource matches one of the given sources and whose candidate is not in
+// keep (nil keeps nothing), returning the count deleted. Used by
+// dedup.rebuild-gold-labels to drop the mechanically-derived labels ("rule",
+// "auto_high_conf") its freshly computed set no longer holds, AFTER writing
+// that set over the rest, so an interrupt between the two loses no label. The
+// source is read at delete time, so a row a human relabelled in the meantime
+// is left alone, as are "human"-sourced (and any other) rows.
+func (s *EmbeddingStore) DeleteLabeledExamplesBySourceExcept(keep map[int64]bool, sources ...string) (int, error) {
 	if err := s.checkClosed(); err != nil {
 		return 0, err
 	}
@@ -336,6 +339,9 @@ func (s *EmbeddingStore) DeleteLabeledExamplesBySource(sources ...string) (int, 
 			continue // skip a corrupt row rather than abort the scan
 		}
 		if _, ok := want[ex.LabelSource]; !ok {
+			continue
+		}
+		if keep[ex.CandidateID] {
 			continue
 		}
 		keys = append(keys, append([]byte(nil), iter.Key()...))

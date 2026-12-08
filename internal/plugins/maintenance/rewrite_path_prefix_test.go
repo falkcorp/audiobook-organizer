@@ -7,6 +7,7 @@ package maintenance
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/stretchr/testify/require"
 )
 
@@ -714,4 +716,72 @@ func TestRewritePathPrefix_RetiredRowsPathBlocksALiveRowsTarget(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, plan.TargetCollision)
 	require.Empty(t, store.fileWrites)
+}
+
+// The resume hazard: an apply of max=2 over three books took one and was
+// interrupted (here: its next checkpoint could not be saved). The resume
+// restores the one book it spent and rewrites ONE more, not max=2 more, and it
+// appends its per-row report to the interrupted attempt's instead of
+// overwriting the lines that record the first rewrite.
+func TestRewritePathPrefix_AResumedApplyTakesOnlyWhatMaxHasLeft(t *testing.T) {
+	root := t.TempDir()
+	oldParent := filepath.Join(root, "old parent")
+	newParent := filepath.Join(root, "new parent")
+	store := seedRewrite(t, filepath.Join(oldParent, "BookA"))
+	makeTree(t, filepath.Join(newParent, "BookA"))
+	for _, id := range []string{"b2", "b3"} {
+		dir := filepath.Join(oldParent, "Book"+id)
+		makeTree(t, filepath.Join(newParent, "Book"+id))
+		store.books = append(store.books, database.BookCore{ID: id, FilePath: dir})
+		store.fullBooks[id] = &database.Book{ID: id, FilePath: dir}
+		store.atPath[dir] = []string{id}
+	}
+	reports := filepath.Join(root, ".reports")
+	require.NoError(t, os.MkdirAll(reports, 0o755))
+	reportPath := filepath.Join(reports, "rewrite.tsv")
+	params := rewritePathPrefixParams{OldPrefix: oldParent, NewPrefix: newParent, Max: 2, DryRun: new(bool)}
+
+	var saved []byte
+	saves := 0
+	env := rewritePathPrefixHeadEnv(store, nil, true, &fakeReporter{})
+	env.StandDown = func(context.Context, string) (t6g7Hold, error) {
+		return t6g7Hold{Lost: func() bool { return false }, Release: func() {}}, nil
+	}
+	env.Resume = runcap.Resume{Save: func(v any) error {
+		saves++
+		if saves > 1 {
+			return errors.New("the restart")
+		}
+		b, err := json.Marshal(v)
+		saved = b
+		return err
+	}}
+	_, err := rewritePathPrefixRun(context.Background(), params, reportPath, env)
+	require.Error(t, err)
+	require.Len(t, store.bookWrites, 1, "the first attempt rewrote one book before it stopped")
+	first, err := os.ReadFile(reportPath)
+	require.NoError(t, err)
+
+	// The resume reads the library as the first attempt left it.
+	for i := range store.books {
+		b := store.fullBooks[store.books[i].ID]
+		store.books[i].FilePath, store.books[i].SourceImportPath = b.FilePath, b.SourceImportPath
+	}
+	for i := range store.fileCores {
+		store.fileCores[i].FilePath = store.fullFiles[store.fileCores[i].ID].FilePath
+	}
+
+	applied, _, err := runcap.FromParams(resumedParams(t, `{"max":2}`, saved))
+	require.NoError(t, err)
+	require.Equal(t, 1, applied)
+	env.Resume = runcap.Resume{Applied: applied}
+	plan, err := rewritePathPrefixRun(context.Background(), params, reportPath, env)
+	require.NoError(t, err)
+	require.Equal(t, 2, plan.MatchedBooks, "the book the first attempt rewrote no longer matches")
+	require.Equal(t, 1, plan.BooksRewritten, "max 2, one spent before the restart")
+	require.Len(t, store.bookWrites, 2, "two books over both attempts, the third left for the next run")
+	now, err := os.ReadFile(reportPath)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(string(now), string(first)), "the resume overwrote the first attempt's report")
+	require.Greater(t, len(now), len(first))
 }

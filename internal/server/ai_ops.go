@@ -278,8 +278,14 @@ func aiMergeApplyCore(p handlers.AIMergeApplyOpParams, env aiMergeApplyEnv) erro
 					if mergeID == sug.KeepID {
 						continue
 					}
+					// GetAuthorByID follows a tombstone: a variant an earlier,
+					// interrupted run of this apply already merge-deleted reads
+					// as its survivor (KeepID). Aliasing that row would add
+					// KeepID's own name as an alias of itself, so a re-run
+					// skips every variant that is no longer its own row; its
+					// books were re-pointed and it was deleted the first time.
 					variant, err := store.GetAuthorByID(mergeID)
-					if err != nil || variant == nil {
+					if err != nil || variant == nil || variant.ID != mergeID {
 						continue
 					}
 					if _, err := writer.CreateAuthorAlias(sug.KeepID, variant.Name, "pen_name"); err != nil {
@@ -361,10 +367,15 @@ func (s *Server) aiMergeApplyDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         1 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  handlers.AIAuthorMergeApplyDefID,
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
+		// Re-run from the start after a restart (the native kind derives
+		// ResumeFromZero): a rename writes the same name again, a merge or
+		// alias of a variant already merge-deleted reads its tombstone and
+		// does nothing, and a re-run's alias step skips that variant rather
+		// than aliasing the kept author to its own name.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: handlers.AIAuthorMergeApplyDefID,
+		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p handlers.AIMergeApplyOpParams
 			if len(rawParams) > 0 {

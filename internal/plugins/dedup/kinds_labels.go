@@ -176,8 +176,9 @@ func (p *Plugin) mineGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind) *t
 }
 
 // rebuildGoldLabelsNative is the native dedup.rebuild-gold-labels kind. Preview
-// is HEAD's dry run (the diff report); Live wipes the rule/auto_high_conf rows
-// and reinserts the fresh set. label-refinement starts it as a child.
+// is HEAD's dry run (the diff report); Live writes the fresh set and then
+// deletes the rule/auto_high_conf rows it no longer holds. label-refinement
+// starts it as a child.
 func (p *Plugin) rebuildGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(rebuildGoldLabelsKind, sched, false)
 	// label-refinement (scheduled) starts this kind as a child: the grant core's P7
@@ -185,11 +186,15 @@ func (p *Plugin) rebuildGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind)
 	taskkit.SetEnqueuedBy(&c, labelRefinementKind, sched)
 	c.Title = "Rebuild mechanically-derived gold labels"
 	c.Help = rebuildGoldLabelsHelp
-	// Writes found: EmbeddingStore.DeleteLabeledExamplesBySource and
+	// Writes found: EmbeddingStore.DeleteLabeledExamplesBySourceExcept and
 	// UpsertLabeledExample (dedup:label: rows, embeddings). Reads: candidates
 	// (embeddings) and the books and files the adapter reads.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): the fresh set is written over
+	// the old rows before the stale ones are deleted, and is re-derived from
+	// current state, so a re-run after an interrupt anywhere computes and
+	// writes the same set and deletes the same stale rows.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.rebuild-gold-labels")
 	c.Timeout = 60 * time.Minute
@@ -320,8 +325,10 @@ func (p *Plugin) llmReviewNative(d LabelKindDeps, sched func(tasks.Kind) *tasks.
 	// maintenance/dedup_ops.go). A review decision for the owner. Reads: the
 	// pair's books and authors (buildPairInput).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResAuthors)...)
-	// HEAD Drop: the pass keeps no checkpoint; a re-run lists the candidates again.
-	c.Resume = tasks.ResumeDrop
+	// HEAD Requeue: the pass keeps no checkpoint; a re-run lists the candidates
+	// again and skips every one an unsettled dedup review job already carries,
+	// so it pays for no second batch on them.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.llm-review")
 	c.Timeout = 120 * time.Minute

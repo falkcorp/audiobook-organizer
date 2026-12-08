@@ -98,6 +98,12 @@ type ExportDownloadCheck func(c *gin.Context, row *database.OperationV2Row, res 
 type DiagnosticsAIOpParams struct {
 	Category    string `json:"category"`
 	Description string `json:"description"`
+	// BatchID and RequestCount are the run's checkpoint, never sent by
+	// SubmitAI: the run saves them the moment OpenAI accepts its batch, and a
+	// run resumed after a restart reads them back and polls that batch rather
+	// than uploading and paying for a second one.
+	BatchID      string `json:"batch_id,omitempty"`
+	RequestCount int    `json:"request_count,omitempty"`
 }
 
 // diagnosticsSuggestion represents a single AI suggestion from diagnostics
