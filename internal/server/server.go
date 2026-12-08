@@ -739,10 +739,10 @@ func (s *Server) LegacyHandler() http.Handler { return s.router }
 func LegacyRoutes(absEnabled bool) []httpapi.LegacyRoute { return legacyManifest(absEnabled) }
 
 // servedMetrics is the registry AttachMetrics binds: the App's Provider
-// registry and the handler that serves it.
+// registry, which the kernel's /metrics mount serves (core/kernel
+// metrics_mount.go, F8-04a).
 type servedMetrics struct {
 	gatherer prometheus.Gatherer
-	handler  http.Handler
 }
 
 // errMetricsNotAttached is what a read of the served registry returns before
@@ -750,15 +750,14 @@ type servedMetrics struct {
 var errMetricsNotAttached = errors.New("server: the App's metrics registry is not attached yet")
 
 // AttachMetrics registers internal/metrics' families on reg and binds the
-// registry /metrics serves (05-metrics §6 R1 row, §13 item 2). In production
-// reg, g and h are the App's Provider Registerer, Gatherer and Handler
-// (books.Attach, after app.New and before Run): the gin /metrics route serves
-// Provider.Handler() until F8 moves it to the kernel's infra mount. A family
-// reg already holds is an error naming it, and the caller fails boot. It may
-// be called once.
-func (s *Server) AttachMetrics(reg prometheus.Registerer, g prometheus.Gatherer, h http.Handler) error {
-	if reg == nil || g == nil || h == nil {
-		return errors.New("server: AttachMetrics needs a registerer, a gatherer and a handler")
+// registry the server's own readers gather (05-metrics §6 R1 row, §13 item 2).
+// In production reg and g are the App's Provider Registerer and Gatherer
+// (books.Attach, after app.New and before Run); the kernel's /metrics mount
+// serves the same Provider. A family reg already holds is an error naming
+// it, and the caller fails boot. It may be called once.
+func (s *Server) AttachMetrics(reg prometheus.Registerer, g prometheus.Gatherer) error {
+	if reg == nil || g == nil {
+		return errors.New("server: AttachMetrics needs a registerer and a gatherer")
 	}
 	if s.served.Load() != nil {
 		return errors.New("server: the metrics registry is already attached")
@@ -766,7 +765,7 @@ func (s *Server) AttachMetrics(reg prometheus.Registerer, g prometheus.Gatherer,
 	if err := metrics.Register(reg); err != nil {
 		return fmt.Errorf("server: register the legacy metric families on the App's registry: %w", err)
 	}
-	if !s.served.CompareAndSwap(nil, &servedMetrics{gatherer: g, handler: h}) {
+	if !s.served.CompareAndSwap(nil, &servedMetrics{gatherer: g}) {
 		return errors.New("server: the metrics registry is already attached")
 	}
 	return nil
@@ -783,25 +782,6 @@ func (s *Server) metricsGatherer() prometheus.Gatherer {
 		}
 		return m.gatherer.Gather()
 	})
-}
-
-// MetricsHandler is the handler the legacy gin /metrics route serves (behind
-// its auth chain): the handler AttachMetrics bound, the App's
-// Provider.Handler() in production. internal/telemetrypolicy's series
-// contract scrapes it, so the contract reads what the route serves
-// (TestContractScrapesServedHandler).
-func (s *Server) MetricsHandler() http.Handler { return http.HandlerFunc(s.serveMetrics) }
-
-// serveMetrics is the /metrics handler: the attached Provider handler, or 503
-// before AttachMetrics (unreachable in production, where Run opens the
-// listener only after books.Attach).
-func (s *Server) serveMetrics(w http.ResponseWriter, r *http.Request) {
-	m := s.served.Load()
-	if m == nil {
-		http.Error(w, errMetricsNotAttached.Error(), http.StatusServiceUnavailable)
-		return
-	}
-	m.handler.ServeHTTP(w, r)
 }
 
 // NewServer constructs a Server with an explicit Store dependency.

@@ -531,7 +531,7 @@ func Attach(mod module.Module, a *app.App) error {
 		}
 	}
 	p := a.Metrics()
-	if err := srv.AttachMetrics(p.Registerer(), p.Gatherer(), p.Handler()); err != nil {
+	if err := srv.AttachMetrics(p.Registerer(), p.Gatherer()); err != nil {
 		return fmt.Errorf("books: attach the served registry: %w", err)
 	}
 	tapActivity(a, srv.ActivityLogWriter())

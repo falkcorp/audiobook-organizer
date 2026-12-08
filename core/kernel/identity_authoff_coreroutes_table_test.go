@@ -112,6 +112,7 @@ const (
 	clSystemManage  = "05-health 5H.3.3 (core:system.manage) and 05-rbac 4.11 bullet 1: core:system.manage is AuthRequired, so the auth-disabled checker never holds it and the route answers 403 interactive_required (F4-08 ruling G5(a))"
 	clSystemStatus  = "05-health 5H.3.3 (GET /system/status, core:system.status, the /readyz body for an authenticated caller) and 05-rbac 4.11 bullet 1: core:system.status is ClassView and neither AuthRequired nor Sensitive, so the auth-disabled checker holds it"
 	clDiagDownload  = "05-health 5H.5 (the bundle download needs the user's own interactive sign-in, SEC2-13) and 05-rbac 4.11 (a): Guards.Interactive refuses the non-interactive auth-disabled principal first"
+	clMetrics       = "05-metrics 6 (GET /metrics needs core:metrics.read) and 05-rbac 4.11 bullet 1: core:metrics.read is ClassView and neither AuthRequired nor Sensitive, so the auth-disabled checker holds it (HEAD's gin /metrics answered an auth-off install without a credential too)"
 	clUIReport      = "07 7.5.2 (AnyAuthenticated, no guard; uihttp/uihttp.go 101-106): the shell of an auth-off install still reports, a report is not a credential change"
 	// clBeyond is the one cell no clause lists: GET /users/invites. 05-authn 4.13
 	// has no row for it and 05-rbac 4.11 (a)-(d) do not name it; authhttp's
@@ -132,6 +133,7 @@ var offCoreRows = []offRow{
 	{Route: "GET /api/core/v1/system/status", Want: offAllow, Clause: clSystemStatus},
 	{Route: "POST /api/core/v1/diagnostics", Want: offDeny, Code: "interactive_required", Clause: clSystemManage},
 	{Route: "GET /api/core/v1/diagnostics/{run}", Want: offDeny, Code: "interactive_required", Clause: clDiagDownload},
+	{Route: "GET /metrics", Want: offAllow, Clause: clMetrics, Head: "A", HeadRoute: "GET /metrics"},
 	// ---- the shell, modules and documents ------------------------------------
 	{Route: "GET /api/core/v1/modules", Want: offAllow, Clause: clAnyAuth},
 	{Route: "GET /api/core/v1/openapi/{file}", Want: offAllow, Clause: clOpenAPI},

@@ -10,10 +10,11 @@ import "github.com/gin-gonic/gin"
 // buildTopLevelAuthChain composes the gin handler chain for an authenticated
 // route registered directly on the router rather than inside the /api/v1 group.
 //
-// Used by /api/events (which must sit ahead of the /api/* redirect middleware)
-// and /metrics (which lives at the root by Prometheus convention). Both inherit
-// none of the /api/v1 group's middleware and have to assemble an equivalent
-// chain by hand. The ordering mirrors /api/v1 exactly:
+// Used by /api/events, which must sit ahead of the /api/* redirect middleware.
+// (/metrics used it too until F8-04a moved it to the kernel's mount; the second
+// of F8-04a and F6-03 to land deletes this file.) It inherits none of the
+// /api/v1 group's middleware and has to assemble an equivalent chain by hand.
+// The ordering mirrors /api/v1 exactly:
 //
 //	cfMW (fail-open Access stage)  →  authGuard (RequireAuth)  →  handler
 //

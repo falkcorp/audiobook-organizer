@@ -24,4 +24,11 @@ replaces draft PR #5030. It is not merged and not deployed.
   made before this change can still be restored.
 - Before this can be deployed, it needs a rehearsal on a copy of the
   production data to check that existing backups are listed and restore
-  cleanly. Health checks and metrics have not moved to the core yet.
+  cleanly.
+- The server's health checks now run on the core as well. While the server is
+  starting or shutting down it reports itself as not ready, so traffic is not
+  sent to it before it can answer. The old health addresses have not been
+  removed yet.
+- The monitoring numbers (metrics) are now served by the core, with the same
+  names as before. Reading them now needs a key with the metrics permission,
+  so the monitoring system's key must be checked before deploying.

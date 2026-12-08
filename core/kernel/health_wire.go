@@ -197,3 +197,21 @@ func (k *Kernel) beginStopping(ctx context.Context) {
 	}
 	beginHealthShutdown(k.healthReg, sup)
 }
+
+// mountMetricsRoute mounts the App Provider's Prometheus handler at
+// core.metrics.path (default /metrics) with core:metrics.read and registers
+// <namespace>_build_info (metrics_mount.go, 05-metrics §6). Only a boot with
+// core identity mounts it: the route needs a principal, and the router
+// refuses a non-Public route without the auth service.
+func (k *Kernel) mountMetricsRoute() error {
+	if k.router == nil || k.provider == nil {
+		return nil
+	}
+	var path string
+	if k.cfgBoot != nil {
+		if h, ok := handleOf[metricsSettings](k.cfgBoot.handles); ok {
+			path = h.Get().Path
+		}
+	}
+	return mountMetrics(k.router, k.provider, path, k.cfg.Version, k.coreLog("metrics"))
+}
