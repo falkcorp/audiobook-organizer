@@ -1154,6 +1154,30 @@ var registeredFPWorkerNarrowing = diffTable{
 	},
 }
 
+// registeredMetricsScope: the metrics flip (F8-04a) moved /metrics from gin,
+// where any credential passed, to the kernel's Router.Infra mount, which needs
+// core:metrics.read (05-metrics §6, SEC2-14; brief blocker 10). The imported keys
+// keep their scrape: the cutover gives every imported key the ambient scopes
+// (core:self, core:metrics.read, books:reading). A core-minted key holds only the
+// scopes it was minted with, so the twelve whose scopes do not name
+// core:metrics.read (and whose owner's role is not core:admin) are refused. They
+// are listed by name, not as twins: their imported twins still answer 200.
+var registeredMetricsScope = diffTable{
+	name: "core-minted keys without core:metrics.read cannot scrape the kernel's /metrics (F8-04a)",
+	want: 12,
+	rows: []diffRow{{
+		routes: []string{"GET /metrics"},
+		who: []string{
+			"corekey:admin:settings", "corekey:admin:users", "corekey:admin:view",
+			"corekey:custom-all:empty", "corekey:custom-all:every", "corekey:custom-subset:empty",
+			"corekey:editor:empty", "corekey:editor:every", "corekey:editor:view",
+			"corekey:viewer:empty", "corekey:viewer:every", "corekey:viewer:view",
+		},
+		r0: 'A', flip: 'D', status: 403, code: "permission_denied",
+		why: "05-metrics §6: the kernel's /metrics requires core:metrics.read; a core-minted key's scopes are exactly what it was minted with",
+	}},
+}
+
 // registeredRuledNarrowings: the 6 cells F4-07 pinned (reachHandlerAdmin's
 // narrowing rows), reproduced on the flip. F4-07's restore row is gone: B10y's
 // ruling (ii) restores HEAD's owner gate, so a custom role holding settings.manage
@@ -1879,7 +1903,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
 		}
 		t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
-		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden}
+		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredMetricsScope, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden}
 		h.checkDiffs(t, diffs, tables)
 		h.checkR2OnlyLetters(t, r0, false)
 		hc, hcStage13 := h.checkHandlerCells(t, pass, false)

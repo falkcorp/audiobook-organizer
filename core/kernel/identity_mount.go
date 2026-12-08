@@ -74,7 +74,8 @@ func (k *Kernel) mountIdentity(ctx context.Context) error {
 	}
 	// /api/core/v1/health, /system/* and /diagnostics* (health_wire.go).
 	k.mountHealthRoutes(k.router.CoreGroup())
-	return nil
+	// /metrics with core:metrics.read (metrics_mount.go).
+	return k.mountMetricsRoute()
 }
 
 // identityRoutesInput is everything mountIdentityRoutes takes, from the boot.
@@ -278,8 +279,12 @@ func (k *Kernel) describeIdentity() error {
 	if err := k.router.SetAuth(httpapi.AuthWiring{Service: inertAuthenticator{}, ResolveAtom: k.cfg.ResolveAtom, Catalog: cat}); err != nil {
 		return fmt.Errorf("kernel: describe: stages 12 and 13: %w", err)
 	}
-	// The health routes mount with core identity, as the boot mounts them.
+	// The health routes and /metrics mount with core identity, as the boot
+	// mounts them.
 	k.mountHealthRoutes(k.router.CoreGroup())
+	if err := k.mountMetricsRoute(); err != nil {
+		return err
+	}
 	// The task routes mount with the tasks switch (buildTasks), so Describe
 	// carries them exactly when the boot would serve them.
 	if k.tasksFlipOn() {

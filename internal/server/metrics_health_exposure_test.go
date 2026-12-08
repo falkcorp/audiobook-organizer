@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -64,36 +63,15 @@ func TestHealth_StillReportsStatus(t *testing.T) {
 	require.NotZero(t, resp.Data.Timestamp)
 }
 
-// /metrics used to be readable by anything that could reach the port. The
-// "accepted risk" rested on a network-layer restriction that was never built,
-// and on the false premise that Prometheus cannot authenticate.
-//
-// setupTestServer does not enable auth, so RequireAuth is not installed and a
-// behavioural 401 cannot be asserted here. What IS asserted is the wiring that
-// produces it: that the route carries a guard ahead of the handler rather than
-// being registered bare. TestBuildTopLevelAuthChain_* covers the guard's own
-// admit/reject behaviour.
-func TestMetrics_RouteCarriesAnAuthGuard(t *testing.T) {
+// /metrics is the kernel's since F8-04a (core/kernel/metrics_mount.go): a
+// Router.Infra route that needs core:metrics.read, answered 401 without a
+// principal and 403 without the scope (core's TestInfra_MetricsRequiresScope
+// cells). gin keeps no route at that path, so nothing books mounts can serve
+// the scrape around the kernel's permission.
+func TestMetrics_NoGinRoute(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
-
-	var found bool
 	for _, ri := range server.router.Routes() {
-		if ri.Path == "/metrics" {
-			found = true
-		}
+		require.NotEqual(t, "/metrics", ri.Path, "gin still registers %s /metrics", ri.Method)
 	}
-	require.True(t, found, "/metrics must still be registered")
-
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	// With auth disabled the guard is a pass-through, so this serves metrics.
-	// The assertion that matters is that it is the real Prometheus handler and
-	// the chain did not panic on a nil middleware — the failure mode
-	// buildTopLevelAuthChain exists to prevent.
-	require.Equal(t, http.StatusOK, w.Code)
-	require.True(t,
-		strings.Contains(w.Body.String(), "go_goroutines") ||
-			strings.Contains(w.Body.String(), "# HELP"),
-		"expected Prometheus exposition output, got: %.120s", w.Body.String())
 }

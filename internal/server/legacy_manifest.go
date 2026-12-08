@@ -957,7 +957,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/health", pPublic, 0},
 		{http.MethodPost, "/login", pPublic, fABSOnly},
 		{http.MethodPost, "/logout", pABS, fABSOnly},
-		{http.MethodGet, "/metrics", pAuth, fNoCompress},
 		{http.MethodGet, "/ping", pPublic, fABSOnly},
 		{http.MethodGet, "/public/session/:id/track/:index", pPublic, fABSOnly},
 		{http.MethodGet, "/status", pPublic, fABSOnly},

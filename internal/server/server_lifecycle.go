@@ -2856,30 +2856,9 @@ func (s *Server) setupRoutes() error {
 	// hoisting it is safe, and it is still called exactly once.
 	oauthH, cfMW, cfRecoveryMW := s.buildOAuthWiring()
 
-	// Health check endpoint
-	// Prometheus metrics endpoint (standard path). AUTHENTICATED.
-	//
-	// This was previously unauthenticated as an accepted risk (pen-test MED-1),
-	// on the stated grounds that "Prometheus scrapers don't send auth" and that
-	// the endpoint could be restricted "at the network layer (firewall /
-	// separate internal port)".
-	//
-	// Both halves of that were wrong in practice. Prometheus DOES authenticate —
-	// scrape_configs supports authorization / bearer_token / bearer_token_file /
-	// basic_auth / oauth2 — so the premise that gating it breaks scraping is
-	// simply false. And the network-layer restriction it deferred to was never
-	// built: the origin listens on 0.0.0.0, so /metrics and /health were the only
-	// two endpoints any host on the LAN could read without a credential.
-	//
-	// A credential is now required. Any valid credential works — an `abk_` API
-	// key via Authorization: Bearer is the intended one for a scraper (see
-	// deploy/prometheus/scrape-config.yml). No permission beyond authentication
-	// is demanded: the payload is aggregate counters and Go runtime stats with
-	// no per-book or per-user labels, so gating it further would add operator
-	// friction without protecting anything more.
-	metricsAuth := s.requireAuth()
-	s.router.GET("/metrics", buildTopLevelAuthChain(cfMW, metricsAuth,
-		gin.WrapH(s.MetricsHandler()))...)
+	// /metrics is the kernel's (core/kernel/metrics_mount.go, F8-04a): it
+	// serves the App's Provider with core:metrics.read, so there is no gin
+	// route at that path.
 
 	// Health check endpoint (both paths for compatibility). Registered here on
 	// s.router BEFORE the /api/* redirect middleware (below) so they keep

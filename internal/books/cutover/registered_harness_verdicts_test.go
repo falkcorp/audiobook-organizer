@@ -44,7 +44,9 @@ import (
 // direction: a fix that makes a cell match R0 again must delete its row.
 //
 // A core-native key (corekey:...) is held to its abk_ twin's verdict: it mismatches
-// exactly where its twin does, and the row lists the twin only.
+// exactly where its twin does, and the row lists the twin only. The exception is a
+// route whose permission a core-minted key can lack while its imported twin holds it
+// ambiently (GET /metrics, core:metrics.read): that row names the corekey cells.
 //
 // The routes the flip deletes (registeredDeletedAtFlip) are not swept: no pattern
 // matches them, so a 404 would read as the letter A and compare nothing. They are
@@ -108,6 +110,8 @@ var verdictRows = []verdictRow{
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "GET", Route: "/metrics", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
+	{Method: "GET", Route: "/metrics", Class: classKnown, Principals: []string{"corekey:admin:settings", "corekey:admin:users", "corekey:admin:view", "corekey:custom-all:empty", "corekey:custom-all:every", "corekey:custom-subset:empty", "corekey:editor:empty", "corekey:editor:every", "corekey:editor:view", "corekey:viewer:empty", "corekey:viewer:every", "corekey:viewer:view"},
+		Why: "F8-04a brief, blocker 10: the kernel /metrics mount requires core:metrics.read, which a core-minted key holds only when minted with it (its imported abk_ twin keeps the ambient scope); the prod scrape key's scope is an owner check at deploy"},
 	{Method: "PATCH", Route: "/api/v1/audiobooks/:id/status", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "PATCH", Route: "/api/v1/books/:id/status", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},

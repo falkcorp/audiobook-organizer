@@ -33,7 +33,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oklog/ulid/v2"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -71,7 +70,7 @@ func newTestServer(t testing.TB, store database.Store) *Server {
 func attachTestMetrics(t testing.TB, s *Server) *prometheus.Registry {
 	t.Helper()
 	reg := prometheus.NewRegistry()
-	if err := s.AttachMetrics(reg, reg, promhttp.HandlerFor(reg, promhttp.HandlerOpts{})); err != nil {
+	if err := s.AttachMetrics(reg, reg); err != nil {
 		t.Fatalf("attach a test metrics registry: %v", err)
 	}
 	return reg

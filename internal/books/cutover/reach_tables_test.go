@@ -244,6 +244,9 @@ var (
 		"DELETE /api/v1/backup/:filename",
 		"GET /", // the SPA handler, outside the manifest (served by the embedded frontend)
 		"GET /api/v1/backup/list",
+		// The metrics flip (F8-04a) deleted the gin /metrics route; the
+		// kernel's Router.Infra mount serves it, outside the manifest.
+		"GET /metrics",
 		"POST /api/v1/backup/create",
 		"POST /api/v1/backup/restore",
 	}
