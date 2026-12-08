@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/path_update_target_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 0b4d6f2e-8a31-4c75-9e10-d3a5c7b92f48
-// last-edited: 2026-11-22
+// last-edited: 2026-12-08
 
 package deluge
 

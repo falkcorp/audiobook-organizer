@@ -1,7 +1,7 @@
 // file: internal/arch/outbox_consumers_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: d3a8f5c1-6e24-4b97-a1c0-8f2b9e47d605
-// last-edited: 2026-11-22
+// last-edited: 2026-12-08
 
 package arch
 

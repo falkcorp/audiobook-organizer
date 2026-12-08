@@ -1,7 +1,7 @@
 // file: internal/books/cutover/registered_harness_eventstream_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 8a4f1c76-3e59-4d02-b9a7-5c1e0d6f2b83
-// last-edited: 2026-11-22
+// last-edited: 2026-12-08
 
 package cutover_test
 

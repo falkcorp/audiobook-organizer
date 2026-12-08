@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/run_redaction_wire_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 2f8a6c1d-9b34-4e75-a0d8-5c3e7b12f946
-// last-edited: 2026-11-22
+// last-edited: 2026-12-08
 
 package taskhttp
 
@@ -81,7 +81,11 @@ func TestRunRedaction_SameOnStreamAndREST(t *testing.T) {
 			if err := json.Unmarshal(tasks.RunChangedTopicSpec().Redact(p.Perms, raw), &stream); err != nil {
 				t.Fatal(err)
 			}
-			delete(rest, "blocked_by") // REST only: see wireRunKeys
+			// REST only: blocked_by (see wireRunKeys), and runDTO's notify and
+			// error (dto.go), which the stream does not carry.
+			delete(rest, "blocked_by")
+			delete(rest, "notify")
+			delete(rest, "error")
 			want := slices.Clone(wireRunKeys)
 			if c.full {
 				want = append(want, "current", "message")
