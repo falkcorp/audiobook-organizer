@@ -467,6 +467,10 @@ jobs:
       - name: Generate the production-shaped store and measure the boot
         env:
           R2_SHAPED_OUT: ${{ runner.temp }}/r2-shaped-out
+          # The generator's cell only: the full-size first boot is the tasks
+          # flip's one-time M4 migration, timed nightly and by the prod-copy
+          # rehearsal (owner, 2026-12-08). See the script's header.
+          R2_SHAPED_SCOPE: gate
         run: scripts/ci/run_production_shaped_store.sh
 
       - name: Upload boot_time.json
