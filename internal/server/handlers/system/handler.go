@@ -23,9 +23,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
-	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -33,20 +30,15 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/policy"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
-	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 	"github.com/falkcorp/mediacore/health"
-	"github.com/falkcorp/mediacore/library"
-	"github.com/falkcorp/mediacore/storage/restorejournal"
 	"github.com/gin-gonic/gin"
 )
 
@@ -119,42 +111,6 @@ type Handler struct {
 	// repairs.apply) the caller may see in GET /dashboard's recent_operations.
 	// Unset (nil) hides every Repairs operation: see WithRepairsOpAccess.
 	repairsAccess *opaccess.Repairs
-
-	// annDiverged marks the live HNSW vector store diverged
-	// (database.SnapshotDivergence) so this run's stop writes no clean-stop
-	// marker. RestoreBackup calls it: see WithANNSnapshotDivergence.
-	annDiverged func(reason string)
-	// restoreStager yields, at request time, the stager POST /backup/restore
-	// stages through. Nil, or a provider yielding nil, answers 503. See
-	// WithRestoreStager.
-	restoreStager func() RestoreStager
-}
-
-// RestoreStager stages a backup restore in the journaled swap and asks for
-// the restart that applies it (05-backup §5B.3.4, release R1's form):
-// internal/books implements it over backup.StageRestore and the kernel's
-// Deps.RequestRestart.
-type RestoreStager interface {
-	// StageRestore stages a restore of the archive filename in backupDir
-	// (matched against the directory's listing) and returns what it
-	// staged; verify requires the archive's checksum sidecar. diverged runs
-	// once every check passed, before the HNSW clean-stop marker beside the
-	// live store is discarded and before the intent is written: the
-	// handler's mark that keeps this run's stop, the restart that applies
-	// the restore, from writing a new marker for the rows the swap replaces
-	// (markANNSnapshotDiverged). A refused restore never runs it.
-	StageRestore(ctx context.Context, backupDir, filename string, verify bool, requestedBy string, diverged func()) (backup.StagedRestore, error)
-	// RequestRestart asks the service to stop and exit 75, so the service
-	// manager starts it again and the boot applies the staged restore.
-	RequestRestart(reason string)
-}
-
-// WithRestoreStager installs the provider of POST /backup/restore's stager.
-// Lazy, as WithPostureTokens is: books installs it once the App exists,
-// after the handlers are wired.
-func (h *Handler) WithRestoreStager(f func() RestoreStager) *Handler {
-	h.restoreStager = f
-	return h
 }
 
 // WithRepairsOpAccess installs the check that keeps a Repairs operation out of
@@ -258,18 +214,6 @@ func SnapshotPostureTokens(s health.Snapshot) []PostureToken {
 		}
 	}
 	return out
-}
-
-// WithANNSnapshotDivergence installs fn, which marks the live HNSW vector
-// store diverged. POST /backup/restore calls it because extraction writes
-// Pebble files directly, behind the GatedDB whose writes the store counts
-// against its clean-stop marker: without it, a run that restores and then
-// stops quietly writes a marker, and the next boot trusts the old graph for
-// the restored rows. A setter for the same reason as WithRepairsOpAccess;
-// TestRestoreBackup_NoCleanStopMarkerAfterARestore pins the server's wiring.
-func (h *Handler) WithANNSnapshotDivergence(fn func(reason string)) *Handler {
-	h.annDiverged = fn
-	return h
 }
 
 // DegradedSource reports the fixed tokens of startup steps that failed but
@@ -698,247 +642,6 @@ func (h *Handler) HandleEvents(c *gin.Context) {
 		return
 	}
 	hub.HandleSSE(c)
-}
-
-// CreateBackup creates a database backup. Implements POST /backup/create.
-func (h *Handler) CreateBackup(c *gin.Context) {
-	// max_backups drives backup ROTATION, which deletes. A malformed body left it
-	// nil, DefaultBackupConfig()'s retention was used instead of the caller's, and
-	// rotation could then delete backups the caller had explicitly asked to keep.
-	// A silently-substituted retention count is data-loss-adjacent, so an
-	// unreadable body is refused. An absent body still means "use the default",
-	// which is the documented behaviour of this endpoint.
-	var req struct {
-		MaxBackups *int `json:"max_backups"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
-		httputil.RespondWithBadRequest(c, "invalid request body: "+err.Error())
-		return
-	}
-
-	backupConfig := backup.DefaultBackupConfig()
-	if req.MaxBackups != nil {
-		backupConfig.MaxBackups = *req.MaxBackups
-	}
-	backupConfig.MaxTotalBytes = backup.ResolveMaxTotalBytes(config.AppConfig.BackupMaxTotalBytes)
-	backupConfig.Compression = config.AppConfig.BackupCompression
-	backupConfig.CompressionLevel = config.AppConfig.BackupCompressionLevel
-
-	// Get database path and type from app config
-	dbPath := config.AppConfig.DatabasePath
-	dbType := config.AppConfig.DatabaseType
-
-	// Resolve backup dir relative to database directory so it's always absolute
-	backupConfig.BackupDir = backup.ResolveDir(config.AppConfig.BackupDir, dbPath)
-
-	var info *backup.BackupInfo
-	var err error
-	// Only use the Checkpointable (Pebble-native) path when the configured DB
-	// type is pebble. For sqlite (or any other type), fall through to the
-	// file-copy path so the source-path existence check runs and returns an
-	// appropriate error when the DB file is missing.
-	if store := h.resolveStore(); store != nil && dbType == "pebble" {
-		// database.AsCapability, NOT a bare `store.(backup.Checkpointable)`.
-		// The production store is wrapped by the search-index decorator, whose
-		// method set does not include Checkpoint, so a bare assertion fails and
-		// silently drops to the live-directory walk that races Pebble
-		// compaction. Same shape as the version-group backfill bug (PR #2295).
-		if cp, ok := database.AsCapability[backup.Checkpointable](store); ok {
-			info, err = backup.CreateBackupWithCheckpoint(cp, dbPath, dbType, backupConfig)
-		} else {
-			slog.Warn("backup: store does not expose Checkpoint, falling back to a live-directory archive",
-				"store_type", fmt.Sprintf("%T", store))
-			info, err = backup.CreateBackup(dbPath, dbType, backupConfig)
-		}
-	} else {
-		info, err = backup.CreateBackup(dbPath, dbType, backupConfig)
-	}
-	if err != nil {
-		httputil.InternalError(c, "failed to create backup", err)
-		return
-	}
-
-	httputil.RespondWithOK(c, info)
-}
-
-// ListBackups lists all available backups. Implements GET /backup/list.
-func (h *Handler) ListBackups(c *gin.Context) {
-	backupConfig := backup.DefaultBackupConfig()
-	backupConfig.BackupDir = backup.ResolveDir(config.AppConfig.BackupDir, config.AppConfig.DatabasePath)
-
-	// Checksums are OPT-IN because computing them reads every byte of every
-	// archive. Measured on production 2026-08-29, with ~16 GB of archives this
-	// endpoint did not respond within two minutes; at the sizes this application
-	// produces, hashing on every list makes the backup screen unusable.
-	//
-	// A caller that actually wants to verify integrity asks for it, and accepts
-	// the wait. The default answer to "what backups exist" must be cheap.
-	var (
-		backups []backup.BackupInfo
-		err     error
-	)
-	if c.Query("checksums") == "true" {
-		backups, err = backup.ListBackupsWithChecksums(backupConfig.BackupDir)
-	} else {
-		backups, err = backup.ListBackups(backupConfig.BackupDir)
-	}
-	if err != nil {
-		httputil.InternalError(c, "failed to list backups", err)
-		return
-	}
-
-	// Ensure we never return null - always return empty array
-	if backups == nil {
-		backups = []backup.BackupInfo{}
-	}
-
-	httputil.RespondWithOK(c, gin.H{
-		"backups": backups,
-		"count":   len(backups),
-	})
-}
-
-// RestoreBackup stages a restore of a backup. Implements POST
-// /backup/restore.
-//
-// A restore never extracts over the running store any more (09 §9.1; R1-25):
-// the archive is extracted into the journaled swap's staging directory and
-// staged as a KindArchive intent (backup.StageRestore through the books
-// stager), the request is answered 202 with restart_required, and then the
-// service is asked to restart (exit 75). The swap runs at the next boot,
-// before the store opens. target_path is refused: a restore into another
-// directory runs offline (storage restore-offline --into).
-//
-// Errors: 403 operator_only_until_owner_set under core identity while no owner
-// is set (nothing is staged); 400 for a target_path or for verify=true on an archive without a
-// checksum sidecar (backup.ErrVerificationUnsupported); 404 for an archive
-// not in the backup directory; 409 for an archive whose sidecar disagrees
-// (backup.ErrChecksumMismatch) or a restore or reset already staged or in
-// flight (restorejournal.ErrSwapPending); 422 for a swap whose renames the
-// filesystem would refuse (restorejournal.ErrRenameRefused,
-// ErrTargetsRefused); 503 when this process has no stager; 500 otherwise.
-// Nothing is staged on any error.
-func (h *Handler) RestoreBackup(c *gin.Context) {
-	// Under core identity, while no owner is set, restoring through the API is
-	// refused to every caller: a restored database carries the stored settings
-	// that decide who the owner is, which are operator-only until an owner
-	// exists. Checked before the body is read and before anything is staged, so
-	// a refused request changes nothing. The operator restores on the server. A
-	// HEAD build (no Identity) is never refused here.
-	if legacyauth.OperatorOnlyUntilOwnerSet(c.Request.Context()) {
-		httputil.RespondWithError(c, http.StatusForbidden, legacyauth.OperatorOnlyRestoreMessage, legacyauth.OperatorOnlyCode)
-		return
-	}
-	var req struct {
-		BackupFilename string `json:"backup_filename" binding:"required"`
-		TargetPath     string `json:"target_path"`
-		Verify         bool   `json:"verify"`
-	}
-
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httputil.RespondWithBadRequest(c, err.Error())
-		return
-	}
-	if req.TargetPath != "" {
-		httputil.RespondWithBadRequest(c, "target_path is not supported: a restore replaces the served database at the next restart; "+
-			"to restore into another directory, stop the service and run `audiobook-organizer storage restore-offline --archive <file> --into <dir>`")
-		return
-	}
-	var stager RestoreStager
-	if h.restoreStager != nil {
-		stager = h.restoreStager()
-	}
-	if stager == nil {
-		httputil.RespondWithServiceUnavailable(c, "restore is not available in this process")
-		return
-	}
-
-	backupDir := backup.ResolveDir(config.AppConfig.BackupDir, config.AppConfig.DatabasePath)
-	requestedBy := "api"
-	if u, ok := servermiddleware.CurrentUser(c); ok && u != nil {
-		requestedBy = "user:" + u.Username
-	}
-	// The filename is only ever a lookup key in the backup directory's
-	// listing (backup.StageRestore's lookupArchive; CodeQL go/path-injection).
-	staged, err := stager.StageRestore(c.Request.Context(), backupDir, library.SanitizeFilename(req.BackupFilename), req.Verify, requestedBy,
-		h.markANNSnapshotDiverged)
-	if err != nil {
-		switch {
-		// An archive a backup this program wrote never is (an entry that
-		// climbs out of the target, one in an HNSW snapshot directory):
-		// refused before anything is extracted, a 400 as HEAD's in-place
-		// restore answered (R1-15). An empty or truncated archive stays a
-		// 500, as it was there: the backup itself is broken.
-		case errors.Is(err, backup.ErrVerificationUnsupported),
-			errors.Is(err, backup.ErrArchiveEntryEscapes),
-			errors.Is(err, backup.ErrArchiveCarriesHNSWSnapshot):
-			httputil.RespondWithBadRequest(c, err.Error())
-		case errors.Is(err, os.ErrNotExist):
-			httputil.RespondWithNotFound(c, "backup", req.BackupFilename)
-		case errors.Is(err, backup.ErrChecksumMismatch), errors.Is(err, restorejournal.ErrSwapPending):
-			httputil.RespondWithConflict(c, err.Error())
-		case errors.Is(err, restorejournal.ErrRenameRefused), errors.Is(err, restorejournal.ErrTargetsRefused):
-			httputil.RespondWithError(c, http.StatusUnprocessableEntity, err.Error(), "restore_refused")
-		default:
-			httputil.InternalError(c, "failed to stage the restore", err)
-		}
-		return
-	}
-
-	// "verified" is whether the archive was checked against its checksum
-	// sidecar: always with verify=true (StageRestore refuses otherwise), and
-	// without it whenever the archive has a sidecar.
-	httputil.RespondWithSuccess(c, http.StatusAccepted, gin.H{
-		"message":          "restore staged; the service restarts now to apply it",
-		"restart_required": true,
-		"restore_id":       staged.ID,
-		"verified":         staged.Verified,
-		"verify_requested": req.Verify,
-	})
-	// After the answer is written: the restart's stop drains the listener
-	// within the shutdown budget, so the 202 reaches the client.
-	stager.RequestRestart("restore " + staged.ID + " staged")
-}
-
-// annRestoreReason is the divergence reason a restore gives the HNSW store.
-const annRestoreReason = "a backup restore is staged, and the next boot swaps in database files the write gate does not see"
-
-// markANNSnapshotDiverged stops this run's stop from vouching for the HNSW
-// snapshot once a restore is staged (R1-15 round-2 review B1, round-3 B1-r3
-// for when; R1-25 for the staged restore). The stager runs it once every
-// check passed, before it discards the marker on disk and writes the
-// intent: the restart that applies the restore stops this run, and a quiet
-// stop would otherwise write a new marker, which the boot after the swap
-// would take as vouching for the restored rows. A restore whose intent
-// write then fails leaves the mark; its cost is one boot that reconciles
-// the snapshot instead of trusting it.
-func (h *Handler) markANNSnapshotDiverged() {
-	if h.annDiverged != nil {
-		h.annDiverged(annRestoreReason)
-	}
-}
-
-// DeleteBackup deletes a backup file. Implements DELETE /backup/:filename.
-func (h *Handler) DeleteBackup(c *gin.Context) {
-	filename := c.Param("filename")
-	if filename == "" {
-		httputil.RespondWithBadRequest(c, "filename required")
-		return
-	}
-
-	backupConfig := backup.DefaultBackupConfig()
-	backupConfig.BackupDir = backup.ResolveDir(config.AppConfig.BackupDir, config.AppConfig.DatabasePath)
-	filename = library.SanitizeFilename(filename)
-
-	// DeleteBackupIn (not DeleteBackup): filename is only ever used as a
-	// directory-listing lookup key (CodeQL go/path-injection), as in the
-	// restore stager's backup.StageRestore above.
-	if err := backup.DeleteBackupIn(backupConfig.BackupDir, filename); err != nil {
-		httputil.InternalError(c, "failed to delete backup", err)
-		return
-	}
-
-	httputil.RespondWithOK(c, gin.H{"message": "backup deleted successfully"})
 }
 
 // RecentOperationsWindow is how many of the newest operations GET /dashboard

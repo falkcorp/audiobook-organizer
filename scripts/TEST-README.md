@@ -172,10 +172,10 @@ cat test-results.json
 
 **Backups:**
 
-- `GET /api/v1/backup/list` - List backups
-- `POST /api/v1/backup/create` - Create backup
-- `POST /api/v1/backup/restore` - Restore backup
-- `DELETE /api/v1/backup/:filename` - Delete backup
+- `GET /api/core/v1/backups` - List backups
+- `POST /api/core/v1/backups` - Create backup (starts a `core.backup.create` run)
+- `POST /api/core/v1/backups/{id}/restore` - Restore backup
+- `DELETE /api/core/v1/backups/{id}` - Delete backup
 
 **Metadata:**
 

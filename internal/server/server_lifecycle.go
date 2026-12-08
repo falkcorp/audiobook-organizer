@@ -294,23 +294,6 @@ func (s *Server) configFirstRun() bool {
 	return err == nil && n == 0
 }
 
-// SetRestoreStager installs POST /backup/restore's stager (05-backup
-// §5B.3.4; R1-25): internal/books hands it one over the App's state
-// directory, store path and restart request once New has returned. Until
-// then the route answers 503 and nothing is staged.
-func (s *Server) SetRestoreStager(st systemhandlers.RestoreStager) {
-	s.restoreStager.Store(&st)
-}
-
-// currentRestoreStager is the system handler's lazy provider: the stager
-// SetRestoreStager installed, nil before.
-func (s *Server) currentRestoreStager() systemhandlers.RestoreStager {
-	if st := s.restoreStager.Load(); st != nil {
-		return *st
-	}
-	return nil
-}
-
 // startupDegradedSource is /health's lazy provider for its fixed degraded
 // tokens, called once per probe: the degraded startup-step tokens of the
 // runner Start stored, plus basic_gate_no_password while the Basic gate is
@@ -2019,14 +2002,15 @@ func (s *Server) markHNSWCleanStop(abandoned []string) {
 	}
 }
 
-// markHNSWSnapshotDiverged marks the HNSW vector store diverged
+// MarkHNSWSnapshotDiverged marks the HNSW vector store diverged
 // (database.SnapshotDivergence), so this run's stop writes no clean-stop
-// marker. The system handler's restore stager calls it once a staged
-// restore passed its checks, before the intent: the next boot swaps in
-// Pebble files behind the GatedDB the store counts writes through (R1-15
-// round-2 review, B1; R1-25 for the staged restore). Resolved at call time:
-// the container is the one the server holds when the restore is staged.
-func (s *Server) markHNSWSnapshotDiverged(reason string) {
+// marker. Books' before-stage step of core backup calls it once a staged
+// restore passed the swapper's checks, before the intent: the next boot swaps
+// in Pebble files behind the GatedDB the store counts writes through (R1-15
+// round-2 review, B1; R1-25 and F8-04a for the staged restore). Resolved at
+// call time: the container is the one the server holds when the restore is
+// staged.
+func (s *Server) MarkHNSWSnapshotDiverged(reason string) {
 	if s.container == nil {
 		return
 	}

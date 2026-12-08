@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,13 +40,13 @@ const liveRestoreEnv = "BOOKS_TEST_LIVE_RESTORE"
 
 // liveRestoreArgs is what the parent hands the serving child.
 type liveRestoreArgs struct {
-	Test, State, Path, Root, File, Served string
+	Test, State, Path, Root, File, ArchiveID, Served string
 }
 
 // TestLiveRestoreStagesAndExits75 (05-backup §5B.3.4; 06 §6.5.2 "Restart
-// request"; R1-25 Goal item 3), end to end over ABO on disk: a serving ABO
-// answers POST /api/v1/backup/restore with 202 and restart_required, and the
-// process then exits 75 on its own, with the store it served left in place
+// request"; R1-25 Goal item 3; F8-04a), end to end over ABO on disk: a serving
+// ABO answers core's POST /api/core/v1/backups/{id}/restore (restart: true)
+// with 202 and restart_required, and the process then exits 75 on its own, with the store it served left in place
 // and the restore staged in the one slot under this binary's ID, the live
 // install ID and the archive's checksum; the HNSW clean-stop marker of the
 // store being replaced is gone. The next boot applies the swap before the
@@ -72,8 +73,9 @@ func TestLiveRestoreStagesAndExits75(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(h.marker), 0o700))
 	require.NoError(t, os.WriteFile(h.marker, nil, 0o600))
 
+	archiveID := string(corebackup.LegacyArchiveID(info.Filename, info.Checksum))
 	a := liveRestoreArgs{Test: t.Name(), State: h.state, Path: h.path, Root: elsewhere, File: info.Filename,
-		Served: filepath.Join(t.TempDir(), "served")}
+		ArchiveID: archiveID, Served: filepath.Join(t.TempDir(), "served")}
 	raw, err := json.Marshal(a)
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
@@ -86,8 +88,9 @@ func TestLiveRestoreStagesAndExits75(t *testing.T) {
 	require.Equal(t, 75, exit.ExitCode(), "the serving child's exit status:\n%s", out)
 	served, err := os.ReadFile(a.Served)
 	require.NoError(t, err, "the child never answered the restore:\n%s", out)
-	id, ok := strings.CutPrefix(string(served), "202 ")
+	servedID, ok := strings.CutPrefix(string(served), "202 ")
 	require.True(t, ok, "the restore's answer: %s\n%s", served, out)
+	require.Equal(t, archiveID, servedID, "the restore staged another archive")
 
 	st := h.slot()
 	require.True(t, st.Busy(), "nothing staged after the restore's restart")
@@ -99,9 +102,9 @@ func TestLiveRestoreStagesAndExits75(t *testing.T) {
 	require.NoError(t, json.Unmarshal(b, &in))
 	build, err := app.BinaryID(app.Options{Version: telemetry.Version()})
 	require.NoError(t, err)
-	assert.Equal(t, id, in.ID)
+	id := in.ID
 	assert.Equal(t, restorejournal.KindArchive, in.Kind)
-	assert.Equal(t, string(corebackup.LegacyArchiveID(info.Filename, info.Checksum)), in.ArchiveID)
+	assert.Equal(t, archiveID, in.ArchiveID)
 	assert.NotEmpty(t, in.Staging, "the intent names no staging directory (core's identity boot reads it)")
 	assert.NotEmpty(t, in.ManifestSHA256, "the intent names no manifest hash (core's identity boot reads it)")
 	assert.Equal(t, build, in.StagedByBuild)
@@ -179,21 +182,24 @@ func liveRestoreChild(t *testing.T, a liveRestoreArgs) {
 	r.app.Handler().ServeHTTP(grantRec, grant)
 	require.Equal(t, http.StatusOK, grantRec.Code, grantRec.Body.String())
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/backup/restore", strings.NewReader(fmt.Sprintf(`{"backup_filename":%q,"verify":true}`, a.File)))
+	// A legacy archive predates provenance, so its restore is a foreign one
+	// (core:admin on top of the owner); restart asks the kernel to apply it.
+	req := httptest.NewRequest(http.MethodPost, "/api/core/v1/backups/"+url.PathEscape(a.ArchiveID)+"/restore",
+		strings.NewReader(`{"foreign":true,"restart":true}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "192.0.2.10:41000"
 	req.Header.Set(cfaccess.CFAccessHeader, "owner")
 	w := httptest.NewRecorder()
 	r.app.Handler().ServeHTTP(w, req)
 	var resp struct {
-		Data struct {
-			RestartRequired bool   `json:"restart_required"`
-			RestoreID       string `json:"restore_id"`
-		} `json:"data"`
+		Pending struct {
+			ArchiveID string `json:"archive_id"`
+		} `json:"pending"`
+		RestartRequired bool `json:"restart_required"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &resp)
-	answer := fmt.Sprintf("%d %s", w.Code, resp.Data.RestoreID)
-	if w.Code != http.StatusAccepted || !resp.Data.RestartRequired {
+	answer := fmt.Sprintf("%d %s", w.Code, resp.Pending.ArchiveID)
+	if w.Code != http.StatusAccepted || !resp.RestartRequired {
 		answer = fmt.Sprintf("%d %s", w.Code, w.Body.String())
 	}
 	require.NoError(t, os.WriteFile(a.Served, []byte(answer), 0o600))

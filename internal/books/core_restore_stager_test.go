@@ -8,11 +8,14 @@ package books
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,6 +41,152 @@ import (
 // restoreStager's backup.StageRestore makes (ValidateTargets, the rename
 // pre-check, CreateIntent), and the Service's own audit and journal are left
 // out (the keyring is empty, the markers are fixed).
+
+// coreRestorer is the part of core's backup Service the stager uses (F8-04a
+// G2): the catalogue, to name an archive file by its ID, and the staged
+// restore.
+type coreRestorer interface {
+	List(ctx context.Context) ([]corebackup.Archive, error)
+	StageRestore(ctx context.Context, id corebackup.ArchiveID, o corebackup.RestoreOptions) (corebackup.PendingRestore, error)
+}
+
+var _ coreRestorer = (*corebackup.Svc)(nil)
+
+// coreRestoreStager is restoreStager over core's backup Service (F8-04a: the
+// restore stager's re-point), with the same contract at the handler's seam
+// (system.RestoreStager): stage the archive file filename of the backup
+// directory in the one journaled swap slot, touching neither the live store
+// nor its settings, and let the handler ask for the restart (RequestRestart).
+//
+// Since the flip (F8-04a) it is a test driver, not production code: the live
+// restore is core's route, which stages through the kernel's swapper with
+// books' step installed for every restore (app.Options.BackupBeforeStage,
+// restoreBeforeStage). This drives the same Service with the same step through
+// the per-request hook (corebackup.WithBeforeStage), which the Service runs in
+// the same place (after the swapper's refusals, before its create), so the
+// restore tests below keep exercising books' step over the real Service.
+//
+// What the Service now owns, that restoreStager passed per call: the state
+// directory and store path, the binary ID and the live store's install ID (the
+// intent's StagedByBuild and InstallID: backup.Options.BuildID and .Store), the
+// legacy sidecar suffixes (the swapper derives them from the owners' specs),
+// the open-with-this-build check (Options.Inspector) and the rename pre-check
+// (the swapper's CheckStage). What this adds to it: the books-only HNSW
+// ordering below.
+//
+// The caller's authority is not this type's to give. Core refuses every
+// restore whose context carries no RestoreProof with Owner, and a foreign one
+// (every legacy archive: it has no provenance) without Admin too
+// (authorizeRestore). The handler establishes the proof after its own guards
+// (interactive session, owner assurance) and puts it on the context it passes
+// here, as the route of core/internal/backuphttp does; this type neither mints
+// nor widens one.
+type coreRestoreStager struct {
+	svc     coreRestorer
+	dir     string // the backup directory svc serves; a call for another is refused
+	dbPath  string // the live store, whose HNSW clean-stop marker is discarded
+	restart func(reason string)
+}
+
+// stagedRestore is what the driver staged: the intent's ID (restore/<ID>/ under
+// the state directory), the archive's path, core's catalogue ID for it, and
+// whether it was checked against its checksum sidecar. It is the shape HEAD's
+// stager (internal/backup.StageRestore, deleted at the backup flip) answered.
+type stagedRestore struct {
+	ID, Archive, ArchiveID string
+	Verified               bool
+}
+
+// StageRestore stages the archive filename in backupDir.
+//
+// Differences a caller can see, against restoreStager: the ArchiveID of the
+// result is core's catalogue ID ("legacy-<stem>" for a legacy archive, the
+// manifest's ID for a mediacore-backup/1 one), not the file's SHA-256; the
+// error for an unknown file is still os.ErrNotExist, but the other refusals are
+// core's sentinels (ErrChecksumMismatch, ErrBackupInProgress for a restore
+// racing another one through the same Service, ...), which the handler maps in
+// the fold; and the intent's RequestedBy is the Service's Actor(ctx), not
+// requestedBy.
+func (s coreRestoreStager) StageRestore(ctx context.Context, backupDir, filename string, verify bool, _ string, diverged func()) (stagedRestore, error) {
+	// A Service lists one directory. Staging from another would stage an
+	// archive no catalogue vouches for, so refuse rather than guess.
+	if filepath.Clean(backupDir) != filepath.Clean(s.dir) {
+		return stagedRestore{}, fmt.Errorf("books: restore: %q is not the backup directory the Service serves", backupDir)
+	}
+	list, err := s.svc.List(ctx)
+	if err != nil {
+		return stagedRestore{}, err
+	}
+	i := slices.IndexFunc(list, func(a corebackup.Archive) bool { return a.Name == filename })
+	if i < 0 {
+		return stagedRestore{}, fmt.Errorf("books: restore: no archive %q: %w", filename, os.ErrNotExist)
+	}
+	a := list[i]
+
+	opts := corebackup.RestoreOptions{
+		// A legacy archive predates provenance and an imported one is not this
+		// install's: both are foreign restores, which is Admin on top of Owner.
+		// An archive this install made needs neither.
+		Foreign: a.Provenance != corebackup.Own,
+		Verify:  corebackup.VerifyOpen,
+	}
+	if !verify {
+		// restoreStager's verify=false still checked an archive that has a
+		// checksum sidecar and staged one that has none unchecked: core's
+		// checksum level with AllowWeakVerify is exactly that.
+		opts.Verify, opts.AllowWeakVerify = corebackup.VerifyChecksum, true
+	}
+
+	// Once every check passed, before the intent: first the live HNSW store is
+	// marked diverged, so this run's stop (the restart that applies the
+	// restore) writes no clean-stop marker for the rows the swap replaces; then
+	// the marker on disk goes (the offline commands' BeforeSwap), so the boot
+	// after the swap reconciles the vector graph. In that order, so no stop
+	// between the two can write the marker again. The Service runs the hook
+	// after the swapper's own refusals and before its create (backup.BeforeStage),
+	// or refuses the context (ErrBeforeStageUnsupported): a refused restore runs
+	// neither step, and a staged one always ran both.
+	var in restorejournal.Intent
+	step := restoreBeforeStage(s.dbPath, diverged)
+	ctx = corebackup.WithBeforeStage(ctx, func(ctx context.Context, intent restorejournal.Intent) error {
+		in = intent
+		return step(ctx, intent)
+	})
+	pr, err := s.svc.StageRestore(ctx, a.ID, opts)
+	if err != nil {
+		return stagedRestore{}, err
+	}
+	if in.ID == "" {
+		// Unreachable while the Service wraps its Stager: it staged, so the
+		// hook ran. Were it not, the restart would apply a restore whose
+		// clean-stop marker was never discarded.
+		return stagedRestore{}, errors.New("books: restore: staged without the before-stage step; the Service's Stager did not run it")
+	}
+	path := filepath.Join(s.dir, a.Name)
+	return stagedRestore{
+		ID: in.ID, Archive: path, ArchiveID: string(pr.ArchiveID),
+		Verified: verify || hasChecksumSidecar(path),
+	}, nil
+}
+
+// hasChecksumSidecar reports whether the archive at path has a checksum
+// sidecar: what "verified" meant for a restore that did not ask to verify.
+func hasChecksumSidecar(path string) bool {
+	fi, err := os.Lstat(path + corebackup.ChecksumSidecar)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// RequestRestart asks the kernel to restart the app (Lifecycle.RequestRestart:
+// the stop order, then exit 75).
+func (s coreRestoreStager) RequestRestart(reason string) { s.restart(reason) }
+
+// legacySidecarSuffixes are books' LegacyGuard sidecar suffixes, the live
+// store's sidecars the swap sets aside with it (the kernel's swapper derives
+// the same list from its owners' specs; books is ABO's one owner with a
+// guard, whose SidecarSuffix is database.StorageFormatSidecarSuffix).
+func legacySidecarSuffixes() []string {
+	return []string{database.StorageFormatSidecarSuffix}
+}
 
 // checkedSlotStager is a corebackup.CheckedStager over the one swap slot: its
 // CheckStage is the refusals a stage makes before it writes, and its Stage is
@@ -94,22 +243,45 @@ func flipOwners() []storage.OwnerSpec {
 // restart that only counts.
 func (h *offlineABO) coreStager(restarts *int, stager corebackup.Stager) coreRestoreStager {
 	h.t.Helper()
+	return newCoreRestoreStager(h.t, coreStagerSite{dir: backup.ResolveDir("", h.path), stateDir: h.state, dbPath: h.path},
+		stager, func(string) { *restarts++ })
+}
+
+// coreStagerSite is where a test's core restore runs: the backup directory the
+// Service lists, the swap slot's state directory and the live store, with the
+// binary ID the intent is staged under and the Service's clock (both zero: the
+// running binary's and the wall clock).
+type coreStagerSite struct {
+	dir, stateDir, dbPath string
+	buildID               string
+	clock                 func() time.Time
+}
+
+// newCoreRestoreStager is the books stager over a core backup Service built for
+// site, as the kernel builds it (the flip's owners, the legacy keyring and
+// markers, books' archive prefix), staging into stager (nil: the swap slot).
+func newCoreRestoreStager(t testing.TB, site coreStagerSite, stager corebackup.Stager, restart func(string)) coreRestoreStager {
+	t.Helper()
 	build, err := app.BinaryID(app.Options{Version: telemetry.Version()})
-	require.NoError(h.t, err)
+	require.NoError(t, err)
+	staged := build
+	if site.buildID != "" {
+		staged = site.buildID
+	}
 	owners := flipOwners()
-	dir := backup.ResolveDir("", h.path)
 	if stager == nil {
-		stager = checkedSlotStager{stateDir: h.state, suffixes: legacySidecarSuffixes()}
+		stager = checkedSlotStager{stateDir: site.stateDir, suffixes: legacySidecarSuffixes()}
 	}
 	svc, err := corebackup.New(corebackup.Options{
-		AppID: AppID, AppVersion: telemetry.Version(), CoreVersion: "test", BuildID: build,
-		Prefix: archivePrefix, Dir: dir, StateDir: h.state, DBPath: h.path,
+		AppID: AppID, AppVersion: telemetry.Version(), CoreVersion: "test", BuildID: staged,
+		Prefix: archivePrefix, Dir: site.dir, StateDir: site.stateDir, DBPath: site.dbPath,
 		Owners: owners, Keyring: legacyKeys{}, Markers: legacyMarkers{}, Stager: stager,
 		Settings:  legacySettings,
 		Inspector: &corebackup.StorageInspector{Base: storage.OpenOptions{Owners: owners, Build: build}},
+		Clock:     site.clock,
 	})
-	require.NoError(h.t, err)
-	return coreRestoreStager{svc: svc, dir: dir, dbPath: h.path, restart: func(string) { *restarts++ }}
+	require.NoError(t, err)
+	return coreRestoreStager{svc: svc, dir: site.dir, dbPath: site.dbPath, restart: restart}
 }
 
 // makeArchive is HEAD's own archive of h's store (a legacy-abo/0 file with its
@@ -317,7 +489,7 @@ func TestCoreRestoreStager_NeverReportsARestoreStagedWithoutTheHook(t *testing.T
 	got, err := st.StageRestore(ownerProof(context.Background()), dir, "gotham.tar.gz", true, "user:alfred", func() { diverged++ })
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "before-stage")
-	assert.Equal(t, backup.StagedRestore{}, got)
+	assert.Equal(t, stagedRestore{}, got)
 	assert.Zero(t, diverged)
 }
 
@@ -534,4 +706,19 @@ func stageWithBooksCoreStager(t *testing.T, work, archive string) string {
 	require.Equal(t, build, in.StagedByBuild)
 	require.Equal(t, uint64(legacyJournalHead), in.OutgoingSeq, "the staged intent carries the live journal head")
 	return slot.Pending.ID
+}
+
+// itemElsewhere reports one item on another device than everything else, as
+// a sidecar on another filesystem than its set-aside directory.
+type itemElsewhere struct {
+	restorejournal.Probe
+	item string
+}
+
+func (p itemElsewhere) ItemDev(path string) (uint64, error) {
+	d, err := p.Probe.ItemDev(path)
+	if filepath.Clean(path) == p.item {
+		d++
+	}
+	return d, err
 }

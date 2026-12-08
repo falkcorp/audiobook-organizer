@@ -163,10 +163,11 @@ func aboCrashFixtures(t *testing.T) []crashmatrix.Fixture {
 }
 
 // aboRestoreFixture is a booted ABO store with an archive restore staged by
-// books' live restore stager (backup.StageRestore, as POST /backup/restore
-// stages it; R1-25): the archive is HEAD's backup of another booted ABO
-// store, and the intent is staged under buildID on the kit's clock, with
-// no staged record (the stager writes none; P0a writes it first). Under the
+// core's backup Service with books' before-stage step, as POST
+// /api/core/v1/backups/{id}/restore stages it since the backup flip (F8-04a;
+// R1-25 before it, through HEAD's stager): the archive is HEAD's backup of
+// another booted ABO store, and the intent is staged under buildID on the kit's
+// clock, with no staged record (the stager writes none; P0a writes it first). Under the
 // kit's binary ID the next boot swaps it in (TestInflightBeforeFirstRename's
 // ABO case: the matrix kills between every rename of the swap); under
 // another binary's it rejects it and the live store stays.
@@ -179,12 +180,9 @@ func aboRestoreFixture(t *testing.T, mk func(string, func(string)) crashmatrix.F
 	backups := filepath.Join(filepath.Dir(src.DBDir), "backups")
 	info, err := backup.CreateBackup(src.DBDir, "pebble", backup.BackupConfig{BackupDir: backups, MaxBackups: 5})
 	require.NoError(t, err)
-	_, err = backup.StageRestore(context.Background(), backup.StageRestoreOptions{
-		BackupDir: backups, Filename: info.Filename, Verify: true,
-		StateDir: f.StateDir, DBPath: f.DBDir, BuildID: buildID, RequestedBy: "user:alfred",
-		LegacySuffixes: legacySidecarSuffixes(), VerifyStore: database.VerifyStoreOpensWith(StandaloneOptions(database.StandaloneOptions{})), BeforeStage: database.DiscardHNSWCleanStop,
-		Now: crashmatrix.Now,
-	})
+	stager := newCoreRestoreStager(t, coreStagerSite{dir: backups, stateDir: f.StateDir, dbPath: f.DBDir, buildID: buildID, clock: crashmatrix.Now},
+		nil, func(string) {})
+	_, err = stager.StageRestore(ownerProof(context.Background()), backups, info.Filename, true, "user:alfred", nil)
 	require.NoError(t, err, "fixture %s: stage", name)
 	return f
 }

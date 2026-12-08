@@ -80,14 +80,13 @@ func TestIdentity_ValidateRefusesAPartialWiring(t *testing.T) {
 	full := adoptIdentity(t, []string{"library.view"}, nil, nil)
 	require.NoError(t, full.Validate())
 	for name, id := range map[string]*legacyauth.Identity{
-		"nil":             nil,
-		"no bridge":       {Compat: full.Compat, Client: full.Client, Refresh: full.Refresh, Access: full.Access, Admin: full.Admin, OwnerSet: full.OwnerSet},
-		"no compat":       {Bridge: full.Bridge, Client: full.Client, Refresh: full.Refresh, Access: full.Access, Admin: full.Admin, OwnerSet: full.OwnerSet},
-		"no client":       {Bridge: full.Bridge, Compat: full.Compat, Refresh: full.Refresh, Access: full.Access, Admin: full.Admin, OwnerSet: full.OwnerSet},
-		"no refresh":      {Bridge: full.Bridge, Compat: full.Compat, Client: full.Client, Access: full.Access, Admin: full.Admin, OwnerSet: full.OwnerSet},
-		"no access":       {Bridge: full.Bridge, Compat: full.Compat, Client: full.Client, Refresh: full.Refresh, Admin: full.Admin, OwnerSet: full.OwnerSet},
-		"no admin":        {Bridge: full.Bridge, Compat: full.Compat, Client: full.Client, Refresh: full.Refresh, Access: full.Access, OwnerSet: full.OwnerSet},
-		"no owner reader": {Bridge: full.Bridge, Compat: full.Compat, Client: full.Client, Refresh: full.Refresh, Access: full.Access, Admin: full.Admin},
+		"nil":        nil,
+		"no bridge":  {Compat: full.Compat, Client: full.Client, Refresh: full.Refresh, Access: full.Access, Admin: full.Admin},
+		"no compat":  {Bridge: full.Bridge, Client: full.Client, Refresh: full.Refresh, Access: full.Access, Admin: full.Admin},
+		"no client":  {Bridge: full.Bridge, Compat: full.Compat, Refresh: full.Refresh, Access: full.Access, Admin: full.Admin},
+		"no refresh": {Bridge: full.Bridge, Compat: full.Compat, Client: full.Client, Access: full.Access, Admin: full.Admin},
+		"no access":  {Bridge: full.Bridge, Compat: full.Compat, Client: full.Client, Refresh: full.Refresh, Admin: full.Admin},
+		"no admin":   {Bridge: full.Bridge, Compat: full.Compat, Client: full.Client, Refresh: full.Refresh, Access: full.Access},
 	} {
 		require.Error(t, id.Validate(), name)
 	}

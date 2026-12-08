@@ -694,26 +694,6 @@ func TestGetConfig(t *testing.T) {
 	assert.True(t, ok, "log_level is a key of the View")
 }
 
-// TestListBackups tests listing backups
-func TestListBackups(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/backup/list", nil)
-	w := httptest.NewRecorder()
-
-	server.router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-
-	var wrapper struct {
-		Data map[string]any `json:"data"`
-	}
-	err := json.Unmarshal(w.Body.Bytes(), &wrapper)
-	require.NoError(t, err)
-	assert.NotNil(t, wrapper.Data["backups"])
-}
-
 // TestBatchUpdateMetadata tests batch metadata updates
 func TestBatchUpdateMetadata(t *testing.T) {
 	server, cleanup := setupTestServer(t)
@@ -941,13 +921,6 @@ func TestEndToEndWorkflow(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 	})
 
-	// Step 5: List backups
-	t.Run("list backups", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/backup/list", nil)
-		w := httptest.NewRecorder()
-		server.router.ServeHTTP(w, req)
-		assert.Equal(t, http.StatusOK, w.Code)
-	})
 }
 
 // TestResponseTimes tests that endpoints respond within acceptable time

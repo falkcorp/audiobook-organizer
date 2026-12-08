@@ -21,7 +21,6 @@ import (
 
 	ulid "github.com/oklog/ulid/v2"
 
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -33,6 +32,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+	corebackup "github.com/falkcorp/mediacore/backup"
 )
 
 // Store is the narrow slice of database.Store required by this package.
@@ -665,213 +665,97 @@ func organizeOutcomeError(stats *Stats) error {
 // not remove the backup — it stops re-taking one that is still fresh.
 const autoBackupMinInterval = 6 * time.Hour
 
-// newestBackupAge returns the age and filename of the most recent archive in
-// backupDir.
-//
-// This hand-rolled the directory walk until 2026-08-29, to avoid
-// backup.ListBackups checksumming every archive it found -- a full read of every
-// file, which at ~15 GB per archive cost enormously more than this freshness
-// check is worth. ListBackups no longer hashes, so the duplicate has lost its
-// reason to exist and is now a liability instead: two copies of the same
-// "which files here are archives?" predicate that can drift apart silently.
-//
-// The predicates were identical (skip directories, require .tar.gz, skip
-// entries that will not stat), and this needs only CreatedAt and Filename,
-// which the listing still populates.
-func newestBackupAge(backupDir string) (time.Duration, string, bool) {
-	backups, err := backup.ListBackups(backupDir)
-	if err != nil || len(backups) == 0 {
-		return 0, "", false
+// autoBackupReason is the reason the pre-organize archive records (05-backup
+// §5B.10): its manifest's reason, and the Ensure call's.
+const autoBackupReason = "pre:books.organize"
+
+// backupEnsurer is core backup's module handle (module.Deps.Backup), installed
+// by books' Register through SetBackupEnsurer. It is process-scoped, like the
+// provider throttle store, because every construction of Service (the organize
+// task's, metafetch's library-copy path, tests) would otherwise have to thread
+// it, and the handle is the App's one backup service either way.
+var backupEnsurer atomic.Pointer[corebackup.Ensurer]
+
+// SetBackupEnsurer installs core backup's Ensurer for every Service's
+// pre-organize backup; nil uninstalls it (the auto-backup is then skipped).
+func SetBackupEnsurer(e corebackup.Ensurer) {
+	if e == nil {
+		backupEnsurer.Store(nil)
+		return
 	}
-	newest := backups[0]
-	for _, b := range backups[1:] {
-		if b.CreatedAt.After(newest.CreatedAt) {
-			newest = b
-		}
-	}
-	return time.Since(newest.CreatedAt), newest.Filename, true
+	backupEnsurer.Store(&e)
 }
 
-// backupMethod records which path autoBackup took. It exists to make the
-// choice TESTABLE: the compaction race that motivates the checkpoint path does
-// not reproduce on a small test database, so asserting "a backup was created"
-// would pass whether or not the fix is present. Asserting on the method that
-// was chosen is what actually goes red on a regression.
+func currentBackupEnsurer() corebackup.Ensurer {
+	if p := backupEnsurer.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// backupMethod records which path autoBackup took, so a test asserts on the
+// choice and not only on "an archive exists".
 type backupMethod string
 
 const (
 	backupSkippedRecent backupMethod = "skipped-recent"
-	backupNoPath        backupMethod = "skipped-no-path"
-	backupCheckpoint    backupMethod = "checkpoint"
-	backupLiveWalk      backupMethod = "live-walk"
+	backupNoPath        backupMethod = "skipped-no-backup-service"
+	backupCreated       backupMethod = "created"
 	backupFailed        backupMethod = "failed"
 )
 
-// backupProgressInterval is how often the auto-backup forwards a progress
-// stamp to the operation. Well under the registry watchdog's 5-minute
-// ProgressTimeout, and far above the rate the archive walk fires at.
+// backupProgressInterval is how often the auto-backup stamps the operation's
+// progress while core backup writes the archive: well under a no-progress
+// watchdog's 5 minutes (autoBackupMinInterval's history).
 const backupProgressInterval = 15 * time.Second
 
-// backupProgressReporter adapts backup.BackupProgress onto the operation
-// logger, rate-limited to one stamp per interval.
-//
-// WHY THE THROTTLE: log.UpdateProgress writes through to Pebble, and the
-// archive walk fires once per file — thousands of times on a 14 GB database.
-// Unthrottled, the reporting would be a measurable share of the backup's cost.
-//
-// WHY IT IS NOT A TICKER: a goroutine stamping every 15s would satisfy the
-// watchdog whether or not the backup was alive, converting a hang DETECTOR
-// into a hang CONCEALER. This function only runs when the archiver has
-// actually finished another file or another checksum chunk, so it cannot
-// report motion that did not happen. The cost of that honesty is that a single
-// file taking longer than ProgressTimeout to write would still be cancelled —
-// acceptable, because Pebble SSTs are bounded well below that.
-//
-// SCAN STAND-DOWN CHECKPOINT: the callback also returns ctx's error, checked on
-// EVERY call before the throttle, so the archive walk stops between files once
-// the run is canceled. autoBackup runs inside library.scan (post-scan
-// auto-organize), and the archive loop used to have no cancellation point at
-// all: a scan stood down during backup could not park, and every stand-down
-// holder failed with "scan did not park within 5m0s" -- the author duplicate
-// merge failures. This matches every other scan phase, which parks on ctx.Err().
-func backupProgressReporter(ctx context.Context, log logger.Logger, interval time.Duration) backup.BackupProgress {
-	var (
-		last      time.Time
-		lastPhase string
-	)
-	return func(phase string, filesDone int, bytesDone int64) error {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("auto-backup stopped: %w", err)
-		}
-		now := time.Now()
-		// A phase boundary always gets through, as do both checkpoint brackets
-		// (there are only two). The throttle exists to tame the per-file
-		// archive stream; applied to boundaries it swallowed "checkpoint
-		// finished" whenever the archive started within the interval, so on
-		// 2026-09-22 the log could not say whether 6m49s of silence was spent
-		// IN the checkpoint or after it.
-		boundary := phase != lastPhase || phase == backup.PhaseCheckpoint
-		if !boundary && !last.IsZero() && now.Sub(last) < interval {
-			return nil
-		}
-		last, lastPhase = now, phase
-
-		var msg string
-		switch phase {
-		case backup.PhaseCheckpoint:
-			if filesDone > 0 {
-				msg = "Backing up: database snapshot taken"
-			} else {
-				msg = "Backing up: snapshotting database"
-			}
-		case backup.PhaseArchive:
-			msg = fmt.Sprintf("Backing up: archived %d files (%s)", filesDone, humanBytes(bytesDone))
-		case backup.PhaseChecksum:
-			msg = fmt.Sprintf("Backing up: verifying archive (%s)", humanBytes(bytesDone))
-		default:
-			msg = "Backing up database"
-		}
-		// Total 0 (indeterminate) rather than a computed denominator: the
-		// total size of the archive is not known until it is written, and
-		// inventing one produces a percentage that jumps backwards. Not
-		// (0, 1), which the UI draws as a determinate "0/1" bar stuck at 0%.
-		log.UpdateProgress(0, 0, msg)
-		return nil
-	}
-}
-
-// humanBytes renders a byte count for an operator-facing progress line.
-func humanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
-}
-
+// autoBackup is the pre-organize backup (F8-04a): core backup's
+// Ensure(ctx, 6h, "pre:books.organize"), which archives unless an archive this
+// install made was verified within autoBackupMinInterval. Core writes the
+// archive from a store checkpoint, so the compaction race of HEAD's live walk
+// cannot recur, and it owns the directory, retention and compression. A
+// failure is logged and the organize goes on, as before; a canceled ctx stops
+// the archive (the caller then stops the run).
 func (orgSvc *Service) autoBackup(ctx context.Context, log logger.Logger) backupMethod {
-	dbPath := config.AppConfig.DatabasePath
-	dbType := config.AppConfig.DatabaseType
-	if dbPath == "" {
-		log.Warn("Skipping auto-backup: no database path configured")
+	e := currentBackupEnsurer()
+	if e == nil {
+		log.Warn("Skipping auto-backup: core backup is not wired in this process")
 		return backupNoPath
 	}
-
-	backupConfig := backup.DefaultBackupConfig()
-	backupConfig.BackupDir = backup.ResolveDir(config.AppConfig.BackupDir, dbPath)
-	backupConfig.MaxTotalBytes = backup.ResolveMaxTotalBytes(config.AppConfig.BackupMaxTotalBytes)
-	backupConfig.Compression = config.AppConfig.BackupCompression
-	backupConfig.CompressionLevel = config.AppConfig.BackupCompressionLevel
-
-	if age, name, ok := newestBackupAge(backupConfig.BackupDir); ok && age < autoBackupMinInterval {
-		log.Info("Skipping auto-backup: %s is %s old (under the %s threshold)",
-			name, age.Truncate(time.Second), autoBackupMinInterval)
-		return backupSkippedRecent
-	}
-
-	// Announce the phase and keep the progress channel alive. Without this the
-	// operation looks hung for the entire archive and the registry marks it
-	// stuck — see autoBackupMinInterval above.
 	start := time.Now()
-	// Total 0: indeterminate, see backupProgressReporter.
+	// Total 0: indeterminate. The stamps keep the operation visibly alive for
+	// the minutes a large archive takes.
 	log.UpdateProgress(0, 0, "Backing up database before organize (this can take several minutes)")
-	// Log the RESOLVED destination, not just the source. backup_dir is
-	// configurable and falls back to a directory beside the database when unset,
-	// so an empty or lost setting silently relocates archives back onto the
-	// database's own filesystem -- which is precisely the arrangement that filled
-	// the disk and crash-looped the service on 2026-08-29. A one-line statement of
-	// where the archive is actually going makes that reversion visible in the log
-	// instead of discoverable only after the disk fills again.
-	log.Info("Auto-backup starting: %s -> %s", dbPath, backupConfig.BackupDir)
-	backupConfig.Progress = backupProgressReporter(ctx, log, backupProgressInterval)
-
-	var (
-		info   *backup.BackupInfo
-		err    error
-		method backupMethod
-	)
-	// Prefer the Pebble checkpoint path. CreateBackup walks the LIVE database
-	// directory, so Pebble compaction deletes .sst/.log files between the walk
-	// enumerating them and the archiver reading them — which is exactly how
-	// both prod runs died:
-	//
-	//	Auto-backup failed: failed to add files to archive:
-	//	  lstat /var/lib/audiobook-organizer/audiobooks.pebble/536537.sst: no such file or directory
-	//
-	// Checkpoint flushes and hard-links the SSTs into a private directory
-	// first, so the archive is consistent by construction.
-	//
-	// Resolved with database.AsCapability rather than a bare type assertion:
-	// the production store is wrapped by the search-index decorator, and a
-	// bare `orgSvc.db.(backup.Checkpointable)` sees only the decorator's own
-	// method set and silently falls back to the racy path. That exact shape
-	// was a live bug in the version-group backfill (PR #2295).
-	if cp, ok := database.AsCapability[backup.Checkpointable](orgSvc.db); ok && dbType == "pebble" {
-		method = backupCheckpoint
-		info, err = backup.CreateBackupWithCheckpoint(cp, dbPath, dbType, backupConfig)
-	} else {
-		method = backupLiveWalk
-		if dbType == "pebble" {
-			log.Warn("Auto-backup: store %T does not expose Checkpoint; falling back to a live-directory archive, which races Pebble compaction", orgSvc.db)
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTicker(backupProgressInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				log.UpdateProgress(0, 0, fmt.Sprintf("Backing up database before organize (%s so far)", time.Since(start).Truncate(time.Second)))
+			}
 		}
-		info, err = backup.CreateBackup(dbPath, dbType, backupConfig)
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			log.Info("Auto-backup stopped after %s: run canceled or stood down (%s); partial archive removed (archive or checksum phase)", time.Since(start).Truncate(time.Second), err.Error())
-			return backupFailed
-		}
+	}()
+	a, created, err := e.Ensure(ctx, autoBackupMinInterval, autoBackupReason)
+	close(done)
+	switch {
+	case err != nil && ctx.Err() != nil:
+		log.Info("Auto-backup stopped after %s: run canceled or stood down (%s)", time.Since(start).Truncate(time.Second), err.Error())
+		return backupFailed
+	case err != nil:
 		log.Warn("Auto-backup failed after %s: %s", time.Since(start).Truncate(time.Second), err.Error())
 		return backupFailed
+	case !created:
+		log.Info("Skipping auto-backup: %s was verified within the %s threshold", a.Name, autoBackupMinInterval)
+		return backupSkippedRecent
 	}
-	log.Info("Auto-backup created: %s (%d bytes) in %s via %s",
-		info.Filename, info.Size, time.Since(start).Truncate(time.Second), method)
-	return method
+	log.Info("Auto-backup created: %s (%d bytes) in %s", a.Name, a.Size, time.Since(start).Truncate(time.Second))
+	return backupCreated
 }
 
 func (orgSvc *Service) FilterBooksNeedingOrganization(allBooks []database.Book, log logger.Logger) ([]database.Book, []database.Book) {

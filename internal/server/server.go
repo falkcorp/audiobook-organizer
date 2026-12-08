@@ -291,11 +291,6 @@ type Server struct {
 	// the same reason as startupSteps. Nil reports none. See
 	// SetPostureTokens.
 	postureTokens atomic.Pointer[func() []systemhandlers.PostureToken]
-	// restoreStager is POST /backup/restore's stager (backup.StageRestore
-	// and the restart request), installed by books' Attach once the App
-	// exists, after the handlers are wired: atomic for the same reason as
-	// postureTokens. Nil answers the route 503. See SetRestoreStager.
-	restoreStager atomic.Pointer[systemhandlers.RestoreStager]
 	// configAtoms is the lookup the settings routes build Actor.Can from (HEAD's
 	// permission atoms whose native scopes include a permission): books' atom table
 	// is books' code, so books installs it from Attach once the handlers are
