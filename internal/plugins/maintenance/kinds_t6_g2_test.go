@@ -719,7 +719,7 @@ func t6g2Rows() []t6g2Row {
 			wantClassified: []string{"bat-1", "bat-2"},
 		},
 		{
-			def: (*Plugin).buildFolderBookFilesDef, kind: t6g2KindBuildFolderBookFiles, resume: tasks.ResumeDrop,
+			def: (*Plugin).buildFolderBookFilesDef, kind: t6g2KindBuildFolderBookFiles, resume: tasks.ResumeContinue,
 			calls: []string{"BatchCreateBookFiles"}, workers: runtime.NumCPU(), parPrefix: "cpu",
 			params: `{"book_ids":["bat-1"]}`,
 			arrange: func(t *testing.T, f *t6g2Fakes) {
