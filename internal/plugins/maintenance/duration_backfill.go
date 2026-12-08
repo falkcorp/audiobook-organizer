@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/duration_backfill.go
-// version: 2.16.14
+// version: 2.18.1
 // guid: 9c2f7a14-6d83-4e51-b0a9-2f5c8e1d4b67
-// last-edited: 2026-12-07
+// last-edited: 2026-12-08
 
 // Package maintenance — op maintenance.duration-reextract.
 //
@@ -86,6 +86,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"math"
+	"os"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -490,7 +491,20 @@ type bookProcessResult struct {
 	unresolved int
 	// msFixed counts segments whose stored Duration was millisecond-valued and
 	// was corrected by dividing by 1000 (the legacy iTunes import bug).
-	msFixed          int
+	msFixed int
+	// staleTwins counts rows whose file is missing on disk while a present
+	// row of the same book carries the same duration (within 1 s): the stale
+	// row of a file organize moved or renamed. Left out of the total.
+	staleTwins int
+	// itunesTwins counts present rows in the frozen iTunes tree whose
+	// duration matches (within 1 s) a present row outside it: the same audio
+	// imported twice. Counted once.
+	itunesTwins int
+	// sameLengthCopies counts present rows left out because every counted
+	// row of the book has one duration of at least wholeBookCopyMinSec: the
+	// same whole-book file kept under two names (Ashes Fall, Hunter's Oath on
+	// prod, 2026-12-07). Counted once.
+	sameLengthCopies int
 	recentlyVerified bool // skipped because DurationVerifiedAt is within skipBefore threshold
 	example          string
 }
@@ -564,6 +578,10 @@ func processBookForReextractMode(
 	}
 
 	var (
+		missingRows []missingSeg
+		presentRows []presentSeg
+	)
+	var (
 		newDur      int
 		changedBFs  []database.BookFile
 		failedBFs   []database.BookFile
@@ -593,6 +611,23 @@ func processBookForReextractMode(
 			}
 			var segDur int
 			fSec, fKnown := f.DurationSec()
+			// A row whose file is gone is never summed from its stored or
+			// fingerprint value: on prod (2026-12-07) 10 of 11 sampled "~2x"
+			// corrections were a stale row of a moved or renamed file summed
+			// beside the present file. Its last known duration is kept only to
+			// recognise that twin below; without a present twin it is an
+			// unresolved segment like any unreadable one.
+			if durationFileMissing(f.FilePath) {
+				d := 0
+				switch {
+				case f.AcoustIDFingerprintDurationSec > 0:
+					d = int(math.Round(f.AcoustIDFingerprintDurationSec))
+				case fKnown:
+					d = fSec
+				}
+				missingRows = append(missingRows, missingSeg{path: f.FilePath, dur: d})
+				continue
+			}
 			switch {
 			case f.AcoustIDFingerprintDurationSec > 0:
 				segDur = int(math.Round(f.AcoustIDFingerprintDurationSec))
@@ -654,6 +689,7 @@ func processBookForReextractMode(
 				continue
 			}
 			newDur += segDur
+			presentRows = append(presentRows, presentSeg{dur: segDur, itunes: pathutil.UnderFrozenITunesTree(f.FilePath)})
 			if durationDiffMeaningful(fSec, segDur) && (!zeroRows || !fKnown) {
 				nf := f
 				// segDur > 0 here (the guard above continues otherwise), so the
@@ -663,6 +699,7 @@ func processBookForReextractMode(
 				}
 			}
 		}
+		newDur -= collapseDurationTwins(&res, missingRows, presentRows, warns)
 	} else {
 		usedFfprobe = true
 		if book.FilePath == "" {
@@ -734,6 +771,115 @@ func processBookForReextractMode(
 	}
 	return res
 }
+
+// durationFileMissing reports whether a row's file is absent on disk. A var
+// so tests whose rows name no real file can treat them as present.
+var durationFileMissing = func(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// durationTwinTolerance is how far apart (seconds) two rows' durations may be
+// and still be the same audio. Measured twins on prod differ by 0 or 1 s.
+const durationTwinTolerance = 1
+
+type missingSeg struct {
+	path string
+	dur  int
+}
+
+type presentSeg struct {
+	dur    int
+	itunes bool
+}
+
+func durationsTwin(a, b int) bool {
+	d := a - b
+	if d < 0 {
+		d = -d
+	}
+	return a > 0 && b > 0 && d <= durationTwinTolerance
+}
+
+// collapseDurationTwins applies the two twin rules to one book's rows and
+// returns the seconds to take back off the summed total:
+//
+//   - a missing row with a present row of the same duration is a stale twin
+//     and is left out; a missing row without one is recorded as missing on
+//     disk and left unresolved, so the book's total is withheld;
+//
+//   - a present row in the frozen iTunes tree with the same duration as a
+//     present row outside it is the same audio imported twice, and is
+//     subtracted once (each outside row absorbs at most one iTunes row).
+//
+//   - the rows still counted after that, when there are two or more and all
+//     carry one duration of at least wholeBookCopyMinSec, are one whole-book
+//     file kept more than once, and are counted once.
+//
+// Missing rows were never added to the total, so only the last two rules
+// subtract. Equal-length short parts (chapters) are never collapsed.
+func collapseDurationTwins(res *bookProcessResult, missing []missingSeg, present []presentSeg, warns *readWarnLimiter) int {
+	for _, m := range missing {
+		twin := false
+		for _, p := range present {
+			if durationsTwin(m.dur, p.dur) {
+				twin = true
+				break
+			}
+		}
+		if twin {
+			res.staleTwins++
+			continue
+		}
+		recordReadFailure(res, m.path, fs.ErrNotExist, warns)
+		res.unresolved++
+	}
+	sub := 0
+	used := make([]bool, len(present))
+	for i, it := range present {
+		if !it.itunes {
+			continue
+		}
+		for j, p := range present {
+			if j == i || used[j] || p.itunes || !durationsTwin(it.dur, p.dur) {
+				continue
+			}
+			used[j] = true
+			used[i] = true
+			sub += it.dur
+			res.itunesTwins++
+			break
+		}
+	}
+	// What is left counted: when two or more rows remain and they all carry
+	// one duration of at least wholeBookCopyMinSec, the book is that file kept
+	// more than once (renamed copies, a near-size re-encode with an empty
+	// hash), so it is counted once. Distinct parts of a multi-file book are
+	// not hours long to the second each; a book of equal short chapters stays
+	// summed.
+	var left []int
+	for i := range present {
+		if !(present[i].itunes && used[i]) {
+			left = append(left, present[i].dur)
+		}
+	}
+	if len(left) >= 2 && left[0] >= wholeBookCopyMinSec {
+		for _, d := range left[1:] {
+			if !durationsTwin(left[0], d) {
+				return sub
+			}
+		}
+		for _, d := range left[1:] {
+			sub += d
+			res.sameLengthCopies++
+		}
+	}
+	return sub
+}
+
+// wholeBookCopyMinSec is the shortest duration at which equal-length counted
+// rows are read as copies of one whole-book file rather than separate parts.
+const wholeBookCopyMinSec = 3600
 
 // reextractSegmentProgressInterval throttles the "segment i/n" progress line
 // written while one book's segments are being written. Liveness itself is
@@ -872,6 +1018,9 @@ type durationBackfillResult struct {
 	ITunesSkipped      int                `json:"itunes_skipped"`
 	CopyBooks          int                `json:"copy_books"`
 	CopyRows           int                `json:"copy_rows_untouched"`
+	StaleTwinRows      int                `json:"stale_twin_rows"`
+	ITunesTwinRows     int                `json:"itunes_twin_rows"`
+	SameLengthCopyRows int                `json:"same_length_copy_rows"`
 	Corrected          int                `json:"corrected"`
 	Summary            string             `json:"summary,omitempty"`
 	UnknownRows        *UnknownRowsResult `json:"unknown_rows,omitempty"`
@@ -1077,8 +1226,13 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 		// corrected (the check folded in from the former duration-backfill /
 		// purge-millisecond-durations ops).
 		msFixedRows int
-		examples    = make([]string, 0, exampleCap)
-		lastLog     = time.Now()
+		// staleTwinRows and itunesTwinRows count rows left out of a book's
+		// total as a second copy of a file that is already counted.
+		staleTwinRows    int
+		itunesTwinRows   int
+		sameLengthCopies int
+		examples         = make([]string, 0, exampleCap)
+		lastLog          = time.Now()
 	)
 
 	// snap is the result so far; only the collector (this goroutine) calls it.
@@ -1091,6 +1245,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			MissingOnDisk: missingOnDisk, ReadErrors: readErrs, WriteErrors: writeErrs,
 			NoFilePath: noPath, NoOwnFolderSkipped: noOwnFolder, ITunesSkipped: itunesSkipped,
 			CopyBooks: copyBooks, CopyRows: copyRows, Corrected: written,
+			StaleTwinRows: staleTwinRows, ITunesTwinRows: itunesTwinRows, SameLengthCopyRows: sameLengthCopies,
 		}
 	}
 
@@ -1258,6 +1413,9 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 		}
 		estimated += res.estimated
 		msFixedRows += res.msFixed
+		staleTwinRows += res.staleTwins
+		itunesTwinRows += res.itunesTwins
+		sameLengthCopies += res.sameLengthCopies
 		// Probe failures of present files are recorded on their rows whether or
 		// not the book is eligible, and never in a dry run. This precedes the
 		// eligibility check on purpose: an all-failed book is ineligible.
@@ -1445,10 +1603,10 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 		verb = fmt.Sprintf("corrected %d;", written)
 	}
 	summary := fmt.Sprintf(
-		"examined=%d eligible=%d (from-fingerprint=%d from-stored=%d from-ffprobe=%d) %s would-change=%d (~2x=%d) ms-corrected-rows=%d incomplete-books=%d recently-verified-skipped=%d estimated-segments=%d %s write-errors=%d no-filepath=%d no-own-folder-skipped=%d itunes-skipped=%d copy-books=%d copy-rows-untouched=%d | e.g. %s",
+		"examined=%d eligible=%d (from-fingerprint=%d from-stored=%d from-ffprobe=%d) %s would-change=%d (~2x=%d) ms-corrected-rows=%d incomplete-books=%d recently-verified-skipped=%d estimated-segments=%d %s write-errors=%d no-filepath=%d no-own-folder-skipped=%d itunes-skipped=%d copy-books=%d copy-rows-untouched=%d stale-twin-rows=%d itunes-twin-rows=%d same-length-copy-rows=%d | e.g. %s",
 		examined, eligible, fpBooks, storedDurBooks, ffprobeBooks, verb, wouldChange, roughlyDouble, msFixedRows, incomplete,
 		recentlyVerified, estimated, readFailureCounts(missingOnDisk, missingExample, readErrs, readErrExample), writeErrs,
-		noPath, noOwnFolder, itunesSkipped, copyBooks, copyRows,
+		noPath, noOwnFolder, itunesSkipped, copyBooks, copyRows, staleTwinRows, itunesTwinRows, sameLengthCopies,
 		strings.Join(examples, ", "))
 	_ = reporter.Log(slog.LevelInfo, summary)
 	total := totalBooks

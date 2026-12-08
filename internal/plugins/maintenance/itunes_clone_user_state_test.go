@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_clone_user_state_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 25096c43-be96-4bd4-8926-6b0af7861373
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -22,7 +22,7 @@ import (
 // failUser's, when set), so a follow onto it cannot complete (its
 // pending-repair record still lands).
 type icFailingStateStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	failOn   string
 	failUser string
 }
@@ -31,7 +31,7 @@ func (s *icFailingStateStore) SetUserBookState(st *database.UserBookState) error
 	if st.BookID == s.failOn && (s.failUser == "" || st.UserID == s.failUser) {
 		return fmt.Errorf("injected SetUserBookState failure for %s", st.BookID)
 	}
-	return s.PebbleStore.SetUserBookState(st)
+	return s.pebbleAPI.SetUserBookState(st)
 }
 
 // icStateDeps is icTestDeps with the merge user-state store overridden.
@@ -93,7 +93,7 @@ func TestITunesClone_RollbackCarriesStateToSource(t *testing.T) {
 func TestITunesClone_RollbackRefusedWhenStateCarryFails(t *testing.T) {
 	f := newICFixture(t)
 	cloneID, user := applyCloneWithProgress(t, f)
-	sf := &icFailingStateStore{PebbleStore: f.s, failOn: "T"}
+	sf := &icFailingStateStore{pebbleAPI: f.s, failOn: "T"}
 
 	p := &Plugin{deps: icStateDeps{icTestDeps: f.deps, userState: sf}}
 	rep, err := p.itunesCloneIntoLibrary(t.Context(), icParams{Rollback: true, GroupIDs: []string{"vg-t"}}, f.root, &opIDReporter{id: "op-ic-test"})
@@ -157,7 +157,7 @@ func TestITunesClone_PartialCarryIsPutBackOnClone(t *testing.T) {
 	require.NoError(t, f.s.SetUserBookState(&database.UserBookState{UserID: userB.ID, BookID: cloneID,
 		Status: database.UserBookStatusInProgress, ProgressPct: 80, LastActivityAt: time.Now()}))
 	require.NoError(t, f.s.SetUserPosition(userB.ID, cloneID, "seg", 4321))
-	sf := &icFailingStateStore{PebbleStore: f.s, failOn: "T", failUser: userB.ID}
+	sf := &icFailingStateStore{pebbleAPI: f.s, failOn: "T", failUser: userB.ID}
 
 	p := &Plugin{deps: icStateDeps{icTestDeps: f.deps, userState: sf}}
 	rep, err := p.itunesCloneIntoLibrary(t.Context(), icParams{Rollback: true, GroupIDs: []string{"vg-t"}}, f.root, &opIDReporter{id: "op-ic-test"})

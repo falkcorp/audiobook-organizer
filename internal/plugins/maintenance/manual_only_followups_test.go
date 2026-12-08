@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/manual_only_followups_test.go
-// version: 1.2.7
+// version: 1.2.8
 // guid: 414c97a5-21fa-425f-81df-a00e9bf95fd6
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -112,7 +112,7 @@ func TestITunesRegroupApply_SkipsCheckFailedGroup(t *testing.T) {
 
 // rgLinkFailStore fails GetBookAuthors for one book.
 type rgLinkFailStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	failID string
 }
 
@@ -120,14 +120,14 @@ func (s rgLinkFailStore) GetBookAuthors(bookID string) ([]database.BookAuthor, e
 	if bookID == s.failID {
 		return nil, errors.New("simulated book_authors read failure")
 	}
-	return s.PebbleStore.GetBookAuthors(bookID)
+	return s.pebbleAPI.GetBookAuthors(bookID)
 }
 
 // --- itunes.regroup: recheck read failure ---
 
 // rgTagFailStore fails GetBookTagsDetailed for one book once armed.
 type rgTagFailStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	failID string
 	armed  bool
 }
@@ -136,7 +136,7 @@ func (s *rgTagFailStore) GetBookTagsDetailed(bookID string) ([]database.BookTag,
 	if s.armed && bookID == s.failID {
 		return nil, errors.New("simulated tag read failure")
 	}
-	return s.PebbleStore.GetBookTagsDetailed(bookID)
+	return s.pebbleAPI.GetBookTagsDetailed(bookID)
 }
 
 // A failed owner-manual read in the apply-time recheck skips that group
@@ -144,7 +144,7 @@ func (s *rgTagFailStore) GetBookTagsDetailed(bookID string) ([]database.BookTag,
 // group; the run ends with an error naming the failure.
 func TestITunesRegroupApply_RecheckReadFailureSkipsGroup(t *testing.T) {
 	base := regroupStore(t)
-	s := &rgTagFailStore{PebbleStore: base}
+	s := &rgTagFailStore{pebbleAPI: base}
 	f1, f2 := seedBook(t, base, "Frag F1"), seedBook(t, base, "Frag F2")
 	g1, g2 := seedBook(t, base, "Frag G1"), seedBook(t, base, "Frag G2")
 	seedFilePID(t, base, f1, "p1")

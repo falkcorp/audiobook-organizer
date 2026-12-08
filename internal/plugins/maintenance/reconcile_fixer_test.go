@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/reconcile_fixer_test.go
-// version: 2.13.2
+// version: 2.13.3
 // guid: 8f0c7a5e-2b3d-4c61-9e47-a1d5b6c3f902
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -36,7 +36,7 @@ var _ rmReader = database.Store(nil)
 // rmWarmingStore is the store while memdb is warming up: BookFilesAtPath
 // cannot give a complete answer.
 type rmWarmingStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	warming atomic.Bool
 }
 
@@ -44,14 +44,14 @@ func (s *rmWarmingStore) BookFilesAtPath(path string) ([]database.BookFile, erro
 	if s.warming.Load() {
 		return nil, fmt.Errorf("%w: memdb is not serving", database.ErrBookFilesAtPathUnavailable)
 	}
-	return s.PebbleStore.BookFilesAtPath(path)
+	return s.pebbleAPI.BookFilesAtPath(path)
 }
 
 // rmFencedFiles is the book_file store of a run whose fence fires at its next
 // book_file write: ModifyBookFile refuses with opswriter.ErrFenced while
 // fenced is set, as a stopped run's writer does.
 type rmFencedFiles struct {
-	*database.PebbleStore
+	pebbleAPI
 	fenced atomic.Bool
 }
 
@@ -59,7 +59,7 @@ func (s *rmFencedFiles) ModifyBookFile(bookID, fileID string, fn func(*database.
 	if s.fenced.Load() {
 		return nil, fmt.Errorf("modify book_file %s: %w", fileID, opswriter.ErrFenced)
 	}
-	return s.PebbleStore.ModifyBookFile(bookID, fileID, fn)
+	return s.pebbleAPI.ModifyBookFile(bookID, fileID, fn)
 }
 
 // rmFixture is a library with missing-file books and untracked files on
@@ -80,7 +80,7 @@ func newRMFixture(t *testing.T) *rmFixture {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	f := &rmFixture{s: newFragStore(t), dir: dir}
-	f.st = &rmWarmingStore{PebbleStore: f.s}
+	f.st = &rmWarmingStore{pebbleAPI: f.s}
 	f.deps = &fakeDeps{store: f.st, root: dir}
 	f.deps.reconcileScan = func() (ReconcileScan, error) {
 		at := time.Date(2026, 10, 14, 3, 0, 0, 0, time.UTC)
@@ -723,7 +723,7 @@ func TestReconcileFixer_ResumeFinishesARowCutOffBetweenItsTwoWrites(t *testing.T
 	planned := rmRow(t, res, one)
 	require.True(t, planned.Applicable(), planned.SkipReason)
 
-	files := &rmFencedFiles{PebbleStore: f.s}
+	files := &rmFencedFiles{pebbleAPI: f.s}
 	files.fenced.Store(true)
 	const opID = "repairs-apply-cut"
 	run := func() *repairs.ApplyResult {
@@ -1014,7 +1014,7 @@ func rmCutThenNewOp(t *testing.T, f *rmFixture) (string, rmState) {
 	res := f.plan(t)
 	planned := rmRow(t, res, id)
 	require.True(t, planned.Applicable(), planned.SkipReason)
-	files := &rmFencedFiles{PebbleStore: f.s}
+	files := &rmFencedFiles{pebbleAPI: f.s}
 	files.fenced.Store(true)
 	out, err := repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
 		repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-1", files), OpID: "op-1"}, &fakeReporter{})
@@ -1100,7 +1100,7 @@ func TestRR3Probe_ResumeFilenameMatchRestoresHashes(t *testing.T) {
 	before := f.state(t, id)
 	res := f.plan(t)
 	planned := rmRow(t, res, id)
-	files := &rmFencedFiles{PebbleStore: f.s}
+	files := &rmFencedFiles{pebbleAPI: f.s}
 	files.fenced.Store(true)
 	const opID = "repairs-apply-cut-g"
 	run := func() *repairs.ApplyResult {
@@ -1146,7 +1146,7 @@ func TestReconcileFixer_RefusedStepTwoOfAnEarlierOpIsChangedNotPartial(t *testin
 	f.match(id, "Book Q", "old/Q.m4b", "new/Q.m4b", "hash", "high")
 	res := f.plan(t)
 	planned := rmRow(t, res, id)
-	files := &rmFencedFiles{PebbleStore: f.s}
+	files := &rmFencedFiles{pebbleAPI: f.s}
 	files.fenced.Store(true)
 	out, err := repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
 		repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-1", files), OpID: "op-1"}, &fakeReporter{})
@@ -1183,7 +1183,7 @@ func TestReconcileFixer_RefusedStepTwoOfAnEarlierOpIsChangedNotPartial(t *testin
 // before runs (once) ahead of the first call, after runs (once) after the
 // first call that succeeded.
 type rmHookedBooks struct {
-	*database.PebbleStore
+	pebbleAPI
 	before, after         func()
 	beforeDone, afterDone atomic.Bool
 }
@@ -1192,7 +1192,7 @@ func (s *rmHookedBooks) ModifyBook(id string, fn func(*database.Book) error) (*d
 	if s.before != nil && s.beforeDone.CompareAndSwap(false, true) {
 		s.before()
 	}
-	b, err := s.PebbleStore.ModifyBook(id, fn)
+	b, err := s.pebbleAPI.ModifyBook(id, fn)
 	if err == nil && s.after != nil && s.afterDone.CompareAndSwap(false, true) {
 		s.after()
 	}
@@ -1215,7 +1215,7 @@ func TestReconcileFixer_HashChangedBetweenPrecheckAndWriteIsRefused(t *testing.T
 	planned := rmRow(t, f.plan(t), id)
 	fresh, err := f.fx.Replan(context.Background(), nil, planned, nil)
 	require.NoError(t, err)
-	books := &rmHookedBooks{PebbleStore: f.s, before: func() {
+	books := &rmHookedBooks{pebbleAPI: f.s, before: func() {
 		_, err := f.s.ModifyBook(id, func(b *database.Book) error { h := "raced"; b.FileHash = &h; return nil })
 		require.NoError(t, err)
 	}}
@@ -1255,7 +1255,7 @@ func TestReconcileFixer_FenceInTheBeatBeforeStepTwo(t *testing.T) {
 	planned := rmRow(t, res, id)
 
 	fence, revoke := opswriter.NewFence(1, nil)
-	books := &rmHookedBooks{PebbleStore: f.s, after: revoke}
+	books := &rmHookedBooks{pebbleAPI: f.s, after: revoke}
 	w1 := repairs.NewWriter(books, f.s, reconcileFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-1")
 	out, err := repairs.RunApply(opswriter.WithFence(context.Background(), fence), f.fx, res, "plan-1",
 		[]string{planned.RowID}, false, repairs.ApplyDeps{Guard: f.s, Writer: w1, OpID: "op-1"}, &fakeReporter{})
@@ -1304,7 +1304,7 @@ func rmCutAtBeatAs(t *testing.T, f *rmFixture, name, kind string) (id string, be
 	res = f.plan(t)
 	planned = rmRow(t, res, id)
 	fence, revoke := opswriter.NewFence(1, nil)
-	books := &rmHookedBooks{PebbleStore: f.s, after: revoke}
+	books := &rmHookedBooks{pebbleAPI: f.s, after: revoke}
 	w1 := repairs.NewWriter(books, f.s, reconcileFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-1")
 	out, err := repairs.RunApply(opswriter.WithFence(context.Background(), fence), f.fx, res, "plan-1",
 		[]string{planned.RowID}, false, repairs.ApplyDeps{Guard: f.s, Writer: w1, OpID: "op-1"}, &fakeReporter{})
@@ -1471,7 +1471,7 @@ func TestReconcileFixer_HandOffTakesEveryCutOp(t *testing.T) {
 // rmHookedFiles is the Writer's book_file store with a hook run once ahead of
 // the first ModifyBookFile.
 type rmHookedFiles struct {
-	*database.PebbleStore
+	pebbleAPI
 	before     func()
 	beforeDone atomic.Bool
 }
@@ -1480,7 +1480,7 @@ func (s *rmHookedFiles) ModifyBookFile(bookID, fileID string, fn func(*database.
 	if s.before != nil && s.beforeDone.CompareAndSwap(false, true) {
 		s.before()
 	}
-	return s.PebbleStore.ModifyBookFile(bookID, fileID, fn)
+	return s.pebbleAPI.ModifyBookFile(bookID, fileID, fn)
 }
 
 // TestReconcileFixer_FinishRepointRefusedAtTheWriteIsVoided (round-4 N-b):
@@ -1499,7 +1499,7 @@ func TestReconcileFixer_FinishRepointRefusedAtTheWriteIsVoided(t *testing.T) {
 	rows, err := f.s.GetBookFiles(id)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	files := &rmHookedFiles{PebbleStore: f.s, before: func() {
+	files := &rmHookedFiles{pebbleAPI: f.s, before: func() {
 		_, merr := f.s.ModifyBookFile(id, rows[0].ID, func(bf *database.BookFile) error { bf.FileSize++; return nil })
 		require.NoError(t, merr)
 	}}
@@ -1524,12 +1524,12 @@ func TestReconcileFixer_FinishRepointRefusedAtTheWriteIsVoided(t *testing.T) {
 // rows (crafted CreatedAt and ID, which the store would stamp itself) added
 // to every book's changes.
 type rmExtraChanges struct {
-	*database.PebbleStore
+	pebbleAPI
 	extra []*database.OperationChange
 }
 
 func (r *rmExtraChanges) GetBookChanges(id string) ([]*database.OperationChange, error) {
-	ch, err := r.PebbleStore.GetBookChanges(id)
+	ch, err := r.pebbleAPI.GetBookChanges(id)
 	return append(ch, r.extra...), err
 }
 
@@ -1542,7 +1542,7 @@ func (f *rmFixture) rmStepOneWith(t *testing.T, id, name string, extra ...*datab
 	files, err := f.s.GetBookFiles(id)
 	require.NoError(t, err)
 	c := rmCandidate{BookID: id, OldPath: f.path("old/" + name + ".m4b"), NewPath: f.path("new/" + name + ".m4b"), MatchType: "filename"}
-	st, err := rmStepOneOf(&rmExtraChanges{PebbleStore: f.s, extra: extra}, c, b, files)
+	st, err := rmStepOneOf(&rmExtraChanges{pebbleAPI: f.s, extra: extra}, c, b, files)
 	require.NoError(t, err)
 	return st
 }
@@ -1660,7 +1660,7 @@ func TestReconcileFixer_FinishRaceBetweenPrecheckAndWrite(t *testing.T) {
 			fresh, err := f.fx.Replan(context.Background(), nil, planned, nil)
 			require.NoError(t, err)
 			require.True(t, fresh.Applicable(), fresh.Reason)
-			books := &rmHookedBooks{PebbleStore: f.s, before: func() {
+			books := &rmHookedBooks{pebbleAPI: f.s, before: func() {
 				_, merr := f.s.ModifyBook(id, func(b *database.Book) error { race.mut(f, b); return nil })
 				require.NoError(t, merr)
 			}}

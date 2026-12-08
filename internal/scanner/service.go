@@ -1,7 +1,7 @@
 // file: internal/scanner/service.go
-// version: 1.22.2
+// version: 1.23.0
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 package scanner
 
 import (
@@ -109,23 +109,18 @@ type ScanRequest struct {
 	// reachable combination for the first time.
 	IncludeRootDir *bool
 
-	// ResumeFolderIdx and ResumeItemOffset restore position from a previous
-	// run's checkpoint. Folders before ResumeFolderIdx are skipped entirely;
-	// within ResumeFolderIdx the first ResumeItemOffset books are skipped.
-	//
-	// ResumeFoldersFingerprint is what makes that index safe to apply: it
-	// identifies the folder list the index was counted against (see
-	// scan_resume.go). A position whose fingerprint does not match the list this
-	// run built is discarded and the scan starts from the first folder.
+	// ResumeFolderPath and ResumeItemOffset restore position from a previous
+	// run's checkpoint (see ScanCheckpoint in scan_resume.go). Folders sorting
+	// before ResumeFolderPath are skipped entirely; within ResumeFolderPath the
+	// first ResumeItemOffset books are skipped.
 	//
 	// Per-FOLDER granularity alone is not enough and that is the whole reason
 	// the offset exists: a single production folder holds ~14,000 items, so both
 	// the tag pass and the metadata pass run for hours INSIDE one folder. A
 	// checkpoint that can only say "folder 3 of 5" throws away most of a day's
 	// work on a restart.
-	ResumeFolderIdx          int
-	ResumeItemOffset         int
-	ResumeFoldersFingerprint string
+	ResumeFolderPath string
+	ResumeItemOffset int
 
 	// Checkpoint, when non-nil, persists resume position. It is called after
 	// each completed chunk of books and once per completed folder. Implementations
@@ -185,8 +180,9 @@ type ScanStats struct {
 // PerformScan executes the multi-folder scan operation.
 // Accepts a logger.Logger for unified logging, progress, and change tracking.
 //
-// Checkpoint/resume: ScanRequest.Checkpoint, ResumeFolderIdx and
-// ResumeItemOffset carry position across a restart. Folders already finished are
+// Checkpoint/resume: ScanRequest.Checkpoint, ResumeFolderPath and
+// ResumeItemOffset carry position across a restart (a path cursor over the
+// sorted folder list, scan_resume.go). Folders already finished are
 // skipped whole; the folder that was in flight resumes at the last completed
 // chunk boundary.
 //
@@ -382,11 +378,15 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		return unfinishedGuardRoots(ss.db, log)
 	})
 
-	// Scan each folder
+	// Scan each folder, in sorted order: the resume cursor is a folder path
+	// and means "every folder before this one is done" (scan_resume.go).
 	stats := &ScanStats{}
 	var processedFiles atomic.Int32
-	req = resolveResume(req, foldersToScan, log)
+	foldersToScan = orderFoldersForResume(foldersToScan)
+	req = resolveResume(req, log)
 	checkpoint := folderCheckpointer(req.Checkpoint, foldersToScan)
+	folderDone := folderDoneCheckpointer(req.Checkpoint, foldersToScan)
+	resumeSkipped := 0
 
 	for folderIdx, folderPath := range foldersToScan {
 		// Both cancellation channels have to be checked here. log.IsCanceled()
@@ -408,33 +408,35 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		}
 
 		// Resume: skip folders a previous run already finished. This is the
-		// cheap half of resuming — it avoids re-walking and re-tagging an
-		// entire completed folder.
-		if folderIdx < req.ResumeFolderIdx {
-			log.Info("Resuming: skipping folder %d/%d (already completed): %s",
-				folderIdx+1, len(foldersToScan), folderPath)
+		// cheap half of resuming -- it avoids re-walking and re-tagging an
+		// entire completed folder. A folder that appeared since the checkpoint
+		// and sorts before the cursor is skipped too; the next scan walks it
+		// (a dirty folder keeps needs_rescan until a scan processes it).
+		if resumeSkips(req, folderPath) {
+			if resumeSkipped == 0 {
+				log.Info("Resuming: skipping folders that sort before %s (finished by the previous run)", req.ResumeFolderPath)
+			}
+			resumeSkipped++
 			continue
 		}
+		if resumeSkipped > 0 {
+			log.Info("Resuming: skipped %d finished folders; continuing at folder %d/%d: %s",
+				resumeSkipped, folderIdx+1, len(foldersToScan), folderPath)
+			resumeSkipped = -1 // log the summary once
+		}
 		// A folder that is an unfinished torrent's content is not walked until the
-		// torrent finishes. It stays in foldersToScan so every index above and in
-		// the checkpoint keeps naming the same folder; it counts as completed for
-		// resume purposes, since the next run will look at it again anyway.
+		// torrent finishes. It counts as completed for resume purposes, since the
+		// next run will look at it again anyway.
 		if deferrals.skipFolder(folderPath) {
-			// folderCheckpointer attaches the folder-list fingerprint. The list
-			// is intact (nothing was removed from it), so the fingerprint this
-			// writes is the one resolveResume recomputes for the same list.
-			if checkpoint != nil {
-				checkpoint(folderIdx+1, 0)
+			if folderDone != nil {
+				folderDone(folderIdx)
 			}
 			continue
 		}
 		// Within the folder the previous run died in, skip the books it already
 		// processed. Only that one folder carries an offset; every later folder
 		// starts at zero.
-		itemOffset := 0
-		if folderIdx == req.ResumeFolderIdx {
-			itemOffset = req.ResumeItemOffset
-		}
+		itemOffset := resumeOffset(req, folderPath)
 
 		err := ss.scanFolder(ctx, folderIdx, folderPath, foldersToScan, &discoveredBooks, &processedFiles, stats, opID, itemOffset, checkpoint, req.OnAIPhaseWarning, log)
 		if err != nil {
@@ -443,8 +445,8 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		}
 		// The folder finished. Record that, so a restart begins at the next
 		// folder with a zero offset rather than re-entering this one.
-		if checkpoint != nil {
-			checkpoint(folderIdx+1, 0)
+		if folderDone != nil {
+			folderDone(folderIdx)
 		}
 	}
 

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retire_carry_chain_test.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: f3db16f2-7f5a-4c3e-a348-dea96c5942d4
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -123,17 +123,17 @@ func TestRetireCarry_ARetiredSurvivorStillStoodOnReturnsAndLeavesWithTheLast(t *
 // finalMarkFails fails the next multi-id MarkOperationChangesReverted (the
 // end-of-run stamp of RevertOperation), once. Everything else goes through.
 type finalMarkFails struct {
-	*database.PebbleStore
+	pebbleAPI
 	armed atomic.Bool
 }
 
-func (s *finalMarkFails) Unwrap() database.Store { return s.PebbleStore }
+func (s *finalMarkFails) Unwrap() database.Store { return s.pebbleAPI }
 
 func (s *finalMarkFails) MarkOperationChangesReverted(op string, ids []string) error {
 	if len(ids) > 1 && s.armed.CompareAndSwap(true, false) {
 		return errors.New("injected: process died before the end-of-run stamp")
 	}
-	return s.PebbleStore.MarkOperationChangesReverted(op, ids)
+	return s.pebbleAPI.MarkOperationChangesReverted(op, ids)
 }
 
 // The list write stamps the row with its marker, so a revert whose end-of-run
@@ -144,7 +144,7 @@ func (s *finalMarkFails) MarkOperationChangesReverted(op string, ids []string) e
 func TestRetireCarry_ARevertWhoseEndOfRunStampWasLostIsNotRetriedAgainstANewerRetire(t *testing.T) {
 	t.Parallel()
 	c := newChainFixture(t, []string{"a", "X", "S3", "b", "S1"}, []string{"a", "X", "S3", "b"})
-	st := &finalMarkFails{PebbleStore: c.f.s}
+	st := &finalMarkFails{pebbleAPI: c.f.s}
 	c.st = st
 	c.carry("op2", "X", "S3") // held
 	st.armed.Store(true)
@@ -167,12 +167,12 @@ func TestRetireCarry_ARevertWhoseEndOfRunStampWasLostIsNotRetriedAgainstANewerRe
 // row with, and a refused carry voids them with: commit 1 creates, commit 2
 // voids); a single-row write and every other call go through.
 type batchVoidFails struct {
-	*database.PebbleStore
+	pebbleAPI
 	failAt atomic.Int64 // the number (1-based) of the batch commit to fail; 0: none
 	batchN atomic.Int64
 }
 
-func (s *batchVoidFails) Unwrap() database.Store { return s.PebbleStore }
+func (s *batchVoidFails) Unwrap() database.Store { return s.pebbleAPI }
 
 func (s *batchVoidFails) CreateOperationChanges(cs []*database.OperationChange) error {
 	if n := s.batchN.Add(1); n == s.failAt.Load() {
@@ -181,7 +181,7 @@ func (s *batchVoidFails) CreateOperationChanges(cs []*database.OperationChange) 
 		}
 		return errors.New("injected: void commit failed")
 	}
-	return s.PebbleStore.CreateOperationChanges(cs)
+	return s.pebbleAPI.CreateOperationChanges(cs)
 }
 
 // refusedCarry runs a carry of X into S3 whose write is refused (its record was
@@ -224,7 +224,7 @@ func TestRetireCarry_ARefusedCarryVoidsItsRowAndItsMarkerTogether(t *testing.T) 
 	t.Run("the commit lands: both voided", func(t *testing.T) {
 		t.Parallel()
 		c := newChainFixture(t, []string{"a", "X", "S3", "b"}, []string{"a", "X", "S3", "b"})
-		vs := &batchVoidFails{PebbleStore: c.f.s}
+		vs := &batchVoidFails{pebbleAPI: c.f.s}
 		err := c.refusedCarry(vs, "op2")
 		require.ErrorIs(t, err, errCarryStale)
 		require.Equal(t, []string{"a", "X", "S3", "b"}, c.members(), "the refused carry wrote nothing")
@@ -236,7 +236,7 @@ func TestRetireCarry_ARefusedCarryVoidsItsRowAndItsMarkerTogether(t *testing.T) 
 	t.Run("the create commit fails: no row at all, so no marker can stand without its row", func(t *testing.T) {
 		t.Parallel()
 		c := newChainFixture(t, []string{"a", "X", "S3", "b"}, []string{"a", "X", "S3", "b"})
-		vs := &batchVoidFails{PebbleStore: c.f.s}
+		vs := &batchVoidFails{pebbleAPI: c.f.s}
 		vs.failAt.Store(1)
 		err := c.refusedCarry(vs, "op2")
 		require.ErrorIs(t, err, repairs.ErrNotJournaled)
@@ -249,7 +249,7 @@ func TestRetireCarry_ARefusedCarryVoidsItsRowAndItsMarkerTogether(t *testing.T) 
 	t.Run("the commit fails: neither is voided, and the failure is reported", func(t *testing.T) {
 		t.Parallel()
 		c := newChainFixture(t, []string{"a", "X", "S3", "b"}, []string{"a", "X", "S3", "b"})
-		vs := &batchVoidFails{PebbleStore: c.f.s}
+		vs := &batchVoidFails{pebbleAPI: c.f.s}
 		vs.failAt.Store(2)
 		err := c.refusedCarry(vs, "op2")
 		require.ErrorIs(t, err, errCarryStale)

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_regroup_test.go
-// version: 1.8.5
+// version: 1.8.6
 // guid: 6f7a8b9c-0d1e-2f3a-4b5c-6d7e8f9a0b1c
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -44,7 +44,7 @@ func regroupStore(t *testing.T) *database.PebbleStore {
 	return s
 }
 
-func seedBook(t *testing.T, s *database.PebbleStore, title string) string {
+func seedBook(t *testing.T, s pebbleAPI, title string) string {
 	t.Helper()
 	b, err := s.CreateBook(&database.Book{Title: title})
 	if err != nil || b == nil {
@@ -212,7 +212,7 @@ func TestITunesRegroupApply_DeleteCarriesUserStateToTarget(t *testing.T) {
 func TestITunesRegroupApply_DeleteKeepsBookWhenCarryFails(t *testing.T) {
 	s, u, plan, rep := regroupWithState(t)
 	loser, target := plan.DeleteBooks[0], plan.Groups[0].Target
-	fs := &rgFailStateStore{PebbleStore: s, failOn: target}
+	fs := &rgFailStateStore{pebbleAPI: s, failOn: target}
 	p := &Plugin{}
 	if _, err := t6g5ApplyRegroupPlan(context.Background(), fs, plan, rgRoot, t6g5RgReporter(context.Background(), rep), p.t6g5RegroupUserStateFor); err != nil {
 		t.Fatalf("t6g5ApplyRegroupPlan: %v", err)
@@ -232,7 +232,7 @@ func TestITunesRegroupApply_DeleteKeepsBookWhenCarryFails(t *testing.T) {
 
 // rgFailStateStore fails every user-state write onto one book.
 type rgFailStateStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	failOn string
 }
 
@@ -240,7 +240,7 @@ func (s *rgFailStateStore) SetUserBookState(st *database.UserBookState) error {
 	if st.BookID == s.failOn {
 		return fmt.Errorf("injected SetUserBookState failure for %s", st.BookID)
 	}
-	return s.PebbleStore.SetUserBookState(st)
+	return s.pebbleAPI.SetUserBookState(st)
 }
 
 // regroupWithState plans two one-file fragments into one book, a user
@@ -346,15 +346,15 @@ func TestITunesRegroupApply_CarryToUnlistedTargetIsReported(t *testing.T) {
 // apply's first state probe read it, as a client listening between the probe
 // and the delete would.
 type rgLateWriteStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	on, user string
 	once     sync.Once
 }
 
 func (s *rgLateWriteStore) ListUserPositionsForBook(userID, bookID string) ([]database.UserPosition, error) {
-	pos, err := s.PebbleStore.ListUserPositionsForBook(userID, bookID)
+	pos, err := s.pebbleAPI.ListUserPositionsForBook(userID, bookID)
 	if bookID == s.on && userID == s.user {
-		s.once.Do(func() { err = s.PebbleStore.SetUserPosition(userID, bookID, "seg", 77) })
+		s.once.Do(func() { err = s.pebbleAPI.SetUserPosition(userID, bookID, "seg", 77) })
 	}
 	return pos, err
 }
@@ -383,7 +383,7 @@ func TestITunesRegroupApply_StateAfterProbeRefusesDelete(t *testing.T) {
 		t.Fatalf("plan deletes=%d, want 1", len(plan.DeleteBooks))
 	}
 	loser := plan.DeleteBooks[0]
-	ls := &rgLateWriteStore{PebbleStore: s, on: loser, user: u.ID}
+	ls := &rgLateWriteStore{pebbleAPI: s, on: loser, user: u.ID}
 	if _, err := t6g5ApplyRegroupPlan(context.Background(), ls, plan, rgRoot, t6g5RgReporter(context.Background(), rep), p.t6g5RegroupUserStateFor); err != nil {
 		t.Fatalf("t6g5ApplyRegroupPlan: %v", err)
 	}
@@ -407,7 +407,7 @@ func TestITunesRegroupApply_StateAfterProbeRefusesDelete(t *testing.T) {
 // Otherwise: the delete loop's first read still sees it unlisted and it is
 // listed right after, so only the re-check under the merge lock sees it.
 type rgListLater struct {
-	*database.PebbleStore
+	pebbleAPI
 	on    string
 	early bool
 	armed bool
@@ -417,22 +417,22 @@ type rgListLater struct {
 func (s *rgListLater) GetExternalIDsForBook(id string) ([]database.ExternalIDMapping, error) {
 	if id == s.on {
 		if s.early {
-			s.once.Do(func() { rgMakeListed(s.PebbleStore, id) })
+			s.once.Do(func() { rgMakeListed(s.pebbleAPI, id) })
 		}
 		s.armed = true
 	}
-	return s.PebbleStore.GetExternalIDsForBook(id)
+	return s.pebbleAPI.GetExternalIDsForBook(id)
 }
 
 func (s *rgListLater) GetBookByID(id string) (*database.Book, error) {
-	b, err := s.PebbleStore.GetBookByID(id)
+	b, err := s.pebbleAPI.GetBookByID(id)
 	if id == s.on && s.armed {
-		s.once.Do(func() { rgMakeListed(s.PebbleStore, id) })
+		s.once.Do(func() { rgMakeListed(s.pebbleAPI, id) })
 	}
 	return b, err
 }
 
-func rgMakeListed(s *database.PebbleStore, id string) {
+func rgMakeListed(s pebbleAPI, id string) {
 	_, _ = s.ModifyBook(id, func(b *database.Book) error {
 		st, primary := "organized", true
 		b.LibraryState, b.IsPrimaryVersion = &st, &primary
@@ -451,7 +451,7 @@ func TestITunesRegroupApply_ListedDoomedBookKeepsStateOffUnlistedTarget(t *testi
 	for _, late := range []bool{false, true} {
 		s, u, plan, rep := regroupWithState(t)
 		loser, target := plan.DeleteBooks[0], plan.Groups[0].Target
-		store := &rgListLater{PebbleStore: s, on: loser, early: !late}
+		store := &rgListLater{pebbleAPI: s, on: loser, early: !late}
 		got, err := t6g5ApplyRegroupPlan(context.Background(), store, plan, rgRoot, t6g5RgReporter(context.Background(), rep), (&Plugin{}).t6g5RegroupUserStateFor)
 		if err != nil {
 			t.Fatalf("late=%v: t6g5ApplyRegroupPlan: %v", late, err)
@@ -486,7 +486,7 @@ func TestITunesRegroupApply_ListedDoomedBookKeepsStateOffUnlistedTarget(t *testi
 // reached it (armed by its ext-id re-check), so the apply's own rechecks
 // read it fine and only the delete loop's "does ABS list it" read fails.
 type rgReadFailLater struct {
-	*database.PebbleStore
+	pebbleAPI
 	on    string
 	armed bool
 }
@@ -495,14 +495,14 @@ func (s *rgReadFailLater) GetExternalIDsForBook(id string) ([]database.ExternalI
 	if id == s.on {
 		s.armed = true
 	}
-	return s.PebbleStore.GetExternalIDsForBook(id)
+	return s.pebbleAPI.GetExternalIDsForBook(id)
 }
 
 func (s *rgReadFailLater) GetBookByID(id string) (*database.Book, error) {
 	if id == s.on && s.armed {
 		return nil, fmt.Errorf("injected read failure for %s", id)
 	}
-	return s.PebbleStore.GetBookByID(id)
+	return s.pebbleAPI.GetBookByID(id)
 }
 
 // #3771/#3772 review F: a failed read of whether ABS lists a book is not
@@ -511,7 +511,7 @@ func (s *rgReadFailLater) GetBookByID(id string) (*database.Book, error) {
 func TestITunesRegroupApply_ListedReadErrorFailsClosed(t *testing.T) {
 	s, u, plan, rep := regroupWithState(t)
 	loser, target := plan.DeleteBooks[0], plan.Groups[0].Target
-	store := &rgReadFailLater{PebbleStore: s, on: loser}
+	store := &rgReadFailLater{pebbleAPI: s, on: loser}
 	_, err := t6g5ApplyRegroupPlan(context.Background(), store, plan, rgRoot, t6g5RgReporter(context.Background(), rep), (&Plugin{}).t6g5RegroupUserStateFor)
 	if err == nil {
 		t.Fatalf("t6g5ApplyRegroupPlan: no error, want the failed listing read counted\n%s", strings.Join(rep.logs, "\n"))

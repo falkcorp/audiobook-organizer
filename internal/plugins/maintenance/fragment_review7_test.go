@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fragment_review7_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 05f9ce23-f920-4f23-9612-af3d87fce747
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -38,7 +38,7 @@ func (f *fragFixture) cutRunRecorded(t *testing.T, op string) bool {
 // reached that event or went through (nothing to test there).
 func (f *fragFixture) cutAt(t *testing.T, r repairs.Row, at int) (cut, more bool) {
 	t.Helper()
-	cs := &cutStore{PebbleStore: f.s, at: at}
+	cs := &cutStore{pebbleAPI: f.s, at: at}
 	f.applyOp("op-cut", fragFixerID)
 	w := repairs.NewWriter(cs, cs, fragFixerID, "bulk_update", "repairs-").WithJournal(cs, cs, "op-cut").WithCredits(cs)
 	err := newFragmentFixer(f.p).Apply(context.Background(), w, r)

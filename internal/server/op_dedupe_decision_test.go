@@ -1,7 +1,7 @@
 // file: internal/server/op_dedupe_decision_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: bdbf6e2b-8b2f-472e-a712-ac607e5b2f16
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 // ENQ-DEDUP-1 per-def table test.
 //
@@ -38,7 +38,7 @@ import (
 var dedupeOptInReasons = map[string]string{
 	// library.scan's params vary for a reason that has nothing to do with what
 	// the user asked for. It is ResumeRestart, and resumeRestart merges the saved
-	// checkpoint (resume_folder_idx / resume_item_offset) into the row's params —
+	// checkpoint (resume_folder_path / resume_item_offset) into the row's params —
 	// so once a scan has resumed even once, its stored params can never again be
 	// byte-equal to a fresh enqueue's, and every later trigger queued a duplicate
 	// full-library scan. Observed on prod 2026-09-08: a library.scan running at

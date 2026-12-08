@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retired_claims_test.go
-// version: 1.1.6
+// version: 1.1.7
 // guid: c41f7a0e-2b95-4d63-8e1a-5f90d3b7a264
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -23,7 +23,7 @@ import (
 // returns the retired row. The path index is left naming the retired row (no
 // live row carries the path), which is exactly the state in which
 // GetBookFileByPath answers nil for a file a retired version holds.
-func retireFileOnto(t *testing.T, ps *database.PebbleStore, holderID, path string) *database.BookFile {
+func retireFileOnto(t *testing.T, ps pebbleAPI, holderID, path string) *database.BookFile {
 	t.Helper()
 	shell, err := ps.CreateBook(&database.Book{Title: "Retired Shell", FilePath: filepath.Join(t.TempDir(), "shell")})
 	require.NoError(t, err)
@@ -85,7 +85,7 @@ func TestFsRegroupApply_GapOnRetiredVersionFileCreatesNoSecondRow(t *testing.T) 
 func TestFsRegroupApply_CompleteLookupErrorSkipsGroup(t *testing.T) {
 	s := regroupStore(t)
 	seedFragments(t, s, fsFragBase(t), "Knightfall", 3)
-	g := &fsGuardStore{PebbleStore: s, atPathRowsErr: context.DeadlineExceeded}
+	g := &fsGuardStore{pebbleAPI: s, atPathRowsErr: context.DeadlineExceeded}
 	plan := fsPlan(t, g)
 	before := fsRowCount(t, s)
 	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-lookup2"})
@@ -169,7 +169,7 @@ func TestBuildFolderBookFiles_FileHeldByRetiredVersionIsNotBuilt(t *testing.T) {
 			target := absBook(t, s, "Target", dir)
 			holderID := tc.holder(t, s, target)
 			held := filepath.Join(dir, "02.mp3")
-			retired := retireFileOnto(t, s.PebbleStore, holderID, held)
+			retired := retireFileOnto(t, s.pebbleAPI, holderID, held)
 
 			r, err := buildFolderBookFiles(context.Background(), s, folderBuildParams{Apply: true, BookIDs: []string{target.ID}}, &fakeReporter{})
 			require.NoError(t, err)
@@ -243,7 +243,7 @@ func TestRfPathClaim_RetiredRowIsAClaimWhoeverHoldsIt(t *testing.T) {
 func TestFsRegroupApply_CompleteLookupDownWithNoRetiredVersionsStillApplies(t *testing.T) {
 	s := regroupStore(t)
 	seedFragments(t, s, fsFragBase(t), "Knightfall", 3)
-	g := &fsGuardStore{PebbleStore: s, atPathRowsErr: database.ErrBookFilesAtPathUnavailable}
+	g := &fsGuardStore{pebbleAPI: s, atPathRowsErr: database.ErrBookFilesAtPathUnavailable}
 	plan := fsPlan(t, g)
 	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-warm-noretired"})
 	require.NoError(t, err)
@@ -257,7 +257,7 @@ func TestFsRegroupApply_CompleteLookupDownWithRetiredVersionsRefusesTheGroup(t *
 	seedFragments(t, s, fsFragBase(t), "Knightfall", 3)
 	holder := fsSeedBook(t, s, "Retire Holder", filepath.Join(t.TempDir(), "holder"))
 	retireFileOnto(t, s, holder, filepath.Join(t.TempDir(), "elsewhere.mp3"))
-	g := &fsGuardStore{PebbleStore: s, atPathRowsErr: database.ErrBookFilesAtPathUnavailable}
+	g := &fsGuardStore{pebbleAPI: s, atPathRowsErr: database.ErrBookFilesAtPathUnavailable}
 	plan := fsPlan(t, g)
 	before := fsRowCount(t, s)
 	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-warm-retired"})

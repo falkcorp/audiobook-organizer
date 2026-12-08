@@ -1,7 +1,7 @@
 // file: internal/scanner/scan_resume_test.go
-// version: 1.0.0
+// version: 2.0.0
 // guid: 8b2d4f61-0c7a-4e93-b5d8-6a1f3e9c7240
-// last-edited: 2026-12-03
+// last-edited: 2026-12-07
 
 package scanner
 
@@ -20,146 +20,122 @@ import (
 var gothamFolders = []string{
 	"/gotham/Batman Year One",
 	"/gotham/Batman Year Two",
-	"/gotham/Batman Year Three",
 	"/gotham/Hush",
 	"/gotham/Knightfall",
 }
 
-// resumeAt is a request that resumes in folders[idx] with the fingerprint a
-// checkpoint taken against folders would carry.
-func resumeAt(folders []string, idx, offset int) *ScanRequest {
-	return &ScanRequest{
-		ResumeFolderIdx:          idx,
-		ResumeItemOffset:         offset,
-		ResumeFoldersFingerprint: fingerprintAt(folderPrefixFingerprints(folders), idx),
-	}
+func TestOrderFoldersForResume_SortsAndDropsDuplicates(t *testing.T) {
+	in := []string{"/b", "/a", "/c", "/a"}
+	assert.Equal(t, []string{"/a", "/b", "/c"}, orderFoldersForResume(in))
+	assert.Equal(t, []string{"/b", "/a", "/c", "/a"}, in, "the caller's list is not mutated")
+}
+
+func TestDoneCursor_SortsRightAfterItsFolder(t *testing.T) {
+	c := doneCursor("/gotham/Batman Year One")
+	assert.Greater(t, c, "/gotham/Batman Year One")
+	assert.Less(t, c, "/gotham/Batman Year One/CD1", "a subfolder of the finished folder is not skipped")
+	assert.Less(t, c, "/gotham/Batman Year Two")
 }
 
 func TestResolveResume_NoResumeIsUntouched(t *testing.T) {
 	req := &ScanRequest{}
-	assert.Same(t, req, resolveResume(req, gothamFolders, logger.New("test")))
+	assert.Same(t, req, resolveResume(req, logger.New("test")))
+	withPath := &ScanRequest{ResumeFolderPath: "/gotham/Hush", ResumeItemOffset: 7}
+	assert.Same(t, withPath, resolveResume(withPath, logger.New("test")))
 }
 
-func TestResolveResume_MatchingCheckpointIsKept(t *testing.T) {
-	for _, idx := range []int{0, 1, 3, len(gothamFolders) - 1, len(gothamFolders)} {
-		req := resumeAt(gothamFolders, idx, 7)
-		got := resolveResume(req, gothamFolders, logger.New("test"))
-		assert.Same(t, req, got, "idx %d: a checkpoint taken against this very list must be honoured", idx)
-	}
-}
-
-// The case this exists for. A checkpoint written by the build that scanned a
-// list of thousands of folders carries an index and no fingerprint. Applied to
-// the list the dirty-folder scope now builds it would skip every folder and the
-// scan would still report success.
-func TestResolveResume_OldIndexAgainstAShorterListRescansFromTheStart(t *testing.T) {
-	shorter := gothamFolders[:2]
-	legacy := &ScanRequest{ResumeFolderIdx: 4000, ResumeItemOffset: 120}
-
+// A checkpoint written by the index-based build carries an offset and no path
+// (its resume_folder_idx no longer decodes). The offset cannot be placed, so it
+// is dropped with a log line and the scan starts from the first folder.
+func TestResolveResume_OffsetWithoutAPathIsDiscarded(t *testing.T) {
+	legacy := &ScanRequest{ResumeItemOffset: 12000}
 	rec := newInfoRecorder()
-	got := resolveResume(legacy, shorter, rec)
-
-	assert.Zero(t, got.ResumeFolderIdx)
+	got := resolveResume(legacy, rec)
 	assert.Zero(t, got.ResumeItemOffset)
-	assert.Empty(t, got.ResumeFoldersFingerprint)
-	assert.Equal(t, 4000, legacy.ResumeFolderIdx, "the caller's request is not mutated")
+	assert.Equal(t, 12000, legacy.ResumeItemOffset, "the caller's request is not mutated")
 	require.Len(t, rec.lines(), 1)
 	assert.Contains(t, rec.lines()[0], "Discarding scan checkpoint")
 }
 
-// An index that is within the new list is no safer without a fingerprint: it
-// may name a different folder than it did.
-func TestResolveResume_LegacyCheckpointWithoutFingerprintIsDiscardedEvenInRange(t *testing.T) {
-	for _, req := range []*ScanRequest{
-		{ResumeFolderIdx: 2},
-		{ResumeFolderIdx: 0, ResumeItemOffset: 500},
-	} {
-		rec := newInfoRecorder()
-		got := resolveResume(req, gothamFolders, rec)
-		assert.Zero(t, got.ResumeFolderIdx)
-		assert.Zero(t, got.ResumeItemOffset)
-		require.Len(t, rec.lines(), 1)
-		assert.Contains(t, rec.lines()[0], "no folder-list fingerprint", "the log says why a position was thrown away")
+func TestResumeSkipsAndOffset(t *testing.T) {
+	req := &ScanRequest{ResumeFolderPath: "/gotham/Hush", ResumeItemOffset: 500}
+	assert.True(t, resumeSkips(req, "/gotham/Batman Year Two"))
+	assert.False(t, resumeSkips(req, "/gotham/Hush"))
+	assert.False(t, resumeSkips(req, "/gotham/Knightfall"))
+	assert.Equal(t, 500, resumeOffset(req, "/gotham/Hush"))
+	assert.Zero(t, resumeOffset(req, "/gotham/Knightfall"))
+	assert.False(t, resumeSkips(&ScanRequest{}, "/a"), "no cursor, nothing skipped")
+}
+
+// The production failure (2026-12-06): the folder list changed between runs
+// (40,078 -> 39,217 -> 39,144 folders) and the index-based checkpoint was thrown
+// away each time. A path cursor survives folders being added or removed on
+// either side of it.
+func TestResume_SurvivesTheListChangingAroundTheCursor(t *testing.T) {
+	cursor := &ScanRequest{ResumeFolderPath: "/gotham/Hush", ResumeItemOffset: 40}
+	changed := orderFoldersForResume([]string{
+		"/gotham/Arkham",          // added before the cursor
+		"/gotham/Batman Year Two", // Year One removed (organize moved it)
+		"/gotham/Hush",            // in flight
+		"/gotham/Knightfall",
+		"/gotham/No Man's Land", // added after the cursor
+	})
+	var scanned []string
+	for _, f := range changed {
+		if !resumeSkips(cursor, f) {
+			scanned = append(scanned, f)
+		}
 	}
+	assert.Equal(t, []string{"/gotham/Hush", "/gotham/Knightfall", "/gotham/No Man's Land"}, scanned)
+	assert.Equal(t, 40, resumeOffset(cursor, "/gotham/Hush"))
+
+	// The folder in flight vanished: the scan continues at the next folder.
+	gone := []string{"/gotham/Batman Year Two", "/gotham/Knightfall"}
+	assert.False(t, resumeSkips(cursor, gone[1]))
+	assert.True(t, resumeSkips(cursor, gone[0]))
 }
 
-func TestResolveResume_DiscardsWhenTheFoldersBeforeThePositionChanged(t *testing.T) {
-	req := resumeAt(gothamFolders, 3, 10)
-
-	changed := append([]string(nil), gothamFolders...)
-	changed[1] = "/gotham/Batman Beyond"
-	assert.Zero(t, resolveResume(req, changed, logger.New("test")).ResumeFolderIdx, "a folder before the position was replaced")
-
-	reordered := append([]string(nil), gothamFolders...)
-	reordered[0], reordered[1] = reordered[1], reordered[0]
-	assert.Zero(t, resolveResume(req, reordered, logger.New("test")).ResumeFolderIdx, "folders before the position were reordered")
-
-	inserted := append([]string{"/gotham/Robin"}, gothamFolders...)
-	assert.Zero(t, resolveResume(req, inserted, logger.New("test")).ResumeFolderIdx, "a folder was inserted ahead of the position, so the index points at another folder")
-
-	inFlightGone := append(append([]string(nil), gothamFolders[:3]...), gothamFolders[4:]...)
-	assert.Zero(t, resolveResume(req, inFlightGone, logger.New("test")).ResumeFolderIdx, "the folder in flight is no longer at that index")
-}
-
-// The tail of the list is dirty-book folders, which an interrupted run clears
-// as it goes: a restart sees a shorter tail and must still resume. A digest of
-// the whole list would throw away nearly every real checkpoint.
-func TestResolveResume_ShrunkOrGrownTailStillResumes(t *testing.T) {
-	req := resumeAt(gothamFolders, 1, 10)
-
-	shrunk := gothamFolders[:2]
-	assert.Same(t, req, resolveResume(req, shrunk, logger.New("test")))
-
-	grown := append(append([]string(nil), gothamFolders...), "/gotham/Robin")
-	assert.Same(t, req, resolveResume(req, grown, logger.New("test")))
-}
-
-func TestResolveResume_IndexPastTheListIsDiscarded(t *testing.T) {
-	req := resumeAt(gothamFolders, len(gothamFolders), 0)
-	got := resolveResume(req, gothamFolders[:2], logger.New("test"))
-	assert.Zero(t, got.ResumeFolderIdx)
-}
-
-func TestFolderPrefixFingerprints_AreOrderedAndUnambiguous(t *testing.T) {
-	a := folderPrefixFingerprints([]string{"ab", "c"})
-	b := folderPrefixFingerprints([]string{"a", "bc"})
-	assert.NotEqual(t, a[1], b[1], "path boundaries are part of the digest")
-	assert.NotEqual(t, a[0], a[1])
-	assert.Equal(t, a[0], folderPrefixFingerprints([]string{"ab", "z"})[0], "a digest covers only its own prefix")
-	assert.Empty(t, fingerprintAt(nil, 0))
-}
-
-func TestFolderCheckpointer_CarriesTheFingerprintOfThePosition(t *testing.T) {
+func TestFolderCheckpointers_NameTheFolderByPath(t *testing.T) {
 	var got []ScanCheckpoint
-	cp := folderCheckpointer(func(c ScanCheckpoint) { got = append(got, c) }, gothamFolders)
+	cb := func(c ScanCheckpoint) { got = append(got, c) }
+	cp := folderCheckpointer(cb, gothamFolders)
+	done := folderDoneCheckpointer(cb, gothamFolders)
 	require.NotNil(t, cp)
+	require.NotNil(t, done)
 
-	cp(2, 500)                // mid-folder
-	cp(len(gothamFolders), 0) // the last folder just finished
+	cp(2, 500)
+	done(2)
 	require.Len(t, got, 2)
-	assert.Equal(t, 2, got[0].FolderIdx)
-	assert.Equal(t, 500, got[0].ItemOffset)
-	assert.Equal(t, fingerprintAt(folderPrefixFingerprints(gothamFolders), 2), got[0].FoldersFingerprint)
-	assert.NotEmpty(t, got[1].FoldersFingerprint)
-	assert.NotEqual(t, got[0].FoldersFingerprint, got[1].FoldersFingerprint)
+	assert.Equal(t, ScanCheckpoint{FolderPath: "/gotham/Hush", ItemOffset: 500}, got[0])
+	assert.Equal(t, ScanCheckpoint{FolderPath: doneCursor("/gotham/Hush")}, got[1])
 
 	assert.Nil(t, folderCheckpointer(nil, gothamFolders), "no callback, no wrapper")
+	assert.Nil(t, folderDoneCheckpointer(nil, gothamFolders))
 }
 
 // The two wire shapes are merged by JSON field name (resumeRestart merges the
 // checkpoint blob into the params object); a name that differs resumes from
 // zero without any error.
 func TestLibraryScanCheckpoint_FieldNamesMatchParams(t *testing.T) {
-	blob, err := json.Marshal(LibraryScanCheckpoint{ResumeFolderIdx: 3, ResumeItemOffset: 9, ResumeFoldersFingerprint: "fp"})
+	blob, err := json.Marshal(LibraryScanCheckpoint{ResumeFolderPath: "/gotham/Hush", ResumeItemOffset: 9})
 	require.NoError(t, err)
 	var p LibraryScanParams
 	require.NoError(t, json.Unmarshal(blob, &p))
-	assert.Equal(t, LibraryScanParams{ResumeFolderIdx: 3, ResumeItemOffset: 9, ResumeFoldersFingerprint: "fp"}, p)
+	assert.Equal(t, LibraryScanParams{ResumeFolderPath: "/gotham/Hush", ResumeItemOffset: 9}, p)
+}
+
+// Params merged from an index-based checkpoint still carry its keys; they
+// decode to nothing rather than failing the run.
+func TestLibraryScanParams_LegacyIndexKeysAreIgnored(t *testing.T) {
+	var p LibraryScanParams
+	require.NoError(t, json.Unmarshal([]byte(`{"resume_folder_idx":29676,"resume_item_offset":0,"resume_folders_fingerprint":"ab"}`), &p))
+	assert.Empty(t, p.ResumeFolderPath)
+	assert.Zero(t, p.ResumeItemOffset)
 }
 
 // scanWalkedFolders runs the real scan entry point over the given import-path
-// folders and returns the folders the scan walked and the ones it skipped as
-// "already completed".
+// folders and returns the folders the scan walked and the resume summary line
+// (if any) saying how many finished folders it skipped.
 func scanWalkedFolders(t *testing.T, folders []string, req *ScanRequest) (walked, skipped []string, rec *infoRecorder) {
 	t.Helper()
 	mockDB := &database.MockStore{
@@ -183,7 +159,7 @@ func scanWalkedFolders(t *testing.T, folders []string, req *ScanRequest) (walked
 		if p, ok := strings.CutPrefix(l, "Scanning folder: "); ok {
 			walked = append(walked, p)
 		}
-		if strings.HasPrefix(l, "Resuming: skipping folder") {
+		if strings.HasPrefix(l, "Resuming: skipped ") {
 			skipped = append(skipped, l)
 		}
 	}
@@ -192,33 +168,33 @@ func scanWalkedFolders(t *testing.T, folders []string, req *ScanRequest) (walked
 
 func scanFolders(t *testing.T) []string {
 	t.Helper()
-	return []string{mkdir(t, t.TempDir(), "Batman Year One"), mkdir(t, t.TempDir(), "Hush"), mkdir(t, t.TempDir(), "Knightfall")}
+	return orderFoldersForResume([]string{mkdir(t, t.TempDir(), "Batman Year One"), mkdir(t, t.TempDir(), "Hush"), mkdir(t, t.TempDir(), "Knightfall")})
 }
 
-// End to end: an old-style position (an index, no fingerprint) against a list
-// that is shorter than the index must walk every folder, not none.
-func TestScan_OldIndexCheckpointRescansEveryFolder(t *testing.T) {
+// End to end: an offset without a folder path walks every folder.
+func TestScan_LegacyOffsetCheckpointRescansEveryFolder(t *testing.T) {
 	folders := scanFolders(t)
 
-	walked, skipped, rec := scanWalkedFolders(t, folders, &ScanRequest{ResumeFolderIdx: 8000, ResumeItemOffset: 40})
+	walked, skipped, rec := scanWalkedFolders(t, folders, &ScanRequest{ResumeItemOffset: 40})
 
 	assert.Equal(t, folders, walked, "every folder is scanned; log: %v", rec.lines())
 	assert.Empty(t, skipped)
 }
 
-// A checkpoint taken against this very list still resumes: the discard is not
-// a switch that turns resuming off.
-func TestScan_MatchingCheckpointStillSkipsFinishedFolders(t *testing.T) {
+// A cursor at the second folder skips the first and walks the rest.
+func TestScan_CursorSkipsFinishedFolders(t *testing.T) {
 	folders := scanFolders(t)
 
-	walked, skipped, _ := scanWalkedFolders(t, folders, resumeAt(folders, 1, 0))
+	walked, skipped, _ := scanWalkedFolders(t, folders, &ScanRequest{ResumeFolderPath: folders[1]})
 
 	assert.Equal(t, folders[1:], walked)
-	assert.Len(t, skipped, 1)
+	require.Len(t, skipped, 1)
+	assert.Contains(t, skipped[0], "skipped 1 finished folders")
 }
 
-// The fingerprint a real scan hands to Checkpoint is accepted when fed back.
-func TestScan_CheckpointRoundTripResumes(t *testing.T) {
+// The checkpoint a real scan hands to Checkpoint resumes when fed back, and it
+// still resumes after a folder before it disappeared and a new one appeared.
+func TestScan_CheckpointRoundTripResumesAcrossAChangedList(t *testing.T) {
 	folders := scanFolders(t)
 	var cps []ScanCheckpoint
 	scanWalkedFolders(t, folders, &ScanRequest{Checkpoint: func(c ScanCheckpoint) { cps = append(cps, c) }})
@@ -226,11 +202,15 @@ func TestScan_CheckpointRoundTripResumes(t *testing.T) {
 
 	// The checkpoint after the first folder finished.
 	first := cps[0]
-	require.Equal(t, 1, first.FolderIdx)
-	walked, _, _ := scanWalkedFolders(t, folders, &ScanRequest{
-		ResumeFolderIdx:          first.FolderIdx,
-		ResumeItemOffset:         first.ItemOffset,
-		ResumeFoldersFingerprint: first.FoldersFingerprint,
-	})
+	require.Equal(t, doneCursor(folders[0]), first.FolderPath)
+	walked, _, _ := scanWalkedFolders(t, folders, &ScanRequest{ResumeFolderPath: first.FolderPath, ResumeItemOffset: first.ItemOffset})
 	assert.Equal(t, folders[1:], walked)
+
+	// The list changed: the finished folder is gone and a new one exists.
+	changed := orderFoldersForResume(append(append([]string(nil), folders[1:]...), mkdir(t, t.TempDir(), "No Man's Land")))
+	walked, _, rec := scanWalkedFolders(t, changed, &ScanRequest{ResumeFolderPath: first.FolderPath})
+	assert.False(t, anyContains(rec.lines(), "Discarding scan checkpoint"), "%v", rec.lines())
+	for _, f := range folders[1:] {
+		assert.Contains(t, walked, f, "an unfinished folder is still scanned after the list changed")
+	}
 }

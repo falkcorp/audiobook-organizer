@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/swapped_title_author_fixer_test.go
-// version: 1.8.5
+// version: 1.8.6
 // guid: 8223b479-ea79-40ca-a48a-1b7bc0f3bea2
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -1250,13 +1250,13 @@ func TestSwappedTitleAuthorFixer_ContinuationSurvivesAnUnrelatedUndecodableJourn
 // opChangesCountingStore counts GetOperationChanges (the whole-op journal
 // read the continuation falls back to).
 type opChangesCountingStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	opReads atomic.Int64
 }
 
 func (s *opChangesCountingStore) GetOperationChanges(op string) ([]*database.OperationChange, error) {
 	s.opReads.Add(1)
-	return s.PebbleStore.GetOperationChanges(op)
+	return s.pebbleAPI.GetOperationChanges(op)
 }
 
 // With the global undecodable gate failing GetBookChanges for every book,
@@ -1276,7 +1276,7 @@ func TestSwapJournalRows_FallbackReadsEachOpJournalOncePerPlan(t *testing.T) {
 		ids = append(ids, id)
 	}
 	require.NoError(t, l.store.SetRaw("opchange:op-unrelated:corrupt", []byte("{not json")))
-	cs := &opChangesCountingStore{PebbleStore: l.store}
+	cs := &opChangesCountingStore{pebbleAPI: l.store}
 
 	memo := newSwapOpJournalMemo()
 	for _, id := range ids {

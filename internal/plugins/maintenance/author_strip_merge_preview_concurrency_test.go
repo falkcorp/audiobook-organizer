@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_strip_merge_preview_concurrency_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6dbf31bb-cfeb-47c8-8fb6-db77013c18cb
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -23,7 +23,7 @@ import (
 // at once and holds each one open long enough for a second to arrive, so a run
 // that reads its plans one after another never shows more than one.
 type overlapDB struct {
-	*database.PebbleStore
+	pebbleAPI
 	mu       *sync.Mutex
 	inFlight *int
 	maxSeen  *int
@@ -40,7 +40,7 @@ func (d overlapDB) GetBooksByAuthorIDForRelinkCore(authorID int) ([]database.Boo
 		*d.inFlight--
 		d.mu.Unlock()
 	}()
-	return d.PebbleStore.GetBooksByAuthorIDForRelinkCore(authorID)
+	return d.pebbleAPI.GetBooksByAuthorIDForRelinkCore(authorID)
 }
 
 // stripPreviewWorld is n numbered rows, each folded into its own real author
@@ -76,7 +76,7 @@ func TestAuthorStripMerge_PreviewReadsPlansConcurrentlyAndCountsThemAsTheSerialR
 	var mu sync.Mutex
 	inFlight, maxSeen := 0, 0
 
-	summary := runStripMergePreview(t, overlapDB{PebbleStore: st, mu: &mu, inFlight: &inFlight, maxSeen: &maxSeen})
+	summary := runStripMergePreview(t, overlapDB{pebbleAPI: st, mu: &mu, inFlight: &inFlight, maxSeen: &maxSeen})
 
 	wantSummary(t, summary, "merges-held-user-locked=1 ", "failed=0 ", "merged=0 ", "books-touched=0 ", "mergeable=8 ")
 	mu.Lock()
@@ -99,7 +99,7 @@ func TestAuthorStripMerge_ApplyStaysSequential(t *testing.T) {
 	var mu sync.Mutex
 	inFlight, maxSeen := 0, 0
 
-	_ = runStripMergeOnStore(t, overlapDB{PebbleStore: st, mu: &mu, inFlight: &inFlight, maxSeen: &maxSeen})
+	_ = runStripMergeOnStore(t, overlapDB{pebbleAPI: st, mu: &mu, inFlight: &inFlight, maxSeen: &maxSeen})
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -113,7 +113,7 @@ func TestPreviewAuthorStripPlans_NeverRunsMoreReadsThanThePoolAllows(t *testing.
 	st := newRelinkTrashedStore(t)
 	var mu sync.Mutex
 	inFlight, maxSeen := 0, 0
-	db := overlapDB{PebbleStore: st, mu: &mu, inFlight: &inFlight, maxSeen: &maxSeen}
+	db := overlapDB{pebbleAPI: st, mu: &mu, inFlight: &inFlight, maxSeen: &maxSeen}
 	env := authorStripMergeEnv{
 		Progress: func(int, int, string) {},
 		Store:    t6g1HeadStore{OpsStore: db},

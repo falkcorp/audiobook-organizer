@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_clone_rollback_failures_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: b07ff01f-6cf6-482c-a79d-2b4cbad437be
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -17,7 +17,7 @@ import (
 
 // icStepFailStore fails one step of a version clone's rollback.
 type icStepFailStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	step              string
 	sourceID, cloneID string
 }
@@ -26,35 +26,35 @@ func (s *icStepFailStore) ModifyBook(id string, fn func(*database.Book) error) (
 	if s.step == "restore_source" && id == s.sourceID {
 		return nil, fmt.Errorf("injected ModifyBook failure for %s", id)
 	}
-	return s.PebbleStore.ModifyBook(id, fn)
+	return s.pebbleAPI.ModifyBook(id, fn)
 }
 
 func (s *icStepFailStore) ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
 	if s.step == "release_pid" && bookID == s.cloneID {
 		return nil, fmt.Errorf("injected ModifyBookFile failure for %s", fileID)
 	}
-	return s.PebbleStore.ModifyBookFile(bookID, fileID, fn)
+	return s.pebbleAPI.ModifyBookFile(bookID, fileID, fn)
 }
 
 func (s *icStepFailStore) DeleteBookFilesByIDs(refs []database.BookFileRef) ([]database.BookFile, error) {
 	if s.step == "delete_rows" {
 		return nil, fmt.Errorf("injected DeleteBookFilesByIDs failure")
 	}
-	return s.PebbleStore.DeleteBookFilesByIDs(refs)
+	return s.pebbleAPI.DeleteBookFilesByIDs(refs)
 }
 
 func (s *icStepFailStore) SetBookAuthors(bookID string, authors []database.BookAuthor) error {
 	if s.step == "clear_authors" && bookID == s.cloneID {
 		return fmt.Errorf("injected SetBookAuthors failure for %s", bookID)
 	}
-	return s.PebbleStore.SetBookAuthors(bookID, authors)
+	return s.pebbleAPI.SetBookAuthors(bookID, authors)
 }
 
 func (s *icStepFailStore) DeleteBook(id string) error {
 	if s.step == "delete_book" && id == s.cloneID {
 		return fmt.Errorf("injected DeleteBook failure for %s", id)
 	}
-	return s.PebbleStore.DeleteBook(id)
+	return s.pebbleAPI.DeleteBook(id)
 }
 
 // #3769 review SF4: a version rollback that fails at any step leaves the
@@ -118,7 +118,7 @@ func rollbackFailureCase(t *testing.T, step string, hiddenSource, minted bool) {
 		require.NoError(t, runner.saveRecord(rec))
 	}
 
-	fs := &icStepFailStore{PebbleStore: f.s, step: step, sourceID: "T", cloneID: cloneID}
+	fs := &icStepFailStore{pebbleAPI: f.s, step: step, sourceID: "T", cloneID: cloneID}
 	p := &Plugin{deps: icTestDeps{fakeDeps: fakeDeps{store: fs}, s: f.s, root: f.root}}
 	rep, err := p.itunesCloneIntoLibrary(t.Context(), icParams{Rollback: true, GroupIDs: []string{"vg-t"}}, f.root, &opIDReporter{id: "op-ic-test"})
 	require.NoError(t, err)
@@ -168,7 +168,7 @@ func rollbackFailureCase(t *testing.T, step string, hiddenSource, minted bool) {
 // icClearFailStore fails ClearSyncMerge, so CarryStateBetweenLiveBooks moves
 // the state and then cannot clear the redirect between the two books.
 type icClearFailStore struct {
-	*database.PebbleStore
+	pebbleAPI
 }
 
 func (s *icClearFailStore) ClearSyncMerge(loser, winner string) error {
@@ -197,7 +197,7 @@ func TestITunesClone_KeepVisibleReportsMovedStateWhenRedirectClearFails(t *testi
 	require.NoError(t, f.s.SetUserBookState(&database.UserBookState{UserID: u.ID, BookID: "S", Status: database.UserBookStatusInProgress, ProgressPct: 55}))
 	require.NoError(t, f.s.SetUserPosition(u.ID, "S", "seg", 55))
 
-	runner := &icRunner{store: icStore{OpsStore: f.s}, userState: &icClearFailStore{PebbleStore: f.s}}
+	runner := &icRunner{store: icStore{OpsStore: f.s}, userState: &icClearFailStore{pebbleAPI: f.s}}
 	msg := runner.keepCloneStateVisible(&icRecord{SourceBookID: "S", CloneBookID: "C"})
 	require.True(t, strings.Contains(msg, "was moved back to clone C"), msg)
 	require.True(t, strings.Contains(msg, "could not be cleared"), msg)
