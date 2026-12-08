@@ -1,5 +1,5 @@
 // file: core/kernel/backup_inspector_proof_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 5c8e1d37-92a4-4b60-b7f3-1d04e6a9c825
 // last-edited: 2026-11-22
 
