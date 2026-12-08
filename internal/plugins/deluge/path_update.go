@@ -204,8 +204,11 @@ func pathUpdateCore(ctx context.Context, args pathUpdateCoreParams, env pathUpda
 			return nil // skip non-Deluge or inactive versions
 		}
 
+		// With a target, every torrent of the original follows the copy's
+		// directory, as the base's NotifyDelugeAfterOrganize sent each one to
+		// Dir(newPath): a version folder is for a book organized in place.
 		var dir string
-		if activeCount == 1 {
+		if activeCount == 1 || args.TargetBookID != "" {
 			dir = primaryDir
 		} else {
 			dir = filepath.Join(primaryDir, ".versions", v.ID)
