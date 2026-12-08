@@ -14,6 +14,7 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { ApiError } from '../../services/apiError';
+import { BackupRequestError, type BackupsClient } from '../../services/coreBackups';
 import { SIGN_IN_HELP_URL } from '../../utils/signInRequired';
 import { coreJson, coreProblem, stubCoreFetch } from '../../test/coreFetch';
 
@@ -34,7 +35,6 @@ const toolApi = vi.hoisted(() => ({
   applyUpdate: vi.fn(),
   checkForUpdate: vi.fn(),
   addImportPath: vi.fn(),
-  restoreBackup: vi.fn(),
 }));
 vi.mock('../../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/api')>()),
@@ -344,10 +344,15 @@ describe('import-path add (POST /import-paths)', () => {
   });
 });
 
-describe('backup restore (POST /backup/restore)', () => {
+describe('backup restore (core POST /backups/{id}/restore)', () => {
+  const backupTarget = { id: 'legacy-backup-1', name: 'backup-1.tar.gz', provenance: 'pre_provenance' } as never;
+  const restoringClient = (err: unknown) => ({ restore: vi.fn().mockRejectedValue(err) }) as unknown as BackupsClient;
+  const coreRefusal = (code: string, detail = '') =>
+    new BackupRequestError({ operation: 'restore', status: 403, code, detail, requestId: 'r1', retryAfterMs: null });
+
   it('settings handler hands the refusal to the gate and shows no failure notice', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    toolApi.restoreBackup.mockRejectedValue(refusal('FORBIDDEN'));
+    const client = restoringClient(coreRefusal('interactive_required'));
     const refuse = vi.fn(() => true);
     const setBackupNotice = vi.fn();
     const setRestoreDialogOpen = vi.fn();
@@ -363,10 +368,11 @@ describe('backup restore (POST /backup/restore)', () => {
         setDeleteBackupInProgress: vi.fn(),
         setCreateBackupInProgress: vi.fn(),
         setNewFolderPath: vi.fn(),
-        restoreTarget: { filename: 'backup-1.tar.gz' } as never,
+        restoreTarget: backupTarget,
         restoreVerify: true,
         deleteBackupTarget: null,
         refuse,
+        client,
       }),
     );
     await act(() => result.current.handleConfirmRestore());
@@ -379,7 +385,9 @@ describe('backup restore (POST /backup/restore)', () => {
 
   it('with no gate, a failed restore still reports "Restore refused"', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    toolApi.restoreBackup.mockRejectedValue(new ApiError('checksum mismatch', 409));
+    const client = restoringClient(
+      new BackupRequestError({ operation: 'restore', status: 409, code: 'verify_failed', detail: 'checksum mismatch', requestId: 'r1', retryAfterMs: null }),
+    );
     const setBackupNotice = vi.fn();
     const { result } = renderHook(() =>
       useBackupHandlers({
@@ -393,9 +401,10 @@ describe('backup restore (POST /backup/restore)', () => {
         setDeleteBackupInProgress: vi.fn(),
         setCreateBackupInProgress: vi.fn(),
         setNewFolderPath: vi.fn(),
-        restoreTarget: { filename: 'backup-1.tar.gz' } as never,
+        restoreTarget: backupTarget,
         restoreVerify: true,
         deleteBackupTarget: null,
+        client,
       }),
     );
     await act(() => result.current.handleConfirmRestore());

@@ -7,17 +7,26 @@ import { test, expect, type Page } from '@playwright/test';
 import { setupPhase2Interactive, signedInAdminAuth } from './utils/test-helpers';
 import { paths } from './utils/paths';
 
+// Core's archive list (GET /api/core/v1/backups): one archive this install
+// made by hand, and one legacy archive a schedule made before the F8-04a flip.
 const backups = [
   {
-    filename: 'backup-2026-01-25.db.gz',
+    id: '01KFQ7Y6W3N9D2B5C8E1F4G7H0',
+    name: 'backup-2026-01-25.tar.zst',
     size: 25 * 1024 * 1024,
     created_at: '2026-01-25T12:00:00Z',
+    format: 'core/1',
+    provenance: 'own',
+    reason: 'manual',
   },
   {
-    filename: 'backup-2026-01-20.db.gz',
+    id: 'legacy-backup-2026-01-20',
+    name: 'backup-2026-01-20.db.gz',
     size: 22 * 1024 * 1024,
     created_at: '2026-01-20T12:00:00Z',
-    auto: true,
+    format: 'legacy-abo/0',
+    provenance: 'pre_provenance',
+    reason: 'schedule',
   },
 ];
 
@@ -56,9 +65,9 @@ test.describe('Backup and Restore', () => {
 
     // Assert
     await expect(
-      page.getByText('Backup created successfully.')
+      page.getByText('Backup started. It appears in the list when it finishes.')
     ).toBeVisible();
-    await expect(page.getByText(/backup-/i)).toBeVisible();
+    await expect(page.getByText(/^backup-\d+\.tar\.zst$/)).toBeVisible();
   });
 
   test('lists existing backups', async ({ page }) => {
@@ -66,7 +75,7 @@ test.describe('Backup and Restore', () => {
     await openBackupSettings(page, backups);
 
     // Act + Assert
-    await expect(page.getByText('backup-2026-01-25.db.gz')).toBeVisible();
+    await expect(page.getByText('backup-2026-01-25.tar.zst')).toBeVisible();
     await expect(page.getByText('backup-2026-01-20.db.gz')).toBeVisible();
   });
 
@@ -82,7 +91,7 @@ test.describe('Backup and Restore', () => {
     // Assert
     await expect(downloadLink).toHaveAttribute(
       'href',
-      '/api/v1/backup/backup-2026-01-25.db.gz'
+      '/api/core/v1/backups/01KFQ7Y6W3N9D2B5C8E1F4G7H0/download'
     );
   });
 
@@ -98,7 +107,7 @@ test.describe('Backup and Restore', () => {
     // Assert: the restore is staged and the server restarts to apply it;
     // the page does not reload itself (the reconnect overlay does, once
     // the server is back).
-    await expect(page.getByText('Restore 20261109T010203Z-0a1b2c3d staged.')).toBeVisible();
+    await expect(page.getByText('Restore of 01KFQ7Y6W3N9D2B5C8E1F4G7H0 staged.', { exact: false })).toBeVisible();
     await expect(page.getByText('The server is restarting to apply it')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Backups' })).toBeVisible();
   });
@@ -126,7 +135,7 @@ test.describe('Backup and Restore', () => {
     await page.getByRole('button', { name: 'Restore' }).last().click();
 
     // Assert
-    await expect(page.getByText('Backup file is corrupt.')).toBeVisible();
+    await expect(page.getByText('Restore refused: Backup file is corrupt.')).toBeVisible();
   });
 
   test('automatic backup on schedule', async ({ page }) => {
