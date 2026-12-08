@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fragment_folder_sets_test.go
-// version: 1.12.3
+// version: 1.12.4
 // guid: 3b7d2c55-1a4e-4f0b-9c61-8e2f5d7a0b14
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -1032,13 +1032,13 @@ func TestFragmentFixer_ChapterSetJoinTargetVersionGroup(t *testing.T) {
 // countingFragStore counts the whole-library file listings the re-check
 // makes (the ~742k-row read on prod).
 type countingFragStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	fileLists atomic.Int64
 }
 
 func (c *countingFragStore) GetAllBookFilesCoreComplete() ([]database.BookFileCore, error) {
 	c.fileLists.Add(1)
-	return c.PebbleStore.GetAllBookFilesCoreComplete()
+	return c.pebbleAPI.GetAllBookFilesCoreComplete()
 }
 
 // threeSets plans three independent new chapter sets and returns their row
@@ -1066,7 +1066,7 @@ func threeSets(t *testing.T, f *fragFixture) (rows []string, frags [][]string, r
 func TestFragmentFixer_ChapterSetRecheckListsLibraryOncePerApply(t *testing.T) {
 	f := newFragFixture(t)
 	rows, _, _ := threeSets(t, f)
-	cs := &countingFragStore{PebbleStore: f.s}
+	cs := &countingFragStore{pebbleAPI: f.s}
 	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: cs}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}, standDownWait: noWait}
 	out := f.apply(t, "op-plan", "op-apply", rows, nil)
 	require.Equal(t, 3, out.Applied, "%+v", out.Rows)

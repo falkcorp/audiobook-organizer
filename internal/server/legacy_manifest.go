@@ -1,7 +1,7 @@
 // file: internal/server/legacy_manifest.go
-// version: 1.0.11
+// version: 1.0.12
 // guid: 1f86291c-166f-4f94-92a6-26ebb4bef101
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package server
 
@@ -641,6 +641,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/dedup/candidates/link-cluster", pAtom("library.edit_metadata"), fRated},
 		{http.MethodPost, "/api/v1/dedup/candidates/link-series", pAtom("library.edit_metadata"), fRated},
 		{http.MethodPost, "/api/v1/dedup/candidates/reject-cluster", pAtom("library.edit_metadata"), fRated},
+		{http.MethodPost, "/api/v1/dedup/candidates/reopen", pAtom("library.edit_metadata"), fRated},
 		{http.MethodPost, "/api/v1/dedup/candidates/remove-from-cluster", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/dedup/candidates/series-summary", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/dedup/embed", pAtom("scan.trigger"), fRated},

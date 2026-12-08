@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_split_lost_update_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: ce15c0ee-2b3c-4527-89e3-b2998eb307a7
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -19,16 +19,16 @@ import (
 // of another column lands in production. A site that reads the row and writes
 // the WHOLE row back reverts it; the commit hydrates the row it finds and keeps it.
 type splitLostUpdateStore struct {
-	*database.PebbleStore
+	pebbleAPI
 }
 
 func (s splitLostUpdateStore) ModifyBookCredits(id string, fn func(*database.Book, *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error) {
-	_, _ = s.PebbleStore.ModifyBook(id, func(b *database.Book) error {
+	_, _ = s.pebbleAPI.ModifyBook(id, func(b *database.Book) error {
 		d := 4242
 		b.Duration = &d
 		return nil
 	})
-	return s.PebbleStore.ModifyBookCredits(id, fn)
+	return s.pebbleAPI.ModifyBookCredits(id, fn)
 }
 
 // TestAuthorSplitScanOp_PrimaryAuthorWriteDoesNotRevertConcurrentColumns pins

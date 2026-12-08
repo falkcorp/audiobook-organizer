@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retired_versions_gates_test.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: 5d0b7a96-3c41-4e8f-a2d7-91f6c8e03b54
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -741,7 +741,7 @@ func TestRetiredVersions_StoredRowSize(t *testing.T) {
 // a second one is in flight alongside it (or two seconds pass), recording the
 // peak number of concurrent callers.
 type gatedOps struct {
-	*database.PebbleStore
+	pebbleAPI
 	inflight, peak atomic.Int32
 }
 
@@ -753,7 +753,7 @@ func (g *gatedOps) GetBookFilesForIDsCore(ids []string) (map[string][]database.B
 	for deadline := time.Now().Add(2 * time.Second); g.peak.Load() < 2 && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond)
 	}
-	return g.PebbleStore.GetBookFilesForIDsCore(ids)
+	return g.pebbleAPI.GetBookFilesForIDsCore(ids)
 }
 
 type gatedDeps struct {
@@ -775,7 +775,7 @@ func TestRetiredVersions_PlanClassifiesConcurrently(t *testing.T) {
 	for i := range 6 {
 		rf.trashed(fmt.Sprintf("shell-%d", i), "g", 30, rf.file(fmt.Sprintf("g/%d.mp3", i)))
 	}
-	g := &gatedOps{PebbleStore: rf.st}
+	g := &gatedOps{pebbleAPI: rf.st}
 	rf.withDeps(gatedDeps{store: rf.st, ops: g})
 	rows := rf.plan()
 	require.Len(t, rows, 6)

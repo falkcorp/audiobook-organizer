@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/duplicate_copies_review_test.go
-// version: 1.6.6
+// version: 1.6.7
 // guid: 6e2d9c41-3b7a-4f05-8c1e-a94d2f7b3e58
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -644,7 +644,7 @@ func TestRevertRepoint_LegacyEntryFallsBackToALiveRow(t *testing.T) {
 // dcClaimRefuses refuses to claim the path key for one row, as a row moved
 // off the path between the revert's read and its claim would.
 type dcClaimRefuses struct {
-	*database.PebbleStore
+	pebbleAPI
 	row string
 }
 
@@ -652,7 +652,7 @@ func (s dcClaimRefuses) ClaimBookFilePathKey(bookID, fileID, path string) (bool,
 	if fileID == s.row {
 		return false, nil
 	}
-	return s.PebbleStore.ClaimBookFilePathKey(bookID, fileID, path)
+	return s.pebbleAPI.ClaimBookFilePathKey(bookID, fileID, path)
 }
 
 // TestRevertRepoint_UnclaimedOwnerFallsThroughToTheNextRow: when the
@@ -664,7 +664,7 @@ func TestRevertRepoint_UnclaimedOwnerFallsThroughToTheNextRow(t *testing.T) {
 	cur, err := d.s.GetBookFileByID(xBook, xRow)
 	require.NoError(t, err)
 	require.NoError(t, w.RepointBookFile(xBook, xRow, database.BookFileLocationOf(cur), database.BookFileLocation{Path: path, Hash: "k", Size: 500}))
-	_, err = audiobooks.NewRevertService(dcClaimRefuses{PebbleStore: d.s, row: aRow}).RevertOperation("op-rp")
+	_, err = audiobooks.NewRevertService(dcClaimRefuses{pebbleAPI: d.s, row: aRow}).RevertOperation("op-rp")
 	require.NoError(t, err)
 	got, err := d.s.GetBookFileByPath(path)
 	require.NoError(t, err)

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_regroup_owned_files_test.go
-// version: 1.1.4
+// version: 1.1.5
 // guid: c3a58e17-4f20-4b96-8d71-e0b92a6f5c34
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -26,7 +26,7 @@ import (
 // retireRowInto gives holderID one retired book_file row, re-keyed from a
 // shell book into it, so the holder owns a retired row besides whatever else it
 // has. GetBookFiles does not list the row; DeleteBook counts it.
-func retireRowInto(t *testing.T, s *database.PebbleStore, holderID string) {
+func retireRowInto(t *testing.T, s pebbleAPI, holderID string) {
 	t.Helper()
 	shell := seedBook(t, s, "Arkham Shell")
 	row := &database.BookFile{ID: ulid.Make().String(), BookID: shell, FilePath: "/x/retired-" + holderID + ".m4b", Format: "m4b"}
@@ -102,7 +102,7 @@ func TestITunesRegroupApply_DeleteKeepsHolderOfOnlyRetiredRowsWithItsState(t *te
 // has passed by then, and a retire (which takes the merge lock the carry runs
 // under) lands before the lock.
 type retiredAfterFirstReadStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	t      *testing.T
 	bookID string
 
@@ -111,14 +111,14 @@ type retiredAfterFirstReadStore struct {
 }
 
 func (r *retiredAfterFirstReadStore) GetBookFilesIncludingRetired(id string) ([]database.BookFile, error) {
-	rows, err := r.PebbleStore.GetBookFilesIncludingRetired(id)
+	rows, err := r.pebbleAPI.GetBookFilesIncludingRetired(id)
 	if id == r.bookID {
 		r.mu.Lock()
 		r.calls++
 		first := r.calls == 1
 		r.mu.Unlock()
 		if first {
-			retireRowInto(r.t, r.PebbleStore, id)
+			retireRowInto(r.t, r.pebbleAPI, id)
 		}
 	}
 	return rows, err
@@ -129,7 +129,7 @@ func (r *retiredAfterFirstReadStore) GetBookFilesIncludingRetired(id string) ([]
 // there and nothing is carried.
 func TestITunesRegroupApply_DeleteRechecksOwnedRowsUnderTheLockBeforeTheCarry(t *testing.T) {
 	s, userID, loser, plan, rep := regroupLoserWithState(t)
-	w := &retiredAfterFirstReadStore{PebbleStore: s, t: t, bookID: loser}
+	w := &retiredAfterFirstReadStore{pebbleAPI: s, t: t, bookID: loser}
 
 	p := &Plugin{}
 	if _, err := t6g5ApplyRegroupPlan(context.Background(), w, plan, rgRoot, t6g5RgReporter(context.Background(), rep), p.t6g5RegroupUserStateFor); err != nil {

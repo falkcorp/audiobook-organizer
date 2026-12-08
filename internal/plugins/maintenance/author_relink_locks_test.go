@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_relink_locks_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 0c4f8a36-b2d9-4e71-8a05-7d3e9b1f6c42
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -306,7 +306,7 @@ func (d descendingListing) GetBooksByAuthorIDForRelinkCore(authorID int) ([]data
 func TestMergeAuthorInto_MovesBooksInIDOrderWhateverTheListingOrder(t *testing.T) {
 	w := newMergeUndoWorld(t, "Joker Order From", "Joker Order Into", 0)
 	var order []string
-	db := commitHookDB{PebbleStore: w.st, beforeCommit: func(id string) { order = append(order, id) }}
+	db := commitHookDB{pebbleAPI: w.st, beforeCommit: func(id string) { order = append(order, id) }}
 
 	_, _, err := mergeAuthorIntoVia(context.Background(), descendingListing{t6g1HeadStore{w.st}}, t6g1HeadWriter{db}, w.from, w.into, false, "op-merge-order", slog.Default())
 

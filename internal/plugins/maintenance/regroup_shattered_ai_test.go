@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/regroup_shattered_ai_test.go
-// version: 1.5.2
+// version: 1.5.3
 // guid: 3a9f6c04-8e21-4b57-9d0a-6f2e7c1b5a48
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -404,12 +404,12 @@ func TestReconcileStaleHolds_SkippedOnCappedRun(t *testing.T) {
 // decidingLister approves one hold right after the reconcile lists the pending
 // holds: a reviewer acting between the list and the delete.
 type decidingLister struct {
-	*database.PebbleStore
+	pebbleAPI
 	decideID string
 }
 
 func (d *decidingLister) ListReviewItems(f database.ReviewFilter) ([]database.ReviewItem, int, error) {
-	items, total, err := d.PebbleStore.ListReviewItems(f)
+	items, total, err := d.pebbleAPI.ListReviewItems(f)
 	if err == nil {
 		if _, derr := d.DecideReviewItem(d.decideID, database.ReviewStatusApproved, "separate", time.Time{}); derr != nil {
 			return nil, 0, derr
@@ -427,7 +427,7 @@ func TestReconcileStaleHolds_LeavesAHoldDecidedAfterTheList(t *testing.T) {
 	decidedKey := regroupDedupKey(itunesservice.KindAnthology, "/books/decided")
 	decided := seedHold(t, s, itunesservice.KindAnthology, decidedKey, "/books/decided")
 
-	purged := t6g6ReconcileStaleHoldsVia(context.Background(), &decidingLister{PebbleStore: s, decideID: decided.ID},
+	purged := t6g6ReconcileStaleHoldsVia(context.Background(), &decidingLister{pebbleAPI: s, decideID: decided.ID},
 		t6g6TestLogf, nil, 0)
 	if purged != 1 {
 		t.Fatalf("purged %d, want 1 (only the hold still pending)", purged)

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dedup_triage.go
-// version: 1.8.1
+// version: 1.9.1
 // guid: 3a4b5c6d-7e8f-9012-abcd-ef1234567890
-// last-edited: 2026-12-07
+// last-edited: 2026-12-08
 
 package maintenance
 
@@ -189,6 +189,8 @@ func ClassifyCandidate(c database.DedupCandidate, a, b *database.Book) (TriageCl
 				return TriageClassUnknown, "title-leak shape with an unknown or unreliable runtime on one side; a leak cannot be told from a duplicate"
 			case durationsAgree(durA, durB):
 				return TriageClassGenuine, fmt.Sprintf("title-leak shape but the runtimes agree within 2%% (%ds vs %ds): the same audio, not a leak", durA, durB)
+			case durationMultiple(durA, durB) > 1:
+				return TriageClassUnknown, fmt.Sprintf("title-leak shape but one runtime is %dx the other within 2%% (%ds vs %ds): one book likely holds the same file more than once; review, do not purge", durationMultiple(durA, durB), durA, durB)
 			}
 			return TriageClassTitleLeak, leakReason
 		}
@@ -204,6 +206,31 @@ func ClassifyCandidate(c database.DedupCandidate, a, b *database.Book) (TriageCl
 // leakDurationTolerance is the runtime agreement that marks a pair as the same
 // audio: dedup's own duration-match tolerance (durationMatchTolerance, 2%).
 const leakDurationTolerance = 0.02
+
+// maxDuplicateFileMultiple bounds durationMultiple: a book holding the same
+// audio file two or three times is the shape seen on prod (2026-12-07 sample:
+// 7 of 24 sampled title_leak pairs were real duplicates whose runtimes were
+// exactly 2x apart, "01 X 2.mp3" + "01 X 3.mp3"). Larger ratios are far more
+// often a whole work against one of its parts.
+const maxDuplicateFileMultiple = 3
+
+// durationMultiple returns k (2..maxDuplicateFileMultiple) when the longer
+// runtime is k times the shorter within leakDurationTolerance, else 0.
+func durationMultiple(x, y int) int {
+	lo, hi := x, y
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	if lo <= 0 {
+		return 0
+	}
+	for k := 2; k <= maxDuplicateFileMultiple; k++ {
+		if durationsAgree(k*lo, hi) {
+			return k
+		}
+	}
+	return 0
+}
 
 // sharedIdentifier names an ISBN-10, ISBN-13 or ASIN both books carry, or "".
 func sharedIdentifier(a, b *database.Book) string {
