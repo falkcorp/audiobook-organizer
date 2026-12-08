@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/duration_backfill.go
-// version: 2.17.1
+// version: 2.19.1
 // guid: 9c2f7a14-6d83-4e51-b0a9-2f5c8e1d4b67
 // last-edited: 2026-12-07
 
@@ -87,6 +87,8 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"strings"
 	"sync/atomic"
@@ -452,7 +454,15 @@ type bookProcessResult struct {
 	// itunesTwins counts present rows in the frozen iTunes tree whose
 	// duration matches (within 1 s) a present row outside it: the same audio
 	// imported twice. Counted once.
-	itunesTwins      int
+	itunesTwins int
+	// sameLengthCopies counts present rows left out because every counted
+	// row of the book has one duration of at least wholeBookCopyMinSec: the
+	// same whole-book file kept under two names (Ashes Fall, Hunter's Oath on
+	// prod, 2026-12-07). Counted once.
+	sameLengthCopies int
+	// sizeTwins counts present rows left out as a same-size copy (sizeTwins)
+	// of another present row in a book of at most sizeTwinMaxRows rows.
+	sizeTwins        int
 	recentlyVerified bool // skipped because DurationVerifiedAt is within skipBefore threshold
 	example          string
 }
@@ -637,7 +647,7 @@ func processBookForReextractMode(
 				continue
 			}
 			newDur += segDur
-			presentRows = append(presentRows, presentSeg{dur: segDur, itunes: pathutil.UnderFrozenITunesTree(f.FilePath)})
+			presentRows = append(presentRows, presentSeg{dur: segDur, itunes: pathutil.UnderFrozenITunesTree(f.FilePath), size: f.FileSize, name: filepath.Base(f.FilePath)})
 			if durationDiffMeaningful(fSec, segDur) && (!zeroRows || !fKnown) {
 				nf := f
 				// segDur > 0 here (the guard above continues otherwise), so the
@@ -739,6 +749,8 @@ type missingSeg struct {
 type presentSeg struct {
 	dur    int
 	itunes bool
+	size   int64
+	name   string // base file name, for the part-number guard in sizeTwins
 }
 
 func durationsTwin(a, b int) bool {
@@ -755,13 +767,21 @@ func durationsTwin(a, b int) bool {
 //   - a missing row with a present row of the same duration is a stale twin
 //     and is left out; a missing row without one is recorded as missing on
 //     disk and left unresolved, so the book's total is withheld;
+//
 //   - a present row in the frozen iTunes tree with the same duration as a
 //     present row outside it is the same audio imported twice, and is
 //     subtracted once (each outside row absorbs at most one iTunes row).
 //
-// Missing rows were never added to the total, so only the iTunes rule
-// subtracts. Equal-length parts that are genuinely different audio are not
-// collapsed: both rules need one side missing or in the iTunes tree.
+//   - in a book of at most sizeTwinMaxRows present rows, two rows of the
+//     same size and near duration (sizeTwins) are one file kept twice, and
+//     one is subtracted (the iTunes one when there is one);
+//
+//   - the rows still counted after that, when there are two or more and all
+//     carry one duration of at least wholeBookCopyMinSec, are one whole-book
+//     file kept more than once, and are counted once.
+//
+// Missing rows were never added to the total, so only the last two rules
+// subtract. Equal-length short parts (chapters) are never collapsed.
 func collapseDurationTwins(res *bookProcessResult, missing []missingSeg, present []presentSeg, warns *readWarnLimiter) int {
 	for _, m := range missing {
 		twin := false
@@ -779,23 +799,126 @@ func collapseDurationTwins(res *bookProcessResult, missing []missingSeg, present
 		res.unresolved++
 	}
 	sub := 0
+	// dropped marks rows taken back off the total; used marks an outside row
+	// that already absorbed one iTunes twin.
+	dropped := make([]bool, len(present))
 	used := make([]bool, len(present))
+	if len(present) <= sizeTwinMaxRows {
+		for i := range present {
+			for j := i + 1; j < len(present) && !dropped[i]; j++ {
+				if dropped[j] || !sizeTwins(present[i], present[j]) {
+					continue
+				}
+				// Take the iTunes row off when there is one, so the library
+				// copy stays the counted one.
+				k := j
+				if present[i].itunes && !present[j].itunes {
+					k = i
+				}
+				dropped[k] = true
+				sub += present[k].dur
+				res.sizeTwins++
+			}
+		}
+	}
 	for i, it := range present {
-		if !it.itunes {
+		if !it.itunes || dropped[i] {
 			continue
 		}
 		for j, p := range present {
-			if j == i || used[j] || p.itunes || !durationsTwin(it.dur, p.dur) {
+			if j == i || used[j] || dropped[j] || p.itunes || !durationsTwin(it.dur, p.dur) {
 				continue
 			}
 			used[j] = true
+			dropped[i] = true
 			sub += it.dur
 			res.itunesTwins++
 			break
 		}
 	}
+	// What is left counted: when two or more rows remain and they all carry
+	// one duration of at least wholeBookCopyMinSec, the book is that file kept
+	// more than once (renamed copies, a near-size re-encode with an empty
+	// hash), so it is counted once. Distinct parts of a multi-file book are
+	// not hours long to the second each; a book of equal short chapters stays
+	// summed.
+	var left []int
+	for i := range present {
+		if !dropped[i] {
+			left = append(left, present[i].dur)
+		}
+	}
+	if len(left) >= 2 && left[0] >= wholeBookCopyMinSec {
+		for _, d := range left[1:] {
+			if !durationsTwin(left[0], d) {
+				return sub
+			}
+		}
+		for _, d := range left[1:] {
+			sub += d
+			res.sameLengthCopies++
+		}
+	}
 	return sub
 }
+
+// sizeTwinMaxRows bounds the size rule to books of a few rows: one file kept
+// two or three times. A book of many chapter files is never judged on size,
+// since fixed-length CBR chapters can come out within a few bytes of each
+// other.
+const sizeTwinMaxRows = 3
+
+// sizeTwins reports whether two present rows are the same audio by size: both
+// sizes known and within max(4 KiB, 0.1%), durations within 2%. Tag rewrites
+// move a copy's size by bytes; one re-measured duration (fingerprint vs
+// ffprobe) can drift ~2% on VBR files (UnderVerse on prod, 2026-12-07).
+func sizeTwins(a, b presentSeg) bool {
+	if a.size <= 0 || b.size <= 0 || a.dur <= 0 || b.dur <= 0 {
+		return false
+	}
+	if partNumbered(a.name, b.name) {
+		return false
+	}
+	ds := a.size - b.size
+	if ds < 0 {
+		ds = -ds
+	}
+	big := max(a.size, b.size)
+	if ds > max(int64(4096), big/1000) {
+		return false
+	}
+	dd := a.dur - b.dur
+	if dd < 0 {
+		dd = -dd
+	}
+	return dd*50 <= max(a.dur, b.dur)
+}
+
+var (
+	copySuffixStemRe = regexp.MustCompile(`(_copy\d+| \(\d+\))$`)
+	digitsRe         = regexp.MustCompile(`\d+`)
+)
+
+// partNumbered reports whether two file names differ only in their numbers
+// ("Book - 01.mp3", "Book - 02.mp3"): the parts of an evenly split book, which
+// can share a size and length, are never one file kept twice. A copy suffix
+// (organize's "_copyN", a " (N)" download suffix) is stripped first, so
+// "Book.m4b" and "Book (1).m4b" are still copies.
+func partNumbered(a, b string) bool {
+	norm := func(n string) string {
+		ext := filepath.Ext(n)
+		return strings.ToLower(copySuffixStemRe.ReplaceAllString(strings.TrimSuffix(n, ext), "") + ext)
+	}
+	na, nb := norm(a), norm(b)
+	if na == nb {
+		return false
+	}
+	return digitsRe.ReplaceAllString(na, "#") == digitsRe.ReplaceAllString(nb, "#")
+}
+
+// wholeBookCopyMinSec is the shortest duration at which equal-length counted
+// rows are read as copies of one whole-book file rather than separate parts.
+const wholeBookCopyMinSec = 3600
 
 // reextractSegmentProgressInterval throttles the "segment i/n" progress line
 // written while one book's segments are being written. Liveness itself is
@@ -919,6 +1042,8 @@ type durationBackfillResult struct {
 	CopyRows           int                `json:"copy_rows_untouched"`
 	StaleTwinRows      int                `json:"stale_twin_rows"`
 	ITunesTwinRows     int                `json:"itunes_twin_rows"`
+	SameLengthCopyRows int                `json:"same_length_copy_rows"`
+	SizeTwinRows       int                `json:"size_twin_rows"`
 	Corrected          int                `json:"corrected"`
 	Summary            string             `json:"summary,omitempty"`
 	UnknownRows        *UnknownRowsResult `json:"unknown_rows,omitempty"`
@@ -1098,10 +1223,12 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 		msFixedRows int
 		// staleTwinRows and itunesTwinRows count rows left out of a book's
 		// total as a second copy of a file that is already counted.
-		staleTwinRows  int
-		itunesTwinRows int
-		examples       = make([]string, 0, exampleCap)
-		lastLog        = time.Now()
+		staleTwinRows    int
+		itunesTwinRows   int
+		sameLengthCopies int
+		sizeTwinRows     int
+		examples         = make([]string, 0, exampleCap)
+		lastLog          = time.Now()
 	)
 
 	// snap is the result so far; only the collector (this goroutine) calls it.
@@ -1114,7 +1241,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			MissingOnDisk: missingOnDisk, ReadErrors: readErrs, WriteErrors: writeErrs,
 			NoFilePath: noPath, NoOwnFolderSkipped: noOwnFolder, ITunesSkipped: itunesSkipped,
 			CopyBooks: copyBooks, CopyRows: copyRows, Corrected: written,
-			StaleTwinRows: staleTwinRows, ITunesTwinRows: itunesTwinRows,
+			StaleTwinRows: staleTwinRows, ITunesTwinRows: itunesTwinRows, SameLengthCopyRows: sameLengthCopies, SizeTwinRows: sizeTwinRows,
 		}
 	}
 
@@ -1284,6 +1411,8 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 		msFixedRows += res.msFixed
 		staleTwinRows += res.staleTwins
 		itunesTwinRows += res.itunesTwins
+		sameLengthCopies += res.sameLengthCopies
+		sizeTwinRows += res.sizeTwins
 		// Probe failures of present files are recorded on their rows whether or
 		// not the book is eligible, and never in a dry run. This precedes the
 		// eligibility check on purpose: an all-failed book is ineligible.
@@ -1471,10 +1600,10 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 		verb = fmt.Sprintf("corrected %d;", written)
 	}
 	summary := fmt.Sprintf(
-		"examined=%d eligible=%d (from-fingerprint=%d from-stored=%d from-ffprobe=%d) %s would-change=%d (~2x=%d) ms-corrected-rows=%d incomplete-books=%d recently-verified-skipped=%d estimated-segments=%d %s write-errors=%d no-filepath=%d no-own-folder-skipped=%d itunes-skipped=%d copy-books=%d copy-rows-untouched=%d stale-twin-rows=%d itunes-twin-rows=%d | e.g. %s",
+		"examined=%d eligible=%d (from-fingerprint=%d from-stored=%d from-ffprobe=%d) %s would-change=%d (~2x=%d) ms-corrected-rows=%d incomplete-books=%d recently-verified-skipped=%d estimated-segments=%d %s write-errors=%d no-filepath=%d no-own-folder-skipped=%d itunes-skipped=%d copy-books=%d copy-rows-untouched=%d stale-twin-rows=%d itunes-twin-rows=%d same-length-copy-rows=%d size-twin-rows=%d | e.g. %s",
 		examined, eligible, fpBooks, storedDurBooks, ffprobeBooks, verb, wouldChange, roughlyDouble, msFixedRows, incomplete,
 		recentlyVerified, estimated, readFailureCounts(missingOnDisk, missingExample, readErrs, readErrExample), writeErrs,
-		noPath, noOwnFolder, itunesSkipped, copyBooks, copyRows, staleTwinRows, itunesTwinRows,
+		noPath, noOwnFolder, itunesSkipped, copyBooks, copyRows, staleTwinRows, itunesTwinRows, sameLengthCopies, sizeTwinRows,
 		strings.Join(examples, ", "))
 	_ = reporter.Log(slog.LevelInfo, summary)
 	total := totalBooks
