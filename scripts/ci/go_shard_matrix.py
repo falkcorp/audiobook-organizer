@@ -11,7 +11,8 @@ script's output through `fromJSON`, so a shard added or removed here reaches
 both workflows and neither can drift from the other. The counts live where the
 code that consumes them lives:
 
-  short    short_test_shards.SHORT_SHARDS root shards `K/N`, then `core/N`
+  short    short_test_shards.SHORT_SHARDS root shards `K/N`, then
+           short_test_shards.CORE_SHARDS core shards `core/K/C`
   fixture  fixture_test_packages.SHARDS shards `K/N`
 
 With --github-output FILE (the Actions $GITHUB_OUTPUT file) it appends
@@ -37,8 +38,8 @@ import short_test_shards as sts  # noqa: E402
 
 
 def short_shards() -> list[str]:
-    n = sts.SHORT_SHARDS
-    return [f"{k}/{n}" for k in range(1, n + 1)] + [f"core/{n}"]
+    n, c = sts.SHORT_SHARDS, sts.CORE_SHARDS
+    return [f"{k}/{n}" for k in range(1, n + 1)] + [f"core/{k}/{c}" for k in range(1, c + 1)]
 
 
 def fixture_shards() -> list[str]:
