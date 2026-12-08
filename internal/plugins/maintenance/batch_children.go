@@ -287,7 +287,11 @@ func mergeFileIntro(acc *fileIntroResult, c fileIntroResult) {
 // preview, which reads and writes nothing, is the shared core's own preview;
 // only a live run sweeps.
 func (p *Plugin) fileIntroBatchParent(rc *tasks.RC, base t6g4Base, in fileIntroNativeParams) (fileIntroResult, error) {
-	params := fileIntroParams{OnlyMissing: in.OnlyMissing, RetryFailed: in.RetryFailed, ClearRunID: in.ClearRunID}
+	params := fileIntroParams{OnlyMissing: in.OnlyMissing, RetryFailed: in.RetryFailed, ClearRunID: in.ClearRunID, BookIDs: in.BookIDs}
+	books, err := fileIntroBookFilter(in.BookIDs, in.ClearRunID)
+	if err != nil {
+		return fileIntroResult{}, err
+	}
 	if rc.Mode() != tasks.ModeLive {
 		return p.runFileIntroTranscribeCore(rc.Context(), params, fileIntroEnv{t6g4Base: base})
 	}
@@ -341,7 +345,7 @@ func (p *Plugin) fileIntroBatchParent(rc *tasks.RC, base t6g4Base, in fileIntroN
 
 	onlyMissing := in.OnlyMissing == nil || *in.OnlyMissing
 	retryFailed := in.RetryFailed != nil && *in.RetryFailed
-	sel := selectFileIntroWork(cores, fileIntroSelectOpts{onlyMissing: onlyMissing, retryFailed: retryFailed})
+	sel := selectFileIntroWork(cores, fileIntroSelectOpts{onlyMissing: onlyMissing, retryFailed: retryFailed, books: books})
 	cores = nil
 	slots := fileIntroSlots()
 	if slots < 1 {
