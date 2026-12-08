@@ -359,6 +359,10 @@ type Kernel struct {
 	auditSc         *metrics.Scope // "<namespace>.audit"
 	healthReg       *health.Registry
 	reporters       kernelReporters
+	// startup is the startup table (startup_table.go), built before P0 with
+	// the core rows, attached to healthReg at P4c, handed to modules as
+	// Deps.Startup at P6 and given their rows at P7; nil in Describe.
+	startup *startupTable
 	// backup is core backup (backup_wire.go), built at P6 before the modules
 	// register when Config.BackupBoot holds; nil otherwise.
 	backup *backup.Svc
@@ -712,7 +716,7 @@ func (k *Kernel) register(ctx context.Context) error {
 			RequestRestart: k.lifecycle.RequestRestart, Storage: k.storageHandles(id), Secrets: k.secretsScope(id),
 			State: k.moduleState(ctx), SecretsKeyringExported: k.keyringExported(),
 			Config: k.configAccess(e.man), Tasks: e.tasksDep, Health: e.healthDep, TaskRows: e.rowsDep,
-			Backup: k.backupEnsurer()}
+			Backup: k.backupEnsurer(), Startup: k.startup.table()}
 		k.applyIdentityDeps(&deps, e.man)
 		r := module.NewRegistrar(module.RegistrarConfig{
 			Context:  regCtx,

@@ -96,6 +96,19 @@ type Deps struct {
 	// the service, so a module nil-checks it, as it does Config.
 	Backup backup.Ensurer
 
+	// Startup is the App's startup table (05-health §5H.3.2): the rows of
+	// health.CoreStartupSteps() and every enabled module's
+	// Registrar.StartupSteps, one *health.Startup the kernel builds before P0.
+	// A module runs each startup step it owns through Startup.Run with the
+	// step's literal name, in a local or a struct field declared
+	// *health.Startup (the startup-table guard reads those), and puts its
+	// ExtendStart on ctx with health.WithStepExtender so each step asks for
+	// start time. The core rows are in the table when Register runs; the
+	// module's own rows join at P7, so a module runs them from its start
+	// hooks on. A failed Degraded step is reported on the App's health
+	// registry. Nil in app.Describe, which runs no step.
+	Startup *health.Startup
+
 	// Config is the App's layered config store (05-config): every key of
 	// core and of every module, read and written as the caller's Actor, plus
 	// the secrets Manifest.AppConfig names. It is nil unless the module

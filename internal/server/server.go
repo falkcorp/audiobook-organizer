@@ -84,7 +84,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/fpworker"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/updater"
@@ -275,13 +274,13 @@ type Server struct {
 	// ordering is preserved) via closures that delegate to this handler; the
 	// remaining protected system routes are registered directly in wireHandlers.
 	systemHandler *systemhandlers.Handler
-	// startupSteps is the process's startup step runner and degraded-token
-	// set (internal/startup). cmd builds it, runs the pre-server steps
-	// through it and passes it in ServerConfig.StartupSteps; Start stores it
-	// here and runs its own steps through it. Atomic because /health reads it
-	// through a lazy provider and Start writes it; nil before Start, which
-	// /health renders as "no startup step degraded".
-	startupSteps atomic.Pointer[startup.Steps]
+	// startupSteps is the App's startup table (05-health §5H.3.2), handed in
+	// ServerConfig.StartupSteps (books passes Deps.Startup); Start stores it
+	// here and runs its own steps through it, and /health reads its
+	// degraded tokens. Atomic because /health reads it through a lazy
+	// provider and Start writes it; nil before Start, which /health renders
+	// as "no startup step degraded".
+	startupSteps atomic.Pointer[diagflight.Startup]
 	// startExtend is WithStartExtender's function, kept for the start hook's
 	// own loops (the iTunes write-back purge); nil when none was given.
 	startExtend func(step string)
@@ -562,11 +561,13 @@ type ServerConfig struct {
 	// of trusting the inbound Host header. Leave empty to return relative paths.
 	ExternalURL string
 
-	// StartupSteps is the runner cmd used for the steps before the server
-	// existed. Start runs its own steps (startup.Table: opRegistrationGate,
-	// container.Start, searchindex, http) through the same value so /health's
-	// `degraded` list covers the whole process. Nil gets a fresh runner.
-	StartupSteps *startup.Steps
+	// StartupSteps is the App's startup table (module.Deps.Startup), which
+	// books ran its pre-server steps through. Start runs its own steps
+	// (opRegistrationGate and http from core's rows, container.Start and
+	// searchindex from StartupSteps()) through the same value, so /health's
+	// `degraded` list covers the whole process. Nil gets a standalone table
+	// (standaloneStartup).
+	StartupSteps *diagflight.Startup
 }
 
 // Ops returns the narrow view of the store: the methods internal/server

@@ -287,6 +287,9 @@ func (k *Kernel) Run(ctx context.Context) error {
 	// (8) Readiness. The readiness core and its /readyz arrive with health
 	// (F2); until then readiness is the notifier's READY=1. The checkpoint
 	// records were marked served before step (1), so READY=1 implies it.
+	// The startup table is complete: the registry stops reporting
+	// core.kernel:starting (05-health §5H.3.2).
+	k.startup.complete()
 	k.signal(ctx, "ready", k.notifier.Ready())
 	k.signal(ctx, "status", k.notifier.Status(statusServing))
 	k.log.InfoContext(ctx, "kernel: ready")
