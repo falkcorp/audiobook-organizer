@@ -60,7 +60,7 @@ func TestAutoResolveDryRun_PlanListsEligibleAndRefusedPairs(t *testing.T) {
 	mustSeed(t, es, "A3", "B3", unified.BandCertain, unified.SigExactFile) // one kind: refused
 	mustSeed(t, es, "A1", "C1", unified.BandCertain, unified.SigExactFile, unified.SigISBNASIN)
 
-	res, err := engine.AutoResolveCertain(context.Background(), false, 0, 0)
+	res, err := engine.AutoResolveCertain(context.Background(), false, 0, 0, nil)
 	require.NoError(t, err)
 	require.True(t, res.DryRun)
 	require.Equal(t, 4, res.Checked)
@@ -106,7 +106,7 @@ func TestAutoResolveDryRun_UnjudgeablePairsAreRecordedNotDropped(t *testing.T) {
 	mustSeed(t, es, "A1", "GONE", unified.BandCertain, unified.SigExactFile, unified.SigISBNASIN)
 	mustSeed(t, es, "A2", "B1", unified.BandCertain, unified.SigExactFile, unified.SigISBNASIN)
 
-	res, err := engine.AutoResolveCertain(context.Background(), false, 0, 0)
+	res, err := engine.AutoResolveCertain(context.Background(), false, 0, 0, nil)
 	require.NoError(t, err)
 	require.Equal(t, 2, res.Checked)
 	require.Zero(t, res.Eligible)
@@ -160,7 +160,7 @@ func TestAutoResolveDryRunReport_HasNoTitlesAndRoundTrips(t *testing.T) {
 		Band: unified.BandCertain, FormulaVersion: "test", ScoreBreakdown: sb,
 	}))
 
-	res, err := engine.AutoResolveCertain(context.Background(), false, 0, 0)
+	res, err := engine.AutoResolveCertain(context.Background(), false, 0, 0, nil)
 	require.NoError(t, err)
 	raw, err := json.Marshal(NewAutoResolveDryRunReport(res))
 	require.NoError(t, err)
@@ -195,7 +195,7 @@ func TestAutoResolveDryRun_WritesNothing(t *testing.T) {
 
 	before := dumpDB(t, s)
 	require.NotEmpty(t, before)
-	res, err := engine.AutoResolveCertain(context.Background(), false, 0, 0)
+	res, err := engine.AutoResolveCertain(context.Background(), false, 0, 0, nil)
 	require.NoError(t, err)
 	require.Equal(t, 3, res.Eligible, "the labelled pair is eligible too, so the label path ran")
 	require.Equal(t, map[string]int{guardCorroborationSignals: 2, guardCorroborationLabel: 1}, res.PlannedByGuard,
@@ -226,7 +226,7 @@ func TestAutoResolveApply_RecordsNoPlan(t *testing.T) {
 	mustSeed(t, es, "PA", "PB", unified.BandCertain, unified.SigExactFile, unified.SigISBNASIN)
 	mustSeed(t, es, "PC", "PD", unified.BandCertain, unified.SigExactFile)
 
-	res, err := engine.AutoResolveCertain(context.Background(), true, 5, 50)
+	res, err := engine.AutoResolveCertain(context.Background(), true, 5, 50, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, res.Merged)
 	require.Nil(t, res.Plan)

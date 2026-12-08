@@ -97,7 +97,7 @@ func TestAutoResolveCertain_CountsITunesRefusal(t *testing.T) {
 	itunesID, managedID := seedGuardPair(t, store)
 	mustSeed(t, es, itunesID, managedID, unified.BandCertain, unified.SigExactFile, unified.SigISBNASIN)
 
-	res, err := engine.AutoResolveCertain(context.Background(), true, 10, 50)
+	res, err := engine.AutoResolveCertain(context.Background(), true, 10, 50, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, res.Eligible, "the pair must reach the apply path for this test to mean anything")
 	assert.Equal(t, 0, res.Merged)

@@ -45,7 +45,7 @@ type GateableEngine interface {
 // GateableScans is the engine's scan, rescore, resolve and drain calls.
 type GateableScans interface {
 	PurgeStaleCandidates(ctx context.Context) (int, error)
-	AutoResolveCertain(ctx context.Context, apply bool, maxMerges, sampleCap int) (dedupengine.AutoResolveResult, error)
+	AutoResolveCertain(ctx context.Context, apply bool, maxMerges, sampleCap int, budget dedupengine.AutoResolveCap) (dedupengine.AutoResolveResult, error)
 	FullScan(ctx context.Context, progress func(phase string, done, total int)) error
 	Rescore(ctx context.Context, apply bool) (dedupengine.RescoreResult, error)
 	BookSignatureScan(ctx context.Context, progress func(done, total int)) error
@@ -151,8 +151,8 @@ func (g *GatedEngine) PurgeStaleCandidates(ctx context.Context) (int, error) {
 	return g.live.PurgeStaleCandidates(g.ctx(ctx))
 }
 
-func (g *GatedEngine) AutoResolveCertain(ctx context.Context, apply bool, maxMerges, sampleCap int) (dedupengine.AutoResolveResult, error) {
-	return g.live.AutoResolveCertain(g.ctx(ctx), apply, maxMerges, sampleCap)
+func (g *GatedEngine) AutoResolveCertain(ctx context.Context, apply bool, maxMerges, sampleCap int, budget dedupengine.AutoResolveCap) (dedupengine.AutoResolveResult, error) {
+	return g.live.AutoResolveCertain(g.ctx(ctx), apply, maxMerges, sampleCap, budget)
 }
 
 func (g *GatedEngine) FullScan(ctx context.Context, progress func(phase string, done, total int)) error {
