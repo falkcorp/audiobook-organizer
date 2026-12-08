@@ -415,11 +415,14 @@ test-short: vet
 SHARD ?=
 SHARD_RACE ?= -race
 SHARD_TIMEOUT ?= 25m
+# coverage-K.out for root shard K/N, coverage-core-K.out for core shard
+# core/K/C (coverage-core-N.out for the single core/N).
+SHARD_PROFILE = coverage-$(if $(filter core/%,$(SHARD)),core-$(word 2,$(subst /, ,$(SHARD))),$(firstword $(subst /, ,$(SHARD)))).out
 test-short-shard:
 	@if [ -z "$(SHARD)" ]; then echo "❌ usage: make test-short-shard SHARD=k/N"; exit 1; fi
 	@echo "🧪 Running short backend tests, shard $(SHARD) (with coverage$(if $(SHARD_RACE),,; no race detector))..."
-	@python3 scripts/ci/short_test_shards.py --shard $(SHARD) --out coverage-$(firstword $(subst /, ,$(SHARD))).out -- -short $(SHARD_RACE) -covermode=atomic -timeout $(SHARD_TIMEOUT)
-	@echo "✅ Short backend tests passed for shard $(SHARD): coverage-$(firstword $(subst /, ,$(SHARD))).out"
+	@python3 scripts/ci/short_test_shards.py --shard $(SHARD) --out $(SHARD_PROFILE) -- -short $(SHARD_RACE) -covermode=atomic -timeout $(SHARD_TIMEOUT)
+	@echo "✅ Short backend tests passed for shard $(SHARD): $(SHARD_PROFILE)"
 
 ## test-fixtures: Run, WITHOUT -short and with -race, every package whose
 ## tests skip under -short (a direct testing.Short() call, or a fixture helper

@@ -38,10 +38,12 @@ never collide with a root package. The root packages fill the N numbered
 shards; the core packages fill CORE_SHARDS extra core shards (`--shard
 core/K/C`, longest first, like the root shards; `--shard core/N` is the older
 single core shard that takes every core package). A core shard runs
-`go -C core test` and writes no coverage profile: core's floor
-(core/.ci/coverage-floor.txt, from R1-23) is enforced by core-ci.yml's
-`make -C core ci` over the profile core's own test-short writes, and the root
-floor must keep comparing the same four-profile total. A weights entry that names no package of either module
+`go -C core test` and writes a profile of core packages only (a shard never
+mixes modules): ci.yml's coverage job merges the core shards' profiles into
+core/coverage.out and runs `make -C core coverage-floor` against
+core/.ci/coverage-floor.txt (R1-23), and merges only the root shards' for the
+root floor. Until 2026-12-08 core shards wrote none and core-ci.yml's
+`make -C core ci` ran core's whole short suite a second time for that floor. A weights entry that names no package of either module
 fails the plan ("stale weight"): the entry would otherwise sit unread, and the
 balance it was written for would silently stop applying.
 
@@ -580,7 +582,7 @@ def run_pattern(names: tuple[str, ...]) -> str:
 class Call:
     label: str
     module: str  # "." or CORE_DIR: where `go test` runs
-    go_args: tuple[str, ...]  # flags for this call (no coverage flags for core)
+    go_args: tuple[str, ...]  # flags for this call
     args: tuple[str, ...]  # -run pattern and import paths
     is_split: bool
     # (import path, weights key, estimated seconds) of every package the call
@@ -589,35 +591,13 @@ class Call:
     estimates: tuple[tuple[str, str, float], ...] = ()
 
 
-# Flags that turn on coverage. A core call drops them: core has no coverage
-# floor yet, so a profile would only cost time, and `go test -coverprofile`
-# cannot span two modules anyway. `-covermode` and `-coverpkg` take a value, as
-# a second argument or after `=`.
-_COVER_VALUE_FLAGS = ("-covermode", "-coverpkg", "-coverprofile")
-
-
-def _without_coverage(go_args: list[str]) -> list[str]:
-    out: list[str] = []
-    skip = False
-    for a in go_args:
-        if skip:
-            skip = False
-            continue
-        name = a.split("=", 1)[0]
-        if name in _COVER_VALUE_FLAGS or name == "-cover":
-            skip = "=" not in a and name in _COVER_VALUE_FLAGS
-            continue
-        out.append(a)
-    return out
-
-
 def plan_calls(units: list[Unit], go_args: list[str]) -> list[Call]:
     """The `go test` calls of one shard: per module, one for all whole packages
     and one per split group."""
     calls: list[Call] = []
     for module in dict.fromkeys(u.pkg.module for u in units):
         mine = [u for u in units if u.pkg.module == module]
-        args = tuple(go_args) if module == "." else tuple(_without_coverage(go_args))
+        args = tuple(go_args)
         whole = [u for u in mine if u.group == 0]
         if whole:
             label = f"{len(whole)} whole packages" + ("" if module == "." else f" of {module}")
@@ -774,8 +754,8 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
     root package took far longer than its weight says (on a pull_request run;
     elsewhere it warns, see _DRIFT_FAILS_ON).
 
-    Root calls write a coverage profile each and merge into `out`; core calls
-    run `go -C core test` and write none, so a core-only shard writes no `out`.
+    Every call writes a coverage profile and they merge into `out`; core calls
+    run `go -C core test` (the profile path is absolute, so -C does not move it).
     """
     calls = plan_calls(units, go_args)
     workers = jobs if jobs > 0 else len(calls)
@@ -785,8 +765,8 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
     def run(i: int) -> tuple[str, int, float, str, bool, str | None, Call]:
         call = calls[i]
         base = ["go"] if call.module == "." else ["go", "-C", call.module]
-        prof = os.path.join(tmp, f"{i}.out") if call.module == "." else None
-        cover = [f"-coverprofile={prof}"] if prof else []
+        prof = os.path.join(tmp, f"{i}.out")
+        cover = [f"-coverprofile={prof}"]
         start = time.monotonic()
         res = subprocess.run([*base, "test", *call.go_args, *cover, *call.args], **GO_TEST_IO)
         return (
@@ -842,7 +822,7 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
         if profiles:
             gts.merge_profiles(sorted(profiles), out)
         else:
-            print("no coverage profile written (core has no coverage floor yet)", flush=True)
+            print("no coverage profile written", flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return 1 if failed else 0
