@@ -360,7 +360,11 @@ type backupMount struct {
 	Audit backuphttp.Recorder
 	// OwnerRequired is core.auth.owner.required; nil means the owner is
 	// required, the stricter reading.
-	OwnerRequired  func() bool
+	OwnerRequired func() bool
+	// OwnerSet is the kernel's owner reader (ownerSetOf over the
+	// authenticators). nil refuses every apply route until an owner is set,
+	// the closed default backuphttp documents.
+	OwnerSet       func() bool
 	MaxImportBytes int64
 	Log            *slog.Logger
 }
@@ -374,7 +378,7 @@ func mountBackup(g *httpapi.Group, m backupMount) {
 	}
 	backuphttp.Register(g, backuphttp.Deps{
 		Catalogue: m.Svc, Restorer: m.Svc, Rewrapper: m.Svc, Enqueuer: m.Enqueuer, Audit: m.Audit,
-		OwnerRequired: m.OwnerRequired, MaxImportBytes: m.MaxImportBytes, Log: m.Log,
+		OwnerRequired: m.OwnerRequired, OwnerSet: m.OwnerSet, MaxImportBytes: m.MaxImportBytes, Log: m.Log,
 	})
 }
 
