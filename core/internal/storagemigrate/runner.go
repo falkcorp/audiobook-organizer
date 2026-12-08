@@ -1,7 +1,7 @@
 // file: core/internal/storagemigrate/runner.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 600161b2-5090-4249-bc97-6b5f97787ee2
-// last-edited: 2026-11-10
+// last-edited: 2026-12-07
 
 // Package storagemigrate is the runner of storage/datamigrate's data
 // migrations (05-storage §5S.3.6): BootBlocking migrations run in process,
@@ -77,8 +77,9 @@ type Options struct {
 	// ExtendStart is the boot's start-timeout extension (Supervisor
 	// ExtendStart, §5S.3.13 "Systemd"): called at every migration's start,
 	// every ExtendEvery committed chunks, every PlanExtendKeys keys the plan's
-	// sampling scan reads, before Verify and at each progress unit Verify
-	// raises (startprogress.Report on the ctx it is handed). nil = none. The
+	// sampling scan reads, at every StepWriter.Flush a Step commits, before
+	// Verify, and at each progress unit a Step or Verify raises
+	// (startprogress.Report on the ctx it is handed). nil = none. The
 	// runner calls it from one goroutine at a time (extendMu), so a Verify
 	// that reads on several workers may raise its units from any of them.
 	ExtendStart func(step string)

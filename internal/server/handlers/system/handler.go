@@ -1,7 +1,7 @@
 // file: internal/server/handlers/system/handler.go
-// version: 1.33.0
+// version: 1.33.1
 // guid: 8475f406-df31-4286-95b0-30787397603e
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // Package system hosts the system-level HTTP handlers extracted from the server
 // package: health, status, announcements, storage, logs, activity-log,
@@ -52,6 +52,8 @@ import (
 
 // Handler hosts the system-domain HTTP endpoints.
 type Handler struct {
+	// coreRecent reads core's recent runs as the caller (WithCoreRecentRuns).
+	coreRecent func(ctx context.Context, limit int) []database.Operation
 	// getStore resolves the database store lazily, at request time. The original
 	// handlers read s.Ops() at call time (late binding), and a router
 	// integration test (TestBlockedHashes_CRUD) swaps server.store AFTER wiring to
@@ -165,6 +167,23 @@ func (h *Handler) WithRestoreStager(f func() RestoreStager) *Handler {
 func (h *Handler) WithRepairsOpAccess(a *opaccess.Repairs) *Handler {
 	h.repairsAccess = a
 	return h
+}
+
+// WithCoreRecentRuns installs the reader of core's most recent task runs the
+// caller may view (under the tasks flip, F5-18): the recent-operations panels of
+// GET /system/status and the dashboard merge them with the v2 window
+// (sysinfo.MergeRecent). Nil: the v2 window alone.
+func (h *Handler) WithCoreRecentRuns(f func(ctx context.Context, limit int) []database.Operation) *Handler {
+	h.coreRecent = f
+	return h
+}
+
+// recentWithCore is recent merged with the caller's view of core's runs.
+func (h *Handler) recentWithCore(c *gin.Context, recent []database.Operation) []database.Operation {
+	if h.coreRecent == nil {
+		return recent
+	}
+	return sysinfo.MergeRecent(recent, h.coreRecent(c.Request.Context(), sysinfo.RecentOperationsShown))
 }
 
 // WithClock installs the clock HealthCheck reads its `timestamp` from (nil
@@ -489,6 +508,9 @@ func (h *Handler) GetSystemStatus(c *gin.Context) {
 	if err != nil {
 		httputil.InternalError(c, "failed to get system status", err)
 		return
+	}
+	if status != nil {
+		status.Operations.Recent = h.recentWithCore(c, status.Operations.Recent)
 	}
 
 	// Attach plugin health information
@@ -945,7 +967,7 @@ func (h *Handler) GetDashboard(c *gin.Context) {
 	// though no frontend code reads `recent_operations` from this endpoint
 	// (grepped 2026-10-25: the Dashboard page reads /system/status): it is a
 	// public response field, and serving correct data costs one call.
-	recentOps := sysinfo.RecentOperations(store, time.Now(), h.repairsAccess.For(c).MayRead)
+	recentOps := h.recentWithCore(c, sysinfo.RecentOperations(store, time.Now(), h.repairsAccess.For(c).MayRead))
 
 	// Try to read broken file count from underlying store (PebbleStore)
 	brokenFileCount := 0

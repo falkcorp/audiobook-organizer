@@ -1,7 +1,7 @@
 // file: internal/dedup/engine_identifier_gate_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 6e6934a1-44e9-45a5-b789-c71b541d7f74
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -81,13 +81,13 @@ func TestUpsertExactCandidate_DropsConflictingIdentifiers(t *testing.T) {
 	missingA.ISBN13 = new("9780000000042")
 	missingB := primaryBook("MISSING_B", "Shared Intro")
 
-	if err := engine.upsertExactCandidate(conflictA, conflictB, "acoustid", 1.0, testExactEvidence); err != nil {
+	if err := engine.upsertExactCandidate(context.Background(), conflictA, conflictB, "acoustid", 1.0, testExactEvidence); err != nil {
 		t.Fatalf("upsert conflict pair: %v", err)
 	}
-	if err := engine.upsertExactCandidate(sameA, sameB, "acoustid", 1.0, testExactEvidence); err != nil {
+	if err := engine.upsertExactCandidate(context.Background(), sameA, sameB, "acoustid", 1.0, testExactEvidence); err != nil {
 		t.Fatalf("upsert same-id pair: %v", err)
 	}
-	if err := engine.upsertExactCandidate(missingA, missingB, "acoustid", 1.0, testExactEvidence); err != nil {
+	if err := engine.upsertExactCandidate(context.Background(), missingA, missingB, "acoustid", 1.0, testExactEvidence); err != nil {
 		t.Fatalf("upsert missing-id pair: %v", err)
 	}
 

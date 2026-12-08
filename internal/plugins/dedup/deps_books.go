@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/deps_books.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 7a3c9e15-d2b8-4f61-8e04-5c1b6a9d7f32
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -11,6 +11,7 @@ import (
 	"fmt"
 
 	"github.com/cockroachdb/pebble/v2"
+
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"

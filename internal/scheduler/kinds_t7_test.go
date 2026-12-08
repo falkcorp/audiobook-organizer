@@ -1,7 +1,7 @@
 // file: internal/scheduler/kinds_t7_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6e80510a-91e5-407b-a8cf-c873596cb2e4
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package scheduler
 
@@ -165,7 +165,8 @@ func TestT7SchedulerKinds_MatchHEADDefs(t *testing.T) {
 		require.Equal(t, min(head.Timeout, tasks.MaxTimeout), c.Timeout, "%s timeout", r.id)
 		require.Equal(t, head.ProgressTimeout, c.ProgressTimeout, "%s progress timeout", r.id)
 		require.Equal(t, tasks.Key("books."+head.ConcurrencyKey), c.ConcurrencyKey, "%s concurrency key", r.id)
-		require.Equal(t, tasks.ResumeDrop, c.Resume, "%s resume (HEAD ResumeDrop)", r.id)
+		require.Equal(t, opsregistry.ResumeRequeue, head.ResumePolicy, "%s HEAD resume (ResumeDrop until 2026-12-07)", r.id)
+		require.Equal(t, tasks.ResumeFromZero, c.Resume, "%s resume (HEAD ResumeRequeue)", r.id)
 		require.Equal(t, tasks.PriorityLow, c.Priority, "%s priority (HEAD PriorityLow)", r.id)
 		require.Empty(t, c.NotWhile, "%s NotWhile (HEAD DependsOn is empty)", r.id)
 

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/auto_filled_status_fixer.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 0644cc74-bfbb-4d95-bdc2-f59e9c65d1f6
-// last-edited: 2026-11-29
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -19,8 +19,8 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // autoFilledStatusFixerID is the Repairs-lane id of the auto-filled status
@@ -198,7 +198,7 @@ func afCacheHoldsSource(entry *database.MetadataCandidateCache, sources []string
 
 // Plan lists every live book a fetch filled whose review status says nothing.
 // It is the dry run: nothing is written.
-func (f *autoFilledStatusFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *autoFilledStatusFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store := st.OpsStore()
 	if store == nil {
@@ -219,7 +219,7 @@ func (f *autoFilledStatusFixer) Plan(ctx context.Context, _ json.RawMessage, rep
 	keep := make([]bool, len(cands))
 	var done atomic.Int64
 	// Each worker reads one book's history and writes only rows[i], keep[i].
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		b := cands[i]
 		ev, err := f.readEvidence(st, b.ID)
@@ -238,9 +238,9 @@ func (f *autoFilledStatusFixer) Plan(ctx context.Context, _ json.RawMessage, rep
 		}
 		rows[i], keep[i] = r, true
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Auto-filled status %d/%d", done.Load(), total) },
 	})
@@ -258,7 +258,7 @@ func (f *autoFilledStatusFixer) Plan(ctx context.Context, _ json.RawMessage, rep
 
 // Replan reads the book again. A book that was ruled on, retired or deleted
 // since comes back skipped with a different fingerprint (changed_since_plan).
-func (f *autoFilledStatusFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *autoFilledStatusFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store := st.OpsStore()
 	if store == nil {

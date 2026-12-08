@@ -1,7 +1,7 @@
 // file: core/internal/scheduler/scheduler_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 0c0f39f5-0a37-4c1b-a1f0-7d6c5b7b8e52
-// last-edited: 2026-11-11
+// last-edited: 2026-12-07
 
 package scheduler
 
@@ -645,7 +645,7 @@ func TestSchedule_StartFailureAdvancesAlone(t *testing.T) {
 	f := newFixture(t, []tasks.Definition{gotham(patrol, tasks.ScheduleFromConfig(patrolKey))},
 		fixtureOpts{schedules: map[string]tasks.ScheduleConfig{patrolKey: every(time.Hour)}})
 	f.wrap = func(o *Options) {
-		o.Starter = refusingStarter{Stager: o.Starter, err: fmt.Errorf("%w: riddler", executor.ErrNotPermitted)}
+		o.Starter = refusingStarter{Stager: o.Starter, err: fmt.Errorf("%w: riddler", tasks.ErrNotPermitted)}
 	}
 	f.boot(day(1, 0, 0))
 	f.poll(day(1, 0, 0))
@@ -672,8 +672,8 @@ func TestSchedule_StartFailureAdvancesAlone(t *testing.T) {
 // sentinels do too.
 func TestSchedule_RefusalClassification(t *testing.T) {
 	for _, refusal := range []error{
-		executor.ErrUnknownKind, executor.ErrHeld, executor.ErrNotPermitted, executor.ErrPlanRequired,
-		executor.ErrInvalidPriority, executor.ErrApprovalRequired, tasks.ErrModeUnset, tasks.ErrOutsideEffects,
+		executor.ErrUnknownKind, executor.ErrHeld, tasks.ErrNotPermitted, executor.ErrPlanRequired,
+		executor.ErrInvalidPriority, executor.ErrApprovalRequired, executor.ErrIdempotencyConflict, tasks.ErrModeUnset, tasks.ErrOutsideEffects,
 	} {
 		if !refused(fmt.Errorf("start: %w", refusal)) {
 			t.Errorf("%v is not classified as a refusal", refusal)
@@ -751,7 +751,7 @@ func TestSchedule_FoldIsTheExecutors(t *testing.T) {
 	// DedupePolicy needs identical params), so the scheduled fire adds its
 	// own run beside it.
 	f.finish(patrol, tasks.StateSucceeded)
-	if _, err := f.x.Start(context.Background(), patrol, tasks.StartRequest{
+	if _, err := f.x.Start(operatorCtx(), patrol, tasks.StartRequest{
 		Mode: tasks.ModeRequestLive, Params: []byte(`{}`),
 	}); err != nil {
 		t.Fatal(err)

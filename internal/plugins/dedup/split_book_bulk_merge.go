@@ -1,23 +1,19 @@
 // file: internal/plugins/dedup/split_book_bulk_merge.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 3f8eb2e1-b4b7-4d83-b176-fc427cc5d98c
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // splitBookBulkMergeKind is rule R3's native kind for dedup.split-book-bulk-merge.
@@ -25,26 +21,6 @@ const splitBookBulkMergeKind = tasks.Kind("books.dedup.split-book-bulk-merge")
 
 // splitBookBulkMergeHelp is HEAD's Description, shared by both definitions (rule R5).
 const splitBookBulkMergeHelp = "Merges a preflighted, disjoint set of reviewed split-book candidates."
-
-func (p *Plugin) splitBookBulkMergeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.split-book-bulk-merge",
-		Preview:         sdk.PreviewSpec{Params: dedupengine.BulkSplitBookMergeParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Merge reviewed split-book candidates",
-		Description:     splitBookBulkMergeHelp,
-		ResumePolicy:    sdk.ResumeAsk,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.split-book-merge",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Writes:          []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
-		Run:             p.runSplitBookBulkMerge,
-	}
-}
 
 // splitBookBulkMergeReads is the one read the merge core makes: the merge-time
 // recheck a dry run answers with.
@@ -166,34 +142,4 @@ func splitBookBulkMergeCore(ctx context.Context, env splitBookBulkMergeEnv) (spl
 	}
 	progress.Done(fmt.Sprintf("Split-book bulk merge finished; incomplete candidates remain reviewable (%d refused: iTunes library, %d refused: not shown to be chapters)", out.RefusedITunes, out.RefusedRecheck))
 	return out, nil
-}
-
-func (p *Plugin) runSplitBookBulkMerge(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params dedupengine.BulkSplitBookMergeParams
-	if err := json.Unmarshal(raw, &params); err != nil {
-		return fmt.Errorf("split-book bulk merge params: %w", err)
-	}
-	dryRun, err := opmode.ResolveDryRun("dedup.split-book-bulk-merge", params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	if len(params.Items) == 0 {
-		return errSplitBookNoItems
-	}
-	if p.store == nil {
-		return fmt.Errorf("split-book bulk merge: store unavailable")
-	}
-	env := splitBookBulkMergeEnv{
-		kindEnv: headEnv(reporter, !dryRun),
-		Reads:   headSplitReads{store: p.store},
-		Items:   params.Items,
-	}
-	if !dryRun {
-		if p.embeddingStore == nil || p.embeddingStore.PebbleDB() == nil {
-			return fmt.Errorf("split-book bulk merge: candidate store unavailable")
-		}
-		env.Writer = headSplitWriter{store: p.store, candidates: dedupengine.NewSplitBookStore(p.embeddingStore.PebbleDB())}
-	}
-	_, err = splitBookBulkMergeCore(ctx, env)
-	return err
 }

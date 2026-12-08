@@ -1,7 +1,7 @@
 // file: internal/dedup/engine_part_vs_whole_test.go
-// version: 1.1.6
+// version: 1.1.7
 // guid: 6d3a9f21-4b7c-4e58-9a01-2f5c8d6e7b34
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Regression guard for CONS-15: upsertExactCandidate must reject a pair where
 // one side is a single-file book whose duration is a small fraction of the
@@ -13,6 +13,7 @@
 package dedup
 
 import (
+	"context"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -40,7 +41,7 @@ func TestUpsertExactCandidate_PartVsWholeGuard(t *testing.T) {
 		return nil, nil
 	}
 
-	if err := engine.upsertExactCandidate(a, b, "exact", 1.0, testExactEvidence); err != nil {
+	if err := engine.upsertExactCandidate(context.Background(), a, b, "exact", 1.0, testExactEvidence); err != nil {
 		t.Fatalf("upsertExactCandidate: %v", err)
 	}
 
@@ -66,7 +67,7 @@ func TestUpsertExactCandidate_ComparableSingleFilesStillPersisted(t *testing.T) 
 		return nil, nil
 	}
 
-	if err := engine.upsertExactCandidate(a, b, "exact", 1.0, testExactEvidence); err != nil {
+	if err := engine.upsertExactCandidate(context.Background(), a, b, "exact", 1.0, testExactEvidence); err != nil {
 		t.Fatalf("upsertExactCandidate: %v", err)
 	}
 

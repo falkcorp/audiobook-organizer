@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/db_aux_store_compact_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7e3a91c4-2b58-4d06-9f1a-c4d82b6e0a37
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -179,7 +179,7 @@ func TestAuxStoreCompact_Declaration(t *testing.T) {
 	assert.Equal(t, []entity.Ref{tasks.Res("books", "aux_stores")}, c.Effects.WriteSet())
 	assert.Empty(t, c.Effects.ReadSet())
 	assert.Empty(t, c.Effects.DeleteSet())
-	assert.Equal(t, tasks.ResumeDrop, c.Resume)
+	assert.Equal(t, tasks.ResumeFromZero, c.Resume)
 	assert.Equal(t, tasks.PriorityLow, c.Priority)
 	assert.Equal(t, 2*time.Hour, c.Timeout)
 	assert.Equal(t, t6g1StartRequirement().Permissions(), c.Perms.Start.Permissions())

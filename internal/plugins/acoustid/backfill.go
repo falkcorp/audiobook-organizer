@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/backfill.go
-// version: 2.7.1
+// version: 2.7.2
 // guid: f6a7b8c9-d0e1-2345-def0-123456789abc
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -24,7 +24,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // backfillKind is rule R3's native kind for acoustid.backfill.
@@ -294,64 +293,6 @@ func fingerprintLengthSec() int {
 const maxFingerprintLengthSec = 600
 
 var negativeLengthWarn, oversizeLengthWarn sync.Once
-
-func (p *Plugin) backfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.backfill",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "acoustid",
-		DisplayName:     "AcoustID backfill",
-		Description:     backfillHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		// Writes verified 2026-08-07: UpdateBookFile (fingerprint columns,
-		// whole-row) and GetBookByID→mutate→UpdateBook (whole-row write-back).
-		// Declared so the dispatcher's write-set gate serializes this against
-		// other Book/BookFile writers (e.g. maintenance.repair-transcribe-status)
-		// instead of silently losing fields via concurrent read-modify-write.
-		Writes: []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
-		// No Schedule. The "0 3 * * *" this def carried until 2026-09-12 was
-		// read by nothing — OperationDef.Schedule is never evaluated as a cron
-		// — so the op never ran unattended. The schedule now lives in the
-		// TaskScheduler (internal/scheduler/tasks.go, "acoustid_backfill",
-		// disabled by default). The string's one live effect was making
-		// EnqueueOp silently fold a second request into the queued run by def
-		// id. That is deliberately NOT carried over via DedupeQueuedRuns: that
-		// flag is an audited opt-in (internal/server/op_dedupe_decision_test.go)
-		// and a silent no-op on a manual enqueue is the failure class it guards.
-		// Tick pile-up is prevented visibly by the scheduler's previousRunID
-		// guard, and ConcurrencyKey keeps a second run queued, not concurrent.
-		Isolate: false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
-		Timeout: 24 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runBackfill,
-	}
-}
-
-func (p *Plugin) runBackfill(ctx context.Context, params json.RawMessage, reporter sdk.Reporter) error {
-	_, err := backfillCore(ctx, params, p.headBackfillEnv(reporter))
-	return err
-}
-
-// headBackfillEnv is HEAD's env: the plugin's store for reads and writes, HEAD's
-// own worker knob and fpcalc probe. A plugin with no store hands the core a nil
-// Store, which it refuses with HEAD's message (after the engine and fpcalc
-// gates, as HEAD ordered them).
-func (p *Plugin) headBackfillEnv(reporter sdk.Reporter) backfillEnv {
-	env := backfillEnv{kindEnv: headEnv(reporter, true), Workers: backfillWorkers, HasEngine: p.engine != nil, Host: headHostHooks()}
-	if p.store != nil {
-		env.Store = p.store
-		env.Writer = headKindWriter{store: p.store}
-	}
-	return env
-}
 
 // backfillCore is the body of runBackfill, shared by both shells. params is
 // HEAD's checkpoint (ResumeRestart re-dispatches with the last checkpoint as the

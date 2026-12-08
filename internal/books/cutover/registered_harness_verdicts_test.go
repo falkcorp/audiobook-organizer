@@ -1,7 +1,7 @@
 // file: internal/books/cutover/registered_harness_verdicts_test.go
-// version: 0.1.0
+// version: 0.3.1
 // guid: c41e7a96-3b58-4d02-9f71-e8a05d6b2c13
-// last-edited: 2026-11-22
+// last-edited: 2026-12-08
 
 package cutover_test
 
@@ -491,8 +491,8 @@ func deletedAtFlip(method, route string) bool {
 // 404 with no session cookie. A route re-mounted under identity fails here by name,
 // without the oracle's full sweep.
 func TestRegisteredHarness_DeletedRoutesAreNotRegistered(t *testing.T) {
-	if len(registeredDeletedAtFlip) != 2 {
-		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3", len(registeredDeletedAtFlip))
+	if len(registeredDeletedAtFlip) != 2+32 {
+		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3 and the 32 of the tasks flip", len(registeredDeletedAtFlip))
 	}
 	for _, boot := range []struct {
 		name    string

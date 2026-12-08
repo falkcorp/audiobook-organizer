@@ -1,12 +1,17 @@
 # file: internal/books/cutover/kindrename/testdata/head_registry.golden
-# version: 1.0.1
+# version: 1.1.0
 # guid: 0b6d3f81-72a4-4c59-8e1d-93f5a2c7b640
-# last-edited: 2026-12-04
+# last-edited: 2026-12-06
 #
 # HEAD's registered operation IDs and FormerIDs aliases, as a booted registry
-# reports them (internal/server/kindrename_inputs_test.go writes and checks
-# it). Read by the kind-rename generator (internal/books/cutover/kindrename/gen).
-# Regenerate: UPDATE_KINDRENAME_REGISTRY=1 go test ./internal/server -run TestKindRenameInputs_RegistryDump
+# reported them. Read by the kind-rename generator
+# (internal/books/cutover/kindrename/gen).
+#
+# FROZEN at the F5-18 flip (step 4a, 2026-12-06): internal/server's
+# TestKindRenameInputs_RegistryDump kept this in step with the live registry
+# until step 4 started deleting HEAD defs; it was deleted then, and this file
+# is now the last HEAD's record that M4 classifies stored rows against. Never
+# regenerate or edit it: a HEAD def deleted after the flip must keep its line.
 alias library.optimize maintenance.library-optimize
 alias maintenance.dedup-llm-review dedup.llm-review
 alias maintenance.itunes-clone-into-library itunes.clone-into-library

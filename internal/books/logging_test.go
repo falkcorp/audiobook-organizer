@@ -1,14 +1,13 @@
 // file: internal/books/logging_test.go
-// version: 1.4.1
+// version: 1.5.0
 // guid: 5d21b7e8-3f64-4a09-9c1e-7b02e4a86d35
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package books
 
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
 	"log/slog"
@@ -23,7 +22,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	corelog "github.com/falkcorp/mediacore/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -316,90 +314,8 @@ func TestActivityTap_CoreOwnRecordsMakeNoEntries(t *testing.T) {
 	assert.Contains(t, otelLine, "module=core", "core's own line keeps its module")
 }
 
-// TestOpLogger_CapturedDuringRegisterKeepsLevelAndOpID: the operations
-// registry is built inside NewServer, during the books module's Register, and
-// captures the logger it is given there. Two things must hold of it.
-//
-// It must reach the pipeline with its level and attributes. If the pipeline
-// were not already the process default when Register ran (core/app installs it
-// first), the registry would hold the stock default: after the later install
-// every op line would reach the pipeline as one INFO record without its
-// attributes, and op debug lines would never reach the per-op log store.
-//
-// It must not feed the Activity tap. The registry logs several info lines per
-// op run; if its logger were the process default's every one would become a
-// system Activity row, which neither the base nor HEAD did (the registry then
-// logged to stdout and the file only). The op's structured rows come from the
-// registry's activity mirror, unchanged. The books module hands the registry its
-// module logger, whose records are not Process.
-//
-// The op below runs on the composed server's own registry, so its reporter
-// logger is built from what Register captured. It is NoWarmupWait: the
-// store's memdb warmup starts in the books.repairs start hook (R1-23, Register
-// commits no write), bootComposed runs no start hook, and a warmup that never
-// started holds every other op at the dispatcher's D44 gate.
-func TestOpLogger_CapturedDuringRegisterKeepsLevelAndOpID(t *testing.T) {
-	c := bootComposed(t, false, func(cfg *config.Config) { cfg.LogLevel = "debug" }, nil)
-	reg := c.srv.OpRegistry()
-	require.NotNil(t, reg)
-
-	require.NoError(t, reg.RegisterOp(opsregistry.OperationDef{
-		ID:           "test.batcave-alarm",
-		Plugin:       "test",
-		DisplayName:  "Batcave alarm",
-		Liveness:     opsregistry.LivenessManual,
-		ResumePolicy: opsregistry.ResumeDrop,
-		NoWarmupWait: true,
-		Run: func(_ context.Context, _ json.RawMessage, rep opsregistry.Reporter) error {
-			rep.Logger().Debug("batcave debug trace")
-			rep.Logger().Warn("batcave alarm raised", "wing", "east")
-			return nil
-		},
-	}))
-	reg.Start(t.Context())
-	t.Cleanup(func() { _ = reg.Shutdown(context.Background()) })
-
-	opID, err := reg.EnqueueOp(t.Context(), "test.batcave-alarm", nil)
-	require.NoError(t, err)
-
-	// 1. The pipeline sees the op's warning as a WARN record with op_id as an
-	// attribute, and its debug line (the level is debug).
-	var alarm string
-	require.Eventually(t, func() bool {
-		for line := range strings.SplitSeq(c.newLog.String(), "\n") {
-			if strings.Contains(line, "batcave alarm raised") {
-				alarm = line
-				return true
-			}
-		}
-		return false
-	}, 10*time.Second, 20*time.Millisecond, "the op warning never reached the pipeline: %s", c.newLog.String())
-	assert.Contains(t, alarm, "level=WARN", "the op's level was lost: %s", alarm)
-	assert.Contains(t, alarm, "op_id="+opID, "the op_id attribute was lost: %s", alarm)
-	assert.Contains(t, alarm, "wing=east", alarm)
-	assert.Contains(t, c.newLog.String(), "batcave debug trace", "the pipeline dropped the op's debug line")
-
-	// 2. Both lines reach the per-op log store: fanoutHandler.Enabled asks
-	// the captured handler, which must be the pipeline at debug.
-	require.Eventually(t, func() bool {
-		rows, err := c.store.GetOpLogsV2(opID, 100)
-		if err != nil {
-			return false
-		}
-		var debug, warn bool
-		for _, r := range rows {
-			debug = debug || (r.Level == "debug" && strings.Contains(r.Message, "batcave debug trace"))
-			warn = warn || (r.Level == "warn" && strings.Contains(r.Message, "batcave alarm raised"))
-		}
-		return debug && warn
-	}, 10*time.Second, 50*time.Millisecond, "the op's debug and warn lines are not both in the per-op log store")
-
-	// 3. None of the op's or the registry's lines is an Activity row. The
-	// marker, logged last through the process default, is the first entry
-	// that arrives: the tap's queue is FIFO, and everything logged before it
-	// is already queued ahead of it.
-	slog.Info("alfred marker after the op")
-	e := nextActivity(t, c)
-	assert.Contains(t, e.Summary, "alfred marker after the op",
-		"a registry or reporter line became an Activity row: %+v", e)
-}
+// TestOpLogger_CapturedDuringRegisterKeepsLevelAndOpID was deleted by the
+// F5-18 switch commit: under the tasks flip HEAD's op registry runs no op (it
+// forwards every enqueue to core's executor, SetTasksOnCore), so the logger it
+// captured at Register reaches nothing. A native run logs through core's
+// executor (RC's logger); step 4 deletes the registry.

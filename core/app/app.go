@@ -1,7 +1,7 @@
 // file: core/app/app.go
-// version: 1.5.8
+// version: 1.6.0
 // guid: 5afb1db8-55c9-498d-8a73-d5b71909b728
-// last-edited: 2026-12-02
+// last-edited: 2026-12-06
 
 // Package app is core's composition root (06 §6.4.5, 03 §3.3 row app): an
 // app's main builds Options and its modules and calls New, then Run. Signal
@@ -367,25 +367,28 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 		}
 	}
 	c := kernel.Config{
-		AppID:                 opts.AppID,
-		MetricNamespace:       opts.MetricNamespace,
-		ServiceName:           opts.ServiceName,
-		Version:               opts.Version,
-		ReservedAPINamespaces: slices.Clone(opts.ReservedAPINamespaces),
-		Logger:                opts.Logger,
-		Modules:               slices.Clone(mods),
-		UI:                    opts.UI,
-		UIOptions:             opts.UIOptions,
-		FromRelease:           opts.FromRelease,
-		ExtendStart:           opts.R1ExtendStart,
-		IdentityBoot:          opts.IdentityBoot,
-		ResolveAtom:           opts.ResolveAtom,
-		RouteCoRequirements:   slices.Clone(opts.RouteCoRequirements),
-		DisplayName:           opts.DisplayName,
-		ArchivePrefix:         opts.ArchivePrefix,
-		AuthOptions:           opts.Auth,
-		Authenticators:        slices.Clone(opts.Authenticators),
-		AccountResolver:       opts.AccountResolver,
+		AppID:                   opts.AppID,
+		MetricNamespace:         opts.MetricNamespace,
+		ServiceName:             opts.ServiceName,
+		Version:                 opts.Version,
+		ReservedAPINamespaces:   slices.Clone(opts.ReservedAPINamespaces),
+		Logger:                  opts.Logger,
+		Modules:                 slices.Clone(mods),
+		UI:                      opts.UI,
+		UIOptions:               opts.UIOptions,
+		FromRelease:             opts.FromRelease,
+		ExtendStart:             opts.R1ExtendStart,
+		IdentityBoot:            opts.IdentityBoot,
+		TasksBoot:               opts.TasksBoot,
+		Interim:                 kernel.InterimBackends(opts.InterimBackends),
+		ResolveAtom:             opts.ResolveAtom,
+		RouteCoRequirements:     slices.Clone(opts.RouteCoRequirements),
+		TaskStartCoRequirements: slices.Clone(opts.TaskStartCoRequirements),
+		DisplayName:             opts.DisplayName,
+		ArchivePrefix:           opts.ArchivePrefix,
+		AuthOptions:             opts.Auth,
+		Authenticators:          slices.Clone(opts.Authenticators),
+		AccountResolver:         opts.AccountResolver,
 	}
 	// The config boot's operator layers and the state directory's compiled
 	// default; the store path and the state directory are P0's.

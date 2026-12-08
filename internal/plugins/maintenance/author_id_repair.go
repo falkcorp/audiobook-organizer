@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_id_repair.go
-// version: 1.9.3
+// version: 1.9.4
 // guid: 6b2f8e19-4d73-4c0a-9e51-a8d7c3f02b64
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -18,12 +18,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -154,69 +151,6 @@ const authorIDRepairHelp = "Phase (a): books whose author_id names a deleted aut
 	"in both memdb and Pebble. Defaults to dry_run=true; pass dry_run=false to write. The op " +
 	"result lists every planned or applied change."
 
-func (p *Plugin) authorIDRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-id-repair",
-		Preview:     sdk.PreviewSpec{Params: authorIDRepairParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Repair dangling and duplicate author ids",
-		Description: authorIDRepairHelp,
-		// Idempotent: after an apply there is nothing dangling and one row per
-		// cluster, so a restart re-plans from current state.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-id-repair",
-		Writes:          []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
-		Reads:           []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         2 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runAuthorIDRepair,
-	}
-}
-
-func (p *Plugin) runAuthorIDRepair(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	var params authorIDRepairParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("maintenance.author-id-repair: decode params: %w", err)
-		}
-	}
-	if _, err := opmode.ResolveDryRun("maintenance.author-id-repair", params.DryRun, params.DryRunCamel); err != nil {
-		return err
-	}
-	result, err := p.authorIDRepair(ctx, params, reporter)
-	if result != nil {
-		if serr := registry.ReporterSetResult(reporter, result); serr != nil {
-			reporter.Logger().Debug("author-id-repair: result not persisted", "err", serr)
-		}
-	}
-	return err
-}
-
-func (p *Plugin) authorIDRepair(ctx context.Context, params authorIDRepairParams, reporter sdk.Reporter) (*authorIDRepairResult, error) {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return nil, fmt.Errorf("database not initialized")
-	}
-	dryRun, err := opmode.ResolveDryRun("maintenance.author-id-repair", params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return nil, err
-	}
-	env := authorIDRepairEnv{
-		t6g1Env:                t6g1HeadEnv(reporter, !dryRun),
-		Store:                  t6g1HeadStore{store},
-		Writer:                 t6g1HeadWriter{store},
-		Items:                  t6g1HeadItems(reporter),
-		AcquireStandDown:       p.t6g1HeadStandDown(reporter),
-		InvalidateAuthorsCache: p.deps.InvalidateAuthorsCache,
-		InvalidateDedupCache:   p.deps.InvalidateDedupCache,
-	}
-	return authorIDRepairCore(ctx, params, env)
-}
-
 // authorIDRepairKind is rule R3's kind for the def above.
 const authorIDRepairKind = tasks.Kind("books.maintenance.author-id-repair")
 
@@ -242,11 +176,6 @@ type authorIDRepairWriter interface {
 	// returns the function that voids it (authormerge.Step). Both the row and the
 	// void are writes, so both go through the gate.
 	JournalStep(opID string, row *database.OperationChange) (void func() error, err error)
-}
-
-// JournalStep is authormerge.Step over the plugin's store.
-func (w t6g1HeadWriter) JournalStep(opID string, row *database.OperationChange) (func() error, error) {
-	return authormerge.Step(w.OpsStore, opID, row)
 }
 
 // authorIDRepairEnv is what the core takes from its shell. env.Live is the apply

@@ -1,7 +1,7 @@
 // file: internal/books/module.go
-// version: 1.3.12
+// version: 1.4.4
 // guid: 1eb7c933-3c90-4be5-a58c-52b621bd1dfe
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // Package books is ABO's audiobook module and its composition-root glue (04
 // §2.4, 06 §6.11.1 step 2): Module() is the module.Module ABO's main hands
@@ -33,9 +33,11 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	"github.com/falkcorp/audiobook-organizer/internal/startup"
@@ -45,6 +47,7 @@ import (
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/startprogress"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // bootLog logs books' boot (the settings boot and the store's lifecycle).
@@ -72,47 +75,21 @@ const moduleVersion = "1.0.0"
 // Registrar.Resources (G8, 05-tasks 5T.3.4): a task definition's Effects may
 // name only these, and the kernel refuses a registration whose kind reads or
 // writes a books resource missing here ("writes resource kind ... which module
-// books did not declare"). It is the whole pkg/ops resource vocabulary, spelled
-// with the constants, never a literal: every native kind names its resources
-// as string(ops.ResX) (the converted maintenance groups, the legacy jobs and
-// the repairs fixers), so declaring all of them covers the kinds registered now
-// and the ones later rows add. TestRegister_DeclaresEveryResourceKind keeps it
-// equal to pkg/ops/effects.go, so a constant added there fails until it is
-// listed here. A fresh slice every call.
+// books did not declare"). It is the whole pkg/ops resource vocabulary
+// (ops.Resources): every native kind names its resources as string(ops.ResX)
+// (the converted maintenance groups, the legacy jobs and the repairs fixers),
+// so declaring all of them covers the kinds registered now and the ones later
+// rows add, and books.operations.revert writes all of them.
+// TestRegister_DeclaresEveryResourceKind keeps it equal to pkg/ops/effects.go,
+// so a constant added there and missing from ops.Resources fails. A fresh slice
+// every call.
 func taskResourceKinds() []string {
-	return []string{
-		string(ops.ResBooks),
-		string(ops.ResBookFiles),
-		string(ops.ResAuthors),
-		string(ops.ResSeries),
-		string(ops.ResReviewItems),
-		string(ops.ResEmbeddings),
-		string(ops.ResOperations),
-		string(ops.ResCatalog),
-		string(ops.ResFingerprintIndex),
-		string(ops.ResSettings),
-		string(ops.ResActivity),
-		string(ops.ResFiles),
-		string(ops.ResExternalIDs),
-		string(ops.ResUserState),
-		string(ops.ResMetadataCache),
-		string(ops.ResFieldStates),
-		string(ops.ResIndexes),
-		string(ops.ResAIJournal),
-		string(ops.ResAuthorityLists),
-		string(ops.ResSyncIdentity),
-		string(ops.ResMetrics),
-		string(ops.ResCoverText),
-		string(ops.ResFileProvenance),
-		string(ops.ResAuxStores),
-		string(ops.ResAIScans),
-		string(ops.ResCollections),
-		string(ops.ResSplitBookCandidates),
-		string(ops.ResASINMisses),
-		string(ops.ResUsers),
-		string(ops.ResAuthCredentials),
-		string(ops.ResAuthSessions),
+	rs := ops.Resources()
+	out := make([]string, len(rs))
+	for i, r := range rs {
+		out[i] = string(r)
 	}
+	return out
 }
 
 // absAuthMethod is the compat auth method books registers for its ABS
@@ -259,6 +236,8 @@ func (m *booksModule) Manifest() module.Manifest {
 		// No native route yet, so no public one (the gin mount's public
 		// routes are the legacy manifest's Public rows).
 	}
+	// Every kind the task lists carry, under the tasks flip (task_ledger.go).
+	mf.TaskLedger = taskLedgerForManifest()
 	if identityOn() {
 		// The scopes the atom table, the seed sets and the ambient list name,
 		// and books' one seed role (identity_declarations.go): declared only
@@ -369,6 +348,16 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// so the identity the server is built under (below) reads the handle from
 	// r.Deps() after this call, never from a copy taken before it.
 	r.AuthMethod(auth.MethodSpec{Method: absAuthMethod})
+	if tasksFlipOn() {
+		// Core's executor serves the audiobook_organizer_ops_* families under the
+		// <ns>.ops scope, so HEAD's recorder must not claim them: before the server
+		// below builds the registry that reads opsmetrics.Default. Late is a boot
+		// error, not a quiet half-owned set of families.
+		if err := opsmetrics.Retire(); err != nil {
+			return fmt.Errorf("books: retire HEAD's ops metrics for the tasks flip: %w", err)
+		}
+		registerTaskFlip(r, m)
+	}
 	if cerr := m.cutoverErr.Load(); cerr != nil {
 		// The cutover list could not be built (cutover.go): the store was opened
 		// under a manifest whose M3 is missing, so nothing may serve over it.
@@ -474,6 +463,13 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// would capture slog.Default(), the process logger the Activity tap feeds.
 	deps := r.Deps()
 	srvOpts := []server.ServerOption{server.WithLogger(deps.Log), server.WithStartExtender(extendStart)}
+	if tasksFlipOn() {
+		// HEAD's launch routes and subscribers still call EnqueueOp: under the
+		// flip each one starts the native kind on core (tasks_on_core.go).
+		client := func() tasks.Client { return r.Deps().Tasks }
+		srvOpts = append(srvOpts, server.WithTasksOnCore(startOnCore(client)), server.WithTaskClient(client),
+			server.WithTaskRows(func() server.TaskRows { return r.Deps().TaskRows }))
+	}
 	if m.cloudflareHTTP != nil {
 		srvOpts = append(srvOpts, server.WithCloudflareHTTPClient(m.cloudflareHTTP))
 	}
@@ -501,6 +497,19 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// Stored before any check can fail, so Release tears it down when New
 	// then refuses.
 	m.srv.Store(srv)
+	if tasksFlipOn() {
+		// The task definitions, over the server just built: the services their
+		// inputs read exist from NewServer on, and Register is still P6, so the
+		// kernel checks the kinds against Manifest.TaskLedger at P7.
+		if err := registerTaskLists(r, srv); err != nil {
+			return err
+		}
+	}
+	// The Activity Log's copy of core runs' log lines (05-events §5E.13): what
+	// HEAD's registry mirror wrote before the flip deleted it. Its drain runs
+	// from the server hook's start to before the server's stop, which closes
+	// the activity store.
+	mirror := taskLogMirror(r, srv)
 	if identity != nil {
 		if err := registerAccountLifecycle(deps, srv); err != nil {
 			return err
@@ -578,12 +587,54 @@ func (m *booksModule) Register(r *module.Registrar) error {
 			// afterListen runs the later ones after this hook returned and
 			// the start window closed, where there is nothing to extend.
 			defer steps.SetExtender(nil)
-			return srv.StartHook(ctx, cfg)
+			if mirror == nil {
+				return srv.StartHook(ctx, cfg)
+			}
+			// Before the server's start, which resumes runs whose lines the
+			// mirror copies; a failed start stops it, since the kernel then
+			// stops no later hook.
+			mirror.Start()
+			if err := srv.StartHook(ctx, cfg); err != nil {
+				mirror.Stop()
+				return err
+			}
+			return nil
 		},
 		// HEAD's stop after the listener drained, within the budget left.
 		Stop: srv.StopHook,
 	})
+	if mirror != nil {
+		// After the server hook, so it stops first: the server's stop closes
+		// the activity store the mirror writes to.
+		r.Hook(module.Hook{
+			Name:  string(ID) + ".activity-mirror",
+			Start: func(context.Context) error { return nil },
+			Stop:  func(context.Context) error { mirror.Stop(); return nil },
+		})
+	}
 	return nil
+}
+
+// taskLogMirror subscribes the Activity Log's mirror of core run log lines
+// (core.task.log-appended.v1) under the tasks flip, over srv's activity
+// service, or returns nil when there is no flip or no service. The kind of
+// each run comes from books' task client.
+func taskLogMirror(r *module.Registrar, srv *server.Server) *activity.TaskLogMirror {
+	svc := srv.ActivityService()
+	if !tasksFlipOn() || svc == nil {
+		return nil
+	}
+	kinds := func(ctx context.Context, run tasks.RunID) (tasks.Kind, error) {
+		c := r.Deps().Tasks
+		if c == nil {
+			return "", errNoTaskClient
+		}
+		v, err := c.Get(ctx, run)
+		return v.Kind, err
+	}
+	mirror := activity.NewTaskLogMirror(svc, kinds, r.Deps().Log)
+	r.Subscribe(mirror.Subscription())
+	return mirror
 }
 
 // serveConfig is the ServerConfig Options recorded, or HEAD's defaults.

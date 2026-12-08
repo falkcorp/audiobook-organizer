@@ -1,7 +1,7 @@
 // file: internal/books/shaped_r2_scale_test.go
-// version: 0.1.0
+// version: 0.2.3
 // guid: 2e6a40b9-7d13-4c85-b9f0-d58c14a7e362
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package books
 
@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -22,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/mediacore/storage/keys"
 )
 
 // The scale invariants of the R2-shaped store, and the cell that proves they can
@@ -30,16 +30,19 @@ import (
 // nothing, or a boot that pruned rows would shorten the boot and pass the time
 // budget with it.
 //
-//   - counts: every P1 family holds the key count generator_report.json says the
-//     generator wrote, and core holds the API keys the identity stage reports;
+//   - counts: every P1 family and every c/tasks/ family holds the key count
+//     generator_report.json says the generator wrote, and core holds the API
+//     keys the identity stage reports;
 //   - references: every activity index row names an entry that exists, every
-//     operation row names an operation that exists, every API key has its hash
-//     and per-user index rows and every index row has its key;
+//     per-run c/tasks/ row (pages, checkpoints, rows, marks, indexes, queue)
+//     names a run that exists, every API key has its hash and per-user index
+//     rows and every index row has its key;
 //   - boot: a composed boot of a copy of the store and a clean stop (the boot-time
 //     test's own boot) removes no watched key and adds none, so every family's key
 //     count and every ID, the API keys' among them, is the same after the boot as
 //     before; a watched family outside shapedR2BootWritten is byte-identical, read
-//     as a stream. Watched is every P1 family plus core's identity rows (c/auth/).
+//     as a stream. Watched is every P1 family plus core's identity rows (c/auth/)
+//     and core's tasks keyspace (c/tasks/, where M4 put the operations).
 //   - stage: the identity stage (the upgrade boot) checks itself the same way
 //     (shapedR2StageFindings, run by TestShapedR2Identity_Mint against a
 //     hard-linked copy taken before it boots): it removes and changes nothing
@@ -57,14 +60,6 @@ const (
 	shapedR2CellScale = 0.1
 )
 
-// shapedR2InFlight is the operations the fixture was frozen with in flight
-// (opv2:open holds 8): a boot's recovery sweep interrupts them, which rewrites
-// their rows and clears them from the active-operation registries. The generator
-// clones finished operations only, so a boot of a grown store touches no more than
-// these; a boot that rewrites more (as it did for every clone before the
-// generator stamped each clone's v2_row_hash) fails the invariant.
-const shapedR2InFlight = 8
-
 // shapedR2BootMay is what a boot may do to a watched family besides append to it:
 // change up to Changed values, remove up to Removed keys (Changed and Removed of
 // shapedR2Unbounded: any number). Every other watched family is byte-identical and
@@ -76,53 +71,55 @@ type shapedR2BootMay struct {
 
 const shapedR2Unbounded = 1 << 62
 
-var shapedR2BootWritten = map[string]shapedR2BootMay{
-	"opv2:def:":  {Changed: shapedR2Unbounded, Why: "the registry re-registers every definition at start"},
-	"opv2:op:":   {Changed: shapedR2InFlight, Why: "the interrupted in-flight operations' rows"},
-	"opv3:run:":  {Changed: shapedR2InFlight, Why: "the interrupted in-flight operations' records"},
-	"opv3:prog:": {Changed: shapedR2InFlight, Why: "the interrupted in-flight operations' records"},
-	"opv3:ckpt:": {Changed: shapedR2InFlight, Why: "the legacy checkpoint is restaged for each interrupted operation"},
-	"opv3:meta:": {Changed: 1, Why: "the run counts by state, re-derived after the sweep"},
-	"setting:":   {Changed: 2, Why: "config_blob is pointed at the copy by the harness (shapedRepointRoot); one more setting a boot writes"},
+// shapedR2InFlightRuns is the runs the fixture was frozen with unfinished (M4
+// imported its in-flight operations interrupted, and its plan runs wait on a
+// decision): the first boot's resume sweep (core/internal/executor resume.go
+// resumeSweep) moves each, which rewrites its record and moves its state index
+// row. The tasks stage clones terminal runs only, so a boot of a grown store
+// touches no more runs than these.
+const shapedR2InFlightRuns = 10
 
-	"opv2:open:":     {Removed: shapedR2InFlight, Why: "the active-operation registry, cleared by the sweep"},
-	"opv2:act:":      {Removed: shapedR2InFlight, Why: "the active-operation registry, cleared by the sweep"},
-	"opv3:ix:state:": {Removed: shapedR2InFlight, Why: "the state index moves each interrupted operation"},
-	"opv2:done:":     {Removed: shapedR2InFlight, Why: "an interrupted operation's done row is rewritten under a new time"},
-	"opv3:ix:done:":  {Removed: shapedR2InFlight, Why: "an interrupted operation's done index is rewritten under a new time"},
+var shapedR2BootWritten = map[string]shapedR2BootMay{
+	"setting:":          {Changed: 2, Why: "config_blob is pointed at the copy by the harness (shapedRepointRoot); one more setting a boot writes"},
+	"c/tasks/run":       {Changed: shapedR2InFlightRuns, Why: "the resume sweep moves each unfinished fixture run"},
+	"c/tasks/ix/state":  {Removed: shapedR2InFlightRuns, Why: "the state index row of each run the resume sweep moves"},
+	"c/tasks/def":       {Changed: shapedR2Unbounded, Why: "the kernel rewrites a kind's definition snapshot whose stored bytes differ from the build's (core/kernel tasks.go upsertDefinitions)"},
+	"c/tasks/standdown": {Removed: 1, Why: "the stand-down marker the fixture holds, consulted and cleared by the resume sweep"},
+	"c/tasks/debounce":  {Removed: shapedR2Unbounded, Why: "debounceReload flushes the held arrivals the store carries (core/internal/executor/debounce.go): the flush deletes each kind's rows in the batch that inserts its run; which rows a boot gets to flush before it stops depends on the window and the wall clock"},
+	"c/tasks/sched":     {Changed: shapedR2Unbounded, Why: "the scheduler advances the clock of each kind that falls due during the boot (core/tasks native.go nativeClocks.Advance); which kinds are due depends on the wall clock"},
 }
 
-// shapedR2BootAppended are the families a boot may add keys to, and only add: the
-// operation and activity families. A composed boot starts the registry, which runs
-// the maintenance.* operations that are due at start (a fixture boot ran 8 of them,
-// among them maintenance.author-books-legacy-retire and
-// maintenance.activity-filter-index-backfill), and each run writes its operation
-// rows, its log and the activity entries and index rows that describe it. A boot
-// never removes a key of a watched family, in these or any other, and it adds at
-// most shapedR2BootAppendCap keys to any one of them, whatever the family held.
+// shapedR2BootAppended are the families a boot may add keys to, and only add:
+// the activity families and core's run families. A composed boot starts the
+// kinds that are due at start (books' on-start schedules: a fixture boot started
+// 3, among them books.maintenance.activity-filter-index-backfill), and each run
+// writes its record, indexes, queue entry, events and log, and the activity
+// entries and index rows that describe it; the resume sweep appends an event
+// and a state index row to each unfinished fixture run, and a checkpoint to a
+// run it restarts from zero (core.zero). A boot never removes a key of a watched
+// family, in these or any other, and it adds at most shapedR2BootAppendCap keys
+// to any one of them, whatever the family held.
 var shapedR2BootAppended = map[string]string{
-	"act:change:":    "activity entries for the boot's operations",
-	"act:debug:":     "activity entries for the boot's operations",
-	"act:info:":      "activity entries for the boot's operations",
-	"act:lvl:":       "index of the activity entries",
-	"act:op:":        "index of the activity entries",
-	"act:src:":       "index of the activity entries",
-	"act:typ:":       "index of the activity entries",
-	"opv2:def:":      "definitions the registry registers at start",
-	"opv2:done:":     "the boot's operation runs",
-	"opv2:err:":      "the boot's operation runs",
-	"opv2:log:":      "the boot's operation runs",
-	"opv2:op:":       "the boot's operation runs",
-	"opv2:row:":      "the boot's operation runs",
-	"opv2:rowix:":    "the boot's operation runs",
-	"opv2:state:":    "the boot's operation runs",
-	"opv3:ckpt:":     "the boot's operation runs",
-	"opv3:evt:":      "the boot's operation runs",
-	"opv3:ix:def:":   "the boot's operation runs",
-	"opv3:ix:done:":  "the boot's operation runs",
-	"opv3:ix:state:": "the boot's operation runs",
-	"opv3:prog:":     "the boot's operation runs",
-	"opv3:run:":      "the boot's operation runs",
+	"act:change:": "activity entries for the boot's runs",
+	"act:debug:":  "activity entries for the boot's runs",
+	"act:info:":   "activity entries for the boot's runs",
+	"act:lvl:":    "index of the activity entries",
+	"act:op:":     "index of the activity entries",
+	"act:src:":    "index of the activity entries",
+	"act:typ:":    "index of the activity entries",
+
+	"c/tasks/run":       "the boot's runs",
+	"c/tasks/q":         "queue entries of the boot's runs and the resumed ones",
+	"c/tasks/ix/kind":   "kind index of the boot's runs",
+	"c/tasks/ix/state":  "state index of the boot's runs and the resumed ones",
+	"c/tasks/ix/done":   "done index of the boot's runs and the resumed ones",
+	"c/tasks/page/evt":  "events of the boot's runs and the resumed ones",
+	"c/tasks/page/log":  "log lines of the boot's runs",
+	"c/tasks/page/item": "item outcomes of the boot's runs",
+	"c/tasks/ckpt":      "checkpoints of the boot's runs, and core.zero of a run resumed from zero",
+	"c/tasks/def":       "definition snapshots of kinds the fixture's build did not register",
+	"c/tasks/sched":     "the first clock of a scheduled kind that falls due during the boot and had none",
+	"c/tasks/debounce":  "a debounced arrival (books.dedup.check-book for a book a boot or resumed run wrote) that the boot stopped before its window flushed; the rows are durable and the next boot's debounceReload flushes them (core/internal/executor/debounce.go)",
 }
 
 // shapedR2BootAppendCap is the most keys a boot may add to one appended family.
@@ -135,11 +132,11 @@ var shapedR2BootAppended = map[string]string{
 // A boot that appends more is doing work the gate should look at.
 const shapedR2BootAppendCap = 2000
 
-// shapedR2Watched is what the boot invariant covers: every P1 family and core's
+// shapedR2Watched is what the boot invariant covers: every P1 family, core's
 // identity records (users, API keys with their indexes, external identities, the
-// invite allow-list). The rest of c/ is core's own bookkeeping, which a boot
-// rewrites freely (it rotates the one-time bootstrap token, for one) and the scale
-// gate has no business pinning.
+// invite allow-list) and core's tasks keyspace (shapedR2TaskFamily). The rest of
+// c/ is core's own bookkeeping, which a boot rewrites freely (it rotates the
+// one-time bootstrap token, for one) and the scale gate has no business pinning.
 var shapedR2IdentityPrefixes = []string{
 	"c/auth/apikey\x00\x01", "c/auth/user\x00\x01", "c/auth/identity\x00\x01", "c/auth/inviteallow\x00\x01",
 }
@@ -161,6 +158,56 @@ func shapedR2P1Prefixes(t *testing.T) []string {
 	}
 	sort.Slice(out, func(i, j int) bool { return len(out[i]) > len(out[j]) || len(out[i]) == len(out[j]) && out[i] < out[j] })
 	return out
+}
+
+// shapedR2TasksPrefix is core's tasks keyspace, where M4 put HEAD's operations.
+const shapedR2TasksPrefix = "c/tasks/"
+
+// shapedR2TaskFamily names the c/tasks/ family of a key: its first segment, and
+// for the index and page families the second (c/tasks/ix/kind,
+// c/tasks/page/log); "" outside c/tasks/. It is the row writer's taskFamily
+// (scripts/r2corpus/shapedr2/tasks.go, a main package this one cannot import),
+// whose report names the families the same way.
+func shapedR2TaskFamily(k []byte) string {
+	if !bytes.HasPrefix(k, []byte(shapedR2TasksPrefix)) {
+		return ""
+	}
+	segs, err := keys.Split(k[len(shapedR2TasksPrefix):])
+	if err != nil || len(segs) == 0 {
+		return ""
+	}
+	f := shapedR2TasksPrefix + string(segs[0])
+	switch string(segs[0]) {
+	case "ix":
+		if len(segs) > 1 {
+			f += "/" + string(segs[1])
+		}
+	case "page":
+		if len(segs) > 2 {
+			f += "/" + string(segs[2])
+		}
+	}
+	return f
+}
+
+// shapedR2TaskRunOf is the run a per-run c/tasks/ key belongs to (its record,
+// pages, checkpoints, chunks, rows, marks, strikes, indexes and queue entry);
+// "" for any other key.
+func shapedR2TaskRunOf(k []byte) string {
+	if !bytes.HasPrefix(k, []byte(shapedR2TasksPrefix)) {
+		return ""
+	}
+	segs, err := keys.Split(k[len(shapedR2TasksPrefix):])
+	if err != nil || len(segs) < 2 {
+		return ""
+	}
+	switch string(segs[0]) {
+	case "run", "page", "ckpt", "chunk", "row", "mark", "strike":
+		return string(segs[1])
+	case "ix", "q":
+		return string(segs[len(segs)-1])
+	}
+	return ""
 }
 
 func shapedR2FamilyOf(prefixes []string, k []byte) string {
@@ -217,11 +264,9 @@ func (f *shapedR2Findings) result() []string {
 	return f.list
 }
 
-var shapedR2ULID = regexp.MustCompile(`[0-9A-Z]{26}`)
-
 // shapedR2Expect is what the generator says it wrote (counts only).
 type shapedR2Expect struct {
-	// Families is the key count per P1 family prefix.
+	// Families is the key count per P1 family prefix and per c/tasks/ family.
 	Families map[string]int64
 	// APIKeys is the number of API keys core holds (the identity stage's count).
 	APIKeys int
@@ -236,13 +281,16 @@ func shapedR2LoadExpect(t *testing.T, path string, scale float64) shapedR2Expect
 	for _, f := range rep.Families {
 		e.Families[f.Prefix] = f.Keys
 	}
+	for _, f := range rep.Tasks.Families {
+		e.Families[f.Family] = f.Keys
+	}
 	require.NotZero(t, e.APIKeys, "%s has no identity stage count", path)
 	return e
 }
 
 // shapedR2StaticFindings checks counts and references on the store at dir, in two
-// streamed passes (the sets it holds are the operation and activity-entry IDs, not
-// the rows).
+// streamed passes (the sets it holds are the run and activity-entry IDs, not the
+// rows).
 func shapedR2StaticFindings(t *testing.T, dir string, exp shapedR2Expect) []string {
 	t.Helper()
 	var fd shapedR2Findings
@@ -261,9 +309,14 @@ func shapedR2StaticFindings(t *testing.T, dir string, exp shapedR2Expect) []stri
 		if p := shapedR2FamilyOf(prefixes, k); p != "" {
 			counts[p]++
 		}
+		if f := shapedR2TaskFamily(k); f != "" {
+			counts[f]++
+			if f == shapedR2TasksPrefix+"run" {
+				runs[shapedR2TaskRunOf(k)] = true
+			}
+			return
+		}
 		switch {
-		case bytes.HasPrefix(k, []byte("opv3:run:")):
-			runs[string(k[len("opv3:run:"):])] = true
 		case bytes.HasPrefix(k, []byte("act:change:")), bytes.HasPrefix(k, []byte("act:debug:")), bytes.HasPrefix(k, []byte("act:info:")):
 			entries[string(k)] = true
 		case bytes.HasPrefix(k, []byte(shapedR2AuthKey)):
@@ -318,10 +371,6 @@ func shapedR2StaticFindings(t *testing.T, dir string, exp shapedR2Expect) []stri
 	}
 
 	// References.
-	opFamilies := []string{
-		"opv2:op:", "opv2:state:", "opv2:done:", "opv2:err:", "opv2:log:", "opv2:row:", "opv2:rowix:",
-		"opv2:open:", "opv2:act:", "opv3:prog:", "opv3:ckpt:", "opv3:evt:", "opv3:ix:",
-	}
 	shapedR2Walk(t, dir, func(k, v []byte) {
 		switch {
 		case bytes.HasPrefix(k, []byte("act:lvl:")), bytes.HasPrefix(k, []byte("act:op:")),
@@ -330,16 +379,8 @@ func shapedR2StaticFindings(t *testing.T, dir string, exp shapedR2Expect) []stri
 				fd.add("activity index row %q names entry %q, which does not exist", k, "act:"+string(v))
 			}
 		default:
-			for _, p := range opFamilies {
-				if !bytes.HasPrefix(k, []byte(p)) {
-					continue
-				}
-				for _, id := range shapedR2ULID.FindAll(k, -1) {
-					if !runs[string(id)] {
-						fd.add("%s row %q names operation %s, which has no run row", p, k, id)
-					}
-				}
-				break
+			if id := shapedR2TaskRunOf(k); id != "" && !runs[id] {
+				fd.add("%s row %q names run %s, which has no run record", shapedR2TaskFamily(k), k, id)
 			}
 		}
 	})
@@ -367,13 +408,17 @@ type shapedR2Diff struct {
 
 // shapedR2DiffStores streams the stores under before and after (both closed,
 // opened read-only) in key order and returns what changed in the watched
-// keyspace: every P1 family and core's identity records (shapedR2IdentityPrefixes).
+// keyspace: every P1 family, core's identity records (shapedR2IdentityPrefixes)
+// and core's tasks keyspace (shapedR2TaskFamily).
 func shapedR2DiffStores(t *testing.T, before, after string) shapedR2Diff {
 	t.Helper()
 	prefixes := shapedR2P1Prefixes(t)
 	watch := func(k []byte) (string, bool) {
 		if p := shapedR2FamilyOf(prefixes, k); p != "" {
 			return p, true
+		}
+		if f := shapedR2TaskFamily(k); f != "" {
+			return f, true
 		}
 		for _, ip := range shapedR2IdentityPrefixes {
 			if bytes.HasPrefix(k, []byte(ip)) {
@@ -485,15 +530,17 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 
 // shapedR2StageAppended are the families the identity stage's upgrade boot may
 // add keys to, and only add, by name. The stage builds the composition and runs
-// books' boot repairs, but never runs it, so no operation runs and no
-// maintenance is due: what the build writes is one activity entry describing
-// itself, with its index rows. Keys added anywhere else are a finding, apart
+// books' boot repairs, but never runs it, so no run starts and no maintenance is
+// due: what the build writes is one activity entry describing itself, with its
+// index rows, and the definition snapshots of the kinds it registers that the
+// fixture's build did not. Keys added anywhere else are a finding, apart
 // from the API keys the stage mints (shapedR2StageMinted).
 var shapedR2StageAppended = map[string]string{
-	"act:debug:": "the build's own activity entry",
-	"act:lvl:":   "index of the build's activity entry",
-	"act:src:":   "index of the build's activity entry",
-	"act:typ:":   "index of the build's activity entry",
+	"act:debug:":  "the build's own activity entry",
+	"act:lvl:":    "index of the build's activity entry",
+	"act:src:":    "index of the build's activity entry",
+	"act:typ:":    "index of the build's activity entry",
+	"c/tasks/def": "definition snapshots of kinds the fixture's build did not register (core/kernel tasks.go upsertDefinitions)",
 }
 
 // shapedR2StageWritten is what the upgrade boot may do to a watched family
@@ -505,7 +552,9 @@ var shapedR2StageAppended = map[string]string{
 // until a row is added here naming the code that does it: the store the second
 // boot and the scale invariants see is then still known to be the generated
 // one, changed only where the upgrade says.
-var shapedR2StageWritten = map[string]shapedR2BootMay{}
+var shapedR2StageWritten = map[string]shapedR2BootMay{
+	"c/tasks/def": {Changed: shapedR2Unbounded, Why: "the kernel rewrites a kind's definition snapshot whose stored bytes differ from the build's (core/kernel tasks.go upsertDefinitions)"},
+}
 
 // shapedR2StageAppendCap is the most keys the stage may add to one appended
 // family. At scale 1 and 0.1 the build added one entry and one row to each
@@ -737,8 +786,17 @@ func TestShapedR2Generator_Cell(t *testing.T) {
 	t.Run("mutant drop family is caught", func(t *testing.T) {
 		// A whole family gone: the counts no longer match the generator's report.
 		mutant(t, "family dropped", func(db *pebble.DB) {
-			require.NoError(t, db.DeleteRange([]byte("opv2:err:"), []byte("opv2:err:\xff"), pebble.Sync))
-		}, "family opv2:err: holds 0 keys")
+			p := append([]byte(shapedR2TasksPrefix), keys.Prefix(keys.Str("row"))...)
+			require.NoError(t, db.DeleteRange(p, keys.PrefixEnd(p), pebble.Sync))
+		}, "family c/tasks/row holds 0 keys")
+	})
+
+	t.Run("mutant orphan run rows are caught", func(t *testing.T) {
+		// One run record deleted: its pages, checkpoints and indexes now belong
+		// to no run.
+		mutant(t, "run deleted", func(db *pebble.DB) {
+			require.NoError(t, db.Delete(firstKey(db, shapedR2TasksPrefix+"run\x00\x01"), pebble.Sync))
+		}, "which has no run record")
 	})
 
 	t.Run("mutant drop api key index is caught", func(t *testing.T) {
@@ -754,7 +812,7 @@ func TestShapedR2Generator_Cell(t *testing.T) {
 		// row writer must exit non-zero and name the family.
 		work := copyR2Store(t)
 		shapedR2EditRows(t, work, func(db *pebble.DB) {
-			require.NoError(t, db.DeleteRange([]byte("opv2:err:"), []byte("opv2:err:\xff"), pebble.Sync))
+			require.NoError(t, db.DeleteRange([]byte("act:debug:"), []byte("act:debug:\xff"), pebble.Sync))
 		})
 		exe := filepath.Join(t.TempDir(), "shapedr2")
 		build := exec.Command("go", "build", "-tags", "r2corpus_shaped_r2", "-o", exe, "./scripts/r2corpus/shapedr2")
@@ -769,7 +827,7 @@ func TestShapedR2Generator_Cell(t *testing.T) {
 		var ee *exec.ExitError
 		require.ErrorAs(t, err, &ee, "the row writer accepted a family with no template:\n%s", out)
 		assert.NotZero(t, ee.ExitCode())
-		assert.Contains(t, string(out), "opv2:err:")
+		assert.Contains(t, string(out), "act:debug:")
 		assert.Contains(t, string(out), "not in the pinned absent set")
 	})
 }
@@ -783,6 +841,9 @@ func shapedR2FixtureExpect(t *testing.T, dir string) shapedR2Expect {
 	shapedR2Walk(t, dir, func(k, v []byte) {
 		if p := shapedR2FamilyOf(prefixes, k); p != "" {
 			e.Families[p]++
+		}
+		if f := shapedR2TaskFamily(k); f != "" {
+			e.Families[f]++
 		}
 		if bytes.HasPrefix(k, []byte(shapedR2AuthKey)) {
 			rest := string(k[len(shapedR2AuthKey):])

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/combined_author_fixer.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 5c0f4a3e-2b7d-4e61-9a8c-3f1d6b2e7a90
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -19,9 +19,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -376,7 +376,7 @@ func (f *combinedAuthorFixer) cachedIndex() (*combinedAuthorIndex, error) {
 
 // Plan lists every live book (every version) that credits a combined record
 // in an author role or holds one as its primary author.
-func (f *combinedAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *combinedAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	store := f.p.fixerStores(ctx).OpsStore()
 	if store == nil {
 		return nil, fmt.Errorf("database not initialized")
@@ -399,7 +399,7 @@ func (f *combinedAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, rep r
 	// writes only books[i].
 	books := make([][]database.BookCore, len(ids))
 	var looked atomic.Int64
-	if err := registry.RunItems(ctx, rep, indexesOf(len(ids)), func(_ context.Context, i int) error {
+	if err := taskkit.RunItems(ctx, rep, indexesOf(len(ids)), func(_ context.Context, i int) error {
 		defer looked.Add(1)
 		bs, berr := store.GetBooksByAuthorIDWithRoleCore(ids[i])
 		if berr != nil {
@@ -407,9 +407,9 @@ func (f *combinedAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, rep r
 		}
 		books[i] = bs
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeFail,
+		ErrMode:     taskkit.ErrModeFail,
 		Label:       func(_, total int) string { return fmt.Sprintf("Combined authors %d/%d", looked.Load(), total) },
 	}); err != nil {
 		return nil, err
@@ -431,7 +431,7 @@ func (f *combinedAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, rep r
 	var done atomic.Int64
 	// Each worker writes only rows[i] and keep[i] for its own i; idx is
 	// read-only.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(bookIDs)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(bookIDs)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		r, ok, eerr := f.evaluate(store, idx, bookIDs[i])
 		if eerr != nil {
@@ -442,9 +442,9 @@ func (f *combinedAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, rep r
 		}
 		rows[i], keep[i] = r, ok
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Combined author books %d/%d", done.Load(), total) },
 	})
 	if runErr != nil && ctx.Err() != nil {
@@ -462,7 +462,7 @@ func (f *combinedAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, rep r
 // Replan re-reads the book and decides it again; it always returns
 // planned.RowID, so a book that is gone or no longer credits a combined
 // record comes back as a skipped row whose fingerprint differs.
-func (f *combinedAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *combinedAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	store := f.p.fixerStores(ctx).OpsStore()
 	if store == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")

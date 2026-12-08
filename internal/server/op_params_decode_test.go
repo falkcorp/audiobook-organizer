@@ -1,7 +1,7 @@
 // file: internal/server/op_params_decode_test.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 5a7c1e93-2d84-4f60-b1a7-9e3c05d8f271
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package server
 
@@ -62,7 +62,6 @@ func w3allOps() []w3registrar {
 		{"library.folder-auto-scan", (*Server).RegisterFolderAutoScanOp, true},
 		{"openlibrary.download", (*Server).RegisterOLDownloadOp, true},
 		{"openlibrary.import", (*Server).RegisterOLImportOp, true},
-		{"diagnostics.export", (*Server).RegisterDiagnosticsExportOp, true},
 
 		// --- already correct on main; the audit calls library.transcode the
 		// in-repo template the fix was modelled on ---

@@ -1,7 +1,7 @@
 // file: internal/server/catalog_harvest_op.go
-// version: 1.9.0
+// version: 1.9.1
 // guid: 3e6b9d24-7a1c-4f85-b2e0-5c8d1a4f7e93
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 //
 // Registers catalog.harvest-authors, phase P1 of the author catalog design
 // (.claude/notes/catalog-wanted-requests-design-2026-10-01.md, Draft 3).
@@ -68,12 +68,6 @@ type catalogHarvestParams struct {
 }
 
 var catalogHarvestLog = logger.New("catalog-harvest-op")
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error {
-		return s.RegisterCatalogHarvestOp(reg)
-	})
-}
 
 // RegisterCatalogHarvestOp registers catalog.harvest-authors. It is
 // registered whether or not catalog.enabled is set (the op-id ledger needs

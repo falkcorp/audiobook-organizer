@@ -1,7 +1,7 @@
 // file: internal/repairs/repairs_test.go
-// version: 1.17.8
+// version: 1.17.9
 // guid: e4b7c2a9-1d63-4f58-9a0e-8c3f6d2b7a41
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -176,7 +176,7 @@ func (f *trimFixer) rowFor(id string) Row {
 	return r
 }
 
-func (f *trimFixer) Plan(_ context.Context, _ json.RawMessage, _ registry.Reporter) ([]Row, error) {
+func (f *trimFixer) Plan(_ context.Context, _ json.RawMessage, _ Reporter) ([]Row, error) {
 	f.s.mu.Lock()
 	var ids []string
 	for id := range f.s.books {
@@ -190,7 +190,7 @@ func (f *trimFixer) Plan(_ context.Context, _ json.RawMessage, _ registry.Report
 	return rows, nil
 }
 
-func (f *trimFixer) Replan(_ context.Context, _ json.RawMessage, planned Row, _ registry.Reporter) (Row, error) {
+func (f *trimFixer) Replan(_ context.Context, _ json.RawMessage, planned Row, _ Reporter) (Row, error) {
 	return f.rowFor(planned.RowID), nil
 }
 

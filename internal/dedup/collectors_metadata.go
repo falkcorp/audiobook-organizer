@@ -1,7 +1,7 @@
 // file: internal/dedup/collectors_metadata.go
-// version: 1.7.2
+// version: 1.8.0
 // guid: e1f2a3b4-c5d6-4e7f-8a0b-1c2d3e4f5a6b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Package dedup — metadata-based collector family (fable5 T014).
 //
@@ -127,7 +127,7 @@ func allNormalizedTitleFormsForStore(store interface {
 // runtime through the engine's run-scoped runtime memo (nil outside a run).
 func collectDuration(
 	store DurationCollectorStore,
-	tagStore database.BookTagSingletonStore,
+	tag singletonTagger,
 	memo *bookRuntimeMemo,
 	book *database.Book,
 	cfg DurationCollectorConfig,
@@ -236,11 +236,11 @@ func collectDuration(
 			// UI can filter "books the engine matched on duration signal".
 			// Preserved verbatim from checkDurationMatch side-effect
 			// (engine.go:655-658).
-			if tagStore != nil {
-				if err := database.EnsureSingletonBookTag(tagStore, book.ID, "dedup:duration-match", "dedup:duration-match", "system"); err != nil {
+			if tag != nil {
+				if err := tag(book.ID, "dedup:duration-match", "dedup:duration-match", "system"); err != nil {
 					tagErrs++
 				}
-				if err := database.EnsureSingletonBookTag(tagStore, other.ID, "dedup:duration-match", "dedup:duration-match", "system"); err != nil {
+				if err := tag(other.ID, "dedup:duration-match", "dedup:duration-match", "system"); err != nil {
 					tagErrs++
 				}
 			}
@@ -252,11 +252,11 @@ func collectDuration(
 		// Preserved verbatim from checkDurationMatch side-effect
 		// (engine.go:672-675).
 		if pct >= 0.10 && titleDist <= cfg.LevenshteinMax {
-			if tagStore != nil {
-				if err := database.EnsureSingletonBookTag(tagStore, book.ID, "dedup:duration-abridged", "dedup:duration-abridged", "system"); err != nil {
+			if tag != nil {
+				if err := tag(book.ID, "dedup:duration-abridged", "dedup:duration-abridged", "system"); err != nil {
 					tagErrs++
 				}
-				if err := database.EnsureSingletonBookTag(tagStore, other.ID, "dedup:duration-abridged", "dedup:duration-abridged", "system"); err != nil {
+				if err := tag(other.ID, "dedup:duration-abridged", "dedup:duration-abridged", "system"); err != nil {
 					tagErrs++
 				}
 			}

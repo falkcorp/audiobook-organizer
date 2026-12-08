@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_strip_merge.go
-// version: 1.19.1
+// version: 1.19.3
 // guid: dbd16a1f-eada-4c33-b5c4-6a61ce342396
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -26,7 +26,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -444,28 +443,6 @@ const authorStripMergeHelp = "Repairs author rows built out of chapter-file numb
 	"of 19,972 authors on this library. " +
 	"REPORT-ONLY BY DEFAULT: pass apply=true to write. Idempotent."
 
-func (p *Plugin) authorStripMergeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-strip-merge",
-		Preview:     sdk.PreviewSpec{Params: authorStripMergeParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Strip author numbering and merge",
-		Description: authorStripMergeHelp,
-		// ResumeDrop, not Requeue: this deletes rows, and a half-finished run
-		// that silently resumes after a restart is harder to reason about than
-		// one that stops and is re-triggered. Re-running is cheap and idempotent.
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-strip-merge",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runAuthorStripMerge,
-	}
-}
-
 // isPositionalScope reports whether a rejected name was rejected because of
 // chapter/track numbering, as opposed to the publisher and copyright shrapnel
 // that IsDirtyAuthorName also covers. Only the former is this op's business.
@@ -481,29 +458,6 @@ type authorStripPlan struct {
 	from   database.Author
 	into   *database.Author // nil => delete
 	reason string
-}
-
-func (p *Plugin) runAuthorStripMerge(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-
-	var params authorStripMergeParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	env := authorStripMergeEnv{
-		t6g1Env: t6g1HeadEnv(reporter, params.Apply),
-		Store:   t6g1HeadStore{store},
-		Writer:  t6g1HeadWriter{store},
-		// The owner-manual check's readers; tags come from their own accessor
-		// (OpsStore does not carry them).
-		ManualOnly: applygate.ManualOnlyReaders{Files: store, Series: store, Authors: store, Tags: p.deps.BookTagReader()},
-	}
-	return authorStripMergeCore(ctx, params, env)
 }
 
 // authorStripMergeKind is rule R3's kind for the def above.
@@ -587,7 +541,8 @@ func (p *Plugin) authorStripMergeNative(deps t6g1Deps, sched func(tasks.Kind) *t
 	// whose shared row (kinds_resources.go) also stamps the metadata cache stale on an
 	// identity change and stages the ident: rows (`indexes`).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: see the def (the plan is recomputed from current rows).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.author-strip-merge")
 	c.Timeout = 60 * time.Minute

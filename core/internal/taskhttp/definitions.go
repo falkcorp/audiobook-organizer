@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/definitions.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: ea2690a4-bdfc-4cf8-9e01-2a186d69487f
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -48,12 +48,17 @@ type approvalDTO struct {
 	MaxPlanAgeSecs int64 `json:"max_plan_age_seconds"`
 }
 
-func definitionView(p *auth.Principal, def tasks.Definition) definitionDTO {
+// definitionView is the DTO of def for p. floor is the app's start floor of
+// the kind (zero: none): can_start and can_approve report false when p does not
+// hold it, since an approval starts the apply run (ruling Q3). Rejecting is a
+// decision and does not need it, so the DTO has no field for that.
+func definitionView(p *auth.Principal, def tasks.Definition, floor rbac.Requirement) definitionDTO {
 	c := tasks.CommonOf(def)
+	floorHeld := floor.IsZero() || p.Perms.Satisfies(floor)
 	d := definitionDTO{
 		Kind: string(def.Kind()), Module: def.Kind().Module(), Title: c.Title, Help: c.Help, Shape: def.Shape().String(),
-		ReadOnly: c.Effects.IsReadOnly(), CanStart: p.Perms.Satisfies(c.Perms.Start) && c.Perms.OwnerRouteOnly == "",
-		CanApprove: !c.Perms.Approve.IsZero() && p.Perms.Satisfies(c.Perms.Approve) && !c.Perms.Manage.IsZero() && p.Perms.Satisfies(c.Perms.Manage),
+		ReadOnly: c.Effects.IsReadOnly(), CanStart: p.Perms.Satisfies(c.Perms.Start) && floorHeld && c.Perms.OwnerRouteOnly == "",
+		CanApprove: !c.Perms.Approve.IsZero() && p.Perms.Satisfies(c.Perms.Approve) && !c.Perms.Manage.IsZero() && p.Perms.Satisfies(c.Perms.Manage) && floorHeld,
 	}
 	if c.Schedule != nil {
 		d.ScheduleKey = c.Schedule.ConfigKey()
@@ -73,7 +78,7 @@ func (s *Server) listDefinitions(w http.ResponseWriter, _ *http.Request, p *auth
 	out := make([]definitionDTO, 0, len(s.order))
 	for _, k := range s.order {
 		if def := s.defs[k]; mayView(p, def) {
-			out = append(out, definitionView(p, def))
+			out = append(out, definitionView(p, def, s.floors[def.Kind()]))
 		}
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"definitions": out})
@@ -88,5 +93,5 @@ func (s *Server) getDefinition(w http.ResponseWriter, r *http.Request, p *auth.P
 		s.write(w, r, notFound("tasks.unknown_kind", "no task definition has this kind"))
 		return
 	}
-	s.writeJSON(w, http.StatusOK, definitionView(p, def))
+	s.writeJSON(w, http.StatusOK, definitionView(p, def, s.floors[def.Kind()]))
 }

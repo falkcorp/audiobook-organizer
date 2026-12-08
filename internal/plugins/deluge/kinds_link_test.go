@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/kinds_link_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8e41b7c2-d5a9-4f13-b0c7-62a9e3d1f584
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -15,8 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -119,7 +120,7 @@ func TestDelugeCores_LinkBackfillParity(t *testing.T) {
 
 			// HEAD.
 			_, client := newFakeDelugeClient(t, tors...)
-			headRes, headErr := runLink(t, &Plugin{client: client, store: headStore}, headLinkParams(sc.params, sc.live))
+			headRes, headErr := runLink(t, &headPlugin{client: client, store: headStore}, headLinkParams(sc.params, sc.live))
 
 			// Native: own config, poisoned globals.
 			poisonGlobals(t)
@@ -161,7 +162,7 @@ func TestDelugeCores_LinkBackfillDelugeUnavailable(t *testing.T) {
 	rows := oneRow(fx)
 
 	hs := newLinkMock(rows...)
-	_, herr := runLink(t, &Plugin{store: hs}, `{"dry_run":false}`)
+	_, herr := runLink(t, &headPlugin{store: hs}, `{"dry_run":false}`)
 	require.Error(t, herr, "HEAD: nil client")
 
 	poisonGlobals(t)
@@ -242,7 +243,7 @@ func TestDelugeCores_LinkBackfillHEADModeDisagree(t *testing.T) {
 	tors := oneToOne(t, fx)
 	hs := newLinkMock(oneRow(fx)...)
 	_, client := newFakeDelugeClient(t, tors...)
-	res, err := runLink(t, &Plugin{client: client, store: hs}, `{"dry_run":true,"dryRun":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: hs}, `{"dry_run":true,"dryRun":false}`)
 	require.NoError(t, err)
 	require.True(t, res.DryRun)
 	require.Zero(t, hs.modifyCalls.Load())
@@ -399,7 +400,7 @@ func TestDelugeCores_LinkBackfillNegativeLimitIsNoLimit(t *testing.T) {
 	run := func(params string) (string, *parityReporter) {
 		_, client := newFakeDelugeClient(t, tors...)
 		rep := &parityReporter{}
-		err := (&Plugin{client: client, store: newLinkMock(rows...)}).runLinkBackfill(context.Background(), json.RawMessage(params), rep)
+		err := (&headPlugin{client: client, store: newLinkMock(rows...)}).runLinkBackfill(context.Background(), json.RawMessage(params), rep)
 		require.NoError(t, err)
 		b, merr := json.Marshal(rep.result)
 		require.NoError(t, merr)

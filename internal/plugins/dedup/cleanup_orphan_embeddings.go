@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/cleanup_orphan_embeddings.go
-// version: 1.3.0
+// version: 1.3.2
 // guid: 9be49561-c03e-484c-ae53-723bbe299ebe
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.cleanup-orphan-embeddings.
 //
@@ -34,26 +34,16 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // cleanupOrphanSampleLimit bounds how many orphaned entity IDs are captured
 // for the report sample, mirroring rebuild-gold-labels' bounded diff sample.
 const cleanupOrphanSampleLimit = 10
-
-// cleanupOrphanEmbeddingsParams are the JSON parameters accepted by the op.
-type cleanupOrphanEmbeddingsParams struct {
-	// Apply, if true, deletes rows confirmed orphaned (book no longer exists).
-	// Default false (dry-run/report only).
-	Apply bool `json:"apply"`
-}
 
 // cleanupOrphanSample is one orphaned row surfaced in the report sample, so a
 // reviewer can spot-check specific entity IDs before applying.
@@ -87,26 +77,6 @@ const cleanupOrphanEmbeddingsHelp = "Retroactive counterpart to PR #1802's Delet
 	"confirmed-orphaned rows. A row whose book still exists is never touched by this op, " +
 	"regardless of that embedding's model/dimension. Idempotent: re-running apply after a " +
 	"clean pass finds nothing left to delete."
-
-// cleanupOrphanEmbeddingsDef returns the OperationDef for
-// dedup.cleanup-orphan-embeddings.
-func (p *Plugin) cleanupOrphanEmbeddingsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.cleanup-orphan-embeddings",
-		Preview:         sdk.PreviewSpec{Params: cleanupOrphanEmbeddingsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Clean up orphaned book embeddings",
-		Description:     cleanupOrphanEmbeddingsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.cleanup-orphan-embeddings",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCleanupOrphanEmbeddings,
-	}
-}
 
 // cleanupOrphanEmbeddingsKind is rule R3's native kind for
 // dedup.cleanup-orphan-embeddings.
@@ -213,30 +183,6 @@ func cleanupOrphanEmbeddingsCore(ctx context.Context, env cleanupOrphanEmbedding
 	return res, nil
 }
 
-// runCleanupOrphanEmbeddings is the v2 shell: HEAD's Run (params, nil checks and
-// the result write, none) over cleanupOrphanEmbeddingsCore.
-func (p *Plugin) runCleanupOrphanEmbeddings(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-
-	var params cleanupOrphanEmbeddingsParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := cleanupOrphanEmbeddingsCore(ctx, cleanupOrphanEmbeddingsEnv{
-		kindEnv: headEnv(reporter, params.Apply),
-		Store:   headEmbeddingReads{emb: p.embeddingStore, books: p.store},
-		Writer:  headEmbeddingWriter{emb: p.embeddingStore},
-	})
-	return err
-}
-
 // orphanVerdict is the per-embedding outcome of one GetBookByID lookup.
 type orphanVerdict uint8
 
@@ -245,27 +191,6 @@ const (
 	verdictOrphaned                       // GetBookByID returned nil, nil — the book is gone
 	verdictLookupErr                      // GetBookByID errored; row skipped, never touched
 )
-
-// scanOrphanEmbeddings is the pure(ish) core of the op: for every given
-// embedding it checks whether GetBookByID still resolves the entity ID to a
-// live book, and returns the full report — counts, a bounded sample, and the
-// complete list of orphaned entity IDs ready for apply to delete. Split out
-// from runCleanupOrphanEmbeddings so the scan itself (the deliverable of
-// dry-run) is directly unit-testable. The only side effect is reads
-// (GetBookByID) — no writes happen here.
-//
-// The lookups fan out over a runtime.NumCPU()-wide worker pool (DA-03): this
-// is one synchronous point-lookup per emb:v:book:* row over the whole
-// library, exactly the single-core shape CLAUDE.md's concurrency mandate
-// exists to catch. Workers never share mutable state: each writes only its
-// own slot in verdicts (a disjoint partition by index), and the report —
-// counters, OrphanIDs, Sample — is assembled from those slots afterwards in
-// input order, so the result is identical to what the sequential loop
-// produced regardless of which worker finished first. The Label closure
-// reads nothing shared either; RunItems invokes it inside the workers.
-func (p *Plugin) scanOrphanEmbeddings(ctx context.Context, reporter sdk.Reporter, embeddings []database.Embedding) (cleanupOrphanReport, error) {
-	return scanOrphanEmbeddingsVia(ctx, headEnv(reporter, false), headEmbeddingReads{emb: p.embeddingStore, books: p.store}, embeddings)
-}
 
 // scanOrphanEmbeddingsVia is scanOrphanEmbeddings over the env's hooks and a
 // store handed in, so the native shell shares it (rule R10: no p.store).

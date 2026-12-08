@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/metadata_cache_reap_test.go
-// version: 1.1.5
+// version: 1.1.6
 // guid: 2f7a5c81-9de3-4b06-8c14-a35f7e290bd6
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -440,12 +440,12 @@ func TestMetadataCacheReap_RunRejectsBadParams(t *testing.T) {
 
 // The def must keep the flags that make the op safe. These are one-line
 // assertions guarding decisions argued at length in the file header.
-func TestMetadataCacheReap_DefDeclaresWriteCapabilityAndDropsOnResume(t *testing.T) {
+func TestMetadataCacheReap_DefDeclaresWriteCapabilityAndRerunsFromZeroOnResume(t *testing.T) {
 	def := New(fakeDeps{}).metadataCacheReapDef()
 
 	require.Equal(t, "maintenance.metadata-cache-reap", def.ID)
-	require.Equal(t, sdk.ResumeDrop, def.ResumePolicy,
-		"a delete pass interrupted midway must not silently resume")
+	require.Equal(t, sdk.ResumeRequeue, def.ResumePolicy,
+		"a delete pass interrupted by a restart re-runs from the start: a reaped row is not selected again and every row is re-resolved at delete time")
 	require.Contains(t, def.Capabilities, sdk.CapLibraryWrite,
 		"a delete op must not claim to be read-only")
 }

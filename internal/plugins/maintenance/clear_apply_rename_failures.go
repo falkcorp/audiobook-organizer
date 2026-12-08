@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/clear_apply_rename_failures.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: 1c9f4a67-52b8-4d03-ae71-8f605d2c9b34
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 // Clears the metadata apply pipeline's DURABLE RENAME-FAILURE records.
 //
@@ -76,7 +76,8 @@ func (p *Plugin) clearApplyRenameFailuresDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Clear apply rename-failure records",
 		Description:     "Clears the durable rename-failure records the metadata apply pipeline writes for books whose rename was blocked by an unresolvable path collision. Those records make the apply skip a known-broken book instead of re-attempting it on every run, and they clear themselves when the blocking file changes or goes away — so run this only to undo a misclassification. Dry-run by default; apply=true blanks the records. Optional book_ids scopes it. Touches no files and no book_file rows.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: it blanks records and skips ones already blank, so a re-run is idempotent.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.clear-apply-rename-failures",
 		Cancellable:     true,

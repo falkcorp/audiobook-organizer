@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/merge_cleanup_fixer_test.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 5f0f2a63-1d4e-4b6e-9f55-2f3a7c0b8e14
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -723,7 +723,7 @@ func TestMergeCleanupAndVersionGroupRepairNeverWriteTheSameBook(t *testing.T) {
 	vp.probe = f.probe
 	names, err := vp.series(ops)
 	require.NoError(t, err)
-	a := &vgApplier{store: ops, reporter: &fakeReporter{}, seriesNames: names, paths: repairs.NewPathResolver()}
+	a := &vgApplier{store: ops, seriesNames: names, paths: repairs.NewPathResolver()}
 	loader := versionprimary.Loader{Files: ops, Chapters: fakeDeps{store: f.s, root: f.root}.VersionPrimaryStore(),
 		RootDir: f.root, Probe: f.probe}
 	groups := map[string]bool{}

@@ -1,7 +1,7 @@
 // file: internal/dedup/book_runtime_duration_test.go
-// version: 1.0.10
+// version: 1.0.11
 // guid: 6ae0f0e7-3cf7-42c7-b2c5-88b2a24e8c27
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -178,7 +178,7 @@ func TestDurationMatch_NoFileReadForTitleMismatches(t *testing.T) {
 		reads[id]++
 		return chapterRows(id, 1, 36000, 1), nil
 	}
-	if err := engine.checkDurationMatch(book, ""); err != nil {
+	if err := engine.checkDurationMatch(context.Background(), book, ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(reads) != 1 || reads["A"] != 1 {
@@ -233,7 +233,7 @@ func TestUpsertExactCandidate_ReadsEachBookOnce(t *testing.T) {
 	}
 	a := &database.Book{ID: "A", Title: "Foundation"}
 	b := &database.Book{ID: "B", Title: "Foundation"}
-	if err := engine.upsertExactCandidate(a, b, "exact", 1.0, testExactEvidence); err != nil {
+	if err := engine.upsertExactCandidate(context.Background(), a, b, "exact", 1.0, testExactEvidence); err != nil {
 		t.Fatal(err)
 	}
 	if reads["A"] != 1 || reads["B"] != 1 {

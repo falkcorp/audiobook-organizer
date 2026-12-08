@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/rewrite_path_prefix.go
-// version: 2.6.5
+// version: 2.6.6
 // guid: 584360e3-4976-406c-b4d1-80bbe47ed390
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // Package maintenance — REWRITE a stored path PREFIX across every row that
 // records a location under it, after a directory was renamed or moved on disk.
@@ -99,7 +99,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -164,15 +163,6 @@ type rewritePathPrefixParams struct {
 	// ReportPath overrides where the per-row TSV lands. Empty derives one under
 	// {root_dir}/.reports/. Written on EVERY run, dry or applied.
 	ReportPath string `json:"report_path,omitempty"`
-}
-
-// dryRun is the effective mode. A disagreement between the two spellings is
-// refused up front by runRewritePathPrefix; opmode.ResolveDryRun pairs that
-// error with true, so a caller that skips the check (the plan tests call
-// planRewritePathPrefix directly) still fails toward preview.
-func (p rewritePathPrefixParams) dryRun() bool {
-	dry, _ := opmode.ResolveDryRun("maintenance.rewrite-path-prefix", p.DryRun, p.DryRunCamel)
-	return dry
 }
 
 func (p rewritePathPrefixParams) requireTargetExists() bool {
@@ -358,16 +348,6 @@ func (p rewritePathPrefixPlan) summary() string {
 		p.SkippedChanged, p.SkippedGone, p.UpdateErrs)
 }
 
-// rewritePathPrefixStore is HEAD's store: every method is on database.Store, so
-// no AsCapability unwrap is needed and nothing silently misses against a
-// Store-embedding decorator. The core itself takes the two halves below.
-type rewritePathPrefixStore interface {
-	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
-	GetAllBookFilesCore() ([]database.BookFileCore, error)
-	LiveBookIDsAtPath(path string) ([]string, error)
-	rewritePathPrefixWriter
-}
-
 // rewritePathPrefixReads is every read the op makes. The retired-aware list of
 // book_file rows is the claim set's source: a set built from the live rows alone
 // would let a write land on a file a retired version holds.
@@ -386,23 +366,6 @@ type rewritePathPrefixWriter interface {
 	RecordPathChange(change *database.BookPathChange) error
 }
 
-// rewritePathPrefixHeadBase is the reads HEAD's store answers directly.
-type rewritePathPrefixHeadBase interface {
-	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
-	LiveBookIDsAtPath(path string) ([]string, error)
-}
-
-// rewritePathPrefixHeadReads is HEAD's reads: the retired-aware list resolves
-// through the store's capability (database.AllBookFilesCoreIncludingRetired),
-// which fails closed.
-type rewritePathPrefixHeadReads struct {
-	rewritePathPrefixHeadBase
-}
-
-func (s rewritePathPrefixHeadReads) GetAllBookFilesCoreIncludingRetired() ([]database.BookFileCore, error) {
-	return database.AllBookFilesCoreIncludingRetired(s.rewritePathPrefixHeadBase)
-}
-
 // rewritePathPrefixEnv is what the core takes from its shell.
 type rewritePathPrefixEnv struct {
 	t6g7Env
@@ -410,20 +373,6 @@ type rewritePathPrefixEnv struct {
 	// Writer is nil in a dry run: a dry run reads the rows and decides, it never
 	// takes a row's write lock.
 	Writer rewritePathPrefixWriter
-}
-
-// rewritePathPrefixHeadEnv is the env HEAD's shell (and the tests that call the
-// planner directly) hand the core.
-func rewritePathPrefixHeadEnv(store rewritePathPrefixStore, scan ScanController, live bool, reporter sdk.Reporter) rewritePathPrefixEnv {
-	env := rewritePathPrefixEnv{
-		t6g7Env: t6g7HeadEnv(reporter, live),
-		Store:   rewritePathPrefixHeadReads{store},
-	}
-	if live {
-		env.Writer = store
-		env.StandDown = t6g7HeadStandDown(scan, reporter)
-	}
-	return env
 }
 
 // rewritePathPrefixKind is rule R3's kind for the def below.
@@ -436,61 +385,6 @@ const rewritePathPrefixHelp = "Substitutes old_prefix → new_prefix in book.fil
 	"boundary. NEVER deletes a row. Refuses any book whose new path is already claimed by another " +
 	"live book (or another book_file row) or does not exist on disk. DEFAULT DRY RUN: pass " +
 	"{\"dry_run\": false} to write."
-
-func (p *Plugin) rewritePathPrefixDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.rewrite-path-prefix",
-		Preview:         sdk.PreviewSpec{Params: rewritePathPrefixParams{}},
-		Plugin:          "maintenance",
-		DisplayName:     "Rewrite a stored path prefix after a folder rename",
-		Description:     rewritePathPrefixHelp,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.rewrite-path-prefix",
-		// Declared write-set (dispatcher Gate 3b). BOTH resources: unlike
-		// missing-file-repoint, which touches only book_file rows, this op also
-		// rewrites Book.FilePath, so declaring only ResBookFiles would let it run
-		// beside a book-writing op.
-		Writes: []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
-		// ResumeDrop, matching missing-file-repoint: an apply interrupted midway
-		// must not silently pick itself back up. Re-running is cheap and safe — a
-		// rewritten row no longer matches old_prefix, so it is simply not selected
-		// again, which is also what makes "re-run after a partial apply completes
-		// the rest" true.
-		ResumePolicy: sdk.ResumeDrop,
-		Liveness:     sdk.LivenessRunItems,
-		Cancellable:  true,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-			return p.runRewritePathPrefix(ctx, raw, reporter)
-		},
-	}
-}
-
-func (p *Plugin) runRewritePathPrefix(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	var params rewritePathPrefixParams
-	if err := decodeStrictParams(rawParams, &params); err != nil {
-		return fmt.Errorf("rewrite-path-prefix: decode params: %w", err)
-	}
-	if _, err := opmode.ResolveDryRun("maintenance.rewrite-path-prefix", params.DryRun, params.DryRunCamel); err != nil {
-		return err
-	}
-	if err := rewritePathPrefixCheckParams(params); err != nil {
-		return err
-	}
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	// Resolve the report path before any work: a run that could not record its
-	// decisions must fail with nothing done, not apply and then lose its record.
-	reportPath, rpErr := p.resolveReportPath(params.ReportPath, opReportFileName(reporter, "rewrite-path-prefix"))
-	if rpErr != nil {
-		return fmt.Errorf("rewrite-path-prefix: %w", rpErr)
-	}
-	env := rewritePathPrefixHeadEnv(store, p.deps, !params.dryRun(), reporter)
-	_, err := rewritePathPrefixRun(ctx, params, reportPath, env)
-	return err
-}
 
 // rewritePathPrefixCheckParams is the checks both shells make before any store
 // read: the prefixes are valid and neither can reach the frozen iTunes tree.

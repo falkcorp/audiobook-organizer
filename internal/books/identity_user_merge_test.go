@@ -1,7 +1,7 @@
 // file: internal/books/identity_user_merge_test.go
-// version: 0.1.0
+// version: 0.1.2
 // guid: 3a8f5c26-9d17-4e04-b6a2-81c0e7d49f35
-// last-edited: 2026-11-21
+// last-edited: 2026-12-07
 
 package books
 
@@ -13,12 +13,14 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	coreauth "github.com/falkcorp/mediacore/auth"
 )
@@ -108,7 +110,6 @@ type idMergeEnv struct {
 
 func newIDMergeEnv(t *testing.T) *idMergeEnv {
 	t.Helper()
-	bootGrants := usermerge.DefaultGrants
 	c := runComposedWith(t, func(cfg *config.Config) { cfg.EnableAuth = true }, nil, nil, nil).composed
 	h := c.app.Handler()
 
@@ -143,14 +144,15 @@ func newIDMergeEnv(t *testing.T) *idMergeEnv {
 	require.NoError(t, e.um.CheckAvailable(), "a real identity boot hands the merge core's Admin, Users and Refresh")
 
 	// A real principal, as stage 12 builds it for the admin's session. The merge
-	// handler puts it in the grant it mints; the operation reads the process's
-	// grant store when it runs, so with that store swapped for an empty one the
-	// op finds nothing and writes nothing, and the grant the handler minted into
-	// the boot-time store (held here as bootGrants) is ours to take. The token is
-	// in the enqueued operation's params.
+	// handler puts it in the grant it mints, and the token is in the enqueued
+	// run's params. The forward below hands core the params with that token
+	// replaced by one no store holds, so the run finds no grant and writes
+	// nothing, and the grant the handler minted stays in the process's store
+	// for us to take. The store itself is never swapped: under the tasks flip
+	// core starts the run at once, and the run reads usermerge.DefaultGrants
+	// while this function would still be swapping it (a race, CI 146673788442).
+	grantTok := regexp.MustCompile(`"grant":"([0-9a-f]{32})"`)
 	e.principal = func() *coreauth.Principal {
-		usermerge.DefaultGrants = usermerge.NewGrants()
-		defer func() { usermerge.DefaultGrants = bootGrants }()
 		path := "/api/v1/users/" + e.absorbed + "/merge-into/" + e.surv
 		pv := idDo(t, h, http.MethodPost, path+"/preview", nil, ck)
 		require.Equal(t, http.StatusOK, pv.Code, pv.Body.String())
@@ -161,15 +163,29 @@ func newIDMergeEnv(t *testing.T) *idMergeEnv {
 			} `json:"data"`
 		}
 		require.NoError(t, json.Unmarshal(pv.Body.Bytes(), &plan), pv.Body.String())
+		// Under the tasks flip the merge run is core's and its params are in
+		// core's task store: read them where the handler's enqueue hands them
+		// to core (the registry's forward), not from books' rows.
+		reg := c.srv.OpRegistry()
+		fwd := reg.TasksOnCoreForward()
+		require.NotNil(t, fwd, "the tasks flip installs the registry's forward")
+		var mu sync.Mutex
+		var started [][]byte
+		require.NoError(t, reg.SetTasksOnCore(func(ctx context.Context, defID string, params json.RawMessage, o opsregistry.EnqueueOptions) (string, error) {
+			mu.Lock()
+			started = append(started, bytes.Clone(params))
+			mu.Unlock()
+			return fwd(ctx, defID, grantTok.ReplaceAll(params, []byte(`"grant":"`+strings.Repeat("0", 32)+`"`)), o)
+		}))
+		defer func() { require.NoError(t, reg.SetTasksOnCore(fwd)) }()
 		ap := idDo(t, h, http.MethodPost, path+"/apply", map[string]any{"digest": plan.Digest + plan.Data.Digest}, ck)
 		require.Equal(t, http.StatusAccepted, ap.Code, ap.Body.String())
-		rows, err := c.store.ScanPrefix("")
-		require.NoError(t, err)
-		grantTok := regexp.MustCompile(`"grant":"([0-9a-f]{32})"`)
-		for _, kv := range rows {
-			if m := grantTok.FindSubmatch(kv.Value); m != nil {
-				gr, ok := bootGrants.Take(string(m[1]))
-				require.True(t, ok, "the grant the handler minted is not in the boot-time store")
+		mu.Lock()
+		defer mu.Unlock()
+		for _, p := range started {
+			if m := grantTok.FindSubmatch(p); m != nil {
+				gr, ok := usermerge.DefaultGrants.Take(string(m[1]))
+				require.True(t, ok, "the grant the handler minted is not in the process's store")
 				require.NotNil(t, gr.Principal, "the handler minted a grant without the request's principal")
 				return gr.Principal
 			}

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/partial_copies_fixer.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 4e7a2c93-1b58-4d06-a3f1-8c5d90e2b647
-// last-edited: 2026-12-03
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -28,9 +28,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // partialCopiesFixerID is the Repairs-lane id of the partial-download-copies
@@ -1970,7 +1970,7 @@ func (f *partialCopiesFixer) pcLoadDetails(ctx context.Context, dl *pcDeluge, ha
 
 // Plan lists every organized copy tied to a torrent or the download folder that
 // is not a clean copy. It is the whole preview: nothing is written.
-func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil {
 		return nil, fmt.Errorf("database not initialized")
@@ -2134,13 +2134,13 @@ func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 	rows := make([]repairs.Row, len(cands))
 	keep := make([]bool, len(cands))
 	var done atomic.Int64
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(cands)), func(ctx context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(ctx context.Context, i int) error {
 		defer done.Add(1)
 		rows[i], keep[i] = env.decide(ctx, cands[i])
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: partialCopiesWorkers,
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Partial-download copies %d/%d", done.Load(), total) },
 	})
@@ -2203,7 +2203,7 @@ func (f *partialCopiesFixer) pcIndexFor(ctx context.Context) pcDeluge {
 
 // Replan reads the copy, its source and Deluge again for the one row, with the
 // same discovery as the plan.
-func (f *partialCopiesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, rep registry.Reporter) (repairs.Row, error) {
+func (f *partialCopiesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, rep repairs.Reporter) (repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")

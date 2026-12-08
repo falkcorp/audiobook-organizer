@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/calibrate_embedding_thresholds.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 6f1d2e3a-4b5c-4d6e-8f90-1a2b3c4d5e6f
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.calibrate-embedding-thresholds (DEDUP-2/3).
 //
@@ -49,16 +49,13 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/dataset"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Sweep-grid bounds for the candidate cosine cut-points. The grid is inclusive
@@ -117,25 +114,6 @@ const calibrateEmbeddingThresholdsHelp = "Read-only DEDUP-2/3 harness: scores th
 	"stored embeddings for a target model, sweeps candidate cosine cut-points, and " +
 	"reports precision-targeted high/low threshold recommendations. Writes nothing — " +
 	"applying the recommendation and running full-scan is an owner-gated follow-up."
-
-// calibrateEmbeddingThresholdsDef returns the OperationDef for
-// dedup.calibrate-embedding-thresholds.
-func (p *Plugin) calibrateEmbeddingThresholdsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.calibrate-embedding-thresholds",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Calibrate embedding thresholds (report only)",
-		Description:     calibrateEmbeddingThresholdsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.calibrate-embedding-thresholds",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},
-		Run:             p.runCalibrateEmbeddingThresholds,
-	}
-}
 
 // embeddingGetter is the narrow read-only accessor the calibration logic needs.
 // *database.EmbeddingStore satisfies it; tests supply a map-backed fake.
@@ -369,36 +347,6 @@ type calibrateEmbeddingThresholdsResult struct {
 	SkippedMissing int                `json:"skipped_missing_embedding"`
 	High           bandRecommendation `json:"high"`
 	Low            bandRecommendation `json:"low"`
-}
-
-// runCalibrateEmbeddingThresholds is the v2 shell: HEAD's nil check and params
-// over calibrateEmbeddingThresholdsCore. It is read-only: it reads the labeled
-// dataset and the embedding store and reports; it never writes.
-func (p *Plugin) runCalibrateEmbeddingThresholds(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-
-	// --- Parse params ---
-	var params calibrateEmbeddingThresholdsParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	env := calibrateEmbeddingThresholdsEnv{
-		kindEnv: headEnv(reporter, false),
-		Params:  params,
-		Store:   headEmbeddingReads{emb: p.embeddingStore, books: p.store},
-	}
-	if p.store != nil {
-		env.Books = p.store
-	}
-	if p.engine != nil {
-		env.DefaultModel = p.engine.EmbeddingModel
-	}
-	_, err := calibrateEmbeddingThresholdsCore(ctx, env)
-	return err
 }
 
 // calibrateEmbeddingThresholdsCore is the body of runCalibrateEmbeddingThresholds,

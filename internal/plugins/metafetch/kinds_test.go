@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/kinds_test.go
-// version: 1.0.1
+// version: 1.0.3
 // guid: 5b1d7e92-0c4a-4f68-a3d1-8e27c9f40b15
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package metafetch
 
@@ -16,11 +16,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
-	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -66,7 +67,7 @@ func metafetchRows() []kindRow {
 	return []kindRow{
 		{
 			HeadID: "metafetch.calibrate-scoring", Title: "Calibrate metadata scoring (report only)",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 30 * time.Minute,
 			ReadOnly: true,
 			Par:      []string{"cpu"},
@@ -86,7 +87,7 @@ func metafetchRows() []kindRow {
 		},
 		{
 			HeadID: "metafetch.pcache-sweep", Title: "Sweep the shared metadata answer cache",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow,
 			Writes:   []ops.Resource{ops.ResMetadataCache},
 			Par:      []string{"fixed(8): store-bound point-gets; the metadata-cache reaper's resolve figure"},
@@ -425,7 +426,7 @@ func TestMetafetchKinds_Conformance(t *testing.T) {
 // HEAD definition it came from with the same literal row; the rows and the list
 // are the same set (rule R8).
 func TestMetafetchKinds_MatchHEADDefs(t *testing.T) {
-	p := &Plugin{}
+	p := &headPlugin{}
 	defs := p.Kinds(fakeKindDeps(t), nil)
 	heads := map[string]sdk.OperationDef{}
 	for _, h := range p.OperationDefs() {
