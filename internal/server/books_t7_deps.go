@@ -969,8 +969,10 @@ func (w *booksT7Writer) InvalidateSeriesCache() {
 	w.seriesNormalize().InvalidateSeriesCache()
 }
 
-func (w *booksT7Writer) NormalizeSeries(ctx context.Context, opID string) ([]string, error) {
-	return writer.Value(ctx, w.gate, "NormalizeSeries", w.subject(), func() ([]string, error) { return w.seriesNormalize().NormalizeSeries(ctx, opID) })
+func (w *booksT7Writer) NormalizeSeries(ctx context.Context, opID string, priorPositions map[string]int, planned func([]string, map[string]int)) ([]string, error) {
+	return writer.Value(ctx, w.gate, "NormalizeSeries", w.subject(), func() ([]string, error) {
+		return w.seriesNormalize().NormalizeSeries(ctx, opID, priorPositions, planned)
+	})
 }
 
 func (w *booksT7Writer) OrganizeBook(book *database.Book, opID string) error {
