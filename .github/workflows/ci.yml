@@ -1398,15 +1398,19 @@ jobs:
   # go_shard_matrix.py --coverage-profiles, not a literal here) and applies the
   # floor. The core shard writes none.
   #
-  # The fifth leg, `core/4`, is the one core shard (09 §9.4 R1's CI
+  # The `core/K/C` legs are the core shards (09 §9.4 R1's CI
   # classification): every package of the nested core module, which `./...`
-  # from the root never reaches, runs there under `go -C core test` in one
-  # `go test` call. It writes no coverage profile (core has no floor until
-  # R1-23, and the root floor must keep comparing the same four-profile
-  # total), so it uploads no artifact and the coverage job below merges legs
-  # 1-4 only. `core-ci` runs core's short tests as well, from an export of
-  # core/ alone (12 SC4); this leg is the one that runs them in the root's
-  # sharded suite next to the plan check that every package is assigned.
+  # from the root never reaches, runs in one of them under `go -C core test`,
+  # balanced by short_test_weights.json's `core/` entries. It was one leg
+  # (`core/N`) until 2026-12-08, and at 34 minutes of tests after an 8-minute
+  # prelude it was the longest job of every pull request; CORE_SHARDS in
+  # short_test_shards.py sets the count. A core shard uploads a core-only
+  # profile (coverage-core-K); the coverage job below merges the root
+  # shards' profiles for the root floor and the core shards' for core's
+  # floor (`make -C core coverage-floor`). These legs are the only run of
+  # core's short suite: core-ci ran it a second time, in one unsharded
+  # `go test`, for that floor until 2026-12-08, and now runs core's other
+  # gates (`make -C core ci-gates`).
   #
   # In the merge queue (changes.outputs.race == 'false') the shards run
   # WITHOUT -race; see the `race` step of the changes job. The job name keeps
@@ -1585,7 +1589,12 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARD_RACE: ${{ needs.changes.outputs.race == 'true' && '-race' || '' }}
         run: |
-          echo "n=${SHARD%%/*}" >> "$GITHUB_OUTPUT"
+          # Root shard K/N uploads coverage-K, core shard core/K/C coverage-core-K
+          # (the Makefile's SHARD_PROFILE names the file the same way).
+          case "$SHARD" in
+            core/*) k="${SHARD#core/}"; echo "n=core-${k%%/*}" >> "$GITHUB_OUTPUT" ;;
+            *) echo "n=${SHARD%%/*}" >> "$GITHUB_OUTPUT" ;;
+          esac
           # Memory sampler, same mechanism as the fixture shards' step. About
           # a third of pull-request runs lose shard 4/4's hosted runner ("The
           # runner has received a shutdown signal", exit 143) roughly 17
@@ -1611,14 +1620,15 @@ jobs:
           key: ${{ steps.gocache.outputs.key }}
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
-          # race-short's saver is whichever of four shards finishes first;
-          # the others' test variants are unused in it, so prune only what no
-          # saving shard has touched in 3 days. core/4 saves its own flavour
-          # alone.
-          prune-unused-minutes: ${{ startsWith(matrix.shard, 'core/') && '65' || '4320' }}
+          # race-short's saver is whichever root shard finishes first, and
+          # race-short-core's whichever core shard does; the others' test
+          # variants are unused in it, so prune only what no saving shard has
+          # touched in 3 days. (Core was one shard and pruned at 65 minutes
+          # until it was split into core/K/C: a 65-minute prune would now drop
+          # the other core shards' test binaries from the saved entry.)
+          prune-unused-minutes: '4320'
 
       - name: Upload shard coverage profile
-        if: ${{ !startsWith(matrix.shard, 'core/') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ steps.shard.outputs.n }}
@@ -1710,6 +1720,18 @@ jobs:
       - name: Check coverage floor (.ci/coverage-floor.txt)
         run: make coverage-check-short
 
+      # Core's floor (core/.ci/coverage-floor.txt, R1-23), from the core
+      # shards' profiles. core-ci's `make -C core ci` checked it until
+      # 2026-12-08 over a second, unsharded run of the same tests.
+      - name: Merge core shard profiles into core/coverage.out
+        run: |
+          profiles=$(python3 scripts/ci/go_shard_matrix.py --core-coverage-profiles shard-coverage)
+          read -ra files <<< "$profiles"
+          python3 scripts/ci/short_test_shards.py --merge core/coverage.out "${files[@]}"
+
+      - name: Check core coverage floor (core/.ci/coverage-floor.txt)
+        run: make -C core coverage-floor
+
   # Project-specific: the tests that -short skips, run WITHOUT -short.
   #
   # Every other Go test run that gates a PR passes -short: the
@@ -1745,7 +1767,11 @@ jobs:
   fixture-tests:
     name: Fixture Tests (no -short, race) ${{ matrix.shard }}
     needs: changes
-    if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.race == 'true' }}
+    # Pull requests run this suite on U1 (.woodpecker/fixtures-pr.yaml) since
+    # 2026-12-08, freeing six hosted runners per PR; it gates no merge either
+    # way. Set the repository variable FIXTURES_ON_GITHUB to 'true' to run it
+    # here on pull requests again (U1 down). Pushes to main still run it here.
+    if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.race == 'true' && (github.event_name != 'pull_request' || vars.FIXTURES_ON_GITHUB == 'true') }}
     runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).
     outputs:

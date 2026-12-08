@@ -19,6 +19,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"github.com/falkcorp/audiobook-organizer/internal/transcode"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
@@ -213,13 +214,23 @@ func recordTranscodedVersion(ctx context.Context, store transcodeVersionStore, o
 		return rewritten, true, nil
 	}
 
+	createTranscodeFileRow(store, nb, outputPath, bitrate, logf)
+	handOffTranscodeGroup(ctx, store, groupID, nb.ID, rootDir, wasPrimary && transcodeOutputCrownable(ctx, store, nb, groupID, rootDir))
+	return nb, false, nil
+}
+
+// createTranscodeFileRow creates the book_file row of nb, the transcode output
+// whose one file is outputPath. A failure is logged: the output then has no
+// active file, so the primary rule keeps it from the primary, and the next scan
+// of its folder adds the row.
+func createTranscodeFileRow(store transcodeVersionStore, nb *database.Book, outputPath string, bitrate int, logf func(level, msg string)) {
 	bf := &database.BookFile{
 		ID:               ulid.Make().String(),
 		BookID:           nb.ID,
 		FilePath:         outputPath,
 		OriginalFilename: filepath.Base(outputPath),
-		Format:           m4bFormat,
-		Codec:            aacCodec,
+		Format:           "m4b",
+		Codec:            "aac",
 		BitrateKbps:      bitrate,
 		TrackNumber:      1,
 	}
@@ -236,25 +247,97 @@ func recordTranscodedVersion(ctx context.Context, store transcodeVersionStore, o
 	}
 	bookfileaudio.EnsureDuration(bf, known, transcodeLog)
 	if ferr := store.CreateBookFile(bf); ferr != nil {
-		// The output then has no active file, so the rule below keeps it
-		// from the primary; the next scan of its folder adds the row.
 		logf("warn", fmt.Sprintf("Failed to create the M4B version's file row: %v", ferr))
 	}
+}
 
-	crown := false
-	if wasPrimary {
-		loader := versionprimary.Loader{Files: store, Chapters: store, RootDir: rootDir}
-		if sig, lerr := loader.Load(ctx, nb, true); lerr != nil {
-			transcodeLog.Warn("transcode: reading signals of %s failed: %v", logger.SanitizeLogValue(nb.ID), lerr)
-		} else if reason := versionprimary.IneligibleReason(nb, sig); reason == "" {
-			crown = true
-		} else {
-			transcodeLog.Info("transcode: output %s not crowned (%s); version group %s decides its primary",
-				logger.SanitizeLogValue(nb.ID), reason, logger.SanitizeLogValue(groupID))
+// transcodeOutputCrownable reports whether nb, the output of a transcode whose
+// original held the group's primary role, may take that role: replacing the
+// original's format is the point of the transcode, but an output the primary
+// rule finds ineligible is left to the group.
+func transcodeOutputCrownable(ctx context.Context, store transcodeVersionStore, nb *database.Book, groupID, rootDir string) bool {
+	loader := versionprimary.Loader{Files: store, Chapters: store, RootDir: rootDir}
+	sig, lerr := loader.Load(ctx, nb, true)
+	if lerr != nil {
+		transcodeLog.Warn("transcode: reading signals of %s failed: %v", logger.SanitizeLogValue(nb.ID), lerr)
+		return false
+	}
+	if reason := versionprimary.IneligibleReason(nb, sig); reason != "" {
+		transcodeLog.Info("transcode: output %s not crowned (%s); version group %s decides its primary",
+			logger.SanitizeLogValue(nb.ID), reason, logger.SanitizeLogValue(groupID))
+		return false
+	}
+	return true
+}
+
+// finishInterruptedTranscode recognises a transcode an interrupted earlier run
+// already wrote and recorded, and finishes it instead of transcoding again.
+//
+// recordTranscodedVersion creates the output's book row, then its file row,
+// then hands the group's primary off. A run killed after the book row and
+// before its end left that row behind, and a re-run transcoded again (up to
+// the op's six hours) and created a SECOND version row for the same output
+// file. The output path is a function of the original's files
+// (transcode.PlannedOutputPath), so a live member of the original's version
+// group, other than the original, whose file is that path is the earlier run's
+// output: this adds its file row if it has none and runs the hand-off, and
+// returns it. It returns nil when there is no such member (nothing to finish),
+// and an error only when the group could not be read.
+//
+// Not covered, by design: a run killed after ffmpeg wrote the output and
+// before the book row was created leaves no row to recognise, so the re-run
+// transcodes again (and overwrites the same file); one whose CreateBook failed
+// and rewrote the original row in place holds the path on the original itself,
+// which this cannot tell from an original that already was that .m4b; and one
+// whose group write failed created the output ungrouped, outside the group this
+// looks in.
+func finishInterruptedTranscode(ctx context.Context, store transcodeVersionStore, original *database.Book,
+	bitrate int, rootDir string, logf func(level, msg string)) (*database.Book, error) {
+	if original.VersionGroupID == nil || strings.TrimSpace(*original.VersionGroupID) == "" {
+		// recordTranscodedVersion puts the original in a group before it
+		// creates the output, so an ungrouped original has no recorded output.
+		return nil, nil
+	}
+	files, ferr := store.GetBookFiles(original.ID)
+	if ferr != nil {
+		files = nil // Transcode falls back to the book's own path the same way
+	}
+	outputPath, perr := transcode.PlannedOutputPath(original, files)
+	if perr != nil {
+		// Transcode will fail on the same inputs and say why.
+		return nil, nil
+	}
+	groupID := *original.VersionGroupID
+	members, err := store.GetBooksByVersionGroup(groupID)
+	if err != nil {
+		return nil, fmt.Errorf("transcode: reading version group %s to look for an earlier run's output: %w", groupID, err)
+	}
+	var out *database.Book
+	for i := range members {
+		if members[i].ID != original.ID && members[i].FilePath == outputPath {
+			out = &members[i]
+			break
 		}
 	}
-	handOffTranscodeGroup(ctx, store, groupID, nb.ID, rootDir, crown)
-	return nb, false, nil
+	if out == nil {
+		return nil, nil
+	}
+	logf("info", fmt.Sprintf("Book %s already has its M4B version %s at %s (an earlier run was interrupted after "+
+		"recording it); finishing that run instead of transcoding again", original.ID, out.ID, outputPath))
+
+	if have, gerr := store.GetBookFiles(out.ID); gerr != nil {
+		logf("warn", fmt.Sprintf("Could not read the M4B version's file rows, leaving them as they are: %v", gerr))
+	} else if len(have) == 0 {
+		createTranscodeFileRow(store, out, outputPath, bitrate, logf)
+	}
+
+	// The original is not demoted before the hand-off, so one that still holds
+	// the primary role is the case the first run would have crowned the output
+	// in. One that no longer does (the first run's hand-off ran) leaves it to
+	// the group, which then keeps what the hand-off decided.
+	wasPrimary := original.IsPrimaryVersion != nil && *original.IsPrimaryVersion
+	handOffTranscodeGroup(ctx, store, groupID, out.ID, rootDir, wasPrimary && transcodeOutputCrownable(ctx, store, out, groupID, rootDir))
+	return out, nil
 }
 
 // handOffTranscodeGroup crowns keepID when crown is set, and otherwise runs

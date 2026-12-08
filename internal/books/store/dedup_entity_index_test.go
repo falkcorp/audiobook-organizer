@@ -127,7 +127,7 @@ func TestLabelEntityIndex_ReadsOnlyTheBooksAsked(t *testing.T) {
 		_ = closer.Close()
 	}
 
-	n, err := s.DeleteLabeledExamplesBySource("")
+	n, err := s.DeleteLabeledExamplesBySourceExcept(nil, "")
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 	_, closer, err = s.db.Get(dedupLabelEntityKey("bC", 2))

@@ -307,23 +307,46 @@ class CoreShardTest(unittest.TestCase):
         errors = sts.verify(bins[:4] + [[]], BOTH, listed)
         self.assertIn("core shard has no units", errors)
 
+    def test_core_packages_spread_over_core_count_bins_longest_first(self) -> None:
+        units = [sts.Unit(p, 0, (), w) for p, w in zip(CORE_PKGS, (300.0, 200.0, 1.0))]
+        bins = sts.assign(units, 4, core_count=2)
+        self.assertEqual(len(bins), 6)
+        self.assertEqual([u.pkg.key for u in bins[4]], ["core/auth"])
+        self.assertEqual(sorted(u.pkg.key for u in bins[5]), ["core/buildid", "core/storage/keys"])
+        errors = sts.verify(bins, CORE_PKGS, {}, core_count=2)
+        self.assertEqual([e for e in errors if "core" in e], [])  # root bins are empty here
+
+    def test_an_empty_one_of_several_core_shards_fails(self) -> None:
+        units = [sts.Unit(p, 0, (), 10.0) for p in CORE_PKGS]
+        bins = sts.assign(units, 4, core_count=4)
+        self.assertIn("core shard 4/4 has no units", sts.verify(bins, CORE_PKGS, {}, core_count=4))
+
+    def test_a_heavy_core_package_is_never_split(self) -> None:
+        heavy = {"core/auth": sts._SPLIT_CAP * 3}
+        units, listed = sts.build_units(CORE_PKGS, heavy, {}, ["-short"], stub_lister)
+        self.assertEqual(listed, {})
+        self.assertEqual([u.group for u in units if u.pkg.key == "core/auth"], [0])
+
     def test_a_root_only_plan_has_no_core_shard(self) -> None:
         bins, _ = plan()
         self.assertEqual(len(bins), 4)
 
     def test_core_shard_spec(self) -> None:
-        self.assertEqual(sts._parse_shard("core/4"), (5, 4))
-        for spec in ("core", "core/0", "core/x", "1/core"):
+        self.assertEqual(sts._parse_shard("core/4"), (5, 4, 1))
+        n = sts.SHORT_SHARDS
+        self.assertEqual(sts._parse_shard("core/1/3"), (n + 1, n, 3))
+        self.assertEqual(sts._parse_shard("core/3/3"), (n + 3, n, 3))
+        for spec in ("core", "core/0", "core/x", "1/core", "core/0/3", "core/4/3", "core/1/x"):
             with self.assertRaises(SystemExit):
                 sts._parse_shard(spec)
 
-    def test_core_calls_run_in_the_core_module_without_a_coverage_profile(self) -> None:
+    def test_core_calls_run_in_the_core_module_with_coverage(self) -> None:
         bins, _ = both_plan()
         calls = sts.plan_calls(bins[4], ["-short", "-race", "-covermode=atomic", "-timeout", "25m"])
         self.assertTrue(calls)
         for c in calls:
             self.assertEqual(c.module, "core")
-            self.assertFalse(any(a.startswith(("-cover", "-coverprofile")) for a in c.go_args))
+            self.assertIn("-covermode=atomic", c.go_args)
             self.assertIn("-race", c.go_args)
             self.assertIn("25m", c.go_args)
         # Root units keep their coverage flags.
@@ -332,12 +355,16 @@ class CoreShardTest(unittest.TestCase):
             all(c.module == "." and "-covermode=atomic" in c.go_args for c in root_calls)
         )
 
-    def test_core_shard_run_invokes_go_in_core_and_writes_no_profile(self) -> None:
+    def test_core_shard_run_invokes_go_in_core_and_writes_a_profile(self) -> None:
         bins, _ = both_plan()
         seen: list[list[str]] = []
 
         def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
             seen.append(cmd)
+            prof = next(a.split("=", 1)[1] for a in cmd if a.startswith("-coverprofile="))
+            self.assertTrue(os.path.isabs(prof))  # go -C must not move it
+            with open(prof, "w", encoding="utf-8") as fh:
+                fh.write(f"mode: atomic\n{CORE_MOD}/auth/a.go:1.1,2.2 1 1\n")
             return mock.Mock(returncode=0, stdout="ok\n", stderr="")
 
         with contextlib.ExitStack() as stack:
@@ -346,11 +373,12 @@ class CoreShardTest(unittest.TestCase):
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             out = os.path.join(d, "c.out")
             rc = sts.run_shard(bins[4], ["-short", "-race", "-covermode=atomic"], out)
-            self.assertFalse(os.path.exists(out))  # core has no coverage floor yet
+            with open(out, encoding="utf-8") as fh:
+                self.assertIn(f"{CORE_MOD}/auth/a.go", fh.read())
         self.assertEqual(rc, 0)
         self.assertEqual(len(seen), 1)  # every whole core package in one go test call
         self.assertEqual(seen[0][:4], ["go", "-C", "core", "test"])
-        self.assertFalse(any(a.startswith("-cover") for a in seen[0]))
+        self.assertIn("-covermode=atomic", seen[0])
         self.assertIn(f"{CORE_MOD}/auth", seen[0])
 
     def test_go_test_output_with_raw_bytes_is_decoded_not_raised(self) -> None:
@@ -465,7 +493,10 @@ class StaleWeightsTest(unittest.TestCase):
                     loader=lambda: BOTH,
                 )
             self.assertEqual(rc, 0)
-            self.assertIn(f"across {sts.SHORT_SHARDS} shards and the core shard", buf.getvalue())
+            self.assertIn(
+                f"across {sts.SHORT_SHARDS} shards and {sts.CORE_SHARDS} core shards",
+                buf.getvalue(),
+            )
 
 
 def _unit(key: str, weight: float, group: int = 0) -> sts.Unit:
@@ -640,7 +671,7 @@ class ShardSpecTest(unittest.TestCase):
         for spec in ("0/4", "5/4", "1-4", "x"):
             with self.assertRaises(SystemExit):
                 sts._parse_shard(spec)
-        self.assertEqual(sts._parse_shard("2/4"), (2, 4))
+        self.assertEqual(sts._parse_shard("2/4"), (2, 4, sts.CORE_SHARDS))
 
 
 class DriftGuardTest(unittest.TestCase):

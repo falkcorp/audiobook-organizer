@@ -663,10 +663,21 @@ func mergeSeriesGroupHelper(store maintenanceStore, keepID int, mergeIDs []int, 
 // maintenanceStore is used because mergeSeriesGroupHelper requires it.
 // operationID keys the series_rename change rows the rename pass journals, so
 // POST /operations/:id/revert can rename each series back; "" records none.
+//
+// priorPositions and planned make the pass resumable (dedup.series-normalize's
+// checkpoint). planned, when set, is called once with the worklist and the
+// positions this pass is about to strip, AFTER they are collected and BEFORE the
+// first rename commits: once a rename lands, a later run computes no action for
+// that series, so the worklist and the stripped numbers exist nowhere else.
+// priorPositions are the positions an interrupted earlier attempt recorded for
+// series it may already have renamed; they join this pass's own (this pass's
+// win, the keys are book ids) so the third pass still writes them.
 func executeSeriesNormalizeCore(
 	ctx context.Context,
 	store maintenanceStore,
 	operationID string,
+	priorPositions map[string]int,
+	planned func(bookIDs []string, positions map[string]int),
 ) (affectedBookIDs []string, err error) {
 	// Fatal, and deliberately so. An empty action list means "nothing needs
 	// normalizing"; a failed listing means "nothing was examined". Continuing past
@@ -796,6 +807,15 @@ func executeSeriesNormalizeCore(
 				positionByBook[b.ID] = pos
 			}
 		}
+	}
+
+	for id, pos := range priorPositions {
+		if _, dup := positionByBook[id]; !dup {
+			positionByBook[id] = pos
+		}
+	}
+	if planned != nil {
+		planned(affectedBookIDs, positionByBook)
 	}
 
 	// First pass: rename.

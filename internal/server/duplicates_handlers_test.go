@@ -144,7 +144,7 @@ func TestExecuteSeriesNormalizeCore_RenamesAndEnqueues(t *testing.T) {
 		return nil
 	}
 
-	affected, err := executeSeriesNormalizeCore(context.Background(), store, "op-norm")
+	affected, err := executeSeriesNormalizeCore(context.Background(), store, "op-norm", nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

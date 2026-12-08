@@ -278,7 +278,12 @@ type Options struct {
 	Limits backuparchive.Limits // zero = the package defaults
 	Disk   Disk
 	Clock  func() time.Time
-	Logger *slog.Logger
+	// Location is the zone HEAD named its legacy archives in: the wall clock in
+	// a legacy-abo/0 archive's name is read in it, and the file's mtime picks
+	// among the readings (legacyCreatedAt). nil = time.Local, the host's zone,
+	// which is the writer's when core runs where HEAD ran.
+	Location *time.Location
+	Logger   *slog.Logger
 }
 
 func (o *Options) settings() Settings {
@@ -300,6 +305,13 @@ func (o *Options) now() time.Time {
 		return o.Clock()
 	}
 	return time.Now()
+}
+
+func (o *Options) location() *time.Location {
+	if o.Location != nil {
+		return o.Location
+	}
+	return time.Local
 }
 
 func (o *Options) log() *slog.Logger {

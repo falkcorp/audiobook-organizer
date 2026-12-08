@@ -69,6 +69,29 @@ func DistinctAutoResolvePrimaryKinds(signals []unified.Signal) []unified.SignalK
 	return out
 }
 
+// AutoResolveMaxMerges is the cap an apply run uses for a max_merges param of
+// n: n itself, or the default for n <= 0. A caller that keeps its own count of
+// the cap across a resume (AutoResolveCap) resolves it with this, so the two
+// cannot disagree.
+func AutoResolveMaxMerges(n int) int {
+	if n <= 0 {
+		return autoResolveMaxMergesDefault
+	}
+	return n
+}
+
+// AutoResolveCap is a merge budget the caller keeps across attempts of one run
+// (runcap.Budget): Take spends a slot before a merge and returns
+// runcap.ErrExhausted (any error for which IsExhausted is true) when the cap is
+// spent; Refund gives the slot back when the pair was not merged after all, as
+// the cap counts SUCCESSFUL merges. Any other Take error stops the pass before
+// the merge: the slot could not be recorded.
+type AutoResolveCap interface {
+	Take() error
+	Refund() error
+	IsExhausted(err error) bool
+}
+
 // AutoResolveResult is the report returned by AutoResolveCertain. In dry-run
 // mode Merged is 0 and Samples enumerates the eligible pairs that WOULD merge.
 type AutoResolveResult struct {
@@ -130,13 +153,17 @@ type AutoResolveSample struct {
 // path, the survivor is tagged dedup:merge-survivor:auto-certain, and a reversal
 // journal entry is written per merge. The run stops after maxMerges merges and
 // reports how many eligible pairs were skipped due to the cap.
-func (de *Engine) AutoResolveCertain(ctx context.Context, apply bool, maxMerges, sampleCap int) (AutoResolveResult, error) {
+//
+// budget, when not nil, replaces the per-call count of maxMerges: it is the
+// caller's count of the same cap over every attempt of the run, so a run
+// resumed after a restart merges only what the cap has left
+// (plugins/dedup.autoResolveCore). maxMerges is still the cap the result and
+// the plan report.
+func (de *Engine) AutoResolveCertain(ctx context.Context, apply bool, maxMerges, sampleCap int, budget AutoResolveCap) (AutoResolveResult, error) {
 	if sampleCap <= 0 {
 		sampleCap = autoResolveSampleCapDefault
 	}
-	if maxMerges <= 0 {
-		maxMerges = autoResolveMaxMergesDefault
-	}
+	maxMerges = AutoResolveMaxMerges(maxMerges)
 
 	res := AutoResolveResult{DryRun: !apply}
 
@@ -219,10 +246,30 @@ func (de *Engine) AutoResolveCertain(ctx context.Context, apply bool, maxMerges,
 			continue
 		}
 
-		// Apply path.
-		if res.Merged >= maxMerges {
-			res.SkippedCap++
-			continue
+		// Apply path. A slot of the cap is spent BEFORE the merge (and given
+		// back when the pair is not merged), so a run killed between the two
+		// has under-spent its cap on resume, never over-spent it.
+		if budget == nil {
+			if res.Merged >= maxMerges {
+				res.SkippedCap++
+				continue
+			}
+		} else if terr := budget.Take(); terr != nil {
+			if budget.IsExhausted(terr) {
+				res.SkippedCap++
+				continue
+			}
+			return res, fmt.Errorf("auto-resolve: %w", terr)
+		}
+		// notMerged gives the slot back for a pair that did not merge after all.
+		notMerged := func() error {
+			if budget == nil {
+				return nil
+			}
+			if rerr := budget.Refund(); rerr != nil {
+				return fmt.Errorf("auto-resolve: %w", rerr)
+			}
+			return nil
 		}
 
 		// The candidate list is a snapshot taken at the start of the pass; a
@@ -231,6 +278,9 @@ func (de *Engine) AutoResolveCertain(ctx context.Context, apply bool, maxMerges,
 		if why, refused := RecheckAutomatedMerge(de.embedStore, c.ID, "pending", bookA, bookB); refused {
 			logger.InfoCtx(ctx, "dedup auto-resolve skipped a pair at merge time",
 				"candidate", c.ID, "reason", why)
+			if rerr := notMerged(); rerr != nil {
+				return res, rerr
+			}
 			continue
 		}
 
@@ -239,11 +289,17 @@ func (de *Engine) AutoResolveCertain(ctx context.Context, apply bool, maxMerges,
 			res.RefusedITunes++
 			logger.WarnCtx(ctx, "dedup auto-resolve refused: a book has a file under the active iTunes library",
 				"candidate", c.ID, "a", c.EntityAID, "b", c.EntityBID, "err", mergeErr)
+			if rerr := notMerged(); rerr != nil {
+				return res, rerr
+			}
 			continue
 		}
 		if mergeErr != nil {
 			logger.ErrorCtx(ctx, "dedup auto-resolve merge failed",
 				"candidate", c.ID, "a", c.EntityAID, "b", c.EntityBID, "err", mergeErr)
+			if rerr := notMerged(); rerr != nil {
+				return res, rerr
+			}
 			continue
 		}
 		res.Merged++

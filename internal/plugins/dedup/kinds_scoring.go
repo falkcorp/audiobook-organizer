@@ -7,11 +7,13 @@ package dedup
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -190,8 +192,9 @@ func (p *Plugin) purgeStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 }
 
 // autoResolveNative is the native dedup.auto-resolve kind. Preview is HEAD's dry
-// run (apply=false). Resume Drop: HEAD's ResumeDrop, and the body keeps no
-// checkpoint.
+// run (apply=false). Resume Continue: HEAD's ResumeRestart; the body restores
+// the merges an interrupted attempt spent against max_merges and checkpoints
+// each one (runcap), so a resume merges only what the cap has left.
 func (p *Plugin) autoResolveNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(autoResolveKind, sched, false)
 	c.Title = "Auto-resolve CERTAIN dedup candidates (Tier 1)"
@@ -201,7 +204,7 @@ func (p *Plugin) autoResolveNative(d ScoringKindDeps, sched func(tasks.Kind) *ta
 	// CleanupCandidatesAfterMerge (embeddings), EnsureSingletonBookTag (user_state);
 	// see mergeWrites. Reads: hasPlausibleAudio -> GetBookFiles (book_files).
 	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	c.Resume = tasks.ResumeContinue
 	c.Priority = tasks.PriorityHigh
 	c.ConcurrencyKey = tasks.Key(string(autoResolveKind))
 	c.Timeout = 30 * time.Minute
@@ -217,9 +220,14 @@ func (p *Plugin) autoResolveNative(d ScoringKindDeps, sched func(tasks.Kind) *ta
 			if err != nil {
 				return autoResolveResult{}, err
 			}
+			applied, err := runcap.FromRestore(rc.Restore)
+			if err != nil {
+				return autoResolveResult{}, fmt.Errorf("auto-resolve: %w", err)
+			}
 			return autoResolveCore(rc.Context(), autoResolveEnv{
 				kindEnv: env, Engine: eng, MaxMerges: in.MaxMerges, SampleCap: in.SampleCap,
 				Enabled: config.AppConfig.Dedup.AutoResolveEnabled,
+				Resume:  runcap.Resume{Applied: applied, Save: rc.Checkpoint},
 			})
 		},
 	})

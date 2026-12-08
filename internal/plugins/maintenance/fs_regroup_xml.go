@@ -65,6 +65,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
@@ -123,11 +124,17 @@ type fsRegroupParams struct {
 	DryRun      *bool `json:"dryRun,omitempty"`
 	DryRunSnake *bool `json:"dry_run,omitempty"`
 	// Limit caps how many groups the apply path repairs in one run (0 = no cap).
-	// Use limit=1 for the first canary apply before batching.
+	// Use limit=1 for the first canary apply before batching. An apply resumed
+	// after a restart counts the groups its interrupted attempt took against
+	// the same Limit (run_cap.go).
 	Limit int `json:"limit"`
 	// Categories restricts the apply to these categories. Empty means
 	// fragments and duplicates. chapter_folder_layout makes the apply refuse.
 	Categories []string `json:"categories"`
+
+	// resume is what earlier attempts of this run spent of Limit, and how to
+	// checkpoint more. Not a param: the shells fill it (run_cap.go).
+	resume runcap.Resume
 }
 
 func (p fsRegroupParams) categorySet() (map[string]bool, error) {
@@ -267,9 +274,11 @@ func (p *Plugin) fsRegroupXMLKind(deps t6g4Deps, sched *tasks.Schedule) tasks.De
 		// shells' soft delete) also stamps the metadata cache stale on an identity
 		// change and stages the ident: rows (metadata_cache, indexes: the shared
 		// ModifyBook row, kinds_resources.go).
-		Effects:        tasks.Writes(t6g4Res(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResOperations, ops.ResMetadataCache, ops.ResIndexes)...),
-		Perms:          taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
-		Resume:         tasks.ResumeDrop,
+		Effects: tasks.Writes(t6g4Res(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResOperations, ops.ResMetadataCache, ops.ResIndexes)...),
+		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
+		// HEAD: ResumeRestart. Continue: the body restores the groups an
+		// interrupted apply spent against limit (run_cap.go).
+		Resume:         tasks.ResumeContinue,
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books.maintenance.fs-regroup-xml"),
 		Timeout:        120 * time.Minute,
@@ -294,7 +303,11 @@ func (p *Plugin) fsRegroupXMLKind(deps t6g4Deps, sched *tasks.Schedule) tasks.De
 			if base.Live && deps.StandDownKey == "" {
 				return fsRegroupResult{}, fmt.Errorf("%s: t6g4Deps.StandDownKey is not set; a live apply needs the scan stand-down", rc.Kind())
 			}
-			return p.runFSRegroupXMLCore(rc.Context(), fsRegroupParams{Limit: in.Limit, Categories: in.Categories},
+			resume, err := nativeRunCap(rc)
+			if err != nil {
+				return fsRegroupResult{}, fmt.Errorf("%s: %w", rc.Kind(), err)
+			}
+			return p.runFSRegroupXMLCore(rc.Context(), fsRegroupParams{Limit: in.Limit, Categories: in.Categories, resume: resume},
 				fsRegroupEnv{t6g4Base: base, Scan: &nativeScanStandDown{rc: rc, key: deps.StandDownKey}})
 		},
 	})
@@ -1050,8 +1063,15 @@ func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, scan ScanCo
 			work = append(work, g)
 		}
 	}
-	if params.Limit > 0 && len(work) > params.Limit {
-		work = work[:params.Limit]
+	// Limit counts the groups the apply takes over every attempt of the run, so
+	// a resume after a restart takes only what is left (run_cap.go).
+	budget := params.resume.Budget(params.Limit)
+	if left, unlimited := budget.Remaining(); !unlimited && len(work) > left {
+		work = work[:left]
+	}
+	if budget.Resumed() {
+		_ = reporter.Log(slog.LevelInfo, fmt.Sprintf("fs-regroup-xml: resumed; %d group(s) already taken against limit %d, %d to apply now",
+			budget.Prior(), params.Limit, len(work)))
 	}
 	if len(work) == 0 {
 		// No gate taken: parking a days-long scan for zero writes costs for nothing.
@@ -1069,6 +1089,7 @@ func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, scan ScanCo
 
 	a := &fsApplier{store: store, opID: opID, reporter: reporter}
 	var lost atomic.Bool
+	var capErr atomic.Pointer[error] // the first run-cap checkpoint that could not be saved
 	var done atomic.Int64
 	// Groups are disjoint by book id (markOverlaps refuses any that are not), so
 	// two workers never touch the same book. The book-row read-modify-write in
@@ -1092,6 +1113,16 @@ func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, scan ScanCo
 			lost.Store(true)
 			return nil
 		}
+		if capErr.Load() != nil {
+			return nil
+		}
+		// The group's slot of limit is spent and checkpointed before its first
+		// write, so a resume never takes it again. A slot that cannot be saved
+		// stops the apply: a resume could not know about the group.
+		if terr := budget.Take(); terr != nil {
+			capErr.CompareAndSwap(nil, &terr)
+			return nil
+		}
 		switch g.Category {
 		case fsCatFragments:
 			a.applyFragments(gctx, g)
@@ -1110,6 +1141,8 @@ func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, scan ScanCo
 	switch {
 	case err != nil:
 		return res, fmt.Errorf("fs-regroup-xml apply: %w", err)
+	case capErr.Load() != nil:
+		return res, fmt.Errorf("fs-regroup-xml: stopped after %d groups: %w", res.Groups, *capErr.Load())
 	case res.StandDownLost:
 		return res, fmt.Errorf("fs-regroup-xml: %s after %d groups — aborted (re-run when the scan is idle)", scanStandDownLossText(scan), res.Groups)
 	case res.Errors > 0:

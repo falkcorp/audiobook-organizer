@@ -24,10 +24,10 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	sdn "github.com/falkcorp/audiobook-organizer/internal/seriesdenumber"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -89,21 +89,26 @@ func seriesPlanRows(plans []SeriesMergePlan) []sdn.ReportRow {
 	return rows
 }
 
-// writeSeriesDenumberReport dumps every candidate as TSV, eligible or not, then
+// writeSeriesDenumberReportMode dumps every candidate as TSV, eligible or not, then
 // the book rows.
 //
 // TSV rather than JSON because the point of this file is to be read by a person
 // deciding whether to proceed, and sorted/grepped by shape or tier while they do
 // it. The `eligible` column records the decision made at THIS invocation's
 // settings, so the file explains itself later without the params alongside.
-func writeSeriesDenumberReport(path string, plans []SeriesMergePlan, bookRows []sdn.ReportRow) error {
+//
+// appendTo appends instead of overwriting, for an apply resumed after an
+// interrupted attempt (run_cap.go).
+func writeSeriesDenumberReportMode(path string, plans []SeriesMergePlan, bookRows []sdn.ReportRow, appendTo bool) error {
 	rows := seriesPlanRows(plans)
 	rows = append(rows, bookRows...)
-	return writeReportRows(path, rows)
+	return writeReportRowsMode(path, rows, appendTo)
 }
 
-func writeReportRows(path string, rows []sdn.ReportRow) error {
-	return library.WriteReportFile(path, []byte(sdn.RenderReport(rows)), library.FileMode)
+// writeReportRowsMode writes rows as the series-denumber TSV, or appends them
+// (appendTo) for an apply resumed after an interrupted attempt (run_cap.go).
+func writeReportRowsMode(path string, rows []sdn.ReportRow, appendTo bool) error {
+	return writeReportFileResumable(path, []byte(sdn.RenderReport(rows)), appendTo)
 }
 
 // seriesDenumberKind is the native kind of the series de-numbering.
@@ -203,6 +208,8 @@ type seriesDenumberEnv struct {
 	// InvalidateSeriesCache drops the series list and book-count caches after the
 	// apply changed them.
 	InvalidateSeriesCache func()
+	// Resume is what earlier attempts of this run spent of Limit (run_cap.go).
+	Resume runcap.Resume
 }
 
 // seriesDenumberStoreReady is SeriesApplyReady over a store that resolves its
@@ -270,10 +277,9 @@ func (p *Plugin) seriesDenumberNative(deps t6g7Deps, sched func(tasks.Kind) *tas
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["CreateSeries"],
 		t6WriterResources["ModifyBook"], t6WriterResources["CreateOperationChange"],
 		t6WriterResources["DeleteSeriesIfUnreferenced"], []ops.Resource{ops.ResFiles})...)...)
-	// HEAD: ResumeDrop (RESUME AUDIT 2026-09-11 (b)): a from-zero restart would
-	// apply the NEXT canary's worth of plans and overwrite the report of the first
-	// attempt, so an interrupted apply is surfaced for the operator to re-run.
-	c.Resume = tasks.ResumeDrop
+	// HEAD: ResumeRestart. Continue: the body restores the plans an interrupted
+	// attempt spent against limit and appends to its reports (run_cap.go).
+	c.Resume = tasks.ResumeContinue
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.series-denumber")
 	c.Timeout = 2 * time.Hour
@@ -299,8 +305,13 @@ func (p *Plugin) seriesDenumberNative(deps t6g7Deps, sched func(tasks.Kind) *tas
 					return struct{}{}, err
 				}
 			}
+			resume, err := nativeRunCap(rc)
+			if err != nil {
+				return struct{}{}, fmt.Errorf("series-denumber: %w", err)
+			}
 			env := seriesDenumberEnv{
 				t6g7Env: t6g7NativeEnv(rc),
+				Resume:  resume,
 				Reads:   deps.Store,
 				ResolveReport: func(explicit string) (string, error) {
 					return deps.ResolveReportPath(explicit, "series-denumber-"+string(rc.RunID())+".tsv")
@@ -384,10 +395,28 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 	log.Info("series-denumber: starting", "apply", params.Apply, "limit", params.Limit,
 		"min_books", params.MinBooks, "base_name", params.BaseName)
 
+	// Limit counts the plans an apply attempts over every attempt of the run: a
+	// resume after a restart plans only what is left of it (run_cap.go).
+	var budget *runcap.Budget
+	planParams := params
+	if params.Apply {
+		budget = env.Resume.Budget(params.Limit)
+		if left, unlimited := budget.Remaining(); !unlimited {
+			planParams.Limit = left // 0 (spent) is handled after planning: 0 means "all" to Select
+		}
+		if budget.Resumed() {
+			log.Info("series-denumber: resumed; plans already spent against limit", "spent", budget.Prior(), "limit", params.Limit)
+		}
+	}
+
 	planStart := time.Now()
-	run, err := planSeriesDenumber(env.Reads, params)
+	run, err := planSeriesDenumber(env.Reads, planParams)
 	if err != nil {
 		return err
+	}
+	if budget.Exhausted() {
+		run.selected = nil
+		log.Info("series-denumber: limit already spent by an earlier attempt of this run; nothing more to apply", "limit", params.Limit)
 	}
 	// The stand-down lease (5 minutes by default) is renewed per plan and per book
 	// of the apply, not while planning: a plan that takes longer than the lease
@@ -405,7 +434,7 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 	// The report covers EVERY candidate, including the tiers that will never be
 	// applied, and every book decision. Written before anything is touched.
 	if params.ReportPath != "" {
-		if err := writeSeriesDenumberReport(params.ReportPath, run.candidates, run.bookRows()); err != nil {
+		if err := writeSeriesDenumberReportMode(params.ReportPath, run.candidates, run.bookRows(), budget.Resumed()); err != nil {
 			// Fail closed: an apply nobody can audit is what the report prevents.
 			return fmt.Errorf("write report %s: %w", params.ReportPath, err)
 		}
@@ -425,7 +454,7 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 		env.Progress(1, 1, summary)
 		return nil
 	}
-	return applySeriesDenumber(ctx, env, run, params, opID, hold)
+	return applySeriesDenumber(ctx, env, run, params, opID, hold, budget)
 }
 
 // denumberGroup is every eligible plan that folds into one base series: the
@@ -1260,7 +1289,7 @@ func (r *denumberRun) heldByCode() (map[sdn.HoldCode]int, int) {
 // report for what they did write (the defer below): a half-applied run is the one
 // whose report matters most.
 func applySeriesDenumber(ctx context.Context, env seriesDenumberEnv,
-	run *denumberRun, params SeriesDenumberParams, opID string, hold t6g7Hold) (err error) {
+	run *denumberRun, params SeriesDenumberParams, opID string, hold t6g7Hold, budget *runcap.Budget) (err error) {
 	log := env.Logger
 	store, w := env.Reads, env.Writer
 	record := func(c *database.OperationChange) error {
@@ -1317,7 +1346,7 @@ func applySeriesDenumber(ctx context.Context, env seriesDenumberEnv,
 			}
 		}
 		if params.ReportPath != "" {
-			if werr := writeReportRows(params.ReportPath+".applied", outcomes); werr != nil {
+			if werr := writeReportRowsMode(params.ReportPath+".applied", outcomes, budget.Resumed()); werr != nil {
 				log.Warn("series-denumber: could not write the outcome report", "path", params.ReportPath+".applied", "err", werr)
 			}
 		}
@@ -1330,6 +1359,15 @@ func applySeriesDenumber(ctx context.Context, env seriesDenumberEnv,
 		}
 		if hold.Lost() {
 			return fmt.Errorf("series-denumber: scan stand-down lease lapsed before plan %d of %d; stopped with %d books moved", n+1, len(run.selected), movedBooks)
+		}
+		// One slot of limit per plan attempted, spent and checkpointed before
+		// its first write, so a resume never re-spends it.
+		if terr := budget.Take(); terr != nil {
+			if budget.IsExhausted(terr) {
+				log.Info("series-denumber: limit spent", "limit", params.Limit)
+				break
+			}
+			return fmt.Errorf("series-denumber: %w; stopped before plan %d of %d", terr, n+1, len(run.selected))
 		}
 		pl := run.plans[idx]
 		sr := run.results[idx]

@@ -99,10 +99,10 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
-	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -157,7 +157,9 @@ type rewritePathPrefixParams struct {
 	// the only evidence that new_prefix was typed correctly, so it is opt-in.
 	RequireTargetExists *bool `json:"require_target_exists"`
 
-	// Max bounds how many BOOKS one run rewrites. <=0 uses the default.
+	// Max bounds how many BOOKS one run rewrites. <=0 uses the default. A run
+	// resumed after a restart counts what its interrupted attempt took against
+	// the same Max (run_cap.go).
 	Max int `json:"max"`
 
 	// ReportPath overrides where the per-row TSV lands. Empty derives one under
@@ -373,6 +375,9 @@ type rewritePathPrefixEnv struct {
 	// Writer is nil in a dry run: a dry run reads the rows and decides, it never
 	// takes a row's write lock.
 	Writer rewritePathPrefixWriter
+	// Resume is what earlier attempts of this run spent of Max, and how to
+	// checkpoint more (run_cap.go).
+	Resume runcap.Resume
 }
 
 // rewritePathPrefixKind is rule R3's kind for the def below.
@@ -419,9 +424,9 @@ func (p *Plugin) rewritePathPrefixNative(deps t6g7Deps, sched func(tasks.Kind) *
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBook"],
 		t6WriterResources["ModifyBookFile"], t6WriterResources["RecordPathChange"],
 		[]ops.Resource{ops.ResFiles})...)...)
-	// HEAD: ResumeDrop. An apply interrupted midway must not silently pick itself
-	// back up; a re-run is cheap because a rewritten row no longer matches.
-	c.Resume = tasks.ResumeDrop
+	// HEAD: ResumeRestart. Continue: the body restores the books an interrupted
+	// apply spent against max and appends to its report (run_cap.go).
+	c.Resume = tasks.ResumeContinue
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.rewrite-path-prefix")
 	return tasks.Task(rewritePathPrefixKind, tasks.TaskSpec[json.RawMessage, rewritePathPrefixPlan]{
@@ -447,7 +452,11 @@ func (p *Plugin) rewritePathPrefixNative(deps t6g7Deps, sched func(tasks.Kind) *
 				return rewritePathPrefixPlan{}, fmt.Errorf("rewrite-path-prefix: %w", rpErr)
 			}
 			live := rc.Mode() == tasks.ModeLive
-			env := rewritePathPrefixEnv{t6g7Env: t6g7NativeEnv(rc), Store: deps.Store}
+			resume, err := nativeRunCap(rc)
+			if err != nil {
+				return rewritePathPrefixPlan{}, fmt.Errorf("rewrite-path-prefix: %w", err)
+			}
+			env := rewritePathPrefixEnv{t6g7Env: t6g7NativeEnv(rc), Store: deps.Store, Resume: resume}
 			if live {
 				w, err := t6g7NewWriter(rewritePathPrefixKind, deps, rc)
 				if err != nil {
@@ -470,8 +479,10 @@ func rewritePathPrefixRun(ctx context.Context, params rewritePathPrefixParams, r
 
 	// Write the report BEFORE returning any error, so a run that aborts mid-apply
 	// still leaves the artifact behind — the run where an operator most needs it.
+	// An apply resumed after an interrupted attempt that rewrote something
+	// appends: the first attempt's lines are the record of what it rewrote.
 	if err == nil || len(plan.all) > 0 {
-		if wErr := writeRewritePathPrefixReport(reportPath, plan.all); wErr != nil {
+		if wErr := writeRewritePathPrefixReportMode(reportPath, plan.all, env.Live && env.Resume.Applied > 0); wErr != nil {
 			log.Error("rewrite-path-prefix: FAILED to write the per-row report",
 				"path", reportPath, "err", wErr, "rows", len(plan.all))
 		} else {
@@ -556,6 +567,19 @@ func rewritePathPrefixPlanCore(ctx context.Context, params rewritePathPrefixPara
 	maxBooks := params.Max
 	if maxBooks <= 0 {
 		maxBooks = rewritePathPrefixDefaultMax
+	}
+	// An apply counts the units it takes against maxBooks over every attempt of
+	// the run, so a resume after a restart takes only what is left (run_cap.go).
+	// A dry run spends nothing.
+	var budget *runcap.Budget
+	capBooks := maxBooks
+	if env.Live {
+		budget = env.Resume.Budget(maxBooks)
+		capBooks, _ = budget.Remaining()
+		if budget.Resumed() {
+			log.Info("rewrite-path-prefix: resumed; books already taken against max",
+				"spent", budget.Prior(), "max_books", maxBooks, "left", capBooks)
+		}
 	}
 	log.Info("rewrite-path-prefix start",
 		"old_prefix", params.OldPrefix, "new_prefix", params.NewPrefix,
@@ -734,20 +758,25 @@ func rewritePathPrefixPlanCore(ctx context.Context, params rewritePathPrefixPara
 		}
 	}
 
-	if len(rewritable) > maxBooks {
+	if len(rewritable) > capBooks {
 		plan.CappedAt = maxBooks
 		log.Warn("rewrite-path-prefix: more rewritable books than the cap — taking the first N by book ID",
-			"rewritable", len(rewritable), "cap", maxBooks)
+			"rewritable", len(rewritable), "cap", maxBooks, "left_this_attempt", capBooks)
 		// The books above the cap get their own bucket rather than vanishing from
 		// the report: "every matched field lands in exactly one bucket" has to
 		// hold for the truncated tail too, or the report silently understates the
 		// population an operator is sizing the next run against.
-		for _, bp := range rewritable[maxBooks:] {
+		reason := fmt.Sprintf("above this run's cap of %d books — rewritable, not yet attempted", maxBooks)
+		if budget.Resumed() {
+			reason = fmt.Sprintf("above this run's cap of %d books (%d taken before a restart) — rewritable, not yet attempted",
+				maxBooks, budget.Prior())
+		}
+		for _, bp := range rewritable[capBooks:] {
 			bp.Bucket = "capped"
-			bp.Reason = fmt.Sprintf("above this run's cap of %d books — rewritable, not yet attempted", maxBooks)
+			bp.Reason = reason
 			plan.recordBook(bp)
 		}
-		rewritable = rewritable[:maxBooks]
+		rewritable = rewritable[:capBooks]
 	}
 
 	if !env.Live {
@@ -774,7 +803,8 @@ func rewritePathPrefixPlanCore(ctx context.Context, params rewritePathPrefixPara
 
 	var booksWritten, fieldsWritten, retiredWritten, skippedChanged, skippedGone, updateErrs atomic.Int64
 	var standDownLost atomic.Bool
-	var mu sync.Mutex // guards plan.record from the worker pool
+	var capErr atomic.Pointer[error] // the first run-cap checkpoint that could not be saved
+	var mu sync.Mutex                // guards plan.record from the worker pool
 
 	// The write phase's unit of work is ONE BOOK, not one plan: a holder's live
 	// unit and its retired unit share a BookID, and every write of either takes
@@ -804,6 +834,17 @@ func rewritePathPrefixPlanCore(ctx context.Context, params rewritePathPrefixPara
 		if hold.Lost() {
 			standDownLost.Store(true)
 			log.Warn("rewrite-path-prefix: scan stand-down lease lost — aborting remaining writes")
+			return
+		}
+		if capErr.Load() != nil {
+			return
+		}
+		// The unit's slot of max is spent and checkpointed before its first
+		// write, so a resume never takes it again. A slot that cannot be saved
+		// stops the writes: a resume could not know about the unit.
+		if terr := budget.Take(); terr != nil {
+			capErr.CompareAndSwap(nil, &terr)
+			log.Error("rewrite-path-prefix: run-cap checkpoint failed — aborting remaining writes", "err", terr)
 			return
 		}
 		decisions, wrote := applyRewriteBook(env.Writer, bp, params, log)
@@ -862,6 +903,9 @@ func rewritePathPrefixPlanCore(ctx context.Context, params rewritePathPrefixPara
 	// are already written by the caller before this error surfaces.
 	// Stand-down loss is checked first: it explains WHY the remaining writes did
 	// not happen, which subsumes a write-failure count taken from the same run.
+	if ep := capErr.Load(); ep != nil {
+		return plan, fmt.Errorf("rewrite-path-prefix: stopped after %d book(s): %w", plan.BooksRewritten, *ep)
+	}
 	if standDownLost.Load() {
 		return plan, fmt.Errorf("rewrite-path-prefix: scan stand-down lease lapsed mid-apply after %d "+
 			"book(s) — aborted (re-run after the scan is idle; already-rewritten rows no longer match "+
@@ -1220,11 +1264,14 @@ func (p *rewritePathPrefixPlan) recordBook(bp *rewriteBookPlan) {
 	}
 }
 
-// writeRewritePathPrefixReport dumps EVERY matched field and what was decided
+// writeRewritePathPrefixReportMode dumps EVERY matched field and what was decided
 // about it, TSV — same convention and same reasoning as writeRepointReport: the
 // file exists to be read by a person deciding whether to run the apply, and
 // grepped by bucket while they do.
-func writeRewritePathPrefixReport(path string, decisions []rewriteDecision) error {
+//
+// appendTo appends instead of overwriting, for an apply resumed after an
+// interrupted attempt (run_cap.go).
+func writeRewritePathPrefixReportMode(path string, decisions []rewriteDecision, appendTo bool) error {
 	// A path with a tab or newline in it would shift every later column silently.
 	clean := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace
 	var b strings.Builder
@@ -1233,5 +1280,5 @@ func writeRewritePathPrefixReport(path string, decisions []rewriteDecision) erro
 		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			d.Bucket, d.BookID, d.Field, d.RowID, clean(d.Old), clean(d.New), clean(d.Reason))
 	}
-	return library.WriteReportFile(path, []byte(b.String()), library.FileMode)
+	return writeReportFileResumable(path, []byte(b.String()), appendTo)
 }

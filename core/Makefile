@@ -17,7 +17,7 @@ export GOTOOLCHAIN := go1.27.4
 
 PYTHON ?= python3
 
-.PHONY: print-toolchain ci build vet test-short fmt-check fix-check tidy-check archtest exclude-check toolchain-check \
+.PHONY: print-toolchain ci ci-gates build vet test-short fmt-check fix-check tidy-check archtest exclude-check toolchain-check \
 	errcheck-ratchet interface-width pprof-check mocks-check web-install web-test web-lint openapi-check openapi-regen \
 	generate-api-client coverage-floor embed-check test-nightly version-check script-test hello-web hello-embed-test hello e2e \
 	tools readiness apidiff-gate coverage coredoc-check vulncheck
@@ -43,8 +43,17 @@ print-toolchain:
 ## script (the darwin and integration vets run over core from the root's
 ## `make ci` already, R1-02). version-check joined with R1-06, with script-test,
 ## which runs the unit tests of core's own CI scripts.
-ci: build vet test-short fmt-check fix-check tidy-check archtest exclude-check toolchain-check errcheck-ratchet interface-width pprof-check mocks-check openapi-check web-lint web-test hello-embed-test coverage-floor embed-check version-check script-test
+ci: ci-gates test-short coverage-floor
 	@echo "core ci passed"
+
+## ci-gates: every gate of `ci` except the short suite and the coverage floor
+## over it. The root repo's core-ci.yml runs this: there core's short tests run
+## in ci.yml's sharded core shards (scripts/ci/short_test_shards.py, core/K/C),
+## and ci.yml's coverage job merges their profiles into coverage.out and runs
+## coverage-floor. Until 2026-12-08 core-ci ran the whole suite a second time,
+## in one unsharded `go test`, about 34 minutes on a 4-vCPU runner.
+ci-gates: build vet fmt-check fix-check tidy-check archtest exclude-check toolchain-check errcheck-ratchet interface-width pprof-check mocks-check openapi-check web-lint web-test hello-embed-test embed-check version-check script-test
+	@echo "core ci gates passed"
 
 build:
 	go build ./...

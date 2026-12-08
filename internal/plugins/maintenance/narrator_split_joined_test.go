@@ -7,9 +7,11 @@ package maintenance
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/stretchr/testify/require"
 )
 
@@ -288,4 +290,31 @@ func TestSplitJoinedNarrators_BookWithNoAuthorsIsHeld(t *testing.T) {
 	got, err := s.GetNarratorByID(n.ID)
 	require.NoError(t, err)
 	require.NotNil(t, got, "still linked, so not deleted")
+}
+
+// The resume hazard: an apply of limit 2 rewrote one book and was interrupted
+// (its next checkpoint could not be saved). A rewritten book leaves the
+// joined-narrator scope, so a plain re-run would take the NEXT two books, three
+// in all. The resume restores the one it spent and rewrites ONE more.
+func TestSplitJoinedNarrators_AResumedApplyTakesOnlyWhatLimitHasLeft(t *testing.T) {
+	f := newSplitJoinedFixture(t)
+	p := &Plugin{deps: fakeDeps{store: f.s}}
+	rep := &capReporter{}
+	saves := 0
+	resume := runcap.Resume{Save: func(v any) error {
+		if saves++; saves > 1 {
+			return errors.New("the restart")
+		}
+		return rep.Checkpoint(v)
+	}}
+	first, err := p.splitJoinedNarratorsResumed(context.Background(), splitJoinedNarratorsParams{Apply: true, Limit: 2}, rep, resume)
+	require.Error(t, err)
+	require.Equal(t, 1, first.BooksRewritten)
+
+	resumed, err := (&ckptHeadRun{t: t, raw: resumedParams(t, `{"apply":true,"limit":2}`, rep.checkpoint())}).resume()
+	require.NoError(t, err)
+	second, err := p.splitJoinedNarratorsResumed(context.Background(), splitJoinedNarratorsParams{Apply: true, Limit: 2}, rep, resumed)
+	require.NoError(t, err)
+	require.Equal(t, 1, second.BooksRewritten, "limit 2, one spent before the restart")
+	require.Equal(t, 1, second.BooksAffected-second.BooksRewritten, "the third book is left for the next run")
 }

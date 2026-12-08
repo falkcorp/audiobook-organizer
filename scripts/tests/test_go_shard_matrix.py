@@ -141,8 +141,11 @@ def step_block(block: str, name_prefix: str) -> str:
 
 class MatrixScriptTest(unittest.TestCase):
     def test_short_is_every_root_shard_then_the_core_shard(self) -> None:
-        n = sts.SHORT_SHARDS
-        self.assertEqual(gsm.short_shards(), [f"{k}/{n}" for k in range(1, n + 1)] + [f"core/{n}"])
+        n, c = sts.SHORT_SHARDS, sts.CORE_SHARDS
+        self.assertEqual(
+            gsm.short_shards(),
+            [f"{k}/{n}" for k in range(1, n + 1)] + [f"core/{k}/{c}" for k in range(1, c + 1)],
+        )
 
     def test_fixture_matches_the_script_constant(self) -> None:
         n = ftp.SHARDS
@@ -158,6 +161,18 @@ class MatrixScriptTest(unittest.TestCase):
         n = sts.SHORT_SHARDS
         self.assertEqual(
             gsm.coverage_profiles("d"), [f"d/coverage-{k}.out" for k in range(1, n + 1)]
+        )
+
+    def test_woodpecker_fixtures_pr_matrix_matches_the_script(self) -> None:
+        text = (ROOT / ".woodpecker" / "fixtures-pr.yaml").read_text(encoding="utf-8")
+        listed = re.findall(r"^\s+- (\d+/\d+)\s*$", text, re.M)
+        self.assertEqual(listed, gsm.fixture_shards())
+        self.assertRegex(text, r"(?m)^labels:\n  host: u1$")
+
+    def test_core_coverage_profiles_are_one_per_core_shard(self) -> None:
+        self.assertEqual(
+            gsm.core_coverage_profiles("d"),
+            [f"d/coverage-core-{k}.out" for k in range(1, sts.CORE_SHARDS + 1)],
         )
 
     def test_cli_prints_the_coverage_profiles(self) -> None:

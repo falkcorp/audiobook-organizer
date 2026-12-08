@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -45,13 +46,80 @@ func archiveExt() *regexp.Regexp {
 	return regexp.MustCompile(`^\d{8}_\d{6}(\.tar|\.tar\.gz|\.tar\.zst)$`)
 }
 
-// stampOf parses a name's timestamp.
-func stampOf(rest string) (time.Time, bool) {
-	if len(rest) < 15 {
-		return time.Time{}, false
+// stampLayout is the timestamp an archive's name carries after the prefix.
+const stampLayout = "20060102_150405"
+
+// legacyStampSlack is how far a legacy archive's mtime may sit before an
+// instant its name could mean and still count as written at or after it. HEAD
+// takes the name before it writes the file, so on the host that wrote it the
+// mtime is never earlier than the name's instant; the slack absorbs a
+// filesystem that keeps mtimes to two seconds (FAT, exFAT).
+const legacyStampSlack = 2 * time.Second
+
+// legacyCreatedAt is when a legacy-abo/0 archive was made, from its name and
+// its mtime (LEGACY-BACKUP-STAMP-ZONE). HEAD names an archive
+// <prefix><YYYYMMDD_HHMMSS><ext> from time.Now() in the host's zone
+// (internal/backup/backup.go CreateBackup), so the name is a wall clock with no
+// offset. loc is that zone (Options.Location). Each instant the wall clock can
+// mean in loc is a candidate: one through most of the year, two in the
+// fall-back repeated hour, none in the spring-forward gap (no clock read that,
+// so both readings either side of the gap stand in). The mtime chooses among
+// them: the latest candidate not after it (plus legacyStampSlack), because the
+// name is taken before the write and the mtime after it, however long the
+// write ran; when every candidate is after the mtime, the earliest. A zone-only
+// reading cannot order two archives of the repeated hour (01:30 EDT is named
+// 013000, 01:15 EST forty-five minutes later 011500); the mtime can.
+//
+// The mtime only picks among the name's readings, never replaces them: a copy
+// (cp, a restore from elsewhere) resets it to the copy's time, which says
+// nothing of when the archive was made. Such an archive gets its name's one
+// reading in loc, and in a repeated hour or a gap the later reading (an hour
+// late at most). An rsync -a or cp -p copy keeps the mtime and is read exactly.
+// A name that is not a time at all (month 13) gets the mtime.
+func legacyCreatedAt(rest string, mtime time.Time, loc *time.Location) time.Time {
+	if len(rest) < len(stampLayout) {
+		return mtime.UTC()
 	}
-	t, err := time.ParseInLocation("20060102_150405", rest[:15], time.UTC)
-	return t, err == nil
+	wall, err := time.ParseInLocation(stampLayout, rest[:len(stampLayout)], time.UTC)
+	if err != nil {
+		return mtime.UTC()
+	}
+	cands := stampCandidates(wall, loc)
+	pick := cands[0]
+	limit := mtime.Add(legacyStampSlack)
+	for _, c := range cands {
+		if !c.After(limit) {
+			pick = c
+		}
+	}
+	return pick.UTC()
+}
+
+// stampCandidates are the instants, ascending, whose wall clock in loc is
+// wall's (a wall clock parsed as if it were UTC). When no instant has that wall
+// clock (a spring-forward gap) they are its readings at the offsets either side
+// of the gap. Never empty.
+func stampCandidates(wall time.Time, loc *time.Location) []time.Time {
+	var all, valid []time.Time
+	// Every offset in force within a day and a half of the wall clock: wall is
+	// off from any instant it names by at most the zone's offset (<= 14h), so
+	// these probes see the offsets either side of any change near it.
+	for _, probe := range []time.Time{wall.Add(-36 * time.Hour), wall, wall.Add(36 * time.Hour)} {
+		_, off := probe.In(loc).Zone()
+		c := wall.Add(-time.Duration(off) * time.Second)
+		if slices.ContainsFunc(all, c.Equal) {
+			continue
+		}
+		all = append(all, c)
+		if _, at := c.In(loc).Zone(); at == off {
+			valid = append(valid, c)
+		}
+	}
+	if len(valid) > 0 {
+		all = valid
+	}
+	slices.SortFunc(all, func(a, b time.Time) int { return a.Compare(b) })
+	return all
 }
 
 // kindEntry caches the first-entry peek of a file without a manifest sidecar,
@@ -180,10 +248,7 @@ func (s *Svc) describe(name, rest string) (found, bool) {
 		return found{}, false
 	}
 	f := found{Path: p, Bytes: fi.Size()}
-	f.Name, f.Size, f.CreatedAt = name, fi.Size(), fi.ModTime().UTC()
-	if t, ok := stampOf(rest); ok {
-		f.CreatedAt = t
-	}
+	f.Name, f.Size = name, fi.Size()
 	for _, suf := range []string{ChecksumSidecar, ManifestSidecar, VerifySidecar} {
 		if si, err := os.Lstat(p + suf); err == nil && si.Mode().IsRegular() {
 			f.Bytes += si.Size()
@@ -201,7 +266,7 @@ func (s *Svc) describe(name, rest string) (found, bool) {
 		f.ID, f.Format, f.Manifest, f.CreatedAt = m.ArchiveID, FormatMediacore, m, m.CreatedAt
 		f.Provenance = Classify(m, s.o.Keyring, live)
 	} else {
-		f.ID = legacyIDOf(name)
+		f.ID, f.CreatedAt = legacyIDOf(name), legacyCreatedAt(rest, fi.ModTime(), s.o.location())
 		f.Format, f.Provenance = FormatLegacyABO, PreProvenance
 	}
 	f.Verified = readVerify(p + VerifySidecar)

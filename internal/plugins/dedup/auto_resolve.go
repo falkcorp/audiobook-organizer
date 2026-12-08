@@ -12,6 +12,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 )
 
 // autoResolveKind is rule R3's native kind for dedup.auto-resolve.
@@ -19,7 +20,7 @@ const autoResolveKind = tasks.Kind("books.dedup.auto-resolve")
 
 // autoResolveEngine is the one engine call the core makes.
 type autoResolveEngine interface {
-	AutoResolveCertain(ctx context.Context, apply bool, maxMerges, sampleCap int) (dedupengine.AutoResolveResult, error)
+	AutoResolveCertain(ctx context.Context, apply bool, maxMerges, sampleCap int, budget dedupengine.AutoResolveCap) (dedupengine.AutoResolveResult, error)
 }
 
 // autoResolveNativeParams are the native params: HEAD's Apply is the run's mode.
@@ -36,6 +37,9 @@ type autoResolveEnv struct {
 	MaxMerges int
 	SampleCap int
 	Enabled   bool
+	// Resume is what earlier attempts of this run spent of max_merges, and how
+	// to checkpoint more (HEAD: reporter.Checkpoint; native: rc.Checkpoint).
+	Resume runcap.Resume
 }
 
 // autoResolveResult is the native run's result. Report is the dry run's
@@ -70,7 +74,18 @@ func autoResolveCore(ctx context.Context, env autoResolveEnv) (autoResolveResult
 	env.Logger.Info("dedup auto-resolve start",
 		"apply", env.Live, "max_merges", env.MaxMerges, "sample_cap", env.SampleCap)
 
-	res, err := env.Engine.AutoResolveCertain(ctx, env.Live, env.MaxMerges, env.SampleCap)
+	// An apply counts its merges against max_merges over every attempt of the
+	// run: a resume after a restart merges only what the cap has left.
+	var budget dedupengine.AutoResolveCap
+	if env.Live {
+		b := env.Resume.Budget(dedupengine.AutoResolveMaxMerges(env.MaxMerges))
+		if b.Resumed() {
+			env.Logger.Info("dedup auto-resolve resumed: merges already spent against max_merges",
+				"spent", b.Prior(), "max_merges", b.Limit())
+		}
+		budget = b
+	}
+	res, err := env.Engine.AutoResolveCertain(ctx, env.Live, env.MaxMerges, env.SampleCap, budget)
 	if err != nil {
 		env.Logger.Error("dedup auto-resolve error", "error", err)
 		return autoResolveResult{}, fmt.Errorf("auto-resolve: %w", err)
