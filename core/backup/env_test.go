@@ -191,6 +191,9 @@ func (e *env) build() {
 			Admin: admin, Secrets: e.keys, SecretsOwner: gothamOwner,
 		},
 		Clock: e.now,
+		// Legacy archive names are read in a fixed zone, not the machine's:
+		// a test never depends on the TZ of the host running it.
+		Location: time.UTC,
 	}
 	e.rebuild()
 }
