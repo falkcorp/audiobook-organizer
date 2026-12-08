@@ -6,6 +6,7 @@
 package executor
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -65,8 +66,13 @@ func TestDebounceParse_AKindReadsItsOwnParamsShape(t *testing.T) {
 		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 1 || rows[0].Bucket != subjectBucket(clue("glove")) {
 			t.Fatalf("rows after the arrival = %+v, want the glove", rows)
 		}
-		imported := h.seedWaiting("gotham.clues", "", `{"ids":["scarf"]}`)
-		_ = imported
+		// An imported wait exists only before boot (the cutover writes it
+		// offline): seeding it under a live executor lets that executor's
+		// dispatcher release and run it before the reboot sees it.
+		if err := h.x.Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		h.seedWaiting("gotham.clues", "", `{"ids":["scarf"]}`)
 		h = h.reboot(defs, withFlushStart)
 		time.Sleep(4 * time.Second)
 		synctest.Wait()
