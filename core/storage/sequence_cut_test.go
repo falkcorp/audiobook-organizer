@@ -1,5 +1,5 @@
 // file: core/storage/sequence_cut_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 3b7e51c4-92d8-4a60-b1f3-5c0e8a7d2916
 // last-edited: 2026-11-22
 

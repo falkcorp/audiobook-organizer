@@ -1,5 +1,5 @@
 // file: core/backup/stagehook_test.go
-// version: 0.1.0
+// version: 1.0.0
 // guid: 5d9e2a14-7b36-4c80-a1f3-c8e04b7d6a52
 // last-edited: 2026-11-22
 
