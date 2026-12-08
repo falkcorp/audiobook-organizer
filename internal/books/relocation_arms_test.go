@@ -33,15 +33,13 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
 
-// The organize copy's two Deluge arms (F6-03, option b). Before the events flip
-// the single-book organize request called deluge.NotifyDelugeAfterOrganize after
-// its copy. The flip moves that onto the outbox (the copy stages
-// books.book.relocated.v1, books' consumer starts books.deluge.path-update), and
-// stages it only while the tasks switch is on (relocationFollowUpOn), which is
-// off in production until the F5-18 switch commit. With the switch off the
-// request keeps the direct call, so an organize copy behaves as it did before.
-// Both arms follow ONE fact, the store's relocation outbox, which
-// installRelocationOutbox (Register's install) sets only under that predicate.
+// The organize copy's Deluge arm (F6-03). Before the events flip the single-book
+// organize request called deluge.NotifyDelugeAfterOrganize after its copy. The
+// flip moves that onto the outbox (the copy stages books.book.relocated.v1,
+// books' consumer starts books.deluge.path-update). The re-cut on main lands
+// after the F5-18 switch commit turned the tasks flip on for good, so the staged
+// arm is the only one and the direct call is deleted; these cells pin that one
+// copy stages exactly one message and no request reaches Deluge directly.
 //
 // These cells run the real handler over the real store, outbox and organizer
 // service, with a stand-in Deluge web UI that counts core.move_storage calls.
@@ -177,7 +175,7 @@ func newArms(t *testing.T) *arms {
 
 	orgSvc := organizer.NewService(store)
 	orgSvc.SetRelocatingCopyCreator(store) // what the audiobooks KeyOrganize ServiceDef does
-	h := handlers.NewOrganizeHandler(store, organizer.NewPreviewService(store), orgSvc, nil, false)
+	h := handlers.NewOrganizeHandler(store, organizer.NewPreviewService(store), orgSvc, nil)
 	return &arms{store: store, out: ob.Writer("books"), outKS: outKS, h: h, moves: newMovesStub(t), root: root}
 }
 
@@ -247,81 +245,51 @@ func (a *arms) organize(t *testing.T, id string) map[string]any {
 	return body
 }
 
-// installLikeRegister runs Register's install of the relocation outbox with the
-// tasks switch in the given state.
-func (a *arms) installLikeRegister(t *testing.T, tasksOn bool) {
+// installLikeRegister runs Register's install of the relocation outbox.
+func (a *arms) installLikeRegister(t *testing.T) {
 	t.Helper()
-	t.Cleanup(SetTasksFlipForTest(tasksOn))
-	installRelocationOutbox(a.store, a.out)
-}
-
-// TestOrganizeCopy_ExactlyOneDelugeArm: for one single-book organize copy, in
-// both switch states, exactly one arm moves the original's torrents. Off: the
-// direct call sends the one Active torrent to Deluge and nothing is staged (no
-// relay and no executor are involved). On: one message is staged, keyed by the
-// original and naming the copy, and the direct call sends nothing. "Not both"
-// and "not neither" are asserted separately, so a failure names which broke.
-func TestOrganizeCopy_ExactlyOneDelugeArm(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		tasksOn    bool
-		wantStaged int
-		wantDirect int
-	}{
-		{"tasks switch off: the direct call, nothing staged", false, 0, 1},
-		{"tasks switch on: one staged message, no direct call", true, 1, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := newArms(t)
-			a.installLikeRegister(t, tc.tasksOn)
-			orig := a.book(t, "Knightfall", filepath.Join(t.TempDir(), "newbooks", "Knightfall.mp3"))
-
-			body := a.organize(t, orig.ID)
-			if body["original_book_id"] != orig.ID || body["book_id"] == orig.ID {
-				t.Fatalf("this was not an organize copy of %s: %v", orig.ID, body)
-			}
-
-			staged, direct := a.staged(t), int(a.moves.moves.Load())
-			if staged+direct > 1 {
-				t.Errorf("BOTH arms ran for one organize copy (staged %d, direct %d): the original's torrents move twice", staged, direct)
-			}
-			if staged+direct == 0 {
-				t.Errorf("NEITHER arm ran for one organize copy: the original's torrents never move")
-			}
-			if staged != tc.wantStaged {
-				t.Errorf("staged books.book.relocated.v1 = %d, want %d", staged, tc.wantStaged)
-			}
-			if direct != tc.wantDirect {
-				t.Errorf("direct NotifyDelugeAfterOrganize move_storage calls = %d, want %d", direct, tc.wantDirect)
-			}
-		})
+	if !installRelocationOutbox(a.store, a.out) {
+		t.Fatal("installRelocationOutbox installed nothing with both flips on")
 	}
 }
 
-// TestOrganizeInPlace_MovesNoTorrentInEitherState: an in-place organize keeps
-// its pre-flip behaviour, no Deluge call and nothing staged, whatever the
-// switch says (todo 9351f44a5 asks whether it should move torrents; it does
-// not).
-func TestOrganizeInPlace_MovesNoTorrentInEitherState(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		tasksOn bool
-	}{{"tasks switch off", false}, {"tasks switch on", true}} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := newArms(t)
-			a.installLikeRegister(t, tc.tasksOn)
-			// Inside RootDir but not at the computed target: the organizer renames it
-			// where it stands.
-			orig := a.book(t, "Year One", filepath.Join(a.root, "misfiled", "Year One.mp3"))
+// TestOrganizeCopy_StagesOneFollowUpAndCallsNoDeluge: one single-book organize
+// copy stages one message, keyed by the original and naming the copy, and the
+// request itself sends nothing to Deluge (the deleted direct arm would move the
+// original's torrents a second time). No relay and no executor are involved.
+func TestOrganizeCopy_StagesOneFollowUpAndCallsNoDeluge(t *testing.T) {
+	a := newArms(t)
+	a.installLikeRegister(t)
+	orig := a.book(t, "Knightfall", filepath.Join(t.TempDir(), "newbooks", "Knightfall.mp3"))
 
-			body := a.organize(t, orig.ID)
-			if _, copied := body["original_book_id"]; copied {
-				t.Fatalf("this was an organize copy, not an in-place organize: %v", body)
-			}
-			if staged, direct := a.staged(t), int(a.moves.moves.Load()); staged != 0 || direct != 0 {
-				t.Errorf("in-place organize moved torrents: staged %d, direct %d, want 0 and 0", staged, direct)
-			}
-		})
+	body := a.organize(t, orig.ID)
+	if body["original_book_id"] != orig.ID || body["book_id"] == orig.ID {
+		t.Fatalf("this was not an organize copy of %s: %v", orig.ID, body)
+	}
+	if staged := a.staged(t); staged != 1 {
+		t.Errorf("staged books.book.relocated.v1 = %d, want 1", staged)
+	}
+	if direct := int(a.moves.moves.Load()); direct != 0 {
+		t.Errorf("the request made %d direct core.move_storage call(s), want 0: the staged follow-up is the only arm", direct)
+	}
+}
+
+// TestOrganizeInPlace_MovesNoTorrent: an in-place organize keeps its pre-flip
+// behaviour, no Deluge call and nothing staged (todo 9351f44a5 asks whether it
+// should move torrents; it does not).
+func TestOrganizeInPlace_MovesNoTorrent(t *testing.T) {
+	a := newArms(t)
+	a.installLikeRegister(t)
+	// Inside RootDir but not at the computed target: the organizer renames it
+	// where it stands.
+	orig := a.book(t, "Year One", filepath.Join(a.root, "misfiled", "Year One.mp3"))
+
+	body := a.organize(t, orig.ID)
+	if _, copied := body["original_book_id"]; copied {
+		t.Fatalf("this was an organize copy, not an in-place organize: %v", body)
+	}
+	if staged, direct := a.staged(t), int(a.moves.moves.Load()); staged != 0 || direct != 0 {
+		t.Errorf("in-place organize moved torrents: staged %d, direct %d, want 0 and 0", staged, direct)
 	}
 }
 
@@ -331,24 +299,20 @@ type recordingSetter struct{ installs int }
 func (s *recordingSetter) SetRelocationOutbox(outbox.Writer) { s.installs++ }
 
 // TestInstallRelocationOutbox_FollowsTheRelocationPredicate: the install is the
-// follow-up's one predicate (relocationFollowUpOn) and a core outbox. Off, or
-// with no outbox, nothing is installed, so the organize copy's direct arm runs;
-// on, it is installed and the staged arm replaces it.
+// follow-up's one predicate (relocationFollowUpOn, on for good) and a core
+// outbox: with no outbox nothing is installed (and Register's wiring check then
+// refuses the boot).
 func TestInstallRelocationOutbox_FollowsTheRelocationPredicate(t *testing.T) {
 	someWriter := (*outbox.Outbox)(nil).Writer("books") // non-zero; never used by the recorder
 	for _, tc := range []struct {
 		name      string
-		tasksOn   bool
 		out       outbox.Writer
 		installed bool
 	}{
-		{"tasks switch off", false, someWriter, false},
-		{"tasks switch on, no core outbox", true, outbox.Writer{}, false},
-		{"tasks switch off, no core outbox", false, outbox.Writer{}, false},
-		{"tasks switch on", true, someWriter, true},
+		{"no core outbox", outbox.Writer{}, false},
+		{"a core outbox", someWriter, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Cleanup(SetTasksFlipForTest(tc.tasksOn))
 			rec := &recordingSetter{}
 			if got := installRelocationOutbox(rec, tc.out); got != tc.installed || (rec.installs == 1) != tc.installed || rec.installs > 1 {
 				t.Fatalf("installRelocationOutbox = %v with %d install(s), want installed=%v", got, rec.installs, tc.installed)
@@ -362,7 +326,7 @@ func TestInstallRelocationOutbox_FollowsTheRelocationPredicate(t *testing.T) {
 // so the call sites are pinned from the source. Register calls
 // installRelocationOutbox, and no other non-test code in this package calls
 // SetRelocationOutbox (which would install the outbox outside the predicate, and
-// make the organize copy stage while the tasks switch is off).
+// make the organize copy stage outside the follow-up's predicate).
 func TestRelocationFollowUp_RegisterInstallsOnlyThroughThePredicate(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

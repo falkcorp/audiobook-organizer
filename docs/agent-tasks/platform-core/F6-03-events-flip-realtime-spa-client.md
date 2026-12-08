@@ -82,7 +82,8 @@ tell the coordinator.
    - list `books.deluge.book-relocated` in `Manifest.OutboxConsumers` and register it through `Registrar.OutboxHandler`
    - delete the `handleBookRelocated` placeholder; `NotifyDelugeAfterOrganize` (one caller,
      `internal/server/handlers/organize.go:428`, plus the re-export at `internal/server/deluge_integration.go:43-48`)
-     STAYS as the switch-off fallback and goes with the F5-18 tasks-switch commit
+     STAYED as the switch-off fallback until the F5-18 tasks-switch commit; that commit is on main, so the
+     re-cut flip deletes it (and its re-export) with the switch-off arm
    - write `TestRelocationFollowUpDurable`, pinning `Live()` (m5)
    - queued minors: m1 (`ResumeFromZero` plus a retryable `MoveStorage`), m2 (unused `from_path`/`to_path` in the payload),
      m4 (O(N^2) `stageFold` decodes). m2 and m4 are slice G1, after #4798 merges; m1 and m5 belong to the flip.
@@ -245,7 +246,7 @@ F4-08's module SDK has `Registrar.Topics`, `Registrar.Subscribe` and `Deps.Event
    `books.deluge.book-relocated` in `Manifest.OutboxConsumers` registered through `Registrar.OutboxHandler`
    (`outbox.ConsumeIntoTask` with `Live()` onto `books.deluge.path-update` or its 05-download successor), m1
    (`ResumeFromZero`, retryable `MoveStorage`) and m5 (the `Live()` pin); it deletes the `handleBookRelocated` placeholder
-   (`NotifyDelugeAfterOrganize` stays as the switch-off fallback and goes with the F5-18 tasks-switch commit), so the relocation follow-up becomes durable for the first time. The version-swap and
+   (`NotifyDelugeAfterOrganize` was the switch-off fallback; with the F5-18 tasks switch on for good the re-cut flip deletes it), so the relocation follow-up becomes durable for the first time. The version-swap and
    import moves stay in-process (Deluge-moves ruling).
 4. **Delete** hub A, `/api/events` and its gin route and compression exclusion, and `internal/realtime` (04 key: F6 move
    `internal/realtime` → `mediacore/realtime`); delete `internal/itunes/service`'s `Realtime *realtime.EventHub` field (it is never set, blocker 5) with the layering entries it justified.
@@ -334,8 +335,8 @@ grep -rnE 'OutboxConsumers +\[\]|\) OutboxHandler\(' core/module/ | wc -l       
    mapping of blocker 4 (delete `scan.auto_triggered`, `system.status` and the dead `operation.*` listeners).
 4. The durable relocation wiring only (#4798 staged it): `SetRelocationOutbox` before the store takes writes, the outbox
    storage owner, the consumer in `Manifest.OutboxConsumers` through `Registrar.OutboxHandler` with `Live()`, m1 and m5;
-   delete `handleBookRelocated` (`NotifyDelugeAfterOrganize` and its re-export stay as the switch-off fallback until the
-   F5-18 tasks-switch commit). Keep the version-swap and import moves
+   delete `handleBookRelocated` (`NotifyDelugeAfterOrganize` and its re-export were the switch-off fallback until the
+   F5-18 tasks-switch commit; the re-cut flip deletes them). Keep the version-swap and import moves
    (Deluge-moves ruling).
 5. Delete hub A, `internal/realtime`, `/api/events` (the route at `server_lifecycle.go:2820`, the `:2712` exclusion, the
    manifest row `legacy_manifest.go:294`, `EventStreamer` with its mock and `.mockery.yaml` entry, `HandleEvents`, and
