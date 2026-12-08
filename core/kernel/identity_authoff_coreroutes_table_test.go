@@ -24,8 +24,9 @@ package kernel
 // (auth_disabled_remote), which the posture tests pin. Every row therefore has
 // one Want, held in all three postures.
 //
-// No backup, health, log, task, updater or event route is mounted by the
-// identity boot at this base, so 05-rbac 4.11 (b) and (c) have no cells; a
+// No backup, log, task, updater or event route is mounted by the identity
+// boot at this base (health's are, F8-04a), so 05-rbac 4.11 (b) and (c) have
+// no cells; a
 // route mounted later without a row here fails TestAuthOffCoreRoutes_
 // EveryCoreRouteHasARow, which is how those clauses get their rows.
 
@@ -108,6 +109,9 @@ const (
 	clReview        = "05-rbac 7.1 (acknowledge each restore_admins_review holder: an interactive core:admin session, audited core.role.review_admin) and 4.11 bullet 1: core:admin is AuthRequired and the route carries Guards.Interactive; Interactive refuses first"
 	clSettings      = "05-config 1.3.7 (cited by confighttp/routes.go): settings keep their auth-off reach, AnyAuthenticated with the per-section and per-key checks inside the handler"
 	clProtect       = "05-config 1.3.7 and 05-authn 4.11 (SEC4-8): the auth-disabled principal changes any key below ProtectAdmin and none at or above it; core.auth.mode is never changed by it"
+	clSystemManage  = "05-health 5H.3.3 (core:system.manage) and 05-rbac 4.11 bullet 1: core:system.manage is AuthRequired, so the auth-disabled checker never holds it and the route answers 403 interactive_required (F4-08 ruling G5(a))"
+	clSystemStatus  = "05-health 5H.3.3 (GET /system/status, core:system.status, the /readyz body for an authenticated caller) and 05-rbac 4.11 bullet 1: core:system.status is ClassView and neither AuthRequired nor Sensitive, so the auth-disabled checker holds it"
+	clDiagDownload  = "05-health 5H.5 (the bundle download needs the user's own interactive sign-in, SEC2-13) and 05-rbac 4.11 (a): Guards.Interactive refuses the non-interactive auth-disabled principal first"
 	clUIReport      = "07 7.5.2 (AnyAuthenticated, no guard; uihttp/uihttp.go 101-106): the shell of an auth-off install still reports, a report is not a credential change"
 	// clBeyond is the one cell no clause lists: GET /users/invites. 05-authn 4.13
 	// has no row for it and 05-rbac 4.11 (a)-(d) do not name it; authhttp's
@@ -120,6 +124,14 @@ const (
 // row per route, plus named variants of PATCH /settings for the keys the
 // auth-disabled principal must not change.
 var offCoreRows = []offRow{
+	// ---- health (F8-04a: /livez and /readyz Public infra, the rest on core's group) ----
+	{Route: "GET /livez", Want: offAllow, Clause: clPublic},
+	{Route: "GET /readyz", Want: offAllow, Clause: clPublic},
+	{Route: "GET /api/core/v1/health", Want: offDeny, Code: "interactive_required", Clause: clSystemManage},
+	{Route: "GET /api/core/v1/system/info", Want: offDeny, Code: "interactive_required", Clause: clSystemManage},
+	{Route: "GET /api/core/v1/system/status", Want: offAllow, Clause: clSystemStatus},
+	{Route: "POST /api/core/v1/diagnostics", Want: offDeny, Code: "interactive_required", Clause: clSystemManage},
+	{Route: "GET /api/core/v1/diagnostics/{run}", Want: offDeny, Code: "interactive_required", Clause: clDiagDownload},
 	// ---- the shell, modules and documents ------------------------------------
 	{Route: "GET /api/core/v1/modules", Want: offAllow, Clause: clAnyAuth},
 	{Route: "GET /api/core/v1/openapi/{file}", Want: offAllow, Clause: clOpenAPI},

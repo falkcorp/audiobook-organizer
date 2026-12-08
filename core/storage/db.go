@@ -591,9 +591,26 @@ func (db *DB) Legacy(owner Owner) (LegacyRange, bool) {
 // the WAL and closes the engine (§5S.4 "App.Run ends"). Every handle fails
 // with ErrClosed afterwards. On a drain timeout the engine stays open and
 // the error says so; Close may be called again.
-func (db *DB) Close() error {
+func (db *DB) Close() error { return db.CloseWithin(0) }
+
+// CloseWithin is Close with the lease drain bounded by max as well as by
+// core.storage.close_timeout: the shorter of the two, so a caller under a
+// shutdown budget never waits past it (06 §6.5.2; core.storage.close_timeout
+// defaults to 30 s against a 25 s budget). max <= 0 is Close's bound alone.
+// What happens on a drain timeout is Close's.
+func (db *DB) CloseWithin(max time.Duration) error {
+	d := closeBound(db.set.closeTimeout, max)
 	db.closed.Store(true)
-	return db.labelled(labelClose, func() error { return db.engine().Close(db.set.closeTimeout) })
+	return db.labelled(labelClose, func() error { return db.engine().Close(d) })
+}
+
+// closeBound is the lease drain's bound: closeTimeout (0 = the engine's 30 s
+// default), lowered to max when max is positive and shorter.
+func closeBound(closeTimeout, max time.Duration) time.Duration {
+	if max > 0 && (closeTimeout <= 0 || max < closeTimeout) {
+		return max
+	}
+	return closeTimeout
 }
 
 // commitStripes locks the stripes of the absolute keys (or all of them) in

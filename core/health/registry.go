@@ -7,6 +7,7 @@ package health
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -213,6 +214,37 @@ func NewRegistryWith(o Options) *Registry {
 	r.metrics.attach(r)
 	r.observed.Store(o.Metrics != nil)
 	return r
+}
+
+// AttachMetrics gives a registry built without Options.Metrics its series
+// (§5H.8): the kernel builds the registry at P4c, before P5 builds the metrics
+// Provider NewMetrics registers on. From here every check, readiness change
+// and startup step is recorded on m as if m had been passed to
+// NewRegistryWith. It is refused once the registry has metrics, while its
+// checks or heartbeat run (their goroutines read the field), and for a nil m;
+// nothing changes then.
+func (r *Registry) AttachMetrics(m *Metrics) error {
+	if m == nil {
+		return errors.New("health: AttachMetrics needs the metrics")
+	}
+	r.mu.Lock()
+	switch {
+	case r.metrics != nil:
+		r.mu.Unlock()
+		return errors.New("health: the registry already records metrics")
+	case r.runCtx != nil || r.beating.Load():
+		r.mu.Unlock()
+		return errors.New("health: AttachMetrics after the checks started")
+	}
+	r.metrics = m
+	r.mu.Unlock()
+	// pubMu is taken alone: afterChange holds it while it reads Ready under mu.
+	r.pubMu.Lock()
+	r.observed.Store(true)
+	r.pubMu.Unlock()
+	m.attach(r)
+	r.afterChange()
+	return nil
 }
 
 // cfg is the current timings with defaults applied.

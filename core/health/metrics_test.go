@@ -134,3 +134,38 @@ func TestHealthMetrics_AttachRacesCollection(t *testing.T) {
 		t.Error("component_status is not served after a registry attached")
 	}
 }
+
+// TestRegistry_AttachMetrics: a registry built without metrics records the
+// series once AttachMetrics gives it them (the kernel's P4c registry, P5's
+// Provider); a second attach, a nil one and one after the checks started are
+// refused.
+func TestRegistry_AttachMetrics(t *testing.T) {
+	p, m := newMetrics(t)
+	r := health.NewRegistry()
+	if _, err := r.Register(health.Check{ID: "wayne.batcave", Readiness: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AttachMetrics(nil); err == nil {
+		t.Fatal("AttachMetrics(nil) succeeded")
+	}
+	if err := r.AttachMetrics(m); err != nil {
+		t.Fatal(err)
+	}
+	got, err := metricstest.Gather(p.Gatherer(), "mediacore_health_ready")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("mediacore_health_ready after AttachMetrics = %v, want the one series", got)
+	}
+	if err := r.AttachMetrics(m); err == nil {
+		t.Error("a second AttachMetrics succeeded")
+	}
+	r2 := health.NewRegistry()
+	stop := r2.StartChecks(context.Background())
+	defer stop()
+	_, m2 := newMetrics(t)
+	if err := r2.AttachMetrics(m2); err == nil {
+		t.Error("AttachMetrics after StartChecks succeeded")
+	}
+}

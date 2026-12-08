@@ -359,6 +359,13 @@ type Kernel struct {
 	auditSc         *metrics.Scope // "<namespace>.audit"
 	healthReg       *health.Registry
 	reporters       kernelReporters
+	// healthSup is the supervisor Run step (3a) built (health_wire.go):
+	// the heartbeat's watchdog ping and the stop's STOPPING=1. healthStop
+	// ends the checks and the heartbeat; healthMu guards it, because
+	// closeCore may run on another goroutine than Run.
+	healthSup  *health.Supervisor
+	healthMu   sync.Mutex
+	healthStop func()
 	// startup is the startup table (startup_table.go), built before P0 with
 	// the core rows, attached to healthReg at P4c, handed to modules as
 	// Deps.Startup at P6 and given their rows at P7; nil in Describe.

@@ -307,6 +307,66 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/core/v1/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enqueue a diagnostics bundle
+         * @description Body (optional) {sections?: ["<moduleID>.<name>", ...]}; no sections means every section the caller may read. 202 {run_id}: the bundle is built as a task, never on this request, and fetched with GET /diagnostics/{run}.
+         */
+        post: operations["core_startDiagnostics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/diagnostics/{run}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a diagnostics bundle
+         * @description Needs core:system.manage and the user's own interactive sign-in (not an API key or a delegated session), and the caller must be the run's actor or hold core:admin (404 otherwise). Sections the caller's current permissions no longer satisfy are left out and listed. 409 bundle_not_ready while the run has no file; 410 bundle_expired once the file is pruned. Audited as core.diagnostics.download before the stream starts.
+         */
+        get: operations["core_downloadDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read every component's state
+         * @description The full snapshot: each component's status, reason token, redacted detail text and last check duration. Operator data, so it needs core:system.manage and a credential.
+         */
+        get: operations["core_getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/core/v1/me": {
         parameters: {
             query?: never;
@@ -606,6 +666,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/core/v1/system/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the host and process facts */
+        get: operations["core_getSystemInfo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/core/v1/system/logs": {
         parameters: {
             query?: never;
@@ -618,6 +695,26 @@ export type paths = {
          * @description Filters: level (debug, info, warn or error: that level and above; default debug), module, since and until (RFC 3339; since is inclusive, until exclusive; since after until is 422), q (a case-insensitive substring of the message). cursor is the next_cursor of a previous page; a cursor the journal did not issue is 400 invalid_cursor. limit defaults to 50 and is clamped to 1 to 1000. A caller without core:users.view is not served a record a module flags as naming another user's data, and sees user_id blank on the records it is served. With authentication disabled the route answers 403 interactive_required.
          */
         get: operations["core_listSystemLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read readiness
+         * @description The /readyz body for an authenticated caller: {ready, not_ready[]} with fixed tokens only.
+         */
+        get: operations["core_getSystemStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1327,6 +1424,50 @@ export type components = {
             message: string;
             reset_id: string;
         };
+        "core.healthResponse": {
+            app: string;
+            components: null | {
+                at?: string;
+                critical: boolean;
+                detail?: string;
+                duration_ms: number;
+                id: string;
+                reason?: string;
+                status: string;
+            }[];
+            live: boolean;
+            ready: boolean;
+            startup_degraded: null | string[];
+            version: string;
+        };
+        "core.Info": {
+            app: string;
+            arch: string;
+            commit: string;
+            container: boolean;
+            go_version: string;
+            gomaxprocs: number;
+            goroutines: number;
+            memory: {
+                heap_alloc: number;
+                heap_sys: number;
+                host_available: number;
+                host_total: number;
+                num_gc: number;
+                rss: number;
+                sys: number;
+            };
+            num_cpu: number;
+            os: string;
+            process_uptime_ns: number;
+            roots: null | {
+                free_bytes: number;
+                name: string;
+                total_bytes: number;
+            }[];
+            system_uptime_ns: number;
+            version: string;
+        };
         "core.InviteAccept": {
             password: string;
             token: string;
@@ -1695,10 +1836,20 @@ export type components = {
             password: string;
             username: string;
         };
+        "core.startRequest": {
+            sections?: null | string[];
+        };
+        "core.startResponse": {
+            run_id: string;
+        };
         "core.Status": {
             auth_disabled: boolean;
             has_users: boolean;
             setup_required: boolean;
+        };
+        "core.StatusPayload": {
+            not_ready: null | string[];
+            ready: boolean;
         };
         "core.TempLoginConsume": {
             new_password?: string;
@@ -2275,6 +2426,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["core.SessionOpened"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_startDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["core.startRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.startResponse"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_downloadDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_getHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.healthResponse"];
                 };
             };
             /** @description Problem */
@@ -2950,6 +3192,35 @@ export interface operations {
             };
         };
     };
+    core_getSystemInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.Info"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
     core_listSystemLogs: {
         parameters: {
             query?: {
@@ -2974,6 +3245,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["core.CursorPage_RecordView"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_getSystemStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.StatusPayload"];
                 };
             };
             /** @description Problem */

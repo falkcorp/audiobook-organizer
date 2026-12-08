@@ -57,13 +57,13 @@ type kernelReporters struct {
 // core.secrets on it. core.storage's first Result is its probe's: Up when
 // the engine answers, Down with engine_ping_failed when it does not (an
 // error is returned only when the registration itself fails). core.secrets
-// starts Up. F2-16's boot calls this once the store is open; it exposes
-// nothing on app.App, and the probe is not scheduled (F8).
-func buildHealth(store enginePinger) (*health.Registry, kernelReporters, error) {
+// starts Up. The boot calls this at P4c with healthOptions (core.health.*);
+// Run step (3a) schedules the probes (health_wire.go).
+func buildHealth(store enginePinger, o health.Options) (*health.Registry, kernelReporters, error) {
 	if store == nil {
 		return nil, kernelReporters{}, errors.New("kernel: health: core.storage needs the open store")
 	}
-	reg := health.NewRegistry()
+	reg := health.NewRegistryWith(o)
 	var rep kernelReporters
 	var err error
 	if rep.Storage, err = reg.Register(health.Check{

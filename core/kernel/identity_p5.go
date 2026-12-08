@@ -18,6 +18,7 @@ import (
 
 	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
@@ -333,6 +334,12 @@ func (k *Kernel) identityConsume(ctx context.Context) error {
 		return joined(probs)
 	}
 	k.events.freeze()
+	// The registry publishes core.system.status.v1 (coreTopics) on every
+	// readiness change from here: the catalog is frozen, so the topic is
+	// declared and the publish is accepted.
+	if k.healthReg != nil {
+		k.healthReg.SetStatusPublisher(health.PublishStatus(k.events.bus))
+	}
 	if err := id.svc.RBAC.CommitSeeds(ctx); err != nil {
 		return fmt.Errorf("kernel: identity: seed roles: %w", err)
 	}
