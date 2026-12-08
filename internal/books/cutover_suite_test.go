@@ -1,7 +1,7 @@
 // file: internal/books/cutover_suite_test.go
-// version: 1.2.1
+// version: 1.2.3
 // guid: 6a1f3c8e-2d47-4b95-8e0a-7c5d9b2f4e16
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package books
 
@@ -348,6 +348,12 @@ func manifestSteps(man module.Manifest) ([]cutoverStep, error) {
 	var data []datamigrate.DataMigration
 	if man.Cutover != nil {
 		for _, d := range man.Cutover(shapeImporters()) {
+			if !d.Cutover && d.ID == cutover.TasksActivityRewriteID {
+				// M4's activity rewrite registers with the data steps but is no
+				// cutover step (cutover.Flip.InPlace): an in-place rewrite of rows
+				// that stay books' read-write claim, outside the count rule.
+				continue
+			}
 			if !d.Cutover {
 				return nil, fmt.Errorf("Manifest.Cutover returns %s, whose Cutover flag is unset: the count rule assumes a cutover step's contract (§5S.3.13)", d.ID)
 			}
@@ -384,11 +390,20 @@ func manifestSteps(man module.Manifest) ([]cutoverStep, error) {
 
 // otherDataMigrations are the IDs of man's data migrations that are not
 // cutover steps: their records may appear in a boot too (completionProblems).
+// That includes the in-place steps Manifest.Cutover returns beside the cutover
+// ones (M4's activity rewrite, which manifestSteps leaves out).
 func otherDataMigrations(man module.Manifest) map[string]bool {
 	out := map[string]bool{}
 	for _, d := range man.DataMigrations {
 		if !d.Cutover {
 			out[d.ID] = true
+		}
+	}
+	if man.Cutover != nil {
+		for _, d := range man.Cutover(shapeImporters()) {
+			if !d.Cutover {
+				out[d.ID] = true
+			}
 		}
 	}
 	return out
@@ -1021,7 +1036,8 @@ type storeScan struct {
 	Quarantine     []quarantineRecord
 	// storageRows are storage's own records (c/storage/: the data
 	// migrations' state and reports, the level stamps), kept at every size:
-	// storage's keyspace holds tens of rows, not a family's thousands.
+	// without its quarantine records (Quarantine), storage's keyspace holds
+	// tens of rows, not a family's thousands.
 	storageRows map[string][]byte
 	// coreIdentity are core's identity records (c/auth/, c/rbac/), where M3
 	// writes, and identityRows HEAD's user and OAuth identity rows (u:,
@@ -1237,13 +1253,17 @@ func (s *storeScan) add(fi familyIndex, spec scanSpec, key, val []byte) {
 		for _, tok := range keyTokens(key) {
 			s.coreTokens[tok] = true
 		}
-		if bytes.HasPrefix(key, []byte(storageKeyspace)) {
+		quarantine := bytes.HasPrefix(key, []byte("c/storage")) && bytes.Contains(key, []byte("quarantine"))
+		if bytes.HasPrefix(key, []byte(storageKeyspace)) && !quarantine {
+			// Quarantine records are decoded into Quarantine below, not kept
+			// whole: a cutover can write one per Source row (a production-shaped
+			// store's millions of orphaned log rows), and each carries the row.
 			s.storageRows[string(key)] = slices.Clone(val)
 		}
 		if bytes.HasPrefix(key, []byte(coreAuthKeyspace)) || bytes.HasPrefix(key, []byte(coreRBACKeyspace)) {
 			s.coreIdentity[string(key)] = slices.Clone(val)
 		}
-		if bytes.HasPrefix(key, []byte("c/storage")) && bytes.Contains(key, []byte("quarantine")) {
+		if quarantine {
 			if q, ok := decodeQuarantine(val); ok {
 				s.Quarantine = append(s.Quarantine, q)
 				qk := string(q.Key)
@@ -2013,7 +2033,9 @@ func runCutover(t *testing.T, c corpus) *cutoverResult {
 	had := checkpoints(t, work)
 	man := cutoverBoot(t, work)
 	steps := registeredCutoverSteps(t, man)
-	small := c.name != "shaped"
+	// A production-shaped store (either generator's) is millions of keys: its
+	// rows are not kept whole, twice over, beside the digests.
+	small := c.name != "shaped" && c.name != shapedGeneratedCorpus
 	spec := scanSpec{steps: steps, shared: shared, keepRows: small, plain: len(steps) == 0}
 	cp, problem := upgradeCheckpoint(len(steps), had, checkpoints(t, work))
 	r := &cutoverResult{

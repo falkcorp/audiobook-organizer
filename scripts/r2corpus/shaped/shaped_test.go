@@ -1,7 +1,7 @@
 // file: scripts/r2corpus/shaped/shaped_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: bb85c2f2-9e0b-4a55-8565-9d59d2d8125f
-// last-edited: 2026-11-10
+// last-edited: 2026-12-07
 
 //go:build r2corpus_shaped
 
@@ -513,5 +513,67 @@ func TestGenerateNeverClonesARowOutOfItsCutoverRange(t *testing.T) {
 	}
 	if n != 27 {
 		t.Errorf("%d generated idx: rows, want 27", n)
+	}
+}
+
+// TestOwnedFamilyClonesBelongToStageOneRuns: the clones of a run's log lines
+// are keyed under runs stage 1 holds, spread over all of them, never under a
+// fresh ID (a row of no run, which the tasks cutover quarantines row by row;
+// the generated cell had 4.4 million of them where production has tens of
+// thousands), and never under a run the generator itself writes.
+func TestOwnedFamilyClonesBelongToStageOneRuns(t *testing.T) {
+	path := seedStore(t)
+	db, err := pebble.Open(path, &pebble.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run0 := fmt.Sprintf("01J9ZRUN0000000000%08d", 0)
+	for _, k := range []string{"opv2:log:" + run0 + ":1700000000000000000", "opv2:log:" + run0 + ":1700000000000000001:2"} {
+		if err := db.Set([]byte(k), []byte(`{"OperationID":"`+run0+`","Level":"info","Message":"Gotham sleeps","Attrs":"{}","CreatedAt":"2026-01-01T00:00:00Z"}`), pebble.Sync); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fams := []family{
+		{Prefix: "opv3:run:", Keys: 44, RawKeyBytes: 44 * 34, RawValueBytes: 44 * 300},
+		{Prefix: "opv2:log:", Keys: 202, RawKeyBytes: 202 * 67, RawValueBytes: 202 * 270},
+	}
+	if _, err := generate(path, "", fams, 1, 3); err != nil {
+		t.Fatal(err)
+	}
+	db, err = pebble.Open(path, &pebble.Options{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	stage1 := map[string]bool{}
+	for i := 0; i < 4; i++ {
+		stage1[fmt.Sprintf("01J9ZRUN0000000000%08d", i)] = true
+	}
+	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte("opv2:log:"), UpperBound: []byte("opv2:log;")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer it.Close()
+	per := map[string]int{}
+	n := 0
+	for it.First(); it.Valid(); it.Next() {
+		n++
+		owner, rest, _ := strings.Cut(strings.TrimPrefix(string(it.Key()), "opv2:log:"), ":")
+		if !stage1[owner] {
+			t.Errorf("%s is keyed under %q, not a stage-1 run", it.Key(), owner)
+		}
+		if !strings.HasPrefix(rest, suffixLead) && !strings.HasPrefix(rest, "17") {
+			t.Errorf("%s: the part after the run is %q, neither a stage-1 time nor a generated suffix", it.Key(), rest)
+		}
+		per[owner]++
+	}
+	if n != 202 {
+		t.Errorf("%d opv2:log: rows, want 202", n)
+	}
+	if len(per) != len(stage1) {
+		t.Errorf("the clones are under %d runs, want all %d stage-1 runs: %v", len(per), len(stage1), per)
 	}
 }

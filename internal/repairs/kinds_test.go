@@ -1,7 +1,7 @@
 // file: internal/repairs/kinds_test.go
-// version: 1.3.2
+// version: 1.3.3
 // guid: 7d2e9a40-5c1b-4f86-b3a7-0e4d8c6a1f52
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -29,7 +29,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // The real executor lives in core/internal/executor, which the root module may
@@ -114,9 +113,16 @@ func (w *fakeTaskWriter) RowApplied(_ context.Context, id string) (bool, error) 
 	return w.marked[id], nil
 }
 
-// scopes resolves the two atoms the tests use.
+// testRouteScopes is what testScopes resolves library.view (RouteGate) to: books'
+// two scopes for it, in the atom table's order.
+var testRouteScopes = []rbac.Permission{"books:view", "core:tasks.view"}
+
+// scopes resolves the atoms the tests use: the two fixer atoms and the route
+// gate every kind's read rule also needs.
 func testScopes(atom auth.Permission) ([]rbac.Permission, bool) {
 	switch atom {
+	case RouteGate:
+		return testRouteScopes, true
 	case auth.PermLibraryEditMetadata:
 		return []rbac.Permission{"books:edit"}, true
 	case auth.PermUsersManage:
@@ -340,14 +346,14 @@ func TestRepairsKinds_PlanRefusesWithoutGuardOrOnBadRows(t *testing.T) {
 type dupRowFixer struct{ *trimFixer }
 
 func (dupRowFixer) ID() string { return "dup-rows" }
-func (dupRowFixer) Plan(context.Context, json.RawMessage, registry.Reporter) ([]Row, error) {
+func (dupRowFixer) Plan(context.Context, json.RawMessage, Reporter) ([]Row, error) {
 	return []Row{{RowID: "x"}, {RowID: "x"}}, nil
 }
 
 type emptyPlanFixer struct{ *trimFixer }
 
 func (emptyPlanFixer) ID() string { return "empty-plan" }
-func (emptyPlanFixer) Plan(context.Context, json.RawMessage, registry.Reporter) ([]Row, error) {
+func (emptyPlanFixer) Plan(context.Context, json.RawMessage, Reporter) ([]Row, error) {
 	return nil, nil
 }
 
@@ -653,7 +659,7 @@ type retryFixer struct {
 }
 
 func (f *retryFixer) ID() string { return "retry-later" }
-func (f *retryFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *retryFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	fresh, err := f.trimFixer.Replan(ctx, p, planned, rep)
 	if err != nil || !f.retry.Load() {
 		return fresh, err
@@ -707,7 +713,7 @@ func TestRepairsKinds_RetryLaterWithOtherChangeIsChanged(t *testing.T) {
 
 type retryChangedFixer struct{ *retryFixer }
 
-func (f *retryChangedFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *retryChangedFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	fresh, err := f.retryFixer.Replan(ctx, p, planned, rep)
 	fresh.RetryFingerprint = "other-input:" + fresh.RetryFingerprint
 	return fresh, err
@@ -730,14 +736,14 @@ func TestRepairsKinds_RetryLaterWithoutFingerprintIsChanged(t *testing.T) {
 type emptyRetryFixer struct{ *trimFixer }
 
 func (f *emptyRetryFixer) ID() string { return "retry-empty" }
-func (f *emptyRetryFixer) Plan(ctx context.Context, p json.RawMessage, rep registry.Reporter) ([]Row, error) {
+func (f *emptyRetryFixer) Plan(ctx context.Context, p json.RawMessage, rep Reporter) ([]Row, error) {
 	rows, err := f.trimFixer.Plan(ctx, p, rep)
 	for i := range rows {
 		rows[i].Fingerprint = ""
 	}
 	return rows, err
 }
-func (f *emptyRetryFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *emptyRetryFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	fresh, err := f.trimFixer.Replan(ctx, p, planned, rep)
 	fresh.Fingerprint = ""
 	fresh.Skipped, fresh.RetryLater, fresh.RetryFingerprint = "warming", true, ""
@@ -767,7 +773,7 @@ type replanBrokenFixer struct {
 }
 
 func (f *replanBrokenFixer) ID() string { return "replan-broken" }
-func (f *replanBrokenFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *replanBrokenFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	switch f.mode.Load() {
 	case 1:
 		return Row{}, errors.New("boom")
@@ -783,7 +789,7 @@ func (f *replanBrokenFixer) Replan(ctx context.Context, p json.RawMessage, plann
 type growingFixer struct{ *trimFixer }
 
 func (f *growingFixer) ID() string { return "growing" }
-func (f *growingFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *growingFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	r, err := f.trimFixer.Replan(ctx, p, planned, rep)
 	r.BookIDs = append(r.BookIDs, "b5") // a Big Finish book, owner-manual
 	return r, err
@@ -820,7 +826,7 @@ type ownerSetFixer struct {
 }
 
 func (f *ownerSetFixer) ID() string { return "owner-set" }
-func (f *ownerSetFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *ownerSetFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	r, err := f.trimFixer.Replan(ctx, p, planned, rep)
 	if f.extra.Load() {
 		r.OwnerITunesDatabaseOnly = []string{"b1"}
@@ -932,12 +938,12 @@ func (f *probeFixer) note(where string, ctx context.Context) {
 	f.scopedAt[where] = ctx.Value(probeScopeKey{}) == "scope"
 }
 
-func (f *probeFixer) Plan(ctx context.Context, p json.RawMessage, rep registry.Reporter) ([]Row, error) {
+func (f *probeFixer) Plan(ctx context.Context, p json.RawMessage, rep Reporter) ([]Row, error) {
 	f.note("plan", ctx)
 	return f.trimFixer.Plan(ctx, p, rep)
 }
 
-func (f *probeFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *probeFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	f.note("replan", ctx)
 	return f.trimFixer.Replan(ctx, p, planned, rep)
 }
@@ -1120,7 +1126,7 @@ type pairFixer struct {
 
 func (f *pairFixer) ID() string { return "pairs" }
 
-func (f *pairFixer) Plan(context.Context, json.RawMessage, registry.Reporter) ([]Row, error) {
+func (f *pairFixer) Plan(context.Context, json.RawMessage, Reporter) ([]Row, error) {
 	var rows []Row
 	for i := range 24 {
 		// Row i names books i and i+1: neighbours overlap, so no two rows that
@@ -1132,7 +1138,7 @@ func (f *pairFixer) Plan(context.Context, json.RawMessage, registry.Reporter) ([
 	return rows, nil
 }
 
-func (f *pairFixer) Replan(_ context.Context, _ json.RawMessage, planned Row, _ registry.Reporter) (Row, error) {
+func (f *pairFixer) Replan(_ context.Context, _ json.RawMessage, planned Row, _ Reporter) (Row, error) {
 	return planned, nil
 }
 
@@ -1221,7 +1227,11 @@ func TestRepairsKinds_DefinitionShape(t *testing.T) {
 	require.Equal(t, 6*time.Hour, c.Timeout)
 	require.Equal(t, []rbac.Permission{"books:edit"}, c.Perms.Start.Permissions())
 	require.Equal(t, c.Perms.Start.Permissions(), c.Perms.Approve.Permissions())
-	require.Equal(t, c.Perms.Start.Permissions(), c.Perms.View.Permissions(), "reading the plan rows needs what applying it does")
+	// Reading the plan rows needs the route's gate (library.view, HEAD's
+	// route) AND what applying it does: HEAD passed both, and a live
+	// definition decides before any stored snapshot, so a View of the fixer's
+	// atoms alone lets a books:edit holder without library.view read the runs.
+	require.Equal(t, append(slices.Clone(testRouteScopes), "books:edit"), c.Perms.View.Permissions(), "reading the plan rows needs the route gate and what applying it does")
 
 	// A fixer that names a stronger permission gets every scope of it, for
 	// starting, approving and reading.
@@ -1229,7 +1239,7 @@ func TestRepairsKinds_DefinitionShape(t *testing.T) {
 	want := []rbac.Permission{"core:users.manage", "core:roles.view"}
 	require.Equal(t, want, scoped.Perms.Start.Permissions())
 	require.Equal(t, want, scoped.Perms.Approve.Permissions())
-	require.Equal(t, want, scoped.Perms.View.Permissions())
+	require.Equal(t, append(slices.Clone(testRouteScopes), want...), scoped.Perms.View.Permissions())
 }
 
 type scopedPermFixer struct{ *trimFixer }
@@ -1253,6 +1263,23 @@ func TestRepairsKinds_UnresolvedPermissionFailsClosed(t *testing.T) {
 		require.NotEmpty(t, probs, name)
 		require.ErrorContains(t, errors.Join(probs...), "Perms.Start", name)
 	}
+}
+
+// A route gate the resolver does not know leaves the kind unregistrable too,
+// not readable under the fixer's atoms alone (the rule that has no library.view
+// in it).
+func TestRepairsKinds_UnresolvedRouteGateFailsClosed(t *testing.T) {
+	s := newMemStore()
+	noGate := func(atom auth.Permission) ([]rbac.Permission, bool) {
+		if atom == RouteGate {
+			return nil, false
+		}
+		return testScopes(atom)
+	}
+	defs := Kinds([]Fixer{&trimFixer{s: s}}, KindDeps{Guard: s, Scopes: noGate})
+	probs := tasks.Problems(defs[0])
+	require.NotEmpty(t, probs)
+	require.ErrorContains(t, errors.Join(probs...), "Perms.Start")
 }
 
 type unknownPermFixer struct{ *trimFixer }
@@ -1300,26 +1327,14 @@ func TestRcReporter_RunAndItem(t *testing.T) {
 	require.NoError(t, rep.UpdateProgress(4, 0, ""))
 	require.NoError(t, rep.Log(0, "hello"))
 	require.NotNil(t, rep.Logger())
-	require.False(t, rep.IsCanceled())
 	rep.SetCurrentItem("x")
 	rep.TouchLiveness()
-	require.ErrorIs(t, rep.Trigger(context.Background(), "x", nil), ErrNoRunEvents)
-	require.NoError(t, rep.RunPhase(context.Background(), "phase", func(_ context.Context, r registry.Reporter) error {
-		require.Equal(t, rep, r)
-		return nil
-	}))
-	require.NoError(t, rep.Checkpoint(map[string]int{"n": 1}))
 
-	ctx, cancel := context.WithCancel(context.Background())
-	crc := taskstest.NewFakeRun(ctx, "books.repairs.trim-titles").RC()
+	crc := taskstest.NewFakeRun(context.Background(), "books.repairs.trim-titles").RC()
 	_, err := tasks.RunItems(crc, tasks.Fixed(1, "test"), []int{1}, func(ic *tasks.ItemRC, _ int) error {
 		item := newItemReporter(ic)
 		require.NoError(t, item.UpdateProgress(1, 1, "ignored"))
 		require.NoError(t, item.Log(0, "row log"))
-		require.Error(t, item.Checkpoint("state"), "an item has no checkpoint of its own")
-		require.False(t, item.IsCanceled())
-		cancel()
-		require.True(t, item.IsCanceled())
 		return nil
 	})
 	require.NoError(t, err)
@@ -1333,7 +1348,7 @@ type holdingFixer struct {
 }
 
 func (f *holdingFixer) ID() string { return "holding" }
-func (f *holdingFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *holdingFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	r, err := f.trimFixer.Replan(ctx, p, planned, rep)
 	if f.hold.Load() {
 		r.Skipped, r.SkipReason = "now_held", "a hold appeared"
@@ -1511,11 +1526,11 @@ type countingFixer struct {
 }
 
 func (f *countingFixer) ID() string { return "counting" }
-func (f *countingFixer) Plan(ctx context.Context, p json.RawMessage, rep registry.Reporter) ([]Row, error) {
+func (f *countingFixer) Plan(ctx context.Context, p json.RawMessage, rep Reporter) ([]Row, error) {
 	f.plans.Add(1)
 	return f.trimFixer.Plan(ctx, p, rep)
 }
-func (f *countingFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *countingFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	f.replans.Add(1)
 	return f.trimFixer.Replan(ctx, p, planned, rep)
 }
@@ -1618,7 +1633,7 @@ func (f *blockingFixer) ID() string { return "blocking" }
 func (f *blockingFixer) BeginApply(ctx context.Context, _ bool) (context.Context, func()) {
 	return ctx, func() { f.scopeEnded.Add(1) }
 }
-func (f *blockingFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep registry.Reporter) (Row, error) {
+func (f *blockingFixer) Replan(ctx context.Context, p json.RawMessage, planned Row, rep Reporter) (Row, error) {
 	if f.where == "replan" {
 		close(f.entered)
 		<-f.unblock

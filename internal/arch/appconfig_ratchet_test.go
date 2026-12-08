@@ -1,7 +1,7 @@
 // file: internal/arch/appconfig_ratchet_test.go
-// version: 1.0.1
+// version: 1.0.3
 // guid: c41e7a92-6d05-4b38-8f1c-2a9d70e5b643
-// last-edited: 2026-12-07
+// last-edited: 2026-12-08
 
 package arch
 
@@ -70,9 +70,7 @@ var appConfigRatchet = map[string]int{
 	"internal/organizer":                  27,
 	"internal/plugins/acoustid":           13,
 	"internal/plugins/dedup":              10,
-	"internal/plugins/deluge":             4,
 	"internal/plugins/maintenance":        31,
-	"internal/plugins/metafetch":          1,
 	"internal/reconcile":                  8,
 	"internal/remux":                      2,
 	"internal/scanner":                    26,

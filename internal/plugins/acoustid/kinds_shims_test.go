@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_shims_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: d98865a0-3440-40fc-8a64-56749cb0dfdb
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 // Test-only shims. The HEAD-named methods below used to be the production path;
 // F5-05 moved the work into the *Via/*Core functions both the HEAD shell and the
@@ -36,7 +36,7 @@ import (
 //
 // Returns ctx.Err() when canceled so the page is not checkpointed; otherwise
 // nil — one unreadable book must not abort a whole-library pass.
-func (p *Plugin) backfillBook(ctx context.Context, b database.Book, tally *backfillTally, fpSem chan struct{}, logger *slog.Logger) error {
+func (p *headPlugin) backfillBook(ctx context.Context, b database.Book, tally *backfillTally, fpSem chan struct{}, logger *slog.Logger) error {
 	return backfillBookVia(ctx, p.store, b, tally, fpSem, logger)
 }
 
@@ -53,7 +53,7 @@ func backfillRunOptions(offset, total int, tally *backfillTally) registry.RunIte
 // cursor, running each page through a RunItems pool and checkpointing the
 // cursor once the page has fully drained. Split out of runBackfill so tests can
 // drive it without a dedup engine or an fpcalc binary.
-func (p *Plugin) backfillPages(ctx context.Context, reporter sdk.Reporter, state BackfillParams, tally *backfillTally) error {
+func (p *headPlugin) backfillPages(ctx context.Context, reporter sdk.Reporter, state BackfillParams, tally *backfillTally) error {
 	return backfillPagesCore(ctx, state, tally, p.headBackfillEnv(reporter))
 }
 
@@ -70,7 +70,7 @@ func windowRunOptions(workers, done, total, tier int, items []windowItem, params
 		func(state any) error { return reporter.Checkpoint(state) }, tally, capMark))
 }
 
-func (p *Plugin) planWindowBackfill(ctx context.Context, reporter sdk.Reporter, versions *fingerprint.ToolVersionInfo) (*windowPlan, error) {
+func (p *headPlugin) planWindowBackfill(ctx context.Context, reporter sdk.Reporter, versions *fingerprint.ToolVersionInfo) (*windowPlan, error) {
 	return planWindowBackfillVia(ctx, p.store, headItems(reporter), p.windowHooks(WindowKindDeps{}), versions)
 }
 
@@ -78,7 +78,7 @@ func (p *Plugin) planWindowBackfill(ctx context.Context, reporter sdk.Reporter, 
 // which fails the run at the end rather than passing as success. The store
 // resolves the row by FILE ID and says so with ErrFingerprintWindowRowGone, so
 // a row that moved to another book is never mistaken for a gone one.
-func (p *Plugin) countWriteErr(it windowItem, err error, t *windowTally) {
+func (p *headPlugin) countWriteErr(it windowItem, err error, t *windowTally) {
 	countWriteErrVia(it, err, t)
 }
 
@@ -88,7 +88,7 @@ func (p *Plugin) countWriteErr(it windowItem, err error, t *windowTally) {
 // In a remote-only run wt carries only Versions, the reference pair: the
 // equivalence class and the lease allowlist are built from it, and the
 // server's own pair (never resolved) is in neither.
-func (h *WorkerHub) attach(ctx context.Context, p *Plugin, wt fingerprint.WindowTools, tally *windowTally, calib []windowItem, mode hubMode) {
+func (h *WorkerHub) attach(ctx context.Context, p *headPlugin, wt fingerprint.WindowTools, tally *windowTally, calib []windowItem, mode hubMode) {
 	h.attachVia(ctx, hubRunDeps{store: p.store, writer: headKindWriter{store: p.store}, probe: p.currentScanProbe()}, wt, tally, calib, mode)
 }
 

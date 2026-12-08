@@ -1,7 +1,7 @@
 // file: internal/books/books_test.go
-// version: 1.0.5
+// version: 1.0.7
 // guid: 7d3e9b14-2c6a-4f80-b5d1-8e0a4c97f2b3
-// last-edited: 2026-11-10
+// last-edited: 2026-12-08
 
 package books
 
@@ -32,6 +32,7 @@ import (
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/version"
 )
 
@@ -383,10 +384,44 @@ func TestManifest_SPermRoutesCarryAtomRequirement(t *testing.T) {
 			for _, p := range httpapi.CoreExactPatterns() {
 				coreExact[p] = true
 			}
-			// Pin the two deleted routes independently of the server's route filter.
+			// Pin the deleted routes independently of the server's route filter:
+			// the identity flip's two temp-login routes and the tasks flip's 31
+			// run and task routes plus GET /api/v1/system/logs (F5-18 step 5).
 			deletedAt := map[string]bool{
-				"GET /auth/temp-login":          true,
-				"POST /api/v1/auth/temp-tokens": true,
+				"GET /auth/temp-login":                        true,
+				"POST /api/v1/auth/temp-tokens":               true,
+				"GET /api/v3/ops/defs":                        true,
+				"GET /api/v3/ops/defs/:id":                    true,
+				"POST /api/v3/ops/defs/:id/runs":              true,
+				"GET /api/v3/ops/runs":                        true,
+				"POST /api/v3/ops/runs":                       true,
+				"GET /api/v3/ops/runs/:id":                    true,
+				"GET /api/v3/ops/runs/:id/rows":               true,
+				"POST /api/v3/ops/runs/:id/cancel":            true,
+				"POST /api/v3/ops/runs/:id/approve":           true,
+				"GET /api/v3/ops/counts":                      true,
+				"GET /api/v3/ops/timeline":                    true,
+				"GET /api/v3/ops/events":                      true,
+				"GET /api/v1/op-defs":                         true,
+				"GET /api/v1/op-defs/:id":                     true,
+				"GET /api/v1/operations/timeline":             true,
+				"GET /api/v1/operations/events":               true,
+				"GET /api/v1/operations/v2/:id/logs/download": true,
+				"GET /api/v1/operations/v2/:id":               true,
+				"DELETE /api/v1/operations/v2/:id":            true,
+				"POST /api/v1/operations/v2/:id/retry":        true,
+				"POST /api/v1/operations/v2/:id/finish":       true,
+				"DELETE /api/v1/operations/v2/:id/record":     true,
+				"POST /api/v1/operations/v2":                  true,
+				"POST /api/v1/operations/pause":               true,
+				"GET /api/v1/operations/pause":                true,
+				"POST /api/v1/operations/resume":              true,
+				"GET /api/v1/tasks":                           true,
+				"POST /api/v1/tasks/:name/run":                true,
+				"PUT /api/v1/tasks/:name":                     true,
+				"POST /api/v1/maintenance-window/run":         true,
+				"GET /api/v1/maintenance-window/status":       true,
+				"GET /api/v1/system/logs":                     true,
 			}
 			byCore, deleted := 0, 0
 			for _, lr := range recorded {
@@ -559,6 +594,12 @@ func TestTelemetry_TracerFromEnv(t *testing.T) {
 	}
 	opts.StorageFS = storage.MemFS()
 	opts.LogOutput = &syncBuffer{}
+	// No books module, so ABO's start co-requirement table names kinds and
+	// scopes this boot does not have: None rows for core's kinds stand in.
+	opts.TaskStartCoRequirements = nil
+	for _, k := range app.CoreTaskKinds() {
+		opts.TaskStartCoRequirements = append(opts.TaskStartCoRequirements, tasks.StartCoRequirement{Kind: k, None: "no books module in this boot"})
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	// No books: the tracer is the App's, whatever modules it runs.

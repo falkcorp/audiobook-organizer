@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/clocks.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 0f6b3a92-d417-4e85-9c2a-7b18e5d03f64
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package m4
 
@@ -272,11 +272,11 @@ func (m *Migration) stepClock(ctx context.Context, kv storage.KV, w *datamigrate
 	case clockBad:
 		m.logger.Warn("m4: a clock row is quarantined", "key", string(kv.Key), "reason", reason)
 		m.rowsQuarantined.Add(1)
-		return w.Quarantine(rows[mine].Key, rows[mine].Value, reason)
+		return m.setAside(w, rows[mine].Key, rows[mine].Value, reason)
 	case clockDrop:
 		m.dropped.Add(1)
 		w.Count(OutcomeClockDropped)
-		return w.Delete(rows[mine].Key)
+		return m.droppedRow(w, rows[mine].Key)
 	case clockGood:
 	default:
 		return errors.New("m4: a row that is no clock source reached the clock step")
@@ -326,7 +326,7 @@ func (m *Migration) stepClock(ctx context.Context, kv storage.KV, w *datamigrate
 		}
 	}
 	for _, g := range group {
-		if err := w.Delete(g.kv.Key); err != nil {
+		if err := m.importedRow(w, g.kv.Key); err != nil {
 			return err
 		}
 	}

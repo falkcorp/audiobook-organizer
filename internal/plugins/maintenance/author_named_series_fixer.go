@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_named_series_fixer.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 51518f40-1a71-43e8-bb8c-bb056522bedd
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -22,9 +22,9 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/foldernames"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // authorNamedSeriesFixerID is the Repairs-lane id of the author-named series
@@ -154,7 +154,7 @@ type ansSeries struct {
 
 // Plan judges every series row whose name letters-equals an author row's and
 // lists the books credited to that author.
-func (f *authorNamedSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *authorNamedSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store := st.OpsStore()
 	if store == nil {
@@ -169,7 +169,7 @@ func (f *authorNamedSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, re
 	var done, emptied atomic.Int64
 	// Each worker writes only perSeries[i] for its own i; a book is in one
 	// series, so no two workers produce a row for the same book.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		rows, empties, err := f.planSeriesVia(st, cands[i])
 		if err != nil {
@@ -184,9 +184,9 @@ func (f *authorNamedSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, re
 		}
 		perSeries[i] = rows
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Author-named series %d/%d", done.Load(), total) },
 	})
@@ -328,7 +328,7 @@ func ansNumbered(books []database.BookCore) bool {
 // them again against the author rows the plan named (Row.State), so a row
 // whose link, credits, locks or verdict moved comes back with a different
 // fingerprint (changed_since_plan).
-func (f *authorNamedSeriesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *authorNamedSeriesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	store := f.p.fixerStores(ctx).OpsStore()
 	if store == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")

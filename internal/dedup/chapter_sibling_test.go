@@ -1,7 +1,7 @@
 // file: internal/dedup/chapter_sibling_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: e3a8c7d1-4b62-4f90-9a05-7c2e1d8b6f54
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -135,7 +135,7 @@ func TestUnifiedPass_DeletesSuppressedChapterSiblingCandidate(t *testing.T) {
 
 	// Seed a pending candidate for the sibling pair (upsert does not apply the
 	// emit-time same-dir guard, so it inserts — exactly the residual we must purge).
-	if err := engine.upsertExactCandidate(a, b, "exact", 1.0, testExactEvidence); err != nil {
+	if err := engine.upsertExactCandidate(context.Background(), a, b, "exact", 1.0, testExactEvidence); err != nil {
 		t.Fatalf("seed candidate: %v", err)
 	}
 	if len(pendingCandidates(t, es)) != 1 {

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fragment_copy_content.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 4d7b2e95-1c6a-4f38-8e0d-b5a9c3f1e762
-// last-edited: 2026-10-21
+// last-edited: 2026-12-07
 
 // Content proof of a copy claimant (owner decision 2026-10-06, "hash both,
 // read-only"). A fragment that matches a parent row by its original name and
@@ -42,8 +42,8 @@ import (
 	"sync/atomic"
 
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // Content evidence. fragEvContentHashPrefix opens a proven pair's evidence
@@ -302,7 +302,7 @@ func (lib *fragLibrary) contentProofOf(p fragPair) (fragContentProof, bool) {
 // file is on disk at the fragment's size, neither side hands-off. Results go
 // to lib.content. A file read error is a NotCompared proof (the pair stays
 // unproven and says why); only cancellation fails the plan.
-func (f *fragmentFixer) proveCopiesByContent(ctx context.Context, rep registry.Reporter, lib *fragLibrary, ix *fragIndex, cands []*fragCandidate) error {
+func (f *fragmentFixer) proveCopiesByContent(ctx context.Context, rep repairs.Reporter, lib *fragLibrary, ix *fragIndex, cands []*fragCandidate) error {
 	var jobs []fragProofJob
 	for _, c := range cands {
 		if !c.Present || c.StatErr != "" || c.DiskSize <= 0 {
@@ -348,7 +348,7 @@ type fragProofJob struct {
 // with it before any file is opened. hash reads one file (the copy rule's
 // BookFileHash digest, or the whole-file SHA-256 of the hash-copy rule); one
 // read per file, several claimants sharing one parent row's file.
-func (f *fragmentFixer) runProofJobs(ctx context.Context, rep registry.Reporter, lib *fragLibrary, jobs []fragProofJob, label string,
+func (f *fragmentFixer) runProofJobs(ctx context.Context, rep repairs.Reporter, lib *fragLibrary, jobs []fragProofJob, label string,
 	hash func(context.Context, string) (fragFileSig, string, error), refuse func(fragProofJob) string) error {
 	if len(jobs) == 0 {
 		return nil
@@ -376,7 +376,7 @@ func (f *fragmentFixer) runProofJobs(ctx context.Context, rep registry.Reporter,
 	out := make([]*fragContentProof, len(jobs))
 	var done atomic.Int64
 	// Each worker writes only out[i].
-	err := registry.RunItems(ctx, rep, fbIndexes(len(jobs)), func(ctx context.Context, i int) error {
+	err := taskkit.RunItems(ctx, rep, fbIndexes(len(jobs)), func(ctx context.Context, i int) error {
 		defer done.Add(1)
 		if err := ctx.Err(); err != nil {
 			return err
@@ -421,9 +421,9 @@ func (f *fragmentFixer) runProofJobs(ctx context.Context, rep registry.Reporter,
 		// file) are not a copy, whatever the bytes say.
 		p.Alias = fr.sig.sameFile(pr.sig)
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: fragHashLimit,
-		ErrMode:     registry.ErrModeFail,
+		ErrMode:     taskkit.ErrModeFail,
 		Label:       func(_, total int) string { return fmt.Sprintf("%s %d/%d", label, done.Load(), total) },
 	})
 	what := strings.ToLower(label)
@@ -476,7 +476,7 @@ func (f *fragmentFixer) needsWholeProof(c *fragCandidate, parent fragFile, paren
 // leaves a NotCompared or differing proof, and the gate holds the pair. A
 // pair under the threshold is never read: its stored hash is already the
 // whole-file SHA-256. Results go to lib.content.
-func (f *fragmentFixer) proveHashCopiesWhole(ctx context.Context, rep registry.Reporter, lib *fragLibrary, ix *fragIndex, cands []*fragCandidate) error {
+func (f *fragmentFixer) proveHashCopiesWhole(ctx context.Context, rep repairs.Reporter, lib *fragLibrary, ix *fragIndex, cands []*fragCandidate) error {
 	var jobs []fragProofJob
 	for _, c := range cands {
 		if !c.HashCopy || !c.Present || c.StatErr != "" || c.DiskSize <= 0 {

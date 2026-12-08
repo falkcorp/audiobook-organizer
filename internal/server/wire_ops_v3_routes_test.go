@@ -1,7 +1,7 @@
 // file: internal/server/wire_ops_v3_routes_test.go
-// version: 1.8.4
+// version: 1.8.9
 // guid: f0aca62d-8230-49ce-ab21-61cbd082ce99
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package server
 
@@ -24,7 +24,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opsv3"
 )
 
@@ -97,10 +96,8 @@ var multiModeKeyFamilies = map[string]struct {
 	anyWrites bool
 	how       string
 }{
-	// vgPrimaryRepairParams: apply is the older spelling of dry_run=false.
-	// Run writes when either says write (apply || dry_run==false) and refuses
-	// dry_run=true beside apply=true (version_group_primary_repair.go).
-	"maintenance.version-group-primary-repair": {anyWrites: true, how: "apply || !dry_run; dry_run=true with apply=true is refused"},
+	// maintenance.version-group-primary-repair left with the maintenance
+	// plugin's HEAD defs (F5-18 step 4c).
 	// repointVersionPrimaryParams via ExecutionPolicy.Params: Run writes only
 	// when apply && !dry_run, two fail-closed switches
 	// (repoint_version_primary.go).
@@ -181,10 +178,14 @@ func TestOpsV3_PreviewDeclarationsMatchTheOpsParams(t *testing.T) {
 	for id := range multiModeKeyFamilies {
 		require.True(t, usedMulti[id], "multiModeKeyFamilies lists %s, which no longer declares two mode-key families; delete the entry", id)
 	}
-	for _, k := range []string{"dry_run", "apply", "live"} {
+	// "live" left with the acoustid and deluge plugins' HEAD defs (F5-18 step
+	// 4b); no registered op decodes it now.
+	for _, k := range []string{"dry_run", "apply"} {
 		require.Positive(t, declared[k], "no registered op declares %s; the check did not run", k)
 	}
-	require.Positive(t, oneOf, "no registered op declares LiveOneOf; the check did not run")
+	// LiveOneOf left with the maintenance plugin's HEAD defs (F5-18 step 4c);
+	// oneOf still feeds the /defs equality check above for any op that keeps it.
+	_ = oneOf
 }
 
 // TestOpsV3_DryRunFamilyDecodesBothSpellings is the registry-wide half of the
@@ -233,7 +234,7 @@ func TestOpsV3_DryRunFamilyDecodesBothSpellings(t *testing.T) {
 			}
 		}
 	}
-	require.Greater(t, checked, 50, "the check did not run over the registry")
+	require.Greater(t, checked, 30, "the check did not run over the registry")
 }
 
 // strictDecodes: the declared params type accepts every key v3 can write
@@ -291,34 +292,16 @@ func TestOpsV3_EveryOpThatDeclaresWritesIsAWriter(t *testing.T) {
 // scan state, paid calls) are not here: they are in writesWithoutPreview,
 // which makes v3 treat them as live-only writers until the owner decides
 // (todo.d/2026-10-17-ops-v3-approve-and-schema-checker.md).
+// The maintenance plugin's 15 read-only defs left with its HEAD defs (F5-18
+// step 4c).
 var readOnlyByDeclaration = map[string]string{
-	"catalog.coverage-report":                        "reads ident index and catalog keys",
-	"dedup.author-scan":                              "in-memory result cache only",
-	"dedup.book-scan":                                "in-memory result cache only",
-	"dedup.calibrate-embedding-thresholds":           "reads; logs a report",
-	"dedup.label-refinement":                         "enqueues two children with their default (non-writing) params",
-	"dedup.series-scan":                              "in-memory result cache only",
-	"diagnostics.export":                             "temp ZIP in the OS temp dir",
-	"library.size-refresh":                           "in-memory size cache only",
-	"maintenance.author-title-fragment-scan":         "reads; logs",
-	"maintenance.author-whitespace-collision-report": "reads; logs",
-	"maintenance.book-atpath-index-verify":           "snapshot scans only",
-	"maintenance.book-shape-report":                  "report TSV under .reports (reportPath is confined to that directory)",
-	"maintenance.combine-journal-check":              "reads the combine-journal rows; reports each unreadable one by key",
-	"maintenance.credit-census":                      "reads; reports",
-	"maintenance.file-integrity-check":               "reads and hashes files; reports",
-	"maintenance.filepath-collision-report":          "reads; reports",
-	"maintenance.metadata-refresh":                   "lists and logs; holds the scan stand-down for its run",
-	"maintenance.missing-file-audit":                 "reads; reports",
-	"maintenance.missing-file-repair":                "reports; apply is refused",
-	"maintenance.orphan-book-files-cleanup":          "reports; delete is refused",
-	"maintenance.orphan-book-files-repoint-plan":     "reads; plans",
-	"maintenance.unknown-author-audit":               "reads; reports",
-	"maintenance.version-group-primary-report":       "reads; reports",
-	"metadata.bulk-apply-preview":                    "its own result rows only",
-	"metafetch.calibrate-scoring":                    "reads; reports",
-	"reconcile.scan":                                 "reads and hashes; the writes are reconcile.apply's",
-	"repairs.plan":                                   "fixers' Plan only; writes are in Apply",
+	"catalog.coverage-report":     "reads ident index and catalog keys",
+	"dedup.author-scan":           "in-memory result cache only",
+	"dedup.book-scan":             "in-memory result cache only",
+	"dedup.series-scan":           "in-memory result cache only",
+	"library.size-refresh":        "in-memory size cache only",
+	"metadata.bulk-apply-preview": "its own result rows only",
+	"reconcile.scan":              "reads and hashes; the writes are reconcile.apply's",
 }
 
 // TestOpsV3_ReadOnlyOpsAreListed pins readOnlyByDeclaration to the catalog in
@@ -344,7 +327,7 @@ func TestOpsV3_ReadOnlyOpsAreListed(t *testing.T) {
 // whose op has since declared writes or a preview of its own is refused, so
 // the list is deleted from rather than left to shadow the declaration.
 func TestOpsV3_WritesWithoutPreviewAreLiveOnly(t *testing.T) {
-	require.Len(t, writesWithoutPreview, 5, "the list changed; update this count with the owner decision it carries")
+	require.Len(t, writesWithoutPreview, 3, "the list changed; update this count with the owner decision it carries")
 	srv, _, _ := bootRegisteredOpIDs(t)
 	defs := map[string]opsv3.DefInfo{}
 	for _, d := range (&opsV3Defs{reg: srv.opRegistry}).ListDefs() {
@@ -449,71 +432,6 @@ func TestOpsV3Routes_NoPreviewOpRefusesPreview(t *testing.T) {
 		s.router.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusConflict, rec.Code, "%s %s: %s", target, body, rec.Body.String())
 	}
-}
-
-// TestOpsV3Routes_DefsShowTheSchedulerStartAssigns: setupRoutes runs before
-// Start() assigns s.scheduler, so the v3 routes must resolve it per request.
-// The scheduler is assigned after the routes exist, exactly as Start does,
-// and /defs must then show each schedule and its next fire.
-func TestOpsV3Routes_DefsShowTheSchedulerStartAssigns(t *testing.T) {
-	s, cleanup := setupTestServer(t)
-	defer cleanup()
-	require.Nil(t, s.scheduler.Load(), "the test server must not have a scheduler before the routes are built")
-
-	yes := func() bool { return true }
-	ts := scheduler.NewTaskScheduler(scheduler.SchedulerDeps{
-		Store:               func() scheduler.SchedulerStore { return nil },
-		OpRegistry:          s.opRegistry,
-		HasDedupPlugin:      yes,
-		HasMetadataFetchSvc: yes,
-		HasActivitySvc:      yes,
-		HasBatchPoller:      yes,
-	})
-	require.NoError(t, ts.RegisterSchedules(s.opRegistry.Catalog()))
-	s.scheduler.Store(ts)
-	t.Cleanup(func() { s.scheduler.Store(nil) })
-
-	want := map[string]scheduler.ScheduleStatus{}
-	withNext := 0
-	for _, st := range ts.ScheduleStatuses() {
-		want[st.DefID] = st
-		if st.NextFire != nil {
-			withNext++
-		}
-	}
-	require.NotEmpty(t, want, "the catalog registered no schedules")
-	require.Positive(t, withNext, "no schedule has a next fire to show")
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v3/ops/defs", nil)
-	rec := httptest.NewRecorder()
-	s.router.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var list struct {
-		Items []struct {
-			ID       string `json:"id"`
-			Schedule struct {
-				Kind     string     `json:"kind"`
-				NextFire *time.Time `json:"next_fire"`
-			} `json:"schedule"`
-		} `json:"items"`
-	}
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
-	shown, shownNext := 0, 0
-	for _, d := range list.Items {
-		st, ok := want[d.ID]
-		if !ok {
-			require.Equal(t, "manual", d.Schedule.Kind, d.ID)
-			continue
-		}
-		shown++
-		require.Equal(t, st.Kind, d.Schedule.Kind, "%s schedule kind", d.ID)
-		require.Equal(t, st.NextFire != nil, d.Schedule.NextFire != nil, "%s next_fire", d.ID)
-		if d.Schedule.NextFire != nil {
-			shownNext++
-		}
-	}
-	require.Equal(t, len(want), shown, "every scheduled def is listed with its schedule")
-	require.Equal(t, withNext, shownNext)
 }
 
 // TestOpsV3Routes_EventStreamsEndOnShutdownAndStartLazily: building the
@@ -645,8 +563,8 @@ func TestOpsV3Routes_ViewerCannotStartARun(t *testing.T) {
 // which has to write the 403 itself: the handler returns on false and writes
 // nothing else, so a Require that only answered the question would leave a
 // denied caller with an empty 200. An editor holds the routes' floors
-// (scan.trigger, library.view) but not settings.manage, which
-// maintenance.file-integrity-check declares and an approve defaults to.
+// (scan.trigger, library.view) but not settings.manage, which the
+// maintenance.cleanup-empty-folders job declares and an approve defaults to.
 // Not parallel: it swaps the process-wide config.
 func TestOpsV3Routes_DeniedInHandlerAnswers403(t *testing.T) {
 	srv, _, _ := repairsPermServer(t, true, true)
@@ -664,13 +582,13 @@ func TestOpsV3Routes_DeniedInHandlerAnswers403(t *testing.T) {
 	}
 	editor, admin := signIn("editor"), signIn("admin")
 	require.NoError(t, store.InsertRunV3(database.RunRecord{
-		SchemaVersion: 3, ID: "run-awaiting-approval", DefID: "maintenance.file-integrity-check",
+		SchemaVersion: 3, ID: "run-awaiting-approval", DefID: "maintenance.cleanup-empty-folders",
 		Kind: "op", Mode: "live", Trigger: "manual", Params: json.RawMessage(`{}`),
 	}))
 
 	for _, r := range []struct{ name, path, body string }{
-		{"start by definition", "/api/v3/ops/defs/maintenance.file-integrity-check/runs", `{"mode":"live"}`},
-		{"start by body", "/api/v3/ops/runs", `{"def":"maintenance.file-integrity-check","mode":"live"}`},
+		{"start by definition", "/api/v3/ops/defs/maintenance.cleanup-empty-folders/runs", `{"mode":"live"}`},
+		{"start by body", "/api/v3/ops/runs", `{"def":"maintenance.cleanup-empty-folders","mode":"live"}`},
 		{"approve", "/api/v3/ops/runs/run-awaiting-approval/approve", `{}`},
 	} {
 		w := postRepairs(srv, editor, r.path, r.body)

@@ -1,7 +1,7 @@
 // file: internal/server/handlers/opaccess/result_registry_ratchet_test.go
-// version: 1.0.0
+// version: 1.0.2
 // guid: 4e9a2c76-1d58-4b03-a7f4-3c6b0e8d5a19
-// last-edited: 2026-10-26
+// last-edited: 2026-12-07
 
 package opaccess
 
@@ -54,7 +54,8 @@ var resultTypesWithUserIDs = map[string]string{
 }
 
 // TestResultTypesWithUserIDsAreGated scans every call that stores an
-// operation's result and fails when the stored type, or a type nested in it, has
+// operation's result (HEAD's SetResult calls, and under the tasks flip a native
+// kind's returned result type and a native Repairs apply's rebuilt report) and fails when the stored type, or a type nested in it, has
 // a json field user_id, target_user_id or owner_user_id and the type is not
 // registered above against a gated definition. It also fails on a registered
 // type that is no longer stored anywhere (delete the entry) and on one whose
@@ -68,6 +69,7 @@ func TestResultTypesWithUserIDsAreGated(t *testing.T) {
 	pkgs := loadResultCallers(t, root)
 
 	found := map[string][]string{} // type -> call sites
+	nativeKinds := 0               // tasks.Task / tasks.Batch calls whose result type was read
 	for _, p := range pkgs {
 		for _, f := range p.Syntax {
 			ast.Inspect(f, func(n ast.Node) bool {
@@ -75,13 +77,12 @@ func TestResultTypesWithUserIDsAreGated(t *testing.T) {
 				if !ok || len(call.Args) == 0 {
 					return true
 				}
-				if name := calleeName(call.Fun); name != "ReporterSetResult" && name != "SetResult" {
-					return true
-				}
-				arg := call.Args[len(call.Args)-1]
-				typ := p.TypesInfo.TypeOf(arg)
+				typ := storedResultType(p.TypesInfo, call)
 				if typ == nil {
 					return true
+				}
+				if n := calleeName(call.Fun); n == "Task" || n == "Batch" {
+					nativeKinds++
 				}
 				for _, top := range storedTypes(typ) {
 					if len(userIDFields(top, map[types.Type]bool{})) == 0 {
@@ -118,17 +119,72 @@ func TestResultTypesWithUserIDsAreGated(t *testing.T) {
 			t.Errorf("resultTypesWithUserIDs lists %s, which no operation stores as a result any more: delete the entry", k)
 		}
 	}
+	if nativeKinds < 100 {
+		t.Fatalf("the scan read the result type of %d native kinds, expected hundreds: the instance lookup is broken, not the code", nativeKinds)
+	}
 	if len(found) == 0 {
 		t.Fatal("the scan found no result type with a user-id field: the loader is broken, not the code")
 	}
 }
 
-func calleeName(fun ast.Expr) string {
+// coreTasksPkg is core's task package: a native kind's definition is built by
+// its generic constructors, and the run's returned result is what core stores
+// and the operation result route serves under the tasks flip (F5-18).
+const coreTasksPkg = "github.com/falkcorp/mediacore/tasks"
+
+// storedResultType is the static type of the result call stores, or nil when
+// call stores none: the last argument of HEAD's ReporterSetResult/SetResult,
+// the result type argument of a native kind's constructor (tasks.Task's R,
+// tasks.Batch's R), or the report a native Repairs apply run is served as
+// (repairs.NativeApplyResult's: core keeps only the apply's counts and marks,
+// and the result route rebuilds the report from them).
+func storedResultType(info *types.Info, call *ast.CallExpr) types.Type {
+	switch name := calleeName(call.Fun); name {
+	case "ReporterSetResult", "SetResult":
+		return info.TypeOf(call.Args[len(call.Args)-1])
+	case "NativeApplyResult":
+		if sig, ok := info.TypeOf(call.Fun).(*types.Signature); ok && sig.Results().Len() == 1 {
+			return sig.Results().At(0).Type()
+		}
+		return nil
+	case "Task", "Batch":
+		id := calleeIdent(call.Fun)
+		if id == nil {
+			return nil
+		}
+		fn, ok := info.Uses[id].(*types.Func)
+		if !ok || fn.Pkg() == nil || fn.Pkg().Path() != coreTasksPkg {
+			return nil
+		}
+		args := info.Instances[id].TypeArgs
+		at := map[string]int{"Task": 1, "Batch": 2}[name]
+		if args == nil || args.Len() <= at {
+			return nil
+		}
+		return args.At(at)
+	}
+	return nil
+}
+
+// calleeIdent is the identifier a call's function names, through a package
+// selector and explicit type arguments.
+func calleeIdent(fun ast.Expr) *ast.Ident {
 	switch f := fun.(type) {
 	case *ast.Ident:
-		return f.Name
+		return f
 	case *ast.SelectorExpr:
-		return f.Sel.Name
+		return f.Sel
+	case *ast.IndexExpr:
+		return calleeIdent(f.X)
+	case *ast.IndexListExpr:
+		return calleeIdent(f.X)
+	}
+	return nil
+}
+
+func calleeName(fun ast.Expr) string {
+	if id := calleeIdent(fun); id != nil {
+		return id.Name
 	}
 	return ""
 }
@@ -220,6 +276,7 @@ func loadResultCallers(t *testing.T, root string) []*packages.Package {
 	homes := []string{
 		modulePathForScan + "/internal/operations/registry",
 		modulePathForScan + "/internal/maintenance",
+		coreTasksPkg,
 	}
 	list, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedImports, Dir: root},
 		"./internal/...", "./pkg/...")

@@ -1,7 +1,7 @@
 // file: scripts/r2corpus/shaped/rows.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: f846ac1d-7a69-4229-9307-6bbe75cbc88c
-// last-edited: 2026-11-10
+// last-edited: 2026-12-07
 
 //go:build r2corpus_shaped
 
@@ -39,6 +39,13 @@ type rowShape struct {
 	// requires to be distinct per row (an API key's token_hash): each clone
 	// holds a SHA-256 of its own key suffix, so no two rows share one.
 	hash string
+	// owned is a run-scoped family keyed <run ID>:<more>: each clone is keyed
+	// under a run the store already holds (prefix, run ID, ':', suffix), so it
+	// is that run's row, as production's are. A clone under a fresh ID of its
+	// own would be a row of no run, which the tasks cutover quarantines one by
+	// one: production has some tens of thousands of those, not the family's
+	// millions.
+	owned bool
 }
 
 // rowShapes are the families whose clones change beyond the key suffix. Every
@@ -48,8 +55,8 @@ var rowShapes = map[string]rowShape{
 	"act:debug:":  {pad: "summary"},
 	"act:info:":   {pad: "summary"},
 	"opv2:def:":   {pad: "Description"},
-	"opv2:err:":   {pad: "Message"},
-	"opv2:log:":   {pad: "Message"},
+	"opv2:err:":   {pad: "Message", owned: true},
+	"opv2:log:":   {pad: "Message", owned: true},
 	"opv2:op:":    {pad: "ProgressMessage"},
 	"opv2:row:":   {pad: "reason"},
 	"opv3:run:":   {pad: "error"},

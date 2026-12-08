@@ -1,7 +1,7 @@
 // file: internal/server/author_reclassify_op.go
-// version: 1.1.0
+// version: 1.1.2
 // guid: 40643c5c-2000-4271-813a-297ab2aa23e1
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // author_reclassify_op registers entities.author-reclassify: the op behind the
 // Authors view's "reclassify as narrator" button (POST
@@ -48,11 +48,11 @@ func (s *Server) authorReclassifyDef() opsregistry.OperationDef {
 		// Interactive: a person pressed the button and is waiting on it.
 		NoWarmupWait: true,
 		Timeout:      time.Hour,
-		// RESUME AUDIT 2026-10-30: ResumeDrop, as entities.author-merge. A re-run after
-		// a restart would find the author gone (a clean 404-shaped failure) or half
-		// moved, and the journal would get a second set of rows under the same op id;
-		// the interrupted run is surfaced for the person to re-issue deliberately.
-		ResumePolicy: opsregistry.ResumeDrop,
+		// ResumeRequeue (was ResumeDrop, RESUME AUDIT 2026-10-30): a re-run after a
+		// restart finds the author gone (a clean 404-shaped failure, no writes) or
+		// half moved; moved books no longer link to it, so only the rest are moved
+		// and journaled, and the narrator is find-or-create.
+		ResumePolicy: opsregistry.ResumeRequeue,
 		// The SAME key as entities.author-merge and ai.author-scan-apply: all three
 		// rewrite book_authors and delete authors, and the registry serializes runs
 		// that share a key, so a reclassify cannot interleave with a merge on the
@@ -284,8 +284,4 @@ func (s *Server) holdReclassifyStandDown(ctx context.Context, opID, reason strin
 		release = func() {}
 	}
 	return release, nil
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterAuthorReclassifyOp(reg) })
 }

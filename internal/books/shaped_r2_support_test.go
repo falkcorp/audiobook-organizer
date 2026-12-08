@@ -1,7 +1,7 @@
 // file: internal/books/shaped_r2_support_test.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 5d0b7e94-3a61-4c2f-9e18-b47a60d3c5f2
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package books
 
@@ -54,18 +54,20 @@ const (
 	// $R2STORE_SHAPED_OUT/generator_report.json and the cell beside its store.
 	// Both the boot-time test (before it boots) and the invariants read it and
 	// fail on a store that is not the plan (shapedR2ReportProblems): the scale it
-	// was generated at, an event shortfall, a family deviation outside
-	// shapedR2PinnedDeviations. The invariants also take each family's key count
+	// was generated at, a family deviation outside shapedR2PinnedDeviations, a
+	// c/tasks/ family the tasks stage plans off its target. The invariants also take each family's key count
 	// from it and check it against the store.
 	shapedR2ReportFile = "generator_report.json"
 )
 
 // shapedR2Report is the part of generator_report.json the tests read.
 type shapedR2Report struct {
-	Scale          float64                `json:"scale"`
-	EventShortfall int64                  `json:"event_shortfall"`
-	Families       []shapedR2ReportFamily `json:"families"`
-	Identity       shapedR2IdentityReport `json:"identity_stage"`
+	Scale    float64                `json:"scale"`
+	Families []shapedR2ReportFamily `json:"families"`
+	Identity shapedR2IdentityReport `json:"identity_stage"`
+	// Tasks is the row writer's tasks stage: core's c/tasks/ keyspace, which M4
+	// filled from HEAD's operation families, grown to their P1 counts.
+	Tasks shapedR2TasksReport `json:"tasks_stage"`
 	// InvalidJSON is the driver's count of torn values (open like JSON, do not
 	// parse) in the fixture copy before the row writer and in the store after
 	// the identity stage.
@@ -79,6 +81,23 @@ type shapedR2ReportFamily struct {
 	TargetKeys  int64  `json:"target_keys"`
 	Keys        int64  `json:"keys"`
 	Deviation   int64  `json:"deviation"`
+}
+
+// shapedR2TasksReport is the tasks stage's line per c/tasks/ family (keys after
+// the identity stage: the driver folds them in as it folds the families').
+type shapedR2TasksReport struct {
+	Families []shapedR2TaskFamilyLine `json:"families"`
+}
+
+// shapedR2TaskFamilyLine is one c/tasks/ family. P1 names the P1 families the stage
+// grows it to (their scaled counts summed are its target); empty: the family
+// follows the runs the stage clones and has no target of its own.
+type shapedR2TaskFamilyLine struct {
+	Family     string   `json:"family"`
+	P1         []string `json:"p1"`
+	TargetKeys int64    `json:"target_keys"`
+	Keys       int64    `json:"keys"`
+	Deviation  int64    `json:"deviation"`
 }
 
 // shapedR2InvalidJSON is the report's torn-value counts, in total and for each
@@ -121,20 +140,20 @@ func shapedR2ReadReport(t *testing.T, path string) shapedR2Report {
 // three index rows).
 //
 //   - absent (no R2 writer wrote one, families.go): the whole target is missing;
-//   - core (the rows live under c/auth/ and c/rbac/; the identity stage grows the
-//     API keys there, counted in identity_stage): nothing under the old prefix;
-//   - kept: idx: and setting: have nothing to clone, opv2:def: is rewritten from
-//     the build's catalogue at boot, and opv2:act:/opv2:open: hold the fixture's
-//     in-flight operations, which P1 does not (negative);
+//   - core (the rows live under c/auth/ and c/rbac/, the identity stage growing
+//     the API keys there, counted in identity_stage; and every opv2:/opv3:
+//     family, which M4 imported into c/tasks/, where the tasks stage grows them,
+//     counted in tasks_stage): nothing under the old prefix, so the whole
+//     target;
+//   - kept: idx: and setting: have nothing to clone (M4 moved three of the
+//     fixture's setting: rows, HEAD's scheduler clocks, into c/tasks/sched);
 //   - act:lvl:/act:src:/act:typ: hold one row per activity entry, so they follow
 //     the entries, not their own P1 count: at scale 1 they lack the rows of P1's
 //     digest entries, which have no template; at 0.1 the fixture's entries
 //     (which are never scaled down) put them over. Either way less the one entry
 //     the identity stage's boot writes, which also puts act:debug: one over;
 //   - at 0.1 the fixture alone already exceeds the scaled target of act:debug:
-//     and of two kept families (act:info:, opv2:def:), and nothing is deleted;
-//   - opv2:done:/opv3:ix:done: lack the fixture's non-terminal operations, which
-//     are never cloned.
+//     and of act:info: (kept), and nothing is deleted.
 var shapedR2PinnedDeviations = map[float64]map[string]int64{
 	1: {
 		"act:debug:":                     -1,
@@ -146,14 +165,27 @@ var shapedR2PinnedDeviations = map[float64]map[string]int64{
 		"idx:":                           4826,
 		"invite:":                        1,
 		"oauthid:":                       1,
-		"opv2:act:":                      -6,
-		"opv2:def:":                      43,
-		"opv2:done:":                     7,
-		"opv2:open:":                     -7,
+		"opv2:act:":                      1,
+		"opv2:def:":                      277,
+		"opv2:done:":                     23304,
+		"opv2:err:":                      54878,
+		"opv2:log:":                      43745789,
+		"opv2:op:":                       23305,
+		"opv2:open:":                     1,
+		"opv2:row:":                      141002,
+		"opv2:rowix:":                    141002,
+		"opv2:state:":                    791,
 		"opv2:strike:":                   3622,
-		"opv3:ix:done:":                  7,
+		"opv3:ckpt:":                     503,
+		"opv3:evt:":                      39942,
+		"opv3:ix:def:":                   23305,
+		"opv3:ix:done:":                  23304,
+		"opv3:ix:state:":                 23305,
+		"opv3:meta:":                     1,
+		"opv3:prog:":                     23305,
+		"opv3:run:":                      23305,
 		"role:":                          4,
-		"setting:":                       141,
+		"setting:":                       144,
 		"setting:repairs_last_apply_op:": 16,
 		"setting:repairs_last_completed_plan_op:": 1,
 		"setting:repairs_last_plan_op:":           23,
@@ -170,14 +202,27 @@ var shapedR2PinnedDeviations = map[float64]map[string]int64{
 		"idx:":                           471,
 		"invite:":                        1,
 		"oauthid:":                       1,
-		"opv2:act:":                      -6,
-		"opv2:def:":                      -206,
-		"opv2:done:":                     7,
-		"opv2:open:":                     -7,
+		"opv2:act:":                      1,
+		"opv2:def:":                      28,
+		"opv2:done:":                     2330,
+		"opv2:err:":                      5488,
+		"opv2:log:":                      4374579,
+		"opv2:op:":                       2331,
+		"opv2:open:":                     1,
+		"opv2:row:":                      14100,
+		"opv2:rowix:":                    14100,
+		"opv2:state:":                    79,
 		"opv2:strike:":                   362,
-		"opv3:ix:done:":                  7,
+		"opv3:ckpt:":                     50,
+		"opv3:evt:":                      3994,
+		"opv3:ix:def:":                   2331,
+		"opv3:ix:done:":                  2330,
+		"opv3:ix:state:":                 2331,
+		"opv3:meta:":                     1,
+		"opv3:prog:":                     2331,
+		"opv3:run:":                      2331,
 		"role:":                          1,
-		"setting:":                       3,
+		"setting:":                       6,
 		"setting:repairs_last_apply_op:": 2,
 		"setting:repairs_last_completed_plan_op:": 1,
 		"setting:repairs_last_plan_op:":           2,
@@ -186,18 +231,40 @@ var shapedR2PinnedDeviations = map[float64]map[string]int64{
 }
 
 // shapedR2ReportProblems is every way the report says the store is not the
-// plan at scale: generated at another scale, an event shortfall, more torn
-// values than the fixture holds (a torn row was cloned), a P1 family missing
-// from the report or one it names that P1 does not, a family whose target is
-// not P1's count at scale (p1, from p1_counts.json, not the report's own
-// figure), or a family whose deviation is not the pinned one.
+// plan at scale: generated at another scale, more torn values than the fixture
+// holds (a torn row was cloned), a P1 family missing from the report or one it
+// names that P1 does not, a family whose target is not P1's count at scale (p1,
+// from p1_counts.json, not the report's own figure), a family whose deviation
+// is not the pinned one, or a c/tasks/ family the tasks stage plans whose
+// target is not its P1 families' at scale or whose keys are not its target.
 func shapedR2ReportProblems(rep shapedR2Report, scale float64, p1 map[string]int64) []string {
 	var out []string
 	if rep.Scale != scale {
 		out = append(out, fmt.Sprintf("the store was generated at scale %v, not %v", rep.Scale, scale))
 	}
-	if rep.EventShortfall > 0 {
-		out = append(out, fmt.Sprintf("event_shortfall is %d: operations were cloned with fewer events than planned", rep.EventShortfall))
+	planned := 0
+	for _, f := range rep.Tasks.Families {
+		if len(f.P1) == 0 {
+			continue
+		}
+		planned++
+		var want int64
+		for _, p := range f.P1 {
+			n, ok := p1[p]
+			if !ok {
+				out = append(out, fmt.Sprintf("c/tasks/ family %s is grown to %s, which is not in P1's counts", f.Family, p))
+			}
+			want += shapedR2ScaledKeys(n, scale)
+		}
+		if f.TargetKeys != want {
+			out = append(out, fmt.Sprintf("c/tasks/ family %s has target %d, but P1's %v at scale %v is %d", f.Family, f.TargetKeys, f.P1, scale, want))
+		}
+		if f.Keys != f.TargetKeys || f.Deviation != 0 {
+			out = append(out, fmt.Sprintf("c/tasks/ family %s holds %d keys against its target %d (deviation %d)", f.Family, f.Keys, f.TargetKeys, f.Deviation))
+		}
+	}
+	if planned == 0 {
+		out = append(out, "the report's tasks_stage plans no c/tasks/ family: the operation families were not grown")
 	}
 	switch ij := rep.InvalidJSON; {
 	case ij == nil:
@@ -485,7 +552,7 @@ const (
 	// operations registry's recovery sweep, the schedulers) first run in the
 	// second boot, which is held to the same limit and checked by the boot
 	// invariant (shapedR2BootFindings).
-	shapedR2UpgradeMeasuredTo = "built and repaired: app.New and Attach returned (storage open, every migration, Register), then books' boot repairs (the gap-fill strip, run or refused as gap_fill_strip says, the open-time repairs, the opv3 reconcile); the other start hooks first run in the second boot"
+	shapedR2UpgradeMeasuredTo = "built and repaired: app.New and Attach returned (storage open, every migration, Register), then books' boot repairs (the gap-fill strip, run or refused as gap_fill_strip says, the open-time repairs, the opv3 reconcile, which finds no HEAD run after M4); the other start hooks first run in the second boot"
 	shapedR2SecondMeasuredTo  = `"ready":true on /health`
 )
 
@@ -541,7 +608,7 @@ func shapedR2BootPhases(t *testing.T, a *app.App) []shapedR2Phase {
 // lands on the pinned table at its scale passes, and each way a store can be
 // smaller or other than the plan fails.
 func TestShapedR2ReportProblems(t *testing.T) {
-	p1 := map[string]int64{"opv2:log:": 43_745_789}
+	p1 := map[string]int64{"act:change:": 43_745_789}
 	for p := range shapedR2PinnedDeviations[1] {
 		p1[p] = 10_000
 	}
@@ -554,9 +621,13 @@ func TestShapedR2ReportProblems(t *testing.T) {
 		for p, dev := range shapedR2PinnedDeviations[1] {
 			add(p, 10_000, dev)
 		}
-		add("opv2:log:", 43_745_789, 0)
+		add("act:change:", 43_745_789, 0)
+		rep.Tasks.Families = []shapedR2TaskFamilyLine{
+			{Family: "c/tasks/page/log", P1: []string{"act:change:"}, TargetKeys: 43_745_789, Keys: 43_745_789},
+			{Family: "c/tasks/ckpt", Keys: 77},
+		}
 		rep.InvalidJSON = &shapedR2InvalidJSON{Fixture: 1, Store: 1,
-			Families: []shapedR2InvalidJSONFamily{{Prefix: "opv3:run:", Fixture: 1, Store: 1}}}
+			Families: []shapedR2InvalidJSONFamily{{Prefix: "c/tasks/run", Fixture: 1, Store: 1}}}
 		return rep
 	}
 	assert.Empty(t, shapedR2ReportProblems(plan(), 1, p1))
@@ -566,15 +637,21 @@ func TestShapedR2ReportProblems(t *testing.T) {
 		want string
 	}{
 		"generated at the cell's scale": {func(r *shapedR2Report) { r.Scale = 0.1 }, "generated at scale 0.1, not 1"},
-		"an event shortfall":            {func(r *shapedR2Report) { r.EventShortfall = 3 }, "event_shortfall is 3"},
+		"a tasks family short of its target": {func(r *shapedR2Report) {
+			r.Tasks.Families[0].Keys, r.Tasks.Families[0].Deviation = 43_745_000, 789
+		}, "c/tasks/ family c/tasks/page/log holds 43745000 keys against its target 43745789 (deviation 789)"},
+		"a tasks target that is not P1's at the scale": {func(r *shapedR2Report) {
+			r.Tasks.Families[0].TargetKeys, r.Tasks.Families[0].Keys = 4_374_579, 4_374_579
+		}, "c/tasks/ family c/tasks/page/log has target 4374579, but P1's [act:change:] at scale 1 is 43745789"},
+		"no tasks stage": {func(r *shapedR2Report) { r.Tasks.Families = nil }, "plans no c/tasks/ family"},
 		"a cloned torn row": {func(r *shapedR2Report) {
 			r.InvalidJSON.Store, r.InvalidJSON.Families[0].Store = 5, 5
-		}, "family opv3:run: holds 5 torn values, the fixture 1"},
+		}, "family c/tasks/run holds 5 torn values, the fixture 1"},
 		"no torn-value count": {func(r *shapedR2Report) { r.InvalidJSON = nil }, "no invalid_json count"},
 		"an unpinned family short": {func(r *shapedR2Report) {
 			f := &r.Families[len(r.Families)-1]
 			f.Keys, f.Deviation = f.Keys-1000, 1000
-		}, "opv2:log: (grow) deviates from its target 43745789 by 1000, pinned 0"},
+		}, "act:change: (grow) deviates from its target 43745789 by 1000, pinned 0"},
 		"a pinned family moved": {func(r *shapedR2Report) {
 			for i := range r.Families {
 				if r.Families[i].Prefix == "idx:" {
@@ -597,11 +674,11 @@ func TestShapedR2ReportProblems(t *testing.T) {
 		}, "pinned family opv2:strike: is not in the report"},
 		"an unpinned P1 family missing from the report": {func(r *shapedR2Report) {
 			r.Families = r.Families[:len(r.Families)-1]
-		}, "P1 family opv2:log: is not in the report"},
+		}, "P1 family act:change: is not in the report"},
 		"a target that is not P1's at the scale": {func(r *shapedR2Report) {
 			f := &r.Families[len(r.Families)-1]
 			f.TargetKeys, f.Keys = 4_374_579, 4_374_579
-		}, "family opv2:log: has target 4374579, but P1's 43745789 at scale 1 is 43745789"},
+		}, "family act:change: has target 4374579, but P1's 43745789 at scale 1 is 43745789"},
 		"a family P1 does not have": {func(r *shapedR2Report) {
 			r.Families = append(r.Families, shapedR2ReportFamily{Prefix: "joker:", Disposition: "grow", TargetKeys: 5, Keys: 5})
 		}, "family joker: is in the report but not in P1's counts"},

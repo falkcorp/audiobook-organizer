@@ -1,7 +1,7 @@
 // file: web/tests/e2e/scan-import-organize.spec.ts
-// version: 1.15.0
+// version: 1.16.0
 // guid: 6a7b8c9d-0e1f-2a3b-4c5d-6e7f8a9b0c1d
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 import { test, expect, type Page } from '@playwright/test';
 import {
@@ -62,7 +62,7 @@ const setupScanWorkflow = async (page: Page, options: ScanMockOptions) => {
     };
 
     const originalFetch = window.fetch.bind(window);
-    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const shim = (input: RequestInfo | URL, init?: RequestInit) => {
       const url =
         typeof input === 'string'
           ? input
@@ -137,10 +137,9 @@ const setupScanWorkflow = async (page: Page, options: ScanMockOptions) => {
         saveState();
         return Promise.resolve(jsonResponse({}));
       }
-      // Starting an operation. The app posts to the generic
-      // /api/v1/operations/v2 with a `def_id` — the per-operation routes were
-      // retired server-side — so the two starters below are keyed by def_id and
-      // the response carries `op_id`, which is what `triggerOp` reads.
+      // Starting an operation. The app posts to core's
+      // /api/core/v1/tasks/definitions/{kind}/runs, so the two starters below
+      // are keyed by kind and the answer is core's {id, kind}.
       const runScan = () => {
         libraryBooks = libraryBooks.map((book) => ({
           ...book,
@@ -178,55 +177,67 @@ const setupScanWorkflow = async (page: Page, options: ScanMockOptions) => {
         };
       };
 
-      if (pathname === '/api/v1/operations/v2' && method === 'POST') {
-        const defId = payload.def_id;
-        if (defId === 'library.scan') {
+      const started = pathname.match(/^\/api\/core\/v1\/tasks\/definitions\/([^/]+)\/runs$/);
+      if (started && method === 'POST') {
+        const kind = decodeURIComponent(started[1]);
+        const coreJson = (b: unknown, status: number) =>
+          new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
+        if (kind === 'books.library.scan' || kind === 'books.library.scan-full') {
           if (scanError) {
-            return Promise.resolve(jsonResponse({ error: 'Scan failed' }, 500));
+            return Promise.resolve(
+              new Response(JSON.stringify({ status: 500, title: 'Scan failed', detail: 'Scan failed' }), {
+                status: 500,
+                headers: { 'Content-Type': 'application/problem+json' },
+              })
+            );
           }
-          return Promise.resolve(jsonResponse({ op_id: runScan().id }, 201));
+          return Promise.resolve(coreJson({ id: runScan().id, kind }, 202));
         }
-        if (defId === 'library.organize') {
+        if (kind === 'books.library.organize') {
           const ids = Array.isArray(payload.params?.book_ids)
             ? payload.params.book_ids
             : [];
-          return Promise.resolve(jsonResponse({ op_id: runOrganize(ids).id }, 201));
+          return Promise.resolve(coreJson({ id: runOrganize(ids).id, kind }, 202));
         }
-        return Promise.resolve(jsonResponse({ op_id: `op-${String(defId)}-1` }, 201));
+        return Promise.resolve(coreJson({ id: `op-${kind}-1`, kind }, 202));
       }
 
-      // GET /operations/v2/:id serves the operation AND its logs from one
-      // response; getOperationV2 throws unless the row sits under
-      // `data.operation`. These flows only ever poll to completion, so the
-      // canned reply is a completed op with v2 field names.
-      const opV2 = pathname.match(/^\/api\/v1\/operations\/v2\/([^/]+)$/);
-      if (opV2 && method === 'GET') {
-        const opId = decodeURIComponent(opV2[1]);
+      // GET /tasks/runs/:id and /tasks/runs/:id/log. These flows only ever
+      // poll to completion, so the canned reply is a succeeded run.
+      const run = pathname.match(/^\/api\/core\/v1\/tasks\/runs\/([^/]+)(\/log)?$/);
+      if (run && method === 'GET') {
+        const opId = decodeURIComponent(run[1]);
+        const coreJson = (b: unknown) =>
+          new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        if (run[2]) {
+          // The scanner writes each failed file as a warn line whose fields
+          // carry file_path and reason; the Paths tab reads them back into
+          // 'View Errors' once the operation is terminal.
+          const lines = opId.startsWith('scan')
+            ? scanErrorList.map((reason) => ({
+                at: new Date().toISOString(),
+                level: 'warn',
+                message: 'scan: file failed',
+                fields: { file_path: '/test/corrupt/book2.m4b', stage: 'read', reason },
+              }))
+            : [];
+          return Promise.resolve(coreJson({ lines }));
+        }
+        const now = new Date().toISOString();
         return Promise.resolve(
-          jsonResponse({
-            data: {
-              operation: {
-                id: opId,
-                def_id: opId.startsWith('scan') ? 'library.scan' : 'library.organize',
-                status: 'completed',
-                progress_current: libraryBooks.length,
-                progress_total: libraryBooks.length,
-                progress_message: 'Complete',
-                error_message: null,
-              },
-              // The scanner writes each failed file as a warn line whose
-              // attrs carry file_path and reason; the Paths tab reads them
-              // back into 'View Errors' once the operation is terminal.
-              logs: opId.startsWith('scan')
-                ? scanErrorList.map((reason) => ({
-                    operation_id: opId,
-                    level: 'warn',
-                    message: 'scan: file failed',
-                    attrs: { file_path: '/test/corrupt/book2.m4b', stage: 'read', reason },
-                    created_at: new Date().toISOString(),
-                  }))
-                : [],
-            },
+          coreJson({
+            id: opId,
+            kind: opId.startsWith('scan') ? 'books.library.scan' : 'books.library.organize',
+            mode: 'live',
+            state: 'succeeded',
+            held: false,
+            actor: {},
+            trigger: 'manual',
+            created: now,
+            finished: now,
+            done: libraryBooks.length,
+            total: libraryBooks.length,
+            current: 'Complete',
           })
         );
       }
@@ -298,7 +309,7 @@ const setupScanWorkflow = async (page: Page, options: ScanMockOptions) => {
       if (pathname === '/api/v1/operations/active' && method === 'GET') {
         return Promise.resolve(jsonResponse({ operations: [] }));
       }
-      if (pathname.startsWith('/api/v1/operations/') && method === 'DELETE') {
+      if (/^\/api\/core\/v1\/tasks\/runs\/[^/]+\/cancel$/.test(pathname) && method === 'POST') {
         return Promise.resolve(jsonResponse({ message: 'Cancelled' }));
       }
       if (pathname === '/api/v1/config' && method === 'GET') {
@@ -338,6 +349,15 @@ const setupScanWorkflow = async (page: Page, options: ScanMockOptions) => {
       }
 
       return originalFetch(input, init);
+    };
+    // The core client (services/coreTasks) calls fetch with a Request and no
+    // init, so its method and body are read off the Request.
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input instanceof Request && !init) {
+        const text = await input.clone().text();
+        return shim(input, { method: input.method, ...(text ? { body: text } : {}) });
+      }
+      return shim(input, init);
     };
   }, { ...options, permissions: Object.values(BOOKS_PERMISSIONS) });
 };

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_labels_test.go
-// version: 1.1.0
+// version: 1.1.2
 // guid: 0aabdd46-6c86-4f1e-a2cd-6dc9ff6f2e64
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -16,8 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -223,7 +224,7 @@ func labelRows() []kindRow {
 	return []kindRow{
 		{
 			HeadID: "dedup.mine-gold-labels", Title: "Mine high-confidence dedup labels",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
 			Writes: []ops.Resource{ops.ResEmbeddings}, Reads: []ops.Resource{ops.ResBooks, ops.ResBookFiles},
 			Par: []string{"cpu"}, ParGot: []tasks.Parallelism{tasks.CPU()},
@@ -238,7 +239,7 @@ func labelRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.rescore-labeled-examples", Title: "Rescore labeled examples (populate ScoreBreakdowns for calibration)",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
 			Writes: []ops.Resource{ops.ResEmbeddings},
 			Reads:  []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResIndexes},
@@ -247,7 +248,7 @@ func labelRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.calibrate-composite", Title: "Calibrate composite scorer (report; apply gated)",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 30 * time.Minute,
 			Writes:  []ops.Resource{ops.ResSettings, ops.ResEmbeddings},
 			HeadKey: "dedup.calibrate-composite",

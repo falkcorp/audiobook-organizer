@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/credit_census.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 1df256d6-add9-41de-bf6d-622ed04e2944
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -627,9 +627,9 @@ func (p *Plugin) creditCensusDef() sdk.OperationDef {
 			"not in the join, unnormalized positions, combined-name records, a stale snapshot, narrator column " +
 			"vs junction drift, NarratorsJSON drift, dangling or tombstoned ids, and books with no author. " +
 			"Every class lists all its book ids in GET /operations/:id/result. Gate for the credits backfill.",
-		// ResumeDrop: a read-only census is cheap to re-trigger, and its memory
-		// is bounded to id lists, so a fresh run is the simplest correct resume.
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: a read-only census is cheap to re-run, and its memory is
+		// bounded to id lists, so a fresh run is the simplest correct resume.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.credit-census",
 		Reads:           []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},

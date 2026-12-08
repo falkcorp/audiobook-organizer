@@ -1,20 +1,24 @@
 // file: internal/books/tasklists_test.go
-// version: 0.1.1
+// version: 0.1.5
 // guid: 5b1e8c34-d902-47a6-8f13-6e0a2c9d7b45
-// last-edited: 2026-12-05
+// last-edited: 2026-12-07
 
 package books
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"iter"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
@@ -34,6 +38,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
+	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
 )
@@ -218,6 +223,11 @@ func listsFixture(t *testing.T) taskListInputs {
 	eng := &dedupengine.Engine{}
 	return taskListInputs{
 		Schedules: NewSchedules(ScheduleDeps{}),
+		Held: maintenance.HeldTaskInputs{
+			Ops: store, Host: struct{ maintenance.G6BootHost }{},
+			ActivityFullDetailDays: func() int { return 30 }, StandDownKey: "books.library.scan",
+			RootDir: func() string { return root }, ITunesRoots: func() ([]string, error) { return nil, nil },
+		},
 		Maintenance: maintenance.BooksTaskInputs{
 			Jobs:      store,
 			G2Source:  store,
@@ -288,6 +298,12 @@ func listsFixture(t *testing.T) taskListInputs {
 			},
 			StandDownKey: tasks.Key("books.library.scan"),
 		},
+		ServerT7: server.T7TaskInputs{
+			// A zero server: bookTaskLists only builds the definitions, and no
+			// definition reads the server until it runs.
+			Server:       &server.Server{},
+			StandDownKey: tasks.Key("books.library.scan"),
+		},
 	}
 }
 
@@ -303,26 +319,8 @@ func (listsPlanRows) PlannedRow(context.Context, tasks.RunID, string) (json.RawM
 // notYetBuilt are the scheduled kinds bookTaskLists does not carry yet, each with
 // the piece that will. An entry fails the test the moment its kind appears in the
 // lists, so the table shrinks as the builders land and nothing is silently
-// dropped. The held group-6 kinds stay here until TODO-F5-11-HOLD-RENEW.
-var notYetBuilt = map[tasks.Kind]string{
-	// internal/server t7Deps builder (kinds_t7.go).
-	"books.catalog.harvest-authors":              "server t7",
-	"books.collections.refresh-relative-dynamic": "server t7",
-	"books.dedup.author-scan":                    "server t7",
-	"books.dedup.series-normalize":               "server t7",
-	"books.dedup.series-prune":                   "server t7",
-	"books.identification.advance":               "server t7",
-	"books.library.organize":                     "server t7",
-	"books.library.scan":                         "server t7",
-	"books.library.scan-full":                    "server t7",
-	"books.library.size-refresh":                 "server t7",
-	"books.metadata.candidate-fetch":             "server t7",
-	"books.reconcile.scan":                       "server t7",
-	// the two kinds below are group 6 (held for TODO-F5-11-HOLD-RENEW;
-	// orphan-book-files-cleanup is one of its 14).
-	"books.maintenance.orphan-book-files-cleanup":    "maintenance g6 (held, TODO-F5-11-HOLD-RENEW)",
-	"books.maintenance.nightly-compact-activity-log": "maintenance g6 (held, TODO-F5-11-HOLD-RENEW)",
-}
+// dropped.
+var notYetBuilt = map[tasks.Kind]string{}
 
 // scheduleSig is what a schedule reports through its accessors. tasks.CommonOf
 // deep-copies the Schedule (a definition and its caller never share one), so
@@ -363,6 +361,13 @@ func TestF5_ScheduleKeysAreUniquePerKind(t *testing.T) {
 }
 
 func TestF5_ScheduledKindsRegistered(t *testing.T) {
+	// The real-module subtest runs this test again in a child process (a boot with
+	// the predicate on needs the process's ops recorder untouched, and the lists
+	// fixture below makes it). The child runs the subtest alone.
+	if os.Getenv(freshProcessEnv) != "" {
+		t.Run("real module", registeredByTheRealModule)
+		return
+	}
 	in := listsFixture(t)
 	defs, err := bookTaskLists(in)
 	require.NoError(t, err)
@@ -383,7 +388,12 @@ func TestF5_ScheduledKindsRegistered(t *testing.T) {
 	}
 	for k, owner := range notYetBuilt {
 		require.NotContains(t, byKind, k, "%s is built now: drop it from notYetBuilt (was waiting on %s)", k, owner)
-		require.True(t, scheduled[k], "notYetBuilt names %s, which is not a scheduled kind", k)
+		_, withheld := withheldKinds()[k]
+		require.True(t, scheduled[k] || withheld, "notYetBuilt names %s, which is neither a scheduled kind nor withheld by bookTaskLists", k)
+	}
+	for k, why := range withheldKinds() {
+		require.Contains(t, notYetBuilt, k, "bookTaskLists withholds %s (%s) and notYetBuilt does not say so", k, why)
+		require.NotContains(t, byKind, k, "%s is withheld and still in the lists", k)
 	}
 
 	// The hook the lists were built with is the one books ships.
@@ -397,6 +407,165 @@ func TestF5_ScheduledKindsRegistered(t *testing.T) {
 		require.NotNil(t, got, "%s is scheduled but its definition has no schedule", k)
 		require.Equal(t, sigOf(hook(k)), sigOf(got), "%s carries another kind's schedule", k)
 	}
+
+	// The same holds for what the real module registers: the lists reach
+	// Registrar.Tasks from Register with the predicate on, every scheduled kind
+	// the lists carry is registered with its schedule, and the schedule's live
+	// gates answer from the booted server, not from absent hooks.
+	t.Run("real module", registeredByTheRealModule)
+}
+
+// registeredByTheRealModule is TestF5_ScheduledKindsRegistered's real-module
+// subtest: it boots the composition with the predicate on, in a child process.
+func registeredByTheRealModule(t *testing.T) {
+	if parent, _ := inFreshProcess(t); parent {
+		return
+	}
+	var rec module.Registrations
+	c := bootComposedWith(t, false, "", nil, nil, nil, func(m module.Module) module.Module {
+		return registrationTap{Module: m, rec: &rec}
+	})
+
+	reg := map[tasks.Kind]tasks.Definition{}
+	for _, d := range rec.Tasks {
+		require.NotContains(t, reg, d.Kind(), "kind %s registered twice", d.Kind())
+		reg[d.Kind()] = d
+		require.Empty(t, tasks.Problems(d), d.Kind())
+	}
+	require.NotEmpty(t, reg, "Register recorded no task definition with the predicate on")
+	for k := range reg {
+		require.Contains(t, taskLedger(), k, "%s is registered but not in the manifest ledger", k)
+	}
+	// The dedup list registers only on a server with a dedup plugin (HEAD's
+	// condition, server.TaskInputs.DedupEnabled), which this composition, with
+	// embedding off, does not have. The ledger lists those kinds whatever the
+	// server (a ledger kind need not register; a registered kind must be listed),
+	// so they are the one allowed gap.
+	dedupList := map[tasks.Kind]bool{}
+	for _, d := range dedupKindsForPairCell(module.Deps{}) {
+		dedupList[d.Kind()] = true
+	}
+	for _, k := range taskLedger() {
+		if dedupList[k] {
+			continue
+		}
+		require.Contains(t, reg, k, "%s is in the manifest ledger but Register did not register it", k)
+	}
+
+	// books.deluge.path-update by name (F6-03's boot check refuses a missing one),
+	// against HEAD's deluge.path-update (internal/plugins/deluge/path_update.go:35):
+	// event-driven with no schedule, the settings.manage atom by default, one run
+	// per book, and a writer of files only.
+	pu, ok := reg["books.deluge.path-update"]
+	require.True(t, ok, "books.deluge.path-update is not registered with the predicate on")
+	puc := tasks.CommonOf(pu)
+	require.Nil(t, puc.Schedule, "path-update is event-driven at HEAD and carries no schedule")
+	require.Equal(t, tasks.Key("books.deluge.path-update"), puc.ConcurrencyKey)
+	require.NotNil(t, puc.Dedupe.Key, "path-update folds a queued start for the same book")
+	require.Equal(t, []tasks.Resource{tasks.Res("books", "files")}, puc.Effects.WriteSet())
+	var settings []rbac.Permission
+	for _, a := range AtomTable() {
+		if a.Name == "settings.manage" {
+			settings = a.Scopes
+		}
+	}
+	require.NotEmpty(t, settings)
+	require.ElementsMatch(t, settings, puc.Perms.Start.Permissions(), "path-update starts under HEAD's settings.manage atom")
+
+	// HEAD-parity row (path_update.go:33-63 and the deluge kinds table), except
+	// Resume: a restart re-runs it from the start with the run's own params
+	// (FromZero since 2026-12-07; the move is idempotent), normal priority, a one
+	// minute attempt. Start is the whole settings.manage atom (every scope
+	// required, which is how the atom spells "holds settings.manage"), and no
+	// viewer reaches it: core:settings.manage is action-class, outside what the
+	// kernel's SEC-9 check lets a viewer hold, and the kind carries no
+	// StartableByViewers reason.
+	require.Equal(t, tasks.ResumeFromZero, puc.Resume, "a restart re-runs the path update from the start with its own params")
+	require.Equal(t, tasks.PriorityNormal, puc.Priority)
+	require.Equal(t, time.Minute, puc.Timeout)
+	require.Equal(t, rbac.KindAllOf, puc.Perms.Start.Kind(), "settings.manage is the atom, every scope of it")
+	require.Empty(t, puc.Perms.StartableByViewers, "no viewer starts a torrent move")
+	require.Empty(t, puc.Perms.OwnerRouteOnly, "the generic start route runs it (HEAD's op start route did)")
+
+	// Permissions.SystemStart (core/tasks): path-update is started by the
+	// relocation consumer's outbox dispatch as the books system actor, which
+	// cannot hold the settings.manage expansion (core:system.manage is
+	// AuthRequired), so it carries the reviewed reason exactly when the manifest
+	// lists that consumer (relocationConsumerListed, the one predicate). The kernel
+	// refuses a flag with no declaration at boot, so on a branch whose manifest
+	// lists none the kind carries none. Its Start is untouched above: a person's
+	// start keeps the whole atom either way.
+	consumerListed := relocationConsumerListed()
+	require.Equal(t, consumerListed, puc.Perms.SystemStart != "",
+		"path-update carries SystemStart exactly when the relocation consumer is listed (listed=%v)", consumerListed)
+
+	// The set of kinds that carry SystemStart is derived from the declarations,
+	// not listed: every kind with a Schedule (the scheduler's tick starts it) and
+	// the kind a ConsumeIntoTask consumer of books declares. A flag on any other
+	// kind is an unused grant, and a scheduled kind without it could never be
+	// started by the scheduler once its Start asks for core:system.manage.
+	consumerTargets := map[tasks.Kind]bool{}
+	if consumerListed {
+		consumerTargets["books.deluge.path-update"] = true
+	}
+	for k, d := range reg {
+		c := tasks.CommonOf(d)
+		scheduled := c.Schedule != nil
+		require.Equal(t, scheduled || consumerTargets[k], c.Perms.SystemStart != "",
+			"%s: SystemStart is set exactly for a scheduled kind or a declared consumer's target (scheduled=%v target=%v)", k, scheduled, consumerTargets[k])
+	}
+
+	hook := NewSchedules(ScheduleDeps{})
+	for _, k := range ScheduledKinds() {
+		d, ok := reg[k]
+		if !ok && dedupList[k] {
+			continue // the dedup list: this composition has no dedup plugin (above)
+		}
+		if !ok {
+			require.Contains(t, notYetBuilt, k, "scheduled kind %s is neither registered nor in notYetBuilt", k)
+			continue
+		}
+		got := tasks.CommonOf(d).Schedule
+		require.NotNil(t, got, "%s is scheduled but registered without its schedule", k)
+		want := hook(k)
+		require.Equal(t, want.ConfigKey(), got.ConfigKey(), "%s registered with another kind's schedule", k)
+		require.Equal(t, want.Interval(), got.Interval(), k)
+		require.Equal(t, want.IsLive(), got.IsLive(), k)
+	}
+	for k := range notYetBuilt {
+		require.NotContains(t, reg, k, "%s is registered: drop it from notYetBuilt", k)
+	}
+
+	// The presence gates read the server's services through ScheduleDeps. A
+	// hook left nil reads as the service being absent and closes the
+	// schedule for good, which is what these kinds would do if the wiring
+	// dropped it.
+	hooks := c.srv.ScheduleHooks()
+	require.True(t, hooks.HasActivitySvc(), "the booted server has no activity service: the check below proves nothing")
+	require.True(t, hooks.HasMetadataFetchSvc(), "the booted server has no metadata fetch service: the check below proves nothing")
+	for k, present := range map[tasks.Kind]bool{
+		"books.maintenance.cleanup-activity-log": hooks.HasActivitySvc(),
+		"books.scheduler.metadata-upgrade":       hooks.HasMetadataFetchSvc(),
+	} {
+		got := tasks.CommonOf(reg[k]).Schedule
+		require.NotNil(t, got, k)
+		require.Equal(t, present, got.IntervalEnabled(), "%s: its schedule gate does not follow the server's service", k)
+		require.Equal(t, present, got.WindowOpen(), "%s: its window gate does not follow the server's service", k)
+	}
+}
+
+// registrationTap is a module whose Register also reads back what it recorded,
+// through the idempotent Registrar.Close. A module that calls Close inside
+// Register loses nothing (core/module/registrar.go).
+type registrationTap struct {
+	module.Module
+	rec *module.Registrations
+}
+
+func (m registrationTap) Register(r *module.Registrar) error {
+	err := m.Module.Register(r)
+	*m.rec = r.Close()
+	return err
 }
 
 // The hook reaches every list. A kind outside ScheduledKinds never shows a
@@ -416,10 +585,23 @@ func TestF5_EveryKindTakesTheHook(t *testing.T) {
 		if strings.HasPrefix(string(d.Kind()), "books.repairs.") {
 			continue
 		}
+		// A kind only its owner route starts, with params naming what to act on
+		// (books.operations.revert: the operation to revert), has nothing a
+		// schedule could start.
+		if tasks.CommonOf(d).Perms.OwnerRouteOnly != "" && d.Kind() == "books.operations.revert" {
+			require.Nil(t, tasks.CommonOf(d).Schedule, "%s is started only by its route", d.Kind())
+			continue
+		}
 		// Batch children are started only by their parent, never on a schedule.
 		switch d.Kind() {
 		case "books.maintenance.extract-wav-clips.batch", "books.maintenance.transcribe-file-intros.batch", "books.maintenance.intro-migrate-single-file.batch":
 			require.Nil(t, tasks.CommonOf(d).Schedule, "%s must remain parent-started", d.Kind())
+			continue
+		}
+		// A Debounce kind is started by its triggers and may not be scheduled
+		// (dedup.check-book), so it ignores the hook by design.
+		if tasks.CommonOf(d).Debounce != nil {
+			require.Nil(t, tasks.CommonOf(d).Schedule, "%s is a Debounce kind and must stay unscheduled", d.Kind())
 			continue
 		}
 		if tasks.CommonOf(d).Schedule == nil {
@@ -465,7 +647,7 @@ func TestF5_EveryBuiltListIsCarried(t *testing.T) {
 		"metafetch":         "books.metafetch.asin-backfill",
 		"deluge":            "books.deluge.centralize",
 		"itunes":            "books.itunes.position-sync",
-		"acoustid":          "books.acoustid.scan",
+		"acoustid":          "books.acoustid.reset-all",
 		"scheduler":         "books.scheduler.metadata-upgrade",
 		"repairs":           "books.repairs.folder-books",
 		"maintenance g7":    "books.maintenance.reports-prune",
@@ -532,11 +714,11 @@ func TestF5_DedupListFollowsDedupEnabled(t *testing.T) {
 			dedupKinds = append(dedupKinds, k)
 		}
 	}
-	require.Len(t, dedupKinds, 31, "the dedup list is the kinds only DedupEnabled adds")
+	require.Len(t, dedupKinds, 32, "the dedup list is the kinds only DedupEnabled adds")
 	for k := range disabled {
 		require.True(t, full[k], "%s is built only when dedup is off", k)
 	}
-	require.Len(t, full, len(disabled)+31)
+	require.Len(t, full, len(disabled)+32)
 
 	engine := map[tasks.Kind]bool{}
 	for _, k := range dedup.EngineKinds() {
@@ -674,4 +856,26 @@ func TestF5_NoOpBindStoresRefusesByName(t *testing.T) {
 	defs, err := bookTaskLists(in)
 	require.ErrorContains(t, err, "Repairs.BindStores binds no maintenance.FixerStores")
 	require.Nil(t, defs)
+}
+
+// TestF5_NoHEADScheduledKindIsNotYetBuilt is the flip's own gate on notYetBuilt:
+// every kind in it is one HEAD runs today (a schedule, or an operation the UI
+// starts) that the native lists do not carry yet, so the native registration
+// cannot be the one production runs while any is left. The F5-18 switch commit
+// turned tasksFlipOn on for good, so the table must stay empty.
+func TestF5_NoHEADScheduledKindIsNotYetBuilt(t *testing.T) {
+	scheduled := map[tasks.Kind]bool{}
+	for _, k := range ScheduledKinds() {
+		scheduled[k] = true
+	}
+	var left []string
+	for k, owner := range notYetBuilt {
+		kind := "operation HEAD runs on request"
+		if scheduled[k] {
+			kind = "HEAD schedules it"
+		}
+		left = append(left, fmt.Sprintf("%s (%s; waits on %s)", k, kind, owner))
+	}
+	slices.Sort(left)
+	require.Empty(t, left, "the tasks flip is on and %d kind(s) HEAD runs today are not registered", len(left))
 }

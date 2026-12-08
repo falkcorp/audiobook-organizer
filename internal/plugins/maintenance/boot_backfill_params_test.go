@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/boot_backfill_params_test.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 8c1e4d27-5b3a-4f69-9e02-7a6d3b8f1c45
-// last-edited: 2026-10-30
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -293,8 +293,9 @@ func TestBootOps_ReturnPromptlyWhenCancelledMidRun(t *testing.T) {
 // warmup now that boot enqueues them; a def that opted out would read a cold
 // store at boot. Their policies are pinned too. 04-P6 made the three that can
 // resume ResumeRestart (they checkpoint a cursor and yield before their
-// deadline); the transcode stays ResumeAsk, an owner decision (it re-encodes
-// audio in place). The opchange rebuild is ResumeRestart (04-P7) because its
+// deadline); the transcode is ResumeRequeue (ResumeAsk until 2026-12-07, an
+// owner decision): a re-run re-encodes only files taglib still cannot read, and
+// each file goes to a temp file then an atomic rename. The opchange rebuild is ResumeRestart (04-P7) because its
 // verify yields with ErrContinueInPlace, which the registry honours only for a
 // def that resumes in place. Every Timeout is pinned unchanged: the yield, not
 // a longer timeout, is what lets a big first run finish.
@@ -308,7 +309,7 @@ func TestBootOpDefs_WaitForWarmupAndKeepTheirPolicies(t *testing.T) {
 		{p.externalIDBackfillDef(), sdk.ResumeRestart, 30 * time.Minute},
 		{p.movementAtomCleanupDef(), sdk.ResumeRestart, 60 * time.Minute},
 		{p.malformedM4BRemuxDef(), sdk.ResumeRestart, 120 * time.Minute},
-		{p.malformedM4BTranscodeDef(), sdk.ResumeAsk, 6 * time.Hour},
+		{p.malformedM4BTranscodeDef(), sdk.ResumeRequeue, 6 * time.Hour},
 		// 04-P7: boot enqueues it with {"ensure": true}. Its warmup wait
 		// lives here, in the dispatcher, since the goroutine's own wait was
 		// deleted.

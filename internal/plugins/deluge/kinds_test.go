@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/kinds_test.go
-// version: 1.0.1
+// version: 1.0.3
 // guid: 12a92dd8-393d-4645-83f1-f2143d4d0e31
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package deluge
 
@@ -18,11 +18,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
-	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -105,7 +106,7 @@ func delugeRows() []kindRow {
 		},
 		{
 			HeadID: "deluge.path-update", Title: "Update Deluge torrent path",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: time.Minute,
 			HeadKey: "deluge.path-update",
 			Writes:  []ops.Resource{ops.ResFiles},
@@ -584,7 +585,7 @@ func TestDelugeKinds_Conformance(t *testing.T) {
 // definition it came from with the same literal row; the rows and the list are
 // the same set (rule R8).
 func TestDelugeKinds_MatchHEADDefs(t *testing.T) {
-	p := &Plugin{}
+	p := &headPlugin{}
 	defs := p.Kinds(fakeKindDeps(t), nil)
 	heads := map[string]sdk.OperationDef{}
 	for _, h := range p.OperationDefs() {

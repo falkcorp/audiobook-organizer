@@ -1,13 +1,12 @@
 // file: internal/plugins/acoustid/window_backfill.go
-// version: 1.6.1
+// version: 1.6.3
 // guid: bd9433cb-2459-4d4f-b9cf-4989dfb527de
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -30,7 +29,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // acoustid.window-backfill: the server lane of windowed fingerprints.
@@ -367,63 +365,6 @@ func remoteOnlyTools(live bool) (fingerprint.WindowTools, error) {
 	return fingerprint.WindowTools{Versions: ref}, nil
 }
 
-func (p *Plugin) windowBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          windowBackfillDefID,
-		Preview:     sdk.PreviewSpec{Params: WindowBackfillParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "acoustid",
-		DisplayName: "AcoustID window backfill",
-		Description: windowBackfillHelp,
-		// ResumeRestart re-dispatches with the last checkpoint, which is the
-		// caller's params plus the cursor. The plan is rebuilt on resume and
-		// already skips every file whose windows are current, so the cursor
-		// only narrows the tier being worked; nothing is redone.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		// Shared with acoustid.backfill, rescan, scan, reset-all, lsh- and
-		// duration-backfill (design (e)): never runs beside another
-		// fingerprint writer, and so never competes with the head backfill for
-		// the same disks. It is NOT library.scan's key and takes no stand-down:
-		// it writes no book or book_file row.
-		ConcurrencyKey: "acoustid.fingerprint",
-		// No Writes declaration: the fpwin: sidecar is not a Book/BookFile
-		// resource, and declaring ResBookFiles would serialize this multi-hour
-		// read-mostly op against every book_file writer for nothing.
-		Timeout: 72 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runWindowBackfill,
-	}
-}
-
-func (p *Plugin) runWindowBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	if p.store == nil {
-		return errors.New("database store not available")
-	}
-	var params WindowBackfillParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			// Fail closed: a garbled params blob must not silently become a
-			// dry run or, worse, lose the Live flag's absence.
-			return fmt.Errorf("window-backfill params: %w", err)
-		}
-	}
-	res, err := p.windowBackfill(ctx, reporter, params)
-	if err != nil {
-		return err
-	}
-	if res.writeErrors > 0 {
-		return fmt.Errorf("window-backfill: %d file(s) could not be written; see log", res.writeErrors)
-	}
-	return nil
-}
-
 // windowPlan is the planning phase's result.
 type windowPlan struct {
 	tiers       [windowTierCount][]windowItem
@@ -564,12 +505,6 @@ func (t *windowTally) deferredByReason() map[string]int {
 	return out
 }
 
-// windowBackfill runs the op body. Split from runWindowBackfill so tests get
-// the counts back.
-func (p *Plugin) windowBackfill(ctx context.Context, reporter sdk.Reporter, params WindowBackfillParams) (*windowRunResult, error) {
-	return windowBackfillCore(ctx, params, p.headWindowEnv(reporter, params.Live))
-}
-
 // windowParallelism is the execution pool (rule R4): HEAD's
 // RunItemsOptions.Concurrency is windowWorkers(param), clamped to
 // 1..windowBackfillMaxWorkers.
@@ -691,16 +626,6 @@ type windowEnv struct {
 	TotalBudget     time.Duration
 	Now             func() time.Time
 	ContinueInPlace error
-}
-
-// headWindowEnv fills the env from HEAD's plugin and reporter.
-func (p *Plugin) headWindowEnv(rep sdk.Reporter, live bool) windowEnv {
-	e := windowEnv{kindEnv: headEnv(rep, live), Host: p.windowHooks(WindowKindDeps{})}
-	if p.store != nil {
-		e.Store = p.store
-		e.Writer = headKindWriter{store: p.store}
-	}
-	return e
 }
 
 // windowProgress is env.Progress, or a no-op for an env that has none.
@@ -1378,8 +1303,8 @@ const (
 	windowLogEvery = 100
 )
 
-// libraryScanProbe reports whether a library.scan is running.
-// *registry.Registry satisfies it (LibraryScanRunning).
+// libraryScanProbe reports whether a library.scan is running (the server's
+// probe over core's runs).
 type libraryScanProbe interface {
 	LibraryScanRunning() bool
 }
@@ -1389,13 +1314,6 @@ func (p *Plugin) currentScanProbe() libraryScanProbe {
 	p.toolsMu.Lock()
 	defer p.toolsMu.Unlock()
 	return p.scanProbe
-}
-
-// setScanProbe wires the registry so the op yields to a library.scan.
-func (p *Plugin) setScanProbe(sp libraryScanProbe) {
-	p.toolsMu.Lock()
-	defer p.toolsMu.Unlock()
-	p.scanProbe = sp
 }
 
 // windowRun is the state one live run's workers share.
@@ -1890,4 +1808,14 @@ func windowFailReason(err error) string {
 		return "too_few_frames"
 	}
 	return "other"
+}
+
+// SetLibraryScanProbe wires the probe the window kind and the worker hub
+// yield to while a library.scan runs. HEAD's PostInit wired HEAD's registry
+// here; under the tasks flip the server wires a probe over core's runs
+// (internal/server, coreLibraryScanProbe). Nil: never yields.
+func (p *Plugin) SetLibraryScanProbe(sp interface{ LibraryScanRunning() bool }) {
+	p.toolsMu.Lock()
+	defer p.toolsMu.Unlock()
+	p.scanProbe = sp
 }

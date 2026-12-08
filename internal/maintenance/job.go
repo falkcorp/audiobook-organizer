@@ -1,7 +1,7 @@
 // file: internal/maintenance/job.go
-// version: 1.30.3
+// version: 1.30.4
 // guid: 11111111-1111-1111-1111-111111111111
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -165,9 +165,14 @@ type ExecutionPolicy struct {
 	Params any
 }
 
-// DefaultPolicy returns exactly what the maintenance.job bridge hardcodes for all
-// 37 jobs today (internal/server/maintenance_job_op.go:38-42): ResumeDrop, a 4h
+// DefaultPolicy returns what the maintenance.job bridge hardcodes for all 37 jobs
+// (internal/server/maintenance_job_op.go:38-42), except the resume policy: a 4h
 // timeout, no concurrency key, LivenessManual, and library read+write.
+//
+// ResumePolicy is ResumeRequeue (it was ResumeDrop until 2026-12-07): a job on the
+// default policy re-runs from the start after a service restart, so it MUST stay
+// idempotent, skipping or rewriting identically the items an earlier partial run
+// already did. A job that cannot do that must declare its own policy.
 //
 // A job whose Policy() is DefaultPolicy() is asserting "the bridge's behaviour is
 // correct for me" — which is the behaviour-preserving default and true for 33 of
@@ -181,7 +186,7 @@ type ExecutionPolicy struct {
 // should get one.
 func DefaultPolicy() ExecutionPolicy {
 	return ExecutionPolicy{
-		ResumePolicy:   opsregistry.ResumeDrop,
+		ResumePolicy:   opsregistry.ResumeRequeue,
 		Timeout:        4 * time.Hour,
 		ConcurrencyKey: "",
 		Liveness:       opsregistry.LivenessManual,

@@ -1,7 +1,7 @@
 // file: core/internal/storagemigrate/run.go
-// version: 1.0.3
+// version: 1.2.0
 // guid: 98f094d6-2e4a-420d-b36c-e26822f5cc4d
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package storagemigrate
 
@@ -404,12 +404,23 @@ func (run *shardRun) materialize(ctx context.Context, s *shardState) ([]item, er
 // batch reaches ChunkBytes. On any failure nothing of the chunk commits.
 func (run *shardRun) chunk(ctx context.Context, s *shardState, items []item) error {
 	mg, sks := run.mg, run.sks
-	b := run.newBatch()
-	c := &chunk{run: run, shard: s, b: b, counts: map[string]int64{}, staged: map[string]struct{}{}, ctx: ctx}
+	// A Step that scales with the library before it writes (M4's first
+	// Step runs HEAD's whole-store reconcile and its driver scans) reports
+	// its progress units on this ctx (startprogress.Report), and each one
+	// asks for start time through r.extend, which serialises: a unit may be
+	// raised from a page-walk worker. Without the hook those units were
+	// no-ops and the only extension was the chunk's commit, so one long
+	// first Step went minutes without one (rehearsal 3: 258 s of a 300 s
+	// budget).
+	step := "storage.data_migration " + mg.m.ID + " step"
+	ctx = startprogress.With(ctx, func() { run.r.extend(step) })
+	// c.b, not a local: a step's StepWriter.Flush commits the batch and
+	// swaps in a fresh one.
+	c := &chunk{run: run, shard: s, b: run.newBatch(), counts: map[string]int64{}, staged: map[string]struct{}{}, ctx: ctx}
 	w := datamigrate.NewStepWriter(c, c)
 	var last []byte
 	for _, it := range items {
-		if int64(b.Len()) >= run.r.opts.ChunkBytes && last != nil {
+		if int64(c.b.Len()) >= run.r.opts.ChunkBytes && last != nil {
 			break
 		}
 		last = it.kv.Key
@@ -418,12 +429,13 @@ func (run *shardRun) chunk(ctx context.Context, s *shardState, items []item) err
 		}
 		c.current = it.kv.Key
 		if err := mg.m.Step(ctx, it.kv, w); err != nil {
-			return errors.Join(stepFailed(ctx, mg, err), b.Close())
+			return errors.Join(stepFailed(ctx, mg, err), c.b.Close())
 		}
 		if c.err != nil {
-			return errors.Join(stepFailed(ctx, mg, c.err), b.Close())
+			return errors.Join(stepFailed(ctx, mg, c.err), c.b.Close())
 		}
 	}
+	b := c.b
 	if err := stage(b, sks, shardKey(mg.m.ID, s.n), cursorCodec(), cursorRecord{Last: last}); err != nil {
 		if errors.Is(err, storage.ErrBatchDone) {
 			// Only a step that committed or closed StepWriter.Batch() ends

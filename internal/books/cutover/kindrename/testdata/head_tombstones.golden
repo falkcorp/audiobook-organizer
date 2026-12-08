@@ -1,0 +1,26 @@
+# file: internal/books/cutover/kindrename/testdata/head_tombstones.golden
+# version: 1.0.0
+# guid: 10674325-cedd-4aa6-a502-e2600befe3f6
+# last-edited: 2026-12-06
+#
+# FROZEN at the F5-18 flip (step 4a, 2026-12-06): the keys of HEAD's
+# internal/opscatalog.Tombstones, the op-ID ledger IDs that resolve to no op.
+# Copied from the last HEAD that had the map, so the kind-rename generator
+# can still run after step 4 deletes opscatalog. Never edit: M4 classifies
+# rows HEAD wrote, and HEAD no longer changes.
+tombstone itunes.path-reconcile
+tombstone itunes.path-repair
+tombstone itunes.sync
+tombstone maintenance.activity-reclaim
+tombstone maintenance.batch-poller
+tombstone maintenance.bulk-fetch-metadata
+tombstone maintenance.cleanup-backups
+tombstone maintenance.fix-book-file-paths
+tombstone maintenance.generate-itl-tests
+tombstone maintenance.isbn-enrichment
+tombstone maintenance.optimize-activity-db
+tombstone maintenance.orphan-row-blocking-probe
+tombstone maintenance.repair-junk-titles
+tombstone maintenance.repair-missing-files
+tombstone maintenance.vacuum-activity-db
+tombstone scheduler.isbn-enrichment

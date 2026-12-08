@@ -1,7 +1,7 @@
 // file: web/tests/e2e/review-authors-lane.spec.ts
-// version: 1.6.0
+// version: 1.7.0
 // guid: 3f9a1d68-2c74-4b05-8e13-a7d06c5b9e42
-// last-edited: 2026-11-05
+// last-edited: 2026-12-06
 
 // End-to-end coverage for the Authors & series lane of /review (Authors and Series
 // sub-views).
@@ -30,6 +30,7 @@
 // lane menu's Start / Cancel commands. Its API is mocked in this file (openAI).
 
 import { test, expect, type Page } from '@playwright/test';
+import { coreRunBody, coreTaskGlob, coreTimelineBody } from './utils/coreTasks';
 import { setupMockApi, generateTestBooks, type MockAuthorDedupGroup } from './utils/test-helpers';
 import { bookPath, reviewLanePath, reviewPath, urlContains } from './utils/paths';
 
@@ -112,7 +113,7 @@ async function countRequests(page: Page, pattern: string | RegExp, method: strin
 }
 
 
-/** An OperationV2 row, as GET /operations/timeline serves it to the notification bell. */
+/** An OperationV2 row; the mock serves it to the notification bell as a core run on GET /tasks/timeline. */
 function bellRow(id: string, defId: string, displayName: string): Record<string, unknown> {
   return {
     id,
@@ -141,7 +142,7 @@ function bellRow(id: string, defId: string, displayName: string): Record<string,
 
 /**
  * Makes the notification bell list `row`, but only AFTER a POST to `trigger` has
- * been requested. The bell reads GET /operations/timeline; seeding the row up
+ * been requested. The bell reads core's GET /tasks/timeline; seeding the row up
  * front would show it whether or not the click did anything, so an assertion on
  * the bell would prove nothing about the action under test.
  *
@@ -155,12 +156,8 @@ async function bellListsAfter(page: Page, trigger: string, row: Record<string, u
   page.on('request', (req) => {
     if (req.method() === 'POST' && req.url().includes(trigger)) started = true;
   });
-  await page.route('**/api/v1/operations/timeline*', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: { operations: started ? [row] : [] } }),
-    });
+  await page.route(coreTaskGlob('/timeline*'), async (route) => {
+    await route.fulfill(coreTimelineBody(started ? [row] : []));
   });
 }
 
@@ -472,7 +469,9 @@ test.describe('Dedup Operation Progress', () => {
     await page.getByRole('button', { name: 'Merge into "Author A"', exact: true }).click();
     await expect(page.getByText('Merged author(s) into "Author A"')).toBeVisible();
     await showBell(page);
-    await expect(page.getByText('Merge authors').first()).toBeVisible();
+    // A core run carries no display name, so the bell names it by its kind's
+    // curated label (operationDisplayName), not the HEAD row's display_name.
+    await expect(page.getByText('Author Merge').first()).toBeVisible();
   });
 
   // A split is one synchronous request that answers with the new authors; it
@@ -808,22 +807,15 @@ test.describe('Series Dedup', () => {
         },
       ],
     });
-    await page.route('**/api/v1/operations/v2/series-merge-op', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: {
-            operation: {
-              id: 'series-merge-op',
-              def_id: 'dedup.series-merge',
-              status: 'failed',
-              error_message: 'series merge left series ids [43]: series merge merged 1 of 2 series with 1 error(s)',
-            },
-            logs: [],
-          },
-        }),
-      });
+    await page.route(coreTaskGlob('/runs/series-merge-op'), async (route) => {
+      await route.fulfill(
+        coreRunBody({
+          id: 'series-merge-op',
+          def_id: 'dedup.series-merge',
+          status: 'failed',
+          error_message: 'series merge left series ids [43]: series merge merged 1 of 2 series with 1 error(s)',
+        })
+      );
     });
     await page.getByRole('button', { name: 'Merge into "Series Four"' }).click();
     await expect(page.getByText(/1 series was not merged \(ids 43\)/)).toBeVisible();
@@ -1000,10 +992,8 @@ async function openAI(
   await page.route('**/api/v1/ai/scans/*/apply', async (route) => {
     await route.fulfill(json({ id: 'ai-apply-op', type: 'ai.author-scan-apply', status: 'queued', scan_id: 5, results: 2 }, 202));
   });
-  await page.route('**/api/v1/operations/v2/ai-apply-op', async (route) => {
-    await route.fulfill(
-      json({ operation: { id: 'ai-apply-op', def_id: 'ai.author-scan-apply', status: 'completed', error_message: null }, logs: [] }, 200)
-    );
+  await page.route(coreTaskGlob('/runs/ai-apply-op'), async (route) => {
+    await route.fulfill(coreRunBody({ id: 'ai-apply-op', def_id: 'ai.author-scan-apply', status: 'completed' }));
   });
   await page.route('**/api/v1/ai/scans/*/cancel', async (route) => {
     await route.fulfill(json({ status: 'canceled' }, 200));
@@ -1121,12 +1111,8 @@ test.describe('Dedup AI Review', () => {
     page.on('request', (req) => {
       if (req.method() === 'POST' && req.url().endsWith('/api/v1/ai/scans')) started = true;
     });
-    await page.route('**/api/v1/operations/timeline*', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: { operations: started ? [bellRow('ai-scan-op-1', 'ai.author-scan', 'AI author scan')] : [] } }),
-      });
+    await page.route(coreTaskGlob('/timeline*'), async (route) => {
+      await route.fulfill(coreTimelineBody(started ? [bellRow('ai-scan-op-1', 'ai.author-scan', 'AI author scan')] : []));
     });
 
     const posted = page.waitForRequest((req) => req.url().endsWith('/api/v1/ai/scans') && req.method() === 'POST');

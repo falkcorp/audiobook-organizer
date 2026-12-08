@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/relink_pre_fix_imports_fixer.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: a5cfbf11-cb27-4747-a0e3-d1536081ba52
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -25,8 +25,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 )
@@ -262,7 +262,7 @@ func (d *pfrDecision) links() bool {
 
 // Plan lists every book_file row of every live book that has a version or a
 // row naming one, classified.
-func (f *relinkPreFixFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *relinkPreFixFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	store, vs, err := f.pfrStoresVia(f.p.fixerStores(ctx))
 	if err != nil {
 		return nil, err
@@ -302,7 +302,7 @@ func (f *relinkPreFixFixer) Plan(ctx context.Context, _ json.RawMessage, rep reg
 	var done atomic.Int64
 	// Each worker writes only perBook[i] for its own book: one item per book,
 	// so no two workers read-and-classify the same book.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(books)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(books)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		id := books[i]
 		if !named[id] && !hashed[id] {
@@ -322,9 +322,9 @@ func (f *relinkPreFixFixer) Plan(ctx context.Context, _ json.RawMessage, rep reg
 		}
 		perBook[i] = rows
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: pfrWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Pre-fix import relink %d/%d", done.Load(), total) },
 	})
@@ -393,7 +393,7 @@ func pfrErrorRows(bookID string, cores []database.BookFileCore, cause error) []r
 }
 
 // Replan re-classifies the planned row's book now and returns the row.
-func (f *relinkPreFixFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *relinkPreFixFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	_, vs, err := f.pfrStoresVia(f.p.fixerStores(ctx))
 	if err != nil {
 		return repairs.Row{}, err

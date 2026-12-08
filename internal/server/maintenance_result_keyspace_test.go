@@ -1,11 +1,12 @@
 // file: internal/server/maintenance_result_keyspace_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: b654171b-40ad-4ba9-88df-841c4d39c5cc
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package server
 
 import (
+	"context"
 	"errors"
 	"os"
 	"testing"
@@ -42,7 +43,7 @@ func TestLookupMaintenanceResultOp_ResolvesBothKeyspaces(t *testing.T) {
 			t.Fatalf("InsertOperationV2: %v", err)
 		}
 
-		got, err := server.lookupMaintenanceResultOp(opID, "scan-composer-tags",
+		got, err := server.lookupMaintenanceResultOp(context.Background(), opID, "scan-composer-tags",
 			"composer_tag_scan", "maintenance:scan-composer-tags")
 		if err != nil {
 			t.Fatalf("lookup of a v2 maintenance row failed: %v", err)
@@ -65,7 +66,7 @@ func TestLookupMaintenanceResultOp_ResolvesBothKeyspaces(t *testing.T) {
 				t.Fatalf("UpdateOperationStatus: %v", err)
 			}
 
-			got, err := server.lookupMaintenanceResultOp(opID, "scan-composer-tags",
+			got, err := server.lookupMaintenanceResultOp(context.Background(), opID, "scan-composer-tags",
 				"composer_tag_scan", "maintenance:scan-composer-tags")
 			if err != nil {
 				t.Fatalf("lookup of a historical v1 row failed: %v", err)
@@ -95,7 +96,7 @@ func TestLookupMaintenanceResultOp_WrongJobIsNotNotFound(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("InsertOperationV2: %v", err)
 		}
-		_, err := server.lookupMaintenanceResultOp(opID, "scan-composer-tags",
+		_, err := server.lookupMaintenanceResultOp(context.Background(), opID, "scan-composer-tags",
 			"composer_tag_scan", "maintenance:scan-composer-tags")
 		if !errors.Is(err, errMaintenanceOpWrongJob) {
 			t.Fatalf("a v2 row for another job returned %v, want errMaintenanceOpWrongJob", err)
@@ -107,7 +108,7 @@ func TestLookupMaintenanceResultOp_WrongJobIsNotNotFound(t *testing.T) {
 		if _, err := server.storeForWiring().CreateOperation(opID, "maintenance:cleanup-empty-folders", nil); err != nil {
 			t.Fatalf("CreateOperation: %v", err)
 		}
-		_, err := server.lookupMaintenanceResultOp(opID, "scan-composer-tags",
+		_, err := server.lookupMaintenanceResultOp(context.Background(), opID, "scan-composer-tags",
 			"composer_tag_scan", "maintenance:scan-composer-tags")
 		if !errors.Is(err, errMaintenanceOpWrongJob) {
 			t.Fatalf("a v1 row for another job returned %v, want errMaintenanceOpWrongJob", err)
@@ -115,7 +116,7 @@ func TestLookupMaintenanceResultOp_WrongJobIsNotNotFound(t *testing.T) {
 	})
 
 	t.Run("an id in neither keyspace", func(t *testing.T) {
-		_, err := server.lookupMaintenanceResultOp(ulid.Make().String(), "scan-composer-tags",
+		_, err := server.lookupMaintenanceResultOp(context.Background(), ulid.Make().String(), "scan-composer-tags",
 			"composer_tag_scan", "maintenance:scan-composer-tags")
 		// os.ErrNotExist specifically, not merely "some error": the routes now
 		// split 404 from 500 on exactly this sentinel, so an arm that accepted
@@ -156,7 +157,7 @@ func TestLookupMaintenanceResultOp_StoreFailureIsNotNotFound(t *testing.T) {
 	errBoom := errors.New("pebble: read failed")
 	server.store = &failingOperationV2Store{Store: server.store, err: errBoom}
 
-	_, err := server.lookupMaintenanceResultOp(ulid.Make().String(), "scan-composer-tags",
+	_, err := server.lookupMaintenanceResultOp(context.Background(), ulid.Make().String(), "scan-composer-tags",
 		"composer_tag_scan", "maintenance:scan-composer-tags")
 
 	if err == nil {

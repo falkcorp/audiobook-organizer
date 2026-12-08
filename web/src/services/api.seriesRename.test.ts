@@ -1,14 +1,15 @@
 // file: web/src/services/api.seriesRename.test.ts
-// version: 1.2.0
+// version: 1.3.0
 // guid: 3c8f1e2a-7b54-4d19-9a6e-5f0c2d8b1a47
-// last-edited: 2026-09-12
+// last-edited: 2026-12-06
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renameSeries, SERIES_RENAME_WAIT_MS, undoSeriesRename, updateSeriesName } from './api';
+import { coreRunResponse, requestUrl } from '../test/coreRuns';
 
 // Both series rename endpoints answer 202 with a queued
 // entities.series-rename operation id. The client polls
-// GET /operations/v2/:id until the operation is terminal and resolves only
+// core's GET /api/core/v1/tasks/runs/{id} until the run is terminal and resolves only
 // when it completed.
 
 const mockFetch = vi.fn();
@@ -24,17 +25,7 @@ const queued = () =>
   json({ data: { id: 'op-1', type: 'entities.series-rename', status: 'queued' } }, 202);
 
 const opStatus = (status: string, error_message?: string) =>
-  json({
-    data: {
-      operation: {
-        id: 'op-1',
-        def_id: 'entities.series-rename',
-        status,
-        queued_at: '2026-09-12T00:00:00Z',
-        error_message,
-      },
-    },
-  });
+  coreRunResponse('op-1', status, { kind: 'books.entities.series-rename', reason: error_message });
 
 describe('series rename callers', () => {
   beforeEach(() => {
@@ -53,7 +44,7 @@ describe('series rename callers', () => {
     expect(String(url)).toContain('/series/5/name');
     expect(init.method).toBe('PUT');
     expect(JSON.parse(init.body)).toEqual({ name: 'New' });
-    expect(String(mockFetch.mock.calls[1][0])).toContain('/operations/v2/op-1');
+    expect(requestUrl(mockFetch.mock.calls[1][0])).toContain('/api/core/v1/tasks/runs/op-1');
   });
 
   it('updateSeriesName PATCHes the name and waits for the op', async () => {

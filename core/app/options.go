@@ -1,7 +1,7 @@
 // file: core/app/options.go
-// version: 1.7.1
+// version: 1.8.0
 // guid: 55e09ad5-34c8-4d0f-b8d5-117718ebf0ed
-// last-edited: 2026-12-02
+// last-edited: 2026-12-06
 
 package app
 
@@ -15,10 +15,15 @@ import (
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/auth/oidc"
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
+	"github.com/falkcorp/mediacore/integrations/ai"
+	"github.com/falkcorp/mediacore/integrations/providerhttp"
+	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/metrics"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/ui"
 	"github.com/falkcorp/mediacore/updater"
 )
@@ -169,6 +174,25 @@ type Options struct {
 	// makes identity unconditional and deletes the field.
 	IdentityBoot bool
 
+	// TasksBoot declares the F5 tasks switch (F5-18): the kernel registers
+	// core's own task kinds (core.storage.*, core.tasks.prune,
+	// core.log.journal.prune, one core.window.<name> per core.tasks.windows
+	// entry) and the kinds InterimBackends supplies, and the start rule then
+	// builds and starts the executor and the scheduler over them. Requires an
+	// open store (core.storage.path): with the switch on and none, boot fails
+	// instead of running nothing. false, the default, registers no core kind, so
+	// an app whose modules register no kind boots exactly as before the flip
+	// (hello, and ABO until its switch). Temporary like IdentityBoot: the ABO
+	// switch makes it unconditional and deletes the field.
+	TasksBoot bool
+
+	// InterimBackends are the three late-owner task kinds' backends (05-tasks
+	// 5T.8.2): each kind is registered over its backend only with TasksBoot and
+	// only when the backend is set, so an app with no provider holds, no AI
+	// batch jobs or no diagnostics export registers none of the three. F7 and F8
+	// move each backend into its owner and delete the field.
+	InterimBackends InterimBackends
+
 	// ResolveAtom is the app's atom table for stage 13: it resolves the
 	// rbac.LegacyAtom and rbac.LegacyCheck requirements of the routes it
 	// mounts through a legacy mount (ABO: books.AtomTable().Route, and its
@@ -196,6 +220,24 @@ type Options struct {
 	// another entry's (Route, Param, Value). Read by an identity boot
 	// (IdentityBoot) and by Describe; nil, the default, changes nothing.
 	RouteCoRequirements []httpapi.CoRequirement
+
+	// TaskStartCoRequirements is the app's task-start co-requirement table:
+	// one row per task kind, either a floor (Need, an AllOf of app scopes a
+	// fresh start must hold on top of the kind's Perms.Start, judged on its own)
+	// or None with a reviewed reason. It is how an app asks of a start a scope
+	// of its own namespace that the kind's Start cannot name (a core kind) or
+	// that its HEAD start route asked on top of the def's own permissions. The
+	// floor is never part of Perms, so cancel, decide and a module system
+	// actor's grants never see it. Starts whose origin the executor minted (the
+	// schedule, the outbox, a system run's child, a declared service stage)
+	// skip it. P7 refuses a row that names no known kind or a core.window kind,
+	// repeats a kind, sets both or neither of Need and None, has a Need that is
+	// not AllOf over registered, non-Sensitive, non-Confining app scopes, or
+	// floors a kind with a Schedule; and refuses the boot when any registered
+	// kind (other than core.window.<name>) has no row. A nil table is an empty
+	// one: an app that registers task kinds must declare it (design
+	// task-start-app-corequirement v1.5.1, option (c)).
+	TaskStartCoRequirements []tasks.StartCoRequirement
 
 	// ArchivePrefix is the prefix of the app's backup archive names and of the
 	// revocation journal's file name and header (05-backup §5B.3.6 row "Where":
@@ -323,6 +365,14 @@ type Options struct {
 	Updater *updater.Options
 }
 
+// InterimBackends is the value of Options.InterimBackends. It mirrors
+// kernel.InterimBackends field for field, so New converts one into the other.
+type InterimBackends struct {
+	Holds  providerhttp.InterimHolds // core.integrations.release-holds
+	Poll   ai.InterimPoll            // core.ai.batch-poll
+	Export diagnostics.InterimExport // core.diagnostics.export
+}
+
 // CoreDefaults is the value of Options.CoreDefaults. It mirrors
 // kernel.CoreDefaults field for field, so New converts one into the other.
 type CoreDefaults struct {
@@ -353,3 +403,8 @@ type Telemetry struct {
 	Environment string               // deployment.environment; "" = metrics.DefaultEnvironment
 	InstanceID  string               // service.instance.id; "" = a random one per Provider
 }
+
+// CoreTaskKinds names every task kind core itself can register (kernel.CoreTaskKinds):
+// an app's TaskStartCoRequirements gives each a row, as it gives its modules'
+// kinds, and may name one whether or not this boot registers it.
+func CoreTaskKinds() []tasks.Kind { return kernel.CoreTaskKinds() }

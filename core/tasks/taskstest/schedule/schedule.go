@@ -59,6 +59,13 @@ type Config struct {
 	Windows   map[string]Window
 	Poll      time.Duration
 	Zone      *time.Location
+	// Starter is how the scheduler starts runs: it returns the stager the
+	// scheduler is given over the executor the harness built. The scheduler's
+	// starts carry the schedule origin only through the handle
+	// executor.ScheduleStager mints, which only the kernel and core's own tests
+	// may hold, so the harness does not mint one: the test passes it. Required;
+	// a nil Starter fails the test.
+	Starter func(x tasks.Executor) (tasks.Stager, error)
 }
 
 // Step is one moment of a scenario. The harness applies, in order: Clocks,
@@ -159,6 +166,7 @@ type harness struct {
 	st    tasks.Stores
 	nb    func() *storage.Batch
 	x     tasks.Executor
+	start tasks.Stager // what the scheduler starts through (Config.Starter over x)
 	sched *scheduler.Scheduler
 }
 
@@ -197,6 +205,12 @@ func newHarness(t testing.TB, defs []tasks.Definition, cfg Config) *harness {
 		}
 	})
 	h.x = x
+	if cfg.Starter == nil {
+		t.Fatalf("schedule harness: Config.Starter is required (the scheduler's starts carry the schedule origin only through a stager the test hands in)")
+	}
+	if h.start, err = cfg.Starter(x); err != nil {
+		t.Fatalf("schedule harness: Config.Starter: %v", err)
+	}
 	return h
 }
 
@@ -307,7 +321,7 @@ func (h *harness) step(i int, st Step) {
 	}
 	if st.Boot || h.scheduler() == nil {
 		s, err := scheduler.New(scheduler.Options{
-			Stores: h.st, Starter: h.x, NewBatch: h.nb, Definitions: h.defs, Config: harnessConfig{h},
+			Stores: h.st, Starter: h.start, NewBatch: h.nb, Definitions: h.defs, Config: harnessConfig{h},
 			Poll: h.cfg.Poll, Location: h.cfg.Zone, Held: h.isHeld, Observer: observer{h},
 			Logger: quiet(), Now: h.clock,
 		})

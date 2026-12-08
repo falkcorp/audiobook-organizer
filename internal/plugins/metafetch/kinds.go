@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/kinds.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 31603ffe-22e7-4c6d-beec-975c42b948ca
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package metafetch
 
@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -63,9 +64,7 @@ func kindCommon(kind tasks.Kind, sched func(tasks.Kind) *tasks.Schedule) tasks.C
 		Perms: tasks.Permissions{Start: kindStartRequirement(), Manage: taskmanage.Requirement()},
 		Ready: []tasks.ReadySignal{signalMemDB},
 	}
-	if sched != nil {
-		c.Schedule = sched(kind)
-	}
+	taskkit.SetSchedule(&c, kind, sched)
 	return c
 }
 
@@ -205,8 +204,9 @@ func (p *Plugin) calibrateScoringNative(d KindDeps, sched func(tasks.Kind) *task
 	// ReadOnly: HEAD declares no Writes and the body writes nothing (it reads the
 	// book walk, the field states, the book files and the candidate cache).
 	c.Effects = tasks.ReadOnly()
-	// HEAD ResumeDrop: no checkpoint; a re-run replays from the start.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): no checkpoint, and the body writes
+	// nothing, so a re-run simply replays from the start.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key(string(calibrateScoringKind))
 	c.Timeout = 30 * time.Minute
@@ -299,8 +299,9 @@ func (p *Plugin) pcacheSweepNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 	// Table() row for a bare DeleteRawBatch is authority_lists, which is the wrong
 	// family for pcache.
 	c.Effects = tasks.Writes(res(ops.ResMetadataCache)...)
-	// HEAD ResumeDrop: an interrupted delete pass is not picked back up.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): each row is re-judged right before it
+	// is deleted, so the sweep is idempotent and a re-run deletes only what is still dead.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books." + pcacheSweepOpID)
 	return tasks.Task(pcacheSweepKind, tasks.TaskSpec[json.RawMessage, pcacheSweepResult]{

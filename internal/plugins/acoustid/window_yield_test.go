@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/window_yield_test.go
-// version: 0.1.0
+// version: 0.1.2
 // guid: 0b7d6e2a-84c1-4c7e-b1a3-5e3c2f9d7a46
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -16,8 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint/workerapi"
@@ -521,7 +522,7 @@ func TestWindowBackfill_ScanParkedAtTheMarginYields(t *testing.T) {
 	slices.Sort(ids)
 	var polls atomic.Int64
 	// The first file runs; the scan then starts and never ends.
-	e.plugin.setScanProbe(funcScanProbe(func() bool {
+	e.plugin.SetLibraryScanProbe(funcScanProbe(func() bool {
 		if len(e.invoked()) >= 1 {
 			polls.Add(1)
 			return true

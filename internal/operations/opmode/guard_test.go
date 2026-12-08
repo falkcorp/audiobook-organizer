@@ -1,7 +1,7 @@
 // file: internal/operations/opmode/guard_test.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 4e03d07d-8575-4704-af45-0699789f2293
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package opmode
 
@@ -104,10 +104,6 @@ var outputTypeSuffixes = []string{"Result", "Report", "Response", "Plan", "Previ
 // owner decision: the 2026-09-25 rule was stated for operations, and flipping
 // an endpoint's default changes what its existing UI buttons do.
 var allowPlainBool = map[string]string{
-	// maintenanceJobOpParams.DryRun is overwritten from a separate *bool decode
-	// and the job's advertised default before it is read (maintenance_job_op.go).
-	"internal/server/maintenance_job_op.go:maintenanceJobOpParams": "overwritten by opmode.ResolveDryRunDefault (both spellings, advertised default) before use",
-
 	// Maintenance-job custom-param structs. The job's dry-run is the Run
 	// argument the dispatcher resolved (advertised default when omitted); these
 	// structs are also the job's DefaultParams, whose dry_run the jobs guard

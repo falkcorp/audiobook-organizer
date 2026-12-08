@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/rebuild_gold_labels.go
-// version: 1.3.0
+// version: 1.3.2
 // guid: 74b6de83-de1b-4231-8edc-6920a2f7b91c
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.rebuild-gold-labels.
 //
@@ -27,7 +27,6 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -35,14 +34,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/dataset"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
-
-type rebuildGoldLabelsParams struct {
-	// Apply, if true, deletes all rule/auto_high_conf sourced examples and
-	// reinserts the freshly computed set. Default false (dry-run/report only).
-	Apply bool `json:"apply"`
-}
 
 // rebuildBucketStats tallies the diff for one label_source bucket
 // (rule or auto_high_conf) across the rebuild pass.
@@ -94,24 +86,6 @@ func (r rebuildReport) summary() string {
 	)
 }
 
-func (p *Plugin) rebuildGoldLabelsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.rebuild-gold-labels",
-		Preview:         sdk.PreviewSpec{Params: rebuildGoldLabelsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Rebuild mechanically-derived gold labels",
-		Description:     rebuildGoldLabelsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.rebuild-gold-labels",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRebuildGoldLabels,
-	}
-}
-
 // rebuildGoldLabelsKind is rule R3's native kind for dedup.rebuild-gold-labels.
 // dedup.label-refinement starts it as a child.
 const rebuildGoldLabelsKind = tasks.Kind("books.dedup.rebuild-gold-labels")
@@ -155,32 +129,6 @@ type rebuildGoldLabelsResult struct {
 	Deleted          int `json:"deleted"`
 	Written          int `json:"written"`
 	WriteErrors      int `json:"write_errors"`
-}
-
-// headRebuildGoldLabels is HEAD's reads and writes for the core: the embedding
-// store for labels and candidates and the main store for books.
-type headRebuildGoldLabels struct {
-	emb   *database.EmbeddingStore
-	store pluginStore
-}
-
-func (h headRebuildGoldLabels) ListLabeledExamples(f database.LabeledExampleFilter) ([]database.LabeledExample, error) {
-	return h.emb.ListLabeledExamples(f)
-}
-func (h headRebuildGoldLabels) GetCandidateByID(id int64) (*database.DedupCandidate, error) {
-	return h.emb.GetCandidateByID(id)
-}
-func (h headRebuildGoldLabels) GetBookByID(id string) (*database.Book, error) {
-	return h.store.GetBookByID(id)
-}
-func (h headRebuildGoldLabels) GetBookFiles(id string) ([]database.BookFile, error) {
-	return h.store.GetBookFiles(id)
-}
-func (h headRebuildGoldLabels) DeleteLabeledExamplesBySource(sources ...string) (int, error) {
-	return h.emb.DeleteLabeledExamplesBySource(sources...)
-}
-func (h headRebuildGoldLabels) UpsertLabeledExample(ex database.LabeledExample) error {
-	return h.emb.UpsertLabeledExample(ex)
 }
 
 // rebuildGoldLabelsCore is the body of runRebuildGoldLabels, shared by both
@@ -251,35 +199,6 @@ func rebuildGoldLabelsCore(ctx context.Context, env rebuildGoldLabelsEnv) (rebui
 		"Complete — deleted %d, wrote %d fresh (%d errors). %s", deleted, written, writeErrs, summary))
 	env.Logger.Info("rebuild-gold-labels complete", "deleted", deleted, "written", written, "write_errs", writeErrs, "summary", summary)
 	return res, nil
-}
-
-// runRebuildGoldLabels is the v2 shell: HEAD's Run (nil checks, params) over
-// rebuildGoldLabelsCore. dedup.label-refinement starts it as a child.
-func (p *Plugin) runRebuildGoldLabels(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-
-	var params rebuildGoldLabelsParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	h := headRebuildGoldLabels{emb: p.embeddingStore, store: p.store}
-	_, err := rebuildGoldLabelsCore(ctx, rebuildGoldLabelsEnv{kindEnv: headEnv(reporter, params.Apply), Store: h, Writer: h})
-	return err
-}
-
-// computeRebuildDiff is the v2 entry to the diff for the unit tests: the diff
-// itself (the deliverable of dry-run) is directly testable, not just
-// observable via log lines. Its only side effects are reads.
-func (p *Plugin) computeRebuildDiff(ctx context.Context, reporter sdk.Reporter, existing []database.LabeledExample) (rebuildReport, error) {
-	h := headRebuildGoldLabels{emb: p.embeddingStore, store: p.store}
-	return rebuildGoldLabelsDiff(ctx, rebuildGoldLabelsEnv{kindEnv: headEnv(reporter, false), Store: h}, existing)
 }
 
 // rebuildGoldLabelsDiff is the pure(ish) core of the op: it re-derives every

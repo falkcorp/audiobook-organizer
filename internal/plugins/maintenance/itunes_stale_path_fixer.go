@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_stale_path_fixer.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 2b2165f1-de86-4181-9a6d-4ed73bb98fbc
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 // Repairs-lane fixer "stale-itunes-path": clear an itunes_path that no iTunes
 // track backs (plan: docs/plans/2026-10-07-stale-itunes-path.md).
@@ -67,8 +67,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/itunes"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 const staleITPFixerID = "stale-itunes-path"
@@ -306,7 +306,7 @@ type staleITPInput struct {
 	ExErr error
 }
 
-func (f *staleITunesPathFixer) Plan(ctx context.Context, raw json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *staleITunesPathFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	store := f.p.fixerStores(ctx).OpsStore()
 	if store == nil {
 		return nil, fmt.Errorf("database not initialized")
@@ -363,14 +363,14 @@ func (f *staleITunesPathFixer) Plan(ctx context.Context, raw json.RawMessage, re
 		// External ids are point reads: on the pool. Each worker writes
 		// only its own input.
 		var done atomic.Int64
-		err = registry.RunItems(ctx, rep, indexesOf(len(inputs)), func(_ context.Context, i int) error {
+		err = taskkit.RunItems(ctx, rep, indexesOf(len(inputs)), func(_ context.Context, i int) error {
 			defer done.Add(1)
 			in := inputs[i]
 			in.Exts, in.ExErr = store.GetExternalIDsForBook(in.Book.ID)
 			return nil
-		}, registry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency: runtime.NumCPU(),
-			ErrMode:     registry.ErrModeCollect,
+			ErrMode:     taskkit.ErrModeCollect,
 			Label: func(_, total int) string {
 				return fmt.Sprintf("%s: external ids %d/%d", f.Title(), done.Load(), total)
 			},
@@ -514,7 +514,7 @@ func staleITPFingerprint(parts ...string) string {
 
 // ---- replan / apply -------------------------------------------------------
 
-func (f *staleITunesPathFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *staleITunesPathFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	store := f.p.fixerStores(ctx).OpsStore()
 	if store == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")

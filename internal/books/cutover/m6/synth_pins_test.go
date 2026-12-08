@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m6/synth_pins_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: c41e6b27-9d03-4f58-b2a1-6e7f30d5a984
-// last-edited: 2026-11-22
+// last-edited: 2026-12-07
 
 package m6
 
@@ -79,13 +79,30 @@ var legacyKeySites = []legacyKeySite{
 		gate:       []string{"func AIReviewFullMode"},
 		call:       []string{"parser.DiscoverAuthorDuplicates(ctx, inputs)"},
 		capability: "llm.author_discovery"},
+	// HEAD's ai-dedup-batch shell (maintenance dedup_ops.go: HasAIParsing, then
+	// its own NewOpenAIParser and IsEnabled) left production in F5-18 step 4c;
+	// its native kind gates the same three checks: HasAIParsing in the core,
+	// then the host's AIBatchSubmitter, which is batchSubmitParser's parser
+	// (config_reads.go, pinned below) only when it is enabled.
 	{file: "internal/plugins/maintenance/dedup_ops.go",
-		gate:       []string{"if !p.deps.HasAIParsing()", "ai.NewOpenAIParser(&cfg, cfg.OpenAIAPIKey, cfg.EnableAIParsing)", "if !parser.IsEnabled()"},
-		call:       []string{"SubmitAuthorDedupJob("},
+		gate:       []string{"if !store.HasAIParsing()"},
+		call:       []string{"env.Writer.SubmitAuthorDedupJob(ctx, sourceID, inputs)"},
+		capability: "llm.author_dedup_batch"},
+	{file: "internal/plugins/maintenance/deps_t6g4.go",
+		gate:       []string{"sub := w.host.AIBatchSubmitter()", "if sub == nil {"},
+		call:       []string{"sub.SubmitAuthorDedupJob(ctx, jobs, sourceID, inputs)"},
+		capability: "llm.author_dedup_batch"},
+	{file: "internal/server/task_inputs.go",
+		gate:       []string{"parser, enabled := batchSubmitParser()", "if !enabled {"},
+		call:       []string{"func (s *Server) AIBatchSubmitter() maintenanceplugin.AIBatchSubmitter"},
 		capability: "llm.author_dedup_batch"},
 	{file: "internal/server/diagnostics_ai_ops.go",
-		gate:       []string{"config.AppConfig.OpenAIAPIKey == \"\" || !config.AppConfig.EnableAIParsing"},
+		gate:       []string{"parser, enabled := batchSubmitParser()", "if !enabled {"},
 		call:       []string{"parser.UploadBatchFile(", "parser.CreateBatchWithMetadata(ctx, fileID, \"diagnostics\", nil)"},
+		capability: "llm.diagnostics"},
+	{file: "internal/server/config_reads.go",
+		gate:       []string{"ai.NewOpenAIParser(&cfg, cfg.OpenAIAPIKey, cfg.EnableAIParsing)", "return parser, parser.IsEnabled()"},
+		call:       []string{"func batchSubmitParser() (*ai.OpenAIParser, bool)"},
 		capability: "llm.diagnostics"},
 }
 

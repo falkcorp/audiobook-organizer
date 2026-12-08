@@ -1,13 +1,12 @@
 // file: internal/plugins/acoustid/lsh_backfill.go
-// version: 1.7.1
+// version: 1.7.2
 // guid: 2c4d6e80-3b5a-4f9c-9b1d-7e8f0a2b4c6d
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync/atomic"
 	"time"
@@ -15,7 +14,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // lshBackfillKind is rule R3's native kind for acoustid.lsh-backfill.
@@ -55,71 +53,6 @@ func lshBackfillParallelism() tasks.Parallelism { return tasks.CPU() }
 // way the op is idempotent — UpdateBookFile delete-then-writes the index.
 type lshIndexChecker interface {
 	HasLSHIndex(bookFileID string) bool
-}
-
-// lshBackfillDef registers acoustid.lsh-backfill — the one-shot admin op
-// that walks every BookFile with a whole-file fingerprint and forces
-// the LSH secondary index (`fpidx:` + `fpidx_meta:`) to be (re)written.
-//
-// The index hook fires inside PebbleStore.UpdateBookFile, so the operation
-// itself does nothing fancy: it filters for rows that have a whole-file fp
-// but no existing fpidx_meta entry, then re-saves them. Safe to re-run — if
-// the index is already present the row is skipped (via HasLSHIndex when the
-// store implements it) or harmlessly rewritten (when it does not).
-//
-// Gate uses AcoustIDFingerprintDurationSec (>0 ⇒ a whole-file fingerprint
-// exists) rather than len(AcoustIDFingerprint) == 0, because
-// GetAllBookFilesCore returns BookFileCore — the raw AcoustIDFingerprint blob
-// is a heavy field that never exists on Core. DurationSec is the KEPT proxy.
-//
-// The row we re-save is hydrated via GetBookFiles(bookID) first and the
-// UpdateBookFile call writes THAT full row — not the Core candidate (which
-// has no fingerprint bytes at all and can't be passed to UpdateBookFile
-// without either a compile error or a hand-built BookFile{} literal that
-// would wipe the stored fingerprint). This drops the prior reliance on
-// PebbleStore.UpdateBookFile's preserve-on-empty guard, which only restores
-// AcoustIDFingerprint — not the diagnostic fields
-// (FingerprintFailureReason/Detail/DiagnosticJSON) — so a hydrate-then-write
-// here also closes that residual gap for this op. See
-// docs/audits/2026-07-05-updatebookfile-memdb-writeback-fingerprint-wipe.md.
-//
-// Use after deploying the LSH index code to populate the existing ~308K
-// fingerprinted rows without re-running fpcalc.
-func (p *Plugin) lshBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.lsh-backfill",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "acoustid",
-		DisplayName:     "Backfill LSH fingerprint index",
-		Description:     lshBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runLSHBackfill,
-	}
-}
-
-func (p *Plugin) runLSHBackfill(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	_, err := lshBackfillCore(ctx, p.headLSHBackfillEnv(reporter))
-	return err
-}
-
-// headLSHBackfillEnv is HEAD's env: the plugin's store for reads and for the
-// write. A plugin with no store hands the core a nil Store, which it refuses
-// with HEAD's message.
-func (p *Plugin) headLSHBackfillEnv(reporter sdk.Reporter) lshBackfillEnv {
-	env := lshBackfillEnv{kindEnv: headEnv(reporter, true)}
-	if p.store != nil {
-		env.Store = p.store
-		env.Writer = headKindWriter{store: p.store}
-	}
-	return env
 }
 
 // lshBackfillCore is the body of runLSHBackfill, shared by both shells.

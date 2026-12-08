@@ -1,5 +1,5 @@
 // file: internal/plugins/dedup/kinds.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 48e96a47-de87-48f6-99f6-85b864845dd6
 // last-edited: 2026-11-19
 
@@ -16,6 +16,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -60,6 +61,17 @@ var settingsManageScopes = []rbac.Permission{
 	"core:system.manage", "core:library.manage", "core:library.browse", "core:integrations.manage",
 }
 
+// scanTriggerScopes is the route requirement of HEAD's scan.trigger atom
+// (internal/books/atoms.go), copied for the same import-graph reason as
+// settingsManageScopes.
+var scanTriggerScopes = []rbac.Permission{"books:scan"}
+
+// scanButtonStart is the start requirement of the kinds behind HEAD's
+// scan.trigger buttons. Their routes let an editor start them, so the native
+// kind keeps that access under the tasks flip instead of R6's settings.manage
+// (owner decision 2026-12-06: keep today's access).
+func scanButtonStart() rbac.Requirement { return rbac.AllOf(scanTriggerScopes...) }
+
 // kindStartRequirement is rule R6 for every dedup definition: each is gated on
 // settings.manage at HEAD, directly (three declare it) or through an empty
 // Permissions list that the registry defaults to it. The copied requirement
@@ -77,9 +89,7 @@ func kindCommon(kind tasks.Kind, sched func(tasks.Kind) *tasks.Schedule, noWarmu
 	if !noWarmup {
 		c.Ready = []tasks.ReadySignal{signalMemDB}
 	}
-	if sched != nil {
-		c.Schedule = sched(kind)
-	}
+	taskkit.SetSchedule(&c, kind, sched)
 	return c
 }
 

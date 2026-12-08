@@ -1,7 +1,7 @@
 // file: internal/telemetrypolicy/series_contract_test.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: c0ffe83b-1164-4b85-915e-820f693efdc1
-// last-edited: 2026-11-13
+// last-edited: 2026-12-07
 
 // Package telemetrypolicy (internal/telemetry/contract until R1-10) pins the /metrics series-name contract: the name, type and
 // label names of every Prometheus family the binary exports, read from
@@ -45,6 +45,7 @@ import (
 	otelmetric "go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
+	"github.com/falkcorp/audiobook-organizer/internal/abandonedcalls"
 	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -237,7 +238,7 @@ func buildSeedingTable() []seedRow {
 		{"audiobook_organizer_ops_progress_age_seconds", "opsmetrics RegisterInflight", opsSeed},
 		{"audiobook_organizer_ops_progress_timeout_seconds", "opsmetrics RegisterInflight", opsSeed},
 		{"audiobook_organizer_ops_zombies", "opsmetrics RegisterZombies", opsSeed},
-		{"audiobook_organizer_ops_abandoned_calls", "opsmetrics RegisterAbandoned", opsSeed},
+		{"audiobook_organizer_ops_abandoned_calls", "abandonedcalls.Default().Register", once(seedAbandonedCalls)},
 		{"audiobook_organizer_ops_schedule_lag_seconds", "opsmetrics ScheduleLag", opsSeed},
 		{"audiobook_organizer_ops_schedule_missed_total", "opsmetrics ScheduleMissed", opsSeed},
 
@@ -408,11 +409,17 @@ func seedOpsMetrics() error {
 		}
 	})
 	r.RegisterZombies(func() int64 { return 1 })
-	var abandoned atomic.Int64
-	abandoned.Store(1)
-	r.RegisterAbandoned("contract", &abandoned)
 	r.ScheduleLag("contract", time.Second)
 	r.ScheduleMissed("contract", 1)
+	return nil
+}
+
+// seedAbandonedCalls registers one counter on books' abandoned-calls gauge.
+// It is never unregistered: the source lives as long as the test process.
+func seedAbandonedCalls() error {
+	var abandoned atomic.Int64
+	abandoned.Store(1)
+	abandonedcalls.Default().Register("contract", &abandoned)
 	return nil
 }
 

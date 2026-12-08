@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/auto_match_transcribed.go
-// version: 1.11.1
+// version: 1.11.2
 // guid: 7a3b5c1d-2e4f-6a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -19,10 +19,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -47,65 +45,6 @@ type autoMatchTranscribedParams struct {
 // autoMatchTranscribedHelp is the def's Description, which the native kind
 // carries as its Help.
 const autoMatchTranscribedHelp = "Walks the library and auto-applies the best metadata candidate to unreviewed books whose audio-derived transcription exactly matches a search result above a configurable score threshold. Dry-run by default — pass dry_run=false to apply. Checkpointed and cancellable."
-
-func (p *Plugin) autoMatchTranscribedDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:           "maintenance.auto-match-transcribed",
-		Preview:      sdk.PreviewSpec{Params: autoMatchTranscribedParams{}},
-		Liveness:     sdk.LivenessRunItems,
-		Plugin:       "maintenance",
-		DisplayName:  "Auto-match transcribed books",
-		Description:  autoMatchTranscribedHelp,
-		ResumePolicy: sdk.ResumeRestart,
-		// This op APPLIES metadata candidates to books (ApplyTranscriptionCandidate),
-		// so it reads and writes the library. It declared no Capabilities at all until
-		// 2026-08-20 — permission enforcement had nothing to gate on. The gap survived
-		// because TestMaintenancePlugin_AllOpsHaveCapabilities was t.Skip'd.
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.auto-match-transcribed",
-		Cancellable:     true,
-		Timeout:         12 * time.Hour,
-		Run:             p.runAutoMatchTranscribed,
-	}
-}
-
-func (p *Plugin) runAutoMatchTranscribed(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-
-	if !p.deps.HasMetadataFetchService() {
-		return fmt.Errorf("metadata fetch service not initialized; cannot run auto-match-transcribed")
-	}
-
-	var params autoMatchTranscribedParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("maintenance.auto-match-transcribed: decode params: %w", err)
-		}
-	}
-
-	// Default dry_run to true — safety first. Both spellings, disagreement refused.
-	dryRun, err := opmode.ResolveDryRun("maintenance.auto-match-transcribed", params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-
-	env := autoMatchTranscribedEnv{
-		t6g1Env: t6g1HeadEnv(reporter, !dryRun),
-		Store:   store,
-		// The owner-manual check's readers; the series reader is the run's own
-		// index, built in the core. Tags come from their own accessor.
-		ManualOnly:     applygate.ManualOnlyReaders{Files: store, Authors: store, Tags: p.deps.BookTagReader()},
-		Items:          t6g1HeadItems(reporter),
-		Runners:        p.deps,
-		HasService:     p.deps.HasMetadataFetchService,
-		SaveCheckpoint: func(state any) error { return reporter.Checkpoint(state) },
-	}
-	return autoMatchTranscribedCore(ctx, params, env)
-}
 
 // autoMatchTranscribedKind is rule R3's kind for the def above.
 const autoMatchTranscribedKind = tasks.Kind("books.maintenance.auto-match-transcribed")

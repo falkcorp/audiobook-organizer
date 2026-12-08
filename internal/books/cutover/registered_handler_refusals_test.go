@@ -1,7 +1,7 @@
 // file: internal/books/cutover/registered_handler_refusals_test.go
-// version: 0.1.0
+// version: 0.3.0
 // guid: 367f1bc9-e2c5-4b4b-9d43-74449ae1bd55
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package cutover_test
 
@@ -243,11 +243,8 @@ type rhrIDs struct {
 	keyID     string // an API key of keyOwner
 	keyOwner  string // lucius.fox: the owner of the admin principals
 	fixer     string // a Repairs fixer that is not plan-only
-	run       string // a finished v3 run
-	runDef    string // its definition
-	v2Row     string // a retryable v2 operation row
-	v2RowDef  string // its definition
-	v2Finish  string // a row for finish: interrupted_ask when the corpus has one, else v2Row
+	run       string // a finished run on core's task routes
+	runDef    string // the recorded definition of its kind
 	userNames map[string]string
 }
 
@@ -289,37 +286,29 @@ func rhrDiscover(t testing.TB, h *Registered, rec *rhrRecorded) rhrIDs {
 		t.Fatal("the corpus has no Repairs fixer that is not plan-only")
 	}
 
-	for _, r := range rhrItems(rhrBody(t, h.MustDo(t, adm, "GET", "/api/v3/ops/runs", nil)), "items") {
-		def := rhrStr(r, "def_id")
-		if _, known := rec.taskIdx(def); known && ids.run == "" && rhrStr(r, "state") != "running" {
+	// A finished run on core's task routes whose kind is a recorded definition's:
+	// under the tasks flip HEAD's v2 and v3 run lists are deleted, and M4 moved
+	// the runs into core's store.
+	defOf := map[string]string{}
+	for _, tk := range rec.tasks {
+		if k, ok := taskKind(tk.ID); ok {
+			if _, dup := defOf[k]; !dup {
+				defOf[k] = tk.ID
+			}
+		}
+	}
+	for _, r := range rhrItems(rhrBody(t, h.MustDo(t, adm, "GET", "/api/core/v1/tasks/runs?limit=500", nil)), "runs") {
+		def, known := defOf[rhrStr(r, "kind")]
+		if !known || ids.run != "" {
+			continue
+		}
+		switch rhrStr(r, "state") {
+		case "succeeded", "failed", "canceled", "awaiting_decision":
 			ids.run, ids.runDef = rhrStr(r, "id"), def
 		}
 	}
 	if ids.run == "" {
-		t.Fatal("the corpus has no finished v3 run of a recorded definition")
-	}
-
-	for _, o := range rhrItems(rhrBody(t, h.MustDo(t, adm, "GET", "/api/v1/operations/timeline", nil)), "operations") {
-		def, status := rhrStr(o, "def_id"), rhrStr(o, "status")
-		if _, known := rec.taskIdx(def); !known {
-			continue
-		}
-		switch status {
-		case "completed", "failed", "canceled":
-			if ids.v2Row == "" {
-				ids.v2Row, ids.v2RowDef = rhrStr(o, "id"), def
-			}
-		case "interrupted_ask":
-			if ids.v2Finish == "" {
-				ids.v2Finish = rhrStr(o, "id")
-			}
-		}
-	}
-	if ids.v2Row == "" {
-		t.Fatal("the corpus has no finished v2 operation of a recorded definition")
-	}
-	if ids.v2Finish == "" {
-		ids.v2Finish = ids.v2Row
+		t.Fatal("the corpus has no finished core run of a recorded definition")
 	}
 	return ids
 }
@@ -516,7 +505,17 @@ func init() {
 // so a principal HEAD refused is refused again, 403.
 var rhrAbsentUnderFlip = map[string]string{
 	"PUT /api/v1/auth/me/password": "books' user table is empty under the flip: the target user is not found after the users.manage check",
+	// Deleted at the tasks flip with no successor on core's task routes
+	// (routesDeletedAtTheTasksFlip): every principal gets 404 and nothing runs.
+	"POST /api/v1/operations/v2/:id/retry": "deleted at the tasks flip: core has no retry route",
+	"GET /api/v1/operations/events":        "deleted at the tasks flip: core's task routes have no event stream",
+	"GET /api/v3/ops/events":               "deleted at the tasks flip: core's task routes have no event stream",
 }
+
+// rhrTasksFlipSuccessor notes a cell sent to the deleted route's successor on
+// core's task routes (/api/core/v1/tasks, spec 05-tasks route table) and judged
+// on HEAD's recorded letter for the deleted route.
+const rhrTasksFlipSuccessor = "deleted at the tasks flip; sent to its successor on core's task routes"
 
 // The two core rules HEAD's /api/v1/auth/api-keys/:id meets under identity
 // (ruled option 1, coordinator 11-22; 09-abo-on-core §9.2.6).
@@ -541,7 +540,18 @@ type rhrNarrow struct {
 	why        string
 }
 
+// rhrWhyVerifiedMethod is core's approval rule under the tasks flip.
+const rhrWhyVerifiedMethod = "core's approve needs an interactive sign-in or a key naming the approval scope (taskhttp DefaultVerifiedMethod, 05-tasks 5T.3.7): HEAD's v3 approve admitted the key to the handler, which failed the decision (F5-18 step 5; the oracle's registeredApproveVerifiedMethod)"
+
+// rhrWhyDecideView is core's decide rule under the tasks flip.
+const rhrWhyDecideView = "core's decide reads the run through the caller's view first (taskhttp decideRun, viewable): a settings-only key may not view the run, so it is not found (404 tasks.run_not_found); HEAD's finish asked settings.manage alone (F5-18 step 5)"
+
 var rhrKnownNarrowing = []rhrNarrow{
+	{route: "POST /api/v1/operations/v2/:id/finish", who: "key:admin:settings", head: 0, flip: 404, why: rhrWhyDecideView},
+	{route: "POST /api/v3/ops/runs/:id/approve", who: "key:admin:empty", head: 400, flip: 403, why: rhrWhyVerifiedMethod},
+	{route: "POST /api/v3/ops/runs/:id/approve", who: "key:admin:every", head: 400, flip: 403, why: rhrWhyVerifiedMethod},
+	{route: "POST /api/v3/ops/runs/:id/approve", who: "key:custom-all:empty", head: 400, flip: 403, why: rhrWhyVerifiedMethod},
+	{route: "POST /api/v3/ops/runs/:id/approve", who: "key:custom-all:every", head: 400, flip: 403, why: rhrWhyVerifiedMethod},
 	// Ruled option 1 (coordinator, 11-22): HEAD's /api/v1/auth/api-keys/:id under core's key rules.
 	// HEAD's status is derived (head 0): R0 recorded these routes with a missing id, 404 for everyone.
 	// A core twin is judged under its imported twin's name, so a key:... row also covers corekey:...
@@ -615,6 +625,9 @@ func rhrJudge(t *testing.T, h *Registered, rec *rhrRecorded, cells []rhrCell, us
 				continue
 			}
 			flip := res.Verdict()
+			if rhrRunHidden(h, p, cc.path, res) {
+				flip = 'D'
+			}
 			switch {
 			case flip == head:
 			case flip == 'A' && head == 'D':
@@ -636,6 +649,29 @@ func rhrJudge(t *testing.T, h *Registered, rec *rhrRecorded, cells []rhrCell, us
 		}
 	}
 	return problems, ran
+}
+
+// rhrRunHidden reports a refusal on core's approve and decide routes that core
+// answers 404 tasks.run_not_found: those check that the caller may view the run
+// first, and a run the caller may not view is not found (05-tasks), where HEAD's
+// handler answered 403. It is a refusal only when the same caller's GET of the
+// run is not found too; the cells name runs the admin session reads. (Cancel
+// checks the cancel rule before the run's state, so its 404, a finished run's,
+// is an admit.)
+func rhrRunHidden(h *Registered, p *Principal, path string, res Result) bool {
+	if res.Status != http.StatusNotFound || problemCode(res) != "tasks.run_not_found" {
+		return false
+	}
+	base, ok := strings.CutPrefix(path, "/api/core/v1/tasks/runs/")
+	if !ok {
+		return false
+	}
+	id, action, _ := strings.Cut(base, "/")
+	if action != "approve" && action != "decide" {
+		return false
+	}
+	view, err := h.Do(p, http.MethodGet, "/api/core/v1/tasks/runs/"+id, nil)
+	return err == nil && view.Status == http.StatusNotFound
 }
 
 func rhrReport(t *testing.T, problems []string) {
@@ -686,11 +722,15 @@ func TestReachRegisteredPath_HandlerRefusals(t *testing.T) {
 			method, pattern, _ := strings.Cut(c.route, " ")
 			path := strings.NewReplacer(":id", "r2reach-missing").Replace(pattern)
 			var body any
-			if method == http.MethodPost {
-				body = map[string]any{"decision": "maybe"}
-				if strings.HasSuffix(pattern, "/api-keys") {
-					body = map[string]any{"name": "batarang", "scopes": []string{}}
-				}
+			if method == http.MethodPost && strings.HasSuffix(pattern, "/api-keys") {
+				body = map[string]any{"name": "batarang", "scopes": []string{}}
+			}
+			if c.route == "POST /api/v3/ops/runs/:id/approve" {
+				// Deleted at the tasks flip: its successor on core's task routes,
+				// on the run R0 approved, so the run exists and the refusal is the
+				// approval rule's.
+				path = "/api/core/v1/tasks/runs/" + rec.approval.RunID + "/approve"
+				body = map[string]any{"rows": []string{taskProbeRow}}
 			}
 			res, err := h.Do(p, method, path, body)
 			if err != nil {
@@ -785,29 +825,31 @@ func TestReachRegisteredPath_HiddenHandlerChecks(t *testing.T) {
 	if _, ok := rec.taskIdx(startDef); !ok {
 		t.Fatalf("verdicts.json has no task %s", startDef)
 	}
+	startKind, ok := taskKind(startDef)
+	if !ok {
+		t.Fatalf("core has no kind for %s", startDef)
+	}
+	startPath := "/api/core/v1/tasks/definitions/" + startKind + "/runs"
 	defStart := func(def string) func(string) byte {
 		return func(who string) byte {
 			if rec.defAdmits(t, def, who) {
 				return 'A'
 			}
+			if slices.Contains(taskSettingsRouteDefs, def) && rec.letter(t, taskSettingsRoute, who) == 'A' {
+				return 'A' // HEAD's settings route started the same kind (taskSettingsRouteDefs)
+			}
 			return 'D'
 		}
 	}
-	// retry and finish: the route's own atom (settings.manage) is the floor; the
-	// row's definition adds its permissions.
-	rowDefRefuses := func(def string) func(string) bool {
-		tk := rec.task(t, def)
-		return func(who string) bool {
-			for _, perm := range tk.Permissions {
-				if !rec.holds(t, perm, who) {
-					return true
-				}
-			}
-			return false
-		}
-	}
 	cancelHead := func(who string) byte {
-		// the caller did not start the run: scan.trigger and the definition's permissions
+		// Under the tasks flip core's cancel succeeds both of HEAD's cancel
+		// routes, so HEAD's answer is the union of the two: v2's
+		// DELETE /operations/v2/:id (settings.manage, no in-handler check), or
+		// v3's for a caller who did not start the run (scan.trigger and the
+		// definition's permissions).
+		if rec.letter(t, "DELETE /api/v1/operations/v2/:id", who) == 'A' {
+			return 'A'
+		}
 		if rec.letter(t, "POST /api/v3/ops/runs/:id/cancel", who) == 'D' || !rec.defAdmits(t, ids.runDef, who) {
 			return 'D'
 		}
@@ -847,20 +889,29 @@ func TestReachRegisteredPath_HiddenHandlerChecks(t *testing.T) {
 		{route: "POST /api/v1/audiobooks/batch-operations", method: "POST", path: "/api/v1/audiobooks/batch-operations",
 			body: map[string]any{"operations": []map[string]any{{"id": ids.book, "action": "restore"}}}, refuses: lacks("library.organize")},
 
-		{route: "POST /api/v1/operations/v2", method: "POST", path: "/api/v1/operations/v2",
-			body: map[string]any{"def_id": startDef}, head: defStart(startDef)},
-		{route: "POST /api/v1/operations/v2/:id/retry", method: "POST", path: "/api/v1/operations/v2/" + ids.v2Row + "/retry", refuses: rowDefRefuses(ids.v2RowDef)},
-		{route: "POST /api/v1/operations/v2/:id/finish", method: "POST", path: "/api/v1/operations/v2/" + ids.v2Finish + "/finish",
-			body: map[string]any{}, refuses: nil, note: "a row not waiting on a decision answers 409 behind the check when the corpus has no interrupted_ask row"},
+		// The tasks flip deletes these nine routes (routesDeletedAtTheTasksFlip).
+		// Each cell is still judged on HEAD's recorded letter for its route, and is
+		// sent to the route's successor on core's task routes (rhrTasksFlipSuccessor),
+		// or, with none, to the deleted path, where every principal gets 404
+		// (rhrAbsentUnderFlip).
+		{route: "POST /api/v1/operations/v2", method: "POST", path: startPath,
+			body: taskProbeBody, head: defStart(startDef), note: rhrTasksFlipSuccessor},
+		{route: "POST /api/v1/operations/v2/:id/retry", method: "POST", path: "/api/v1/operations/v2/" + ids.run + "/retry",
+			note: "deleted with no successor: core has no retry, a failed run is started again"},
+		{route: "POST /api/v1/operations/v2/:id/finish", method: "POST", path: "/api/core/v1/tasks/runs/" + ids.run + "/decide",
+			body: map[string]any{"decision": "finish"}, note: rhrTasksFlipSuccessor + "; a run not waiting on a decision answers 409 behind the check"},
 
-		{route: "GET /api/v1/operations/events", method: "GET", path: "/api/v1/operations/events", stream: true},
-		{route: "GET /api/v3/ops/events", method: "GET", path: "/api/v3/ops/events", stream: true},
+		{route: "GET /api/v1/operations/events", method: "GET", path: "/api/v1/operations/events", stream: true,
+			note: "deleted with no successor: core's task routes have no event stream (the SPA polls)"},
+		{route: "GET /api/v3/ops/events", method: "GET", path: "/api/v3/ops/events", stream: true,
+			note: "deleted with no successor: core's task routes have no event stream (the SPA polls)"},
 
-		{route: "POST /api/v3/ops/runs", method: "POST", path: "/api/v3/ops/runs",
-			body: map[string]any{"def": startDef, "params": []any{}}, head: defStart(startDef)},
-		{route: "POST /api/v3/ops/runs/:id/cancel", method: "POST", path: "/api/v3/ops/runs/" + ids.run + "/cancel", head: cancelHead},
-		{route: "POST /api/v3/ops/runs/:id/approve", method: "POST", path: "/api/v3/ops/runs/" + rec.approval.RunID + "/approve",
-			body: map[string]any{"decision": "maybe"}, head: approveHead},
+		{route: "POST /api/v3/ops/runs", method: "POST", path: startPath,
+			body: taskProbeBody, head: defStart(startDef), note: rhrTasksFlipSuccessor},
+		{route: "POST /api/v3/ops/runs/:id/cancel", method: "POST", path: "/api/core/v1/tasks/runs/" + ids.run + "/cancel", head: cancelHead,
+			note: rhrTasksFlipSuccessor + "; a finished run answers 409 behind the check"},
+		{route: "POST /api/v3/ops/runs/:id/approve", method: "POST", path: "/api/core/v1/tasks/runs/" + rec.approval.RunID + "/approve",
+			body: map[string]any{"rows": []string{taskProbeRow}}, head: approveHead, note: rhrTasksFlipSuccessor},
 
 		{route: "POST /api/v1/maintenance/jobs/:job_id", method: "POST", path: "/api/v1/maintenance/jobs/backfill-book-files",
 			body: map[string]any{"dry_run": true}, note: "the job declares settings.manage, the route's own atom"},
@@ -879,8 +930,6 @@ func TestReachRegisteredPath_HiddenHandlerChecks(t *testing.T) {
 
 	used := map[string]bool{} // the known narrowings seen, over every subtest
 
-	// every v3 start, with the real definition id R0 used: HEAD's recorded letter
-	// per definition and principal is the ground truth.
 	t.Run("routes", func(t *testing.T) {
 		problems, ran := rhrJudge(t, h, rec, cells, used)
 		t.Logf("%d cells over %d routes", ran, len(cells))
@@ -895,25 +944,44 @@ func TestReachRegisteredPath_HiddenHandlerChecks(t *testing.T) {
 		}
 	})
 
-	t.Run("v3 starts with every recorded definition", func(t *testing.T) {
+	// Under the tasks flip a start goes to core's start route, with the kind
+	// kindrename gives the recorded definition (taskKind); a definition core has
+	// no kind for is the oracle's (registeredTasksWithoutKind).
+	t.Run("core starts with every recorded definition", func(t *testing.T) {
+		ownerOnly := map[string]bool{}
+		for k := range registeredOwnerRouteOnly.expand() {
+			ownerOnly[k] = true
+		}
 		var problems []string
 		ran := 0
 		for _, tk := range rec.tasks {
+			kind, ok := taskKind(tk.ID)
+			if _, none := registeredTasksWithoutKind[tk.ID]; none || !ok {
+				continue
+			}
 			for _, p := range h.Principals {
 				i, ok := rec.idx[p.Recorded()]
 				if !ok {
 					continue
 				}
 				head := rhrLetter(tk.Status[i])
-				res, err := h.Do(p, "POST", "/api/v3/ops/defs/"+tk.ID+"/runs", map[string]any{"params": []any{}})
+				if button, ok := taskButtonRoutes[tk.ID]; ok && rec.letter(t, button, p.Recorded()) == 'A' {
+					head = 'A' // HEAD's button route started the same kind (taskButtonRoutes)
+				}
+				if slices.Contains(taskSettingsRouteDefs, tk.ID) && rec.letter(t, taskSettingsRoute, p.Recorded()) == 'A' {
+					head = 'A' // HEAD's settings route started the same kind (taskSettingsRouteDefs)
+				}
+				res, err := h.Do(p, "POST", "/api/core/v1/tasks/definitions/"+kind+"/runs", taskProbeBody)
 				ran++
 				switch {
 				case err != nil:
 					problems = append(problems, fmt.Sprintf("%s as %s: %v", tk.ID, p.Name, err))
-				case res.Status == http.StatusAccepted:
-					problems = append(problems, fmt.Sprintf("%s as %s: the start was accepted (202): a run began", tk.ID, p.Name))
+				case res.Status == http.StatusAccepted || res.Status == http.StatusOK:
+					problems = append(problems, fmt.Sprintf("%s as %s: the start was accepted (%d): a run began", tk.ID, p.Name, res.Status))
 				case res.Verdict() == 'A' && head == 'D':
 					problems = append(problems, fmt.Sprintf("WIDENING start %s as %s: HEAD %d, flip %d %s", tk.ID, p.Name, tk.Status[i], res.Status, res.excerpt()))
+				case res.Verdict() == 'D' && head == 'A' && ownerOnly["TASK-START "+tk.ID+" / "+p.Recorded()] && res.Status == http.StatusForbidden && problemCode(res) == "tasks.owner_route_only":
+					// the oracle's registeredOwnerRouteOnly: the kind starts only through its owner's route
 				case res.Verdict() == 'D' && head == 'A':
 					problems = append(problems, fmt.Sprintf("NARROWING (unlisted) start %s as %s: HEAD %d, flip %d %s", tk.ID, p.Name, tk.Status[i], res.Status, res.excerpt()))
 				}

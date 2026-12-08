@@ -1,7 +1,7 @@
 // file: internal/metafetch/service.go
-// version: 5.62.0
+// version: 5.63.0
 // guid: e5f6a7b8-c9d0-e1f2-a3b4-c5d6e7f8a9b0
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -239,6 +239,9 @@ type Service struct {
 	chainMu       sync.Mutex
 	cachedChain   []metadata.MetadataSource
 	cachedChainFP string
+	// chainFrom, set only by ForRunStore, is the process service whose memoized
+	// chain this one uses instead of its own.
+	chainFrom *Service
 
 	// The organize service ensureLibraryCopy routes through, built on first
 	// use by libraryOrganizeService.

@@ -1,7 +1,7 @@
 // file: internal/books/claims_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7b2e4c96-1f3a-4d85-9c60-5e8a2d7f1b34
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package books
 
@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/mediacore/storage"
@@ -29,8 +28,8 @@ import (
 // scan's import-root statistics, with no write refused: no family books
 // writes is outside its claims. A family left unclaimed would fail here with
 // storage.ErrOutsideKeyspace, and the fix is to claim it, never to widen a
-// claim over a foreign range. The identity families M3 drains are retired
-// claims under the flip (on since B10g): a write there is refused with the
+// claim over a foreign range. The families M3, M4 and M5 drain are retired
+// claims under the flips (identity since B10g, tasks since the F5-18 switch): a write there is refused with the
 // claim's mode, which is what retiring them is for, and the test holds that
 // too.
 func TestBooksWritesEveryFamily(t *testing.T) {
@@ -43,9 +42,18 @@ func TestBooksWritesEveryFamily(t *testing.T) {
 			exactKey[cl.Key] = true
 		}
 	}
+	// A family is retired when a retired claim of the flipped spec covers it:
+	// M3's identity families, and with the tasks flip (on for good since the
+	// F5-18 switch) M4's operation families and M5's syslog: family. The shared
+	// setting: family stays read-write; only its moved rows are retired
+	// sub-claims, which do not cover the family.
 	retired := map[string]bool{}
-	for _, p := range m3.SourcePrefixes() {
-		retired[p] = true
+	for _, f := range database.KeyFamilies() {
+		for _, cl := range flipOn().Manifest().Storage.Claims {
+			if cl.Mode == storage.ClaimRetired && cl.Prefix != "" && strings.HasPrefix(f.Prefix, cl.Prefix) {
+				retired[f.Prefix] = true
+			}
+		}
 	}
 	written, refused := 0, 0
 	for _, f := range database.KeyFamilies() {
@@ -54,7 +62,7 @@ func TestBooksWritesEveryFamily(t *testing.T) {
 		}
 		if retired[f.Prefix] {
 			assert.ErrorIs(t, db.Set([]byte(f.Prefix+"batman-probe"), []byte("{}"), pebble.Sync), storage.ErrClaimMode,
-				"family %q: M3 drained it, so the flip retires its claim and a write must be refused", f.Prefix)
+				"family %q: a cutover step drained it, so the flip retires its claim and a write must be refused", f.Prefix)
 			refused++
 			continue
 		}

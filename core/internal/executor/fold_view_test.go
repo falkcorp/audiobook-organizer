@@ -68,7 +68,8 @@ func TestStartIn_BulkFoldDecodesLinearly(t *testing.T) {
 		return p.Case, err
 	}
 	h, cr := foldRig(t, tasks.DedupePolicy{Key: key})
-	ctx := context.Background()
+	ctx := asAll()
+	stg := kitStager(t, h.x)
 	seeded := make([]tasks.RunID, queued)
 	for i := range queued {
 		ref, err := h.x.Start(ctx, "gotham.relocate", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: foldParams(t, i)})
@@ -83,7 +84,7 @@ func TestStartIn_BulkFoldDecodesLinearly(t *testing.T) {
 	refs := make([]tasks.RunRef, batch)
 	err := h.e.write(ctx, func(ctx context.Context, b *storage.Batch) error {
 		for j := range batch {
-			ref, err := h.e.StartIn(ctx, b, "gotham.relocate", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: foldParams(t, queued/2+j)})
+			ref, err := stg.StartIn(ctx, b, "gotham.relocate", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: foldParams(t, queued/2+j)})
 			if err != nil {
 				return err
 			}
@@ -145,14 +146,15 @@ func TestStartIn_MergesInOneBatchChain(t *testing.T) {
 		return out, true, err
 	}
 	h, _ := foldRig(t, tasks.DedupePolicy{Merge: merge})
-	ctx := context.Background()
+	ctx := asAll()
+	stg := kitStager(t, h.x)
 	ref, err := h.x.Start(ctx, "gotham.relocate", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: mustParams(t, "arkham")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = h.e.write(ctx, func(ctx context.Context, b *storage.Batch) error {
 		for _, c := range []string{"blackgate", "gotham-pd"} {
-			got, err := h.e.StartIn(ctx, b, "gotham.relocate", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: mustParams(t, c)})
+			got, err := stg.StartIn(ctx, b, "gotham.relocate", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: mustParams(t, c)})
 			if err != nil {
 				return err
 			}
@@ -203,13 +205,14 @@ func TestStartIn_EachBatchReadsTheQueueAfresh(t *testing.T) {
 		return p.Case, err
 	}
 	h, _ := foldRig(t, tasks.DedupePolicy{Key: key})
-	ctx := context.Background()
+	ctx := asAll()
+	stg := kitStager(t, h.x)
 	stage := func(books ...string) []tasks.RunRef {
 		var refs []tasks.RunRef
 		err := h.e.write(ctx, func(ctx context.Context, b *storage.Batch) error {
 			refs = nil
 			for _, c := range books {
-				ref, err := h.e.StartIn(ctx, b, "gotham.relocate", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: mustParams(t, c)})
+				ref, err := stg.StartIn(ctx, b, "gotham.relocate", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: mustParams(t, c)})
 				if err != nil {
 					return err
 				}
