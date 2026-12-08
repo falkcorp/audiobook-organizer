@@ -909,12 +909,13 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 		bitrateVal = 128
 	}
 	logf := func(level, msg string) { progress.Log(level, msg, nil) }
+	rootDir := config.AppConfig.RootDir
 
 	// A re-run of a transcode an interrupt cut short after it recorded the
 	// output finishes that run instead of transcoding again (hours) and
 	// recording a second version row for the same file.
 	if before, gerr := env.Store.GetBookByID(p.BookID); gerr == nil && before != nil {
-		done, ferr := env.Writer.FinishInterrupted(ctx, before, bitrateVal, config.AppConfig.RootDir, logf)
+		done, ferr := env.Writer.FinishInterrupted(ctx, before, bitrateVal, rootDir, logf)
 		if ferr != nil {
 			op.SetStatus("failed")
 			logger.ErrorCtx(ctx, "transcode: could not check for an earlier run's output", "book_id", p.BookID, "err", ferr)
@@ -949,8 +950,7 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 
 	// Records the output as a new version and decides the group's
 	// primary with versionprimary; see recordTranscodedVersion.
-	newBook, inPlace, err := env.Writer.RecordVersion(ctx, originalBook, outputPath, bitrateVal,
-		config.AppConfig.RootDir, logf)
+	newBook, inPlace, err := env.Writer.RecordVersion(ctx, originalBook, outputPath, bitrateVal, rootDir, logf)
 	if err != nil {
 		return err
 	}
