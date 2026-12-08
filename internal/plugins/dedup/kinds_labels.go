@@ -320,8 +320,10 @@ func (p *Plugin) llmReviewNative(d LabelKindDeps, sched func(tasks.Kind) *tasks.
 	// maintenance/dedup_ops.go). A review decision for the owner. Reads: the
 	// pair's books and authors (buildPairInput).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResAuthors)...)
-	// HEAD Drop: the pass keeps no checkpoint; a re-run lists the candidates again.
-	c.Resume = tasks.ResumeDrop
+	// HEAD Requeue: the pass keeps no checkpoint; a re-run lists the candidates
+	// again and skips every one an unsettled dedup review job already carries,
+	// so it pays for no second batch on them.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.llm-review")
 	c.Timeout = 120 * time.Minute

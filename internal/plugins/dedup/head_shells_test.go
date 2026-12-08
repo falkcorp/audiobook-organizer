@@ -827,12 +827,17 @@ func (p *Plugin) llmReviewDef() sdk.OperationDef {
 		// (naming audit class 8). scheduler.dedup-llm-review was a third, the
 		// scheduler task's copy, retired 2026-10-14 (04-P14b, D54); both IDs
 		// resolve here. Soak: todo.d/2026-10-14-p14b-alias-soak.md.
-		FormerIDs:    []string{"maintenance.dedup-llm-review", "scheduler.dedup-llm-review"},
-		Liveness:     sdk.LivenessManual,
-		Plugin:       "dedup",
-		DisplayName:  "LLM review of candidates",
-		Description:  llmReviewHelp,
-		ResumePolicy: sdk.ResumeDrop,
+		FormerIDs:   []string{"maintenance.dedup-llm-review", "scheduler.dedup-llm-review"},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "dedup",
+		DisplayName: "LLM review of candidates",
+		Description: llmReviewHelp,
+		// Re-run from the start after a restart (native: ResumeFromZero). The
+		// review lists pending ambiguous candidates and leaves out every one a
+		// dedup review job not yet settled already carries
+		// (ai.DedupReviewInFlightCandidates), so a run killed after or during
+		// its submit is re-run without paying for a second batch on its pairs.
+		ResumePolicy: sdk.ResumeRequeue,
 		// The retired scheduler def was cancellable; this one declared no value,
 		// which the registry reads as "reject Cancel" (04-P14b). RunLLMReviewWithHooks
 		// checks ctx between listing pages, between the two listings, at the top

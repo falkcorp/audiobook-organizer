@@ -255,7 +255,7 @@ func labelRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.llm-review", Title: "LLM review of candidates",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 120 * time.Minute,
 			Writes: []ops.Resource{ops.ResEmbeddings}, Reads: []ops.Resource{ops.ResBooks, ops.ResAuthors},
 			HeadKey: "dedup.llm-review",

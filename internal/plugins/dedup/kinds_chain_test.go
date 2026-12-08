@@ -373,9 +373,10 @@ func TestDedupChain_RunAllReenqueuesAChildTheKernelNoLongerKnows(t *testing.T) {
 	require.Equal(t, []tasks.Kind{kindFor("dedup.llm-review")}, enqueuedKinds(h))
 }
 
-// HEAD's resume restarts a recorded child that a restart interrupted. The
-// llm-review child is ResumeDrop, so after a restart the kernel drops it: the
-// step starts it again instead of failing the run (review m1).
+// HEAD's resume restarts a recorded child that a restart interrupted: a child
+// the kernel dropped, or one left interrupted, is started again instead of
+// failing the run (review m1). For the llm-review child that is safe: a second
+// run skips every pair an unsettled review batch already carries.
 func TestDedupChain_RunAllRestartsARecordedChildTheKernelDropped(t *testing.T) {
 	for _, state := range []tasks.RunState{tasks.StateInterruptedDropped, tasks.StateInterrupted, tasks.StateInterruptedQuiesced} {
 		t.Run(string(state), func(t *testing.T) {
