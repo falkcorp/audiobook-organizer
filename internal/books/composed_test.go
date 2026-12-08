@@ -35,10 +35,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/mediacore/app"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/coretest"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
@@ -846,12 +846,13 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		last = i
 	}
 
-	// Every row of startup.Table is a request, read from the table so a row
-	// added to it is required here without editing this test. The two
-	// exemptions run outside books' composed boot: EnsureSecureStateDir in
-	// serve before the App exists, and http in serve's listener step, which
-	// the kernel's own "run open listener" request covers here.
-	for _, row := range startup.Table {
+	// Every row of the startup table books runs is a request, read from the
+	// rows so a row added to them is required here without editing this test.
+	// The two exemptions are not books' to ask for: EnsureSecureStateDir is
+	// the kernel's P0 (its "boot P0" request above), and http is serve's
+	// listener step, which the kernel's own "run open listener" request
+	// covers here.
+	for _, row := range append(health.CoreStartupSteps(), startupSteps()...) {
 		if row.Name == "EnsureSecureStateDir" || row.Name == "http" {
 			continue
 		}

@@ -24,7 +24,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	system "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
 	"github.com/falkcorp/audiobook-organizer/internal/updater"
 	"github.com/falkcorp/mediacore/app"
@@ -63,9 +62,9 @@ const (
 // ServeInputs are the values of serve books needs.
 type ServeInputs struct {
 	// Server is HEAD's listener flags (--host, --port, the timeouts, the TLS
-	// pair, --http3-port, --external-url). Its StartupSteps is the startup
-	// runner; nil = Options makes one. Books runs its steps through it and
-	// hands it to the server, so /health reports every degraded step.
+	// pair, --http3-port, --external-url). Its StartupSteps is ignored:
+	// Register hands the server the App's startup table (Deps.Startup), so
+	// /health reports every degraded step.
 	Server server.ServerConfig
 	// Telemetry is the config snapshot HEAD's InitOTEL read: before the
 	// stored settings and env overrides apply (books' settings boot, in
@@ -116,28 +115,20 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 		return app.Options{}, err
 	}
 	cfg := in.Server
-	if cfg.StartupSteps == nil {
-		cfg.StartupSteps = newSteps()
-	}
-	m.steps = cfg.StartupSteps
 	m.cfg.Store(&cfg)
 
 	// One resolver owns the store path and the state directory: core's step
 	// 0 over the environment, the flags and the operator file. Books asks it
 	// here, before app.New, because its state-file table, its swap check and
 	// its Manifest need both; the boot resolves the same layers again and
-	// must agree.
-	var dbPath string
-	if err := m.steps.Run("EnsureSecureStateDir", func() error {
-		db, dir, err := ResolveBootPaths(context.Background(), mod, in.Boot)
-		if err != nil {
-			return fmt.Errorf("failed to resolve the store and the state directory: %w", err)
-		}
-		m.stateDir, dbPath = dir, db
-		return nil
-	}); err != nil {
-		return app.Options{}, err
+	// must agree. The kernel's P0 runs that resolution as the
+	// EnsureSecureStateDir row of the startup table; this read precedes the
+	// kernel, so it is no step, and a failure here stops serve the same way.
+	dbPath, stateDir, err := ResolveBootPaths(context.Background(), mod, in.Boot)
+	if err != nil {
+		return app.Options{}, fmt.Errorf("failed to resolve the store and the state directory: %w", err)
 	}
+	m.stateDir = stateDir
 	m.dbPath, m.version = dbPath, telemetry.Version()
 	snap := config.Snapshot()
 	// ABO's log file lives under the state directory (core.log.file.path,
@@ -403,11 +394,6 @@ func swapVoidReason(stateDir string) string {
 		return fmt.Sprintf("this boot's pre-boot swap may replace the store (%v)", st.Err())
 	}
 	return ""
-}
-
-// newSteps is the startup runner when serve hands none.
-func newSteps() *startup.Steps {
-	return startup.New().SetErrorLog(logger.New("startup").Error)
 }
 
 // errNoDatabasePath is Options' refusal of an empty database_path: core

@@ -28,8 +28,8 @@ import (
 // effect before P7 (A8). These are the R1 members, Tasks and Resources (F2),
 // Topics and Subscribe (the identity flip's events surface, recorded
 // only until F4-08's boot wiring reads them), Lanes, ChangeSink and Health
-// (the tasks flip, F5-18), and StartupSteps (recorded only until the F8 flip's
-// kernel table reads it); the rest arrive with their packages (06 §6.4.10).
+// (the tasks flip, F5-18), and StartupSteps (the kernel adds them to its
+// startup table at P7, F8-04a); the rest arrive with their packages (06 §6.4.10).
 type Registrar struct {
 	id       ID
 	ctx      context.Context
@@ -101,8 +101,8 @@ type Registrations struct {
 	// and binds Deps.Health's reporters to them.
 	Health []health.Check
 	// StartupSteps are the module's rows of the startup table, in call order
-	// (Registrar.StartupSteps). Recorded only: the kernel adds them to its
-	// health.Startup next to health.CoreStartupSteps() (05-health §5H.3.2).
+	// (Registrar.StartupSteps). The kernel adds them to its health.Startup
+	// next to health.CoreStartupSteps() at P7 (05-health §5H.3.2).
 	StartupSteps []health.StartupStep
 }
 

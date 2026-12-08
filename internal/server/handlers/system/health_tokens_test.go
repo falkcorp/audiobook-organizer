@@ -17,7 +17,6 @@ package system
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -26,7 +25,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	systemmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system/mocks"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/gin-gonic/gin"
@@ -88,8 +86,7 @@ var tokenCells = []tokenCell{
 		raise: func(t *testing.T) tokenRaise {
 			m := systemmocks.NewMockSystemStore(t)
 			m.EXPECT().CountAuthors().Return(1, nil).Maybe()
-			steps := startup.New()
-			_ = steps.Run("searchindex", func() error { return errors.New("index missing") })
+			steps := fixedTokens{"search_index"}
 			config.AppConfig.AutoUpdate.Enabled = true
 			return tokenRaise{
 				store:       warmingTokenStore{m},

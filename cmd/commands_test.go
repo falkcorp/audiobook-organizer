@@ -310,7 +310,7 @@ func TestServe_RunsNoStartupStepOfItsOwn(t *testing.T) {
 		t.Fatal("serve never reached the composition root")
 	}
 	if in.Server.StartupSteps != nil {
-		t.Fatal("serve made a startup runner; books.Options makes it")
+		t.Fatal("serve made a startup table; the kernel builds it (books takes it as Deps.Startup)")
 	}
 	if in.Server.Port == "" {
 		t.Fatal("serve did not hand its listener flags to the composition root")

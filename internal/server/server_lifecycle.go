@@ -40,8 +40,8 @@ import (
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/watcher"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/gin-gonic/gin"
 	"github.com/quic-go/quic-go"
@@ -119,16 +119,16 @@ func (s *Server) startSearchIndexing() {
 //
 // Bleve open failures are logged inside IndexService.Start, which then
 // returns nil with Index() nil, and the server runs without search. That
-// contract is kept; the "searchindex" step (Degraded in startup.Table) is
+// contract is kept; the "searchindex" step (Degraded in StartupSteps) is
 // what makes the missing index visible as the search_index token in /health.
 // There is no reopen path, so nothing Clears the token in this process.
-func (s *Server) adoptSearchIndex(steps *startup.Steps) {
+func (s *Server) adoptSearchIndex(ctx context.Context, steps *health.Startup) {
 	if s.container != nil && s.searchIndex == nil {
 		if idx, ok := serviceregistry.TryGet[*search.IndexService](s.container, "searchindex"); ok && idx != nil {
 			s.searchIndex = idx.Index()
 		}
 	}
-	_ = steps.Run("searchindex", func() error {
+	_ = steps.Run(ctx, "searchindex", func(context.Context) error {
 		if s.searchIndex == nil {
 			return errors.New("search index not open")
 		}
@@ -234,15 +234,18 @@ func (s *Server) releaseUnstarted() {
 	s.closeActivityStore(context.Background())
 }
 
-// startupStepsFor stores the runner Start uses for its steps, creating one
-// when cmd did not supply it (tests, child mode), and returns it.
-func (s *Server) startupStepsFor(cfg ServerConfig) *startup.Steps {
+// startupStepsFor stores the table Start runs its steps through, a
+// standalone one when books handed none (tests, child mode), and returns it.
+func (s *Server) startupStepsFor(cfg ServerConfig) (*health.Startup, error) {
 	steps := cfg.StartupSteps
 	if steps == nil {
-		steps = startup.New().SetErrorLog(lifecycleLog.Error)
+		var err error
+		if steps, err = standaloneStartup(); err != nil {
+			return nil, err
+		}
 	}
 	s.startupSteps.Store(steps)
-	return steps
+	return steps, nil
 }
 
 // SetPostureTokens installs the provider of GET /system/status's posture
@@ -300,7 +303,7 @@ func (s *Server) configFirstRun() bool {
 // enabled with no effective password. The gate is read here, once per probe
 // from one config snapshot, so saving a password clears the token on the next
 // probe without a restart. With no runner yet and no gate token it returns
-// nil, so a nil *startup.Steps is never boxed into a non-nil interface.
+// nil, so a nil *health.Startup is never boxed into a non-nil interface.
 func (s *Server) startupDegradedSource() systemhandlers.DegradedSource {
 	st := s.startupSteps.Load()
 	noPassword := basicGateNoPassword()
@@ -316,12 +319,15 @@ func (s *Server) startupDegradedSource() systemhandlers.DegradedSource {
 // startupDegradedSource read it for this probe. HealthCheck sorts and
 // de-duplicates the merged list.
 type healthTokenSource struct {
-	steps               *startup.Steps
+	steps               *health.Startup
 	basicGateNoPassword bool
 }
 
 func (h healthTokenSource) Tokens() []string {
-	tokens := h.steps.Tokens()
+	var tokens []string
+	if h.steps != nil {
+		tokens = h.steps.Degraded()
+	}
 	if h.basicGateNoPassword {
 		tokens = append(tokens, BasicGateNoPasswordToken)
 	}
@@ -552,7 +558,7 @@ func (s *Server) Start(cfg ServerConfig) error {
 	// Fatal, as HEAD's "http" step: the listener stack binds synchronously,
 	// so a port in use or an unreadable cert fails Start.
 	var ln *R1Listener
-	if err := s.life.cfg.StartupSteps.Run("http", func() error {
+	if err := s.life.cfg.StartupSteps.Run(context.Background(), "http", func(context.Context) error {
 		var err error
 		ln, err = s.listenR1(cfg, listenOptionsFor(cfg), s.router)
 		return err
@@ -606,7 +612,7 @@ func listenOptionsFor(cfg ServerConfig) httpapi.ListenOptions {
 
 // StartHook is books' start hook (06 §6.5.2 start step 2): HEAD's Start up to
 // the listener. Every step runs through the process's startup runner
-// (cfg.StartupSteps), which applies the step's class from startup.Table
+// (cfg.StartupSteps), which applies the step's class from the App's table
 // (Fatal returns the error, Degraded records a /health token and continues).
 // A failure flushes the deferred activity entries and stops the flight
 // recorder; the kernel then does not call StopHook.
@@ -619,7 +625,10 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 			s.markStopped()
 		}
 	}()
-	steps := s.startupStepsFor(cfg)
+	steps, err := s.startupStepsFor(cfg)
+	if err != nil {
+		return err
+	}
 	cfg.StartupSteps = steps
 	s.life.cfg = cfg
 	s.life.shutdown = make(chan struct{})
@@ -629,7 +638,7 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 	// Refuse to serve with a hole in the operations registry, before touching
 	// anything else -- nothing below this line should run on a server that is
 	// about to be rejected.
-	if err := steps.Run("opRegistrationGate", s.opRegistrationGate); err != nil {
+	if err := steps.Run(ctx, "opRegistrationGate", func(context.Context) error { return s.opRegistrationGate() }); err != nil {
 		return err
 	}
 
@@ -655,7 +664,7 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 	// Container.Start runs services in resolved dep order; failures
 	// abort startup and roll back already-started services.
 	if s.container != nil {
-		if err := steps.Run("container.Start", func() error {
+		if err := steps.Run(ctx, "container.Start", func(context.Context) error {
 			if err := s.container.Start(s.bgCtx); err != nil {
 				return fmt.Errorf("container start: %w", err)
 			}
@@ -686,7 +695,7 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 	// start writing through s.store, so no write made after Start can
 	// miss the queue (pre-PR #903 this happened later and was
 	// timing-dependent).
-	s.adoptSearchIndex(steps)
+	s.adoptSearchIndex(ctx, steps)
 
 	// HNSW snapshot is now loaded earlier, in NewServer (between Build and PostInit),
 	// so that dedup.Engine.PostInit can detect the populated store and skip the
@@ -1486,10 +1495,13 @@ func (s *Server) R1Listen(cfg ServerConfig) func(o httpapi.ListenOptions, h http
 		// the process's runner, so /health's step record stays complete.
 		steps := s.life.cfg.StartupSteps
 		if steps == nil {
-			steps = s.startupStepsFor(cfg)
+			var err error
+			if steps, err = s.startupStepsFor(cfg); err != nil {
+				return nil, err
+			}
 		}
 		var ln *R1Listener
-		err := steps.Run("http", func() error {
+		err := steps.Run(context.Background(), "http", func(context.Context) error {
 			var err error
 			ln, err = s.listenR1(cfg, o, h)
 			return err

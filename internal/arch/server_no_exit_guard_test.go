@@ -80,6 +80,28 @@ func exitOffences(name, src string) ([]exitOffence, error) {
 		}
 		locals[local] = path
 	}
+	// The selectors in call position. A package-qualified Fatal that is not
+	// called (health.Fatal, a startup step class) is a constant or a function
+	// value of another package, not a logger's exit; a called one, and any
+	// Fatal on a value (a call or a method value), still counts.
+	imported := map[string]bool{}
+	for _, imp := range f.Imports {
+		path, _ := strconv.Unquote(imp.Path.Value)
+		local := path[strings.LastIndex(path, "/")+1:]
+		if imp.Name != nil {
+			local = imp.Name.Name
+		}
+		imported[local] = true
+	}
+	called := map[*ast.SelectorExpr]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+				called[sel] = true
+			}
+		}
+		return true
+	})
 	var out []exitOffence
 	ast.Inspect(f, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
@@ -92,6 +114,9 @@ func exitOffences(name, src string) ([]exitOffence, error) {
 				out = append(out, exitOffence{name, pos.Line, id.Name + "." + sel.Sel.Name + " (package " + path + ")"})
 				return true
 			}
+		}
+		if id, ok := sel.X.(*ast.Ident); ok && imported[id.Name] && !called[sel] {
+			return true
 		}
 		if !importsTesting && slices.Contains(fatalMethods, sel.Sel.Name) {
 			out = append(out, exitOffence{name, pos.Line, "a ." + sel.Sel.Name + " call: a logger's Fatal exits the process"})
@@ -161,6 +186,9 @@ func TestExitOffences_Detector(t *testing.T) {
 		{"syscall.Exit", "package p\nimport \"syscall\"\nfunc f() { syscall.Exit(2) }\n", 1},
 		{"log.Fatalf", "package p\nimport \"log\"\nfunc f() { log.Fatalf(\"x\") }\n", 1},
 		{"logger Fatal", "package p\ntype l struct{}\nfunc (l) Fatal(string) {}\nfunc f(x l) { x.Fatal(\"x\") }\n", 1},
+		{"logger Fatal as a method value", "package p\ntype l struct{}\nfunc (l) Fatal(string) {}\nfunc f(x l) { g := x.Fatal; g(\"x\") }\n", 1},
+		{"a package's Fatal called", "package p\nimport \"example.com/logger\"\nfunc f() { logger.Fatal(\"x\") }\n", 1},
+		{"a package's Fatal constant", "package p\nimport \"github.com/falkcorp/mediacore/health\"\nvar c = health.Fatal\n", 0},
 		{"two in one file", "package p\nimport \"os\"\nfunc f() { os.Exit(1); os.Exit(2) }\n", 2},
 		{"comment only", "package p\n// os.Exit(1) and log.Fatal(x) in prose\nfunc f() {}\n", 0},
 		{"string only", "package p\nvar s = \"os.Exit(1)\"\n", 0},

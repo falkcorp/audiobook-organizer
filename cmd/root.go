@@ -227,10 +227,9 @@ var serveCmd = &cobra.Command{
 
 		// The kernel opens the store at P2 (R1-23): HEAD's pre-server steps
 		// (the key guard, the encryption init, the settings load and env
-		// sync, config.Validate) run in books' Register over that store, and
-		// the secure state directory resolves in books.Options, each through
-		// the startup runner books makes (06 §6.4.3: serve runs no startup
-		// step of its own).
+		// sync, config.Validate) run in books' Register over that store
+		// through the App's startup table, whose EnsureSecureStateDir row is
+		// the kernel's P0 (06 §6.4.3: serve runs no startup step of its own).
 
 		// The telemetry settings as HEAD's InitOTEL read them: before the
 		// stored settings and env overrides apply. The App's Provider

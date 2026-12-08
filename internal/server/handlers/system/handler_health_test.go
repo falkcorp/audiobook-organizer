@@ -6,6 +6,7 @@
 package system_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,7 +16,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	systemmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system/mocks"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -120,9 +121,11 @@ func TestHealthCheck_StoreErrorTextNeverAppears(t *testing.T) {
 // A startup step classified Degraded that failed appears as its fixed token,
 // merged with memdb_warming, sorted, once, and with no error text.
 func TestHealthCheck_ReportsDegradedStartupSteps(t *testing.T) {
-	steps := startup.New()
-	_ = steps.Run("searchindex", func() error { return errors.New("bleve: no such file at /srv/x") })
-	_ = steps.Run("searchindex", func() error { return errors.New("again") })
+	st, err := health.NewStartup(nil, nil, health.StartupStep{Name: "searchindex", Class: health.Degraded, Token: "search_index", Reason: "search falls back"})
+	require.NoError(t, err)
+	_ = st.Run(t.Context(), "searchindex", func(context.Context) error { return errors.New("bleve: no such file at /srv/x") })
+	_ = st.Run(t.Context(), "searchindex", func(context.Context) error { return errors.New("again") })
+	steps := startupTokens{st}
 
 	m := systemmocks.NewMockSystemStore(t)
 	m.EXPECT().CountAuthors().Return(5, nil)
@@ -164,3 +167,9 @@ func TestHealthCheck_TimestampFollowsInstalledClock(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, int64(1794193930), resp.Data.Timestamp)
 }
+
+// startupTokens is the server's DegradedSource over a startup table: its
+// degraded tokens.
+type startupTokens struct{ st *health.Startup }
+
+func (s startupTokens) Tokens() []string { return s.st.Degraded() }

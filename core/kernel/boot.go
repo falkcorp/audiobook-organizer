@@ -88,7 +88,14 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 	// core.log from the layers. Nothing before it reads state. Describe
 	// performs no I/O, so it has no config boot.
 	if !describe {
-		if err := k.phase(phaseP0, func() error { return k.bootCoreConfig(ctx) }); err != nil {
+		// The startup table (startup_table.go): built here, with the core
+		// rows, because P0 runs the first of them; the registry it reports
+		// on is attached at P4c.
+		if k.startup, err = newStartupTable(k.coreLog("startup")); err != nil {
+			return nil, err
+		}
+		// No step extender: phase has just asked for start time for P0.
+		if err := k.phase(phaseP0, func() error { return k.startup.stateDir(ctx, nil, k.bootCoreConfig) }); err != nil {
 			return nil, err
 		}
 	}
@@ -188,6 +195,10 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 		}
 		if describe {
 			return nil
+		}
+		// The enabled modules' startup rows, before any start hook runs one.
+		if err := k.startup.addModules(k.entries); err != nil {
+			return err
 		}
 		if k.identityBootDeclared() {
 			if err := k.identityConsume(ctx); err != nil {
@@ -685,6 +696,10 @@ func (k *Kernel) buildStores(ctx context.Context) error {
 		return err
 	}
 	k.healthReg, k.reporters = reg, rep
+	// The startup table built before P0 reports on the registry from here.
+	if err := k.startup.attach(ctx, reg); err != nil {
+		return err
+	}
 	if err := k.registerCoreStoreHealth(ctx); err != nil {
 		return err
 	}

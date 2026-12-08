@@ -36,7 +36,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/policy"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/gin-gonic/gin"
@@ -96,7 +95,7 @@ type Handler struct {
 	filterReviewedAuthorGroups func([]dedup.AuthorDedupGroup) []dedup.AuthorDedupGroup
 
 	// getDegraded resolves, at request time, the startup steps that failed
-	// without stopping the process (internal/startup). Lazy because the
+	// without stopping the process (the App's startup table). Lazy because the
 	// server stores its startup runner in Start, after the handlers are
 	// wired. Nil, or a provider yielding nil, means no step is degraded.
 	getDegraded func() DegradedSource
@@ -217,8 +216,9 @@ func SnapshotPostureTokens(s health.Snapshot) []PostureToken {
 }
 
 // DegradedSource reports the fixed tokens of startup steps that failed but
-// were classified Degraded (startup.Table), e.g. "search_index".
-// Implemented by *startup.Steps; the handler sees only this.
+// were classified Degraded in the App's startup table, e.g. "search_index".
+// The server implements it over the table's health.Startup; the handler sees
+// only this.
 type DegradedSource interface {
 	Tokens() []string
 }
@@ -284,18 +284,24 @@ const DegradedMemdbWarming = "memdb_warming"
 // httpapi.BasicGateNoPasswordToken; internal/server asserts they stay equal.
 const DegradedBasicGateNoPassword = "basic_gate_no_password"
 
+// startupTokens are the tokens of the startup table's Degraded rows, the
+// only startup tokens /health may carry: the server's searchindex
+// (server.TokenSearchIndex) and books' gapFillStrip. The rows live above this
+// package (internal/server, internal/books), so the set is listed here and
+// internal/books' TestStartupDegradedTokensMatchTheTable pins it to the table
+// books builds.
+var startupTokens = []string{"gap_fill_strip", "search_index"}
+
+// StartupDegradedTokens is startupTokens, for the test that pins it.
+func StartupDegradedTokens() []string { return slices.Clone(startupTokens) }
+
 // unauthenticatedToken reports whether tok is in 05-health §5H.3.1's fixed
 // set, the only tokens /health may carry: memdb_warming, the token of a
-// startup step classified Degraded (startup.Table) and
+// startup step classified Degraded (startupTokens) and
 // basic_gate_no_password. Every other token is a posture token, reported on
 // GET /system/status only. Pinned by TestHealth_UnauthenticatedTokenSetGolden.
 func unauthenticatedToken(tok string) bool {
-	if tok == DegradedMemdbWarming || tok == DegradedBasicGateNoPassword {
-		return true
-	}
-	return slices.ContainsFunc(startup.Table, func(st startup.Step) bool {
-		return st.Class == startup.Degraded && st.Token != "" && st.Token == tok
-	})
+	return tok == DegradedMemdbWarming || tok == DegradedBasicGateNoPassword || slices.Contains(startupTokens, tok)
 }
 
 // readiness is the store's warmup state: ready once the in-memory read

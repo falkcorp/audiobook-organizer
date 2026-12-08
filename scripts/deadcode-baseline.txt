@@ -736,7 +736,6 @@ core/kernel.newKernelEvents
 core/kernel.newKernelOutbox
 core/kernel.newKernelRealtime
 core/kernel.newKernelUpdater
-core/kernel.newStartupTable
 core/kernel.newUpdaterStarter
 core/kernel.notifyConfig
 core/kernel.notifyConsumer
@@ -2915,7 +2914,6 @@ internal/server/legacyauth.forbidden
 internal/server/legacyauth.legacyMethod
 internal/server/legacyauth.unauthenticated
 internal/server/middleware.ABSIdentityResolver.Config
-internal/startup.Class.String
 internal/telemetry.AttributeKeys
 internal/telemetry.PrometheusLabelName
 internal/telemetry.ScrapeOnlyAttributeKeys
