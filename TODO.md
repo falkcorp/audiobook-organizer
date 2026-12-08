@@ -27,6 +27,73 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **STORAGE-KEYS** Plumb or retire the `core.storage.*` keys that nothing reads.
+      `kernel.storageOptions` set only the path, the owners and a few build fields on
+      `storage.OpenOptions` until `core.storage.max_batch_bytes` was wired (F5-18 D-d);
+      these keys are still declared in `core/kernel/core_sections.go` (and listed in
+      05-storage section 5S.7) with a default and, for most, a "hot-reload: yes" or an
+      operator-settable value, but no code reads them: `cache_bytes`, `memtable_bytes`,
+      `close_timeout`, `snapshot_max_age`, `sequence.lease`, `claims.mode` (the store
+      is opened from `Config.StorageClaimsShadow`, which the app sets, not from the
+      key), `checkpoint_dir`, `checkpoint.free_space_margin`, `migration.max_batch_bytes`,
+      `migration.max_batch_ops`, `data_migration.chunk_bytes`, `data_migration.chunk_items`,
+      `swap.intent_ttl` and `swap.keep_previous` (`backup.Options` has the fields and
+      the kernel sets neither) and `swap.reset_hook_timeout` (read from
+      `Config.ResetHookTimeout`, not the key). `core.index.reconcile.*` was not audited.
+      The hazard in wiring any of them is the one `max_batch_bytes` had: **wiring a
+      dead key makes whatever is stored there live.** An operator value set months ago
+      (or written by a restore) that the binary ignored starts applying the day it is
+      read, so before each is wired, read its value in every layer of the target
+      deployment (as F3-07 did for `max_batch_bytes`), give it a floor and a ceiling in
+      `Validate`, mark it `reload:"restart"` if storage reads it once, and fix the
+      spec's "hot-reload" column, which is wrong for every one of these that storage
+      reads at open. Retire a key nobody needs instead of wiring it.
+- [ ] **RESULT-GUARD** Books side of the result limit (F5-18 d3 and d4): the books task
+      shell passes `rc.ResultLimit()` to the job context (`maintenance.WithResultLimit`)
+      and `resultGuard.max()` reads it, falling back to `resultMaxBytes` when `ok` is
+      false. It needs the F2a guards branch, which is not on main, so it lands with that
+      branch's re-cut. The cells: a fake host with a 4 MiB limit reaches the job context,
+      and a ~6 MiB result fails `ErrResultTooLarge` naming 4194304.
+- [ ] **CANCELED-ERROR** Whoever first puts a core run's `error` on a wire must not read
+      "error set" as "failed". A canceled run now keeps the Error text its body returned
+      (and, when its end was held, the held text), where before it was empty. No core route
+      carries a run's error today (`tasks.RunPayload` has no error key, so `GET /runs`, the
+      stream and the shell's `TaskRunWire` cannot show it, and `operationsStore.tsx` and
+      `web/src/components/activity/taskRunRow.ts` read state, not error), so nothing renders
+      a canceled run's text as a failure yet. The first consumer that adds one branches on
+      state and reason, as core's own code does.
+
+- [ ] **TODO-F5-18-COMMIT5-MOUNT-AFTER-5077** Commit 5 of the F5-18 flip (mounting core's task routes): mount only after #5077 has merged, and delete `widerUntil5077` in `core/internal/executor/actor_parity_test.go` in the same commit —
+      until #5077 removes `mayCancel`'s own-run arm, cancel and discard of an imported run are wider than HEAD for the run's own actor (12 parity cells skip while that holds). `TestMountWaitsFor5077` in `core/internal/executor/mount_5077_test.go` fails the commit that reads `kernelTasks.server` (to mount its Handler or Routes) while any cell is still listed, so the order is: #5077, delete `widerUntil5077`, then the mount.
+
+- [ ] **TODO-OWNER-SCOPE** Owner-scope the other cutover task-import methods (follow-up after the F5-18 flip; coordinator ruling 2026-11-28) —
+      the N1 StampView ownership check (`lateTasks` scoped per manifest, `ErrStampNotOwned`) does not cover Run, Clock, Stamp or Debounce. RenameKind is scoped now (`ErrRenameNotOwned`: both `from` and `to` must be the module's own kinds, so a `core.*` name on either side is refused), because a rename moves the definition snapshot, and its View rule, onto the new name; nothing outside tests calls it yet, so no cutover loses anything.
+      A plain owner check would break M4, because books' cutover legitimately imports core-kind rows. The ruled rule is (b): the kind's
+      module is the stamping module, OR it is a `core.*` kind in the kernel's enumerated registered core-kind set (no wildcard).
+      Core kinds books' M4 imports today: Run (m4 step.go:348) covers 7 kinds: core.ai.batch-poll, core.diagnostics.export,
+      core.integrations.release-holds, core.log.journal.prune, core.storage.census, core.storage.compact and core.window.nightly.
+      Clock (m4 clocks.go:324) covers 3 kinds: core.storage.compact, core.log.journal.prune and core.window.nightly. Stamp
+      (stamps.go:212) and Debounce (markers.go:174) take the renamed kind, so check the kindrename table's 10 core targets. Pause
+      and StandDown carry no kind. Needs a cell per method, plus mutants for the foreign-module kind, an unregistered core kind and
+      a registered core kind.
+
+- [ ] **TODO-F5-18-NIT-OWNER-SITES-ORDERED** `core/kernel/cutover_importers_owner_test.go` (the `sites` map in the owner-scope cell, about lines 98-115): iterate an ordered slice of `{name, run}` instead of a `map[string]func() *ownerCapture`. The cells share one `ownerCapture` that each site resets, and a map ranges in random order, so a failure names a site but not a stable order to reproduce it in. F5-18 reach-r3 review N-c; test-only, no behaviour change.
+
+- [ ] **TODO-F5-18-NIT-M4-STAMP-COUNT-SCOPE** `internal/books/cutover/m4/viewstamp.go` (about lines 89-91): `OutcomeViewStamped` is counted, and the "a kind's read rule is recorded" line logged, the first time `viewStamper.stage` sees the kind (the `sync.Once` in the stamper, so once per stamper), not when the chunk holding the stamp commits. A chunk that fails to commit has already counted its kinds, and a step built afresh (a resume) counts them again. Either count `kind-view-stamped` per committed chunk (move the count to the commit path) or document the figure on `OutcomeViewStamped` and in the M4 report spec as process-local and possibly repeated on resume. F5-18 reach-r3 review N-g.
+
+- [ ] **TODO-F5-18-NIT-M4-UNSTAMPED-RUN-ASSERT** `internal/books/cutover/m4/viewstamp_test.go`, `TestCutover_AGateHEADCannotBeToldFailsTheStepNamingTheKind` (about lines 138-150): the doc comment says "and the run is not imported unstamped", but the cell only checks the error names `books.repairs.hush`. Assert it: after the failed step the batch holds no imported run for that kind (the rig's importer records what it was given; `stampCalls` in `rig_test.go` is the existing read-back for stamps and a run read-back needs the same shape), so a regression that imports the run and then fails cannot pass. F5-18 reach-r3 review N-e; test-only.
+
+- [ ] **F5-18-CHECKBOOK-RESTORE-ROW** A restored non-terminal `books.dedup.check-book` run is dropped by the restore sweep (the `#32` table row of the offline-restore design); D3 ruled no re-hold for it. Add the row to the table and a cell that a restore of a Debounce kind's run ends `interrupted_dropped` and keeps the held rows.
+- [ ] **F5-18-ONBOOKIMPORTED-FLAG** HEAD's `onBookImported` runs `CheckBook` regardless of the tasks flip, so with the flip on a book import both checks it directly and holds it on the native kind. Gate it on the flag when the native kind is registered (`TODO-F5-18-A6-DEDUP` registers it).
+- [ ] **F5-18-ENQUEUE-CHECK-BOOK-ADAPTER** The `EnqueueCheckBook` adapter (HEAD's `batch.Add` callers to the native kind's `Client.Start`) is deferred: nothing starts the native kind until the dedup kinds' registration lands (`TODO-F5-18-A6-DEDUP`); the flush starter itself is in (owner item 35).
+- [ ] **F5-18-HELD-SUBJECTS-GAUGE** The `held_subjects` oldest-age gauge of the hold (per kind) was skipped; add it with the debouncer's other gauges so a stuck requirement is visible.
+
+- [ ] **RELAY-KIND-REGISTRATION-GUARD-GAP** The ordering guard for outbox row 35 (`internal/arch/relay_after_sweep_test.go`) pins when `outbox.BindRuns` and the kernel's `startNudger` may be named and where the executor's and the scheduler's `Run` may be called, so the relay cannot start before the restore sweep. It does not cover a relay kind that is registered with the outbox and starts a run when its row is delivered: the consumers start runs through the handle `BindRuns` gives them, so their order rests on `BindRuns` coming after the sweep (which the guard pins) and not on the registration itself. Follow-up, when the relay is wired (F6-03): add a boot cell with a pending outbox row of a registered relay kind across a restore, and extend the guard to the registration call.
+
+- [ ] **RESTORE-SWEEP-CHECKED-LISTS** (before the restore path is used on a live store) A run record carries lists the executor trusts for one start rule each: `RunRecord.ChildrenChecked` (kinds the starter's own grants held, `core/internal/executor/start.go` `checkedByStarter`) and `RunRecord.WindowChecked`, plus `Origin`. A restored store carries these rows as they were, and the dispatcher reads them back into the run's context (`startAttempt`), so a non-terminal run restored from another store acts on a list nobody checked against the current grants. The sweep does not exist yet. It is being built separately on the flip branch: on restore, before the dispatcher starts, drop every non-terminal run or set it aside as interrupted, and clear or ignore these three fields on it, with a cell that restores a store holding a queued run with each field set and shows nothing is dispatched under it. Until it lands, `tasks.RunRecord`'s `ChildrenChecked` doc says the field would act as recorded.
+
+- [ ] **RESTORE-SWEEP-UNREADABLE-PLAN-LISTING-REASON** Two kinds of plan the restore sweep cannot rewrite keep the listing reason the archive gave them instead of "dropped by a restore; run the preview again": a plan whose row the store refuses to rewrite (a finished run with no finish time), which the sweep ends by a reject event alone (`retirePlan`, `stageEventOnly` in `core/internal/executor/restore_sweep.go`), and a succeeded preview whose event pages do not decode, which is counted under `tasks_undecodable_by_restore` and left (its approval is refused by the executor's own read of those pages). Neither can be approved, but a person reading the run list is shown the old reason for them. Follow-up: decide what the listing shows for a row the store will not rewrite (a derived reason read from the reject event, or the run's detail view naming the restore) without writing the row.
+
 - [ ] **F7-09-W2-CONFIG-ROUTE** Before retiring `PUT /api/v1/config` (`internal/server/legacy_manifest.go`), decide who may write a webhook secret and a custom metadata source's credentials through core's integration routes. Core's integration registry now needs an interactive `core:admin` holding the `admin` role for every secret write (F7-09 W-2), and for moving the URL of an instance that holds one, and for deleting an instance that has a stored secret record (one predicate, `deleteNeedsSecretRights` in `core/integrations/write.go`; the owner accepted it on 2026-11-28 as the uniform rule, which narrows webhook and metadata-source deletes beyond HEAD, and narrowing it to per-field admin-clear flags was not taken). HEAD's config write admits those two kinds from every caller holding `settings.manage` (the `plugins` and `metadata_sources` rows carry no admin flag; only top-level secret keys need the admin), so admin API keys, `settings.manage` keys and non-admin interactive managers lose a write they have today. That is acceptable only while the legacy route stays mounted and keeps that path. When the route is retired, either relax the rule for those two kinds (an app-supplied credential predicate on the registry, so core learns no books concept) or record the narrowing as the owner's decision.
 
 - [ ] **CORE-SHORT-PASSWORD-REASON** Three of core's routes refuse a password
