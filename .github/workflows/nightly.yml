@@ -111,7 +111,11 @@ jobs:
     # go.sum digest for go-cache-gc.
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}
-    timeout-minutes: 30
+    # The first boot of the P1-sized store is the tasks flip's one-time M4
+    # migration (~44M rows; ~30 min on 8 CPUs on the prod copy, 2026-12-07),
+    # so this job holds a migration budget, not the PR gate's 30 minutes:
+    # ready within R2_SHAPED_READY_TIMEOUT or the job fails (owner, 2026-12-08).
+    timeout-minutes: 240
     permissions:
       contents: read
     steps:
@@ -142,6 +146,10 @@ jobs:
       - name: Generate the production-shaped store and measure the boot
         env:
           R2_SHAPED_OUT: ${{ runner.temp }}/r2-shaped-out
+          R2_SHAPED_SCOPE: full
+          R2_SHAPED_READY_TIMEOUT: 75m
+          R2_SHAPED_BOOT_TIMEOUT: 120m
+          R2_SHAPED_SUITE_TIMEOUT: 100m
         run: scripts/ci/run_production_shaped_store.sh
 
       - name: Save Go build cache (plain)
