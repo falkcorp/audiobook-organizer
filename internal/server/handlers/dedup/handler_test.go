@@ -1,7 +1,7 @@
 // file: internal/server/handlers/dedup/handler_test.go
-// version: 1.15.2
+// version: 1.16.0
 // guid: 6d8011eb-bed6-430b-959e-2a2b0738ffbc
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 // Tests for the dedup-domain handlers. The embedding store is exercised through
 // a REAL pebble-backed *database.EmbeddingStore (it is a concrete db type the
@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	unifiedpkg "github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -106,6 +107,8 @@ func newHandler(t *testing.T, opts ...func(*handlerCfg)) (*deduphandler.Handler,
 		func(ctx context.Context, event plugin.Event) { publishedN++ },
 		func(reason string) { dirtyReasons = append(dirtyReasons, reason) },
 	)
+	// The cap is read the way the server wires it, so withBulkApplyCap applies.
+	h.SetBulkApplyMax(func() int { return config.Get().BulkApplyMaxItems })
 	return h, testDeps{es, store, seriesBooksMock, mergeMock, engineMock, regMock, &publishedN, &dirtyReasons}
 }
 

@@ -1,7 +1,7 @@
 // file: internal/server/wire_dedup_routes.go
-// version: 1.15.0
+// version: 1.16.0
 // guid: b8c9d0e1-f2a3-4567-bcde-890123456789
-// last-edited: 2026-10-26
+// last-edited: 2026-12-07
 
 package server
 
@@ -54,6 +54,8 @@ func (s *Server) wireDedupRoutes(
 	// Filter-scoped reject for the review UI's cross-page selection; same filter body as bulk-link.
 	protected.POST("/dedup/candidates/bulk-reject", s.perm(auth.PermLibraryEditMetadata), dedupH.BulkRejectDedupCandidates)
 	protected.POST("/dedup/candidates/bulk-reject/revert", s.perm(auth.PermLibraryEditMetadata), dedupH.RevertBulkRejectDedupCandidates)
+	// Set listed dismissed candidates back to pending, whoever dismissed them (reopen.go).
+	protected.POST("/dedup/candidates/reopen", s.perm(auth.PermLibraryEditMetadata), dedupH.ReopenDedupCandidates)
 	// The count a cross-page confirmation shows and sends back as expected_total (writes nothing).
 	protected.POST("/dedup/candidates/bulk-count", s.perm(auth.PermLibraryView), dedupH.BulkCountDedupCandidates)
 	// The Clusters view's per-cluster "pairs on other pages" counts, one scan for the whole page (writes nothing).

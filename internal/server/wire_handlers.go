@@ -1,5 +1,5 @@
 // file: internal/server/wire_handlers.go
-// version: 2.65.7
+// version: 2.66.1
 // guid: f7a8b9c0-d1e2-3456-7890-abcdef012345
 // last-edited: 2026-12-07
 
@@ -451,6 +451,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// which internal/server itself never calls, and a callee that declares its
 	// own narrow interface is exactly what that accessor is for.
 	dedupStore := s.storeForWiring()
+	// The bulk-apply cap, read at request time; shared by the dedup and review
+	// handlers so the setting has one reader here.
+	bulkApplyMax := func() int { return config.AppConfig.BulkApplyMaxItems }
 	dedupH := deduphandler.New(
 		dedupStore,
 		dedupStore,
@@ -461,6 +464,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.publishEvent,
 		s.markDuplicatesFlaggedDirty,
 	)
+	dedupH.SetBulkApplyMax(bulkApplyMax)
 
 	// Duplicates domain handler (SQL-backed author/series duplicate listing,
 	// async link/refresh/dedup/prune triggers, combine and its undo, series
@@ -746,7 +750,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// without re-wiring.
 	reviewH := reviewhandler.New(s.storeForWiring(),
 		func() bool { return config.AppConfig.ReviewApplyEnabled },
-		func() int { return config.AppConfig.BulkApplyMaxItems })
+		bulkApplyMax)
 
 	// Register the regroup APPLY handlers (PR-B2) so approving a hold in the review
 	// UI performs the real action.

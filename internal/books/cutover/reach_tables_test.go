@@ -1,7 +1,7 @@
 // file: internal/books/cutover/reach_tables_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 3b7e2f9a-6d14-4c85-a0e3-91f5c8b2d746
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package cutover
 
@@ -224,10 +224,11 @@ var (
 	// so the routes R0 lacks are the flip's own, the outcome ledger's read and the
 	// folder import.
 	reachWantR2Only = []string{
-		"GET /api/v1/audiobooks/:id/outcomes", // the per-book outcome ledger: library.view, newer than R0's commit
-		"GET /api/v1/chapters/review",         // the chapter review queue (chapters C1): library.edit_metadata, newer than R0's commit
-		"POST /api/v1/auth/phone-key/claim",   // F4-08 B10s: the guest's one-time phone-app key under core identity; newer than R0's commit
-		"POST /api/v1/import/folder",          // import one folder as one book; newer than R0's commit
+		"GET /api/v1/audiobooks/:id/outcomes",  // the per-book outcome ledger: library.view, newer than R0's commit
+		"GET /api/v1/chapters/review",          // the chapter review queue (chapters C1): library.edit_metadata, newer than R0's commit
+		"POST /api/v1/auth/phone-key/claim",    // F4-08 B10s: the guest's one-time phone-app key under core identity; newer than R0's commit
+		"POST /api/v1/dedup/candidates/reopen", // dismissed dedup pairs back to pending: library.edit_metadata, newer than R0's commit
+		"POST /api/v1/import/folder",           // import one folder as one book; newer than R0's commit
 	}
 )
 
@@ -261,6 +262,10 @@ var reachWantR2OnlyVerdicts = map[string]string{
 	// chapter problem, which is the curator's worklist and not something a viewer
 	// needs. It refuses nothing beyond its requirement.
 	"GET /api/v1/chapters/review": "AADDAADDDDDAADDDDAADDDDDDDDDDDDAADADA",
+	// library.edit_metadata and the rate class: the same gate, and so the same
+	// letters, as POST /dedup/candidates/bulk-reject/revert in verdicts.json, the
+	// route whose undo it generalises. It refuses nothing beyond its requirement.
+	"POST /api/v1/dedup/candidates/reopen": "AADDAADDDDDAADDDDAADDDDDDDDDDDDAADADA",
 }
 
 // reachOwnerTableProblems holds the owner-set tables to the manifest and to R0's

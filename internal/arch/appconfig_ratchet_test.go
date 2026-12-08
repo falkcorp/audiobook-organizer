@@ -1,7 +1,7 @@
 // file: internal/arch/appconfig_ratchet_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: c41e7a92-6d05-4b38-8f1c-2a9d70e5b643
-// last-edited: 2026-12-06
+// last-edited: 2026-12-08
 
 package arch
 
@@ -80,7 +80,6 @@ var appConfigRatchet = map[string]int{
 	"internal/server/handlers":            25,
 	"internal/server/handlers/aibackends": 2,
 	"internal/server/handlers/audiobooks": 4,
-	"internal/server/handlers/dedup":      3,
 	"internal/server/handlers/metadata":   2,
 	"internal/server/handlers/operations": 1,
 	"internal/server/handlers/repairs":    1,
