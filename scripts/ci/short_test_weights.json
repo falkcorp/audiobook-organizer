@@ -39,7 +39,7 @@
   "internal/server/handlers/abs": 108,
   "internal/server/handlers/opaccess": 244,
   "internal/serviceregistry": 59,
-  "internal/startup": 27,
+  "internal/startup": 30,
   "internal/telemetrypolicy": 69,
   "internal/transcribe": 146,
   "internal/undo": 229,
