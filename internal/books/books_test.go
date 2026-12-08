@@ -1,7 +1,7 @@
 // file: internal/books/books_test.go
-// version: 1.0.6
+// version: 1.0.7
 // guid: 7d3e9b14-2c6a-4f80-b5d1-8e0a4c97f2b3
-// last-edited: 2026-12-06
+// last-edited: 2026-12-08
 
 package books
 
@@ -386,7 +386,7 @@ func TestManifest_SPermRoutesCarryAtomRequirement(t *testing.T) {
 			}
 			// Pin the deleted routes independently of the server's route filter:
 			// the identity flip's two temp-login routes and the tasks flip's 31
-			// run and task routes (F5-18 step 5).
+			// run and task routes plus GET /api/v1/system/logs (F5-18 step 5).
 			deletedAt := map[string]bool{
 				"GET /auth/temp-login":                        true,
 				"POST /api/v1/auth/temp-tokens":               true,
@@ -421,6 +421,7 @@ func TestManifest_SPermRoutesCarryAtomRequirement(t *testing.T) {
 				"PUT /api/v1/tasks/:name":                     true,
 				"POST /api/v1/maintenance-window/run":         true,
 				"GET /api/v1/maintenance-window/status":       true,
+				"GET /api/v1/system/logs":                     true,
 			}
 			byCore, deleted := 0, 0
 			for _, lr := range recorded {
