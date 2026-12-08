@@ -597,6 +597,12 @@ func (w *booksT7Writer) RecordVersion(ctx context.Context, original *database.Bo
 	return b, inPlace, err
 }
 
+func (w *booksT7Writer) FinishInterrupted(ctx context.Context, original *database.Book, bitrate int, rootDir string, logf func(level, msg string)) (*database.Book, error) {
+	return writer.Value(ctx, w.gate, "FinishInterrupted", w.subject(), func() (*database.Book, error) {
+		return headLibraryTranscode{s: w.s}.FinishInterrupted(ctx, original, bitrate, rootDir, logf)
+	})
+}
+
 func (w *booksT7Writer) Transcode(ctx context.Context, opts transcode.TranscodeOpts, progress operations.ProgressReporter) (string, error) {
 	return writer.Value(ctx, w.gate, "Transcode", w.subject(), func() (string, error) { return headLibraryTranscode{s: w.s}.Transcode(ctx, opts, progress) })
 }
