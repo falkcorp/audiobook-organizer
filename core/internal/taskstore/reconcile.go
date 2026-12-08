@@ -8,6 +8,7 @@ package taskstore
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -86,10 +87,9 @@ func (s *Store) ReconcileIndexes(ctx context.Context, want map[string]RunIndex, 
 
 // reconcileIndexes is ReconcileIndexes over commit, the one place a batch is
 // committed, so a test can see the durability of each commit.
-func (s *Store) reconcileIndexes(ctx context.Context, want map[string]RunIndex, tally ReconcileTally, commit func(context.Context, *storage.Batch, storage.Durability) error) (ReconcileResult, error) {
-	var res ReconcileResult
+func (s *Store) reconcileIndexes(ctx context.Context, want map[string]RunIndex, tally ReconcileTally, commit func(context.Context, *storage.Batch, storage.Durability) error) (res ReconcileResult, err error) {
 	b := s.NewBatch()
-	defer func() { _ = b.Close() }()
+	defer func() { err = errors.Join(err, b.Close()) }()
 	pending := 0
 	var chunkRemoved, chunkAdded int // this batch's, for the tally
 	flush := func(last bool) error {
@@ -109,7 +109,9 @@ func (s *Store) reconcileIndexes(ctx context.Context, want map[string]RunIndex, 
 		if err := commit(ctx, b, d); err != nil {
 			return fmt.Errorf("taskstore: reconcile the indexes: commit: %w", err)
 		}
-		_ = b.Close()
+		if err := b.Close(); err != nil {
+			return fmt.Errorf("taskstore: reconcile the indexes: close a committed batch: %w", err)
+		}
 		b = s.NewBatch()
 		pending = 0
 		return nil
