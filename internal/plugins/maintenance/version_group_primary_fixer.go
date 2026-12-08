@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/version_group_primary_fixer.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 2c7e5a19-8b43-4f06-9d21-4e8b0c6a3f75
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -21,7 +21,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
@@ -101,15 +100,15 @@ func (f *vgPrimaryFixer) prober(log func(string)) versionprimary.ChapterProber {
 
 // Plan runs the op's dry run over the whole library (or params.group_ids)
 // with no detail cap, and turns every candidate group into a row.
-func (f *vgPrimaryFixer) Plan(ctx context.Context, raw json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *vgPrimaryFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	fp, err := decodeVGFixerParams(raw)
 	if err != nil {
 		return nil, err
 	}
 	prober := f.prober(func(msg string) { _ = rep.Log(slog.LevelWarn, msg) })
-	report, err := f.p.versionGroupPrimaryRepair(ctx, f.p.fixerStores(ctx), vgPrimaryRepairParams{
+	report, err := versionGroupPrimaryRepairIn(ctx, f.p.fixerStores(ctx), vgPrimaryRepairParams{
 		GroupIDs: fp.GroupIDs, Limit: fp.Limit, noDetailCap: true,
-	}, config.Snapshot().RootDir, prober, rep)
+	}, config.Snapshot().RootDir, prober, func(live bool) t6g7Env { return t6g7RepairsEnv(ctx, rep, live) }, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +124,7 @@ func (f *vgPrimaryFixer) Plan(ctx context.Context, raw json.RawMessage, rep regi
 }
 
 // Replan plans one group now, as the op's per-group planner would.
-func (f *vgPrimaryFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, rep registry.Reporter) (repairs.Row, error) {
+func (f *vgPrimaryFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, rep repairs.Reporter) (repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store := st.OpsStore()
 	vps := st.VersionPrimaryStore()
@@ -136,7 +135,7 @@ func (f *vgPrimaryFixer) Replan(ctx context.Context, _ json.RawMessage, planned 
 	if err != nil {
 		return repairs.Row{}, err
 	}
-	a := &vgApplier{store: store, reporter: rep, seriesNames: names, paths: repairs.NewPathResolver()}
+	a := &vgApplier{store: store, seriesNames: names, paths: repairs.NewPathResolver()}
 	loader := versionprimary.Loader{Files: store, Chapters: vps, RootDir: config.Snapshot().RootDir,
 		Probe: f.prober(func(msg string) { _ = rep.Log(slog.LevelWarn, msg) })}
 	g := a.planGroup(ctx, loader, planned.RowID)

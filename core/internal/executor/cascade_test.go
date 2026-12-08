@@ -1,7 +1,7 @@
 // file: core/internal/executor/cascade_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: b84d20f6-91c3-4e7a-8a5b-6c1f3d9e07a2
-// last-edited: 2026-12-05
+// last-edited: 2026-12-07
 
 package executor
 
@@ -313,8 +313,8 @@ func TestCancelCascade_AnRCCannotAdoptAnotherRunAsItsParent(t *testing.T) {
 		<-started
 		f := h.start("gotham.forger", tasks.StartRequest{})
 		victim <- v
-		if err := <-got; !errors.Is(err, ErrNotPermitted) {
-			t.Fatalf("Enqueue naming another run as the parent: %v, want ErrNotPermitted", err)
+		if err := <-got; !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Fatalf("Enqueue naming another run as the parent: %v, want tasks.ErrNotPermitted", err)
 		}
 		<-started
 		if n := h.count("gotham.case"); n != 0 {
@@ -553,7 +553,7 @@ func TestCancelCascade_AChildQueuedAfterTheCancelIsCanceledNotClaimed(t *testing
 			t.Fatalf("parent is %s, want canceled", h.get(parent).State)
 		}
 		before := bodies.Load()
-		late, err := h.x.Start(context.Background(), chainKind("aq", 1), tasks.StartRequest{
+		late, err := h.x.Start(asAll(), chainKind("aq", 1), tasks.StartRequest{
 			Mode: tasks.ModeRequestLive, Parent: parent, Trigger: tasks.TriggerParent, Params: []byte(`{"case":"late"}`)})
 		if err != nil {
 			t.Fatal(err)
@@ -589,7 +589,7 @@ func TestCancelCascade_AChildOfADisabledModuleWaitsForItsModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := h.start("gotham.patrol", tasks.StartRequest{})
-	ref, err := h.x.Start(ctx, "arkham.intake", tasks.StartRequest{Mode: tasks.ModeRequestLive, Parent: parent, Trigger: tasks.TriggerParent})
+	ref, err := h.x.Start(asAll(), "arkham.intake", tasks.StartRequest{Mode: tasks.ModeRequestLive, Parent: parent, Trigger: tasks.TriggerParent})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -799,7 +799,7 @@ func TestCancelCascade_AParentThatIsNotExecutingStillTakesItsChild(t *testing.T)
 		hold := h.start("gotham.holder", tasks.StartRequest{})
 		<-started
 		parent := h.start("gotham.stakeout", tasks.StartRequest{})
-		ref, err := h.x.Start(context.Background(), "gotham.case", tasks.StartRequest{
+		ref, err := h.x.Start(asAll(), "gotham.case", tasks.StartRequest{
 			Mode: tasks.ModeRequestLive, Parent: parent, Trigger: tasks.TriggerParent})
 		if err != nil {
 			t.Fatal(err)
@@ -914,7 +914,7 @@ func archiveUnderAParent(t *testing.T, next *finishOnlyRig) (h *harness, parent,
 	first := &finishOnlyRig{block: "file-07", reach: make(chan struct{})}
 	h = newHarness(t, []tasks.Definition{watch(), first.def()}, opts)
 	parent = h.start("gotham.watch", tasks.StartRequest{})
-	ref, err := h.x.Start(context.Background(), "gotham.archive", tasks.StartRequest{
+	ref, err := h.x.Start(asAll(), "gotham.archive", tasks.StartRequest{
 		Mode: tasks.ModeRequestLive, Parent: parent, Trigger: tasks.TriggerParent})
 	if err != nil {
 		t.Fatal(err)
@@ -1287,8 +1287,8 @@ func TestCancelCascade_NoArmIsKindIndependent(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newReachRig(t)
-			if err := r.h.x.Cancel(ctx, r.parent); !errors.Is(err, ErrNotPermitted) {
-				t.Fatalf("cancel = %v, want ErrNotPermitted", err)
+			if err := r.h.x.Cancel(ctx, r.parent); !errors.Is(err, tasks.ErrNotPermitted) {
+				t.Fatalf("cancel = %v, want tasks.ErrNotPermitted", err)
 			}
 			r.h.stays(r.parent, tasks.StateRunning, 100*time.Millisecond)
 		})

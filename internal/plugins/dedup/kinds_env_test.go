@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_env_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 8e3b6a17-2c54-4d90-b1f7-0a9d5c3e6b82
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -15,8 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )

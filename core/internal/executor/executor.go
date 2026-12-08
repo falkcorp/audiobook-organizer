@@ -1,7 +1,7 @@
 // file: core/internal/executor/executor.go
-// version: 1.4.0
+// version: 1.5.0
 // guid: a39876a5-3dce-4f6d-9003-f07fdeb8a28d
-// last-edited: 2026-11-10
+// last-edited: 2026-12-06
 
 package executor
 
@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -134,15 +135,26 @@ type executor struct {
 	runs     tasks.RunStore
 	newBatch func() *storage.Batch
 	idem     *taskstore.Store
+	batchMax func() int64 // the store's enforced batch limit (Keyspace.MaxBatchBytes); nil without a Keyspace
 	defs     map[tasks.Kind]*def
 	heldMods map[string]bool
 	heldKind map[tasks.Kind]string
-	starts   map[string][]tasks.Kind // module -> TaskStarts
+	starts   map[string][]tasks.Kind         // module -> TaskStarts
+	floors   map[tasks.Kind]rbac.Requirement // Options.StartCoRequirements (floor.go)
 	lanes    map[tasks.LaneID]*lane
 	cpu      *cpuBudget
 	refs     *refTable
 	ins      *instruments
 	pub      *publisher // nil: Options.Events and the test sink are both unset
+	// deb is the debounce window engine's state (debounce.go); it has no kind,
+	// and the goroutine is not started, unless a definition declares Debounce.
+	deb *debouncer
+	// flushStart is the one seam that says who a debounce flush's run is
+	// (debounce.go): flushRunStart unless a test replaced it.
+	flushStart flushStarter
+	// outboxTargets is the ConsumeIntoTask target set the kernel bound once at
+	// P7 (BindOutboxTargets); nil until then, and never replaced.
+	outboxTargets atomic.Pointer[map[tasks.Kind]struct{}]
 
 	startMu sync.Mutex // serialises dedupe-folding starts (taken before WriteRuns)
 	folds   foldViews  // StartIn's per-batch reads of the queue (fold_view.go)
@@ -170,6 +182,10 @@ type executor struct {
 	bgStop    context.CancelFunc
 	bg        sync.WaitGroup
 	wake      chan struct{}
+
+	// unended holds the runs whose decided end storage refused at every rung
+	// (end_hold.go), under mu.
+	unended map[tasks.RunID]*endIntent
 }
 
 // New builds an executor. It registers opts.Definitions (a definition with
@@ -187,7 +203,7 @@ func New(opts Options) (tasks.Executor, error) {
 		starts: map[string][]tasks.Kind{}, lanes: map[tasks.LaneID]*lane{},
 		cpu: newCPUBudget(cfg.CPUSlots), refs: newRefTable(),
 		running: map[tasks.RunID]*attempt{}, zombies: map[string]int{}, holds: map[tasks.Key]*standHold{}, markerGen: map[tasks.Key]uint64{},
-		bootQuiet: map[tasks.RunID]bool{}, waiting: map[string]bool{}, deferred: map[tasks.RunID]string{}, left: map[tasks.RunID]uint64{},
+		bootQuiet: map[tasks.RunID]bool{}, waiting: map[string]bool{}, deferred: map[tasks.RunID]string{}, unended: map[tasks.RunID]*endIntent{}, left: map[tasks.RunID]uint64{},
 		heldCount: map[string]int64{},
 		termCh:    make(chan struct{}), unpaused: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
@@ -196,6 +212,7 @@ func New(opts Options) (tasks.Executor, error) {
 	e.bgCtx, e.bgStop = context.WithCancel(context.Background())
 	if opts.Keyspace != nil {
 		e.idem = taskstore.New(*opts.Keyspace)
+		e.batchMax = opts.Keyspace.MaxBatchBytes
 	}
 	for _, d := range opts.Definitions {
 		if d == nil {
@@ -219,6 +236,18 @@ func New(opts Options) (tasks.Executor, error) {
 			}
 		}
 	}
+	if err := e.checkEnqueues(); err != nil {
+		return nil, err
+	}
+	if err := checkFloors(opts.StartCoRequirements, e.defs); err != nil {
+		return nil, err
+	}
+	e.floors = maps.Clone(opts.StartCoRequirements)
+	e.deb = newDebouncer(e.defs)
+	e.flushStart = opts.flushStart
+	if e.flushStart == nil {
+		e.flushStart = e.flushRunStart
+	}
 	for _, l := range opts.Lanes {
 		e.lanes[l.ID] = newLane(l)
 	}
@@ -236,6 +265,29 @@ func New(opts Options) (tasks.Executor, error) {
 		e.ins = ins
 	}
 	return e, nil
+}
+
+// checkEnqueues is registration's check of Common.Enqueues: every target is
+// registered (or held, its module disabled: its definition is simply absent this
+// boot), and is a kind of the declaring module or listed in that module's
+// manifest TaskStarts, the reach rule an rc.Enqueue of it would face anyway
+// (moduleReach). A declaration the executor could never honour is a boot failure,
+// not a refusal at the first run.
+func (e *executor) checkEnqueues() error {
+	var probs []error
+	for _, k := range slices.Sorted(maps.Keys(e.defs)) {
+		d := e.defs[k]
+		for _, t := range d.c.Enqueues {
+			if _, ok := e.defs[t]; !ok && !e.held(t) {
+				probs = append(probs, fmt.Errorf("executor: %s declares Enqueues %s, which is not registered", k, t))
+				continue
+			}
+			if t.Module() != d.module && !slices.Contains(e.starts[d.module], t) {
+				probs = append(probs, fmt.Errorf("executor: %s declares Enqueues %s, a kind of module %s that module %s does not list in TaskStarts", k, t, t.Module(), d.module))
+			}
+		}
+	}
+	return errors.Join(probs...)
 }
 
 func (e *executor) config() Config { return *e.cfg.Load() }
@@ -263,6 +315,7 @@ func (e *executor) view(r tasks.RunRecord) tasks.RunView {
 func (e *executor) viewWith(r tasks.RunRecord) (tasks.RunView, wait) {
 	v := r.RunView
 	v.Held = e.held(r.Kind)
+	v.EndHeld = e.endHeld(r)
 	var w wait
 	if r.State == tasks.StateQueued {
 		var ok bool
@@ -274,16 +327,16 @@ func (e *executor) viewWith(r tasks.RunRecord) (tasks.RunView, wait) {
 }
 
 // viewAs is view for a caller: BlockedBy is the blocking run's ID only when who
-// may view the blocker's kind (mayView, the rule Get and Runs apply to a run
+// may view the blocker's kind (viewer.may, the rule Get and Runs apply to a run
 // itself). Deferred and DeferredSince describe the caller's own run, which Get
 // and Runs already established they may see, so they stay. A run the caller
 // may not view as a blocker still reads as deferred, with no one named: the
 // ID, and through it the existence and timing of another kind's run, is not
 // the caller's to learn. A nil who is the unauthenticated-internal caller and
-// mayView lets it through, as it does for the run itself.
-func (e *executor) viewAs(who rbac.Checker, r tasks.RunRecord) tasks.RunView {
+// may lets it through, as it does for the run itself.
+func (e *executor) viewAs(who *viewer, r tasks.RunRecord) tasks.RunView {
 	v, w := e.viewWith(r)
-	if w.blocker.id != "" && e.mayView(who, w.blocker.kind) {
+	if w.blocker.id != "" && who.may(w.blocker.kind) {
 		v.BlockedBy = w.blocker.id
 	}
 	return v
@@ -480,6 +533,15 @@ func (r refusal) Unwrap() error { return r.error }
 // moved runs after a committed transition: terminal broadcast, metrics,
 // dispatcher wake.
 func (e *executor) moved(prev, next tasks.RunRecord) {
+	if next.State != tasks.StateRunning && next.State != tasks.StateStopping {
+		// The run left the states a held end applies to: the end it waited for
+		// committed, or another writer's did. A move that leaves it running or
+		// stopping settles nothing: a Cancel rewriting stopping{quiesce} to
+		// {cancel} on an abandon-held row whose zombie is still registered
+		// would otherwise drop the only record that the row still has to be
+		// ended (nothing else will: the attempt is fenced).
+		e.dropHeldEnd(next.ID)
+	}
 	if next.State.Terminal() && !prev.State.Terminal() {
 		e.mu.Lock()
 		close(e.termCh)

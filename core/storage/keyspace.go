@@ -43,6 +43,15 @@ func (k Keyspace) Prefix() string { return string(k.prefix) }
 // Owner is the keyspace's owner.
 func (k Keyspace) Owner() Owner { return k.owner }
 
+// MaxBatchBytes is the store's enforced batch limit (DB.MaxBatchBytes); 0 on
+// the zero Keyspace, which has no store.
+func (k Keyspace) MaxBatchBytes() int64 {
+	if k.db == nil {
+		return 0
+	}
+	return k.db.MaxBatchBytes()
+}
+
 // Sub is the sub-keyspace "<prefix><name>/": "m/tv/" + "series" ->
 // "m/tv/series/". name is checked by keys.ValidName; an invalid name yields
 // the zero Keyspace, whose every method returns ErrInvalidKeyspace.

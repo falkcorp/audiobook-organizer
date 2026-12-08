@@ -1,7 +1,7 @@
 // file: internal/server/collection_refresh_op.go
-// version: 2.2.0
+// version: 2.2.1
 // guid: 0c8d3b61-7e94-4a25-b3f0-9d1a6e2c5b47
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package server
 
@@ -36,12 +36,6 @@ type collectionRefreshParams struct {
 }
 
 var collectionRefreshLog = logger.New("collections-refresh-relative")
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error {
-		return s.RegisterCollectionRefreshOp(reg)
-	})
-}
 
 // RegisterCollectionRefreshOp registers collections.refresh-relative-dynamic.
 //

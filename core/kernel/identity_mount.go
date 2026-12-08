@@ -1,7 +1,7 @@
 // file: core/kernel/identity_mount.go
-// version: 0.1.1
+// version: 0.3.0
 // guid: 91c4e7a2-3b58-4d06-8e1f-0a7d5c92b3e8
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -275,6 +275,16 @@ func (k *Kernel) describeIdentity() error {
 	}
 	if err := k.router.SetAuth(httpapi.AuthWiring{Service: inertAuthenticator{}, ResolveAtom: k.cfg.ResolveAtom, Catalog: cat}); err != nil {
 		return fmt.Errorf("kernel: describe: stages 12 and 13: %w", err)
+	}
+	// The task routes mount with the tasks switch (buildTasks), so Describe
+	// carries them exactly when the boot would serve them.
+	if k.tasksFlipOn() {
+		if err := describeTaskRoutes(k.router.CoreGroup()); err != nil {
+			return fmt.Errorf("kernel: describe: %w", err)
+		}
+		if err := describeLogRoutes(k.router.CoreGroup()); err != nil {
+			return err
+		}
 	}
 	return mountIdentityRoutes(k.router, identityRoutes{
 		Auth: new(auth.Service), RBAC: new(rbac.Service), Review: review, Audit: new(audit.Store),

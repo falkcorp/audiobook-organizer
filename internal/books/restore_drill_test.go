@@ -1,7 +1,7 @@
 // file: internal/books/restore_drill_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 2c7e9a41-5f08-4d3b-b916-8e4a0d6c1f75
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package books
 
@@ -596,7 +596,8 @@ type fakeDataMigration struct {
 
 // testManifestSelftest proves cutoverStepsOf sees a step wherever a manifest
 // can register one, and only a cutover one: the flip's manifest yields
-// exactly its list (M7's books half, the identity level, M2, M3, M8) with M2's
+// exactly its list (M7's books half, the identity and tasks levels, M2, M3,
+// M4, M5, M8) with M2's
 // Source and Residual,
 // a module.Manifest's Cutover step without the Cutover flag is refused, and a
 // manifest of any other shape that populates a step field fails rather than
@@ -612,11 +613,14 @@ func testManifestSelftest(t *testing.T) {
 		require.Equal(t, []string{
 			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksCutoverLevel),
 			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksIdentityLevel),
+			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksTasksLevel),
 			"data " + cutover.ConfigCutoverID,
 			"data " + cutover.IdentityCutoverID,
+			"data " + cutover.TasksCutoverID,
+			"data " + cutover.LogCutoverID,
 			"rewrite " + cutover.RewriteID,
 		}, got)
-		level, m2 := steps[0], steps[2]
+		level, m2 := steps[0], steps[3]
 		require.Equal(t, booksLevelStepVersion, level.Version)
 		require.Equal(t, cutover.BooksCutoverLevel, level.Level)
 		for _, k := range []string{"setting:openai_api_key", "setting:google_books_api_key", "setting:hardcover_api_token", "setting:basic_auth_password"} {
@@ -793,16 +797,16 @@ func testCompletionSelftest(t *testing.T) {
 		require.NoError(t, err)
 		return raw
 	}
-	// The flip enumerates two level steps (M7's books half, then the identity
-	// level ahead of M3): a completed flip leaves a ledger row for each and the
-	// stamp at the higher level.
+	// The flip enumerates three level steps (M7's books half, the identity
+	// level ahead of M3, the tasks level ahead of M4): a completed flip leaves a
+	// ledger row for each and the stamp at the highest level.
 	var levels []cutoverStep
 	for _, st := range all {
 		if st.Kind == stepLevel {
 			levels = append(levels, st)
 		}
 	}
-	require.Len(t, levels, 2, "the flip's level steps")
+	require.Len(t, levels, 3, "the flip's level steps")
 	ledgerOf := func(st cutoverStep) string { return fmt.Sprintf("preference:migration_%d", st.Version) }
 	first, level := levels[0], levels[len(levels)-1]
 	ledger := ledgerOf(level)

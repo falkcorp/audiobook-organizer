@@ -11,6 +11,6 @@ import "github.com/falkcorp/mediacore/rbac"
 // §6.12.1, §6.12.3). It is declared apart from hello.go because the whole
 // permission set (PermRead, PermSettings and Manifest.Permissions) lands with
 // the row that lands module.Manifest.Permissions; that row moves this
-// constant into hello.go with its siblings. Nothing registers the scope in
-// the catalog yet, and hello.count is not registered either (F2-16).
+// constant into hello.go with its siblings. The manifest declares the scope
+// (SEC-9 reads the live catalog and refuses a Start under one no module declared).
 const PermAdmin rbac.Permission = "hello:admin"

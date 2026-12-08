@@ -1,7 +1,7 @@
 // file: internal/server/reconcile_ops_core_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: d7cd87bc-6284-4a71-a1ab-081002a42264
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package server
 
@@ -192,7 +192,7 @@ func TestReconcileApplyNative_RefusesOverCapBeforeAnyWriter(t *testing.T) {
 
 	built := false
 	deps := t7TestDeps(t)
-	deps.NewWriter = func(tasks.Writer) t7Writer {
+	deps.NewWriter = func(*tasks.RC) t7Writer {
 		built = true
 		panic(t7ReachedCore{})
 	}

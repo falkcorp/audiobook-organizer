@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/probe_directory_books.go
-// version: 1.4.6
+// version: 1.4.8
 // guid: 6f2a90d4-3c81-4e57-b0a6-9d47e1c85b23
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.probe-directory-books.
 //
@@ -68,22 +68,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/linkintegrity"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
-
-// probeDirParams configures the op.
-type probeDirParams struct {
-	// Apply gates every write. False (the default) makes this a pure re-classifier
-	// that reports what the measured durations would change.
-	Apply bool `json:"apply"`
-	// Limit caps how many folders are LINKED this run (0 = no cap). Probing and
-	// re-classification always cover the whole flagged set, mirroring
-	// relink-unlinked-books: a capped run must never look like a clean bill of
-	// health, so the cap applies to the writes and never to the measurement.
-	Limit int `json:"limit"`
-}
 
 // probeFileTimeout bounds one ffprobe invocation.
 //
@@ -116,28 +103,6 @@ const probeDirectoryBooksHelp = "Tier-2 escalation over the directory-shaped unl
 	"cannot be probed are excluded, never counted as zero, and a folder with any unprobeable file stays in " +
 	"review. Refuses to run when ffprobe is unavailable. DRY RUN unless {\"apply\": true}."
 
-func (p *Plugin) probeDirectoryBooksDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.probe-directory-books",
-		Preview:         sdk.PreviewSpec{Params: probeDirParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Probe directory-shaped books (tier 2 · re-classify)",
-		Description:     probeDirectoryBooksHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		// Shares tier 1's key: both ops create book_file rows for the same
-		// unlinked population, and running them concurrently would let each see
-		// a half-repaired library.
-		ConcurrencyKey: "maintenance.relink-unlinked-books",
-		Cancellable:    true,
-		Isolate:        false,
-		Timeout:        120 * time.Minute,
-		Capabilities:   []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapLibraryWrite},
-		Run:            p.runProbeDirectoryBooks,
-	}
-}
-
 // probeCandidate pairs a tier-1 finding with the folder contents tier 2 measured.
 type probeCandidate struct {
 	finding linkintegrity.Finding
@@ -146,28 +111,6 @@ type probeCandidate struct {
 	beforeReason string
 	probes       []linkintegrity.ProbedDuration
 	verdict      linkintegrity.DirVerdict
-}
-
-func (p *Plugin) runProbeDirectoryBooks(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params := probeDirParams{}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	env := probeDirectoryBooksEnv{t6g6Env: t6g6HeadEnv(reporter, params.Apply)}
-	// The store is fetched by the core AFTER its ffprobe refusal, as HEAD did
-	// ("before the store is even fetched"). A nil OpsStore leaves env.Store nil (a
-	// typed-nil adapter would hide it), so the core's "database not initialized"
-	// check still fires.
-	env.Resolve = func() (probeDirectoryBooksStore, probeDirectoryBooksWriter) {
-		store := p.t6g6HeadOpsStore()
-		if store == nil {
-			return nil, nil
-		}
-		return t6g6HeadStore{OpsStore: store}, t6g6HeadWriter{deps: p.deps, store: store}
-	}
-	return probeDirectoryBooksCore(ctx, params.Limit, env)
 }
 
 // probeDirectoryBooksKind is rule R3's kind for the def above.
@@ -223,7 +166,9 @@ func (p *Plugin) probeDirectoryBooksNative(deps t6g6Deps, sched func(tasks.Kind)
 	// The shared fileRow of kinds_resources.go: a book_file row write also
 	// recomputes the owning book (books, metadata_cache, indexes).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: books that already own a row are skipped as linked and
+	// the write is additive only; the cost is re-probing the flagged folders.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.maintenance.relink-unlinked-books")
 	c.Timeout = 120 * time.Minute

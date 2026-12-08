@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/reset_all_test.go
-// version: 1.2.4
+// version: 1.2.5
 // guid: 8b2f4a6c-1d3e-4f5a-9c7b-0e1a2b3c4d5f
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -99,7 +99,7 @@ func TestResetAll_SlowPathClearsFingerprints(t *testing.T) {
 		},
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &resetAllTestReporter{}
 
 	if err := p.runResetAll(context.Background(), nil, r); err != nil {
@@ -151,7 +151,7 @@ func TestResetAll_DeletesCandidatesAcrossPages(t *testing.T) {
 	store := &database.MockStore{
 		GetAllBookFilesCoreFunc: func() ([]database.BookFileCore, error) { return nil, nil },
 	}
-	p := &Plugin{store: store, embeddingStore: emb}
+	p := &headPlugin{store: store, embeddingStore: emb}
 	r := &resetAllTestReporter{}
 
 	if err := p.runResetAll(context.Background(), nil, r); err != nil {
@@ -190,7 +190,7 @@ func TestResetAll_CancelledContextReturnsError(t *testing.T) {
 			return nil
 		},
 	}
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &resetAllTestReporter{}
 
 	ctx, cancel := context.WithCancel(context.Background())

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g7_test.go
-// version: 1.0.11
+// version: 1.0.13
 // guid: 4c7e1a92-6b3d-4f58-8a0e-2d9c5b71e3f6
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -305,6 +305,16 @@ func (r *t6g7Recorder) ModifyBookFile(bookID, fileID string, fn func(*database.B
 	return &cur, nil
 }
 
+func (r *t6g7Recorder) ModifyBookPreservingUpdatedAt(id string, _ func(*database.Book) error) (*database.Book, error) {
+	r.rec("ModifyBookPreservingUpdatedAt " + id)
+	return nil, nil
+}
+
+func (r *t6g7Recorder) ReparseBookFileIntro(bookID, fileID string, _ func(database.IntroReparseRow) (*database.IntroParse, bool)) (database.IntroReparseOutcome, error) {
+	r.rec("ReparseBookFileIntro " + bookID + "/" + fileID)
+	return database.IntroReparseSkipped, nil
+}
+
 func (r *t6g7Recorder) SetUserPreferenceForUser(userID, key, value string) error {
 	r.rec(fmt.Sprintf("SetUserPreferenceForUser %s %s=%q", userID, key, value))
 	return nil
@@ -532,7 +542,7 @@ func (p *t6g7Probe) writerCalls() int {
 	return p.calls
 }
 
-// fakeT6G7Deps is enough to build the 15 definitions: conformance reads their
+// fakeT6G7Deps is enough to build the 16 definitions: conformance reads their
 // declarations and never runs a body.
 func fakeT6G7Deps(t *testing.T) t6g7Deps {
 	t.Helper()
@@ -682,6 +692,8 @@ func t6g7KindWritersBuild() map[tasks.Kind]t6g7KindWrite {
 	add(p.bulkWriteBackDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[bulkWriteBackWriter]()}})
 	add(p.titleRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[titleRepairWriter]()}})
 	add(p.titleBackfillDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[titleBackfillWriter]()}})
+	add(p.reparseFileIntrosDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[reparseFileIntrosWriter]()}})
+	add(p.nameIdentifiersBackfillDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[nameIdentNativeWriter]()}})
 	// reports-prune os.Remove-s report files and writes no row: files only.
 	add(p.reportsPruneDef(), t6g7KindWrite{outside: []ops.Resource{ops.ResFiles}})
 	return m
@@ -745,7 +757,7 @@ func TestT6G7Resources_TableCoversEveryWriterMethod(t *testing.T) {
 func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 	p := &Plugin{}
 	defs := p.t6g7Kinds(fakeT6G7Deps(t), nil)
-	require.Len(t, defs, 15, "every definition of the group")
+	require.Len(t, defs, 17, "every definition of the group")
 
 	// Every expected value below is written out by hand from the HEAD def and
 	// the coordinator's rulings, never derived from the code under test.
@@ -763,6 +775,9 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 			par     tasks.Parallelism
 			wantPar string
 		}
+		// reworded: HEAD's Description names a mode param the native kind
+		// refuses, so the native Help words the run mode instead.
+		reworded bool
 	}
 	titleRepairPar := titleRepairParallelism()
 	tagBackfillPar := tagBackfillParallelism()
@@ -772,23 +787,23 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 	rewritePar := rewritePathPrefixParallelism()
 	rfStatPar := rfStatParallelism()
 	rows := []row{
-		{head: p.reviewStatusIndexRepairDef(), resume: tasks.ResumeDrop, timeout: 30 * time.Minute},
-		{head: p.unknownAuthorAuditDef(), resume: tasks.ResumeDrop, timeout: 30 * time.Minute},
-		{head: p.versionGroupPrimaryReportDef(), resume: tasks.ResumeDrop, timeout: 10 * time.Minute},
-		{head: p.reportsPruneDef(), resume: tasks.ResumeDrop, timeout: time.Hour},
-		{head: p.titleBackfillDef(), resume: tasks.ResumeDrop, timeout: 30 * time.Minute},
-		{head: p.bulkWriteBackDef(), resume: tasks.ResumeAsk, timeout: 240 * time.Minute},
+		{head: p.reviewStatusIndexRepairDef(), resume: tasks.ResumeFromZero, timeout: 30 * time.Minute},
+		{head: p.unknownAuthorAuditDef(), resume: tasks.ResumeFromZero, timeout: 30 * time.Minute},
+		{head: p.versionGroupPrimaryReportDef(), resume: tasks.ResumeFromZero, timeout: 10 * time.Minute},
+		{head: p.reportsPruneDef(), resume: tasks.ResumeFromZero, timeout: time.Hour},
+		{head: p.titleBackfillDef(), resume: tasks.ResumeFromZero, timeout: 30 * time.Minute},
+		{head: p.bulkWriteBackDef(), resume: tasks.ResumeFromZero, timeout: 240 * time.Minute},
 		{head: p.userMergeDef(), resume: tasks.ResumeDrop, timeout: 2 * time.Hour},
 		// HEAD ran ResumeRestart and reads no checkpoint on restart: from zero.
 		{head: p.seriesPhantomRepairDef(), resume: tasks.ResumeFromZero, timeout: 2 * time.Hour,
 			par: &seriesPhantomPar, wantPar: "cpu"},
 		// HEAD's loop is four workers over units of records that share a
 		// destination path.
-		{head: p.repointUnrecordedRenamesDef(), resume: tasks.ResumeDrop, timeout: 30 * time.Minute,
+		{head: p.repointUnrecordedRenamesDef(), resume: tasks.ResumeFromZero, timeout: 30 * time.Minute,
 			par: &repointPar, wantPar: "fixed(4): "},
 		// HEAD's loop is vgRepairWorkers (4) groups at a time, set explicitly because
-		// RunItems defaults to one. HEAD is ResumeDrop, so the kind is too.
-		{head: p.versionGroupPrimaryRepairDef(), resume: tasks.ResumeDrop, timeout: 2 * time.Hour,
+		// RunItems defaults to one. HEAD is ResumeRequeue, so the kind is FromZero.
+		{head: p.versionGroupPrimaryRepairDef(), resume: tasks.ResumeFromZero, timeout: 2 * time.Hour,
 			par: &vgPrimaryPar, wantPar: "fixed(4): "},
 		// HEAD's two RunItems pools (the check sweep and the write phase) are both 24
 		// workers; the def sets no timeout. HEAD is ResumeDrop.
@@ -796,8 +811,8 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 			par: &rewritePar, wantPar: "fixed(24): "},
 		// HEAD's three RunItems pools: the stat sweep (missingFileStatConcurrency, 24),
 		// the read-only plan (4) and the one-book-per-item write (4). No timeout is
-		// set; HEAD is ResumeDrop.
-		{head: p.repointMissingToFolderAudioDef(), resume: tasks.ResumeDrop,
+		// set; HEAD is ResumeRequeue, so the kind is FromZero.
+		{head: p.repointMissingToFolderAudioDef(), resume: tasks.ResumeFromZero,
 			par: &rfStatPar, wantPar: "fixed(24): ", more: []struct {
 				par     tasks.Parallelism
 				wantPar string
@@ -806,10 +821,17 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 		// delete of its emptied series depend on the plans before it), so the kind
 		// declares no pool. HEAD is ResumeDrop.
 		{head: p.seriesDenumberDef(), resume: tasks.ResumeDrop, timeout: 2 * time.Hour},
-		{head: p.tagBackfillDef(), resume: tasks.ResumeDrop, timeout: 120 * time.Minute,
+		{head: p.tagBackfillDef(), resume: tasks.ResumeFromZero, timeout: 120 * time.Minute,
 			par: &tagBackfillPar, wantPar: fmt.Sprintf("fixed(%d): ", min(runtime.NumCPU()*4, tasks.MaxFixed))},
-		{head: p.titleRepairDef(), resume: tasks.ResumeDrop, timeout: 4 * time.Hour,
+		{head: p.titleRepairDef(), resume: tasks.ResumeFromZero, timeout: 4 * time.Hour,
 			par: &titleRepairPar, wantPar: fmt.Sprintf("fixed(%d): ", max(min(runtime.NumCPU(), 8), 1))},
+		// HEAD ran ResumeRestart and reads no checkpoint on restart: from zero. Its
+		// pool is NumCPU workers over disjoint chunks of files.
+		{head: p.reparseFileIntrosDef(), resume: tasks.ResumeFromZero, timeout: 6 * time.Hour},
+		// HEAD dropped it; re-running the same ids changes nothing written, so the
+		// kind restarts from zero. HEAD's Description names dry_run, which the
+		// native params refuse, so the native Help words the run mode instead.
+		{head: p.nameIdentifiersBackfillDef(), resume: tasks.ResumeFromZero, timeout: 2 * time.Hour, reworded: true},
 	}
 
 	seen := map[tasks.Kind]bool{}
@@ -821,7 +843,12 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 		c := tasks.CommonOf(def)
 
 		require.Equal(t, r.head.DisplayName, c.Title, "%s title", id)
-		require.Equal(t, r.head.Description, c.Help, "%s help", id)
+		if r.reworded {
+			require.True(t, t6g4NamesModeKey(r.head.Description), "%s: reworded, but HEAD's Description names no mode param", id)
+			require.False(t, t6g4NamesModeKey(c.Help), "%s: native Help still names a mode param: %q", id, c.Help)
+		} else {
+			require.Equal(t, r.head.Description, c.Help, "%s help", id)
+		}
 		wantPrio := tasks.PriorityNormal
 		switch r.head.DefaultPriority {
 		case sdk.PriorityLow:

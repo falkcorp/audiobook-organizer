@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retired_versions_gauge_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 8b14c6e2-7d39-4a51-b0e8-2f65a9d13c47
-// last-edited: 2026-11-07
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -13,7 +13,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
+	"github.com/falkcorp/audiobook-organizer/internal/abandonedcalls"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
 )
 
@@ -25,14 +25,14 @@ func TestRetiredStatsAbandonedIsExportedAsAGauge(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	t.Cleanup(func() { _ = mp.Shutdown(context.Background()) })
-	registerAbandonedGauge(opsmetrics.New(mp))
+	registerAbandonedGauge(abandonedcalls.New(mp))
 
 	point := func() (int64, bool) {
 		var rm metricdata.ResourceMetrics
 		require.NoError(t, reader.Collect(context.Background(), &rm))
 		for _, sm := range rm.ScopeMetrics {
 			for _, m := range sm.Metrics {
-				if m.Name != "audiobook_organizer.ops.abandoned_calls" {
+				if m.Name != "audiobook_organizer.ops.abandoned_calls" || sm.Scope.Name != telemetry.ScopePrefix+abandonedcalls.Scope {
 					continue
 				}
 				for _, dp := range m.Data.(metricdata.Gauge[int64]).DataPoints {
@@ -54,9 +54,9 @@ func TestRetiredStatsAbandonedIsExportedAsAGauge(t *testing.T) {
 
 // TestAbandonedGaugeIsRegisteredLazily: with the process-wide provider that TestMain bound, the gauge is
 // on the meter once the package's start-up hook has run (newRetiredVersionsFixer(&Plugin{})), reading the
-// counter the cap reads, and under the "operations" scope with the version
+// counter the cap reads, and under the books scope (abandonedcalls.Scope) with the version
 // telemetry.SetVersion supplied. Package init must not have registered it: that
-// would have built the operations meter before SetVersion and stamped it
+// would have built the books meter before SetVersion and stamped it
 // "unknown", which this test fails on.
 func TestAbandonedGaugeIsRegisteredLazily(t *testing.T) {
 	newRetiredVersionsFixer(&Plugin{})
@@ -66,7 +66,7 @@ func TestAbandonedGaugeIsRegisteredLazily(t *testing.T) {
 		require.NoError(t, gaugeReader.Collect(context.Background(), &rm))
 		for _, sm := range rm.ScopeMetrics {
 			for _, m := range sm.Metrics {
-				if m.Name != "audiobook_organizer.ops.abandoned_calls" {
+				if m.Name != "audiobook_organizer.ops.abandoned_calls" || sm.Scope.Name != telemetry.ScopePrefix+abandonedcalls.Scope {
 					continue
 				}
 				for _, dp := range m.Data.(metricdata.Gauge[int64]).DataPoints {
@@ -80,7 +80,7 @@ func TestAbandonedGaugeIsRegisteredLazily(t *testing.T) {
 	}
 	base, version, ok := point()
 	require.True(t, ok, "the retired_versions_stat series is on the global meter before anything is abandoned")
-	require.Equal(t, telemetry.Version(), version, "the operations meter was built after telemetry.SetVersion")
+	require.Equal(t, telemetry.Version(), version, "the books meter was built after telemetry.SetVersion")
 	require.NotEqual(t, "unknown", version)
 
 	retiredStatsAbandoned.Add(3)

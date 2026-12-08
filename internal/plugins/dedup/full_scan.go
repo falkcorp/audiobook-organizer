@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/full_scan.go
-// version: 2.3.0
+// version: 2.3.1
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // T018: full_scan.go enforces phase ordering for the full dedup scan:
 //
@@ -20,7 +20,6 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -62,28 +61,6 @@ func etaSuffix(phaseStart time.Time, done, total int) string {
 	etaSeconds := float64(remaining) / rate
 	eta := time.Duration(etaSeconds * float64(time.Second))
 	return fmt.Sprintf(" (%.1f books/sec, ~%s remaining)", rate, eta.Round(time.Second))
-}
-
-func (p *Plugin) fullScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.full-scan",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Full dedup scan",
-		Description:     "Runs a full embedding-based dedup scan, purging stale candidates first.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.full-scan",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         120 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapNetworkOpenAI,
-		},
-		Run: p.runFullScan,
-	}
 }
 
 // fullScanKind is rule R3's native kind for dedup.full-scan.
@@ -195,17 +172,4 @@ func fullScanCore(ctx context.Context, env fullScanEnv) (fullScanResult, error) 
 	prog.Finalize("writing results...")
 	prog.Done(fmt.Sprintf("Dedup scan complete — %d pending candidates", pendingCount))
 	return fullScanResult{PendingCandidates: pendingCount}, nil
-}
-
-// runFullScan is the v2 shell: HEAD's Run over fullScanCore.
-func (p *Plugin) runFullScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	if p.engine == nil {
-		return fmt.Errorf("dedup engine not available")
-	}
-	_, err := fullScanCore(ctx, fullScanEnv{
-		kindEnv: headEnv(reporter, true),
-		Engine:  p.engine,
-		Store:   headScoringReads{store: p.store, emb: p.embeddingStore},
-	})
-	return err
 }

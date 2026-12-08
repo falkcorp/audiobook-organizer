@@ -1,21 +1,17 @@
 // file: internal/plugins/dedup/kinds_scoring.go
-// version: 1.2.3
+// version: 1.3.2
 // guid: 87767b32-a764-471a-bc6d-1b845dc5a45d
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package dedup
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -35,6 +31,7 @@ type scoringEngine interface {
 	rescoreEngine
 	bookSignatureScanEngine
 	drainStaleEngine
+	checkBookEngine
 }
 
 // scoringKindStore is the reads the scoring cores take, composed the same way.
@@ -43,6 +40,7 @@ type scoringKindStore interface {
 	bookSignatureScanStore
 	drainStaleStore
 	quarantineChapterArtifactsStore
+	checkBookStore
 }
 
 // scoringKindWriter is the writes the scoring cores make, composed the same way.
@@ -122,63 +120,6 @@ func scoringStoreFor(kind tasks.Kind, d ScoringKindDeps) (scoringKindStore, erro
 	return d.Store, nil
 }
 
-// headScoringReads is HEAD's reads for the scoring cores: the main store and the
-// embedding store the HEAD bodies read through p.store and p.embeddingStore
-// (either may be nil, as at HEAD).
-type headScoringReads struct {
-	store pluginStore
-	emb   *database.EmbeddingStore
-}
-
-// LSHIndexBuilt is HEAD's AsCapability probe: p.store is the server's
-// search-indexing decorator, which does not carry IsLSHIndexBuilt itself.
-func (h headScoringReads) LSHIndexBuilt() (built, available bool) {
-	f, ok := database.AsCapability[LSHFlagStore](h.store)
-	if !ok {
-		return false, false
-	}
-	return f.IsLSHIndexBuilt(), true
-}
-
-// ListCandidates is EmbeddingStore.ListCandidates; a nil embedding store is an
-// error, which the callers read as "no count" (HEAD skipped the read).
-func (h headScoringReads) ListCandidates(f database.CandidateFilter) ([]database.DedupCandidate, int, error) {
-	if h.emb == nil {
-		return nil, 0, errors.New("embedding store not available")
-	}
-	return h.emb.ListCandidates(f)
-}
-
-func (h headScoringReads) GetSetting(key string) (*database.Setting, error) {
-	return h.store.GetSetting(key)
-}
-
-func (h headScoringReads) GetAllBooksCore(limit, offset int) ([]database.BookCore, error) {
-	return h.store.GetAllBooksCore(limit, offset)
-}
-
-func (h headScoringReads) GetBookFiles(bookID string) ([]database.BookFile, error) {
-	return h.store.GetBookFiles(bookID)
-}
-
-// headScoringWriter is HEAD's writes for the scoring cores: each method calls
-// exactly what the HEAD body called.
-type headScoringWriter struct{ store pluginStore }
-
-func (h headScoringWriter) SetSetting(key, value, typ string, secret bool) error {
-	return h.store.SetSetting(key, value, typ, secret)
-}
-
-func (h headScoringWriter) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
-	return h.store.ModifyBook(id, fn)
-}
-
-func (h headScoringWriter) EnsureSinglePrimary(ctx context.Context, groupID string) error {
-	_, err := versionprimary.EnsureSinglePrimary(ctx, h.store, groupID,
-		versionprimary.Env{RootDir: config.AppConfig.RootDir})
-	return err
-}
-
 // scoringKinds lists the scoring group's native kinds in HEAD file order. The
 // two split-book kinds write split_book_candidate: rows, which ops.ResSplitBookCandidates
 // names.
@@ -193,6 +134,7 @@ func scoringKinds(p *Plugin, d ScoringKindDeps, sched func(tasks.Kind) *tasks.Sc
 		p.quarantineChapterArtifactsNative(d, sched),
 		p.splitBookScanNative(d, sched),
 		p.splitBookBulkMergeNative(d, sched),
+		p.checkBookNative(d, sched),
 	}
 }
 
@@ -217,12 +159,15 @@ var mergeWrites = []ops.Resource{
 // (no Writes, no Preview), so a native Preview run is refused.
 func (p *Plugin) purgeStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(purgeStaleKind, sched, true) // HEAD: NoWarmupWait
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Cleanup stale dedup candidates"
 	c.Help = "Deletes pending dedup candidates that are no longer valid (chapter files in same folder, same version-group, distinct series volumes)."
 	// Writes found: Engine.PurgeStaleCandidates deletes candidate rows, which live
 	// in the embedding store's keyspace (embeddings).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): it deletes only pending candidates
+	// that fail a fixed rule, so a re-run converges.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityHigh
 	c.ConcurrencyKey = tasks.Key("books.dedup.purge-stale")
 	c.Timeout = 10 * time.Minute
@@ -284,6 +229,7 @@ func (p *Plugin) autoResolveNative(d ScoringKindDeps, sched func(tasks.Kind) *ta
 // native Preview is refused. Resume FromZero: HEAD's ResumeRequeue.
 func (p *Plugin) fullScanNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(fullScanKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Full dedup scan"
 	c.Help = "Runs a full embedding-based dedup scan, purging stale candidates first."
 	// Writes found: Engine.PurgeStaleCandidates and FullScan emit and update
@@ -384,8 +330,9 @@ func (p *Plugin) bookSignatureScanNative(d ScoringKindDeps, sched func(tasks.Kin
 }
 
 // drainStaleNative is the native dedup.drain-stale kind. Preview is HEAD's
-// apply=false. Resume Drop: HEAD's ResumeDrop (the engine's own apply checkpoint
-// is keyed by drainStaleCheckpointID, not the run).
+// apply=false. Resume FromZero (HEAD was Drop): apply is a soft reclassify behind
+// a done flag, and the engine's own apply checkpoint is keyed by
+// drainStaleCheckpointID, not the run, so a re-run picks the apply up at its cursor.
 func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(drainStaleKind, sched, false)
 	c.Title = "Drain stale exact candidates"
@@ -401,7 +348,7 @@ func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 	// authors and book files for the gate chain.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings, ops.ResOperations, ops.ResSettings)...).
 		AlsoReads(res(ops.ResBooks, ops.ResAuthors, ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key(string(drainStaleKind))
 	c.Timeout = 60 * time.Minute
@@ -431,7 +378,9 @@ func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 }
 
 // quarantineChapterArtifactsNative is the native dedup.quarantine-chapter-artifacts
-// kind. Preview is HEAD's apply=false. Resume Drop: HEAD's ResumeDrop.
+// kind. Preview is HEAD's apply=false. Resume FromZero (HEAD was Drop): ModifyBook
+// skips books already soft-deleted, and those leave the collision counts, so a
+// re-run can only quarantine fewer.
 func (p *Plugin) quarantineChapterArtifactsNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(quarantineChapterArtifactsKind, sched, false)
 	c.Title = "Quarantine chapter-file artifacts"
@@ -444,7 +393,7 @@ func (p *Plugin) quarantineChapterArtifactsNative(d ScoringKindDeps, sched func(
 	// (book_files).
 	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).
 		AlsoReads(res(ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key(string(quarantineChapterArtifactsKind))
 	c.Timeout = 60 * time.Minute
@@ -501,6 +450,7 @@ func splitWriterFor(kind tasks.Kind, d ScoringKindDeps, rc *tasks.RC) (splitBook
 // Requeue.
 func (p *Plugin) splitBookScanNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(splitBookScanKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Split-book backfill scan"
 	c.Help = splitBookScanHelp
 	// Writes found: SplitBookStore.SaveAll replaces the split_book_candidate: rows
@@ -539,7 +489,9 @@ func (p *Plugin) splitBookScanNative(d ScoringKindDeps, sched func(tasks.Kind) *
 }
 
 // splitBookBulkMergeNative is the native dedup.split-book-bulk-merge kind.
-// Preview is HEAD's dry_run (recheck only). Resume Ask: HEAD's ResumeAsk.
+// Preview is HEAD's dry_run (recheck only). Resume FromZero (HEAD was Ask): every
+// merge re-reads its members under the merge lock and refuses a cluster already
+// merged, so a re-run cannot apply a merge twice.
 func (p *Plugin) splitBookBulkMergeNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(splitBookBulkMergeKind, sched, false)
 	c.Title = "Merge reviewed split-book candidates"
@@ -560,7 +512,7 @@ func (p *Plugin) splitBookBulkMergeNative(d ScoringKindDeps, sched func(tasks.Ki
 	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResBookFiles, ops.ResMetadataCache,
 		ops.ResIndexes, ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations,
 		ops.ResSplitBookCandidates)...)
-	c.Resume = tasks.ResumeAsk
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.split-book-merge")
 	c.Timeout = 60 * time.Minute

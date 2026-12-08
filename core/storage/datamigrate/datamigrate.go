@@ -1,7 +1,7 @@
 // file: core/storage/datamigrate/datamigrate.go
-// version: 1.0.3
+// version: 1.1.0
 // guid: 1796b752-c949-4f2a-9ec8-9f61fcf89823
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 // Package datamigrate declares data migrations: rewrites too large for one
 // batch, run in chunks over a persisted shard plan with persisted shard
@@ -162,6 +162,25 @@ func (w *StepWriter) Quarantine(key, raw []byte, reason string) error {
 // Serialized family will need.
 func (w *StepWriter) Batch() *storage.Batch { return w.cutover().Batch() }
 
+// Flush commits what the chunk has staged so far, the importers' writes in
+// Batch included, and gives the step a fresh batch: for one item whose import
+// is larger than a batch may be (a run with millions of log lines). Cutover
+// only. Batch must be called again after it: the batch from before is done.
+//
+// The shard's cursor does not move. A boot that stops after a Flush and
+// before the chunk's own commit steps every item of the chunk again, the one
+// that flushed included, against a store that holds what was flushed: a step
+// that flushes must find its partial work and carry on from it, and the items
+// before it in the chunk must be ones whose second step is harmless (M4's: a
+// run whose rows were deleted with its import is not stepped twice). A sink
+// that cannot flush (an estimate's) makes it a no-op.
+func (w *StepWriter) Flush(ctx context.Context) error {
+	if f, ok := w.cutover().(FlushSink); ok {
+		return f.Flush(ctx)
+	}
+	return nil
+}
+
 // sink is the writer's chunk. A StepWriter only a runner can build has one;
 // the zero value has none, and every call on it is a defect: a write that
 // reached no chunk would be dropped in silence, so it panics instead.
@@ -206,6 +225,12 @@ type Sink interface {
 type CutoverSink interface {
 	Quarantine(key, raw []byte, reason string) error
 	Batch() *storage.Batch
+}
+
+// FlushSink is the CutoverSink that can commit a chunk part way through an
+// item (StepWriter.Flush). The runner's chunk is one.
+type FlushSink interface {
+	Flush(ctx context.Context) error
 }
 
 // NewStepWriter is the StepWriter over one chunk, for the runner: s takes

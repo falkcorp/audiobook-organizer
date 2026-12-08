@@ -1,0 +1,106 @@
+// file: internal/books/services.go
+// version: 0.3.0
+// guid: f7e34fd7-50ee-457e-93dc-7cc281bd2716
+// last-edited: 2026-12-06
+
+package books
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/tasks"
+
+	"github.com/falkcorp/audiobook-organizer/internal/plugins/itunes"
+	"github.com/falkcorp/audiobook-organizer/internal/server"
+)
+
+// taskInputsFrom is bookTaskLists' inputs over a built server and the module's
+// handles: what only the server holds comes from srv.TaskInputs, what core owns
+// (the run store, the planned-row reader) from deps.TaskRows, and the schedule
+// hook from the effective config and the server's live checks.
+//
+// The run-store handle is core's own-kinds-only view (module.TaskRows), never the
+// wide RunStore: it reads and writes the runs of this module's registered kinds
+// and refuses every other (core/kernel/module_tasks.go). It satisfies the
+// maintenance package's CreditsRunStore and the repairs package's PlannedRows
+// as it is, so no adapter widens it.
+//
+// Every field left unset is named here, with the reason, so a reader does not
+// have to compare this with the plugins' input structs:
+//
+//   - Maintenance.Scan: HEAD's degraded caller (no scanner to stand down). A
+//     native kind stands the scan down through rc.StandDown over StandDownKey.
+//   - ITunes: the iTunes plugin's definitions take no inputs but the schedule
+//     (they are the import-only kinds, F5-18 A6).
+//   - Acoustid.Candidates and Acoustid.NewEngine, and Dedup, when the server
+//     has no dedup plugin (DedupEnabled false): server.TaskInputs says why.
+func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error) {
+	if deps.TaskRows == nil {
+		return taskListInputs{}, fmt.Errorf("books: Deps.TaskRows is not bound: the kernel's tasks switch is off")
+	}
+	si, err := srv.TaskInputs()
+	if err != nil {
+		return taskListInputs{}, fmt.Errorf("books: %w", err)
+	}
+	hooks := srv.ScheduleHooks()
+	in := taskListInputs{
+		Schedules: NewSchedules(ScheduleDeps{
+			Config:                    deps.Config,
+			Log:                       deps.Log,
+			HasDedupPlugin:            hooks.HasDedupPlugin,
+			HasActivitySvc:            hooks.HasActivitySvc,
+			HasMetadataFetchSvc:       hooks.HasMetadataFetchSvc,
+			IdentificationPending:     hooks.IdentificationPending,
+			CollectionsRefreshPending: hooks.CollectionsRefreshPending,
+			BootStart:                 hooks.BootStart,
+			AwaitingDecision:          awaitingDecision(deps.TaskRows),
+		}),
+		Maintenance:  si.Maintenance,
+		Held:         si.Held,
+		Metafetch:    si.Metafetch,
+		Deluge:       si.Deluge,
+		ITunes:       itunes.BooksTaskInputs{},
+		Acoustid:     si.Acoustid,
+		DedupEnabled: si.DedupEnabled,
+		Dedup:        si.Dedup,
+		Scheduler:    si.Scheduler,
+		Repairs:      si.Repairs,
+		ServerT7:     si.T7,
+	}
+	in.Deluge.RelocationConsumer = relocationConsumerListed()
+	in.Maintenance.Runs = deps.TaskRows
+	in.Maintenance.StandDownKey = scanStandDownKey
+	in.Held.StandDownKey = scanStandDownKey
+	in.Scheduler.StandDownKey = scanStandDownKey
+	in.Repairs.PlanRows = deps.TaskRows
+	in.Repairs.StandDownKey = scanStandDownKey
+	in.ServerT7.StandDownKey = scanStandDownKey
+	return in, nil
+}
+
+// relocationConsumerListed reports whether the books manifest lists the
+// relocation consumer (deluge.RelocationConsumer) in OutboxConsumers. It is the
+// one predicate that decides it and that path-update's Permissions.SystemStart
+// follows, so the flag exists exactly when the consumer that needs it does. The
+// manifest lists none on this branch (the events flip, F6-03, does), so it is
+// false and path-update carries no flag; the flip replaces this body with its
+// predicate (identity and tasks flip) and lists the consumer from the same call.
+func relocationConsumerListed() bool { return false }
+
+// awaitingDecision is ScheduleDeps.AwaitingDecision over the module's own run
+// rows: whether a run of kind is in awaiting_decision (an interrupted ResumeAsk
+// run that waits for an operator).
+func awaitingDecision(rows module.TaskRows) func(tasks.Kind) (bool, error) {
+	return func(kind tasks.Kind) (bool, error) {
+		q := tasks.RunQuery{Kinds: []tasks.Kind{kind}, RunFilter: tasks.RunFilter{States: []tasks.RunState{tasks.StateAwaitingDecision}, Limit: 1}}
+		for _, err := range rows.List(context.Background(), q) {
+			if err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		return false, nil
+	}
+}

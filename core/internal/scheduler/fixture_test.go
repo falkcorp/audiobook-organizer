@@ -21,6 +21,7 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/taskstore"
 	"github.com/falkcorp/mediacore/rbac"
@@ -212,6 +213,12 @@ type fixture struct {
 	sched *Scheduler
 	// wrap, when set, decorates the scheduler's Options before New.
 	wrap func(*Options)
+	// hooks, when set, is what the window kind's body runs its members through
+	// (see windowHooks); nil runs the real RunWindow over the executor's RC.
+	hookMu sync.Mutex
+	hooks  *windowHooks
+	// running is set once the executor's dispatcher has been started.
+	running bool
 }
 
 type fixtureOpts struct {
@@ -219,6 +226,14 @@ type fixtureOpts struct {
 	windows   map[string]WindowConfig
 	zone      *time.Location
 	crashable bool
+	// live lets the executor dispatch the gotham members. By default every
+	// member's run stays queued: the members declare a Ready signal (parkSignal)
+	// that no component reports, and the executor gets a readiness registry in
+	// which only core.storage is Up. The window kind itself dispatches (it waits
+	// on storage alone), so a test sees a window body run through the real
+	// executor while the runs it starts stay active, as they were when nothing
+	// dispatched them.
+	live bool
 }
 
 func newFixture(t *testing.T, defs []tasks.Definition, o fixtureOpts) *fixture {
@@ -242,15 +257,29 @@ func newFixture(t *testing.T, defs []tasks.Definition, o fixtureOpts) *fixture {
 	f.rec = &recorder{now: f.clock, lags: map[tasks.Kind][]time.Duration{}, missed: map[tasks.Kind]int64{}, errs: map[tasks.Kind]int{}}
 	f.defs = slices.Clone(defs)
 	for _, name := range slices.Sorted(maps.Keys(f.cfg.windows)) {
-		f.defs = append(f.defs, WindowDefinition(name, func(rc *tasks.RC) error { return f.scheduler().RunWindow(rc) }))
+		f.defs = append(f.defs, WindowDefinition(name, f.windowBody))
 	}
 	cat, err := testCatalog(f.defs)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var reg *health.Registry
+	if !o.live {
+		reg = storageOnlyHealth(t)
+	}
 	x, err := executor.New(executor.Options{
+		Health: reg,
 		Stores: f.st, NewBatch: f.nb, Definitions: f.defs, InstrumentsOff: true, Catalog: cat,
 		Logger: quietLog(), Now: f.clock, Getenv: func(string) string { return "" },
+		Principal: operatorPrincipal,
+		// What a person's start of a window is checked against (permitWindow): the
+		// members the scheduler lists, once it exists.
+		WindowMembers: func(window string) []tasks.Kind {
+			if s := f.scheduler(); s != nil {
+				return s.Members(window)
+			}
+			return nil
+		},
 	})
 	if err != nil {
 		t.Fatalf("executor.New: %v", err)
@@ -313,9 +342,43 @@ func (f *fixture) scheduler() *Scheduler {
 	return f.sched
 }
 
+// starter is the handle the scheduler starts through in production: the one
+// that carries the schedule origin. A plain executor.StartIn carries none and is
+// refused for a system actor.
+func (f *fixture) starter() tasks.Stager {
+	f.t.Helper()
+	st, err := executor.ScheduleStager(f.x)
+	if err != nil {
+		f.t.Fatalf("ScheduleStager: %v", err)
+	}
+	return st
+}
+
+// operatorChecker is the caller of the fixture's own manual starts: a
+// signed-in test operator who holds every scope. A start names who made it.
+type operatorChecker struct{}
+
+func (operatorChecker) Has(rbac.Permission) bool        { return true }
+func (operatorChecker) Satisfies(rbac.Requirement) bool { return true }
+func (operatorChecker) Confined() bool                  { return false }
+func (operatorChecker) Concrete() []rbac.Permission     { return nil }
+
+type operatorKey struct{}
+
+func operatorCtx() context.Context {
+	return context.WithValue(context.Background(), operatorKey{}, true)
+}
+
+func operatorPrincipal(ctx context.Context) (tasks.Actor, rbac.Checker, bool) {
+	if ctx.Value(operatorKey{}) == nil {
+		return tasks.Actor{}, nil, false
+	}
+	return tasks.Actor{UserID: "test-operator", AuthMethod: "session"}, operatorChecker{}, true
+}
+
 func (f *fixture) options() Options {
 	o := Options{
-		Stores: f.st, Starter: f.x, NewBatch: f.nb, Definitions: f.defs, Config: f.cfg,
+		Stores: f.st, Starter: f.starter(), NewBatch: f.nb, Definitions: f.defs, Config: f.cfg,
 		Poll: time.Minute, Location: f.zone, Held: f.isHeld, Observer: f.rec, Metrics: f.rec,
 		Logger: quietLog(), Now: f.clock,
 	}
@@ -446,7 +509,8 @@ func gotham(kind tasks.Kind, s *tasks.Schedule) tasks.Definition {
 	return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
 		Title: string(kind), Effects: tasks.ReadOnly(), Resume: tasks.ResumeDrop,
 		Perms: tasks.Permissions{Start: rbac.Need("gotham:run"), Manage: rbac.Need("gotham:manage")}, Schedule: s,
-		Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
+		Ready: []tasks.ReadySignal{parkSignal},
+		Run:   func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 	})
 }
 
@@ -455,7 +519,8 @@ func gothamWriter(kind tasks.Kind, s *tasks.Schedule) tasks.Definition {
 	return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
 		Title: string(kind), Effects: tasks.Writes(tasks.Res("gotham", "cases")), Resume: tasks.ResumeDrop,
 		Perms: tasks.Permissions{Start: rbac.Need("gotham:run"), Manage: rbac.Need("gotham:manage")}, Schedule: s,
-		Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
+		Ready: []tasks.ReadySignal{parkSignal},
+		Run:   func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 	})
 }
 

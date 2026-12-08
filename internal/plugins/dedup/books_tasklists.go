@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/books_tasklists.go
-// version: 0.1.1
+// version: 0.1.3
 // guid: 0b5e7d42-93c1-4a68-b7f0-e2d14c8a9573
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -31,10 +31,12 @@ import (
 // (seams.d/F5-04.md, "Engine writes are the engine's"), so the flip hands in
 // NewEngine, as it does for AcoustID's scan engine.
 //
-// NewEngine is optional, and until a gated engine exists (TODO-F5-18-GATED-ENGINE)
-// nothing hands one in: BooksTaskLists then leaves the engine kinds out
-// (EngineKinds) and builds the rest. The ungated engine must never be handed in
-// as NewEngine: its writes would go around the run's fence and its Effects.
+// NewEngine is optional: unset, BooksTaskLists leaves the engine kinds out
+// (EngineKinds) and builds the rest. The server hands in NewGatedEngine's
+// factory (gated_engine.go, F5-18 TODO-F5-18-GATED-ENGINE): the live engine
+// with each of its store writes made through the run's gate. The bare live
+// engine must never be handed in as NewEngine: its writes would go around the
+// run's fence and its Effects.
 //
 // The receiver of Kinds is a zero Plugin: the native kinds read nothing from the
 // plugin (the HEAD shells' p.engine, p.store and p.embeddingStore are the
@@ -86,8 +88,8 @@ type BooksTaskInputs struct {
 	Embeddings *database.EmbeddingStore
 	// NewEngine builds the dedup engine over the run's gated writer (nil writer in
 	// a Preview run). OPTIONAL: unset (nil, or a typed nil) leaves out exactly the
-	// EngineKinds. It is set only once a gated engine exists
-	// (TODO-F5-18-GATED-ENGINE); never hand it the ungated live engine.
+	// EngineKinds. The server sets it from NewGatedEngine; never hand it the
+	// ungated live engine.
 	NewEngine func(tasks.Writer) WriteEngine
 	// Engine is the live engine's reads and its re-band.
 	Engine LiveEngine
@@ -141,18 +143,19 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 // (ScoringKindDeps.NewEngine, EmbeddingKindDeps.NewEngine and
 // LabelKindDeps.NewEngine: scoringEngineFor, embeddingEngineFor and the
 // llm-review shell). The ungated live engine writes candidates, labels and merges
-// through its own stores, around the run's fence and Effects, so they stay out of
-// BooksTaskLists until a gated engine exists (TODO-F5-18-GATED-ENGINE).
+// through its own stores, around the run's fence and Effects, so they are built
+// only over a NewEngine, which the server sets from NewGatedEngine.
 var engineKinds = []tasks.Kind{
 	purgeStaleKind, autoResolveKind, fullScanKind, rescoreKind, bookSignatureScanKind, drainStaleKind,
 	embedScanKind, embedAsyncKind, reembedEmbeddingsKind, breakdownBackfillKind,
-	llmReviewKind,
+	llmReviewKind, checkBookKind,
 }
 
-// EngineKinds is the 11 kinds BooksTaskLists leaves out while NewEngine is unset:
+// EngineKinds is the 12 kinds BooksTaskLists leaves out while NewEngine is unset:
 // purge-stale, auto-resolve, full-scan, rescore, book-signature-scan, drain-stale,
-// embed-scan, embed-async, reembed-embeddings, breakdown-backfill and llm-review.
-// They stay out until a gated engine exists (TODO-F5-18-GATED-ENGINE), and the
+// embed-scan, embed-async, reembed-embeddings, breakdown-backfill, llm-review and
+// check-book (its run calls Engine.CheckBook).
+// They are built over NewGatedEngine's factory (gated_engine.go), and the
 // ungated live engine must never be handed in as NewEngine to bring them back.
 // The books module's held table references this list rather than retyping it.
 func EngineKinds() []tasks.Kind { return slices.Clone(engineKinds) }

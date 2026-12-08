@@ -1,7 +1,7 @@
 // file: internal/maintenance/resources/resources_test.go
-// version: 1.0.9
+// version: 1.0.10
 // guid: 7b3c9e52-1d84-4a6f-9c07-e5a2f81d3b46
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package resources
 
@@ -106,6 +106,7 @@ var rowsPinned = map[string]string{
 	"RemuxMalformedM4BFiles":              "book_files books files indexes metadata_cache settings",
 	"RenameAuthorJournaled":               "authors operations",
 	"RepairBookHashIndex":                 "books",
+	"ReparseBookFileIntro":                "book_files",
 	"ReplaceOpRowsPrefix":                 "",
 	"ResolveTombstoneChains":              "authors",
 	"RetireAuthorBooksLegacy":             "authors",

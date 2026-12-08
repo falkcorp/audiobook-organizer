@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/missing_file_repoint.go
-// version: 1.15.4
+// version: 1.15.5
 // guid: 9f4c1e02-7b56-4d38-a1c9-05e6b7d3428f
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package maintenance — REPOINT repair for book_file rows whose FilePath no longer
 // resolves but whose bytes are still on disk under a different name.
@@ -163,11 +163,11 @@ func (p *Plugin) missingFileRepointDef() sdk.OperationDef {
 		// that rewrites book_file rows, e.g. maintenance.fs-regroup-xml, which
 		// looks a path up and then creates a row for it.
 		Writes: []sdk.Resource{sdk.ResBookFiles},
-		// ResumeDrop, matching missing-file-audit and missing-file-repair: this op
-		// WRITES, and an apply interrupted midway must not silently pick itself back
-		// up. Re-running is cheap and safe (a repointed row is no longer missing, so
-		// it is simply not selected again), so dropping loses nothing.
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRequeue, matching missing-file-audit and missing-file-repair: an apply
+		// interrupted by a restart re-runs from the start. That is cheap and safe (a
+		// repointed row is no longer missing, so it is simply not selected again, and
+		// its target is claimed so no second row can take it).
+		ResumePolicy: sdk.ResumeRequeue,
 		// LivenessRunItems: both work phases go through registry.RunItems, which
 		// stamps progress per item. No ProgressTimeout, matching missing-file-audit
 		// and missing-file-repair -- they share this op's exact prologue

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_embedding_test.go
-// version: 1.1.2
+// version: 1.1.4
 // guid: 985da553-5e06-479c-8367-c003bdb6d793
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -17,8 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -419,7 +420,7 @@ func embeddingRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.emb-reencode", Title: "Re-encode embeddings to float16+zstd (T021)",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 30 * time.Minute,
 			Writes:  []ops.Resource{ops.ResEmbeddings, ops.ResSettings},
 			HeadKey: "dedup.emb-reencode",
@@ -434,7 +435,7 @@ func embeddingRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.cleanup-orphan-embeddings", Title: "Clean up orphaned book embeddings",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 30 * time.Minute,
 			Writes: []ops.Resource{ops.ResEmbeddings}, Reads: []ops.Resource{ops.ResBooks},
 			Par: []string{"cpu"}, ParGot: []tasks.Parallelism{tasks.CPU()},
@@ -442,14 +443,14 @@ func embeddingRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.cleanup-orphan-author-embeddings", Title: "Clean up orphaned author embeddings",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 10 * time.Minute,
 			Writes: []ops.Resource{ops.ResEmbeddings}, Reads: []ops.Resource{ops.ResAuthors},
 			HeadKey: "dedup.cleanup-orphan-author-embeddings",
 		},
 		{
 			HeadID: "dedup.calibrate-embedding-thresholds", Title: "Calibrate embedding thresholds (report only)",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 30 * time.Minute,
 			// No Par: HEAD scored the pairs in one plain loop, which stays one (R4).
 			ReadOnly: true, Reads: []ops.Resource{ops.ResBooks, ops.ResEmbeddings},
@@ -457,7 +458,7 @@ func embeddingRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.breakdown-backfill", Title: "Backfill ScoreBreakdowns onto pre-T015 pending candidates",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
 			Writes: []ops.Resource{ops.ResEmbeddings}, Reads: []ops.Resource{ops.ResBooks, ops.ResAuthors, ops.ResBookFiles},
 			Par: []string{"cpu"}, ParGot: []tasks.Parallelism{breakdownBackfillParallelism()},
@@ -465,7 +466,7 @@ func embeddingRows() []kindRow {
 		},
 		{
 			HeadID: "dedup.dataset-backfill", Title: "Backfill dedup tuning dataset",
-			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
 			Writes: []ops.Resource{ops.ResEmbeddings}, Reads: []ops.Resource{ops.ResBooks, ops.ResBookFiles},
 			Par: []string{"cpu"}, ParGot: []tasks.Parallelism{datasetBackfillParallelism()},

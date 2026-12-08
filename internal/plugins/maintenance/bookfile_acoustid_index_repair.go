@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/bookfile_acoustid_index_repair.go
-// version: 1.2.4
+// version: 1.2.5
 // guid: 8b4e1d27-5f90-4c63-a2d8-e07c91b3f5a4
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,7 +18,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -102,26 +100,6 @@ const (
 		"stops answering for a deleted key. It never writes a book_file row."
 )
 
-func (p *Plugin) bookFileAcoustIDIndexRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              bookFileAcoustIDIndexRepairID,
-		Preview:         sdk.PreviewSpec{Params: opmode.DryRunParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BookFileAcoustIDIndexRepairTitle,
-		Description:     t6g2BookFileAcoustIDIndexRepairHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  bookFileAcoustIDIndexRepairID,
-		Writes:          []sdk.Resource{sdk.ResBookFiles},
-		Reads:           []sdk.Resource{sdk.ResBookFiles},
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runBookFileAcoustIDIndexRepair,
-	}
-}
-
 // acoustIDRepairParams is the op's params and its checkpoint. The registry
 // merges a checkpoint's JSON over the params on resume, so a checkpoint carries
 // the mode too (dry_run) and a resumed run cannot fall back to the preview
@@ -200,28 +178,6 @@ func (t *acoustIDRepairTally) restore(d *acoustIDRepairDone) {
 }
 
 func (t *acoustIDRepairTally) orphans() int64 { return t.lacksSeg.Load() + t.rowGone.Load() }
-
-func (p *Plugin) runBookFileAcoustIDIndexRepair(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params acoustIDRepairParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("%s: invalid params: %w", bookFileAcoustIDIndexRepairID, err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun(bookFileAcoustIDIndexRepairID, params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	env := headT6G2Wire(headT6G2Env(p, reporter), p, store)
-	env.Checkpoint = reporter.Checkpoint
-	env.Items = headT6G2Items(reporter, runtime.NumCPU())
-	_, err = runBookFileAcoustIDIndexRepairCore(ctx, t6g2AcoustIDRepairRun{Params: params, DryRun: dryRun}, env)
-	return err
-}
 
 // t6g2AcoustIDRepairRun is the core's input: the params as the run started
 // (checkpoints save them verbatim, so a restored run keeps its spelling of the

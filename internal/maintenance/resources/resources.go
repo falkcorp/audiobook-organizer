@@ -1,7 +1,7 @@
 // file: internal/maintenance/resources/resources.go
-// version: 1.1.9
+// version: 1.1.10
 // guid: 511262bb-c287-4138-a7ee-7566c9543e3b
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 // Package resources is the ONE method-to-resource table of the native
 // maintenance kinds: for a store (or writer) method name, everything that method
@@ -232,10 +232,13 @@ func Table() map[string][]ops.Resource {
 		// which recomputes the books aggregate through ModifyBook: a file-row method.
 		"UpdateBookFileHashes": fileRow,
 		// The intro and timeout methods leave the books aggregate to the caller.
-		"ClearBookFileIntro":                  {ops.ResBookFiles},
-		"ClearIntroTimeouts":                  {ops.ResBookFiles},
-		"RecordIntroTimeout":                  {ops.ResBookFiles},
-		"SetBookFileIntro":                    {ops.ResBookFiles},
+		"ClearBookFileIntro": {ops.ResBookFiles},
+		"ClearIntroTimeouts": {ops.ResBookFiles},
+		"RecordIntroTimeout": {ops.ResBookFiles},
+		"SetBookFileIntro":   {ops.ResBookFiles},
+		// ReparseBookFileIntro rewrites the intro parse of one bf row under the row's
+		// lock (writeIntroRow, as SetBookFileIntro) and mirrors it into memdb.
+		"ReparseBookFileIntro":                {ops.ResBookFiles},
 		"ModifyBookFileDeferAggregates":       {ops.ResBookFiles},
 		"ModifyBookFileReportingRecompute":    fileRow,
 		"CarryOverFingerprintWindows":         {ops.ResFingerprintIndex},

@@ -1,13 +1,12 @@
 // file: internal/plugins/maintenance/filepath_collision_report.go
-// version: 1.1.4
+// version: 1.1.6
 // guid: 80fcbf6b-a38f-4f44-86f4-7f1f06d2a0d2
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"runtime"
 	"sort"
@@ -18,6 +17,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -116,52 +116,10 @@ type filePathCollisionStore interface {
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
 }
 
-func (p *Plugin) filePathCollisionReportDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.filepath-collision-report",
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Book.FilePath collision report",
-		Description: "Enumerates every book's FilePath and reports how many books share a " +
-			"FilePath with another book -- the population a future write path must check " +
-			"before trusting Book.FilePath as an identity signal (e.g. as a repoint source). " +
-			"REPORT-ONLY: takes no action and modifies nothing.",
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.filepath-collision-report",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         30 * time.Minute,
-		// 🔴 READ ONLY. No CapLibraryWrite is ever requested, so the op cannot
-		// write even if a future edit tried to.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runFilePathCollisionReport,
-	}
-}
-
 // filePathCollisionEnv is what the core needs from its engine (rules R2 and R10).
 // The kind is ReadOnly, so its env carries no writer.
 type filePathCollisionEnv struct {
 	t6g4Base
-}
-
-// runFilePathCollisionReport is the v2 shell around runFilePathCollisionReportCore (rule R2 item 2).
-func (p *Plugin) runFilePathCollisionReport(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-
-	var params filePathCollisionReportParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := runFilePathCollisionReportCore(ctx, params, filePathCollisionEnv{
-		t6g4Base: t6g4HeadBase(reporter, false, headT6G4Store{OpsStore: store, deps: p.deps}, nil),
-	})
-	return err
 }
 
 // filePathCollisionReportKind is the native shell (rule R2 item 3): ReadOnly,
@@ -173,9 +131,10 @@ func (p *Plugin) filePathCollisionReportKind(deps t6g4Deps, sched *tasks.Schedul
 			"FilePath with another book -- the population a future write path must check " +
 			"before trusting Book.FilePath as an identity signal (e.g. as a repoint source). " +
 			"REPORT-ONLY: takes no action and modifies nothing.",
-		Effects:        tasks.ReadOnly(),
-		Perms:          tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
-		Resume:         tasks.ResumeDrop,
+		Effects: tasks.ReadOnly(),
+		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
+		// FromZero after a restart: report-only, so a re-run is just the count again.
+		Resume:         tasks.ResumeFromZero,
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books.maintenance.filepath-collision-report"),
 		Timeout:        30 * time.Minute,

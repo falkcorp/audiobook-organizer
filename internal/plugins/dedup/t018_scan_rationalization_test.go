@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/t018_scan_rationalization_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: f4a7b2c1-d3e5-4f89-a0b2-c1d3e5f7a9b0
-// last-edited: 2026-09-02
+// last-edited: 2026-12-06
 
 // T018 acceptance tests for scan op rationalization.
 //
@@ -51,10 +51,7 @@ func TestT018_BothOpIDsRegistered(t *testing.T) {
 	// the pointer, never dereferences it to build op defs. This lets us test
 	// the registration path without a live DB or API key.
 	p := &Plugin{engine: &dedupengine.Engine{}}
-	r := &mockRegistry{}
-	if err := p.Register(r); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
+	r := &mockRegistry{registeredOps: p.OperationDefs()}
 
 	embedScan, ok := findOp(r.registeredOps, "dedup.embed-scan")
 	if !ok {

@@ -1,7 +1,7 @@
 // file: internal/repairs/standdown_lease_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 0cc1976b-de55-4933-9769-7d7d9ae3ff38
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // ttlStandDown is a lease with the registry's renewal rule
@@ -97,7 +96,7 @@ func (f *chainFixer) row(id string) Row {
 	return Row{RowID: id, BookIDs: f.groups[id], Title: id, Reason: "untrimmed", Risk: RiskLow, Fingerprint: "fp:" + id}
 }
 
-func (f *chainFixer) Plan(_ context.Context, _ json.RawMessage, _ registry.Reporter) ([]Row, error) {
+func (f *chainFixer) Plan(_ context.Context, _ json.RawMessage, _ Reporter) ([]Row, error) {
 	var rows []Row
 	for _, id := range f.order {
 		rows = append(rows, f.row(id))
@@ -105,7 +104,7 @@ func (f *chainFixer) Plan(_ context.Context, _ json.RawMessage, _ registry.Repor
 	return rows, nil
 }
 
-func (f *chainFixer) Replan(_ context.Context, _ json.RawMessage, planned Row, _ registry.Reporter) (Row, error) {
+func (f *chainFixer) Replan(_ context.Context, _ json.RawMessage, planned Row, _ Reporter) (Row, error) {
 	return f.row(planned.RowID), nil
 }
 

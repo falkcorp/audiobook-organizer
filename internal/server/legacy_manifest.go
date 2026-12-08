@@ -1,5 +1,5 @@
 // file: internal/server/legacy_manifest.go
-// version: 1.0.12
+// version: 1.2.1
 // guid: 1f86291c-166f-4f94-92a6-26ebb4bef101
 // last-edited: 2026-12-07
 
@@ -191,11 +191,59 @@ var routesDeletedAtTheFlip = []string{
 	"POST /api/v1/auth/temp-tokens",
 }
 
-// deletedAtTheFlip reports whether method and ginPath are a route the identity
-// flip deleted (routesDeletedAtTheFlip). Always false on a server that is not
-// under core identity: HEAD's own handler serves the path there.
+// routesDeletedAtTheTasksFlip are HEAD's run and task routes the tasks flip
+// deletes (F5-18 step 5; spec 05-tasks route table): core's
+// /api/core/v1/tasks routes replace the v3 ops API, the v2 operations records,
+// the op-def catalog, the operator pause, the scheduler task list and the
+// maintenance-window run and status, and the system log (core's
+// /api/core/v1/system/logs reads the log journal). Under the flip gin does not register them
+// and the mount's manifest leaves them out, so a request answers 404.
+// PUT /api/v1/maintenance-window/config stays: it edits settings, not runs.
+var routesDeletedAtTheTasksFlip = []string{
+	"GET /api/v3/ops/defs",
+	"GET /api/v3/ops/defs/:id",
+	"POST /api/v3/ops/defs/:id/runs",
+	"GET /api/v3/ops/runs",
+	"POST /api/v3/ops/runs",
+	"GET /api/v3/ops/runs/:id",
+	"GET /api/v3/ops/runs/:id/rows",
+	"POST /api/v3/ops/runs/:id/cancel",
+	"POST /api/v3/ops/runs/:id/approve",
+	"GET /api/v3/ops/counts",
+	"GET /api/v3/ops/timeline",
+	"GET /api/v3/ops/events",
+	"GET /api/v1/op-defs",
+	"GET /api/v1/op-defs/:id",
+	"GET /api/v1/operations/timeline",
+	"GET /api/v1/operations/events",
+	"GET /api/v1/operations/v2/:id/logs/download",
+	"GET /api/v1/operations/v2/:id",
+	"DELETE /api/v1/operations/v2/:id",
+	"POST /api/v1/operations/v2/:id/retry",
+	"POST /api/v1/operations/v2/:id/finish",
+	"DELETE /api/v1/operations/v2/:id/record",
+	"POST /api/v1/operations/v2",
+	"POST /api/v1/operations/pause",
+	"GET /api/v1/operations/pause",
+	"POST /api/v1/operations/resume",
+	"GET /api/v1/tasks",
+	"POST /api/v1/tasks/:name/run",
+	"PUT /api/v1/tasks/:name",
+	"POST /api/v1/maintenance-window/run",
+	"GET /api/v1/maintenance-window/status",
+	"GET /api/v1/system/logs",
+}
+
+// deletedAtTheFlip reports whether method and ginPath are a route a flip
+// deleted: the identity flip's routesDeletedAtTheFlip, or the tasks flip's
+// routesDeletedAtTheTasksFlip. Always false on a server under neither flip:
+// HEAD's own handler serves the path there.
 func (s *Server) deletedAtTheFlip(method, ginPath string) bool {
-	return s.identity != nil && slices.Contains(routesDeletedAtTheFlip, method+" "+ginPath)
+	key := method + " " + ginPath
+	if s.identity != nil && slices.Contains(routesDeletedAtTheFlip, key) {
+		return true
+	}
+	return s.tasksOnCore != nil && slices.Contains(routesDeletedAtTheTasksFlip, key)
 }
 
 // muxPath is a gin path in net/http ServeMux form: ":name" segments become "{name}".

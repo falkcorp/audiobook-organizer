@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_embedding.go
-// version: 1.1.1
+// version: 1.2.2
 // guid: 6209a7e9-41c2-4ab7-bf95-030d41c7eef1
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -11,7 +11,6 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -107,68 +106,6 @@ func embeddingEngineFor(kind tasks.Kind, d EmbeddingKindDeps, rc *tasks.RC) (emb
 	return e, nil
 }
 
-// headEmbeddingReads is HEAD's reads for the embedding cores: the embedding
-// store and the main store the HEAD bodies read through p.embeddingStore and
-// p.store.
-type headEmbeddingReads struct {
-	emb   *database.EmbeddingStore
-	books pluginBookReader
-}
-
-func (h headEmbeddingReads) ListByType(entityType string) ([]database.Embedding, error) {
-	return h.emb.ListByType(entityType)
-}
-
-func (h headEmbeddingReads) Get(entityType, entityID string) (*database.Embedding, error) {
-	return h.emb.Get(entityType, entityID)
-}
-
-func (h headEmbeddingReads) ListLabeledExamples(f database.LabeledExampleFilter) ([]database.LabeledExample, error) {
-	return h.emb.ListLabeledExamples(f)
-}
-
-func (h headEmbeddingReads) ListCandidates(f database.CandidateFilter) ([]database.DedupCandidate, int, error) {
-	return h.emb.ListCandidates(f)
-}
-
-func (h headEmbeddingReads) GetBookByID(id string) (*database.Book, error) {
-	return h.books.GetBookByID(id)
-}
-
-func (h headEmbeddingReads) GetBookFiles(bookID string) ([]database.BookFile, error) {
-	return h.books.GetBookFiles(bookID)
-}
-
-func (h headEmbeddingReads) GetAllBooksCore(limit, offset int) ([]database.BookCore, error) {
-	return h.books.GetAllBooksCore(limit, offset)
-}
-
-func (h headEmbeddingReads) GetAllAuthors() ([]database.Author, error) {
-	return h.books.GetAllAuthors()
-}
-
-// headEmbeddingWriter is HEAD's writes for the embedding cores: each method
-// calls exactly what the HEAD body called (rule R10 item 5).
-type headEmbeddingWriter struct{ emb *database.EmbeddingStore }
-
-func (h headEmbeddingWriter) Delete(entityType, entityID string) error {
-	return h.emb.Delete(entityType, entityID)
-}
-
-func (h headEmbeddingWriter) UpsertLabeledExample(ex database.LabeledExample) error {
-	return h.emb.UpsertLabeledExample(ex)
-}
-
-func (h headEmbeddingWriter) ReclassifyCandidate(id int64, fromStatus, toStatus string) error {
-	return h.emb.ReclassifyCandidate(id, fromStatus, toStatus)
-}
-
-func (h headEmbeddingWriter) UpdateCandidateScores(updates []database.CandidateScoreUpdate) (int, []int64, error) {
-	return h.emb.UpdateCandidateScores(updates)
-}
-
-func (h headEmbeddingWriter) SyncCandidateWrites() error { return h.emb.SyncCandidateWrites() }
-
 // embeddingKinds lists the embedding group's native kinds in HEAD file order.
 func embeddingKinds(p *Plugin, d EmbeddingKindDeps, sched func(tasks.Kind) *tasks.Schedule) []tasks.Definition {
 	return []tasks.Definition{
@@ -194,7 +131,9 @@ func (p *Plugin) cleanupOrphanEmbeddingsNative(d EmbeddingKindDeps, sched func(t
 	// Writes found: the delete pass calls EmbeddingStore.Delete, which removes
 	// emb:v:book:<id> rows (embeddings). The scan reads books and writes nothing.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): it deletes only rows proven orphaned,
+	// so a re-run finds fewer.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.cleanup-orphan-embeddings")
 	c.Timeout = 30 * time.Minute
@@ -226,6 +165,7 @@ func (p *Plugin) cleanupOrphanEmbeddingsNative(d EmbeddingKindDeps, sched func(t
 // without a fresh embedding.
 func (p *Plugin) embedScanNative(d EmbeddingKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(embedScanKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Embed all books"
 	c.Help = embedScanHelp
 	// Writes found: Engine.EmbedBook -> EmbedBooks -> embedStore.Upsert/Delete
@@ -307,7 +247,9 @@ func (p *Plugin) embReencodeNative(d EmbeddingKindDeps, sched func(tasks.Kind) *
 	// Writes found: ReencodeRows batch-sets the emb:v: rows (embeddings) and the
 	// done flag is a SetSetting (settings).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings, ops.ResSettings)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): built for it; a re-run rescans from
+	// the beginning and skips rows already at v1 in O(1).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.emb-reencode")
 	c.Timeout = 30 * time.Minute
@@ -400,7 +342,9 @@ func (p *Plugin) cleanupOrphanAuthorEmbeddingsNative(d EmbeddingKindDeps, sched 
 	// Writes found: the delete pass calls EmbeddingStore.Delete, which removes
 	// emb:v:author:<id> rows (embeddings). The scan reads authors.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResAuthors)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): it deletes only rows proven orphaned,
+	// so a re-run finds fewer.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.cleanup-orphan-author-embeddings")
 	c.Timeout = 10 * time.Minute
@@ -441,7 +385,8 @@ func (p *Plugin) calibrateEmbeddingThresholdsNative(d EmbeddingKindDeps, sched f
 	// Read-only: ListLabeledExamples and EmbeddingStore.Get read the labeled
 	// dataset and emb:v:book rows (embeddings); the diagnostic sample reads books.
 	c.Effects = tasks.ReadOnly(res(ops.ResEmbeddings, ops.ResBooks)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): read-only, so a re-run is just the report again.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.calibrate-embedding-thresholds")
 	c.Timeout = 30 * time.Minute
@@ -482,7 +427,9 @@ func (p *Plugin) breakdownBackfillNative(d EmbeddingKindDeps, sched func(tasks.K
 	// Engine.ScorePairsForBook's GetBookByID, GetAuthorByID and GetBookFiles
 	// (books, authors, book_files).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResAuthors, ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): the work list is candidates with no
+	// breakdown, so rows already scored drop out of a re-run; it writes scores only.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.breakdown-backfill")
 	c.Timeout = 60 * time.Minute
@@ -523,7 +470,10 @@ func (p *Plugin) datasetBackfillNative(d EmbeddingKindDeps, sched func(tasks.Kin
 	// keyspace (embeddings). Reads: the example builder's GetBook and
 	// GetBookFiles (books, book_files).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): label writes are upserts and the apply
+	// only dismisses not_dup pending candidates, so a re-run is idempotent (it walks
+	// every pending candidate again).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.dataset-backfill")
 	c.Timeout = 60 * time.Minute

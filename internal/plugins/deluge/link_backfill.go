@@ -1,13 +1,12 @@
 // file: internal/plugins/deluge/link_backfill.go
-// version: 1.6.2
+// version: 1.6.4
 // guid: 7101d385-7f6e-4a95-bd2e-11760d0fed02
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package deluge
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,17 +21,13 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-// linkBackfillOpID is the op's canonical ID (internal/server/testdata/op_ids.golden).
+// linkBackfillOpID is the op's canonical ID (internal/books/cutover/kindrename/testdata/head_op_ids.golden).
 const linkBackfillOpID = "deluge.link-backfill"
 
 // linkBackfillKind is rule R3's native kind for deluge.link-backfill.
@@ -153,51 +148,6 @@ const linkBackfillHelp = "For each torrent under the discovery label, finds the 
 	"cannot starve the rest), include_unsettled_relink, workers (default: CPUs, max 8). Torrents are " +
 	"hashed in bounded rounds; as the op's timeout nears a run admits no more, decides and writes what " +
 	"it examined, and reports deferred_by_deadline and next_start_after to continue from."
-
-func (p *Plugin) linkBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              linkBackfillOpID,
-		Preview:         sdk.PreviewSpec{Params: linkBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "deluge",
-		DisplayName:     "Link Deluge torrents to library files",
-		Description:     linkBackfillHelp,
-		ResumePolicy:    sdk.ResumeRestart, // idempotent: a linked row is skipped as already_linked
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  linkBackfillOpID,
-		Writes:          []sdk.Resource{sdk.ResBookFiles},
-		Permissions:     []auth.Permission{auth.PermIntegrationsManage},
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         4 * time.Hour,
-		Run:             p.runLinkBackfill,
-		// Manual only: no Schedule, no Triggers.
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-		},
-	}
-}
-
-// linkBackfillParams is the op's request body. DryRun is a *bool pair resolved
-// by opmode.ResolveDryRun, so an omitted mode is a preview.
-type linkBackfillParams struct {
-	DryRun      *bool  `json:"dry_run,omitempty"`
-	DryRunCamel *bool  `json:"dryRun,omitempty"`
-	Label       string `json:"label,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
-	Workers     int    `json:"workers,omitempty"`
-	// MaxHashedFiles bounds the torrent files one run hashes (linkHashBudget).
-	MaxHashedFiles int `json:"max_hashed_files,omitempty"`
-	// StartAfter is a torrent hash: the window order begins after it
-	// (linkOrder). A run that leaves torrents unexamined reports the hash to
-	// pass next as next_start_after.
-	StartAfter string `json:"start_after,omitempty"`
-	// IncludeUnsettledRelink writes the rows the relink hold-back would hold
-	// (held_for_relink). Opt-in: the default holds them.
-	IncludeUnsettledRelink bool `json:"include_unsettled_relink,omitempty"`
-}
 
 // linkTally counts outcomes across the run.
 //
@@ -1017,51 +967,6 @@ func linkBackfillCore(ctx context.Context, params linkBackfillCoreParams, env li
 		"provenance_unavailable", res.ProvenanceUnavailable)
 	newProgress(env.kindEnv, len(details)).Done(tally.summary(dry))
 	return res, nil
-}
-
-// runLinkBackfill is the v2 shell: HEAD's Run (params, the dry_run/dryRun
-// switch) over linkBackfillCore.
-func (p *Plugin) runLinkBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params linkBackfillParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("%s: decode params: %w", linkBackfillOpID, err)
-		}
-	}
-	dry, modeErr := opmode.ResolveDryRun(linkBackfillOpID, params.DryRun, params.DryRunCamel)
-	if modeErr != nil {
-		// ResolveDryRun pairs the error with true: the run previews, and the
-		// result's notes carry the error so the caller sees why.
-		reporter.Logger().Error("dry_run and dryRun disagree; previewing", "error", modeErr)
-	}
-	env := linkBackfillEnv{
-		kindEnv:      headEnvBase(reporter, !dry),
-		Store:        p.headStore(),
-		Writer:       p.headWriter(),
-		DefaultLabel: config.AppConfig.DelugeDiscoveryLabel,
-		Root:         config.AppConfig.RootDir,
-		Hash:         p.linkHash,
-		Now:          p.linkNow,
-		RoundFiles:   p.linkRoundFiles,
-		ModeErr:      modeErr,
-	}
-	if c := p.headClient(); c != nil {
-		env.Client = c
-	}
-	if p.store != nil {
-		if prov, ok := database.AsCapability[database.FileProvenanceStore](p.store); ok {
-			env.Prov = prov
-		}
-	}
-	_, err := linkBackfillCore(ctx, linkBackfillCoreParams{
-		Label:                  params.Label,
-		Limit:                  params.Limit,
-		Workers:                params.Workers,
-		MaxHashedFiles:         params.MaxHashedFiles,
-		StartAfter:             params.StartAfter,
-		IncludeUnsettledRelink: params.IncludeUnsettledRelink,
-	}, env)
-	return err
 }
 
 // prepare reads one listed torrent without I/O: its normalized hash and the

@@ -1,7 +1,7 @@
 // file: internal/books/cutover_flip_test.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: b94e07d2-6a1c-4c35-8d7f-2e0a5f3c9b18
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package books
 
@@ -16,6 +16,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m5"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
@@ -90,17 +92,21 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 	if !ok {
 		t.Fatalf("no %s in books' migrations", cutover.BooksIdentityLevelStepID)
 	}
+	// Spec.Level is the last level step's: books.level-3, the tasks flip being
+	// on for good since the F5-18 switch (TestTasksFlip_OnForGood pins it).
 	if lvl2.Version != booksLevelStepVersion+1 || lvl2.RaisesLevel != cutover.BooksIdentityLevel || lvl2.Compat != storage.Breaking ||
-		man.Storage.Level != cutover.BooksIdentityLevel {
+		man.Storage.Level != cutover.BooksTasksLevel {
 		t.Errorf("level-2 = %+v, Spec.Level %d; want version %d raising to %d Breaking, Level %d",
-			lvl2, man.Storage.Level, booksLevelStepVersion+1, cutover.BooksIdentityLevel, cutover.BooksIdentityLevel)
+			lvl2, man.Storage.Level, booksLevelStepVersion+1, cutover.BooksIdentityLevel, cutover.BooksTasksLevel)
 	}
 	if man.Cutover == nil {
 		t.Fatal("no Manifest.Cutover")
 	}
 	data := man.Cutover(shapeImporters())
-	if len(data) != 2 {
-		t.Fatalf("Manifest.Cutover = %d steps (%+v), want M2 then M3", len(data), data)
+	// M2 then M3, then the tasks flip's M4, its activity rewrite and M5
+	// (TestManifest_TasksFlipDeclaresM4UnderTheBooksOwner and the m4/m5 cells).
+	if len(data) < 2 {
+		t.Fatalf("Manifest.Cutover = %d steps (%+v), want M2 then M3 first", len(data), data)
 	}
 	m2Ref := storage.StepRef{Owner: cutover.BooksOwner, DataMigration: cutover.ConfigCutoverID}
 	if data[0].ID != cutover.ConfigCutoverID || data[0].Owner != cutover.BooksOwner ||
@@ -151,15 +157,22 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 	for _, k := range m3.SourceKeys() {
 		wantRetired[k] = true
 	}
+	// The tasks flip's retired claims (M4's operation families and moved
+	// setting: rows, M5's syslog:) are its own cells'; this one pins M2's and M3's.
+	for k := range retired {
+		if k == m5.Prefix || slices.Contains(m4.SourceKeys(), k) || slices.ContainsFunc(m4.SourcePrefixes(), func(p string) bool { return strings.HasPrefix(k, p) }) {
+			delete(retired, k)
+		}
+	}
 	if !maps.Equal(retired, wantRetired) {
 		t.Errorf("retired claims = %v, want exactly the four legacy secret rows and M3's Source %v", retired, wantRetired)
 	}
-	// The R1 steps are untouched and the two level steps come after them.
+	// The R1 steps are untouched and the three level steps come after them.
 	n := len(man.Storage.Migrations)
-	if n != len(database.BooksSpec(nil).Migrations)+2 || man.Storage.Migrations[n-2].Name != cutover.BooksCutoverLevelStepID ||
-		man.Storage.Migrations[n-1].Name != cutover.BooksIdentityLevelStepID {
-		t.Errorf("migrations = %d, last %q; want the R1 steps then %s and %s", n, man.Storage.Migrations[n-1].Name,
-			cutover.BooksCutoverLevelStepID, cutover.BooksIdentityLevelStepID)
+	if n != len(database.BooksSpec(nil).Migrations)+3 || man.Storage.Migrations[n-3].Name != cutover.BooksCutoverLevelStepID ||
+		man.Storage.Migrations[n-2].Name != cutover.BooksIdentityLevelStepID || man.Storage.Migrations[n-1].Name != cutover.BooksTasksLevelStepID {
+		t.Errorf("migrations = %d, last %q; want the R1 steps then %s, %s and %s", n, man.Storage.Migrations[n-1].Name,
+			cutover.BooksCutoverLevelStepID, cutover.BooksIdentityLevelStepID, cutover.BooksTasksLevelStepID)
 	}
 }
 
@@ -198,10 +211,14 @@ func TestManifest_EveryRegisteredCutoverStepHasAPreflight(t *testing.T) {
 // stage it (errNoIdentityImporters), and the cutover func records that and
 // returns no steps.
 func shapeImporters() module.Importers {
+	// Tasks and Log are M4's and M5's: the tasks flip is on for good, and
+	// NewFlip refuses those steps without them.
 	return module.Importers{
 		Auth:   shapeAuthImporter{},
 		Roles:  shapeRoleImporter{},
 		Legacy: func(storage.Owner) storage.Reader { return nil },
+		Tasks:  stampingImporter{},
+		Log:    shapeLogImporter{},
 	}
 }
 

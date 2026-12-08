@@ -1,7 +1,7 @@
 // file: internal/server/handlers/diagnostics.go
-// version: 1.31.2
+// version: 1.32.1
 // guid: 14e70c44-73ca-456a-bc67-8dc6ba6e5736
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 // DiagnosticsHandler hosts the diagnostics HTTP endpoints extracted from the
 // server package: ZIP export start/download, AI batch submit + results, applying
@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"log/slog"
 	"os"
 	"runtime/debug"
@@ -29,6 +28,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -61,17 +62,10 @@ type MergeService interface {
 
 // --- op param wrapper ---
 //
-// diagnosticsExportOpParams mirrors the unexported server-package type of the
-// same shape (server.diagnosticsExportOpParams in diagnostics_ops.go).
-// EnqueueOp json.Marshals params immediately and the op executor in package
-// server json.Unmarshals them back into its own copy, so the wire shape (JSON
-// tags) must stay byte-identical to the server-side definition even though the
-// Go types live in two packages.
-//
-// Because the two definitions are in different packages, the compiler cannot
-// check them against each other: dropping a field on one side and not the other
-// is a silent wire-shape drift, not a build error. legacy_op_id was dropped from
-// both on 2026-08-22.
+// diagnosticsExportOpParams is the body HEAD's registry start of the export
+// took. Under the tasks flip the start is core.diagnostics.export
+// (WithExportOnCore), which takes neither field: the interim backend writes
+// HEAD's "general" bundle.
 type diagnosticsExportOpParams struct {
 	Category    string `json:"category"`
 	Description string `json:"description"`
@@ -267,6 +261,54 @@ type DiagnosticsHandler struct {
 	// access reads an operation's free text the way the operation routes serve
 	// it (WithOpAccess); nil withholds text that could name a user.
 	access *opaccess.Repairs
+
+	// exportStarter and exportRuns are the export's start and run read under
+	// the tasks flip (WithExportOnCore): core.diagnostics.export runs, not
+	// HEAD's registry and op rows. nil keeps HEAD's.
+	exportStarter ExportStarter
+	exportRuns    ExportRuns
+
+	// coreRun reads an AI analysis run that is core's under the tasks flip
+	// (WithCoreRuns). Nil: v2 rows only.
+	coreRun CoreRunRow
+}
+
+// WithCoreRuns lets the AI results and apply routes answer for a core
+// diagnostics.ai-analyze run, whose id names no v2 row under the tasks flip.
+func (h *DiagnosticsHandler) WithCoreRuns(f CoreRunRow) *DiagnosticsHandler {
+	h.coreRun = f
+	return h
+}
+
+// aiRun is the AI analysis run opID: its v2 row, else under the tasks flip its
+// core run. A run of another definition is returned as is, for the caller's
+// DefID check.
+func (h *DiagnosticsHandler) aiRun(ctx context.Context, opID string) (*database.OperationV2Row, error) {
+	op, err := h.store.GetOperationV2(opID)
+	if err != nil || op != nil || h.coreRun == nil {
+		return op, err
+	}
+	return h.coreRun(ctx, opID, DiagnosticsAIDefID)
+}
+
+// ExportStarter starts the diagnostics export and returns the run's id.
+type ExportStarter interface {
+	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
+}
+
+// ExportRuns reads one export run as the HEAD op row DownloadExport judges:
+// DefID DiagnosticsExportDefID, a HEAD status, the actor, and once completed
+// the ExportResult as ResultData. (nil, nil) is no such export run.
+type ExportRuns interface {
+	ExportRun(ctx context.Context, id string) (*database.OperationV2Row, error)
+}
+
+// WithExportOnCore moves the export's start and run read onto core's runs
+// (F5-18 step 4a): HEAD's diagnostics.export definition is deleted under the
+// tasks flip, and its op rows are not written there.
+func (h *DiagnosticsHandler) WithExportOnCore(start ExportStarter, runs ExportRuns) *DiagnosticsHandler {
+	h.exportStarter, h.exportRuns = start, runs
+	return h
 }
 
 // WithDownloadCheck wires the per-row scope check of DownloadExport. It is
@@ -359,7 +401,11 @@ func (h *DiagnosticsHandler) StartExport(c *gin.Context) {
 	// A start the definition refuses (no account to build the export for) is a
 	// 409 with its reason, made by the registry for every route that starts the
 	// export, not here.
-	opID, enqErr := h.registry.EnqueueOp(c.Request.Context(), DiagnosticsExportDefID, params, opts...)
+	var starter ExportStarter = h.registry
+	if h.exportStarter != nil {
+		starter = h.exportStarter
+	}
+	opID, enqErr := starter.EnqueueOp(c.Request.Context(), DiagnosticsExportDefID, params, opts...)
 	if enqErr != nil {
 		servermiddleware.RespondEnqueueError(c, "failed to enqueue diagnostics export", enqErr)
 		return
@@ -384,7 +430,13 @@ func (h *DiagnosticsHandler) DownloadExport(c *gin.Context) {
 	// Reads the v2 row, because that is where ExportDiagnostics' op now lives and
 	// where its Run stores the zip path (via ReporterSetResult). The id in the URL
 	// came from EnqueueOp, so looking it up as a legacy row would always 404.
-	op, err := store.GetOperationV2(opID)
+	var op *database.OperationV2Row
+	var err error
+	if h.exportRuns != nil {
+		op, err = h.exportRuns.ExportRun(c.Request.Context(), opID)
+	} else {
+		op, err = store.GetOperationV2(opID)
+	}
 	if err != nil {
 		// Split from the not-found case deliberately. GetOperationV2 returns
 		// (nil, nil) for an absent row, so a non-nil error here is a store
@@ -525,7 +577,7 @@ func (h *DiagnosticsHandler) GetAIResults(c *gin.Context) {
 		return
 	}
 
-	op, err := store.GetOperationV2(opID)
+	op, err := h.aiRun(c.Request.Context(), opID)
 	if err != nil {
 		// A store failure is not "no such analysis": reporting it as a 404 tells
 		// the caller their analysis never existed and logs nothing.
@@ -600,7 +652,7 @@ func (h *DiagnosticsHandler) ApplySuggestions(c *gin.Context) {
 		return
 	}
 
-	op, err := store.GetOperationV2(req.OperationID)
+	op, err := h.aiRun(c.Request.Context(), req.OperationID)
 	if err != nil {
 		httputil.InternalError(c, "failed to load analysis operation", err)
 		return

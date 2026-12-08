@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/kinds_cores_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5d0c1f64-7a3b-4e29-9a54-c8b6e2f47d10
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -18,8 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -141,7 +142,7 @@ func runCentralizeHEAD(t *testing.T, f *cenFixture, protected []string) cenOutco
 	setGlobals(t, f.root, "lbl", false, protected)
 	st := newCenStore(f)
 	rep := &parityReporter{}
-	err := (&Plugin{store: st.mock()}).runCentralization(context.Background(), nil, rep)
+	err := (&headPlugin{store: st.mock()}).runCentralization(context.Background(), nil, rep)
 	out := st.outcome(err, rep.lastMsg())
 	out.totals = rep.totals()
 	return out
@@ -258,7 +259,7 @@ func TestDelugeCores_CentralizeNothingPending(t *testing.T) {
 func TestDelugeCores_CentralizeListError(t *testing.T) {
 	setGlobals(t, t.TempDir(), "lbl", false, nil)
 	m := &database.MockStore{GetBookFilesNeedingDelugeImportCoreFunc: func() ([]database.BookFileCore, error) { return nil, errors.New("scan failed") }}
-	headErr := (&Plugin{store: m}).runCentralization(context.Background(), nil, &parityReporter{})
+	headErr := (&headPlugin{store: m}).runCentralization(context.Background(), nil, &parityReporter{})
 	require.EqualError(t, headErr, "load deluge-pending book files: scan failed")
 
 	poisonGlobals(t)
@@ -283,7 +284,7 @@ func TestDelugeCores_CentralizeCheckpointParity(t *testing.T) {
 	fh := newCenFixture(t, "Year One.mp3", "Hush.mp3", "Long Halloween.mp3")
 	setGlobals(t, fh.root, "lbl", false, nil)
 	hr := &parityReporter{}
-	require.NoError(t, (&Plugin{store: newCenStore(fh).mock()}).runCentralization(context.Background(), nil, hr))
+	require.NoError(t, (&headPlugin{store: newCenStore(fh).mock()}).runCentralization(context.Background(), nil, hr))
 	var head centralizationCheckpoint
 	require.NoError(t, json.Unmarshal(hr.lastCheckpoint(), &head))
 	require.Equal(t, centralizationCheckpoint{Completed: 3, Total: 3}, head)
@@ -333,7 +334,7 @@ func TestDelugeCores_CentralizeRetiredReaderUnavailableFailsClosed(t *testing.T)
 	setGlobals(t, f.root, "lbl", false, nil)
 	st := newCenStore(f)
 	rep := &parityReporter{}
-	err := (&Plugin{store: noRetiredStore{st.mock()}}).runCentralization(context.Background(), nil, rep)
+	err := (&headPlugin{store: noRetiredStore{st.mock()}}).runCentralization(context.Background(), nil, rep)
 	require.NoError(t, err)
 	require.Contains(t, rep.lastMsg(), "0 succeeded")
 	require.Contains(t, rep.lastMsg(), "1 errors")
@@ -397,7 +398,7 @@ func TestDelugeCores_CentralizeGroupsRunConcurrently(t *testing.T) {
 			require.NoError(t, err)
 		} else {
 			setGlobals(t, f.root, "lbl", false, nil)
-			require.NoError(t, (&Plugin{store: m}).runCentralization(context.Background(), nil, &parityReporter{}))
+			require.NoError(t, (&headPlugin{store: m}).runCentralization(context.Background(), nil, &parityReporter{}))
 		}
 		return maxInFlight.Load()
 	}
@@ -522,7 +523,7 @@ func TestDelugeCores_CentralizeCancelMidRun(t *testing.T) {
 			_, _, err = runKindCtx(t, ctx, def, tasks.ModeLive, &sentinelWriter{}, "")
 		} else {
 			setGlobals(t, f.root, "lbl", false, nil)
-			err = (&Plugin{store: m}).runCentralization(ctx, nil, &parityReporter{})
+			err = (&headPlugin{store: m}).runCentralization(ctx, nil, &parityReporter{})
 		}
 		require.ErrorIs(t, err, context.Canceled)
 		return calls.Load(), err.Error()
@@ -562,7 +563,7 @@ func TestDelugeCores_CentralizeLogsReachTheRun(t *testing.T) {
 	f := newCenFixture(t, "Year One.mp3")
 	setGlobals(t, f.root, "lbl", false, nil)
 	rep := &parityReporter{}
-	require.NoError(t, (&Plugin{store: newCenStore(f).mock()}).runCentralization(context.Background(), nil, rep))
+	require.NoError(t, (&headPlugin{store: newCenStore(f).mock()}).runCentralization(context.Background(), nil, rep))
 	require.Contains(t, rep.logged(), "deluge centralization complete")
 
 	f2 := newCenFixture(t, "Year One.mp3")

@@ -1,7 +1,7 @@
 // file: internal/server/server_lifecycle.go
-// version: 4.71.0
+// version: 4.75.0
 // guid: 2f98675b-61e1-45a0-94e9-e7fdeb8f273e
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package server
 
@@ -32,7 +32,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
-	"github.com/falkcorp/audiobook-organizer/internal/opscatalog"
 	"github.com/falkcorp/audiobook-organizer/internal/realtime"
 	"github.com/falkcorp/audiobook-organizer/internal/remux"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -71,39 +70,6 @@ func (s *Server) opRegistrationGate() error {
 	}
 	return fmt.Errorf("operation registration failed for %d op(s), refusing to start: %w",
 		len(s.opRegistrationErrs), errors.Join(s.opRegistrationErrs...))
-}
-
-// opCatalogGate is the startup op-catalog check (05-PR7). It runs after
-// container.Start, because the service-registry plugins register their ops
-// from PostInit and opRegistrationGate, which runs first, cannot see them.
-//
-// It validates the whole live catalog (every v2 def wrapped by
-// registry.FromV2, every native def as registered) with
-// opscatalog.ValidateCatalog and resolves every line of the embedded op-ID
-// ledger. A ledger ID resolves when it is a live def or alias, a def or
-// FormerID of a plugin's static OperationDefs() list, a native bundle def
-// built with zero Deps, or a tombstone. The static lists are what let a
-// correctly configured server with no Deluge client (so no Deluge ops in its
-// live registry) start; an ID in none of them is a renamed op without an
-// alias, and the server refuses to start rather than strand every stored row
-// that carries it.
-func (s *Server) opCatalogGate() error {
-	return s.checkOpCatalog(opscatalog.ParseLedger(embeddedOpLedger))
-}
-
-// checkOpCatalog is opCatalogGate with the ledger as a parameter, so a test
-// can inject one.
-func (s *Server) checkOpCatalog(ledger []string) error {
-	if s.opRegistry == nil {
-		return errors.New("op catalog check: no operations registry, refusing to start")
-	}
-	reg := s.opRegistry
-	u := opscatalog.BuildUniverse(reg.ActiveDefs(), reg.Aliases(),
-		opscatalog.StaticPluginDefs(), opscatalog.Bundles(opscatalog.Deps{}))
-	if err := opscatalog.ValidateCatalog(reg.Catalog(), u, ledger); err != nil {
-		return fmt.Errorf("op catalog check failed, refusing to start: %w", err)
-	}
-	return nil
 }
 
 // startSearchIndexing switches search indexing live once the Bleve index is
@@ -717,13 +683,6 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 		}
 	}
 
-	// The second registry gate: the whole catalog and the op-ID ledger,
-	// once PostInit has registered the service-registry plugins' ops.
-	if err := steps.Run("opCatalogGate", s.opCatalogGate); err != nil {
-		s.flushDeferredActivity()
-		return err
-	}
-
 	// Delete what the removed iTunes write-back left in the store (its
 	// durable queue, held removes, status and outbox rows). Idempotent: once
 	// they are gone this is one empty scan per prefix.
@@ -770,6 +729,15 @@ func (s *Server) startScheduler(stopping func() bool, shutdown chan struct{}, ba
 	// fails here is skipped and reported; the rest still schedule.
 	if err := ts.RegisterSchedules(s.opRegistry.Catalog()); err != nil {
 		lifecycleLog.Warn("ops.Schedule registration: %v", err)
+	}
+	if s.opRegistry != nil && s.opRegistry.TasksOnCore() {
+		// Core's scheduler fires the native kinds (WithTasksOnCore): HEAD's is
+		// built for its read routes (the Scheduled tasks page and the window
+		// status, until step 5 re-points them at core's schedules) and never
+		// started, so it fires nothing. A run-now through it reaches EnqueueOp,
+		// which forwards to core.
+		lifecycleLog.Info("HEAD's task scheduler is not started: the tasks flip runs every schedule on core")
+		return !stopping()
 	}
 	if stopping() {
 		return false
@@ -2246,7 +2214,14 @@ func (s *Server) startBackfills() {
 	// progress, can be cancelled, and wait for the memdb warmup in the
 	// registry's dispatcher (D44). See enqueueBootOps for the list and for
 	// how shutdown still drains them before the store closes.
-	if s.opRegistry == nil {
+	//
+	// Under the tasks flip the books schedules start the boot ops on core
+	// (OnStartWhen over ScheduleHooks.BootStart), and acoustid.backfill's
+	// schedule fires on start when maintenance.acoustid_backfill is on.
+	bootOnCore := s.opRegistry != nil && s.opRegistry.TasksOnCore()
+	if bootOnCore {
+		lifecycleLog.Info("startup: the boot ops and acoustid.backfill start from core's schedules (tasks flip)")
+	} else if s.opRegistry == nil {
 		lifecycleLog.Warn("startup: no operations registry; the boot ops were not enqueued: the one-time " +
 			"backfills, the every-boot opchange_by_book index ensure and activity filter-index reconcile, and " +
 			"the book_atpath index build, so GetBookChanges, the activity filters and LiveBookIDsAtPath " +
@@ -2284,7 +2259,7 @@ func (s *Server) startBackfills() {
 	// respect the flag. A direct EnqueueOp("acoustid.backfill") via the ops API stays
 	// ungated — that is the deliberate opt-in path.
 	go func() {
-		if err := s.bgCtx.Err(); err != nil {
+		if err := s.bgCtx.Err(); err != nil || bootOnCore {
 			return
 		}
 		if !s.life.startConfig.acoustIDBackfill {
@@ -2520,6 +2495,45 @@ type bootOp struct {
 	// paramsFor, when set, picks the params for this boot (and a note for the
 	// log line when it departs from params) instead of the static params.
 	paramsFor func(checks bootOpChecks) (params map[string]any, note string)
+}
+
+// BootOpDefIDs lists HEAD's boot ops (bootOps), in their order.
+func BootOpDefIDs() []string {
+	out := make([]string, len(bootOps))
+	for i, op := range bootOps {
+		out[i] = op.id
+	}
+	return out
+}
+
+// bootStart is ScheduleHooks.BootStart: enqueueBootOps' decision for one op,
+// over this server's checks (the done flags and the activity sentinel). The
+// interrupted_ask check is the caller's (core's awaiting_decision run). An
+// unknown def is not started.
+func (s *Server) bootStart(defID string) (map[string]any, bool) {
+	checks := bootOpChecks{settingTrue: func(key string) bool {
+		st, err := s.Ops().GetSetting(key)
+		return err == nil && st != nil && st.Value == "true"
+	}}
+	checks.filterIndexDone = s.activityFilterIndexDoneCheck()
+	for _, op := range bootOps {
+		if op.id != defID {
+			continue
+		}
+		if len(op.skipWhenAllSet) > 0 && allSet(op.skipWhenAllSet, checks.settingTrue) {
+			lifecycleLog.Debug("startup: not starting %s: its done flags are set, so it would do nothing", op.id)
+			return nil, false
+		}
+		params := op.params
+		if op.paramsFor != nil {
+			var note string
+			if params, note = op.paramsFor(checks); note != "" {
+				lifecycleLog.Info("startup: starting %s with params %s: %s", op.id, bootParamsJSON(params), note)
+			}
+		}
+		return params, true
+	}
+	return nil, false
 }
 
 // activityFilterIndexDoneCheck is bootOpChecks.filterIndexDone for this server:
@@ -3232,7 +3246,11 @@ func (s *Server) setupRoutes() error {
 	}
 	protectedV3 := apiV3.Group("")
 	protectedV3.Use(authMiddleware)
-	s.wireOpsV3Routes(protectedV3)
+	// Under the tasks flip core's /api/core/v1/tasks routes replace every v3
+	// ops route (routesDeletedAtTheTasksFlip), so none is registered.
+	if s.tasksOnCore == nil {
+		s.wireOpsV3Routes(protectedV3)
+	}
 
 	// Serve static files (React frontend)
 	// Implementation is in static_embed.go or static_nonembed.go depending on build tags

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/repairs_replan_after_apply_test.go
-// version: 1.2.4
+// version: 1.2.5
 // guid: 5e2a7c91-3b48-4d06-9f1e-84c0a6d2b735
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -59,7 +59,7 @@ func (*refreshFixer) Title() string       { return "Refresh fixture" }
 func (*refreshFixer) Description() string { return "test" }
 func (*refreshFixer) Meta() repairs.Meta  { return repairs.Meta{} }
 
-func (f *refreshFixer) Plan(_ context.Context, params json.RawMessage, _ registry.Reporter) ([]repairs.Row, error) {
+func (f *refreshFixer) Plan(_ context.Context, params json.RawMessage, _ repairs.Reporter) ([]repairs.Row, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.params = append(f.params, params)
@@ -75,7 +75,7 @@ func (f *refreshFixer) Plan(_ context.Context, params json.RawMessage, _ registr
 	return rows, nil
 }
 
-func (f *refreshFixer) Replan(_ context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *refreshFixer) Replan(_ context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	if f.beforeReplan != nil {
 		f.beforeReplan(planned.RowID)
 	}
