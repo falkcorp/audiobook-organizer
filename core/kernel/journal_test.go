@@ -1,13 +1,14 @@
 // file: core/kernel/journal_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 1e6c3a8d-52f7-4b09-9d4e-8a7f2c61b0e5
-// last-edited: 2026-12-07
+// last-edited: 2026-12-08
 
 package kernel
 
 import (
 	"bytes"
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -97,10 +98,5 @@ func TestJournal_OffWithoutTheSwitch(t *testing.T) {
 }
 
 func contains(s []string, v string) bool {
-	for _, x := range s {
-		if x == v {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s, v)
 }
