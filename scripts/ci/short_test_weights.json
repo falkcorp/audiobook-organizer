@@ -62,5 +62,5 @@
   "internal/transcribe": 146,
   "internal/undo": 229,
   "internal/versions": 45,
-  "pkg/ops/opstest": 80
+  "pkg/ops/opstest": 347
 }
