@@ -10,7 +10,12 @@
   (`books.jsonl`, `authors.json`, `series.json`, `batch.jsonl`), `books.logs`,
   `books.operations`, `books.versions`, `books.itunes` and
   `books.missing_fields`. Locations under the library root are written
-  `<root:library>`, any other `<path>`.
+  `<root:library>`, any other `<path>`. The directory is created by the first
+  export, not at startup.
+- The Diagnostics page's Error Analysis, Deduplication and Metadata Quality
+  cards now export their category's sections. Before, the page's category ids
+  (`errors`, `dedup`, `metadata`) never matched the server's names, so those
+  three cards got the same files as no category at all.
 - What a bundle shows is unchanged: operation rows, core runs and log lines are
   narrowed to what the person who started it may read, exactly as before
   (Repairs runs by fixer permission, user data, requester scopes and free text

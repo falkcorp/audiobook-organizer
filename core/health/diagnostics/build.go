@@ -111,9 +111,10 @@ const (
 
 // Config builds an Exporter.
 type Config struct {
-	// Root is the os.Root on core.diagnostics.dir. Every path the bundle
-	// touches goes through it, so none can escape.
-	Root *os.Root
+	// Root is core.diagnostics.dir, opened (and created) when a run writes
+	// its bundle, never at boot. Every path the bundle touches goes through
+	// its os.Root, so none can escape.
+	Root *Dir
 	// ViewerFor resolves the permissions of the run's actor as they are when
 	// the run starts. It receives the actor the executor stamped on the run
 	// (tasks.Actor: the person and AuthMethod, never read from the params), not
@@ -394,7 +395,12 @@ func (e *Exporter) Build(ctx context.Context, runID string, actor tasks.Actor, p
 	}
 
 	tmp, final := runID+".zip.tmp", BundleFile(runID)
-	f, err := e.cfg.Root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	root, err := e.cfg.Root.Create()
+	if err != nil {
+		e.countBundle("error")
+		return ExportResult{}, err
+	}
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		e.countBundle("error")
 		return ExportResult{}, fmt.Errorf("diagnostics: create %s: %w", tmp, err)
@@ -404,7 +410,7 @@ func (e *Exporter) Build(ctx context.Context, runID string, actor tasks.Actor, p
 		if !finished {
 			// The run already failed with err; a file that will not close or
 			// will not go is reported beside it, never instead of it.
-			err = errors.Join(err, f.Close(), e.cfg.Root.Remove(tmp))
+			err = errors.Join(err, f.Close(), root.Remove(tmp))
 			e.countBundle("error")
 		}
 	}()
@@ -464,7 +470,7 @@ func (e *Exporter) Build(ctx context.Context, runID string, actor tasks.Actor, p
 	if err := f.Close(); err != nil {
 		return ExportResult{}, fmt.Errorf("diagnostics: close zip: %w", err)
 	}
-	if err := e.cfg.Root.Rename(tmp, final); err != nil {
+	if err := root.Rename(tmp, final); err != nil {
 		return ExportResult{}, fmt.Errorf("diagnostics: publish zip: %w", err)
 	}
 	finished = true

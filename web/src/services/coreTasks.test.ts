@@ -195,13 +195,22 @@ describe('diagnostics bundle', () => {
     const { calls } = stubCoreFetch({
       'POST /diagnostics': coreJson({ run_id: 'run-hush' }, 202),
     });
-    expect(await startDiagnostics('error_analysis')).toBe('run-hush');
+    expect(await startDiagnostics('errors')).toBe('run-hush');
     expect(calls[0]!.body).toEqual({
-      sections: [...DIAGNOSTICS_SECTIONS_OF_CATEGORY.error_analysis!],
+      sections: [...DIAGNOSTICS_SECTIONS_OF_CATEGORY.errors!],
     });
-    expect(DIAGNOSTICS_SECTIONS_OF_CATEGORY.error_analysis).toEqual(
+    expect(DIAGNOSTICS_SECTIONS_OF_CATEGORY.errors).toEqual(
       expect.arrayContaining(['books.logs', 'books.operations'])
     );
+  });
+
+  it("keys the categories by the diagnostics page's ids", () => {
+    expect(Object.keys(DIAGNOSTICS_SECTIONS_OF_CATEGORY).sort()).toEqual([
+      'dedup',
+      'errors',
+      'general',
+      'metadata',
+    ]);
   });
 
   it('starts every section for general and for an unknown category', async () => {

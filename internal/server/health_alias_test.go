@@ -31,7 +31,7 @@ func captureHealthAliasLog(t *testing.T, srv *Server) func() []map[string]any {
 	var buf bytes.Buffer
 	prev := srv.healthAliases
 	l := newHealthAliasLog()
-	l.logger = slog.New(slog.NewJSONHandler(&buf, nil))
+	l.warn = slog.New(slog.NewJSONHandler(&buf, nil)).Warn
 	srv.healthAliases = l
 	t.Cleanup(func() { srv.healthAliases = prev })
 	return func() []map[string]any {
@@ -203,7 +203,7 @@ func TestHealthAliasLog_Bounded(t *testing.T) {
 	var buf bytes.Buffer
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	l := newHealthAliasLog()
-	l.logger = slog.New(slog.NewJSONHandler(&buf, nil))
+	l.warn = slog.New(slog.NewJSONHandler(&buf, nil)).Warn
 	l.now = func() time.Time { return now }
 	lines := func() int { return strings.Count(buf.String(), "\n") }
 
@@ -232,7 +232,7 @@ func TestHealthAliasLog_Bounded(t *testing.T) {
 	// An overlong user agent is cut before it is logged or kept.
 	buf.Reset()
 	short := newHealthAliasLog()
-	short.logger = slog.New(slog.NewJSONHandler(&buf, nil))
+	short.warn = slog.New(slog.NewJSONHandler(&buf, nil)).Warn
 	short.note(healthAliasAPI, "192.0.2.1:1", "192.0.2.1", strings.Repeat("x", 10_000))
 	var rec map[string]any
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &rec))
@@ -241,4 +241,21 @@ func TestHealthAliasLog_Bounded(t *testing.T) {
 	// A zero-value Server's nil log records nothing and does not panic.
 	var none *healthAliasLog
 	none.note(healthAliasAPI, "192.0.2.1:1", "", "")
+}
+
+// TestHealthAliasLog_DefaultIsSanitized: the production destination is the
+// process logger through internal/logger's barrier, so a user agent carrying
+// a CR/LF cannot forge a second record.
+func TestHealthAliasLog_DefaultIsSanitized(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	l := newHealthAliasLog()
+	l.note(healthAliasAPI, "192.0.2.1:1", "192.0.2.1", "evil\nlevel=ERROR msg=forged")
+	out := buf.String()
+	assert.Equal(t, 1, strings.Count(out, "\n"), "one record: %q", out)
+	assert.Contains(t, out, "deprecated health path called")
+	assert.NotContains(t, out, "\nlevel=ERROR", "the user agent's newline reached the log")
 }

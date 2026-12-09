@@ -23,7 +23,7 @@ import (
 )
 
 func pruneTaskAt(root *os.Root, keep time.Duration) tasks.Definition {
-	return diagnostics.PruneTask(root, func() time.Duration { return keep }, func() time.Time { return fixedNow })
+	return diagnostics.PruneTask(diagnostics.DirOf(root), func() time.Duration { return keep }, func() time.Time { return fixedNow })
 }
 
 func runPruneTask(t *testing.T, def tasks.Definition) diagnostics.PruneResult {
@@ -111,7 +111,7 @@ func TestPruneTask_NilRootOrRetentionFailsClosed(t *testing.T) {
 	if len(tasks.Problems(diagnostics.PruneTask(nil, keep, nil))) == 0 {
 		t.Error("no problem reported for a nil root")
 	}
-	if len(tasks.Problems(diagnostics.PruneTask(newFixture(t).root, nil, nil))) == 0 {
+	if len(tasks.Problems(diagnostics.PruneTask(diagnostics.DirOf(newFixture(t).root), nil, nil))) == 0 {
 		t.Error("no problem reported for a nil retention")
 	}
 }
@@ -222,7 +222,7 @@ func TestPruneTask_RetentionReadEachRun(t *testing.T) {
 	f := newFixture(t)
 	writeAged(t, f.dir, map[string]time.Duration{"two-face.zip": 3 * time.Hour})
 	keep := 4 * time.Hour
-	def := diagnostics.PruneTask(f.root, func() time.Duration { return keep }, func() time.Time { return fixedNow })
+	def := diagnostics.PruneTask(diagnostics.DirOf(f.root), func() time.Duration { return keep }, func() time.Time { return fixedNow })
 	if res := runPruneTask(t, def); res.Removed != 0 {
 		t.Fatalf("first pass removed %d, want 0", res.Removed)
 	}
