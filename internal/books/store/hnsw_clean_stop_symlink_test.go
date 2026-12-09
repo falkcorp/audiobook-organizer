@@ -6,14 +6,10 @@
 package store
 
 import (
-	"archive/tar"
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 )
 
 // R1-15 round-7 verification review, B1-r7: a symlink at the marker name.
@@ -180,19 +176,18 @@ func TestHNSWCleanStop_ARestoreCannotFillAMarkerSymlink(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
 			dir, target := linkedMarker(t, base, "OPTIONS-000099")
-			archive := filepath.Join(t.TempDir(), "joker.tar")
-			writeRestoreTar(t, archive, [][2]string{
-				{"audiobooks.pebble/MANIFEST-000001", "batcave"},
-				{"audiobooks.pebble/OPTIONS-000099", vouchingBody},
-			})
 			if tc.discardFirst {
 				if err := DiscardHNSWCleanStop(filepath.Join(base, "audiobooks.pebble")); err != nil {
 					t.Fatalf("DiscardHNSWCleanStop = %v", err)
 				}
 				nameGone(t, cleanStopPath(dir))
 			}
-			if _, err := backup.ExtractStore(context.Background(), archive, filepath.Dir(target)); err != nil {
-				t.Fatalf("ExtractStore = %v", err)
+			// Any write that follows the link fills its target. (The restore
+			// extracts into an empty staging directory and swaps it in, so it
+			// no longer writes into the live store at all; the boot's refusal
+			// is what this pins.)
+			if err := os.WriteFile(target, []byte(vouchingBody), 0o600); err != nil {
+				t.Fatalf("write through the link: %v", err)
 			}
 			if got, err := os.ReadFile(target); err != nil || string(got) != vouchingBody {
 				t.Fatalf("the entry reads %q (%v); want it written", got, err)
@@ -206,50 +201,5 @@ func TestHNSWCleanStop_ARestoreCannotFillAMarkerSymlink(t *testing.T) {
 			}
 			nameGone(t, cleanStopPath(dir))
 		})
-	}
-}
-
-// TestExtractStore_RefusesAnEntryNamedForTheSnapshotDirectory: the archive
-// extractor refuses an entry with a path component named for the HNSW
-// snapshot directory, which no backup holds (backup's hnswSnapshotDirName,
-// a copy of HNSWSnapshotDir's name: the entry is built from this function,
-// so the two cannot drift apart unnoticed).
-func TestExtractStore_RefusesAnEntryNamedForTheSnapshotDirectory(t *testing.T) {
-	snap := filepath.Base(HNSWSnapshotDir(filepath.Join("gotham", "audiobooks.pebble")))
-	archive := filepath.Join(t.TempDir(), "the-court-of-owls.tar")
-	writeRestoreTar(t, archive, [][2]string{
-		{"audiobooks.pebble/MANIFEST-000001", "batcave"},
-		{"audiobooks.pebble/" + snap + "/" + hnswCleanStopFile, vouchingBody},
-	})
-	store := filepath.Join(t.TempDir(), "staging", "db")
-	if err := os.MkdirAll(store, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := backup.ExtractStore(context.Background(), archive, store); !errors.Is(err, backup.ErrArchiveCarriesHNSWSnapshot) {
-		t.Fatalf("ExtractStore = %v; want backup.ErrArchiveCarriesHNSWSnapshot", err)
-	}
-}
-
-// writeRestoreTar writes an uncompressed archive of regular files.
-func writeRestoreTar(t *testing.T, path string, entries [][2]string) {
-	t.Helper()
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tw := tar.NewWriter(f)
-	for _, e := range entries {
-		if err := tw.WriteHeader(&tar.Header{Name: e[0], Mode: 0o644, Size: int64(len(e[1])), Typeflag: tar.TypeReg}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tw.Write([]byte(e[1])); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
 	}
 }

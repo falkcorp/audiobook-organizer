@@ -12,10 +12,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
+	corebackup "github.com/falkcorp/mediacore/backup"
 )
 
 // A decision made today must come back from tomorrow's backup: the backup
@@ -44,13 +44,14 @@ func TestBackupRoundTrip_DecisionsSurvive(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, kv.Close())
 
-	// The live restore's extractor (backup.StageRestore stages with it): the
-	// archive's sidecar is checked, and the store lands in an empty directory.
+	// The restore's extractor (core's backup.ExtractStore, which both the
+	// staged and the offline restore use): the archive's sidecar is checked,
+	// and the store lands in an empty directory.
 	restoredDir := filepath.Join(t.TempDir(), "audiobooks.pebble")
 	require.NoError(t, os.Mkdir(restoredDir, 0o700))
-	sum, err := backup.ExtractStore(t.Context(), info.Path, restoredDir)
+	id, err := corebackup.ExtractStore(t.Context(), info.Path, restoredDir)
 	require.NoError(t, err)
-	require.Equal(t, info.Checksum, sum)
+	require.Equal(t, string(corebackup.LegacyArchiveID(filepath.Base(info.Path), info.Checksum)), id)
 
 	restored, err := database.NewPebbleStore(restoredDir)
 	require.NoError(t, err)
