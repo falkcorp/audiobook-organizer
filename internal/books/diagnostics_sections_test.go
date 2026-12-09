@@ -72,11 +72,11 @@ func TestDiagnosticsSections_NoNarrowingAtomIsSensitive(t *testing.T) {
 // The library root is the configured root_dir, named "library"; none when it
 // is unset.
 func TestDiagnosticsRoots_TheLibraryRoot(t *testing.T) {
-	orig := config.AppConfig.RootDir
-	t.Cleanup(func() { config.AppConfig.RootDir = orig })
-	config.AppConfig.RootDir = ""
+	orig := config.Snapshot().RootDir
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = orig }) })
+	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
 	assert.Empty(t, diagnosticsRoots())
-	config.AppConfig.RootDir = "/srv/gotham/audiobooks"
+	config.SetForTest(func(c *config.Config) { c.RootDir = "/srv/gotham/audiobooks" })
 	assert.Equal(t, []coredx.PathRoot{{Name: "library", Path: "/srv/gotham/audiobooks"}}, diagnosticsRoots())
 }
 

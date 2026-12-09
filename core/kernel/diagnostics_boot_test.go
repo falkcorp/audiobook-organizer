@@ -7,6 +7,8 @@ package kernel
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,7 +55,7 @@ func TestDiagnosticsBoot_NativeExporterAndPrune(t *testing.T) {
 			t.Errorf("%s is not registered: %v", want, kinds)
 		}
 	}
-	if k.diag == nil || k.diag.exp == nil || k.diag.root == nil {
+	if k.diag == nil || k.diag.exp == nil || k.diag.dir == nil {
 		t.Fatalf("the diagnostics wiring is incomplete: %+v", k.diag)
 	}
 	if got, want := k.diag.exp.SectionNames(), []string{"core.system", "core.build", "core.health", "alfred.cave"}; !slices.Equal(got, want) {
@@ -62,7 +64,17 @@ func TestDiagnosticsBoot_NativeExporterAndPrune(t *testing.T) {
 	if rootsAsked != 2 {
 		t.Errorf("the library roots were asked %d times, want once for the routes and once for the exporter", rootsAsked)
 	}
+	// The boot creates nothing (COR10-7): the first export does, 0700.
 	dir := filepath.Join(filepath.Dir(h.db), "diagnostics")
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the boot touched core.diagnostics.dir %s: %v", dir, err)
+	}
+	if _, err := k.diag.dir.Open(); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Open created or found %s: %v", dir, err)
+	}
+	if _, err := k.diag.dir.Create(); err != nil {
+		t.Fatalf("Create %s: %v", dir, err)
+	}
 	fi, err := os.Stat(dir)
 	if err != nil || !fi.IsDir() {
 		t.Fatalf("core.diagnostics.dir %s: %v", dir, err)

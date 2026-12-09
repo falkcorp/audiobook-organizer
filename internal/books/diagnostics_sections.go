@@ -59,8 +59,9 @@ const libraryRootName = "library"
 // root (config root_dir), read when the kernel asks. Every other location,
 // import paths included, is written "<path>": the safe side.
 func diagnosticsRoots() []coredx.PathRoot {
-	if config.AppConfig.RootDir == "" {
+	root := config.Snapshot().RootDir // one read: the test and the value agree
+	if root == "" {
 		return nil
 	}
-	return []coredx.PathRoot{{Name: libraryRootName, Path: config.AppConfig.RootDir}}
+	return []coredx.PathRoot{{Name: libraryRootName, Path: root}}
 }

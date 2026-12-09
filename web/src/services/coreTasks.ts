@@ -541,15 +541,19 @@ export async function decideRun(
 // --- diagnostics bundle (core.diagnostics.export, F8-04a) ---------------------
 
 /**
- * The sections of core's diagnostics bundle each of HEAD's export categories
- * names. "general" names none: every section the caller may read. The books
+ * The sections of core's diagnostics bundle each export category names, keyed
+ * by the ids the diagnostics page sends (AIDiagnosticsWidget's categories).
+ * HEAD's server named them error_analysis, deduplication and metadata_quality
+ * while the page sent errors, dedup and metadata, so on HEAD those three cards
+ * never got their category's files; here each gets its sections. "general"
+ * names none: every section the caller may read. The books
  * sections are internal/diagnostics/sections.go's; the core ones are what the
  * kernel always writes (system, build, health). A section the server does not
  * have fails the run, so this lists only sections that always exist.
  */
 export const DIAGNOSTICS_SECTIONS_OF_CATEGORY: Readonly<Record<string, readonly string[]>> = {
   general: [],
-  error_analysis: [
+  errors: [
     'core.system',
     'core.build',
     'core.health',
@@ -558,7 +562,7 @@ export const DIAGNOSTICS_SECTIONS_OF_CATEGORY: Readonly<Record<string, readonly 
     'books.logs',
     'books.operations',
   ],
-  deduplication: [
+  dedup: [
     'core.system',
     'core.build',
     'core.health',
@@ -567,7 +571,7 @@ export const DIAGNOSTICS_SECTIONS_OF_CATEGORY: Readonly<Record<string, readonly 
     'books.versions',
     'books.itunes',
   ],
-  metadata_quality: [
+  metadata: [
     'core.system',
     'core.build',
     'core.health',

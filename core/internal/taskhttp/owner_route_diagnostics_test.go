@@ -28,7 +28,7 @@ func exportDefinition(t *testing.T) tasks.Definition {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = root.Close() })
-	e, err := diagnostics.New(diagnostics.Config{Root: root, ViewerFor: func(context.Context, tasks.Actor) (diagnostics.Viewer, error) {
+	e, err := diagnostics.New(diagnostics.Config{Root: diagnostics.DirOf(root), ViewerFor: func(context.Context, tasks.Actor) (diagnostics.Viewer, error) {
 		return diagnostics.Viewer{}, errors.New("never asked")
 	}})
 	if err != nil {

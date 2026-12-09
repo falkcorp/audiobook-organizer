@@ -66,7 +66,7 @@ func TryBuild(t testing.TB, sections []coredx.Section, perms []string, want ...s
 	}
 	t.Cleanup(func() { _ = root.Close() })
 	e, err := coredx.New(coredx.Config{
-		Root: root,
+		Root: coredx.DirOf(root),
 		ViewerFor: func(_ context.Context, a tasks.Actor) (coredx.Viewer, error) {
 			return coredx.ViewerOf(a.UserID, perms), nil
 		},

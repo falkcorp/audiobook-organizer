@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -223,12 +222,13 @@ func diagnosticsRoutePatterns(r routeLister) func() []string {
 	}
 }
 
-// kernelDiagnostics is core.diagnostics as the boot wired it (F8-04a): the
-// os.Root on core.diagnostics.dir, which the exporter writes, the download
-// route reads and core.diagnostics.prune empties, the live section, and the
-// exporter, built at P6 once the modules registered their sections.
+// kernelDiagnostics is core.diagnostics as the boot wired it (F8-04a):
+// core.diagnostics.dir, which the exporter writes, the download route reads
+// and core.diagnostics.prune empties (opened on first use, never by the boot:
+// a boot writes nothing past its boot filesystem, COR10-7), the live section,
+// and the exporter, built at P6 once the modules registered their sections.
 type kernelDiagnostics struct {
-	root     *os.Root
+	dir      *diagnostics.Dir
 	settings *config.Handle[diagnosticsSettings]
 	exp      *diagnostics.Exporter
 }
@@ -251,8 +251,9 @@ func diagnosticsDir(configured, dbPath string) string {
 	return filepath.Join(filepath.Dir(dbPath), dir)
 }
 
-// openDiagnostics opens core.diagnostics.dir once (creating it 0700), for the
-// identity boot's health routes at P5 and the export and prune kinds at P6.
+// openDiagnostics resolves core.diagnostics.dir once, for the identity boot's
+// health routes at P5 and the export and prune kinds at P6. It touches nothing
+// on disk: the first export creates the directory (0700).
 // Only a boot with the layered config store has the section to read; every
 // other boot gets an error, and the routes and kinds are not wired.
 func (k *Kernel) openDiagnostics() (*kernelDiagnostics, error) {
@@ -266,27 +267,18 @@ func (k *Kernel) openDiagnostics() (*kernelDiagnostics, error) {
 	if !ok {
 		return nil, errors.New("kernel: diagnostics: the core.diagnostics section is not registered")
 	}
-	dir := diagnosticsDir(h.Get().Dir, k.cfg.StoragePath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("kernel: diagnostics: create %s: %w", dir, err)
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, fmt.Errorf("kernel: diagnostics: open %s: %w", dir, err)
-	}
-	k.diag = &kernelDiagnostics{root: root, settings: h}
+	dir := diagnostics.NewDir(diagnosticsDir(h.Get().Dir, k.cfg.StoragePath))
+	k.diag = &kernelDiagnostics{dir: dir, settings: h}
 	return k.diag, nil
 }
 
 // closeDiagnostics releases the directory handle; a no-op when none was
 // opened.
 func (k *Kernel) closeDiagnostics() error {
-	if k.diag == nil || k.diag.root == nil {
+	if k.diag == nil {
 		return nil
 	}
-	err := k.diag.root.Close()
-	k.diag.root = nil
-	return err
+	return k.diag.dir.Close()
 }
 
 // diagnosticsRoots are the app's library roots (Config.DiagnosticsRoots),
@@ -326,7 +318,7 @@ func (k *Kernel) diagnosticsDefinitions(ctx context.Context) ([]tasks.Definition
 		}
 	}
 	cfg := diagnostics.Config{
-		Root:          d.root,
+		Root:          d.dir,
 		ViewerFor:     diagnosticsViewerFor(k.ident.svc.Auth, k.ident.svc.RBAC),
 		Sources:       k.diagnosticsSources(),
 		Contributors:  contrib,
@@ -348,7 +340,7 @@ func (k *Kernel) diagnosticsDefinitions(ctx context.Context) ([]tasks.Definition
 	d.exp = exp
 	return []tasks.Definition{
 		diagnostics.ExportTask(exp),
-		diagnostics.PruneTask(d.root, d.retention, bootClock(ctx)),
+		diagnostics.PruneTask(d.dir, d.retention, bootClock(ctx)),
 	}, nil
 }
 
@@ -388,7 +380,7 @@ func (k *Kernel) healthDiagnosticsDeps(d *healthhttp.Deps) error {
 	if err != nil {
 		return err
 	}
-	d.Bundles = kd.root
+	d.Bundles = kd.dir
 	d.Retention = kd.retention
 	d.Enqueuer = diagnosticsEnqueuer{tasks: lateExportStarter{k: k}}
 	d.Runs = diagnosticsRuns{store: lateRunRecords{k: k}}

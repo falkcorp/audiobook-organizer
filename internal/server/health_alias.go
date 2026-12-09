@@ -6,13 +6,15 @@
 package server
 
 import (
-	"log/slog"
+	"context"
 	"net"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // HEAD's two aliases of /health. F8-04a keeps them through R3 (owner
@@ -46,13 +48,22 @@ type healthAliasLog struct {
 	overflowAt time.Time // the last overflow summary; zero: none written
 	suppressed int       // callers not logged by name since the last summary
 	now        func() time.Time
-	// logger is the destination; nil writes to slog.Default() at call time,
-	// so the process logger installed after setupRoutes is the one used.
-	logger *slog.Logger
+	// warn writes one WARN record (slog key/value args). newHealthAliasLog
+	// sets it to logger.WarnCtx: the user agent and client IP are the
+	// caller's to choose, so the record goes through the sanitizing barrier,
+	// and through the process logger current at call time (the one installed
+	// after setupRoutes). A test points it at its own handler.
+	warn func(msg string, args ...any)
 }
 
 func newHealthAliasLog() *healthAliasLog {
-	return &healthAliasLog{seen: make(map[string]struct{}), now: time.Now}
+	return &healthAliasLog{seen: make(map[string]struct{}), now: time.Now, warn: warnToProcessLog}
+}
+
+// warnToProcessLog is logger.WarnCtx with no request context: the alias log
+// outlives the request that first names a caller.
+func warnToProcessLog(msg string, args ...any) {
+	logger.WarnCtx(context.Background(), msg, args...)
 }
 
 // note records one request to a deprecated alias and logs it if its caller is
@@ -86,22 +97,15 @@ func (l *healthAliasLog) note(path, remoteAddr, clientIP, userAgent string) {
 		n := l.suppressed
 		l.suppressed = 0
 		l.mu.Unlock()
-		l.log().Warn("deprecated health path: more callers than the log tracks; use /health",
+		l.warn("deprecated health path: more callers than the log tracks; use /health",
 			"tracked_callers", healthAliasMaxCallers, "suppressed_callers", n, "removal", "R3")
 		return
 	}
 	l.seen[key] = struct{}{}
 	l.mu.Unlock()
-	l.log().Warn("deprecated health path called; switch this caller to /health",
+	l.warn("deprecated health path called; switch this caller to /health",
 		"path", path, "remote_addr", host, "client_ip", clientIP, "user_agent", userAgent,
 		"replacement", "/health", "removal", "R3")
-}
-
-func (l *healthAliasLog) log() *slog.Logger {
-	if l.logger != nil {
-		return l.logger
-	}
-	return slog.Default()
 }
 
 // healthAliasHandler serves a deprecated alias: the deprecation log, then
