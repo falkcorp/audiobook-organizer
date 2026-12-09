@@ -299,7 +299,7 @@ func TestKernel_RegisterKernelComponents(t *testing.T) {
 		}
 	})
 
-	x := &pausableExecutor{fakeExecutor: fakeExecutor{log: &stopLog{}}}
+	x := &pausableExecutor{log: &stopLog{}}
 	kt := &kernelTasks{exec: x}
 	k := &Kernel{healthReg: health.NewRegistry(), tasks: kt}
 	if err := k.registerKernelComponents(); err != nil {
