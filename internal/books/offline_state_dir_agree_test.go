@@ -48,3 +48,19 @@ func TestOfflineOptions_StateDirIsTheOneServeResolves(t *testing.T) {
 		})
 	}
 }
+
+// TestOfflineOptions_ArchivesReadThroughCoresExtractor: storage
+// restore-offline --archive must read the archives this build writes.
+// core.backup.create writes mediacore-backup/1 since F8-04a, and only core's
+// backup.ExtractStore (the default when the app sets none) reads that format
+// as well as HEAD's legacy-abo/0. HEAD's internal/backup extractor, set here
+// until 2026-12-09, read legacy-abo/0 only and refused every archive the
+// running build made (F6/F8 prod-copy rehearsal 1: "the archive holds [db
+// mediacore-manifest.json] at its top level").
+func TestOfflineOptions_ArchivesReadThroughCoresExtractor(t *testing.T) {
+	composedOptions(t, false, "", nil, nil)
+	off, err := OfflineOptions(BootInputs{}, false)
+	require.NoError(t, err)
+	require.Nil(t, off.R1ArchiveExtract,
+		"an app extractor replaces core's, which is the only one that reads core.backup.create's archives")
+}

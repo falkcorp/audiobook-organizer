@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -265,9 +264,13 @@ func (m *booksModule) identityOptions(ao *app.Options) error {
 // (app.OfflineCommands, 06 §6.4.5), which cmd wraps as cobra commands: the
 // identity, the store and state directory serve's Options names, so an
 // offline command and serve always reach the same database, serve's
-// state-file table, the HNSW marker removal before a swap
-// (database.DiscardHNSWCleanStop) and the archive extractor
-// (backup.ExtractStore). It reads the loaded config (the root command's
+// state-file table and the HNSW marker removal before a swap
+// (database.DiscardHNSWCleanStop). It sets no archive extractor:
+// storage restore-offline --archive reads through core's backup.ExtractStore,
+// which takes both formats (mediacore-backup/1, what core.backup.create
+// writes since F8-04a, and HEAD's legacy-abo/0). HEAD's internal/backup
+// extractor read only legacy-abo/0, so setting it here refused every archive
+// the running build makes (F6/F8 rehearsal 1, 2026-12-09). It reads the loaded config (the root command's
 // PersistentPreRun loads it) and builds no server, logging pipeline or
 // telemetry. readOnly is the command's own declaration for its arguments
 // (app.Command.ReadOnly): a read-only command's resolve creates no state
@@ -311,8 +314,6 @@ func OfflineOptions(boot BootInputs, readOnly bool) (app.Options, error) {
 		// moved. The commands run with the service stopped (the swap lock,
 		// taken exclusively), so no live HNSW store writes it again.
 		R1BeforeSwap: database.DiscardHNSWCleanStop,
-		// storage restore-offline --archive: HEAD's backup archives.
-		R1ArchiveExtract: backup.ExtractStore,
 		// The process logger, through internal/logger (the slog guard):
 		// prune-checkpoints logs each deletion beside its stdout report.
 		Logger: logger.FromContext(context.Background()).With("subsystem", "offline"),

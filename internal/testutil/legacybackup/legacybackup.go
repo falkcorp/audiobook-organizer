@@ -8,7 +8,7 @@
 // backup flip (F8-04a): the pre-organize backup is core's
 // Deps.Backup.Ensure, which writes mediacore-backup/1. Archives already on
 // disk in this format are still read (core's catalogue lists them as
-// legacy-*; internal/backup.ExtractStore and core's ExtractStore extract
+// legacy-*; core's backup.ExtractStore extracts
 // them), so tests still need to make one, and this package is how. Only
 // _test.go files import it; scripts/deadcode-ratchet.py skips testutil
 // packages, so a production caller would go unnoticed by that gate.
@@ -39,7 +39,7 @@ import (
 
 // sidecarPath returns the path of the sidecar file CreateBackup writes next
 // to backupPath, holding a sha256sum(1)-formatted line. It names the same
-// file internal/backup.ExtractStore checks.
+// file core's backup.ExtractStore checks.
 func sidecarPath(backupPath string) string {
 	return backupPath + ".sha256"
 }

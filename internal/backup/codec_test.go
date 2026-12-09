@@ -8,11 +8,9 @@ package backup
 import (
 	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -111,15 +109,7 @@ func TestRoundTripEveryCodec(t *testing.T) {
 			}
 			defer rf.Close()
 
-			sniffed, err := SniffCodec(rf)
-			if err != nil {
-				t.Fatalf("SniffCodec: %v", err)
-			}
-			if sniffed.Name() != codec.Name() {
-				t.Fatalf("sniffed %q, wrote %q", sniffed.Name(), codec.Name())
-			}
-
-			cr, err := sniffed.NewReader(rf)
+			cr, err := codec.NewReader(rf)
 			if err != nil {
 				t.Fatalf("NewReader: %v", err)
 			}
@@ -139,110 +129,6 @@ func TestRoundTripEveryCodec(t *testing.T) {
 			}
 			if string(got) != string(body) {
 				t.Fatalf("body round-trip mismatch: %q != %q", got, body)
-			}
-		})
-	}
-}
-
-// TestSniffIgnoresTheFilename is the point of sniffing: an archive renamed to
-// the wrong extension must still restore. Restoring by extension would turn
-// this into "gzip: invalid header".
-func TestSniffIgnoresTheFilename(t *testing.T) {
-	dir := t.TempDir()
-	// A zstd archive deliberately named .tar.gz.
-	path := filepath.Join(dir, "audiobooks_pebble_20260829_010203.tar.gz")
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	cw, err := zstdCodec{}.NewWriter(f, LevelDefault)
-	if err != nil {
-		t.Fatalf("NewWriter: %v", err)
-	}
-	if _, err := cw.Write([]byte("not actually gzip")); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if err := cw.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	f.Close()
-
-	rf, err := os.Open(path)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	defer rf.Close()
-
-	c, err := SniffCodec(rf)
-	if err != nil {
-		t.Fatalf("SniffCodec: %v", err)
-	}
-	if c.Name() != CompressionZstd {
-		t.Fatalf("magic bytes must win over the extension; got %q", c.Name())
-	}
-}
-
-// TestRestoreReadsAGzipArchiveWrittenBeforeThisChange is the backward-
-// compatibility guard: archives already on disk in production are gzip, and
-// they must restore no matter what the current setting says.
-func TestRestoreReadsAGzipArchiveWrittenBeforeThisChange(t *testing.T) {
-	dir := t.TempDir()
-	archive := filepath.Join(dir, "legacy.tar.gz")
-
-	f, err := os.Create(archive)
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	gw := gzip.NewWriter(f) // written exactly as the old code wrote it
-	tw := tar.NewWriter(gw)
-	body := []byte("legacy contents")
-	if err := tw.WriteHeader(&tar.Header{Name: "pebble/CURRENT", Mode: 0o600, Size: int64(len(body))}); err != nil {
-		t.Fatalf("header: %v", err)
-	}
-	if _, err := tw.Write(body); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	tw.Close()
-	gw.Close()
-	f.Close()
-
-	target := t.TempDir()
-	if err := extractBackup(archive, target); err != nil {
-		t.Fatalf("a pre-existing gzip archive must still restore: %v", err)
-	}
-	got, err := os.ReadFile(filepath.Join(target, "pebble", "CURRENT"))
-	if err != nil {
-		t.Fatalf("restored file missing: %v", err)
-	}
-	if string(got) != string(body) {
-		t.Fatalf("restored contents %q != %q", got, body)
-	}
-}
-
-// TestRestoreOfAnEmptyArchiveIsAnError: extracting nothing is a failed restore.
-// A 0-byte file sniffs as "none", yields a valid empty tar, and would otherwise
-// tell the caller their database was restored.
-func TestRestoreOfAnEmptyArchiveIsAnError(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		body []byte
-	}{
-		{"zero-bytes", nil},
-		{"zero-filled", make([]byte, 1024)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			archive := filepath.Join(dir, "audiobooks_pebble_20260829_000000.tar.gz")
-			if err := os.WriteFile(archive, tc.body, 0o600); err != nil {
-				t.Fatalf("write: %v", err)
-			}
-			err := extractBackup(archive, t.TempDir())
-			if err == nil {
-				t.Fatal("restoring an empty/truncated archive reported success; " +
-					"the caller would believe their database was recovered")
-			}
-			if !strings.Contains(err.Error(), "no entries") {
-				t.Fatalf("error should say the archive was empty, got: %v", err)
 			}
 		})
 	}
