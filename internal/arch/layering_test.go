@@ -112,6 +112,7 @@ var layerOf = map[string]int{
 	"internal/books/store/aggtest":     0, // computed: imports no module package
 	"internal/dedup/unified":           0, // computed: imports no module package (the score types and provenance helpers formerly in internal/models)
 	"internal/diagnosis":               0, // computed: imports no module package
+	"internal/diagnostics/dxtest":      0, // computed: imports no module package (core's diagnostics exporter and tasks only; the test bundle builder)
 	"internal/errhandling":             0, // computed: imports no module package
 	"internal/filehash":                0, // computed: imports no module package
 	"internal/fingerprint":             0, // reclassified from domain: imports only internal/audioutil
