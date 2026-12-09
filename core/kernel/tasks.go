@@ -490,10 +490,19 @@ func (k *Kernel) startTasks(ctx context.Context) error {
 	if kt.started || kt.stopped {
 		return nil
 	}
+	// The outbox gets its runs handle here, not in constructTasks: once bound,
+	// the relay and the consumers start runs, and nothing may start a run before
+	// the restore sweep (a P4d hook) has committed (F5-18 ordering row 35,
+	// internal/arch TestRelayStartsOnlyAfterTheRestoreSweep). It binds before the
+	// executor runs, so a refused bind leaves nothing started.
+	if err := k.bindOutboxRuns(kt.exec); err != nil {
+		return err
+	}
 	if err := kt.exec.Run(ctx); err != nil {
 		return fmt.Errorf("kernel: tasks: start the executor: %w", err)
 	}
 	kt.started = true
+	k.startOutboxNudger(ctx)
 	kt.schedEnd = make(chan struct{})
 	end := kt.schedEnd
 	go func() {
@@ -537,6 +546,7 @@ func (k *Kernel) stopTasks(ctx context.Context) error {
 	end := kt.schedEnd
 	kt.mu.Unlock()
 	var errs []error
+	errs = append(errs, k.stopOutboxNudger(ctx))
 	if err := kt.sched.Stop(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("kernel: tasks: stop the scheduler: %w", err))
 	}

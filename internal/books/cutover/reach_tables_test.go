@@ -243,6 +243,10 @@ var (
 		// Sorted, as the comparison is.
 		"DELETE /api/v1/backup/:filename",
 		"GET /", // the SPA handler, outside the manifest (served by the embedded frontend)
+		// F6-03: hub A's SSE stream, deleted; core's GET /api/core/v1/events
+		// succeeds it and /api/events answers 301 to /api/v1/events, which is
+		// 404 (TestAPIEventsGone).
+		"GET /api/events",
 		"GET /api/v1/backup/list",
 		// The diagnostics flip (F8-04a) deleted HEAD's export start and
 		// download; core's /api/core/v1/diagnostics* serve them

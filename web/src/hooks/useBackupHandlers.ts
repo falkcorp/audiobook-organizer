@@ -147,9 +147,10 @@ export function useBackupHandlers(
     try {
       // The server stages the restore and, asked to (restart: true), restarts
       // to apply it (202). No reload here: the page would race the restart.
-      // The server tells every connected page it is going down (the shutdown
-      // frame its drain sends), and the App's reconnect overlay reloads once
-      // it answers again, now over the restored database. An archive this
+      // The server tells every connected page it is going down
+      // (core.stream.closed.v1 with reason "shutdown", sent when the listener
+      // begins to drain), and the App's reconnect overlay reloads once it
+      // answers again, now over the restored database. An archive this
       // install did not make (a legacy or imported one) is a foreign restore.
       const staged = await client.restore(restoreTarget.id, {
         ...(restoreVerify ? { verify: 'open' as const } : { verify: 'checksum' as const, allow_weak_verify: true }),
