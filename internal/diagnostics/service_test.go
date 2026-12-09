@@ -6,21 +6,23 @@
 package diagnostics
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
-	"os"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	coredx "github.com/falkcorp/mediacore/health/diagnostics"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/diagnostics/dxtest"
 )
 
 func setupDiagnosticsMocks(t *testing.T) *dbmocks.MockStore {
@@ -49,74 +51,94 @@ func setupDiagnosticsMocksWith(t *testing.T, ops []database.OperationV2Row, logs
 	return store
 }
 
-func readZipFile(t *testing.T, r *zip.ReadCloser, name string) []byte {
-	t.Helper()
-	for _, f := range r.File {
-		if f.Name == name {
-			rc, err := f.Open()
-			require.NoError(t, err)
-			defer rc.Close()
-			data, err := io.ReadAll(rc)
-			require.NoError(t, err)
-			return data
-		}
+// SectionsForCategory is the books sections the SPA names for HEAD's category
+// (web/src/services/coreTasks.ts, DIAGNOSTICS_SECTIONS_OF_CATEGORY); an unknown
+// category is "general", every section.
+func SectionsForCategory(category string) []string {
+	base := []string{SectionSystem, SectionLibrary}
+	switch category {
+	case "error_analysis":
+		return append(base, SectionLogs, SectionOperations)
+	case "deduplication":
+		return append(base, SectionVersions, SectionITunes)
+	case "metadata_quality":
+		return append(base, SectionMissingFields)
 	}
-	t.Fatalf("file %s not found in ZIP", name)
-	return nil
+	return append(base, SectionLogs, SectionOperations, SectionVersions, SectionITunes, SectionMissingFields)
 }
 
-func TestService_GenerateExport_Deduplication(t *testing.T) {
-	store := setupDiagnosticsMocks(t)
+// testPerm is every test section's Perm.
+var testPerm = rbac.Need("core:system.manage")
 
-	svc := NewService(store, nil, "")
-	zipPath, err := svc.GenerateExport(context.Background(), "deduplication", "test export", ExportOptions{}, nil)
-	require.NoError(t, err)
-	defer os.Remove(zipPath)
+// sectionsOver is Sections over svc with the narrowing n for every viewer.
+func sectionsOver(svc *Service, n Narrowing) []coredx.Section {
+	return Sections(testPerm, func(context.Context, coredx.Viewer) (*Service, Narrowing, error) {
+		return svc, n, nil
+	})
+}
 
-	r, err := zip.OpenReader(zipPath)
-	require.NoError(t, err)
-	defer r.Close()
+// bundle builds a bundle of svc's sections for a viewer holding
+// core:system.manage, restricted to the category's sections.
+func bundle(t *testing.T, svc *Service, n Narrowing, category string) *dxtest.Bundle {
+	t.Helper()
+	return dxtest.Build(t, sectionsOver(svc, n), []string{"core:system.manage"}, SectionsForCategory(category)...)
+}
 
-	fileNames := make(map[string]bool)
-	for _, f := range r.File {
-		fileNames[f.Name] = true
+// has reports whether the bundle holds <section>/<name>.
+func has(b *dxtest.Bundle, section, name string) bool {
+	_, ok := b.Files[section+"/"+name]
+	return ok
+}
+
+func file(t *testing.T, b *dxtest.Bundle, section, name string) string {
+	t.Helper()
+	s, ok := b.Files[section+"/"+name]
+	require.True(t, ok, "%s/%s not in the bundle", section, name)
+	return s
+}
+
+// TestSections_NamesAndPerm pins the books sections' names, order and Perm.
+func TestSections_NamesAndPerm(t *testing.T) {
+	secs := sectionsOver(NewService(setupDiagnosticsMocks(t), nil, ""), Narrowing{})
+	var names []string
+	for _, s := range secs {
+		names = append(names, s.Name)
+		assert.Equal(t, testPerm, s.Perm, "%s's Perm is the one Sections was given", s.Name)
 	}
+	assert.Equal(t, []string{SectionSystem, SectionLibrary, SectionLogs, SectionOperations, SectionVersions, SectionITunes, SectionMissingFields}, names)
+	assert.Equal(t, names, SectionsForCategory("general"))
+	assert.Equal(t, names, SectionsForCategory("no-such-category"), "an unknown category is general, as HEAD defaulted it")
+}
 
-	// Common files always present
-	assert.True(t, fileNames["system_info.json"], "missing system_info.json")
-	assert.True(t, fileNames["books.json"], "missing books.json")
-	assert.True(t, fileNames["authors.json"], "missing authors.json")
-	assert.True(t, fileNames["series.json"], "missing series.json")
-	assert.True(t, fileNames["batch.jsonl"], "missing batch.jsonl")
+func TestSections_Deduplication(t *testing.T) {
+	svc := NewService(setupDiagnosticsMocks(t), nil, "")
+	b := bundle(t, svc, Narrowing{}, "deduplication")
 
-	// Dedup-specific files
-	assert.True(t, fileNames["version_groups.json"], "missing version_groups.json")
-	assert.True(t, fileNames["itunes_albums.json"], "missing itunes_albums.json")
+	assert.True(t, has(b, SectionSystem, "system_info.json"))
+	assert.True(t, has(b, SectionLibrary, "books.jsonl"))
+	assert.True(t, has(b, SectionLibrary, "authors.json"))
+	assert.True(t, has(b, SectionLibrary, "series.json"))
+	assert.True(t, has(b, SectionLibrary, "batch.jsonl"))
+	assert.True(t, has(b, SectionVersions, "version_groups.json"))
+	assert.True(t, has(b, SectionITunes, "itunes_albums.json"))
+	assert.False(t, has(b, SectionLogs, "logs.json"), "deduplication carries no logs")
+	assert.False(t, has(b, SectionOperations, "operations.json"), "deduplication carries no operations")
 
-	// Should NOT have error_analysis files
-	assert.False(t, fileNames["logs.json"], "should not have logs.json for deduplication")
-	assert.False(t, fileNames["operations.json"], "should not have operations.json for deduplication")
-
-	// Verify system_info content
-	data := readZipFile(t, r, "system_info.json")
 	var sysInfo map[string]any
-	require.NoError(t, json.Unmarshal(data, &sysInfo))
-	assert.Equal(t, "deduplication", sysInfo["category"])
-	assert.Equal(t, "test export", sysInfo["description"])
+	require.NoError(t, json.Unmarshal([]byte(file(t, b, SectionSystem, "system_info.json")), &sysInfo))
+	assert.Equal(t, "general", sysInfo["category"])
 	assert.Equal(t, float64(1), sysInfo["book_count"])
 
-	// Verify books.json has our test book
-	booksData := readZipFile(t, r, "books.json")
-	var books []map[string]any
-	require.NoError(t, json.Unmarshal(booksData, &books))
-	require.Len(t, books, 1)
-	assert.Equal(t, "book1", books[0]["id"])
-	assert.Equal(t, "Test Book", books[0]["title"])
+	lines := strings.Split(strings.TrimSpace(file(t, b, SectionLibrary, "books.jsonl")), "\n")
+	require.Len(t, lines, 1)
+	var book map[string]any
+	require.NoError(t, json.Unmarshal([]byte(lines[0]), &book))
+	assert.Equal(t, "book1", book["id"])
+	assert.Equal(t, "Test Book", book["title"])
 }
 
-func TestService_GenerateExport_ErrorAnalysis(t *testing.T) {
+func TestSections_ErrorAnalysis(t *testing.T) {
 	store := setupDiagnosticsMocks(t)
-
 	now := time.Now()
 	store.EXPECT().GetSystemActivityLogs("", 10000).Unset()
 	store.EXPECT().GetSystemActivityLogs("", 10000).Return([]database.SystemActivityLog{
@@ -124,104 +146,107 @@ func TestService_GenerateExport_ErrorAnalysis(t *testing.T) {
 		{ID: 2, Source: "scanner", Level: "info", Message: "old log", CreatedAt: now.Add(-48 * time.Hour)},
 	}, nil).Maybe()
 
-	svc := NewService(store, nil, "")
-	zipPath, err := svc.GenerateExport(context.Background(), "error_analysis", "debug errors", ExportOptions{}, nil)
-	require.NoError(t, err)
-	defer os.Remove(zipPath)
+	b := bundle(t, NewService(store, nil, ""), Narrowing{}, "error_analysis")
+	assert.True(t, has(b, SectionLogs, "logs.json"))
+	assert.True(t, has(b, SectionOperations, "operations.json"))
+	assert.False(t, has(b, SectionVersions, "version_groups.json"))
+	assert.False(t, has(b, SectionITunes, "itunes_albums.json"))
 
-	r, err := zip.OpenReader(zipPath)
-	require.NoError(t, err)
-	defer r.Close()
-
-	fileNames := make(map[string]bool)
-	for _, f := range r.File {
-		fileNames[f.Name] = true
-	}
-
-	// Error analysis specific files
-	assert.True(t, fileNames["logs.json"], "missing logs.json")
-	assert.True(t, fileNames["operations.json"], "missing operations.json")
-
-	// Should NOT have dedup files
-	assert.False(t, fileNames["version_groups.json"], "should not have version_groups.json for error_analysis")
-	assert.False(t, fileNames["itunes_albums.json"], "should not have itunes_albums.json for error_analysis")
-
-	// Verify logs are filtered to last 24h
-	logsData := readZipFile(t, r, "logs.json")
 	var logs []database.SystemActivityLog
-	require.NoError(t, json.Unmarshal(logsData, &logs))
-	assert.Len(t, logs, 1, "should only include logs from last 24h")
+	require.NoError(t, json.Unmarshal([]byte(file(t, b, SectionLogs, "logs.json")), &logs))
+	require.Len(t, logs, 1, "only the last 24 hours")
 	assert.Equal(t, "scan failed", logs[0].Message)
 }
 
-func TestService_GenerateExport_MetadataQuality(t *testing.T) {
+func TestSections_MetadataQuality(t *testing.T) {
 	store := setupDiagnosticsMocks(t)
-
-	authorID := 1
-	seriesID := 1
+	authorID, seriesID := 1, 1
 	store.EXPECT().GetAllBooksCore(10000, 0).Unset()
 	store.EXPECT().GetAllBooksCore(10000, 0).Return([]database.BookCore{
 		{ID: "book1", Title: "Complete Book", AuthorID: &authorID, SeriesID: &seriesID},
-		{ID: "book2", Title: "", AuthorID: nil},          // missing title, author, series
-		{ID: "book3", Title: "No Author", AuthorID: nil}, // missing author, series
+		{ID: "book2", Title: "", AuthorID: nil},
+		{ID: "book3", Title: "No Author", AuthorID: nil},
 	}, nil).Maybe()
-	store.EXPECT().GetAllBooksCore(10000, 10000).Unset()
-	store.EXPECT().GetAllBooksCore(10000, 10000).Return([]database.BookCore{}, nil).Maybe()
-	store.EXPECT().CountPrimaryBooks().Unset()
-	store.EXPECT().CountPrimaryBooks().Return(3, nil).Maybe()
 
-	svc := NewService(store, nil, "")
-	zipPath, err := svc.GenerateExport(context.Background(), "metadata_quality", "check quality", ExportOptions{}, nil)
-	require.NoError(t, err)
-	defer os.Remove(zipPath)
-
-	r, err := zip.OpenReader(zipPath)
-	require.NoError(t, err)
-	defer r.Close()
-
-	fileNames := make(map[string]bool)
-	for _, f := range r.File {
-		fileNames[f.Name] = true
-	}
-
-	assert.True(t, fileNames["missing_fields.json"], "missing missing_fields.json")
-
-	// Verify missing_fields content
-	data := readZipFile(t, r, "missing_fields.json")
-	var missingFields []map[string]any
-	require.NoError(t, json.Unmarshal(data, &missingFields))
-	// book2 missing title+author+series, book3 missing author+series
-	assert.Len(t, missingFields, 2, "should have 2 books with missing fields")
+	b := bundle(t, NewService(store, nil, ""), Narrowing{}, "metadata_quality")
+	var missing []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(file(t, b, SectionMissingFields, "missing_fields.json")), &missing))
+	assert.Len(t, missing, 2, "book2 misses title, author and series; book3 author and series")
 }
 
-func TestService_GenerateExport_General(t *testing.T) {
-	store := setupDiagnosticsMocks(t)
+func TestSections_General(t *testing.T) {
+	b := bundle(t, NewService(setupDiagnosticsMocks(t), nil, ""), Narrowing{}, "general")
+	for _, f := range []struct{ section, name string }{
+		{SectionSystem, "system_info.json"}, {SectionLibrary, "books.jsonl"}, {SectionLibrary, "authors.json"},
+		{SectionLibrary, "series.json"}, {SectionLibrary, "batch.jsonl"}, {SectionLogs, "logs.json"},
+		{SectionOperations, "operations.json"}, {SectionVersions, "version_groups.json"},
+		{SectionITunes, "itunes_albums.json"}, {SectionMissingFields, "missing_fields.json"},
+	} {
+		assert.True(t, has(b, f.section, f.name), "general carries %s/%s", f.section, f.name)
+	}
+}
 
-	svc := NewService(store, nil, "")
-	zipPath, err := svc.GenerateExport(context.Background(), "general", "full export", ExportOptions{}, nil)
-	require.NoError(t, err)
-	defer os.Remove(zipPath)
+// A section whose resolver fails is an error in the bundle (core records it
+// and writes the rest), never a section written without its narrowing.
+func TestSections_ResolveErrorWritesNothing(t *testing.T) {
+	boom := errors.New("no server yet")
+	secs := Sections(testPerm, func(context.Context, coredx.Viewer) (*Service, Narrowing, error) {
+		return nil, Narrowing{}, boom
+	})
+	b := dxtest.Build(t, secs, []string{"core:system.manage"})
+	for name := range b.Files {
+		assert.False(t, strings.HasPrefix(name, "books."), "%s written though the resolver failed", name)
+	}
+	failed := map[string]bool{}
+	for _, e := range b.Manifest.Errors {
+		failed[e.Section] = true
+	}
+	for _, s := range secs {
+		assert.True(t, failed[s.Name], "%s's failure is in the manifest", s.Name)
+	}
+	assert.ErrorIs(t, Sections(testPerm, nil)[0].Write(context.Background(), nil, coredx.Viewer{}), ErrNoResolve)
+}
 
-	r, err := zip.OpenReader(zipPath)
-	require.NoError(t, err)
-	defer r.Close()
+// A cancelled run stops the library walk: the section fails with the context's
+// error instead of reading every page.
+func TestSections_HonorsCanceledContext(t *testing.T) {
+	svc := NewService(setupDiagnosticsMocks(t), nil, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for b, err := range svc.eachBook(ctx) {
+		_ = b
+		assert.ErrorIs(t, err, context.Canceled)
+	}
+}
 
-	fileNames := make(map[string]bool)
-	for _, f := range r.File {
-		fileNames[f.Name] = true
+// Narrowing.Requires is recorded on every books section, so the download
+// serves a section only to a downloader who still holds every scope the
+// narrowing read as held: HEAD served its zip only to a caller holding every
+// atom of NarrowedTo.
+func TestSections_RequiresRecordedAndRechecked(t *testing.T) {
+	svc := NewService(setupDiagnosticsMocks(t), nil, "")
+	n := Narrowing{Requires: []rbac.Permission{"core:users.manage", "core:roles.view"}}
+	b := dxtest.Build(t, sectionsOver(svc, n), []string{"core:system.manage", "core:users.manage", "core:roles.view"})
+	for _, s := range b.Manifest.Sections {
+		if !strings.HasPrefix(s.Name, "books.") {
+			continue
+		}
+		assert.Equal(t, coredx.PermSpec{Kind: "all_of", Perms: []string{"core:system.manage", "core:users.manage", "core:roles.view"}}, s.Perm, s.Name)
+	}
+	_, omitted := b.Download("core:system.manage", "core:users.manage", "core:roles.view")
+	assert.Empty(t, omitted, "a downloader holding every recorded scope gets every section")
+	files, omitted := b.Download("core:system.manage")
+	for _, s := range SectionsForCategory("general") {
+		assert.Contains(t, omitted, s, "a narrower downloader is not served %s", s)
+	}
+	for name := range files {
+		assert.False(t, strings.HasPrefix(name, "books."), "%s served to a narrower downloader", name)
 	}
 
-	// General includes everything
-	assert.True(t, fileNames["system_info.json"])
-	assert.True(t, fileNames["books.json"])
-	assert.True(t, fileNames["authors.json"])
-	assert.True(t, fileNames["series.json"])
-	assert.True(t, fileNames["batch.jsonl"])
-	assert.True(t, fileNames["logs.json"], "general should include logs.json")
-	assert.True(t, fileNames["operations.json"], "general should include operations.json")
-	assert.True(t, fileNames["version_groups.json"], "general should include version_groups.json")
-	assert.True(t, fileNames["itunes_albums.json"], "general should include itunes_albums.json")
-	assert.True(t, fileNames["missing_fields.json"], "general should include missing_fields.json")
+	// A narrowing that read nothing as held records nothing extra.
+	b = dxtest.Build(t, sectionsOver(svc, Narrowing{}), []string{"core:system.manage"})
+	_, omitted = b.Download("core:system.manage")
+	assert.Empty(t, omitted)
 }
 
 func TestBuildBatchJSONL(t *testing.T) {
@@ -292,72 +317,11 @@ func TestBuildBatchJSONL_EmptyBooks(t *testing.T) {
 	assert.Greater(t, len(data), 0, "should still produce at least one request line")
 }
 
-// TestService_GenerateExport_ReportsProgressEveryPhase is the regression test
-// for a silent export.
-//
-// diagnostics.export runs under the registry watchdog, which cancels an op that
-// reports nothing for ProgressTimeout. This function used to make the entire
-// export — a full library walk plus up to ten file writes — in one silent call,
-// so any export slower than the watchdog's default was killed while a zip
-// nothing would serve went on being built.
-//
-// Asserting "more than one frame" is the point: a single Start-then-Done pair
-// satisfies any total-based assertion while still being silent for the whole
-// run, which is exactly what shipped.
-func TestService_GenerateExport_ReportsProgressEveryPhase(t *testing.T) {
-	store := setupDiagnosticsMocks(t)
-	svc := NewService(store, nil, "")
-
-	type frame struct {
-		cur, total int
-		msg        string
-	}
-	var frames []frame
-
-	zipPath, err := svc.GenerateExport(context.Background(), "general", "progress test", ExportOptions{},
-		func(cur, total int, msg string) { frames = append(frames, frame{cur, total, msg}) })
-	require.NoError(t, err)
-	defer os.Remove(zipPath)
-
-	require.Greater(t, len(frames), 2,
-		"a silent export is what the watchdog kills; one frame per phase is the fix")
-
-	// "general" is the widest category: 10 writes plus the book collect.
-	require.Equal(t, 11, frames[0].total, "total must be known before work starts")
-	assert.Equal(t, 0, frames[0].cur)
-	assert.Contains(t, frames[0].msg, "Collecting")
-
-	last := frames[len(frames)-1]
-	assert.Equal(t, last.total, last.cur, "the final frame must read 100%")
-
-	for i := 1; i < len(frames); i++ {
-		assert.GreaterOrEqual(t, frames[i].cur, frames[i-1].cur, "progress must not go backwards")
-		assert.Equal(t, frames[0].total, frames[i].total, "total must not move mid-run")
-	}
-}
-
-// TestService_GenerateExport_HonorsCanceledContext pins the other half: the
-// watchdog's cancel has to actually stop the work. Before ctx was threaded
-// through, a cancelled export kept running to completion, unobserved.
-func TestService_GenerateExport_HonorsCanceledContext(t *testing.T) {
-	store := setupDiagnosticsMocks(t)
-	svc := NewService(store, nil, "")
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	zipPath, err := svc.GenerateExport(ctx, "general", "canceled", ExportOptions{}, nil)
-
-	require.Error(t, err)
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, zipPath, "a canceled export must not hand back a path")
-}
-
-// ExportOptions is how an export is narrowed to what its requester may read:
+// ExportOptions is how a bundle is narrowed to what its requester may read:
 // operations.json and logs.json go through the functions it carries, a row
 // they refuse is left out and counted in operations_withheld.txt (so a quiet
 // file is not mistaken for a quiet system), and the zero value changes nothing.
-func TestService_GenerateExport_AppliesExportOptions(t *testing.T) {
+func TestSections_AppliesExportOptions(t *testing.T) {
 	now := time.Now()
 	repairResult, repairParams := `{"items":[{"user_id":"01INVENTEDLISTENER000000A"}]}`, `{"target_user_id":"01INVENTEDLISTENER000000A"}`
 	scanResult := `{"scanned":3}`
@@ -384,38 +348,36 @@ func TestService_GenerateExport_AppliesExportOptions(t *testing.T) {
 			l.UserID = ""
 			return l, !strings.Contains(l.Message, "user=")
 		},
+		CoreRuns: func() ([]database.OperationV2Row, error) {
+			return []database.OperationV2Row{{ID: "run-core", DefID: "books.scan"}}, errors.New("half the listing")
+		},
 	}
 
-	export := func(opts ExportOptions) (opsJSON, logsJSON string, names map[string]bool) {
+	export := func(opts ExportOptions) *dxtest.Bundle {
 		svc := NewService(setupDiagnosticsMocksWith(t, ops, logs), nil, "")
-		zipPath, err := svc.GenerateExport(context.Background(), "general", "options", opts, nil)
-		require.NoError(t, err)
-		defer os.Remove(zipPath)
-		r, err := zip.OpenReader(zipPath)
-		require.NoError(t, err)
-		defer r.Close()
-		names = map[string]bool{}
-		for _, f := range r.File {
-			names[f.Name] = true
-		}
-		return string(readZipFile(t, r, "operations.json")), string(readZipFile(t, r, "logs.json")), names
+		return bundle(t, svc, Narrowing{Options: opts}, "general")
 	}
 
-	opsJSON, logsJSON, names := export(opts)
+	b := export(opts)
+	opsJSON, logsJSON := file(t, b, SectionOperations, "operations.json"), file(t, b, SectionLogs, "logs.json")
 	assert.NotContains(t, opsJSON, "op-hidden", "a row the requester may not read is left out")
 	assert.NotContains(t, opsJSON, "01INVENTEDLISTENER000000A", "no user id survives in an operation row")
 	assert.Contains(t, opsJSON, "op-blanked", "a row whose result is user data stays, blanked")
 	assert.Contains(t, opsJSON, "op-scan")
 	assert.Contains(t, opsJSON, `scanned`, "an ordinary result is untouched")
-	assert.True(t, names["operations_withheld.txt"], "the omission is said")
-	assert.True(t, names["logs_withheld.txt"], "withheld log lines are counted in a note, not dropped silently")
+	assert.Contains(t, opsJSON, "run-core", "core runs are written beside the v2 rows")
+	assert.Contains(t, file(t, b, SectionOperations, "operations_core_error.txt"), "half the listing")
+	assert.Contains(t, file(t, b, SectionOperations, "operations_withheld.txt"), "1 operation row(s)")
+	assert.Contains(t, file(t, b, SectionLogs, "logs_withheld.txt"), "1 log line(s)")
 	assert.NotContains(t, logsJSON, "01INVENTEDLISTENER000000A", "neither the user id column nor a line naming a user")
 	assert.Contains(t, logsJSON, "scan complete")
+	assert.Equal(t, 2, b.Manifest.Redactions[coredx.LayerPermission], "the withheld rows are counted under the permission layer")
 
-	opsJSON, logsJSON, names = export(ExportOptions{})
+	b = export(ExportOptions{})
+	opsJSON, logsJSON = file(t, b, SectionOperations, "operations.json"), file(t, b, SectionLogs, "logs.json")
 	assert.Contains(t, opsJSON, "op-hidden", "the zero options keep every row whole")
 	assert.Contains(t, opsJSON, "01INVENTEDLISTENER000000A")
 	assert.Contains(t, logsJSON, "progress patch")
-	assert.False(t, names["operations_withheld.txt"])
-	assert.False(t, names["logs_withheld.txt"])
+	assert.False(t, has(b, SectionOperations, "operations_withheld.txt"))
+	assert.False(t, has(b, SectionLogs, "logs_withheld.txt"))
 }

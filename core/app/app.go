@@ -381,6 +381,7 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 		IdentityBoot:            opts.IdentityBoot,
 		TasksBoot:               opts.TasksBoot,
 		Interim:                 kernel.InterimBackends(opts.InterimBackends),
+		DiagnosticsRoots:        opts.DiagnosticsRoots,
 		BackupBoot:              opts.BackupBoot,
 		BackupBeforeStage:       opts.BackupBeforeStage,
 		ResolveAtom:             opts.ResolveAtom,

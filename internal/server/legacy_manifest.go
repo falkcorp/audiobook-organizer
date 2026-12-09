@@ -720,8 +720,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/diagnostics/apply-suggestions", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/diagnostics/db-census", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/diagnostics/db-health", pAtom("settings.manage"), fRated},
-		{http.MethodPost, "/api/v1/diagnostics/export", pAtom("settings.manage"), fRated},
-		{http.MethodGet, "/api/v1/diagnostics/export/:operationId/download", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/diagnostics/fingerprint-failures", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/diagnostics/submit-ai", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/diagnostics/traces", pAtom("settings.manage"), fRated},

@@ -11,7 +11,7 @@
 // package (the v1 operation: keyspace's isResumableOpStatus in
 // pebble_store_operations.go is left to the v1 retirement):
 // database.isTerminalV2Status / IsTerminalV2Status /
-// isResumableV2Status, registry.isTerminalStatus / IsTerminalStatus /
+// isResumableV2Status, registry.isTerminalStatus /
 // isInterruptedStatus / IsInterruptedStatus, scheduler.isTerminalOpV2Status,
 // childop.IsTerminal, the pause handler's isTerminalOpStatus, dedup.run-all's
 // resume check, and on the web

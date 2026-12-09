@@ -670,6 +670,9 @@ func (k *Kernel) closeCore(ctx context.Context, deadline time.Time) error {
 		if err := k.closeStorage(deadline); err != nil {
 			errs = append(errs, err)
 		}
+		if err := k.closeDiagnostics(); err != nil {
+			errs = append(errs, fmt.Errorf("kernel: diagnostics close: %w", err))
+		}
 		// No deadline: the defaults-only store has no subscriber to drain, so
 		// this returns at once, and an expired budget must not turn that into
 		// "subscribers still running".

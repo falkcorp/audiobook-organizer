@@ -67,7 +67,12 @@ function retryAfterMs(response: Response): number | undefined {
 async function settle<T>(p: Promise<unknown>, fallback: string): Promise<T> {
   const { data, error, response } = (await p) as Settled;
   if (!response.ok) {
-    throw new ApiError(problemMessage(error, fallback), response.status, error, retryAfterMs(response));
+    throw new ApiError(
+      problemMessage(error, fallback),
+      response.status,
+      error,
+      retryAfterMs(response)
+    );
   }
   return data as T;
 }
@@ -304,7 +309,10 @@ export interface TimelineQuery {
 }
 
 /** GET /timeline (core:tasks.view). */
-export async function getTimeline(q: TimelineQuery, opts?: { signal?: AbortSignal }): Promise<TaskRunWire[]> {
+export async function getTimeline(
+  q: TimelineQuery,
+  opts?: { signal?: AbortSignal }
+): Promise<TaskRunWire[]> {
   const body = await settle<{ runs?: TaskRunWire[] | null }>(
     core().GET('/api/core/v1/tasks/timeline', {
       ...withQuery({ from: q.from, to: q.to, kind: q.kinds, state: q.states, limit: q.limit }),
@@ -325,7 +333,10 @@ export interface RunsQuery {
 }
 
 /** GET /runs: one page. */
-export async function listRuns(q: RunsQuery = {}, opts?: { signal?: AbortSignal }): Promise<TaskRunsPage> {
+export async function listRuns(
+  q: RunsQuery = {},
+  opts?: { signal?: AbortSignal }
+): Promise<TaskRunsPage> {
   const body = await settle<TaskRunsPage>(
     core().GET('/api/core/v1/tasks/runs', {
       ...withQuery({
@@ -344,10 +355,7 @@ export async function listRuns(q: RunsQuery = {}, opts?: { signal?: AbortSignal 
 }
 
 /** GET /runs/{id}. */
-export async function getRun(
-  id: string,
-  opts?: { signal?: AbortSignal }
-): Promise<TaskRunWire> {
+export async function getRun(id: string, opts?: { signal?: AbortSignal }): Promise<TaskRunWire> {
   const run = await settle<TaskRunWire>(
     core().GET('/api/core/v1/tasks/runs/{id}', { params: { path: { id } }, signal: opts?.signal }),
     'Failed to fetch the run'
@@ -429,7 +437,10 @@ export async function updateSchedule(
 
 /** GET /pause. */
 export async function getPause(): Promise<TaskPauseWire> {
-  return settle<TaskPauseWire>(core().GET('/api/core/v1/tasks/pause'), 'Failed to read the pause state');
+  return settle<TaskPauseWire>(
+    core().GET('/api/core/v1/tasks/pause'),
+    'Failed to read the pause state'
+  );
 }
 
 /** POST /pause (core:tasks.manage). */
@@ -472,7 +483,10 @@ export async function startKind(
     headers: { 'Idempotency-Key': idempotencyKey() },
     body: anyBody(body),
   });
-  const answer = await settle<Partial<TaskRunWire> & { debounced?: boolean }>(settled, failureMessage);
+  const answer = await settle<Partial<TaskRunWire> & { debounced?: boolean }>(
+    settled,
+    failureMessage
+  );
   if (answer?.debounced) return { id: '', kind, debounced: true, existing: false };
   // 202 is a new run; 200 is a start that folded into a queued run of the kind.
   const existing = (await settled).response.status === 200;
@@ -522,4 +536,84 @@ export async function decideRun(
     }),
     'Failed to record the decision'
   );
+}
+
+// --- diagnostics bundle (core.diagnostics.export, F8-04a) ---------------------
+
+/**
+ * The sections of core's diagnostics bundle each of HEAD's export categories
+ * names. "general" names none: every section the caller may read. The books
+ * sections are internal/diagnostics/sections.go's; the core ones are what the
+ * kernel always writes (system, build, health). A section the server does not
+ * have fails the run, so this lists only sections that always exist.
+ */
+export const DIAGNOSTICS_SECTIONS_OF_CATEGORY: Readonly<Record<string, readonly string[]>> = {
+  general: [],
+  error_analysis: [
+    'core.system',
+    'core.build',
+    'core.health',
+    'books.system',
+    'books.library',
+    'books.logs',
+    'books.operations',
+  ],
+  deduplication: [
+    'core.system',
+    'core.build',
+    'core.health',
+    'books.system',
+    'books.library',
+    'books.versions',
+    'books.itunes',
+  ],
+  metadata_quality: [
+    'core.system',
+    'core.build',
+    'core.health',
+    'books.system',
+    'books.library',
+    'books.missing_fields',
+  ],
+};
+
+/**
+ * POST /api/core/v1/diagnostics: enqueues a bundle of the category's sections
+ * (an unknown category is "general") and returns the run's id, which the task
+ * routes read like any run.
+ */
+export async function startDiagnostics(
+  category: string,
+  failureMessage = 'Failed to start export'
+): Promise<string> {
+  const sections = DIAGNOSTICS_SECTIONS_OF_CATEGORY[category] ?? [];
+  const body = sections.length > 0 ? { sections: [...sections] } : {};
+  const answer = await settle<{ run_id?: string }>(
+    core().POST('/api/core/v1/diagnostics', { body }),
+    failureMessage
+  );
+  if (typeof answer?.run_id !== 'string' || answer.run_id === '') {
+    throw new Error('Unexpected response shape from POST /api/core/v1/diagnostics');
+  }
+  return answer.run_id;
+}
+
+/**
+ * GET /api/core/v1/diagnostics/{run}: the bundle's zip. Core serves it only to
+ * the run's actor (or core:admin) on their own interactive sign-in, and leaves
+ * out a section the caller's current permissions no longer satisfy.
+ */
+export async function downloadDiagnostics(
+  run: string,
+  failureMessage = 'Failed to download export'
+): Promise<Blob> {
+  const blob = await settle<Blob>(
+    core().GET('/api/core/v1/diagnostics/{run}', { params: { path: { run } }, parseAs: 'blob' }),
+    failureMessage
+  );
+  // Not instanceof Blob: a test environment's Blob is another realm's.
+  if (!blob || typeof (blob as Blob).arrayBuffer !== 'function') {
+    throw new Error(`Unexpected response from GET /api/core/v1/diagnostics/${run}`);
+  }
+  return blob;
 }

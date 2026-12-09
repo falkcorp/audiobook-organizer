@@ -40,6 +40,7 @@ import (
 	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/health"
+	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/metrics"
@@ -71,6 +72,12 @@ type Config struct {
 	TasksBoot bool
 	// Interim are the late-owner kinds' backends, read only with TasksBoot.
 	Interim InterimBackends
+	// DiagnosticsRoots are the app's library roots (app.Options), which the
+	// diagnostics bundle and the health route's detail text write as
+	// "<root:NAME>" (diagnostics.PathRoot). Called once when the identity
+	// boot mounts the health routes and once when it builds the exporter. nil:
+	// none, so every location is written "<path>".
+	DiagnosticsRoots func() []diagnostics.PathRoot
 	// BackupBoot is the F8 backup switch (app.Options.BackupBoot): the kernel
 	// builds core backup over the identity boot's handles (backup_wire.go),
 	// hands it to every module as Deps.Backup, registers the four
@@ -373,7 +380,14 @@ type Kernel struct {
 	// backup is core backup (backup_wire.go), built at P6 before the modules
 	// register when Config.BackupBoot holds; nil otherwise.
 	backup *backup.Svc
-	tasks  *kernelTasks
+	// diag is core.diagnostics (diagnostics_wire.go): the directory the
+	// identity boot opens at P5 for the health routes, and the exporter
+	// registerCoreKinds builds at P6; nil until then and in every other boot.
+	diag *kernelDiagnostics
+	// healthMx is the health series attachHealthMetrics registered, which
+	// the diagnostics bundle counts into; nil without a registry.
+	healthMx *health.Metrics
+	tasks    *kernelTasks
 	// core is core's own task registration (core_kinds.go), set at the end of P6
 	// when the tasks switch is on; nil otherwise.
 	core    *entry

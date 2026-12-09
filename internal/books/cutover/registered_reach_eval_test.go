@@ -1307,7 +1307,7 @@ var registeredRetiredRotate = diffTable{
 // who holds its Start (403 tasks.owner_route_only, after the permission check).
 // The file-move kinds (internal/server t7GuardFileMoves) start only through
 // their metadata routes, which judge the params (library.organize for a
-// rename); diagnostics.export only through POST /api/v1/diagnostics/export;
+// rename); core.diagnostics.export only through POST /api/core/v1/diagnostics;
 // maintenance.user-merge only through the Users page's merge routes, which ask
 // an interactive owner session and mint the grant a Live run redeems.
 // HEAD's v3 start admitted the same callers (F5-18 step 5; 05-tasks OwnerRouteOnly).
@@ -1486,27 +1486,6 @@ var registeredGoneUnderIdentityAuthOff = goneUnderIdentity(
 	4, 0,
 )
 
-// authOffExportRefusedWhy names the one auth-off cell the diagnostics export's start
-// precondition moved (todo AUTH-OFF-EXPORT; internal/server/diagnostics_export_start.go).
-// R0 queued an export for the auth-disabled principal (202). Under core identity an
-// export is narrowed to the account that asked for it, and with authentication off no
-// account exists, so the start is refused (409) before anything is queued. The letter
-// stays A, the cell's class moves from 2xx to 4xx, and the principal loses a success:
-// the set of principals the route lets through shrinks.
-const authOffExportRefusedWhy = "AUTH-OFF-EXPORT: under core identity an export is built for the account that asked, and the auth-disabled principal has none, so the start precondition refuses it 409 before anything is queued (R0: 202); a lost success, not a gained one"
-
-// registeredAuthOffExportRefused: auth-off, one cell, no twin.
-var registeredAuthOffExportRefused = diffTable{
-	name:     "diagnostics export: the auth-disabled principal's start is refused (a change of class, letter A on both sides)",
-	want:     1,
-	wantTwin: 0,
-	rows: []diffRow{{
-		routes: []string{"POST /api/v1/diagnostics/export"}, who: []string{Authoff},
-		r0: 'A', flip: 'A', status: http.StatusConflict, r0Class: "2xx",
-		why: authOffExportRefusedWhy,
-	}},
-}
-
 // registeredDeletedAtFlip are R0's routes the identity flip deletes (F4-08 spec step
 // 3; internal/server routesDeletedAtTheFlip): no pattern matches them and they answer
 // 404 to every principal. Core's POST /api/core/v1/users/{id}/temp-login and POST
@@ -1520,7 +1499,7 @@ var registeredAuthOffExportRefused = diffTable{
 var registeredDeletedAtFlip = append([]unregisteredRoute{
 	{"GET /auth/temp-login", http.StatusNotFound, deletedAtFlipWhy},
 	{"POST /api/v1/auth/temp-tokens", http.StatusNotFound, deletedAtFlipWhy},
-}, append(slices.Clone(registeredDeletedAtTasksFlip), registeredDeletedAtBackupFlip...)...)
+}, slices.Concat(registeredDeletedAtTasksFlip, registeredDeletedAtBackupFlip, registeredDeletedAtDiagnosticsFlip)...)
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
 
@@ -1577,6 +1556,17 @@ var registeredDeletedAtBackupFlip = []unregisteredRoute{
 
 const deletedAtBackupFlipWhy = "route deleted at the backup flip, replaced by core's /api/core/v1/backups routes (F8-04a)"
 
+// registeredDeletedAtDiagnosticsFlip are HEAD's diagnostics export start and
+// download, deleted when the export went native (F8-04a): core's POST
+// /api/core/v1/diagnostics and GET /api/core/v1/diagnostics/{run} replace them,
+// and books contributes its sections to core's bundle.
+var registeredDeletedAtDiagnosticsFlip = []unregisteredRoute{
+	{"POST /api/v1/diagnostics/export", http.StatusNotFound, deletedAtDiagnosticsFlipWhy},
+	{"GET /api/v1/diagnostics/export/:operationId/download", http.StatusNotFound, deletedAtDiagnosticsFlipWhy},
+}
+
+const deletedAtDiagnosticsFlipWhy = "route deleted at the diagnostics flip, replaced by core's /api/core/v1/diagnostics routes (F8-04a)"
+
 // unregisteredRoute is an R0 route no registered pattern matches, with the status the
 // flip answers every principal and why.
 type unregisteredRoute struct {
@@ -1603,7 +1593,7 @@ var registeredCanaryNarrowing = map[string][2]int{
 
 const (
 	registeredR0Routes     = 574
-	registeredProbed       = 467 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until the backup flip deleted the 4 gin backup routes (registeredDeletedAtFlip)
+	registeredProbed       = 465 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until the backup flip deleted the 4 gin backup routes, 467 until the diagnostics flip deleted the export start and download (registeredDeletedAtFlip)
 	registeredDelegated    = 68
 	registeredPrincipals   = 36 // the recorded abk_ keys, sessions and the anonymous caller
 	registeredCoreKeys     = 18 // core-native mck_ twins, held to their imported twin's recording
@@ -1926,7 +1916,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Fatalf("no verdict: %v; canary drift: %v", pass.noVerdict, pass.canaryDrift)
 		}
 		diffs, compared := compareToR0(r0, pass)
-		h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff, registeredAuthOffExportRefused})
+		h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff})
 		if compared != registeredAuthOffCells {
 			t.Errorf("auth-off compared %d cells, pinned %d", compared, registeredAuthOffCells)
 		}

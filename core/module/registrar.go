@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/health"
+	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/storage"
@@ -31,7 +32,8 @@ import (
 // Topics and Subscribe (the identity flip's events surface, recorded
 // only until F4-08's boot wiring reads them), Lanes, ChangeSink and Health
 // (the tasks flip, F5-18), StartupSteps (the kernel adds them to its
-// startup table at P7, F8-04a) and Backup (core backup archives the artifacts,
+// startup table at P7, F8-04a), Backup (core backup archives the artifacts,
+// F8-04a) and Diagnostics (the diagnostics bundle writes the sections,
 // F8-04a); the rest arrive with their packages (06 §6.4.10).
 type Registrar struct {
 	id       ID
@@ -111,6 +113,10 @@ type Registrations struct {
 	// order (Registrar.Backup): every archive core backup writes captures the
 	// enabled modules' artifacts (05-backup §5B.3.2).
 	Backup []backup.Artifact
+	// Diagnostics are the diagnostics bundle sections the module declared, in
+	// call order (Registrar.Diagnostics): core.diagnostics.export writes the
+	// enabled modules' sections after core's own (05-health §5H.3.5).
+	Diagnostics []diagnostics.Section
 }
 
 // NewRegistrar returns the registrar of one module's Register call.
@@ -148,6 +154,7 @@ func (r *Registrar) Close() Registrations {
 	rec.Health = slices.Clone(rec.Health)
 	rec.StartupSteps = slices.Clone(rec.StartupSteps)
 	rec.Backup = slices.Clone(rec.Backup)
+	rec.Diagnostics = slices.Clone(rec.Diagnostics)
 	return rec
 }
 
@@ -492,6 +499,45 @@ func (r *Registrar) Backup(a ...backup.Artifact) {
 			return
 		}
 		r.rec.Backup = all
+	})
+}
+
+// Diagnostics declares the module's sections of the diagnostics bundle
+// (05-health §5H.3.5, the Contributor of 06's addition). It only records (06
+// §6.5.1 P6); the kernel hands the enabled modules' sections to the exporter it
+// builds for core.diagnostics.export, after core's own, and the exporter checks
+// each against the rest at boot (diagnostics.New).
+//
+// A section's Name is "<ID>.<name>" in the bundle's grammar, so no two modules'
+// sections meet in the zip; it needs a Write and a Perm, the requirement the
+// viewer must meet for the section to be written and that the download checks
+// again. A name outside the module, a malformed one, a missing Write, a zero
+// Perm or a name this module already declared is ProblemInvalidRegistration,
+// and none of that call's sections is recorded: the call is all or none, as
+// Backup is.
+func (r *Registrar) Diagnostics(s ...diagnostics.Section) {
+	r.record("Diagnostics", func() {
+		prefix := string(r.id) + "."
+		all := slices.Clone(r.rec.Diagnostics)
+		var bad []string
+		for _, sec := range s {
+			switch {
+			case !strings.HasPrefix(sec.Name, prefix) || !diagnostics.ValidSectionName(sec.Name):
+				bad = append(bad, fmt.Sprintf("section %q: the name must be %q followed by the section's own, in [a-z0-9_-] segments", sec.Name, prefix))
+			case slices.ContainsFunc(all, func(o diagnostics.Section) bool { return o.Name == sec.Name }):
+				bad = append(bad, fmt.Sprintf("section %q declared twice", sec.Name))
+			case sec.Write == nil:
+				bad = append(bad, fmt.Sprintf("section %q has no Write", sec.Name))
+			case sec.Perm.IsZero():
+				bad = append(bad, fmt.Sprintf("section %q has no Perm", sec.Name))
+			}
+			all = append(all, sec)
+		}
+		if len(bad) > 0 {
+			r.problem(ProblemInvalidRegistration, "Diagnostics: %s", strings.Join(bad, "; "))
+			return
+		}
+		r.rec.Diagnostics = all
 	})
 }
 

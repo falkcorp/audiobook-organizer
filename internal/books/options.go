@@ -177,12 +177,15 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 	// registers a kind with no row.
 	ao.TaskStartCoRequirements = taskStartCoRequirements()
 	if tasksFlipOn() {
-		// The three late-owner core kinds run over HEAD's own bodies until F7 and
-		// F8 own them. The server does not exist when Options runs: the backends
-		// resolve it when a run starts. With the predicate off no backend is
-		// named and the kernel registers none of the three kinds.
-		ib := server.NewInterimBackends(m.srv.Load, interimAtoms)
-		ao.InterimBackends = app.InterimBackends{Holds: ib.Holds, Poll: ib.Poll, Export: ib.Export}
+		// The two late-owner core kinds still interim run over HEAD's own bodies
+		// until F7 owns them. The server does not exist when Options runs: the
+		// backends resolve it when a run starts. With the predicate off no
+		// backend is named and the kernel registers neither kind. The third,
+		// core.diagnostics.export, is native: books contributes its sections
+		// (Register, diagnostics_sections.go).
+		ib := server.NewInterimBackends(m.srv.Load)
+		ao.InterimBackends = app.InterimBackends{Holds: ib.Holds, Poll: ib.Poll}
+		ao.DiagnosticsRoots = diagnosticsRoots
 	}
 	// The backup switch rides books' one predicate (backup_flip.go): core
 	// backup, its routes and kinds, and books' step before a restore's intent.
