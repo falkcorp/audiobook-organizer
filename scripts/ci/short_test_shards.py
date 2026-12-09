@@ -177,7 +177,16 @@ _SPLIT_CAP = 450.0
 # runner twice (avail 331 MiB, swap 2.7 GB, then the runner's shutdown
 # signal), so 24k no longer sits under every composition. With five root
 # shards there is room for a lower budget: 20k.
-_MEMORY_BUDGET_MIB = 20000.0
+# Recalibrated again 2026-12-08 (evening): 20k was still too loose. With six
+# root shards, a 19.6k shard (books#4, cutover#2, both m4 groups,
+# maintenance/jobs, arch#3) lost its runner four times in a row on PR 5288
+# (avail 116 MiB, swap 3.0 GB full, runner shutdown signal), and 19.6k shards
+# lost runners on PR 5292, PR 5294 and main run 48141081674. No six-shard plan
+# fits under 17k: every split group of internal/books (6000) and
+# internal/plugins/maintenance (6910) counts in full. Eight root shards fit
+# under 15k (largest 15.0k, estimated 2137 s against 2876 s with six), so
+# SHORT_SHARDS is 8 and the budget 15k.
+_MEMORY_BUDGET_MIB = 15000.0
 # A package not in the table: about the measured 75th percentile (176 MiB) of
 # the 126 packages measured, rounded up; the median was 105.
 _DEFAULT_MEMORY_MIB = 200.0
@@ -188,7 +197,7 @@ _NO_TESTS_WEIGHT = 1.0
 # The number of root shards (K/N, N = this) every workflow runs, plus the one
 # core shard `core/N`. scripts/ci/go_shard_matrix.py builds ci.yml's and
 # nightly.yml's matrices from this constant: change it here and both follow.
-SHORT_SHARDS = 6
+SHORT_SHARDS = 8
 # The number of core shards `core/K/C` (C = this). One core shard ran every
 # core package in one `go test` call and was the longest job of a pull
 # request: 34 minutes of tests after an 8-minute prelude on 2026-12-08 (run
