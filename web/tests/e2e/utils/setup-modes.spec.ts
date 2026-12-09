@@ -52,7 +52,7 @@ test.describe('Setup Modes', () => {
     // The new route-based mocking doesn't set window.__apiMock,
     // but we can verify mocks work by calling an API endpoint
     const response = await page.evaluate(async () => {
-      const res = await fetch('/api/v1/health');
+      const res = await fetch('/health');
       return { ok: res.ok, status: res.status };
     });
     expect(response.ok).toBe(true);

@@ -51,7 +51,7 @@ func TestBuildID_HeaderEqualsEmbeddedMeta(t *testing.T) {
 
 	for _, c := range []perimeterCase{
 		{name: "the SPA page", method: http.MethodGet, path: "/"},
-		{name: "a routed API call", method: http.MethodGet, path: "/api/v1/health"},
+		{name: "a routed API call", method: http.MethodGet, path: "/health"},
 		{name: "an unrouted path", method: http.MethodGet, path: "/api/v1/riddler-unrouted"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -63,5 +63,5 @@ func TestBuildID_HeaderEqualsEmbeddedMeta(t *testing.T) {
 	// Without a bundle the header is "dev" (stage 5's unknown).
 	setSPAInlineScripts([]byte("<html></html>"))
 	_, _, noBundle := perimeterStacks(t, f, "")
-	require.Equal(t, "dev", serveCase(noBundle, perimeterCase{method: http.MethodGet, path: "/api/v1/health"}).Header().Get("X-App-Build"))
+	require.Equal(t, "dev", serveCase(noBundle, perimeterCase{method: http.MethodGet, path: "/health"}).Header().Get("X-App-Build"))
 }

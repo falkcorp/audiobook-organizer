@@ -409,6 +409,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		WithCoreRecentRuns(s.coreRecentRunsHook()).
 		// Lazy: books installs the provider after wiring (SetPostureTokens).
 		WithPostureTokens(s.currentPostureTokens).
+		// Lazy: books installs the App registry's reader after wiring
+		// (SetHealthSnapshot); /health answers from it (05-health §5H.3.3).
+		WithHealthSnapshot(s.currentHealthSnapshot).
 		// Lazy: books installs its atom table after wiring (SetConfigAtoms).
 		WithConfigAtoms(s.configAtomsFor).
 		WithConfigFirstRun(s.configFirstRun)

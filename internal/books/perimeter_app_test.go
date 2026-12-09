@@ -69,7 +69,7 @@ func TestPerimeter_ThroughTheRunningApp(t *testing.T) {
 		{name: "/api redirect", path: "/api/audiobooks"},
 		{name: "legacy 404, gzip, same origin", path: "/api/v1/riddler-unrouted", header: gzipSame},
 		{name: "core group, gzip, same origin", path: "/api/core/v1/riddler", header: gzipSame, coreBody: true},
-		{name: "routed, gzip, same origin", path: "/api/v1/health", header: gzipSame,
+		{name: "routed, gzip, same origin", path: "/health", header: gzipSame,
 			gzip: true, vary: []string{"Origin", "Accept-Encoding"},
 			// /health answers in httputil's {"data": {...}} envelope and stamps
 			// the second it answered in (data.timestamp); the two requests can

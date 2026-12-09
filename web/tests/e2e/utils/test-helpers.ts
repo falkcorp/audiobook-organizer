@@ -4,6 +4,13 @@
 // last-edited: 2026-12-06
 
 import { expect, Page } from '@playwright/test';
+
+/**
+ * The health probe's URL: books' /health (OPS-27), the only health path since
+ * F8-04a deleted its two aliases under /api. Anchored so a module's own
+ * `.../health` route (a plugin's, an integration's) is never answered by it.
+ */
+export const HEALTH_URL = /^https?:\/\/[^/]+\/health(?:\?.*)?$/;
 import { BOOKS_PERMISSIONS } from '../../../src/generated/permissions';
 import {
   CORE_TASKS,
@@ -493,6 +500,12 @@ export async function setupMockApiRoutes(
     localStorage.setItem('welcome_wizard_completed', 'true');
   });
 
+  // The health probe (books' /health, OPS-27): outside /api since F8-04a
+  // deleted its two aliases there, so it has its own route.
+  await page.route(HEALTH_URL, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'ok' }) })
+  );
+
   // Set up route-based interception for ALL API calls
   // This persists across page navigations. Core's identity routes live under
   // /api/core/v1 (F4-08 B8), so the pattern covers both prefixes.
@@ -559,11 +572,6 @@ export async function setupMockApiRoutes(
       }
       return null;
     };
-
-    // Health check
-    if (pathname === '/api/v1/health') {
-      return route.fulfill(jsonResponse({ status: 'ok' }));
-    }
 
     // Auth endpoints: core's native identity routes (F4-08 B8), bare bodies, Problem errors.
     const coreProblem = (status: number, code: string, detail: string) => ({
@@ -1929,7 +1937,7 @@ export async function setupMockApiRoutes(
  * Setup common routes for all tests
  */
 export async function setupCommonRoutes(page: Page) {
-  await page.route('**/api/v1/health', (route) => {
+  await page.route(HEALTH_URL, (route) => {
     route.fulfill({
       status: 200,
       contentType: 'application/json',

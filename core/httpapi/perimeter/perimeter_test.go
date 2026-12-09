@@ -128,7 +128,7 @@ func newFixture(t *testing.T, opts ...fixtureOpt) *fixture {
 	routes := []httpapi.LegacyRoute{
 		{Method: http.MethodGet, GinPath: "/api/v1/cases/:id", Perm: rbac.Public, Public: true, RateClass: httpapi.RateDefault},
 		{Method: http.MethodPost, GinPath: "/api/v1/cases", Perm: rbac.Public, Public: true, RateClass: httpapi.RateDefault},
-		{Method: http.MethodGet, GinPath: "/api/v1/health", Perm: rbac.Public, Public: true, RateClass: httpapi.RateExempt},
+		{Method: http.MethodGet, GinPath: "/api/v1/beacon", Perm: rbac.Public, Public: true, RateClass: httpapi.RateExempt},
 		{Method: http.MethodGet, GinPath: "/api/v1/logs/:id", Perm: rbac.Public, Public: true, RateClass: httpapi.RateDefault, NoCompress: true},
 		{Method: http.MethodGet, GinPath: "/api/v1/events", Perm: rbac.Public, Public: true, RateClass: httpapi.RateExempt},
 	}
@@ -476,7 +476,7 @@ func TestRateLimit_ClientBuckets(t *testing.T) {
 		if rec := f.do(http.MethodGet, "/api/v1/cases/7", nightwing); rec.Code != 200 {
 			t.Fatalf("another client = %d, want its own bucket", rec.Code)
 		}
-		if rec := f.do(http.MethodGet, "/api/v1/health", robin); rec.Code != 200 {
+		if rec := f.do(http.MethodGet, "/api/v1/beacon", robin); rec.Code != 200 {
 			t.Fatalf("RateExempt route = %d, want never limited", rec.Code)
 		}
 		if rec := f.do(http.MethodGet, "/library", robin); rec.Code != 200 {

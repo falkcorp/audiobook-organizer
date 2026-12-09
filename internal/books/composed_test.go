@@ -399,8 +399,8 @@ func TestABOMetricsGatherNoDuplicate(t *testing.T) {
 	}
 	c := bootComposed(t, false, nil, nil)
 
-	w := c.serve(http.MethodGet, "/api/v1/health", nil)
-	require.Equal(t, http.StatusOK, w.Code, "GET /api/v1/health: %s", w.Body.String())
+	w := c.serve(http.MethodGet, "/health", nil)
+	require.Equal(t, http.StatusOK, w.Code, "GET /health: %s", w.Body.String())
 
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {

@@ -117,8 +117,8 @@ func TestBasicGateNoPassword_TokenOnHealthSource(t *testing.T) {
 		health := func() []string {
 			t.Helper()
 			w := httptest.NewRecorder()
-			stack.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
-			require.Equal(t, http.StatusOK, w.Code, "/api/v1/health is exempt from the gate: %s", w.Body.String())
+			stack.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
+			require.Equal(t, http.StatusOK, w.Code, "/health is exempt from the gate: %s", w.Body.String())
 			var resp struct {
 				Data struct {
 					Degraded []string `json:"degraded"`
