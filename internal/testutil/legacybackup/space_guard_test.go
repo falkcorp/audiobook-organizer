@@ -473,7 +473,8 @@ func TestEnforceRetention_AFailedDeleteIsNotCountedAsFreed(t *testing.T) {
 	failedDeletes := 0
 	prev := slog.Default()
 	slog.SetDefault(slog.New(retentionLogSpy{fn: func(msg string) {
-		if msg == "backup failed to delete old backup" {
+		// writerLog formats the file name and error into the message.
+		if strings.HasPrefix(msg, "backup failed to delete old backup ") {
 			failedDeletes++
 		}
 	}}))
