@@ -272,8 +272,8 @@ func TestClassifyCandidate_MissingBook(t *testing.T) {
 }
 
 func TestIsPurgeable(t *testing.T) {
-	purge := []TriageClass{TriageClassStub, TriageClassTitleLeak}
-	keep := []TriageClass{TriageClassGenuine, TriageClassFragment, TriageClassUnknown}
+	purge := []TriageClass{TriageClassStub, TriageClassStale}
+	keep := []TriageClass{TriageClassGenuine, TriageClassFragment, TriageClassTitleLeak, TriageClassUnknown}
 
 	for _, cls := range purge {
 		if !IsPurgeable(cls) {
@@ -367,6 +367,91 @@ func TestDurationMultiple(t *testing.T) {
 	for in, want := range cases {
 		if got := durationMultiple(in[0], in[1]); got != want {
 			t.Errorf("durationMultiple(%d, %d) = %d, want %d", in[0], in[1], got, want)
+		}
+	}
+}
+
+// A pair with a retired side (trashed or merged away) is stale whatever else
+// it looks like: checked before stub and before any hard signal.
+func TestClassifyCandidate_Stale_RetiredSide(t *testing.T) {
+	yes := true
+	into := "winner"
+	empty := ""
+	cases := map[string]func(b *database.Book){
+		"trashed":    func(b *database.Book) { b.MarkedForDeletion = &yes },
+		"merged":     func(b *database.Book) { b.MergedIntoBookID = &into },
+		"stub+trash": func(b *database.Book) { b.MarkedForDeletion = &yes; s := int64(100); b.FileSize = &s },
+	}
+	for name, retire := range cases {
+		a := makeBook("a", 5*1024*1024, 3600, "pid-a")
+		b := makeBook("b", 5*1024*1024, 1300, "pid-b")
+		retire(b)
+		c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigExactFile))
+		if cls, reason := ClassifyCandidate(c, a, b); cls != TriageClassStale {
+			t.Errorf("%s: got %s (%s), want stale", name, cls, reason)
+		}
+	}
+	// An un-merge clears the field to "": not retired.
+	a := makeBook("a", 5*1024*1024, 3600, "pid-a")
+	b := makeBook("b", 5*1024*1024, 1300, "pid-b")
+	b.MergedIntoBookID = &empty
+	if cls, _ := ClassifyCandidate(database.DedupCandidate{Layer: "exact"}, a, b); cls == TriageClassStale {
+		t.Error("empty MergedIntoBookID classified stale")
+	}
+}
+
+func bf(hash string, dur int) database.BookFile {
+	f := database.BookFile{FileHash: hash}
+	if dur >= 0 {
+		f.Duration = &dur
+	}
+	return f
+}
+
+// Two live books whose own files overlap are the same audio: genuine, even on a
+// title_leak-shaped row whose rule (title_author) is not a hard signal. Prod
+// 2026-12-09: 18 of 18 sampled pairs with this overlap were real duplicates.
+func TestClassifyCandidateWithFiles_FileOverlap_IsGenuine(t *testing.T) {
+	leakPair := func() (database.DedupCandidate, *database.Book, *database.Book) {
+		a := makeBook("a", 5*1024*1024, 3600, "pid-a")
+		b := makeBook("b", 5*1024*1024, 7900, "pid-b")
+		c := database.DedupCandidate{Layer: "exact", ScoreBreakdown: dedup.ExactRuleBreakdown("a", "b", dedup.ExactRuleTitleAuthor, "x", 0)}
+		return c, a, b
+	}
+	c, a, b := leakPair()
+	if cls, _ := ClassifyCandidate(c, a, b); cls != TriageClassTitleLeak {
+		t.Fatalf("control without files: got %s, want title_leak", cls)
+	}
+
+	shared := &TriageFiles{
+		A: []database.BookFile{bf("h1", 1800), bf("h2", 1800)},
+		B: []database.BookFile{bf("hx", 4000), bf("h2", 1800), bf("hy", 2100)},
+	}
+	if cls, reason := ClassifyCandidateWithFiles(c, a, b, shared); cls != TriageClassGenuine {
+		t.Errorf("shared hash: got %s (%s), want genuine", cls, reason)
+	}
+
+	// Same lengths (within 1 s) covering at least half of the shorter book.
+	lengths := &TriageFiles{
+		A: []database.BookFile{bf("", 1200), bf("", 1201), bf("", 1199)},
+		B: []database.BookFile{bf("", 1200), bf("", 1200), bf("", 3000), bf("", 2500)},
+	}
+	if cls, reason := ClassifyCandidateWithFiles(c, a, b, lengths); cls != TriageClassGenuine {
+		t.Errorf("matching lengths: got %s (%s), want genuine", cls, reason)
+	}
+
+	// Under half covered, or only short intro files matching: not overlap.
+	partial := &TriageFiles{
+		A: []database.BookFile{bf("", 1200), bf("", 2000), bf("", 2400)},
+		B: []database.BookFile{bf("", 1200), bf("", 5000)},
+	}
+	intros := &TriageFiles{
+		A: []database.BookFile{bf("", 30), bf("", 30), bf("", 3000)},
+		B: []database.BookFile{bf("", 30), bf("", 30), bf("", 7000)},
+	}
+	for name, tf := range map[string]*TriageFiles{"partial": partial, "intros": intros} {
+		if cls, reason := ClassifyCandidateWithFiles(c, a, b, tf); cls != TriageClassTitleLeak {
+			t.Errorf("%s: got %s (%s), want title_leak", name, cls, reason)
 		}
 	}
 }
