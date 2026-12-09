@@ -7,7 +7,6 @@ package backup
 
 import (
 	"compress/gzip"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -182,37 +181,6 @@ func (noneCodec) NewReader(r io.Reader) (io.ReadCloser, error) {
 type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
-
-// SniffCodec identifies an archive's compression from its leading magic bytes.
-//
-// The file extension is a hint, not a fact. Every archive written before this
-// setting existed is gzip regardless of what it is named; a user can rename a
-// file; an archive copied in from another install can carry any suffix. The
-// magic bytes are what the decompressor actually acts on, so they are what
-// decides. Restoring by extension instead would turn a renamed file into a
-// confusing "gzip: invalid header" rather than a successful restore.
-//
-// r must be positioned at the start. SniffCodec restores that position before
-// returning, so the caller can hand r straight to the codec's reader.
-func SniffCodec(r io.ReadSeeker) (Codec, error) {
-	var magic [4]byte
-	n, err := io.ReadFull(r, magic[:])
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("read archive magic: %w", err)
-	}
-	if _, serr := r.Seek(0, io.SeekStart); serr != nil {
-		return nil, fmt.Errorf("rewind archive: %w", serr)
-	}
-	switch {
-	case n >= 2 && magic[0] == 0x1f && magic[1] == 0x8b:
-		return gzipCodec{}, nil
-	case n >= 4 && magic[0] == 0x28 && magic[1] == 0xb5 && magic[2] == 0x2f && magic[3] == 0xfd:
-		return zstdCodec{}, nil
-	default:
-		// An uncompressed tar. Not an error: "none" is a supported setting.
-		return noneCodec{}, nil
-	}
-}
 
 // ValidateLevel rejects a level the codec cannot use.
 //

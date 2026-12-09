@@ -7,6 +7,8 @@ package legacybackup
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,16 +96,13 @@ func TestCreateBackupHonoursCompression(t *testing.T) {
 				t.Fatalf("open archive: %v", err)
 			}
 			defer f.Close()
-			c, err := backup.SniffCodec(f)
-			if err != nil {
-				t.Fatalf("backup.SniffCodec: %v", err)
-			}
+			got := sniffCompression(t, f)
 			want := tc.compression
 			if want == "" {
 				want = backup.CompressionGzip
 			}
-			if c.Name() != want {
-				t.Fatalf("archive bytes are %s, config asked for %s", c.Name(), want)
+			if got != want {
+				t.Fatalf("archive bytes are %s, config asked for %s", got, want)
 			}
 		})
 	}
@@ -243,5 +242,24 @@ func TestListBackupsIgnoresForeignArchives(t *testing.T) {
 		t.Fatalf("only this program's archives may be listed; got [%s] -- "+
 			"foreign files here become retention DELETION targets and suppress auto-backup",
 			strings.Join(names, ", "))
+	}
+}
+
+// sniffCompression names the compression f's magic bytes declare: what a
+// reader decompresses by, whatever the file's name says.
+func sniffCompression(t *testing.T, f *os.File) string {
+	t.Helper()
+	var magic [4]byte
+	n, err := io.ReadFull(f, magic[:])
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("read archive magic: %v", err)
+	}
+	switch {
+	case n >= 2 && magic[0] == 0x1f && magic[1] == 0x8b:
+		return backup.CompressionGzip
+	case n == 4 && magic == [4]byte{0x28, 0xb5, 0x2f, 0xfd}:
+		return backup.CompressionZstd
+	default:
+		return backup.CompressionNone
 	}
 }

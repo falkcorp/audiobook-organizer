@@ -25,7 +25,6 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
@@ -127,7 +126,8 @@ func upgradeAndMark(t *testing.T, work string) module.Manifest {
 
 // restoreOffline runs the build's own `storage restore-offline` (the command
 // make rollback-restore runs through its helper) in this process, with the
-// options serve's offline commands use (books.OfflineOptions) for the copy.
+// options serve's offline commands use (books.OfflineOptions) for the copy:
+// no archive extractor, so --archive reads through core's backup.ExtractStore.
 func restoreOffline(t *testing.T, work string, args ...string) {
 	t.Helper()
 	stateDir := filepath.Join(work, "state")
@@ -138,7 +138,6 @@ func restoreOffline(t *testing.T, work string, args ...string) {
 		Env:               []string{storagePathEnv + "=" + storeDB(work)},
 		StorageStateFiles: StateFiles(stateDir, storeDB(work)),
 		R1BeforeSwap:      database.DiscardHNSWCleanStop,
-		R1ArchiveExtract:  backup.ExtractStore,
 		StorageFS:         storage.FS{},
 	}
 	for _, cmd := range app.OfflineCommands(opts, Module()) {

@@ -195,7 +195,7 @@ var layerOf = map[string]int{
 	"internal/authority":                3, // computed: max of imports=2, floored at 3
 	"internal/authorjunk":               3, // computed: max of imports=0, floored at 3
 	"internal/authormerge":              3, // computed: max of imports=3 (undo), floored at 3
-	"internal/backup":                   3, // computed: max of imports=0, floored at 3
+	"internal/backup":                   0, // computed: imports no module package (ResolveDir and the codecs, since HEAD's extractor went at F8-04a)
 	"internal/batch":                    3, // computed: max of imports=3, floored at 3
 	"internal/boilerplate":              3, // computed: max of imports=0, floored at 3
 	"internal/bookfileaudio":            3, // computed: max of imports=3, floored at 3
@@ -345,7 +345,6 @@ var layerOf = map[string]int{
 // imported) with a one-line reason. See the package comment for the ratchet.
 var allowed = map[edge]string{
 	{"internal/config", "internal/aidispatch"}:             "config reaches a package that floors at domain; 07-M1 makes config a leaf",
-	{"internal/config", "internal/backup"}:                 "config reaches a package that floors at domain; 07-M1",
 	{"internal/dedup", "internal/operations/registry"}:     "domain package registers operations itself; move registration into plugins/dedup",
 	{"internal/metadata", "internal/operations/registry"}:  "provider clients import the operations registry; 07-M4",
 	{"internal/reconcile", "internal/operations/registry"}: "domain package registers operations itself",
