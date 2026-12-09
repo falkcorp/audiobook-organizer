@@ -83,7 +83,6 @@ const actionLabels: Record<string, string> = {
   reassign_series: 'Reassign Series',
 };
 
-
 export function AIDiagnosticsWidget() {
   // The chosen category is `?category=<id>`, so a link can open the page with it
   // already picked. An id the page does not list reads as no choice.
@@ -201,7 +200,7 @@ export function AIDiagnosticsWidget() {
     setError(null);
     setSuccessMsg(null);
     try {
-      const result = await api.startDiagnosticsExport(selectedCategory, description);
+      const result = await api.startDiagnosticsExport(selectedCategory);
       startPolling(result.operation_id, 'export');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to start export');
@@ -636,7 +635,6 @@ export function AIDiagnosticsWidget() {
           </Button>
         </DialogActions>
       </Dialog>
-
     </>
   );
 }

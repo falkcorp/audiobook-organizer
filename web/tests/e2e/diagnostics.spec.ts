@@ -5,11 +5,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { coreRunBody, coreTaskGlob } from './utils/coreTasks';
-import {
-  generateTestBooks,
-  setupMockApi,
-  type MockApiOptions,
-} from './utils/test-helpers';
+import { generateTestBooks, setupMockApi, type MockApiOptions } from './utils/test-helpers';
 import { paths } from './utils/paths';
 
 // ---------------------------------------------------------------------------
@@ -136,7 +132,8 @@ test.describe('Diagnostics', () => {
 
     // The card or its parent container should gain a selected/highlighted state.
     // Check for a common pattern: a CSS class, aria-selected, border change, etc.
-    const card = page.locator('[class*="selected"], [class*="active"], [aria-selected="true"]')
+    const card = page
+      .locator('[class*="selected"], [class*="active"], [aria-selected="true"]')
       .filter({ hasText: 'Deduplication' });
     // Fallback: just verify the card is still visible after click (interaction worked)
     const isHighlighted = await card.count();
@@ -154,18 +151,16 @@ test.describe('Diagnostics', () => {
   test('download ZIP flow triggers export', async ({ page }) => {
     await setupDiagnosticsMocks(page);
 
-    // Mock export endpoint
-    await page.route('**/api/v1/diagnostics/export', async (route) => {
+    // Mock core's diagnostics start (POST /api/core/v1/diagnostics): the
+    // category's sections go in the body, the run's id comes back.
+    let startedSections: unknown;
+    await page.route('**/api/core/v1/diagnostics', async (route) => {
       if (route.request().method() === 'POST') {
+        startedSections = route.request().postDataJSON()?.sections;
         return route.fulfill({
           status: 202,
           contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              operation_id: 'op-1',
-              status: 'queued',
-            },
-          }),
+          body: JSON.stringify({ run_id: 'op-1' }),
         });
       }
       return route.fallback();
@@ -186,8 +181,8 @@ test.describe('Diagnostics', () => {
       );
     });
 
-    // Mock download endpoint
-    await page.route('**/api/v1/diagnostics/export/op-1/download', async (route) => {
+    // Mock core's bundle download (GET /api/core/v1/diagnostics/{run})
+    await page.route('**/api/core/v1/diagnostics/op-1', async (route) => {
       return route.fulfill({
         status: 200,
         contentType: 'application/zip',
@@ -219,6 +214,9 @@ test.describe('Diagnostics', () => {
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toContain('diagnostics');
     expect(download.suggestedFilename()).toContain('op-1');
+    expect(startedSections).toEqual(
+      expect.arrayContaining(['books.system', 'books.library', 'books.logs', 'books.operations'])
+    );
   });
 
   // -------------------------------------------------------------------
@@ -325,9 +323,9 @@ test.describe('Diagnostics', () => {
     }
 
     // Verify success message
-    await expect(
-      page.getByText(/success|applied|complete/i).first()
-    ).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/success|applied|complete/i).first()).toBeVisible({
+      timeout: 5000,
+    });
   });
 
   // -------------------------------------------------------------------
@@ -372,13 +370,13 @@ test.describe('Diagnostics', () => {
   test('shows error when export fails with 500', async ({ page }) => {
     await setupDiagnosticsMocks(page);
 
-    // Mock export to return 500
-    await page.route('**/api/v1/diagnostics/export', async (route) => {
+    // Mock core's diagnostics start to return 500
+    await page.route('**/api/core/v1/diagnostics', async (route) => {
       if (route.request().method() === 'POST') {
         return route.fulfill({
           status: 500,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: 'Internal server error' }),
+          contentType: 'application/problem+json',
+          body: JSON.stringify({ title: 'Internal server error', status: 500 }),
         });
       }
       return route.fallback();
@@ -396,8 +394,6 @@ test.describe('Diagnostics', () => {
     await downloadButton.click();
 
     // Should show error message
-    await expect(
-      page.getByText(/error|failed|unable/i).first()
-    ).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/error|failed|unable/i).first()).toBeVisible({ timeout: 5000 });
   });
 });

@@ -73,7 +73,9 @@ func (k *Kernel) mountIdentity(ctx context.Context) error {
 		return err
 	}
 	// /api/core/v1/health, /system/* and /diagnostics* (health_wire.go).
-	k.mountHealthRoutes(k.router.CoreGroup())
+	if err := k.mountHealthRoutes(k.router.CoreGroup(), true); err != nil {
+		return err
+	}
 	// /metrics with core:metrics.read (metrics_mount.go).
 	return k.mountMetricsRoute()
 }
@@ -281,7 +283,9 @@ func (k *Kernel) describeIdentity() error {
 	}
 	// The health routes and /metrics mount with core identity, as the boot
 	// mounts them.
-	k.mountHealthRoutes(k.router.CoreGroup())
+	if err := k.mountHealthRoutes(k.router.CoreGroup(), false); err != nil {
+		return err
+	}
 	if err := k.mountMetricsRoute(); err != nil {
 		return err
 	}

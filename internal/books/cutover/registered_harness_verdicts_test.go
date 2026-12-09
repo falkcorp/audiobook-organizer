@@ -154,7 +154,6 @@ var verdictRows = []verdictRow{
 	{Method: "POST", Route: "/api/v1/auth/api-keys/:id/rotate", Class: classKnown, Principals: registeredRetiredRotate.rows[0].who,
 		Why: "retired stub: 410 to every caller once the credential guard is gone (approved reach contract 11-22; R0's 403 was HEAD's credential guard in front of the 410; nothing is minted); the oracle's registeredRetiredRotate holds the same 35 cells"},
 	{Method: "POST", Route: "/api/v1/update/apply", Class: classKnown, Principals: []string{"session:admin"}, Why: updateApplyStateWhy},
-	{Method: "POST", Route: "/api/v1/diagnostics/export", Class: classKnown, Principals: []string{Authoff}, Why: authOffExportRefusedWhy},
 }
 
 // authOffTightening is a route that R0 recorded as open to the auth-off principal and
@@ -493,8 +492,8 @@ func deletedAtFlip(method, route string) bool {
 // 404 with no session cookie. A route re-mounted under identity fails here by name,
 // without the oracle's full sweep.
 func TestRegisteredHarness_DeletedRoutesAreNotRegistered(t *testing.T) {
-	if len(registeredDeletedAtFlip) != 2+32+4 {
-		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3, the 32 of the tasks flip and the 4 of the backup flip", len(registeredDeletedAtFlip))
+	if len(registeredDeletedAtFlip) != 2+32+4+2 {
+		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3, the 32 of the tasks flip, the 4 of the backup flip and the 2 of the diagnostics flip", len(registeredDeletedAtFlip))
 	}
 	for _, boot := range []struct {
 		name    string

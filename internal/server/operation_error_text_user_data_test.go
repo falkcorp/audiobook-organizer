@@ -134,25 +134,18 @@ func TestOperationErrorText_DiagnosticsExportWithholdsIt(t *testing.T) {
 	_ = opsManagerToken(t, f)
 	seedErrorTextOps(t, f)
 	store := f.srv.storeForWiring()
-	now := time.Now().UTC()
 	mgr, err := store.GetUserByUsername("opsmgr")
 	require.NoError(t, err)
 	admin, err := store.GetUserByUsername("admin")
 	require.NoError(t, err)
-	for id, actor := range map[string]string{"op-export-err-mgr": mgr.ID, "op-export-err-admin": admin.ID} {
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: "diagnostics.export", Plugin: "diagnostics", Status: "running",
-			Params: `{"category":"general"}`, ActorUserID: &actor, QueuedAt: now,
-		}))
-	}
 
-	opsJSON, _ := exportFiles(t, f, "op-export-err-mgr")
+	opsJSON, _ := exportFiles(t, f, mgr.ID)
 	require.NotContains(t, opsJSON, errUserMarker, "the export names no account in an error or progress message")
 	require.Contains(t, opsJSON, activity.WithheldUserText)
 	require.Contains(t, opsJSON, "disk full")
 	require.Contains(t, opsJSON, "scanning Knightfall")
 
-	opsJSON, _ = exportFiles(t, f, "op-export-err-admin")
+	opsJSON, _ = exportFiles(t, f, admin.ID)
 	require.Contains(t, opsJSON, errUserMarker, "the admin's export carries the error whole")
 	require.Contains(t, opsJSON, "moving state for user")
 }

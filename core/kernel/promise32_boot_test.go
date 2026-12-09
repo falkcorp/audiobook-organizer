@@ -558,7 +558,7 @@ func TestPromise32_EveryResumePolicyIsEndedAcrossARestore(t *testing.T) {
 func TestPromise32_EveryKindIsEndedAcrossARestore(t *testing.T) {
 	backends := &startRecorder{}
 	h, c := identityHost(t)
-	c.TasksBoot, c.Interim = true, InterimBackends{Holds: backends, Poll: backends, Export: backends}
+	c.TasksBoot, c.Interim = true, InterimBackends{Holds: backends, Poll: backends}
 	first := h.mustBoot(c)
 	var kinds []tasks.Kind
 	for _, d := range first.tasks.defs {
@@ -624,7 +624,7 @@ func TestPromise32_EveryKindIsEndedAcrossARestore(t *testing.T) {
 		})
 	}
 	backends.mu.Lock()
-	ranBackends := len(backends.holds) + backends.polls + backends.export
+	ranBackends := len(backends.holds) + backends.polls
 	backends.mu.Unlock()
 	if ranBackends != 0 {
 		t.Errorf("an interim backend ran %d times for restored runs", ranBackends)

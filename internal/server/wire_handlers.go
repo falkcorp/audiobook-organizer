@@ -567,10 +567,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.embeddingStore,
 		s.aiScanStore,
 		opReg,
-	).WithDownloadCheck(s.diagnosticsDownloadCheck()).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow)
-	if e := s.diagnosticsExportOnCore(); e != nil {
-		diagH = diagH.WithExportOnCore(e, e)
-	}
+	).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow)
 	// Runtime flight recorder snapshots (list + download). Guard typed-nil
 	// boxing so a Server built without NewServer lists nothing.
 	var traceStore handlers.TraceStore

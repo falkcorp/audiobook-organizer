@@ -11,12 +11,15 @@ import { coreRun } from '../test/coreRuns';
 import {
   cancelRun,
   decideRun,
+  DIAGNOSTICS_SECTIONS_OF_CATEGORY,
   discardRun,
+  downloadDiagnostics,
   getRunLog,
   getRunLogTail,
   runLogDownloadUrl,
   listSchedules,
   startDef,
+  startDiagnostics,
   startKind,
   updateSchedule,
 } from './coreTasks';
@@ -184,5 +187,42 @@ describe('reads', () => {
     expect(await listSchedules()).toEqual([sched]);
     await updateSchedule('books.library.scan', { every: '30m', window: null });
     expect(calls[1]!.body).toEqual({ every: '30m', window: null });
+  });
+});
+
+describe('diagnostics bundle', () => {
+  it("starts a bundle of the category's sections and returns the run id", async () => {
+    const { calls } = stubCoreFetch({
+      'POST /diagnostics': coreJson({ run_id: 'run-hush' }, 202),
+    });
+    expect(await startDiagnostics('error_analysis')).toBe('run-hush');
+    expect(calls[0]!.body).toEqual({
+      sections: [...DIAGNOSTICS_SECTIONS_OF_CATEGORY.error_analysis!],
+    });
+    expect(DIAGNOSTICS_SECTIONS_OF_CATEGORY.error_analysis).toEqual(
+      expect.arrayContaining(['books.logs', 'books.operations'])
+    );
+  });
+
+  it('starts every section for general and for an unknown category', async () => {
+    const { calls } = stubCoreFetch({
+      'POST /diagnostics': coreJson({ run_id: 'run-all' }, 202),
+    });
+    await startDiagnostics('general');
+    await startDiagnostics('no-such-category');
+    expect(calls.map((c) => c.body)).toEqual([{}, {}]);
+  });
+
+  it('downloads the bundle as a blob and turns a refusal into an ApiError', async () => {
+    stubCoreFetch({
+      'GET /diagnostics/run-hush': () =>
+        new Response('PK zip', { status: 200, headers: { 'Content-Type': 'application/zip' } }),
+      'GET /diagnostics/run-early': coreProblem(409, 'bundle_not_ready', 'the bundle is not ready'),
+    });
+    const blob = await downloadDiagnostics('run-hush');
+    expect(await blob.text()).toBe('PK zip');
+    const err = await downloadDiagnostics('run-early').catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 409, message: 'the bundle is not ready' });
   });
 });

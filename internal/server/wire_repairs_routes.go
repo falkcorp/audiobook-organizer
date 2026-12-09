@@ -6,9 +6,6 @@
 package server
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -18,11 +15,8 @@ import (
 	coreauth "github.com/falkcorp/mediacore/auth"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	repairshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
@@ -271,115 +265,6 @@ func (s *Server) newRepairsOpAccess(holds func(c *gin.Context, p auth.Permission
 	return opaccess.NewRepairs(fixers, ops, holds)
 }
 
-// opActorPermissions is what the request that queued op row could do, for a
-// job that runs after its request is gone: the account's current roles, capped
-// at the permission set the request held (row.ActorPermissions, stamped by
-// middleware.ActorOptions: an API key's scopes already intersected with its
-// roles). A row with no stamped set (written before 2026-10-26) is capped at
-// the roles alone; a stamped empty set (non-nil, empty) is a request that held
-// nothing, and caps the job at nothing. An op with no actor, an actor that no
-// longer exists or is not active, or a store failure, holds nothing.
-//
-// This is the resolver for a server NOT under core identity, where the account
-// is a books record. Under core identity opActorHolds resolves the actor with
-// opActorPermissionsCore instead, which returns its errors: a read failure there
-// must fail the job, not become the empty set this function's fail-closed
-// contract returns. Nothing under identity may call this (it reads books' user
-// rows, which M3 drains).
-func (s *Server) opActorPermissions(ctx context.Context, row *database.OperationV2Row) map[auth.Permission]bool {
-	held := map[auth.Permission]bool{}
-	if row == nil || row.ActorUserID == nil {
-		return held
-	}
-	store := s.storeForWiring()
-	user, err := store.GetUserByID(*row.ActorUserID)
-	if err != nil || user == nil {
-		return held
-	}
-	if status := strings.ToLower(strings.TrimSpace(user.Status)); status != "" && status != "active" {
-		return held
-	}
-	var scoped map[string]bool
-	if row.ActorPermissions != nil {
-		scoped = make(map[string]bool, len(row.ActorPermissions))
-		for _, p := range row.ActorPermissions {
-			scoped[p] = true
-		}
-	}
-	for _, p := range servermiddleware.EffectivePermissionsFor(store, user) {
-		if scoped == nil || scoped[string(p)] {
-			held[p] = true
-		}
-	}
-	return held
-}
-
-// errNoExportActor and errExportActorNotStanding are why a job that runs
-// after its request cannot be built for anyone under core identity. Each fails
-// the job with a message the user sees: a job narrowed to nothing would finish
-// "successfully" with an empty result, which reads as data that is not there.
-var (
-	errNoExportActor = errors.New("this operation was started without an account, so there is no account to build " +
-		"it for; a diagnostics export is built for the signed-in account that starts it, and cannot be started " +
-		"while core authentication is disabled")
-	errExportActorNotStanding = errors.New("the account that started this operation is not active, or no longer " +
-		"exists; start it again from an active account")
-)
-
-// opActorPermissionsCore is opActorPermissions under core identity, where the
-// account record is core's (books' user and role rows are drained by M3): the
-// actor is read through core's identity view and must be active, and what its
-// current roles hold is the checker core compiles for it (Compat.PrincipalFor,
-// with no scope narrowing: the role permissions, at its current credential
-// epoch), turned into atoms as stage 12 does (Bridge.AtomsSatisfied). That is
-// capped at the stamped set exactly as HEAD caps it. Compat's method is not
-// interactive, so a Sensitive scope (05-rbac §4.4) is never held through this
-// path: the job is narrowed by it, never widened.
-//
-// An op with no actor is errNoExportActor (every start of the export refuses
-// such a request before it queues, through the definition's start precondition,
-// diagnosticsStartPrecondition, so what reaches here is a row queued before that
-// refusal existed);
-// an actor core does not hold, holds
-// as not active, or refuses a principal for is errExportActorNotStanding; a
-// read failure is returned as it is. The map is empty whenever err is set.
-func (s *Server) opActorPermissionsCore(ctx context.Context, row *database.OperationV2Row) (map[auth.Permission]bool, error) {
-	held := map[auth.Permission]bool{}
-	if row == nil || row.ActorUserID == nil {
-		return held, errNoExportActor
-	}
-	id := s.identity
-	if id == nil || id.Users == nil || id.Compat == nil || id.Bridge == nil {
-		return held, errNoCoreUserView
-	}
-	u, err := id.Users.User(ctx, coreauth.UserID(*row.ActorUserID))
-	switch {
-	case errors.Is(err, coreauth.ErrNotFound), err == nil && u == nil:
-		return held, errExportActorNotStanding
-	case err != nil:
-		return held, fmt.Errorf("read the account that started operation %s: %w", row.ID, err)
-	case u.Status != coreauth.StatusActive:
-		return held, errExportActorNotStanding
-	}
-	p, err := id.Compat.PrincipalFor(ctx, u, nil, u.CredentialEpoch, coreauth.ClientInfo{})
-	if err != nil || p == nil || p.Perms == nil {
-		return held, errExportActorNotStanding
-	}
-	var scoped map[string]bool
-	if row.ActorPermissions != nil {
-		scoped = make(map[string]bool, len(row.ActorPermissions))
-		for _, perm := range row.ActorPermissions {
-			scoped[perm] = true
-		}
-	}
-	for _, perm := range id.Bridge.AtomsSatisfied(p.Perms) {
-		if scoped == nil || scoped[string(perm)] {
-			held[perm] = true
-		}
-	}
-	return held, nil
-}
-
 // holdsAccess is the opaccess reader for a fixed permission set.
 func (s *Server) holdsAccess(holds func(auth.Permission) bool) *opaccess.Reader {
 	return s.newRepairsOpAccess(func(_ *gin.Context, p auth.Permission) bool { return holds(p) }).For(nil)
@@ -407,8 +292,9 @@ func (s *Server) exportNarrowingPermissions() []auth.Permission {
 }
 
 // exportNarrowedTo is the part of exportNarrowingPermissions that holds
-// reports as held: the set an export built for that account is narrowed to, and
-// the one the download check (diagnosticsDownloadCheck) holds the caller to.
+// reports as held: the set a bundle built for that reader is narrowed to, and
+// (as core scopes, diagnosticsNarrowing) the set the download holds the
+// downloader to.
 func (s *Server) exportNarrowedTo(holds func(auth.Permission) bool) []string {
 	out := []string{}
 	for _, p := range s.exportNarrowingPermissions() {
@@ -418,117 +304,6 @@ func (s *Server) exportNarrowedTo(holds func(auth.Permission) bool) []string {
 	}
 	return out
 }
-
-// diagnosticsDownloadCheck is the scope check of GET
-// /diagnostics/export/:operationId/download, run by DownloadExport on the row it
-// is about to serve (handlers.ExportDownloadCheck), not by a middleware that
-// reads the row on its own: a check made on one read of the row and a file
-// served from another can disagree, and a check that cannot decide must not
-// pass.
-//
-// The zip was narrowed, when it was built, to what the account it was built for
-// could read, and the build recorded that set on the export's result
-// (diagnostics.ExportResult.NarrowedTo). The download is served only to a
-// caller whose own request holds every permission in it: the request's set,
-// which for an API key is its scopes intersected with its account's roles
-// (permHolds), so a narrowly scoped key of the account that built an admin's
-// export is refused like any other narrow caller. There is no same-account
-// shortcut for that reason.
-//
-// It fails closed. A result with no recorded set (an export built before the
-// record existed) is served to nobody: start a new one. An export whose account
-// no longer exists or is not active is served to nobody either. A store failure
-// (the user count, the account lookup) is an error, which DownloadExport
-// answers 500: nothing is served on a guess. The record is compared as stored,
-// never against what the account holds now, so a role change after the build
-// neither widens nor narrows it. With auth off, and on a first run before any
-// account exists, there is no scope to compare and the download is allowed.
-func (s *Server) diagnosticsDownloadCheck() handlers.ExportDownloadCheck {
-	holds := s.permHolds()
-	if id := s.identity; id != nil {
-		return func(c *gin.Context, row *database.OperationV2Row, res diagnostics.ExportResult) (string, error) {
-			return diagnosticsDownloadCheckCore(c, id, holds, row, res)
-		}
-	}
-	return func(c *gin.Context, row *database.OperationV2Row, res diagnostics.ExportResult) (string, error) {
-		if !config.Snapshot().EnableAuth {
-			return "", nil
-		}
-		store := s.storeForWiring()
-		n, err := store.CountUsers()
-		if err != nil {
-			return "", fmt.Errorf("count users: %w", err)
-		}
-		if n == 0 {
-			return "", nil
-		}
-		if res.NarrowedTo == nil {
-			return "this export records no scope it was built for; start a new export", nil
-		}
-		if row.ActorUserID != nil {
-			u, err := store.GetUserByID(*row.ActorUserID)
-			if err != nil {
-				return "", fmt.Errorf("read the account export %s was built for: %w", row.ID, err)
-			}
-			if u == nil {
-				return "the account this export was built for cannot be read; start a new export", nil
-			}
-			if status := strings.ToLower(strings.TrimSpace(u.Status)); status != "" && status != "active" {
-				return "the account this export was built for is not active; start a new export", nil
-			}
-		}
-		for _, p := range *res.NarrowedTo {
-			if !holds(c, auth.Permission(p)) {
-				return "this export was built for an account that holds more than you do; start your own export", nil
-			}
-		}
-		return "", nil
-	}
-}
-
-// diagnosticsDownloadCheckCore is diagnosticsDownloadCheck under core identity.
-// Auth off is core's auth-disabled principal (not books' EnableAuth), there is
-// no first-run allowance (HEAD's read books' user count, which M3 drains, and
-// allowed every download on a migrated install), and the account the export
-// was built for is read through core's identity view. Everything else is
-// HEAD's rule: no recorded set is served to nobody, an account that is gone or
-// not active is served to nobody, a read failure is an error (500), and the
-// caller must hold every permission in the recorded set.
-func diagnosticsDownloadCheckCore(c *gin.Context, id *legacyauth.Identity, holds repairshandler.PermissionCheck,
-	row *database.OperationV2Row, res diagnostics.ExportResult) (string, error) {
-	ctx := c.Request.Context()
-	if id.Bridge.AuthOff(ctx) {
-		return "", nil
-	}
-	if res.NarrowedTo == nil {
-		return "this export records no scope it was built for; start a new export", nil
-	}
-	if row.ActorUserID != nil {
-		if id.Users == nil {
-			return "", fmt.Errorf("read the account export %s was built for: %w", row.ID, errNoCoreUserView)
-		}
-		u, err := id.Users.User(ctx, coreauth.UserID(*row.ActorUserID))
-		switch {
-		case errors.Is(err, coreauth.ErrNotFound), err == nil && u == nil:
-			return "the account this export was built for cannot be read; start a new export", nil
-		case err != nil:
-			return "", fmt.Errorf("read the account export %s was built for: %w", row.ID, err)
-		case u.Status != coreauth.StatusActive:
-			return "the account this export was built for is not active; start a new export", nil
-		}
-	}
-	for _, p := range *res.NarrowedTo {
-		if !holds(c, auth.Permission(p)) {
-			return "this export was built for an account that holds more than you do; start your own export", nil
-		}
-	}
-	return "", nil
-}
-
-// errNoCoreUserView is a server under core identity that was given no read of
-// core's accounts (Identity.Users is optional): the account an export names
-// cannot be checked, so nothing is served.
-var errNoCoreUserView = errors.New("this server was given no read of core's accounts")
 
 // othersUserDataAccess reports whether the request's caller may read other
 // users' own data -- their listening state and positions -- where a

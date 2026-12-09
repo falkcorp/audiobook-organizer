@@ -244,11 +244,16 @@ var (
 		"DELETE /api/v1/backup/:filename",
 		"GET /", // the SPA handler, outside the manifest (served by the embedded frontend)
 		"GET /api/v1/backup/list",
+		// The diagnostics flip (F8-04a) deleted HEAD's export start and
+		// download; core's /api/core/v1/diagnostics* serve them
+		// (registeredDeletedAtDiagnosticsFlip).
+		"GET /api/v1/diagnostics/export/:operationId/download",
 		// The metrics flip (F8-04a) deleted the gin /metrics route; the
 		// kernel's Router.Infra mount serves it, outside the manifest.
 		"GET /metrics",
 		"POST /api/v1/backup/create",
 		"POST /api/v1/backup/restore",
+		"POST /api/v1/diagnostics/export",
 	}
 	// R0 is main at f6698f9bf (F4-08), which serves the reissue route (1619250eb)
 	// and has dropped reconcile/preview (64fdc707e) and the reset pair (623da76d3),

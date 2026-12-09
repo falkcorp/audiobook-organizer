@@ -340,8 +340,7 @@ func plainName(s string) bool {
 // BundleFile is the zip's name for a run.
 func BundleFile(runID string) string { return runID + ".zip" }
 
-// Export is the kind's Run: it matches InterimExport.Export, so F8's native
-// body keeps the types, and reports progress per section.
+// Export is the kind's Run (ExportTask), reporting progress per section.
 func (e *Exporter) Export(rc *tasks.RC, p ExportParams) (ExportResult, error) {
 	return e.Build(rc.Context(), string(rc.RunID()), rc.Actor(), p, func(done, total int) {
 		rc.Progress().Set(int64(done), tasks.Known(int64(total)))
@@ -436,7 +435,11 @@ func (e *Exporter) Build(ctx context.Context, runID string, actor tasks.Actor, p
 			st.counts.permission++
 		} else {
 			m.Sections = append(m.Sections, ManifestSection{Name: sec.Name, Perm: specOf(sec.Perm)})
-			if serr := e.runSection(ctx, st, sec, viewer); serr != nil {
+			perm, serr := e.runSection(ctx, st, sec, viewer)
+			// What the section required on download (RequireOnDownload) is
+			// recorded even when it failed: it only narrows who may read it.
+			m.Sections[len(m.Sections)-1].Perm = perm
+			if serr != nil {
 				if cerr := ctx.Err(); cerr != nil {
 					return ExportResult{}, cerr
 				}
@@ -533,14 +536,15 @@ func (e *Exporter) plan(want []string) ([]Section, error) {
 
 // runSection runs one section, turning a panic into an error so one bad
 // producer cannot take the bundle down.
-func (e *Exporter) runSection(ctx context.Context, st *build, sec Section, v Viewer) (err error) {
-	w := &sectionWriter{st: st, section: sec.Name}
+func (e *Exporter) runSection(ctx context.Context, st *build, sec Section, v Viewer) (perm PermSpec, err error) {
+	w := &sectionWriter{st: st, section: sec.Name, perm: sec.Perm}
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("section panicked: %v", r)
 		}
+		perm = w.recorded()
 	}()
-	return sec.Write(ctx, w, v)
+	return PermSpec{}, sec.Write(ctx, w, v)
 }
 
 // writeManifest writes core.manifest/manifest.json. It does not pass through

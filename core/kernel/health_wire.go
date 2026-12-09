@@ -66,6 +66,7 @@ func (k *Kernel) attachHealthMetrics() error {
 	if err := k.healthReg.AttachMetrics(m); err != nil {
 		return fmt.Errorf("kernel: health metrics: %w", err)
 	}
+	k.healthMx = m
 	return nil
 }
 
@@ -89,15 +90,17 @@ func (k *Kernel) mountHealthProbes() {
 // GET /health (the full snapshot), GET /system/info, GET /system/status, and
 // the diagnostics start and download (05-health §5H.3.3). Only a boot with
 // core identity mounts them: the router refuses a non-Public route without
-// the auth service. The diagnostics collaborators (Runs, Enqueuer, the bundle
-// root) arrive with the native core.diagnostics.export body; until then those
-// two routes answer 503 after their permission and guards, and the interim
-// export the app supplies stays its own surface.
-func (k *Kernel) mountHealthRoutes(g *httpapi.Group) {
+// the auth service. withDiagnostics (the real boot; Describe passes false and
+// opens nothing) gives the diagnostics routes their collaborators: the bundle
+// directory, the live retention, the executor's start of the native
+// core.diagnostics.export and the run store (healthDiagnosticsDeps). Without
+// them those two routes answer 503 after their permission and guards.
+func (k *Kernel) mountHealthRoutes(g *httpapi.Group, withDiagnostics bool) error {
 	d := healthhttp.Deps{
 		Info:     func(ctx context.Context) (sysinfo.Info, error) { return sysinfo.Collect(ctx, nil), nil },
 		Audit:    k.audit,
 		Redactor: k.redactor,
+		Roots:    k.diagnosticsRoots(),
 		App:      k.cfg.AppID,
 		Version:  k.cfg.Version,
 		Log:      k.coreLog("healthhttp"),
@@ -107,7 +110,13 @@ func (k *Kernel) mountHealthRoutes(g *httpapi.Group) {
 	if k.healthReg != nil {
 		d.Health = k.healthReg
 	}
+	if withDiagnostics {
+		if err := k.healthDiagnosticsDeps(&d); err != nil {
+			return err
+		}
+	}
 	healthhttp.Register(g, d)
+	return nil
 }
 
 // healthSupervisor is the supervisor the heartbeat and the stop's first step

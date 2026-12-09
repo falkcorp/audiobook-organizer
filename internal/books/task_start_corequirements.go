@@ -39,6 +39,7 @@ const (
 	reasonCoreNotInClass        = "Core kind whose HEAD start asked nothing beyond Start (sizing 2026-11-28)."
 	reasonCoreBackupScheduled   = "Core backup kind with a Schedule (F8-04a), so P7 row 11 forbids a floor; HEAD's backup routes asked settings.manage, which core cannot name, and its Start is core:system.manage."
 	reasonCoreBackupRoute       = "Core backup kind (F8-04a) HEAD never started on its own: prune ran inside HEAD's create, and stage-restore starts only through the restore route, whose owner and interactive gates carry HEAD's; a floor would add nothing."
+	reasonCoreDiagnosticsPrune  = "Core diagnostics bundle retention (F8-04a) with a Schedule, so P7 row 11 forbids a floor; HEAD left its bundles in the temp directory and pruned none, so there is no HEAD start to keep."
 	reasonScheduledResidue      = "Scheduled, so no floor (P7 row 11); its Start lacks books:settings.manage, which HEAD's settings.manage gate carried, and core cannot name an app scope. Stands only while it has no route arm and no generic-route start (ruling R-b (ii), cell C30)."
 )
 
@@ -65,6 +66,7 @@ var coreStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "core.log.journal.prune", None: reasonCoreNotInClass},
 	{Kind: "core.ai.batch-poll", None: reasonScheduledResidue},
 	{Kind: "core.diagnostics.export", None: reasonOwnerRoute},
+	{Kind: "core.diagnostics.prune", None: reasonCoreDiagnosticsPrune},
 	{Kind: "core.backup.create", None: reasonCoreBackupScheduled},
 	{Kind: "core.backup.verify", None: reasonCoreBackupScheduled},
 	{Kind: "core.backup.prune", None: reasonCoreBackupRoute},

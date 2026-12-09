@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/falkcorp/mediacore/internal/executor"
@@ -19,7 +18,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-// holdsStub, pollStub and exportStub are the three interim backends; none runs.
+// holdsStub and pollStub are the two interim backends; neither runs.
 type holdsStub struct{}
 
 func (holdsStub) ReleaseHolds(*tasks.RC, providerhttp.ReleaseHoldsParams) (providerhttp.ReleaseHoldsResult, error) {
@@ -30,12 +29,6 @@ type pollStub struct{}
 
 func (pollStub) PollBatches(*tasks.RC, ai.BatchPollParams) (ai.BatchPollResult, error) {
 	return ai.BatchPollResult{}, nil
-}
-
-type exportStub struct{}
-
-func (exportStub) Export(*tasks.RC, diagnostics.ExportParams) (diagnostics.ExportResult, error) {
-	return diagnostics.ExportResult{}, nil
 }
 
 // coreOwnKinds are the kinds core registers with the switch on and no backend:
@@ -72,7 +65,7 @@ func sortedKinds(ks ...tasks.Kind) []tasks.Kind {
 // example and today's ABO boot are this case.
 func TestTasksBoot_Off_RegistersNothing(t *testing.T) {
 	c, _ := taskConfig(t)
-	c.Interim = InterimBackends{Holds: holdsStub{}, Poll: pollStub{}, Export: exportStub{}}
+	c.Interim = InterimBackends{Holds: holdsStub{}, Poll: pollStub{}}
 	k := mustNew(t, c)
 	if k.core != nil {
 		t.Fatalf("core registered %d kinds with the switch off", len(k.core.rec.Tasks))
@@ -119,9 +112,8 @@ func TestTasksBoot_InterimBackends_EachAlone(t *testing.T) {
 		b    InterimBackends
 		kind tasks.Kind
 	}{
-		"holds":  {InterimBackends{Holds: holdsStub{}}, providerhttp.ReleaseHoldsKind},
-		"poll":   {InterimBackends{Poll: pollStub{}}, ai.BatchPollKind},
-		"export": {InterimBackends{Export: exportStub{}}, diagnostics.ExportKind},
+		"holds": {InterimBackends{Holds: holdsStub{}}, providerhttp.ReleaseHoldsKind},
+		"poll":  {InterimBackends{Poll: pollStub{}}, ai.BatchPollKind},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, _ := taskConfig(t)
@@ -132,12 +124,12 @@ func TestTasksBoot_InterimBackends_EachAlone(t *testing.T) {
 			}
 		})
 	}
-	t.Run("all three", func(t *testing.T) {
+	t.Run("both", func(t *testing.T) {
 		c, _ := taskConfig(t)
 		c.TasksBoot = true
-		c.Interim = InterimBackends{Holds: holdsStub{}, Poll: pollStub{}, Export: exportStub{}}
+		c.Interim = InterimBackends{Holds: holdsStub{}, Poll: pollStub{}}
 		k := mustNew(t, c)
-		want := sortedKinds(append(slices.Clone(coreOwnKinds), providerhttp.ReleaseHoldsKind, ai.BatchPollKind, diagnostics.ExportKind)...)
+		want := sortedKinds(append(slices.Clone(coreOwnKinds), providerhttp.ReleaseHoldsKind, ai.BatchPollKind)...)
 		if got := registeredKinds(t, k); !slices.Equal(got, want) {
 			t.Fatalf("registered kinds = %v, want %v", got, want)
 		}

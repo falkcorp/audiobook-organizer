@@ -3,11 +3,10 @@
 // guid: 7102b260-8f02-42cc-80dd-78ab03c55cec
 // last-edited: 2026-11-13
 
-// Package diagnostics is the diagnostics bundle of 05-health 5H.3.5. Until the
-// health flip (F8) it holds only the minimal owner registration of the kind
-// core.diagnostics.export: the kind's final TaskSpec over the one-method
-// interim backend InterimExport (05-tasks 5T.8.2). F8 extends ExportTask with
-// the native body and deletes InterimExport.
+// Package diagnostics is the diagnostics bundle of 05-health 5H.3.5: the
+// kind core.diagnostics.export over the native Exporter, the bundle's
+// sections (the core ones and the modules' Registrar.Diagnostics sections),
+// the download's re-check and the retention kind core.diagnostics.prune.
 package diagnostics
 
 import (
@@ -59,15 +58,6 @@ type ExportResult struct {
 	Redactions map[string]int `json:"redactions,omitempty"`
 }
 
-// InterimExport is the one-method backend the kind runs over from F5 until F8
-// (05-tasks 5T.8.2). Its method has exactly the kind's TaskSpec.Run signature,
-// so the registration's Run is the backend's method value and F8's native body
-// keeps the types. The backend writes the app's bundle into the run's zip and
-// reports progress per section. F8 deletes this interface.
-type InterimExport interface {
-	Export(rc *tasks.RC, p ExportParams) (ExportResult, error)
-}
-
 // exportRouteReason is why the kind is started only through the diagnostics
 // route. ExportParams.Perms is a snapshot of the starter's permissions that the
 // run reads as a ceiling, and only the route stamps it (PermsOf over the
@@ -75,16 +65,16 @@ type InterimExport interface {
 // wrote in the params.
 const exportRouteReason = "the diagnostics route stamps the starter's permission snapshot server-side; the generic start would take one from the caller"
 
-// ExportTask returns the final definition of core.diagnostics.export over b.
-// The kernel registers it at P6 only when the app supplies a backend. Its
-// fields are 05-tasks 5T.8.2's row: ReadOnly, ResumeDrop, thirty minutes,
-// core:system.manage to start, no schedule. A nil b yields a definition whose
-// Run is nil, which tasks.Problems reports ("Task has no Run"), so
-// registration fails closed.
-func ExportTask(b InterimExport) tasks.Definition {
+// ExportTask returns the definition of core.diagnostics.export over e, the
+// native body (Exporter.Export). The kernel registers it at P6 when it wires
+// core.diagnostics (F8-04a). Its fields are 05-tasks 5T.8.2's row: ReadOnly,
+// ResumeDrop, thirty minutes, core:system.manage to start, no schedule. A nil
+// e yields a definition whose Run is nil, which tasks.Problems reports ("Task
+// has no Run"), so registration fails closed.
+func ExportTask(e *Exporter) tasks.Definition {
 	var run func(rc *tasks.RC, p ExportParams) (ExportResult, error)
-	if b != nil {
-		run = b.Export
+	if e != nil {
+		run = e.Export
 	}
 	return tasks.Task(ExportKind, tasks.TaskSpec[ExportParams, ExportResult]{
 		Title:   "Export diagnostics",
