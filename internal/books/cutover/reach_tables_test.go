@@ -243,12 +243,7 @@ var (
 		// Sorted, as the comparison is.
 		"DELETE /api/v1/backup/:filename",
 		"GET /", // the SPA handler, outside the manifest (served by the embedded frontend)
-		// The health flip (F8-04a, 05-health §5H.3.3) deleted HEAD's two
-		// aliases of /health and every caller moved to /health
-		// (TestDeletedHealthPaths404).
-		"GET /api/" + "health",
 		"GET /api/v1/backup/list",
-		"GET /api/v1/" + "health",
 		// The metrics flip (F8-04a) deleted the gin /metrics route; the
 		// kernel's Router.Infra mount serves it, outside the manifest.
 		"GET /metrics",

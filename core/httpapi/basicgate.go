@@ -431,11 +431,11 @@ func basicGateProbe(ri RouteInfo) bool {
 //     of its entries (basicGateFacts.exempts). The decision follows the
 //     matched route, never a path prefix, so no ".." or %2e%2e spelling can
 //     widen it (an unclean path matches nothing);
-//   - a matched legacy pattern whose route is BasicExempt (ABO's /health;
-//     HEAD's two aliases under /api were deleted with F8-04a), on the same
-//     per-entry rule: a method the manifest does
-//     not list for the path is gated, HEAD included, where HEAD's path test
-//     exempted it into a 404;
+//   - a matched legacy pattern whose route is BasicExempt (ABO's /health
+//     and its two deprecated aliases, /api/health and /api/v1/health), on
+//     the same per-entry rule: a method the manifest does not list for the
+//     path is gated, HEAD included, where HEAD's path test exempted it into
+//     a 404;
 //   - the "/" owner's static-asset predicate (LegacyMount.BasicExemptAssets
 //     of the ServesSPA mount, or SPAOptions.BasicExemptAssets of Router.SPA;
 //     nil exempts nothing) over r.URL.Path, for a request no pattern matches

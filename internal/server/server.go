@@ -295,6 +295,9 @@ type Server struct {
 	// books' Attach as postureTokens is. Nil: /health pings the store itself.
 	// See SetHealthSnapshot.
 	healthSnapshot atomic.Pointer[func() diagflight.Snapshot]
+	// healthAliases is the deprecation log of HEAD's /api/health and
+	// /api/v1/health aliases (health_alias.go): a WARN once per caller.
+	healthAliases *healthAliasLog
 	// configAtoms is the lookup the settings routes build Actor.Can from (HEAD's
 	// permission atoms whose native scopes include a permission): books' atom table
 	// is books' code, so books installs it from Attach once the handlers are
@@ -1040,6 +1043,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		traceSnap:              flightRec,
 		shutdownArmed:          make(chan struct{}),
 		opsV3Closing:           make(chan struct{}),
+		healthAliases:          newHealthAliasLog(),
 		stopped:                make(chan struct{}),
 		streamsClosing:         make(chan struct{}),
 		router:                 router,
