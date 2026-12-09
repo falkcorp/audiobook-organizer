@@ -181,7 +181,7 @@ const setupMockRoutes = async (page: import('@playwright/test').Page) => {
         }
 
         // Health / system
-        if (url.includes('/api/v1/health')) {
+        if (/^(https?:\/\/[^/]+)?\/health(\?|$)/.test(url)) {
           return Promise.resolve(jsonResponse({ status: 'ok' }));
         }
         if (url.includes('/api/v1/system/status')) {

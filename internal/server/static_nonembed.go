@@ -57,7 +57,7 @@ func (s *Server) setupPlaceholder() {
         <h2>Available API Endpoints:</h2>
         <div class="api-list">
             <h3>Health & System:</h3>
-            <code class="api-endpoint"><span class="method">GET</span> /api/health - Health check</code>
+            <code class="api-endpoint"><span class="method">GET</span> /health - Health check</code>
             <code class="api-endpoint"><span class="method">GET</span> /api/v1/system/status - System status</code>
             <code class="api-endpoint"><span class="method">GET</span> /api/v1/config - Get configuration</code>
 
@@ -83,7 +83,7 @@ func (s *Server) setupPlaceholder() {
 
         <h3>Quick Links:</h3>
         <p>
-            <a href="/api/health" target="_blank">Health Check</a> |
+            <a href="/health" target="_blank">Health Check</a> |
             <a href="/api/v1/config" target="_blank">Configuration</a> |
             <a href="/api/v1/audiobooks" target="_blank">Audiobooks</a> |
             <a href="/api/v1/system/status" target="_blank">System Status</a>

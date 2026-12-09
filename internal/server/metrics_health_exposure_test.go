@@ -23,7 +23,7 @@ func TestHealth_IsAnonymousButDisclosesNothing(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	for _, path := range []string{"/health", "/api/health", "/api/v1/health"} {
+	for _, path := range []string{"/health"} {
 		w := httptest.NewRecorder()
 		server.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 

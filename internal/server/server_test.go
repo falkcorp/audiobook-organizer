@@ -251,7 +251,7 @@ func TestHealthCheck(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	for _, path := range []string{"/api/health", "/api/v1/health"} {
+	for _, path := range []string{"/health"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		w := httptest.NewRecorder()
 
@@ -799,10 +799,10 @@ func TestCORSPreflight(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	req := httptest.NewRequest(http.MethodOptions, "/api/health", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/health", nil)
 	w := httptest.NewRecorder()
 
-	_, h := stagesOver(t, server.router, httpapi.Deps{}, httpapi.LegacyRoute{Method: http.MethodGet, GinPath: "/api/health", Perm: rbac.Public, Public: true})
+	_, h := stagesOver(t, server.router, httpapi.Deps{}, httpapi.LegacyRoute{Method: http.MethodGet, GinPath: "/health", Perm: rbac.Public, Public: true})
 	h.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusNoContent, w.Code)
@@ -850,7 +850,7 @@ func BenchmarkHealthCheck(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		req := httptest.NewRequest(http.MethodGet, "/health", nil)
 		w := httptest.NewRecorder()
 		server.router.ServeHTTP(w, req)
 	}
@@ -876,7 +876,7 @@ func TestEndToEndWorkflow(t *testing.T) {
 
 	// Step 1: Check health
 	t.Run("check health", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		req := httptest.NewRequest(http.MethodGet, "/health", nil)
 		w := httptest.NewRecorder()
 		server.router.ServeHTTP(w, req)
 		assert.Equal(t, http.StatusOK, w.Code)
@@ -917,7 +917,7 @@ func TestResponseTimes(t *testing.T) {
 		method string
 		path   string
 	}{
-		{http.MethodGet, "/api/health"},
+		{http.MethodGet, "/health"},
 		{http.MethodGet, "/api/v1/audiobooks"},
 		{http.MethodGet, "/api/v1/authors"},
 		{http.MethodGet, "/api/v1/series"},

@@ -4,7 +4,7 @@
 // last-edited: 2026-11-07
 
 // The post-shutdown reconnect poll runs before any session is trusted. When the
-// Cloudflare Access session expired during the restart, /api/v1/health is
+// Cloudflare Access session expired during the restart, /health is
 // answered with a login page. The poll must reload (to reach the sign-in page)
 // rather than count another failed attempt behind the reconnect overlay forever.
 
@@ -58,7 +58,7 @@ describe('App reconnect poll', () => {
     });
     try {
       const fetchMock = vi.fn(async (url: string) => {
-        if (url === '/api/v1/health') return loginPageResponse();
+        if (url === '/health') return loginPageResponse();
         return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
       });
       vi.stubGlobal('fetch', fetchMock);
@@ -82,7 +82,7 @@ describe('App reconnect poll', () => {
         await vi.advanceTimersByTimeAsync(5100);
       });
 
-      expect(fetchMock).toHaveBeenCalledWith('/api/v1/health', expect.anything());
+      expect(fetchMock).toHaveBeenCalledWith('/health', expect.anything());
       expect(reload).toHaveBeenCalledTimes(1);
       expect(screen.queryByText('Attempt 1')).not.toBeInTheDocument();
     } finally {
@@ -99,7 +99,7 @@ describe('App reconnect poll', () => {
     });
     try {
       const fetchMock = vi.fn(async (url: string) => {
-        if (url === '/api/v1/health') throw new TypeError('network unavailable');
+        if (url === '/health') throw new TypeError('network unavailable');
         return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
       });
       vi.stubGlobal('fetch', fetchMock);

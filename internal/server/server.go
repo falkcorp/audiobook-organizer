@@ -290,6 +290,11 @@ type Server struct {
 	// the same reason as startupSteps. Nil reports none. See
 	// SetPostureTokens.
 	postureTokens atomic.Pointer[func() []systemhandlers.PostureToken]
+	// healthSnapshot reads the App's health registry for /health (05-health
+	// §5H.3.3: books' /health is served from the registry), installed by
+	// books' Attach as postureTokens is. Nil: /health pings the store itself.
+	// See SetHealthSnapshot.
+	healthSnapshot atomic.Pointer[func() diagflight.Snapshot]
 	// configAtoms is the lookup the settings routes build Actor.Can from (HEAD's
 	// permission atoms whose native scopes include a permission): books' atom table
 	// is books' code, so books installs it from Attach once the handlers are

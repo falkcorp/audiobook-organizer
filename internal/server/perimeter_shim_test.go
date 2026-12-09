@@ -168,22 +168,22 @@ func perimeterCases() []perimeterCase {
 	foreign := map[string]string{"Origin": "https://arkham.example"}
 	preflight := map[string]string{"Origin": "https://gotham.example", "Access-Control-Request-Method": "PUT"}
 	return []perimeterCase{
-		{name: "API route, public", method: http.MethodGet, path: "/api/v1/health"},
+		{name: "API route, public", method: http.MethodGet, path: "/api/v1/auth/status"},
 		{name: "API route, signed out", method: http.MethodGet, path: "/api/v1/audiobooks"},
-		{name: "API route, same origin", method: http.MethodGet, path: "/api/v1/health", header: same},
-		{name: "API route, foreign origin", method: http.MethodGet, path: "/api/v1/health", header: foreign},
+		{name: "API route, same origin", method: http.MethodGet, path: "/api/v1/auth/status", header: same},
+		{name: "API route, foreign origin", method: http.MethodGet, path: "/api/v1/auth/status", header: foreign},
 		{name: "SPA page", method: http.MethodGet, path: "/library/riddler"},
 		{name: "SPA shared segment", method: http.MethodGet, path: "/login"},
 		{name: "legacy 404 under /api/v1", method: http.MethodGet, path: "/api/v1/riddler-unrouted"},
 		{name: "legacy 404 under /api/v1, same origin", method: http.MethodGet, path: "/api/v1/riddler-unrouted", header: same},
 		{name: "legacy 404 under a top segment", method: http.MethodGet, path: "/ping/riddler"},
-		{name: "unmatched method", method: http.MethodDelete, path: "/api/v1/health"},
-		{name: "unmatched method, same origin", method: http.MethodDelete, path: "/api/v1/health", header: same},
+		{name: "unmatched method", method: http.MethodDelete, path: "/health"},
+		{name: "unmatched method, same origin", method: http.MethodDelete, path: "/health", header: same},
 		{name: "/api redirect", method: http.MethodGet, path: "/api/audiobooks?batman=1"},
 		{name: "/api redirect, same origin", method: http.MethodGet, path: "/api/audiobooks", header: same},
 		{name: "core group", method: http.MethodGet, path: "/api/core/v1/riddler", coreBody: true},
 		{name: "core group, same origin", method: http.MethodGet, path: "/api/core/v1/riddler", header: same, coreBody: true},
-		{name: "health", method: http.MethodGet, path: "/api/health"},
+		{name: "health", method: http.MethodGet, path: "/health"},
 		{name: "Engine.IO probe", method: http.MethodGet, path: "/socket.io/?EIO=4&transport=polling"},
 		{name: "CORS preflight, same origin", method: http.MethodOptions, path: "/api/v1/audiobooks", header: preflight},
 		{name: "CORS preflight, foreign origin", method: http.MethodOptions, path: "/api/v1/audiobooks",
@@ -243,7 +243,7 @@ func TestPerimeter_ParityWithHEAD(t *testing.T) {
 			c.name = "gated: " + c.name
 			if strings.Contains(c.name, "unmatched method") {
 				// The one deliberate difference of stage 8 (COR4-9): the exempt
-				// set is per route, so DELETE /api/v1/health, a method the
+				// set is per route, so DELETE /health, a method the
 				// manifest does not list for the health path, is gated. HEAD's
 				// path test exempted it into gin's 404. Signed in, the two
 				// answer alike (the "signed in" loop below).
@@ -304,7 +304,7 @@ func TestPerimeter_ParityWithHEAD(t *testing.T) {
 			assert.Empty(t, w.Body.String(), "gated GET %s: the refusal carries core's body", p)
 		}
 		w := httptest.NewRecorder()
-		r1.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
+		r1.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
 		assert.Equal(t, http.StatusOK, w.Code, "the gate refused the health exemption")
 	})
 

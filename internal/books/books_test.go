@@ -457,7 +457,7 @@ func TestManifest_SPermRoutesCarryAtomRequirement(t *testing.T) {
 	t.Run("refusals", func(t *testing.T) {
 		for _, atom := range []string{"Penguin's atom"} {
 			_, err := resolveRoutes([]httpapi.LegacyRoute{
-				{Method: http.MethodGet, GinPath: "/api/v1/health", Perm: rbac.AnyAuthenticated},
+				{Method: http.MethodGet, GinPath: "/health", Perm: rbac.AnyAuthenticated},
 				{Method: http.MethodPost, GinPath: "/api/v1/batcave", Perm: rbac.LegacyAtom(atom)},
 			})
 			if err == nil || !strings.Contains(err.Error(), "POST /api/v1/batcave") || !strings.Contains(err.Error(), atom) {

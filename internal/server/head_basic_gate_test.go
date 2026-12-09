@@ -74,7 +74,10 @@ func headBasicGateRefuses(r *http.Request, routeExempt func() bool) bool {
 		return false
 	}
 	path := r.URL.Path
-	if path == "/api/health" || path == "/api/v1/health" {
+	// HEAD's health exemption, at the path F8-04a moved it to (05-health
+	// §5H.3.3): HEAD exempted its two aliases under /api, which are deleted,
+	// and stage 8 exempts /health in their place.
+	if path == "/health" {
 		return false
 	}
 	if strings.HasPrefix(path, "/assets/") ||

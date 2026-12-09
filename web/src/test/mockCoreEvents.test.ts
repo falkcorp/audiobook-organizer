@@ -245,7 +245,7 @@ describe('installCoreEventsShim', () => {
 
   it('passes every other request to the original fetch, Request objects included', async () => {
     installFromSource({ autoOpened: true, refusals: [] });
-    await w.fetch('/api/v1/health');
+    await w.fetch('/health');
     await w.fetch(new Request('http://localhost/api/core/v1/eventsx'));
     expect(passthrough).toHaveBeenCalledTimes(2);
   });

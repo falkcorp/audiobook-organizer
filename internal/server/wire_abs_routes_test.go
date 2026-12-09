@@ -124,7 +124,6 @@ func TestABSReservedPath_CoversEVERYRegisteredUnversionedRoute(t *testing.T) {
 func TestABSReservedPath_DoesNotCaptureAppRoutes(t *testing.T) {
 	notReserved := []string{
 		"/api/audiobooks",
-		"/api/health",
 		"/api/events",
 		"/api/metrics",
 		"/api/v1/me",
@@ -153,7 +152,7 @@ func TestABSRedirectExclusion_LeavesABSPathsAlone(t *testing.T) {
 		path := c.Request.URL.Path
 		if strings.HasPrefix(path, "/api/") &&
 			!strings.HasPrefix(path, "/api/v1/") &&
-			!strings.HasPrefix(path, "/api/health") &&
+			!deletedHealthAlias(path) &&
 			!strings.HasPrefix(path, "/api/events") &&
 			!strings.HasPrefix(path, "/api/metrics") &&
 			!absReservedPath(path) {

@@ -256,6 +256,22 @@ func (s *Server) SetPostureTokens(f func() []systemhandlers.PostureToken) {
 	s.postureTokens.Store(&f)
 }
 
+// SetHealthSnapshot installs the App registry's reader /health answers from
+// (05-health §5H.3.3, OPS-27): internal/books hands it the App's
+// HealthSnapshot once New has returned.
+func (s *Server) SetHealthSnapshot(f func() health.Snapshot) {
+	s.healthSnapshot.Store(&f)
+}
+
+// currentHealthSnapshot is the system handler's lazy registry reader: the
+// snapshot of the reader SetHealthSnapshot installed, and false before.
+func (s *Server) currentHealthSnapshot() (health.Snapshot, bool) {
+	if f := s.healthSnapshot.Load(); f != nil && *f != nil {
+		return (*f)(), true
+	}
+	return health.Snapshot{}, false
+}
+
 // currentPostureTokens is the system handler's lazy provider: the tokens of
 // the provider SetPostureTokens installed, none before.
 func (s *Server) currentPostureTokens() []systemhandlers.PostureToken {
@@ -2806,7 +2822,7 @@ func legacyAPIRedirect(method, path string) (string, bool) {
 		// /api/v3/ops is the operations v3 API: its own version, not a
 		// v1 path missing its prefix.
 		!strings.HasPrefix(path, "/api/v3/") &&
-		!strings.HasPrefix(path, "/api/health") &&
+		!deletedHealthAlias(path) &&
 		!strings.HasPrefix(path, "/api/events") &&
 		!strings.HasPrefix(path, "/api/metrics") &&
 		!absReservedPath(path) &&
@@ -2819,6 +2835,17 @@ func legacyAPIRedirect(method, path string) (string, bool) {
 		return strings.Replace(path, "/api/", "/api/v1/", 1), true
 	}
 	return "", false
+}
+
+// deletedHealthAlias reports an unversioned /api path whose first segment is
+// "health": HEAD's alias of /health, which F8-04a deleted (05-health §5H.3.3).
+// legacyAPIRedirect leaves it alone so it answers 404 like its deleted /api/v1
+// twin, rather than a 301 to that twin, and a monitor still polling it fails
+// loudly instead of following a redirect into a 404. HEAD's exclusion was the
+// same prefix test.
+func deletedHealthAlias(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/api/")
+	return ok && strings.HasPrefix(rest, "health")
 }
 
 func (s *Server) itunesSvcGuard(fn gin.HandlerFunc) gin.HandlerFunc {
@@ -2860,13 +2887,13 @@ func (s *Server) setupRoutes() error {
 	// serves the App's Provider with core:metrics.read, so there is no gin
 	// route at that path.
 
-	// Health check endpoint (both paths for compatibility). Registered here on
-	// s.router BEFORE the /api/* redirect middleware (below) so they keep
-	// bypassing it; they delegate to the migrated system handler, which is wired
-	// later in wireHandlers (always before any request is served).
+	// Health check endpoint: books' /health (OPS-27), read from the App's
+	// health registry once books installs it (SetHealthSnapshot). HEAD's two
+	// aliases under /api are gone (F8-04a, 05-health §5H.3.3) and answer 404
+	// (deletedHealthAlias). Registered here on s.router BEFORE the /api/*
+	// redirect middleware (below); it delegates to the migrated system handler,
+	// which is wired later in wireHandlers (always before any request is served).
 	s.router.GET("/health", func(c *gin.Context) { s.systemHandler.HealthCheck(c) })
-	s.router.GET("/api/health", func(c *gin.Context) { s.systemHandler.HealthCheck(c) })
-	s.router.GET("/api/v1/health", func(c *gin.Context) { s.systemHandler.HealthCheck(c) })
 
 	// Content-Security-Policy violation reports (csp.go points the policy here).
 	// Unauthenticated, rate limited and size capped (csp_report.go); registered

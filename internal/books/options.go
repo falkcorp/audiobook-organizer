@@ -537,5 +537,8 @@ func Attach(mod module.Module, a *app.App) error {
 	tapActivity(a, srv.ActivityLogWriter())
 	srv.SetConfigAtoms(atomsWithScope)
 	srv.SetPostureTokens(func() []system.PostureToken { return postureTokens(a, time.Now()) })
+	// Books' /health is served from the App's registry (05-health §5H.3.3,
+	// OPS-27): its readiness and core.storage's probe.
+	srv.SetHealthSnapshot(a.HealthSnapshot)
 	return nil
 }

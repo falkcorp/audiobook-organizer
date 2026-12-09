@@ -64,7 +64,7 @@ func TestHealth_ReportsDegradedStartupStepsThroughWiring(t *testing.T) {
 	get := func() []string {
 		t.Helper()
 		w := httptest.NewRecorder()
-		srv.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
+		srv.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
 		require.Equal(t, http.StatusOK, w.Code, "a degraded step must leave /health serving 200")
 		var resp struct {
 			Data struct {

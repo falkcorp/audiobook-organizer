@@ -54,9 +54,11 @@ import (
 //     with LegacyRoute.OwnerWhenSet, so stage 13 demands the owner only while
 //     one is required and otherwise leaves the row's Interactive and Perm to
 //     decide, as HEAD's gate passed through with owner_email unset.
-//   - fBasicExempt: HEAD's Basic-gate health exemption, read by core's stage 8
+//   - fBasicExempt: the Basic-gate health exemption, read by core's stage 8
 //     (httpapi.LegacyRoute.BasicExempt; the gate's other exemptions are
-//     pABS's OwnAuth and LegacyBasicExemptAssets).
+//     pABS's OwnAuth and LegacyBasicExemptAssets). It is /health's alone:
+//     HEAD exempted its two aliases under /api, which F8-04a deleted, and the
+//     exemption moved to /health with them (05-health §5H.3.3).
 //   - fNoCompress: HEAD's compressionMiddleware exclusions (server.go).
 //   - fABSOnly: registered only while the ABS surface is enabled.
 //
@@ -401,7 +403,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodDelete, "/api/collections/:id/book/:bookId", pABS, fABSOnly},
 		{http.MethodPost, "/api/emails/send-ebook-to-device", pABS, fABSOnly},
 		{http.MethodGet, "/api/events", pAuth, fNoCompress},
-		{http.MethodGet, "/api/health", pPublic, fBasicExempt},
 		{http.MethodGet, "/api/items/:id", pABS, fABSOnly},
 		{http.MethodGet, "/api/items/:id/cover", pPublic, fABSOnly},
 		{http.MethodHead, "/api/items/:id/cover", pPublic, fABSOnly},
@@ -734,7 +735,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/fingerprint/worker/lease/:id/release", pAtom("fingerprint.worker"), fRated},
 		{http.MethodPost, "/api/v1/fingerprint/worker/lease/:id/renew", pAtom("fingerprint.worker"), fRated},
 		{http.MethodPost, "/api/v1/fingerprint/worker/results", pAtom("fingerprint.worker"), fRated},
-		{http.MethodGet, "/api/v1/health", pPublic, fBasicExempt},
 		{http.MethodGet, "/api/v1/import-paths", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/import-paths", pAtom("settings.manage"), fRated | fInteractive},
 		{http.MethodDelete, "/api/v1/import-paths/:id", pAtom("settings.manage"), fRated},
@@ -954,7 +954,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/auth/openid/callback", pPublic, fABSOnly},
 		{http.MethodPost, "/auth/refresh", pPublic, fABSOnly},
 		{http.MethodGet, "/auth/temp-login", pPublic, 0},
-		{http.MethodGet, "/health", pPublic, 0},
+		{http.MethodGet, "/health", pPublic, fBasicExempt},
 		{http.MethodPost, "/login", pPublic, fABSOnly},
 		{http.MethodPost, "/logout", pABS, fABSOnly},
 		{http.MethodGet, "/ping", pPublic, fABSOnly},

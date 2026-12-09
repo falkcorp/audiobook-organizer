@@ -106,6 +106,12 @@ type Handler struct {
 	// WithPostureTokens.
 	postureTokens func() []PostureToken
 
+	// healthSnapshot reads the App's health registry (05-health §5H.3.3:
+	// books' /health is served from the registry). ok is false until the App
+	// exists. Nil, or ok false, is HEAD's reading: the store ping alone. See
+	// WithHealthSnapshot.
+	healthSnapshot func() (health.Snapshot, bool)
+
 	// repairsAccess decides which Repairs operations (repairs.plan,
 	// repairs.apply) the caller may see in GET /dashboard's recent_operations.
 	// Unset (nil) hides every Repairs operation: see WithRepairsOpAccess.
@@ -179,6 +185,41 @@ type PostureToken struct {
 func (h *Handler) WithPostureTokens(f func() []PostureToken) *Handler {
 	h.postureTokens = f
 	return h
+}
+
+// WithHealthSnapshot installs the App registry's reader /health answers from
+// (05-health §5H.3.3, OPS-27: ABO's shape, served by books from the registry).
+// A setter, as WithPostureTokens is. Unset, or a reader answering ok false,
+// leaves /health on the store ping alone.
+func (h *Handler) WithHealthSnapshot(f func() (health.Snapshot, bool)) *Handler {
+	h.healthSnapshot = f
+	return h
+}
+
+// componentStorage is core's storage component (core/kernel/health.go): Down
+// when the engine does not answer, which /health reports as "degraded".
+const componentStorage health.ComponentID = "core.storage"
+
+// registryHealth is /health's reading of the App's registry: storageDown when
+// core.storage is Down or the heartbeat stalled (the process is serving, the
+// store or the kernel is not), notReady while the registry is not ready
+// (starting, stopping, or a Readiness component down), and the registry's
+// degraded startup tokens. ok is false with no registry yet.
+func (h *Handler) registryHealth() (storageDown, notReady bool, startup []string, ok bool) {
+	if h.healthSnapshot == nil {
+		return false, false, nil, false
+	}
+	snap, ok := h.healthSnapshot()
+	if !ok {
+		return false, false, nil, false
+	}
+	storageDown = !snap.Live
+	for _, c := range snap.Components {
+		if c.ID == componentStorage && c.Result.Status == health.StatusDown {
+			storageDown = true
+		}
+	}
+	return storageDown, !snap.Ready, snap.Startup, true
 }
 
 // HealthPostureTokens is the registry's token route into WithPostureTokens
@@ -343,7 +384,8 @@ func (h *Handler) fixedTokens(ready bool) []string {
 	return tokens
 }
 
-// HealthCheck implements GET /health (and /api/health, /api/v1/health).
+// HealthCheck implements GET /health, books' health route (OPS-27). Its two
+// HEAD aliases under /api were deleted by F8-04a (05-health §5H.3.3).
 //
 // LIVENESS PLUS READINESS — it deliberately says nothing about what this server
 // is or what it holds. The only additions to liveness are the readiness flags
@@ -377,7 +419,20 @@ func (h *Handler) HealthCheck(c *gin.Context) {
 	}
 	store := h.resolveStore()
 	ready, memReady, warmupDone, warmupMS := readiness(store)
-	if store != nil {
+	tokens := h.fixedTokens(ready)
+	if storageDown, notReady, startup, ok := h.registryHealth(); ok {
+		// Served from the App's registry (05-health §5H.3.3): core.storage's
+		// probe replaces the per-request store read, `ready` also waits for
+		// the registry (the startup table done, not stopping, every Readiness
+		// component up: what /readyz answers), and the registry's degraded
+		// startup tokens join the list, still filtered to the
+		// unauthenticated set below.
+		if storageDown {
+			resp["status"] = "degraded"
+		}
+		ready = ready && !notReady
+		tokens = append(tokens, startup...)
+	} else if store != nil {
 		// CountAuthors is the cheapest of the aggregates and, like the others,
 		// fails when the store is unreachable — which is the whole signal. The
 		// value is read and discarded on purpose.
@@ -392,7 +447,7 @@ func (h *Handler) HealthCheck(c *gin.Context) {
 	// tokens, never error text, sorted so the list is stable across probes.
 	// A token outside the set is left out here and reported on GET
 	// /system/status, which carries every token.
-	degraded := slices.DeleteFunc(h.fixedTokens(ready), func(tok string) bool { return !unauthenticatedToken(tok) })
+	degraded := slices.DeleteFunc(tokens, func(tok string) bool { return !unauthenticatedToken(tok) })
 	slices.Sort(degraded)
 	degraded = slices.Compact(degraded)
 	resp["ready"] = ready

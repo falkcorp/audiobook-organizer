@@ -174,7 +174,7 @@ function App() {
     intervalRef.current = setInterval(async () => {
       if (isUnmountedRef.current) return;
       try {
-        const response = await apiFetch('/api/v1/health');
+        const response = await apiFetch('/health');
         if (response.ok) {
           // Server is back, reload the page
           window.location.reload();

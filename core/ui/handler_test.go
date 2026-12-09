@@ -487,7 +487,7 @@ func TestBasicExemptAssets_EqualsHEAD(t *testing.T) {
 		"/assets/", "/assets/index-Bat1.js", "/assets", "/ASSETS/x", "/x/assets/y",
 		"/favicon.ico", "/favicon.icon", "/sub/favicon.ico",
 		"/a.js", "/a.jsx", "/a.JS", "/a.css", "/a.png", "/a.svg", "/a.woff2", "/a.woff", "/a.gif", "/a.ico",
-		"/", "/login", "/api/v1/audiobooks", "/api/health", "/batcave.js", "/robots.txt", "",
+		"/", "/login", "/api/v1/audiobooks", "/health", "/batcave.js", "/robots.txt", "",
 	}
 	accepted := 0
 	for _, p := range paths {

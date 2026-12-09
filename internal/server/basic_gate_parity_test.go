@@ -49,8 +49,7 @@ func TestBasicGate_ParityWithHEAD(t *testing.T) {
 	paths := []string{
 		"/api/v1/audiobooks",    // a gated API route
 		"/library/riddler",      // the SPA shell
-		"/api/health",           // exempt: health
-		"/api/v1/health",        // exempt: health
+		"/health",               // exempt: health
 		"/assets/cowl.js",       // exempt: asset prefix
 		"/favicon.ico",          // exempt: asset
 		"/api/v1/riddler.js",    // exempt: asset suffix on an unrouted path
@@ -193,7 +192,7 @@ func TestBasicGate_EveryRouteIsGatedOrExempt(t *testing.T) {
 				check(method, path, probe || LegacyBasicExemptAssets(path) && ri.Kind == httpapi.RouteKindSPA, "router")
 			}
 			assert.Greater(t, gated, 150, "too few gated routes; the walk is broken")
-			assert.GreaterOrEqual(t, exempt, 2, "too few exempt routes; the walk is broken")
+			assert.GreaterOrEqual(t, exempt, 1, "too few exempt routes (/health alone with ABS off); the walk is broken")
 		})
 	}
 }

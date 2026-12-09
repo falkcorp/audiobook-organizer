@@ -403,11 +403,11 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 				_, ok := served[gr.Method+" "+gr.Path]
 				assert.True(t, ok, "gin route %s %s is not served by a mux pattern", gr.Method, gr.Path)
 			}
-			want := 494
+			want := 492
 			if abs {
-				want = 573
+				want = 571
 			}
-			assert.Equal(t, want, n, "gin routes besides GET / (495 and 574 with it)")
+			assert.Equal(t, want, n, "gin routes besides GET / (493 and 572 with it)")
 			assert.Len(t, served, n)
 
 			gen, kept := generalised(abs)
@@ -695,7 +695,7 @@ func TestCollidingNamespacesStillRedirect_VersionedLookalikes(t *testing.T) {
 		}
 	}
 	// HEAD's exclusions: still not redirected.
-	for _, p := range []string{"/api/v1/audiobooks", "/api/v3/ops/defs", "/api/health", "/api/events", "/api/metrics", "/api/me"} {
+	for _, p := range append([]string{"/api/v1/audiobooks", "/api/v3/ops/defs", "/api/events", "/api/metrics", "/api/me"}, deletedHealthPaths...) {
 		_, ok := legacyAPIRedirect(http.MethodGet, p)
 		assert.False(t, ok, p)
 	}
