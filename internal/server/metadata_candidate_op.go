@@ -432,21 +432,28 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 						slog.String("book_id", logger.SanitizeLogValue(bookID)), slog.String("outcome", "error"))
 					continue
 				}
-				tally.record(result)
-				env.logOutcome(result)
+				// The row is saved before the outcome is counted: a book whose row
+				// is not persisted is not a match or a no-match the review page can
+				// show. It is an error of this attempt, counted as one, and the book
+				// stays owed (not marked done) so a resume fetches it again. Until
+				// the tasks-flip fix these writes were refused by a retired claim on
+				// every run while the run still reported 0 errors.
 				if err := env.Writer.CreateOperationResult(&database.OperationResult{
 					OperationID: opID,
 					BookID:      bookID,
 					ResultJSON:  string(resultJSON),
 					Status:      result.Status,
 				}); err != nil {
-					// The outcome line above already went out; this says the
-					// row behind it was not persisted, so the review page will
-					// not show it.
+					tally.recordError("result_not_saved")
 					env.Log(slog.LevelWarn, fmt.Sprintf("error: %s — result row not saved: %s",
 						opLogBookRef(result.Book.Title, result.Book.Author, bookID, result.Book.FilePath), logger.SanitizeLogValue(err.Error())),
-						slog.String("book_id", logger.SanitizeLogValue(bookID)))
+						slog.String("book_id", logger.SanitizeLogValue(bookID)), slog.String("outcome", "error"))
+					finished := atomic.AddInt64(&completed, 1)
+					env.progress(int(finished), totalBooks, tally.progressLine(finished, totalBooks))
+					continue
 				}
+				tally.record(result)
+				env.logOutcome(result)
 				finished := atomic.AddInt64(&completed, 1)
 				env.progress(int(finished), totalBooks, tally.progressLine(finished, totalBooks))
 				if done.mark(bookID) {
