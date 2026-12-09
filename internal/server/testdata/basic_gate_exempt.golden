@@ -3,6 +3,8 @@
 # guid: 5d0f7a3c-81b6-4e29-a4c5-9e2b7f1d6038
 # last-edited: 2026-11-20
 # abs_off
+GET /api/health basic-exempt
+GET /api/v1/health basic-exempt
 GET /health basic-exempt
 # abs_on
 POST /api/authorize own-auth
@@ -18,6 +20,7 @@ POST /api/collections/:id/batch/remove own-auth
 POST /api/collections/:id/book own-auth
 DELETE /api/collections/:id/book/:bookId own-auth
 POST /api/emails/send-ebook-to-device own-auth
+GET /api/health basic-exempt
 GET /api/items/:id own-auth
 GET /api/items/:id/file/:ino own-auth
 HEAD /api/items/:id/file/:ino own-auth
@@ -72,6 +75,7 @@ POST /api/session/:id/close own-auth
 POST /api/session/:id/sync own-auth
 POST /api/session/local own-auth
 POST /api/session/local-all own-auth
+GET /api/v1/health basic-exempt
 GET /health basic-exempt
 POST /logout own-auth
 # static-asset rule on the / owner

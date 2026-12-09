@@ -270,9 +270,9 @@ func reachCountProblems(vd *reachR0Doc, manifest []httpapi.LegacyRoute) []string
 	}
 	want := map[string]int{
 		"R0 routes recorded":                  574,
-		"manifest routes R0 also has, judged": 498, // 505 until the backup flip (F8-04a) deleted the 4 gin backup routes, 501 until its metrics move deleted gin /metrics, 500 until its health move deleted HEAD's two /health aliases
+		"manifest routes R0 also has, judged": 500, // 505 until the backup flip (F8-04a) deleted the 4 gin backup routes, 501 until its metrics move deleted gin /metrics
 		"routes delegated to the ABS handler": 68,
-		"routes only R0 has":                  8, // GET /, and the F8-04a flip's 4 backup routes, GET /metrics and the two /health aliases
+		"routes only R0 has":                  6, // GET /, the 4 backup routes and GET /metrics of the F8-04a flip
 		"routes only R2 has":                  5,
 	}
 	var keys []string

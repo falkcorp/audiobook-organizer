@@ -2822,7 +2822,7 @@ func legacyAPIRedirect(method, path string) (string, bool) {
 		// /api/v3/ops is the operations v3 API: its own version, not a
 		// v1 path missing its prefix.
 		!strings.HasPrefix(path, "/api/v3/") &&
-		!deletedHealthAlias(path) &&
+		!healthAliasPath(path) &&
 		!strings.HasPrefix(path, "/api/events") &&
 		!strings.HasPrefix(path, "/api/metrics") &&
 		!absReservedPath(path) &&
@@ -2835,17 +2835,6 @@ func legacyAPIRedirect(method, path string) (string, bool) {
 		return strings.Replace(path, "/api/", "/api/v1/", 1), true
 	}
 	return "", false
-}
-
-// deletedHealthAlias reports an unversioned /api path whose first segment is
-// "health": HEAD's alias of /health, which F8-04a deleted (05-health §5H.3.3).
-// legacyAPIRedirect leaves it alone so it answers 404 like its deleted /api/v1
-// twin, rather than a 301 to that twin, and a monitor still polling it fails
-// loudly instead of following a redirect into a 404. HEAD's exclusion was the
-// same prefix test.
-func deletedHealthAlias(path string) bool {
-	rest, ok := strings.CutPrefix(path, "/api/")
-	return ok && strings.HasPrefix(rest, "health")
 }
 
 func (s *Server) itunesSvcGuard(fn gin.HandlerFunc) gin.HandlerFunc {
@@ -2889,11 +2878,16 @@ func (s *Server) setupRoutes() error {
 
 	// Health check endpoint: books' /health (OPS-27), read from the App's
 	// health registry once books installs it (SetHealthSnapshot). HEAD's two
-	// aliases under /api are gone (F8-04a, 05-health §5H.3.3) and answer 404
-	// (deletedHealthAlias). Registered here on s.router BEFORE the /api/*
-	// redirect middleware (below); it delegates to the migrated system handler,
-	// which is wired later in wireHandlers (always before any request is served).
+	// aliases under /api stay through R3 as deprecated aliases (owner
+	// decision, 2026-12-09): the same answer as /health, never a redirect,
+	// and a WARN once per caller naming the path (health_alias.go).
+	// Registered here on s.router BEFORE the /api/* redirect middleware
+	// (below), which also excludes them (healthAliasPath); they delegate to the
+	// migrated system handler, which is wired later in wireHandlers (always
+	// before any request is served).
 	s.router.GET("/health", func(c *gin.Context) { s.systemHandler.HealthCheck(c) })
+	s.router.GET(healthAliasAPI, s.healthAliasHandler(healthAliasAPI))
+	s.router.GET(healthAliasAPIV1, s.healthAliasHandler(healthAliasAPIV1))
 
 	// Content-Security-Policy violation reports (csp.go points the policy here).
 	// Unauthenticated, rate limited and size capped (csp_report.go); registered

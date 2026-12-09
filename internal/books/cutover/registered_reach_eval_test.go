@@ -1520,7 +1520,7 @@ var registeredAuthOffExportRefused = diffTable{
 var registeredDeletedAtFlip = append([]unregisteredRoute{
 	{"GET /auth/temp-login", http.StatusNotFound, deletedAtFlipWhy},
 	{"POST /api/v1/auth/temp-tokens", http.StatusNotFound, deletedAtFlipWhy},
-}, slices.Concat(registeredDeletedAtTasksFlip, registeredDeletedAtBackupFlip, registeredDeletedAtHealthFlip)...)
+}, append(slices.Clone(registeredDeletedAtTasksFlip), registeredDeletedAtBackupFlip...)...)
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
 
@@ -1575,18 +1575,6 @@ var registeredDeletedAtBackupFlip = []unregisteredRoute{
 	{"DELETE /api/v1/backup/:filename", http.StatusNotFound, deletedAtBackupFlipWhy},
 }
 
-// registeredDeletedAtHealthFlip are HEAD's two aliases of /health, deleted by
-// the health flip (F8-04a, 05-health §5H.3.3): every first-party caller moved to
-// /health, which keeps ABO's shape and the Basic-gate exemption the aliases had
-// (internal/server TestDeletedHealthPaths404). Spelled in two pieces so the
-// flip's acceptance grep, which must find no caller of either path, finds none.
-var registeredDeletedAtHealthFlip = []unregisteredRoute{
-	{"GET /api/" + "health", http.StatusNotFound, deletedAtHealthFlipWhy},
-	{"GET /api/v1/" + "health", http.StatusNotFound, deletedAtHealthFlipWhy},
-}
-
-const deletedAtHealthFlipWhy = "route deleted at the health flip, every caller moved to /health (F8-04a)"
-
 const deletedAtBackupFlipWhy = "route deleted at the backup flip, replaced by core's /api/core/v1/backups routes (F8-04a)"
 
 // unregisteredRoute is an R0 route no registered pattern matches, with the status the
@@ -1615,7 +1603,7 @@ var registeredCanaryNarrowing = map[string][2]int{
 
 const (
 	registeredR0Routes     = 574
-	registeredProbed       = 465 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until the backup flip deleted the 4 gin backup routes, 467 until the health flip deleted the two /health aliases (registeredDeletedAtFlip)
+	registeredProbed       = 467 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until the backup flip deleted the 4 gin backup routes (registeredDeletedAtFlip)
 	registeredDelegated    = 68
 	registeredPrincipals   = 36 // the recorded abk_ keys, sessions and the anonymous caller
 	registeredCoreKeys     = 18 // core-native mck_ twins, held to their imported twin's recording
