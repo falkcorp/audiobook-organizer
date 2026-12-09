@@ -348,6 +348,14 @@ const systemStartReason = "started by the books module's own relocation consumer
 // run (dry_run defaulted to true there, and a native run that names no mode
 // resolves to Preview for a writer kind, so the default carries over).
 func (p *Plugin) pathUpdateNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	return p.pathUpdateWith(d, sched, nil)
+}
+
+// pathUpdateWith is pathUpdateNative with edit applied to the definition's
+// Common last. Production passes none; a test that boots the real definition
+// on core uses it for the one thing registration needs that this package does
+// not decide (see relocation_follow_up_durable_test.go).
+func (p *Plugin) pathUpdateWith(d KindDeps, sched func(tasks.Kind) *tasks.Schedule, edit func(*tasks.Common)) tasks.Definition {
 	c := kindCommon(pathUpdateKind, sched)
 	c.Title = "Update Deluge torrent path"
 	c.Help = pathUpdateHelp
@@ -371,6 +379,10 @@ func (p *Plugin) pathUpdateNative(d KindDeps, sched func(tasks.Kind) *tasks.Sche
 	// behind it, and reads the path as stored when it runs.
 	c.Dedupe = tasks.DedupePolicy{Key: func(raw json.RawMessage) (string, error) {
 		params, err := decodeNativeParams[pathUpdateCoreParams](pathUpdateKind, raw)
+		if params.TargetBookID != "" {
+			// A start for another copy is another move, not a repeat of this one.
+			return params.BookID + "->" + params.TargetBookID, err
+		}
 		return params.BookID, err
 	}}
 	c.Timeout = 1 * time.Minute
@@ -383,6 +395,9 @@ func (p *Plugin) pathUpdateNative(d KindDeps, sched func(tasks.Kind) *tasks.Sche
 	// the kernel refuses a flag with no declaration at boot.
 	if d.RelocationConsumer {
 		c.Perms.SystemStart = systemStartReason
+	}
+	if edit != nil {
+		edit(&c)
 	}
 	return tasks.Task(pathUpdateKind, tasks.TaskSpec[json.RawMessage, pathUpdateResult]{
 		Common: c,

@@ -63,7 +63,7 @@ func (p *PebbleStore) SeedLegacyUncreditedBookForTest(book *Book) (*Book, error)
 	if !testing.Testing() {
 		return nil, ErrLegacySeedOutsideTest
 	}
-	created, err := p.createBook(book, true)
+	created, err := p.createBook(book, bookCreateOpts{legacyUncredited: true})
 	if err == nil && created != nil {
 		p.syncNarratorJunctionAfterWrite(created.ID, "", created)
 	}

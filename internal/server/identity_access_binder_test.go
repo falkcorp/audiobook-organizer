@@ -244,8 +244,10 @@ func requireABSRefusesAccessOnly(t *testing.T) {
 // The refusal of an Access-only request (a valid, allow-listed assertion and no
 // core principal) is an explicit check, not the storage claim: over a store
 // that would resolve alfred to an active books admin and admit every write,
-// each route family books' Access stage covers (/api/v1, /api/v3,
-// /api/events; /metrics is the kernel's since F8-04a) and the ABS surface still answer 401, and books' store is never
+// each route family books' Access stage covers (/api/v1, /api/v3; /metrics is
+// the kernel's since F8-04a, and GET /api/events is deleted by the F6-03 events
+// flip and answers its 301 before any auth step, so neither has a row) and the
+// ABS surface still answer 401, and books' store is never
 // asked to resolve, link or create anyone. The checks holding it are the
 // identity branch of accessMiddleware (no books resolve under core identity)
 // and the bridge's principal requirement (requireAuth). HEAD's binder mounted
@@ -253,10 +255,7 @@ func requireABSRefusesAccessOnly(t *testing.T) {
 // that admits a request without a principal fails the status check.
 func TestIdentityAccessBinder_AccessOnlyIsRefusedByCheckNotByStorage(t *testing.T) {
 	fx := newAccessBinderFixtureWith(t, true)
-	// /api/events last: an auth stage that let a request through with no
-	// principal would hold the event stream open, so the routes that answer
-	// at once go first and fail first.
-	for _, path := range []string{"/api/v1/auth/me", "/api/v3/ops/defs", "/api/events"} {
+	for _, path := range []string{"/api/v1/auth/me", "/api/v3/ops/defs"} {
 		rec := identityServe(fx.srv.router, binderRequest(path, binderAlfredJWT), nil, nil)
 		require.Equal(t, http.StatusUnauthorized, rec.Code, "%s: an Access-only request with no core principal: %s", path, rec.Body.String())
 	}
