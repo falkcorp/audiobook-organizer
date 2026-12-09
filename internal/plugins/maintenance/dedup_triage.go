@@ -150,17 +150,11 @@ type TriageFiles struct {
 	A, B []database.BookFile
 }
 
-// ClassifyCandidate classifies a dedup candidate without its file rows. See
-// ClassifyCandidateWithFiles.
-func ClassifyCandidate(c database.DedupCandidate, a, b *database.Book) (TriageClass, string) {
-	return ClassifyCandidateWithFiles(c, a, b, nil)
-}
-
-// ClassifyCandidateWithFiles classifies a dedup candidate into one of the
+// ClassifyCandidate classifies a dedup candidate into one of the
 // triage populations. It returns the class and a short human-readable reason
 // string. a and b may be nil if the book was deleted; in that case it falls to
 // unknown. files, when non-nil, lets a shared audio file mark the pair genuine.
-func ClassifyCandidateWithFiles(c database.DedupCandidate, a, b *database.Book, files *TriageFiles) (TriageClass, string) {
+func ClassifyCandidate(c database.DedupCandidate, a, b *database.Book, files *TriageFiles) (TriageClass, string) {
 	if a == nil || b == nil {
 		return TriageClassUnknown, "one or both books missing"
 	}

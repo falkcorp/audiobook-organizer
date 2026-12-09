@@ -741,7 +741,7 @@ func (s *Server) DedupTriageExactPending(ctx context.Context, apply bool) (*main
 				tf = &maintenanceplugin.TriageFiles{A: fa, B: fb}
 			}
 		}
-		cls, reason := maintenanceplugin.ClassifyCandidateWithFiles(c, a, b, tf)
+		cls, reason := maintenanceplugin.ClassifyCandidate(c, a, b, tf)
 		ps := pops[cls]
 		ps.count++
 
