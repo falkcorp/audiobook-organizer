@@ -157,12 +157,17 @@ func (n supervisorNotifier) WatchdogInterval() time.Duration {
 
 func (n supervisorNotifier) Active() bool { return n.sd != nil && n.sd.Active() }
 
-// startHealth is Run step (3a): the registry's component checks and the
+// startHealth is Run step (3a): the kernel-owned core components
+// (registerKernelComponents), then the registry's component checks and the
 // heartbeat (/livez's liveness and the watchdog ping), until stopHealth. A
-// boot with no registry starts nothing.
+// boot with no registry starts nothing. A component that cannot be
+// registered is logged and left out: health never fails a serving boot.
 func (k *Kernel) startHealth(ctx context.Context) {
 	if k.healthReg == nil {
 		return
+	}
+	if err := k.registerKernelComponents(); err != nil {
+		k.coreLog("health").ErrorContext(ctx, "kernel: health: a core component was not registered", "err", err)
 	}
 	k.healthSup = k.healthSupervisor()
 	stop := startHealthLoops(ctx, k.healthReg, k.healthSup)
@@ -214,4 +219,74 @@ func (k *Kernel) mountMetricsRoute() error {
 		}
 	}
 	return mountMetrics(k.router, k.provider, path, k.cfg.Version, k.coreLog("metrics"))
+}
+
+// eventsDropBurst is how many events may be dropped between two checks before
+// core.events reports Degraded (05-health §5H.3.1, "a burst of drops"): one
+// slow subscriber losing a handful under load is the bus doing its job.
+const eventsDropBurst = 100
+
+// registerKernelComponents registers the core components only the kernel owns
+// (registerCoreComponents): core.tasks and core.scheduler when the start rule
+// built the executor, and core.events when the App has a bus. core.metrics has
+// no failure source in this build and core.updater arrives with F8-04b, so
+// both stay out. It runs once, at Run step (3a), before the checks start.
+func (k *Kernel) registerKernelComponents() error {
+	_, err := registerCoreComponents(k.healthReg, k.kernelComponentSources())
+	return err
+}
+
+// kernelComponentSources are registerKernelComponents' probes over the
+// services this boot built.
+func (k *Kernel) kernelComponentSources() coreComponentSources {
+	var src coreComponentSources
+	if kt := k.tasks; kt != nil && kt.exec != nil {
+		src.Tasks = tasksProbe(kt.healthState)
+		src.Scheduler = kt.schedulerProbe
+	}
+	if k.events != nil && k.events.bus != nil {
+		src.Events = eventsProbe(k.events.bus.Dropped, eventsDropBurst)
+	}
+	return src
+}
+
+// healthState is core.tasks' reading of the executor. Running is "built and
+// not stopped": the checks start at Run step (3a), one step before startTasks
+// starts the executor, and a component that reads Down for that one step
+// would publish a status change on every boot. Paused is the operator pause
+// marker. The executor does not expose its per-module zombie counts, so the
+// zombie_cap token is not raised here (a run deferred by the cap carries
+// zombie_cap as its own gate reason).
+func (kt *kernelTasks) healthState(ctx context.Context) tasksState {
+	kt.mu.Lock()
+	running := kt.exec != nil && !kt.stopped
+	kt.mu.Unlock()
+	st := tasksState{Running: running}
+	if running {
+		if _, paused, err := kt.exec.PauseState(ctx); err == nil {
+			st.Paused = paused
+		}
+	}
+	return st
+}
+
+// reasonSchedulerStopped is core.scheduler's Down reason: the scheduler's
+// goroutine returned while the tasks were not being stopped.
+const reasonSchedulerStopped = "scheduler_stopped"
+
+// schedulerProbe is core.scheduler's probe: Down once the scheduler's
+// goroutine has returned before a stop asked it to (it logged why), Up
+// otherwise, including the one step before startTasks starts it.
+func (kt *kernelTasks) schedulerProbe(context.Context) health.Result {
+	kt.mu.Lock()
+	end, stopped := kt.schedEnd, kt.stopped
+	kt.mu.Unlock()
+	if end != nil && !stopped {
+		select {
+		case <-end:
+			return health.Result{Status: health.StatusDown, Reason: reasonSchedulerStopped}
+		default:
+		}
+	}
+	return health.Result{Status: health.StatusUp}
 }

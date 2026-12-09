@@ -146,6 +146,9 @@ func (s *sub) dropQueued() int {
 // drop, a fixed cause word: never an error's text or a payload value.
 func (s *sub) drop(reason, cause string) {
 	s.b.inst.dropped(s, reason)
+	if reason != reasonClosed {
+		s.b.lost.Add(1)
+	}
 	now := time.Now().UnixNano()
 	last := s.lastWarn.Load()
 	if now-last < int64(warnEvery) && last != 0 {

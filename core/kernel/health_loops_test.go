@@ -7,7 +7,6 @@ package kernel
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/health"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 func up(context.Context) health.Result { return health.Result{Status: health.StatusUp} }
@@ -32,12 +32,12 @@ func ids(m map[health.ComponentID]health.Reporter) []string {
 
 func TestKernel_RegistersTheRemainingCoreComponents(t *testing.T) {
 	reg := health.NewRegistry()
-	all := coreComponentSources{Config: up, Tasks: up, Scheduler: up, Outbox: up, Events: up, Metrics: up, Updater: up, Backup: up}
+	all := coreComponentSources{Tasks: up, Scheduler: up, Events: up, Metrics: up, Updater: up}
 	reps, err := registerCoreComponents(reg, all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"core.backup", "core.config", "core.events", "core.metrics", "core.outbox", "core.scheduler", "core.tasks", "core.updater"}
+	want := []string{"core.events", "core.metrics", "core.scheduler", "core.tasks", "core.updater"}
 	if got := ids(reps); !slices.Equal(got, want) {
 		t.Errorf("registered %v, want %v", got, want)
 	}
@@ -49,46 +49,36 @@ func TestKernel_RegistersTheRemainingCoreComponents(t *testing.T) {
 	}
 }
 
-func TestKernel_NilSourcesRegisterOnlyThePushComponents(t *testing.T) {
+// TestKernel_CoreComponentsLeaveTheOwnedOnesToTheirOwners: core.config,
+// core.backup and core.outbox are registered by their owners (the config
+// boot, the identity boot, the outbox), so registerCoreComponents never
+// registers them, and running it on a registry that already holds them is
+// not a duplicate. Nil sources register nothing.
+func TestKernel_CoreComponentsLeaveTheOwnedOnesToTheirOwners(t *testing.T) {
 	reg := health.NewRegistry()
+	for _, id := range []health.ComponentID{componentConfig, componentBackup, "core.outbox"} {
+		if _, err := reg.Register(health.Check{ID: id, Title: string(id)}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	reps, err := registerCoreComponents(reg, coreComponentSources{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// core.config and core.backup are push-only: other services push their tokens.
-	// core.updater is registered only when the updater is enabled.
-	if got, want := ids(reps), []string{"core.backup", "core.config"}; !slices.Equal(got, want) {
-		t.Errorf("registered %v, want %v", got, want)
+	if len(reps) != 0 {
+		t.Errorf("nil sources registered %v", ids(reps))
 	}
-	reps["core.config"].Report(health.Result{Status: health.StatusDegraded, Reason: "config_retired_name_ignored"})
-	if got := states(reg)["core.config"].Result.Reason; got != "config_retired_name_ignored" {
-		t.Errorf("a pushed reason = %q", got)
+	if _, err := registerCoreComponents(reg, coreComponentSources{Tasks: up, Scheduler: up, Events: up}); err != nil {
+		t.Errorf("the kernel's components clash with the owned ones: %v", err)
 	}
 	if _, err := registerCoreComponents(nil, coreComponentSources{}); err == nil {
 		t.Error("a nil registry was accepted")
 	}
 }
 
-func TestKernel_OutboxDegradedWhileDeadLettersExist(t *testing.T) {
-	n, err := 0, error(nil)
-	probe := outboxProbe(func(context.Context) (int, error) { return n, err })
-	ctx := context.Background()
-	if r := probe(ctx); r.Status != health.StatusUp {
-		t.Errorf("no dead letters = %+v", r)
-	}
-	n = 3
-	if r := probe(ctx); r.Status != health.StatusDegraded || r.Reason != "dead_letters" {
-		t.Errorf("3 dead letters = %+v", r)
-	}
-	n, err = 0, errors.New("outbox keyspace unreadable")
-	if r := probe(ctx); r.Status != health.StatusDown || r.Reason != "outbox_unreadable" {
-		t.Errorf("an unreadable outbox = %+v", r)
-	}
-}
-
 func TestKernel_TasksProbe(t *testing.T) {
 	st := tasksState{Running: true}
-	probe := tasksProbe(func() tasksState { return st })
+	probe := tasksProbe(func(context.Context) tasksState { return st })
 	ctx := context.Background()
 	for name, tc := range map[string]struct {
 		state  tasksState
@@ -281,4 +271,82 @@ func TestKernel_ReadyzFlipsBeforeHTTPDrain(t *testing.T) {
 	if len(published) != 2 || !published[0].Ready || published[1].Ready || !slices.Equal(published[1].NotReady, []string{"core.kernel:stopping"}) {
 		t.Errorf("status feed = %+v, want [ready, not-ready(stopping)]", published)
 	}
+}
+
+// pausableExecutor is fakeExecutor with the pause marker core.tasks reads.
+type pausableExecutor struct {
+	fakeExecutor
+	paused bool
+}
+
+func (p *pausableExecutor) PauseState(context.Context) (tasks.Pause, bool, error) {
+	return tasks.Pause{}, p.paused, nil
+}
+
+// TestKernel_RegisterKernelComponents: Run step (3a) registers core.tasks and
+// core.scheduler over the executor the start rule built and core.events over
+// the bus, and each reads its service: the pause marker, a scheduler that
+// returned before a stop, a burst of dropped events. Without an executor or a
+// bus none of them is registered.
+func TestKernel_RegisterKernelComponents(t *testing.T) {
+	t.Run("no executor, no bus", func(t *testing.T) {
+		k := &Kernel{healthReg: health.NewRegistry()}
+		if err := k.registerKernelComponents(); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(k.healthReg.Snapshot().Components); n != 0 {
+			t.Errorf("registered %d components with no service to read", n)
+		}
+	})
+
+	x := &pausableExecutor{fakeExecutor: fakeExecutor{log: &stopLog{}}}
+	kt := &kernelTasks{exec: x}
+	k := &Kernel{healthReg: health.NewRegistry(), tasks: kt}
+	if err := k.registerKernelComponents(); err != nil {
+		t.Fatal(err)
+	}
+	reg := k.healthReg
+	if got := ids2(states(reg)); !slices.Equal(got, []string{"core.scheduler", "core.tasks"}) {
+		t.Errorf("registered %v, want core.scheduler and core.tasks", got)
+	}
+	src := k.kernelComponentSources()
+	probes := map[health.ComponentID]func(context.Context) health.Result{componentTasks: src.Tasks, componentScheduler: src.Scheduler}
+	check := func(id health.ComponentID, status health.Status, reason string) {
+		t.Helper()
+		got := probes[id](t.Context())
+		if got.Status != status || got.Reason != reason {
+			t.Errorf("%s = %s/%q, want %s/%q", id, got.Status, got.Reason, status, reason)
+		}
+	}
+	// Built and not started yet: Run starts it one step later.
+	check(componentTasks, health.StatusUp, "")
+	check(componentScheduler, health.StatusUp, "")
+
+	x.paused = true
+	check(componentTasks, health.StatusDegraded, reasonTasksPaused)
+	x.paused = false
+
+	// The scheduler's goroutine returned while nothing asked it to stop.
+	end := make(chan struct{})
+	close(end)
+	kt.mu.Lock()
+	kt.schedEnd = end
+	kt.mu.Unlock()
+	check(componentScheduler, health.StatusDown, reasonSchedulerStopped)
+
+	// Stopped: the executor is down and the scheduler's end is the stop's.
+	kt.mu.Lock()
+	kt.stopped = true
+	kt.mu.Unlock()
+	check(componentTasks, health.StatusDown, reasonExecutorStopped)
+	check(componentScheduler, health.StatusUp, "")
+}
+
+func ids2(m map[health.ComponentID]health.ComponentState) []string {
+	var out []string
+	for id := range m {
+		out = append(out, string(id))
+	}
+	slices.Sort(out)
+	return out
 }
