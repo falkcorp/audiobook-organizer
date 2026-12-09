@@ -397,8 +397,10 @@ func (k *Kernel) healthDiagnosticsDeps(d *healthhttp.Deps) error {
 
 // errDiagnosticsNoTasks is a diagnostics start or download on a boot whose
 // tasks switch is off or whose executor was not built: there is nothing to run
-// the export.
-var errDiagnosticsNoTasks = httpapi.Unavailable("diagnostics is not available: the task executor is not running", 5*time.Second)
+// the export. It is a function so every refusal gets its own value.
+func errDiagnosticsNoTasks() error {
+	return httpapi.Unavailable("diagnostics is not available: the task executor is not running", 5*time.Second)
+}
 
 // lateExportStarter is the executor's Start, resolved per call.
 type lateExportStarter struct{ k *Kernel }
@@ -406,7 +408,7 @@ type lateExportStarter struct{ k *Kernel }
 func (s lateExportStarter) Start(ctx context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
 	kt := s.k.tasks
 	if kt == nil || kt.exec == nil || s.k.diag == nil || s.k.diag.exp == nil {
-		return tasks.RunRef{}, errDiagnosticsNoTasks
+		return tasks.RunRef{}, errDiagnosticsNoTasks()
 	}
 	return kt.exec.Start(ctx, kind, req)
 }
@@ -417,7 +419,7 @@ type lateRunRecords struct{ k *Kernel }
 func (s lateRunRecords) Get(ctx context.Context, id tasks.RunID) (tasks.RunRecord, error) {
 	kt := s.k.tasks
 	if kt == nil || kt.stores.Runs == nil {
-		return tasks.RunRecord{}, errDiagnosticsNoTasks
+		return tasks.RunRecord{}, errDiagnosticsNoTasks()
 	}
 	return kt.stores.Runs.Get(ctx, id)
 }
