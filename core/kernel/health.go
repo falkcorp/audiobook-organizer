@@ -99,12 +99,11 @@ func enginePing(store enginePinger) func(context.Context) health.Result {
 }
 
 // The remaining core components of 05-health §5H.3.1 and the loops that keep
-// them fresh (F8-03, dark: nothing calls these until F8-04 wires the boot).
+// them fresh (F8-03; F8-04a wires them: health_wire.go).
 const (
 	componentConfig    health.ComponentID = "core.config"
 	componentTasks     health.ComponentID = "core.tasks"
 	componentScheduler health.ComponentID = "core.scheduler"
-	componentOutbox    health.ComponentID = "core.outbox"
 	componentEvents    health.ComponentID = "core.events"
 	componentMetrics   health.ComponentID = "core.metrics"
 	componentUpdater   health.ComponentID = "core.updater"
@@ -113,50 +112,49 @@ const (
 
 // The Reasons the probes below report (fixed tokens, [a-z0-9_]{1,40}).
 const (
-	reasonDeadLetters     = "dead_letters"
 	reasonExecutorStopped = "executor_stopped"
 	reasonTasksPaused     = "paused"
 	reasonZombieCap       = "zombie_cap"
 	reasonEventsDropped   = "events_dropped"
 )
 
-// coreComponentSources are the probes of the core components other than
-// core.storage and core.secrets. A nil source is not an error: core.config and
-// core.backup then register push-only, because their advisory and posture
-// tokens are pushed by the config and backup services (F3, F8-08); the
-// executor, scheduler, outbox, events and metrics components are left out
-// (their service is not part of this build); core.updater is registered only
-// when the updater is enabled, which is a non-nil Updater.
+// coreComponentSources are the probes of the core components whose only
+// owner is the kernel. A nil source leaves its component out (its service is
+// not part of this build); core.updater is registered only when the updater
+// is enabled, which is a non-nil Updater.
+//
+// core.config, core.backup and core.outbox are not here: each has an owner
+// that registers it and pushes its tokens, and a component has one owner of
+// its Result (health_backup.go). The config boot registers core.config at P4c
+// (registerCoreStoreHealth), the identity boot core.backup at P4d with
+// backupProbe as its source, and the outbox core.outbox (outboxHealthCheck)
+// when F6-03 builds it. Registering them here as well was a duplicate the
+// registry refuses.
 type coreComponentSources struct {
-	Config, Tasks, Scheduler, Outbox, Events, Metrics, Updater, Backup func(ctx context.Context) health.Result
+	Tasks, Scheduler, Events, Metrics, Updater func(ctx context.Context) health.Result
 }
 
-// registerCoreComponents registers the remaining core components on reg and
-// returns their push handles by ID. It registers every one it is given a
-// source for (or, for core.config and core.backup, always) or fails on the
-// first error; the registry refuses a duplicate ID.
+// registerCoreComponents registers the kernel-owned core components on reg
+// and returns their push handles by ID. It registers every one it is given a
+// source for or fails on the first error; the registry refuses a duplicate ID.
 func registerCoreComponents(reg *health.Registry, src coreComponentSources) (map[health.ComponentID]health.Reporter, error) {
 	if reg == nil {
 		return nil, errors.New("kernel: health: registerCoreComponents needs the registry")
 	}
 	rows := []struct {
-		id     health.ComponentID
-		title  string
-		probe  func(context.Context) health.Result
-		always bool
+		id    health.ComponentID
+		title string
+		probe func(context.Context) health.Result
 	}{
-		{componentConfig, "Configuration", src.Config, true},
-		{componentTasks, "Task executor", src.Tasks, false},
-		{componentScheduler, "Scheduler", src.Scheduler, false},
-		{componentOutbox, "Event outbox", src.Outbox, false},
-		{componentEvents, "Event bus", src.Events, false},
-		{componentMetrics, "Metrics", src.Metrics, false},
-		{componentUpdater, "Updater", src.Updater, false},
-		{componentBackup, "Backup and restore", src.Backup, true},
+		{componentTasks, "Task executor", src.Tasks},
+		{componentScheduler, "Scheduler", src.Scheduler},
+		{componentEvents, "Event bus", src.Events},
+		{componentMetrics, "Metrics", src.Metrics},
+		{componentUpdater, "Updater", src.Updater},
 	}
 	out := make(map[health.ComponentID]health.Reporter, len(rows))
 	for _, row := range rows {
-		if row.probe == nil && !row.always {
+		if row.probe == nil {
 			continue
 		}
 		rep, err := reg.Register(health.Check{ID: row.id, Title: row.title, Probe: row.probe})
@@ -168,21 +166,6 @@ func registerCoreComponents(reg *health.Registry, src coreComponentSources) (map
 	return out, nil
 }
 
-// outboxProbe is core.outbox's probe: Degraded while any dead letter exists
-// (05-health §5H.3.1). A failing count is Down: the outbox cannot be read.
-func outboxProbe(deadLetters func(ctx context.Context) (int, error)) func(context.Context) health.Result {
-	return func(ctx context.Context) health.Result {
-		n, err := deadLetters(ctx)
-		switch {
-		case err != nil:
-			return health.Result{Status: health.StatusDown, Reason: "outbox_unreadable", Detail: err.Error()}
-		case n > 0:
-			return health.Result{Status: health.StatusDegraded, Reason: reasonDeadLetters, Detail: fmt.Sprintf("%d dead letters", n)}
-		}
-		return health.Result{Status: health.StatusUp}
-	}
-}
-
 // tasksState is what core.tasks' probe reads of the executor.
 type tasksState struct {
 	Running      bool
@@ -192,9 +175,9 @@ type tasksState struct {
 
 // tasksProbe is core.tasks' probe: Down while the executor is not running,
 // Degraded when it is paused or its zombie cap is hit.
-func tasksProbe(state func() tasksState) func(context.Context) health.Result {
-	return func(context.Context) health.Result {
-		st := state()
+func tasksProbe(state func(context.Context) tasksState) func(context.Context) health.Result {
+	return func(ctx context.Context) health.Result {
+		st := state(ctx)
 		switch {
 		case !st.Running:
 			return health.Result{Status: health.StatusDown, Reason: reasonExecutorStopped}
