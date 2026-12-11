@@ -15,8 +15,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
@@ -40,6 +42,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
 	logging "github.com/falkcorp/mediacore/log"
+	"golang.org/x/sync/errgroup"
 )
 
 // Verify *Server implements maintenance.ServerDeps at compile time.
@@ -599,6 +602,57 @@ func (s *Server) RenewScanStandDown(holderOpID string) bool {
 	return s.opRegistry.RenewScanStandDown(holderOpID)
 }
 
+// triageLoadBooks reads every book the candidates name, plus its live file
+// rows, on a pool of runtime.NumCPU() workers. books[id] is nil for a failed or
+// missing lookup; files has an entry only for a book whose file read worked.
+func (s *Server) triageLoadBooks(ctx context.Context, candidates []database.DedupCandidate) (
+	books map[string]*database.Book, files map[string][]database.BookFile, lookupErrs int, firstLookupErr error,
+) {
+	ids := make([]string, 0, len(candidates))
+	seen := make(map[string]bool, len(candidates))
+	for _, c := range candidates {
+		for _, id := range [2]string{c.EntityAID, c.EntityBID} {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	books = make(map[string]*database.Book, len(ids))
+	files = make(map[string][]database.BookFile, len(ids))
+	var mu sync.Mutex
+	var g errgroup.Group
+	g.SetLimit(runtime.NumCPU())
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		g.Go(func() error {
+			b, gerr := s.Ops().GetBookByID(id)
+			var fs []database.BookFile
+			var ferr error
+			if gerr == nil && b != nil {
+				fs, ferr = s.Ops().GetBookFiles(id)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			books[id] = b
+			if gerr != nil {
+				lookupErrs++
+				if firstLookupErr == nil {
+					firstLookupErr = fmt.Errorf("get book %s: %w", id, gerr)
+				}
+			}
+			if gerr == nil && b != nil && ferr == nil {
+				files[id] = fs
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
+	return books, files, lookupErrs, firstLookupErr
+}
+
 // ScanStandDownValid implements maintenance.ScanController.
 func (s *Server) ScanStandDownValid(holderOpID string) bool {
 	if s.opRegistry == nil {
@@ -612,12 +666,12 @@ func (s *Server) ScanStandDownValid(holderOpID string) bool {
 // returns a TriageReport with per-population counts and up to 5 examples each.
 // When apply is false (dry-run), no candidates are modified — PurgeableCount
 // communicates what WOULD be dismissed. When apply is true, every candidate
-// whose class is maintenanceplugin.IsPurgeable (stub/title_leak) is dismissed
+// whose class is maintenanceplugin.IsPurgeable (stub/stale) is dismissed
 // via s.embeddingStore.UpdateCandidateStatus(id, "dismissed") — never
 // DeleteCandidate: dismiss keeps the historical record, maintains the
 // "dedup:s:" status secondary index, is reversible, and (per PR #1973's
 // terminal-status guard) prevents a dismissed candidate from resurrecting on
-// a later rescan. genuine/fragment/unknown candidates are never touched.
+// a later rescan. genuine/fragment/title_leak/unknown candidates are never touched.
 // Individual dismiss failures are counted, not fatal — the first error is
 // logged and the pass continues so one bad row can't abort the whole apply.
 func (s *Server) DedupTriageExactPending(ctx context.Context, apply bool) (*maintenanceplugin.TriageReport, error) {
@@ -635,26 +689,17 @@ func (s *Server) DedupTriageExactPending(ctx context.Context, apply bool) (*main
 	}
 	slog.Info("dedup triage: starting", "candidates", len(candidates))
 
-	// Memoize book lookups — a book may appear in many candidate pairs.
-	// Failed lookups are counted (not swallowed) — a nil book skews the
-	// classification toward stub/unknown, so the report must disclose them.
-	var lookupErrs int
-	var firstLookupErr error
-	bookCache := make(map[string]*database.Book, len(candidates))
-	getBook := func(id string) *database.Book {
-		if b, ok := bookCache[id]; ok {
-			return b
-		}
-		b, gerr := s.Ops().GetBookByID(id)
-		if gerr != nil {
-			lookupErrs++
-			if firstLookupErr == nil {
-				firstLookupErr = fmt.Errorf("get book %s: %w", id, gerr)
-			}
-		}
-		bookCache[id] = b
-		return b
+	// Load every book a candidate names, with its live file rows, once.
+	// A book appears in many pairs; the reads are independent, so they run on
+	// a bounded pool (CLAUDE.md "Concurrency"). Failed lookups are counted
+	// (not swallowed) — a nil book skews the classification toward
+	// stub/unknown, so the report must disclose them. A failed file read
+	// only skips the file-overlap check for that book (files stay nil).
+	books, files, lookupErrs, firstLookupErr := s.triageLoadBooks(ctx, candidates)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	getBook := func(id string) *database.Book { return books[id] }
 
 	type popState struct {
 		count    int
@@ -662,6 +707,7 @@ func (s *Server) DedupTriageExactPending(ctx context.Context, apply bool) (*main
 	}
 	pops := map[maintenanceplugin.TriageClass]*popState{
 		maintenanceplugin.TriageClassGenuine:   {},
+		maintenanceplugin.TriageClassStale:     {},
 		maintenanceplugin.TriageClassStub:      {},
 		maintenanceplugin.TriageClassFragment:  {},
 		maintenanceplugin.TriageClassTitleLeak: {},
@@ -689,7 +735,13 @@ func (s *Server) DedupTriageExactPending(ctx context.Context, apply bool) (*main
 		a := getBook(c.EntityAID)
 		b := getBook(c.EntityBID)
 
-		cls, reason := maintenanceplugin.ClassifyCandidate(c, a, b)
+		var tf *maintenanceplugin.TriageFiles
+		if fa, okA := files[c.EntityAID]; okA {
+			if fb, okB := files[c.EntityBID]; okB {
+				tf = &maintenanceplugin.TriageFiles{A: fa, B: fb}
+			}
+		}
+		cls, reason := maintenanceplugin.ClassifyCandidate(c, a, b, tf)
 		ps := pops[cls]
 		ps.count++
 

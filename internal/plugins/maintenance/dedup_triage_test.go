@@ -21,7 +21,7 @@ func TestClassifyCandidate_Genuine_ExactContentRule(t *testing.T) {
 		a := makeBook("a", 5*1024*1024, 3600, "itunes-pid-a")
 		b := makeBook("b", 5*1024*1024, 3600, "itunes-pid-b")
 		c := database.DedupCandidate{Layer: "exact", ScoreBreakdown: dedup.ExactRuleBreakdown("a", "b", rule, "x", 1)}
-		if cls, reason := ClassifyCandidate(c, a, b); cls != TriageClassGenuine {
+		if cls, reason := ClassifyCandidate(c, a, b, nil); cls != TriageClassGenuine {
 			t.Errorf("rule %s: got %s (%s), want genuine", rule, cls, reason)
 		}
 	}
@@ -30,7 +30,7 @@ func TestClassifyCandidate_Genuine_ExactContentRule(t *testing.T) {
 	a := makeBook("a", 5*1024*1024, 3600, "itunes-pid-a")
 	b := makeBook("b", 5*1024*1024, 1300, "itunes-pid-b")
 	c := database.DedupCandidate{Layer: "exact", ScoreBreakdown: dedup.ExactRuleBreakdown("a", "b", dedup.ExactRuleTitleAuthor, "x", 0)}
-	if cls, _ := ClassifyCandidate(c, a, b); cls == TriageClassGenuine {
+	if cls, _ := ClassifyCandidate(c, a, b, nil); cls == TriageClassGenuine {
 		t.Errorf("title_author rule classified genuine")
 	}
 }
@@ -63,7 +63,7 @@ func TestClassifyCandidate_Genuine_FileHash(t *testing.T) {
 	b := makeBook("b", 10*1024*1024, 3600, "")
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigExactFile))
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassGenuine {
 		t.Errorf("got %s (%s), want genuine", cls, reason)
 	}
@@ -74,7 +74,7 @@ func TestClassifyCandidate_Genuine_ISBN(t *testing.T) {
 	b := makeBook("b", 10*1024*1024, 3600, "")
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigISBNASIN))
 
-	cls, _ := ClassifyCandidate(c, a, b)
+	cls, _ := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassGenuine {
 		t.Errorf("got %s, want genuine", cls)
 	}
@@ -85,7 +85,7 @@ func TestClassifyCandidate_Stub_TinyFile(t *testing.T) {
 	b := makeBook("b", 10*1024*1024, 3600, "")
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
-	cls, _ := ClassifyCandidate(c, a, b)
+	cls, _ := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassStub {
 		t.Errorf("got %s, want stub", cls)
 	}
@@ -96,7 +96,7 @@ func TestClassifyCandidate_Stub_ZeroDuration(t *testing.T) {
 	b := makeBook("b", 10*1024*1024, 3600, "")
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
-	cls, _ := ClassifyCandidate(c, a, b)
+	cls, _ := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassStub {
 		t.Errorf("got %s, want stub", cls)
 	}
@@ -108,7 +108,7 @@ func TestClassifyCandidate_Stub_LargeFileRealDuration_NotStub(t *testing.T) {
 	b := makeBook("b", 10*1024*1024, 3600, "")
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
-	cls, _ := ClassifyCandidate(c, a, b)
+	cls, _ := ClassifyCandidate(c, a, b, nil)
 	if cls == TriageClassStub {
 		t.Errorf("book with real duration should not be classified as stub")
 	}
@@ -120,7 +120,7 @@ func TestClassifyCandidate_Fragment_DurationRatio(t *testing.T) {
 	b := makeBook("b", 100*1024*1024, 5400, "itunes-pid-b")
 	c := database.DedupCandidate{Layer: "exact"} // no ScoreBreakdown (pre-T015)
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassFragment {
 		t.Errorf("got %s (%s), want fragment", cls, reason)
 	}
@@ -134,7 +134,7 @@ func TestClassifyCandidate_Fragment_Cons17Suspect_NotFragment(t *testing.T) {
 	b := makeBook("b", 50*1024*1024, 31430435, "") // CONS-17: 31430435s = 364 days
 	c := database.DedupCandidate{Layer: "exact"}
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls == TriageClassFragment {
 		t.Errorf("CONS-17 suspect book must not be classified as fragment, got fragment (%s)", reason)
 	}
@@ -149,7 +149,7 @@ func TestClassifyCandidate_Fragment_EqualDuration_NotFragment(t *testing.T) {
 	b := makeBook("b", 5*1024*1024, 3600, "")
 	c := database.DedupCandidate{Layer: "exact"}
 
-	cls, _ := ClassifyCandidate(c, a, b)
+	cls, _ := ClassifyCandidate(c, a, b, nil)
 	if cls == TriageClassFragment {
 		t.Errorf("same-duration books should not be classified as fragment")
 	}
@@ -161,7 +161,7 @@ func TestClassifyCandidate_TitleLeak(t *testing.T) {
 	b := makeBook("b", 5*1024*1024, 1300, "itunes-pid-b")
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassTitleLeak {
 		t.Errorf("got %s (%s), want title_leak", cls, reason)
 	}
@@ -178,7 +178,7 @@ func TestClassifyCandidate_TitleLeak_NonITunes_SameTitle(t *testing.T) {
 	b.Title = "The Leaked Title"
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassTitleLeak {
 		t.Errorf("got %s (%s), want title_leak for non-iTunes identical-title pair", cls, reason)
 	}
@@ -194,7 +194,7 @@ func TestClassifyCandidate_TitleLeak_NonITunes_SameTitle_NilBreakdown(t *testing
 	b.Title = "chapter  leak BOOK"               // normalization: case + whitespace runs
 	c := database.DedupCandidate{Layer: "exact"} // pre-T015, nil breakdown
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassTitleLeak {
 		t.Errorf("got %s (%s), want title_leak for pre-T015 identical-title pair", cls, reason)
 	}
@@ -208,7 +208,7 @@ func TestClassifyCandidate_NonITunes_DifferentTitles_NotLeak(t *testing.T) {
 	b := makeBook("b", 5*1024*1024, 3500, "")
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls == TriageClassTitleLeak {
 		t.Errorf("different-title non-iTunes pair must not be title_leak (%s)", reason)
 	}
@@ -228,7 +228,7 @@ func TestClassifyCandidate_SameTitle_HardSignal_StaysGenuine(t *testing.T) {
 	b.Title = "Same Real Book"
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigISBNASIN))
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassGenuine {
 		t.Errorf("got %s (%s), want genuine — hard signal must outrank title-leak", cls, reason)
 	}
@@ -243,7 +243,7 @@ func TestClassifyCandidate_EmptyTitles_NotLeak(t *testing.T) {
 	b.Title = ""
 	c := database.DedupCandidate{Layer: "exact"}
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls == TriageClassTitleLeak {
 		t.Errorf("blank titles must not classify as title_leak (%s)", reason)
 	}
@@ -255,7 +255,7 @@ func TestClassifyCandidate_Unknown_NilBreakdown(t *testing.T) {
 	b := makeBook("b", 5*1024*1024, 3600, "")
 	c := database.DedupCandidate{Layer: "exact", ScoreBreakdown: nil}
 
-	cls, _ := ClassifyCandidate(c, a, b)
+	cls, _ := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassUnknown {
 		t.Errorf("got %s, want unknown for pre-T015 candidate", cls)
 	}
@@ -265,15 +265,15 @@ func TestClassifyCandidate_MissingBook(t *testing.T) {
 	a := makeBook("a", 5*1024*1024, 3600, "")
 	c := database.DedupCandidate{Layer: "exact"}
 
-	cls, _ := ClassifyCandidate(c, a, nil)
+	cls, _ := ClassifyCandidate(c, a, nil, nil)
 	if cls != TriageClassUnknown {
 		t.Errorf("nil book should yield unknown, got %s", cls)
 	}
 }
 
 func TestIsPurgeable(t *testing.T) {
-	purge := []TriageClass{TriageClassStub, TriageClassTitleLeak}
-	keep := []TriageClass{TriageClassGenuine, TriageClassFragment, TriageClassUnknown}
+	purge := []TriageClass{TriageClassStub, TriageClassStale}
+	keep := []TriageClass{TriageClassGenuine, TriageClassFragment, TriageClassTitleLeak, TriageClassUnknown}
 
 	for _, cls := range purge {
 		if !IsPurgeable(cls) {
@@ -300,7 +300,7 @@ func TestClassifyCandidate_SameTitle_SharedISBN_IsGenuine(t *testing.T) {
 	a.ASIN, b.ASIN = &asin, &asin
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassGenuine {
 		t.Errorf("got %s (%s), want genuine for a pair sharing ISBN-13/ASIN", cls, reason)
 	}
@@ -315,7 +315,7 @@ func TestClassifyCandidate_SameTitle_RuntimesAgree_IsGenuine(t *testing.T) {
 	a.Title, b.Title = "Destiny's Choice", "Destiny's Choice"
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if cls != TriageClassGenuine {
 		t.Errorf("got %s (%s), want genuine for identical runtimes", cls, reason)
 	}
@@ -331,7 +331,7 @@ func TestClassifyCandidate_SameTitle_UnknownRuntime_IsReview(t *testing.T) {
 	a.Title, b.Title = "Cycle of the Werewolf", "cycle of the werewolf"
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
-	cls, reason := ClassifyCandidate(c, a, b)
+	cls, reason := ClassifyCandidate(c, a, b, nil)
 	if IsPurgeable(cls) {
 		t.Errorf("got purgeable %s (%s) for a pair with an unknown runtime", cls, reason)
 	}
@@ -352,7 +352,7 @@ func TestClassifyCandidate_SameTitle_RuntimeMultiple_IsReview(t *testing.T) {
 		a.Title, b.Title = "Girls Who Bite", "Girls Who Bite"
 		c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
-		cls, reason := ClassifyCandidate(c, a, b)
+		cls, reason := ClassifyCandidate(c, a, b, nil)
 		if cls != TriageClassUnknown {
 			t.Errorf("%d vs %d: got %s (%s), want unknown (review)", tc.durA, tc.durB, cls, reason)
 		}
@@ -367,6 +367,91 @@ func TestDurationMultiple(t *testing.T) {
 	for in, want := range cases {
 		if got := durationMultiple(in[0], in[1]); got != want {
 			t.Errorf("durationMultiple(%d, %d) = %d, want %d", in[0], in[1], got, want)
+		}
+	}
+}
+
+// A pair with a retired side (trashed or merged away) is stale whatever else
+// it looks like: checked before stub and before any hard signal.
+func TestClassifyCandidate_Stale_RetiredSide(t *testing.T) {
+	yes := true
+	into := "winner"
+	empty := ""
+	cases := map[string]func(b *database.Book){
+		"trashed":    func(b *database.Book) { b.MarkedForDeletion = &yes },
+		"merged":     func(b *database.Book) { b.MergedIntoBookID = &into },
+		"stub+trash": func(b *database.Book) { b.MarkedForDeletion = &yes; s := int64(100); b.FileSize = &s },
+	}
+	for name, retire := range cases {
+		a := makeBook("a", 5*1024*1024, 3600, "pid-a")
+		b := makeBook("b", 5*1024*1024, 1300, "pid-b")
+		retire(b)
+		c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigExactFile))
+		if cls, reason := ClassifyCandidate(c, a, b, nil); cls != TriageClassStale {
+			t.Errorf("%s: got %s (%s), want stale", name, cls, reason)
+		}
+	}
+	// An un-merge clears the field to "": not retired.
+	a := makeBook("a", 5*1024*1024, 3600, "pid-a")
+	b := makeBook("b", 5*1024*1024, 1300, "pid-b")
+	b.MergedIntoBookID = &empty
+	if cls, _ := ClassifyCandidate(database.DedupCandidate{Layer: "exact"}, a, b, nil); cls == TriageClassStale {
+		t.Error("empty MergedIntoBookID classified stale")
+	}
+}
+
+func bf(hash string, dur int) database.BookFile {
+	f := database.BookFile{FileHash: hash}
+	if dur >= 0 {
+		f.Duration = &dur
+	}
+	return f
+}
+
+// Two live books whose own files overlap are the same audio: genuine, even on a
+// title_leak-shaped row whose rule (title_author) is not a hard signal. Prod
+// 2026-12-09: 18 of 18 sampled pairs with this overlap were real duplicates.
+func TestClassifyCandidate_FileOverlap_IsGenuine(t *testing.T) {
+	leakPair := func() (database.DedupCandidate, *database.Book, *database.Book) {
+		a := makeBook("a", 5*1024*1024, 3600, "pid-a")
+		b := makeBook("b", 5*1024*1024, 7900, "pid-b")
+		c := database.DedupCandidate{Layer: "exact", ScoreBreakdown: dedup.ExactRuleBreakdown("a", "b", dedup.ExactRuleTitleAuthor, "x", 0)}
+		return c, a, b
+	}
+	c, a, b := leakPair()
+	if cls, _ := ClassifyCandidate(c, a, b, nil); cls != TriageClassTitleLeak {
+		t.Fatalf("control without files: got %s, want title_leak", cls)
+	}
+
+	shared := &TriageFiles{
+		A: []database.BookFile{bf("h1", 1800), bf("h2", 1800)},
+		B: []database.BookFile{bf("hx", 4000), bf("h2", 1800), bf("hy", 2100)},
+	}
+	if cls, reason := ClassifyCandidate(c, a, b, shared); cls != TriageClassGenuine {
+		t.Errorf("shared hash: got %s (%s), want genuine", cls, reason)
+	}
+
+	// Same lengths (within 1 s) covering at least half of the shorter book.
+	lengths := &TriageFiles{
+		A: []database.BookFile{bf("", 1200), bf("", 1201), bf("", 1199)},
+		B: []database.BookFile{bf("", 1200), bf("", 1200), bf("", 3000), bf("", 2500)},
+	}
+	if cls, reason := ClassifyCandidate(c, a, b, lengths); cls != TriageClassGenuine {
+		t.Errorf("matching lengths: got %s (%s), want genuine", cls, reason)
+	}
+
+	// Under half covered, or only short intro files matching: not overlap.
+	partial := &TriageFiles{
+		A: []database.BookFile{bf("", 1200), bf("", 2000), bf("", 2400)},
+		B: []database.BookFile{bf("", 1200), bf("", 5000)},
+	}
+	intros := &TriageFiles{
+		A: []database.BookFile{bf("", 30), bf("", 30), bf("", 3000)},
+		B: []database.BookFile{bf("", 30), bf("", 30), bf("", 7000)},
+	}
+	for name, tf := range map[string]*TriageFiles{"partial": partial, "intros": intros} {
+		if cls, reason := ClassifyCandidate(c, a, b, tf); cls != TriageClassTitleLeak {
+			t.Errorf("%s: got %s (%s), want title_leak", name, cls, reason)
 		}
 	}
 }

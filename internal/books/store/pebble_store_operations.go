@@ -253,51 +253,76 @@ func (p *PebbleStore) GetOperationLogs(operationID string) ([]OperationLog, erro
 	return logs, nil
 }
 
+// The tasks flip (F5-18) retired HEAD's v1 per-run side families (op_result:,
+// opstate:, opsummary:): their claims refuse every Set, and M4 moved the rows
+// they held into core's run store. The jobs that still keep a per-run result,
+// state blob or summary write them to these live families instead, under the
+// same key shapes; reads take the live row first and fall back to a legacy row
+// a store that never ran M4 may still hold.
+const (
+	taskResultPrefix  = "taskresult:"
+	taskStatePrefix   = "taskstate:"
+	taskSummaryPrefix = "tasksummary:"
+
+	legacyResultPrefix  = "op_result:"
+	legacyStatePrefix   = "opstate:"
+	legacySummaryPrefix = "opsummary:"
+)
+
 func (p *PebbleStore) SaveOperationSummaryLog(op *OperationSummaryLog) error {
 	data, err := json.Marshal(op)
 	if err != nil {
 		return err
 	}
-	key := []byte(fmt.Sprintf("opsummary:%s", op.ID))
-	return p.db.Set(key, data, pebble.Sync)
+	return p.db.Set([]byte(taskSummaryPrefix+op.ID), data, pebble.Sync)
 }
 
 func (p *PebbleStore) GetOperationSummaryLog(id string) (*OperationSummaryLog, error) {
-	key := []byte(fmt.Sprintf("opsummary:%s", id))
-	val, closer, err := p.db.Get(key)
-	if err != nil {
+	for _, prefix := range []string{taskSummaryPrefix, legacySummaryPrefix} {
+		val, closer, err := p.db.Get([]byte(prefix + id))
 		if err == pebble.ErrNotFound {
-			return nil, nil
+			continue
 		}
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
+		var op OperationSummaryLog
+		uerr := json.Unmarshal(val, &op)
+		closer.Close()
+		if uerr != nil {
+			return nil, uerr
+		}
+		return &op, nil
 	}
-	defer closer.Close()
-	var op OperationSummaryLog
-	if err := json.Unmarshal(val, &op); err != nil {
-		return nil, err
-	}
-	return &op, nil
+	return nil, nil
 }
 
 func (p *PebbleStore) ListOperationSummaryLogs(limit, offset int) ([]OperationSummaryLog, error) {
 	var logs []OperationSummaryLog
-	prefix := []byte("opsummary:")
-
-	iter, err := p.db.NewIter(&pebble.IterOptions{
-		LowerBound: prefix,
-		UpperBound: append(prefix, 0xFF),
-	})
-	if err != nil {
-		return nil, err
-	}
-	defer iter.Close()
-
-	for iter.First(); iter.Valid(); iter.Next() {
-		var op OperationSummaryLog
-		if err := json.Unmarshal(iter.Value(), &op); err != nil {
-			continue
+	seen := map[string]bool{}
+	for _, prefix := range []string{taskSummaryPrefix, legacySummaryPrefix} {
+		lower := []byte(prefix)
+		iter, err := p.db.NewIter(&pebble.IterOptions{
+			LowerBound: lower,
+			UpperBound: append(lower, 0xFF),
+		})
+		if err != nil {
+			return nil, err
 		}
-		logs = append(logs, op)
+		for iter.First(); iter.Valid(); iter.Next() {
+			var op OperationSummaryLog
+			if err := json.Unmarshal(iter.Value(), &op); err != nil {
+				continue
+			}
+			if seen[op.ID] {
+				continue // the live row wins over a legacy one
+			}
+			seen[op.ID] = true
+			logs = append(logs, op)
+		}
+		if err := iter.Close(); err != nil {
+			return nil, err
+		}
 	}
 
 	// Sort by created_at descending.
@@ -318,32 +343,37 @@ func (p *PebbleStore) ListOperationSummaryLogs(limit, offset int) ([]OperationSu
 }
 
 func (p *PebbleStore) SaveOperationState(opID string, state []byte) error {
-	key := []byte(fmt.Sprintf("opstate:%s", opID))
-	return p.db.Set(key, state, pebble.Sync)
+	return p.db.Set([]byte(taskStatePrefix+opID), state, pebble.Sync)
 }
 
 func (p *PebbleStore) GetOperationState(opID string) ([]byte, error) {
-	key := []byte(fmt.Sprintf("opstate:%s", opID))
-	value, closer, err := p.db.Get(key)
-	if err == pebble.ErrNotFound {
-		return nil, nil
+	for _, prefix := range []string{taskStatePrefix, legacyStatePrefix} {
+		value, closer, err := p.db.Get([]byte(prefix + opID))
+		if err == pebble.ErrNotFound {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out := append([]byte(nil), value...)
+		closer.Close()
+		return out, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	defer closer.Close()
-	return append([]byte(nil), value...), nil
+	return nil, nil
 }
 
+// DeleteOperationState removes the operation's state and its :params row from
+// the live family and from the legacy one (a retired claim still admits
+// deletes), in one batch.
 func (p *PebbleStore) DeleteOperationState(opID string) error {
 	batch := p.db.NewBatch()
-	if err := batch.Delete([]byte(fmt.Sprintf("opstate:%s", opID)), nil); err != nil {
-		batch.Close()
-		return err
-	}
-	if err := batch.Delete([]byte(fmt.Sprintf("opstate:%s:params", opID)), nil); err != nil {
-		batch.Close()
-		return err
+	for _, prefix := range []string{taskStatePrefix, legacyStatePrefix} {
+		for _, key := range []string{prefix + opID, prefix + opID + ":params"} {
+			if err := batch.Delete([]byte(key), nil); err != nil {
+				batch.Close()
+				return err
+			}
+		}
 	}
 	return batch.Commit(pebble.Sync)
 }
@@ -441,31 +471,42 @@ func (p *PebbleStore) CreateOperationResult(result *OperationResult) error {
 	if err != nil {
 		return err
 	}
-	key := []byte(fmt.Sprintf("op_result:%s:%s", result.OperationID, result.BookID))
+	key := []byte(taskResultPrefix + result.OperationID + ":" + result.BookID)
 	return p.db.Set(key, data, pebble.Sync)
 }
 
+// GetOperationResults returns the operation's per-book results: the live rows,
+// then any legacy row for a book the live family does not hold.
 func (p *PebbleStore) GetOperationResults(operationID string) ([]OperationResult, error) {
-	prefix := []byte(fmt.Sprintf("op_result:%s:", operationID))
-	upperBound := make([]byte, len(prefix))
-	copy(upperBound, prefix)
-	upperBound[len(upperBound)-1]++
-	iter, err := p.db.NewIter(&pebble.IterOptions{
-		LowerBound: prefix,
-		UpperBound: upperBound,
-	})
-	if err != nil {
-		return nil, err
-	}
-	defer iter.Close()
-
 	var results []OperationResult
-	for iter.First(); iter.Valid(); iter.Next() {
-		var r OperationResult
-		if err := json.Unmarshal(iter.Value(), &r); err != nil {
-			continue
+	seen := map[string]bool{}
+	for _, family := range []string{taskResultPrefix, legacyResultPrefix} {
+		prefix := []byte(family + operationID + ":")
+		upperBound := make([]byte, len(prefix))
+		copy(upperBound, prefix)
+		upperBound[len(upperBound)-1]++
+		iter, err := p.db.NewIter(&pebble.IterOptions{
+			LowerBound: prefix,
+			UpperBound: upperBound,
+		})
+		if err != nil {
+			return nil, err
 		}
-		results = append(results, r)
+		for iter.First(); iter.Valid(); iter.Next() {
+			book := string(iter.Key()[len(prefix):])
+			if seen[book] {
+				continue // the live row wins over a legacy one
+			}
+			var r OperationResult
+			if err := json.Unmarshal(iter.Value(), &r); err != nil {
+				continue
+			}
+			seen[book] = true
+			results = append(results, r)
+		}
+		if err := iter.Close(); err != nil {
+			return nil, err
+		}
 	}
 	return results, nil
 }
