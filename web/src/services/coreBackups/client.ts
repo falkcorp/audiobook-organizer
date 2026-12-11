@@ -10,7 +10,8 @@
 // Restore only STAGES: the swap happens at the next start, so the answer carries
 // restart_required.
 //
-// UNWIRED: nothing in the running app imports this module until the F8-04a flip.
+// Wired by the F8-04a flip: the settings page's backup list, create, restore, delete
+// and download (hooks/useBackupHandlers.ts, components/SettingsGeneral.tsx).
 //
 // Rules this file enforces, each with a test in client.test.ts:
 //  - The request itself (redirect: 'manual', the SSO-bounce and text/html handling, the

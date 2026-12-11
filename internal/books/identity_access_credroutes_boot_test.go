@@ -78,7 +78,7 @@ func TestAccessBoot_CredentialRoutesAdmitTheAccessAdminAsHEADDid(t *testing.T) {
 		"POST /api/v1/users/{id}/reset-password", "PUT /api/v1/users/{id}/email", "POST /api/v1/users/{id}/deactivate",
 		"POST /api/v1/users/{id}/reactivate", "POST /api/v1/users/invites/{id}/resend", "POST /api/v1/import-paths",
 		"PUT /api/v1/plugins/{id}/settings", "POST /api/v1/tools/{name}/install", "POST /api/v1/update/apply",
-		"GET /api/v1/admin/guest-service-tokens", "POST /api/v1/backup/restore",
+		"GET /api/v1/admin/guest-service-tokens", "POST /api/core/v1/backups/{id}/restore",
 	} {
 		method, pattern, _ := strings.Cut(want, " ")
 		if !slices.Contains(routes, route{method, pattern}) {
@@ -103,10 +103,11 @@ func TestAccessBoot_CredentialRoutesAdmitTheAccessAdminAsHEADDid(t *testing.T) {
 		}
 		t.Logf("cell %s %s: %d %s", rt.method, rt.pattern, rec.Code, credExcerpt(rec))
 		// The one deliberate difference from HEAD: while no owner is set the API
-		// restore is refused to every caller by its handler, past every
-		// authorization step (credAuthzRefusal does not name that code, so the cell
-		// is pinned here rather than passing by omission).
-		if rt.method == http.MethodPost && rt.pattern == "/api/v1/backup/restore" {
+		// restore (core's since F8-04a, with its import and revert) is refused to
+		// every caller past every authorization step (credAuthzRefusal does not
+		// name that code, so the cell is pinned here rather than passing by
+		// omission).
+		if rt.method == http.MethodPost && slices.Contains(coreApplyRoutes, rt.pattern) {
 			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), operatorOnly) {
 				t.Errorf("%s %s as the Access-verified admin with no owner: %d %s; want 403 %s", rt.method, rt.pattern, rec.Code, credExcerpt(rec), operatorOnly)
 			}
@@ -121,7 +122,7 @@ func TestAccessBoot_CredentialRoutesAdmitTheAccessAdminAsHEADDid(t *testing.T) {
 }
 
 func credLast(pattern string) int {
-	if strings.HasSuffix(pattern, "/factory-reset") || strings.HasSuffix(pattern, "/backup/restore") {
+	if strings.HasSuffix(pattern, "/factory-reset") || slices.Contains(coreApplyRoutes, pattern) {
 		return 1
 	}
 	return 0
@@ -172,3 +173,7 @@ func credExcerpt(rec *httptest.ResponseRecorder) string {
 	}
 	return b
 }
+
+// coreApplyRoutes are core's routes that apply an archive (backuphttp's
+// "applies" gate): refused to every caller while no owner is set.
+var coreApplyRoutes = []string{"/api/core/v1/backups/{id}/restore", "/api/core/v1/backups/import", "/api/core/v1/restore/revert"}

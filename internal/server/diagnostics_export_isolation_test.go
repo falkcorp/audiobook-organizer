@@ -3,8 +3,7 @@
 // guid: 5d2c8e41-7a93-4f06-b1d8-0e6a9c3f7b52
 // last-edited: 2026-12-06
 
-// What one account's diagnostics export may share with another's: the run
-// itself (it is built for, and narrowed to, the account that started it) and the
+// What one account's diagnostics bundle may share with another's: the
 // credential scope recorded on the operations it lists.
 
 package server
@@ -18,13 +17,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
-// Not parallel: it swaps the process-wide config.
-//
-// Two accounts starting an export with the same params while one is active each
-// get their own run, which is built for and narrowed to its own requester; a
-// repeat start by the same account joins its own run. Before the export's
-// definition set DedupeSameActorOnly, the second caller was handed the first's
-// run: an admin got a manager's narrowed archive, a manager a 403 on an admin's.
 // Not parallel: it swaps the process-wide config.
 //
 // The export's operations.json lists each visible operation whole, and each
@@ -49,17 +41,11 @@ func TestDiagnosticsExport_OperationsJSONBlanksActorPermissionsWithoutUsersManag
 		Params: `{}`, ActorUserID: &admin.ID, ActorPermissions: []string{scope, "library.view"},
 		QueuedAt: now, CompletedAt: &now,
 	}))
-	for id, actor := range map[string]string{"op-export-scope-mgr": mgr.ID, "op-export-scope-admin": admin.ID} {
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: "diagnostics.export", Plugin: "diagnostics", Status: "running",
-			Params: `{"category":"general"}`, ActorUserID: &actor, QueuedAt: now,
-		}))
-	}
 
-	opsJSON, _ := exportFiles(t, f, "op-export-scope-mgr")
+	opsJSON, _ := exportFiles(t, f, mgr.ID)
 	require.Contains(t, opsJSON, scanOp, "the operation is in the manager's export")
 	require.NotContains(t, opsJSON, scope, "but not the permission set of the account that started it")
 
-	opsJSON, _ = exportFiles(t, f, "op-export-scope-admin")
+	opsJSON, _ = exportFiles(t, f, admin.ID)
 	require.Contains(t, opsJSON, scope, "users.manage reads it")
 }

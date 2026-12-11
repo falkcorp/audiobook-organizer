@@ -27,11 +27,14 @@ import (
 
 // The owner cells through the registered path (F4-08 B10e1r).
 //
-// The flipped build gates nine routes on the owner: a caller passes only as the
+// The flipped build gates twelve routes on the owner: a caller passes only as the
 // Cloudflare Access-verified owner_email, and with owner_email set and no Access
-// verifier nobody does. Eight are books routes HEAD gates the same way (R0's
-// owner_set recording: 37 of 37 principals refused on each); the ninth is core's
-// factory reset, which main does not serve at all (ownerR2Only).
+// verifier nobody does. Seven are books routes HEAD gates the same way (R0's
+// owner_set recording: 37 of 37 principals refused on each); core's backup restore
+// is the successor of the eighth recorded one, POST /api/v1/backup/restore, which
+// the backup flip (F8-04a) deleted, and is held to that route's row; core's factory
+// reset and its backup download, restore revert and restore cancel are additions
+// main does not serve (ownerR2Only).
 // The flipped build must refuse everything HEAD refuses, so these cells boot the
 // flipped build and ask stage 13 itself, through the harness, in the two owner
 // configurations the flip meets:
@@ -48,16 +51,21 @@ import (
 // ownerRouteKeys with "|non-owner admin refused" for OwnerSet and, for OwnerAllow,
 // the same keys with "|owner lacking the requirement refused" and "|owner admitted").
 
-// ownerRouteKeys are the nine owner routes of the registered path, as
-// "METHOD pattern": the eight books routes the manifest guards with Guards.Owner,
-// each recorded in R0's owner_set (R0 is main at f6698f9bf since F4-08), and core's
-// own factory reset, which has no recording (ownerR2Only).
+// ownerRouteKeys are the twelve owner routes of the registered path, as
+// "METHOD pattern", sorted: the seven books routes the manifest guards with
+// Guards.Owner, each recorded in R0's owner_set (R0 is main at f6698f9bf since
+// F4-08), core's backup restore, held to the recorded row of the books route it
+// replaced (ownerRecordedRow), and core's factory reset, backup download, restore
+// revert and restore cancel, which have no recording (ownerR2Only).
 var ownerRouteKeys = []string{
+	"DELETE /api/core/v1/restore/pending",
+	"GET /api/core/v1/backups/{id}/download",
 	"GET /api/v1/admin/guest-service-tokens/plan",
+	"POST /api/core/v1/backups/{id}/restore",
+	"POST /api/core/v1/restore/revert",
 	"POST /api/core/v1/system/factory-reset",
 	"POST /api/v1/admin/guest-service-tokens/{userId}/reissue",
 	"POST /api/v1/admin/guest-service-tokens/{userId}/revoke",
-	"POST /api/v1/backup/restore",
 	"POST /api/v1/users/merges/{jid}/resume",
 	"POST /api/v1/users/merges/{jid}/undo",
 	"POST /api/v1/users/{id}/merge-into/{target}/apply",
@@ -85,7 +93,8 @@ func init() {
 }
 
 // ownerRecordedRow names, for each books owner route, its row of verdicts.json's
-// owner_set recording: the same route in HEAD's spelling. Every one has its own row
+// owner_set recording: the same route in HEAD's spelling, or for core's backup
+// restore the books route it replaced at the backup flip (F8-04a). Every one has its own row
 // since F4-08 re-recorded R0 at main; the reissue route was judged through revoke's
 // row, and core's factory reset through the v0.223.0 release's
 // POST /api/v1/system/factory-reset row, until then.
@@ -93,7 +102,7 @@ var ownerRecordedRow = map[string]string{
 	"GET /api/v1/admin/guest-service-tokens/plan":              "GET /api/v1/admin/guest-service-tokens/plan",
 	"POST /api/v1/admin/guest-service-tokens/{userId}/reissue": "POST /api/v1/admin/guest-service-tokens/:userId/reissue",
 	"POST /api/v1/admin/guest-service-tokens/{userId}/revoke":  "POST /api/v1/admin/guest-service-tokens/:userId/revoke",
-	"POST /api/v1/backup/restore":                              "POST /api/v1/backup/restore",
+	"POST /api/core/v1/backups/{id}/restore":                   "POST /api/v1/backup/restore",
 	"POST /api/v1/users/merges/{jid}/resume":                   "POST /api/v1/users/merges/:jid/resume",
 	"POST /api/v1/users/merges/{jid}/undo":                     "POST /api/v1/users/merges/:jid/undo",
 	"POST /api/v1/users/{id}/merge-into/{target}/apply":        "POST /api/v1/users/:id/merge-into/:target/apply",
@@ -112,6 +121,13 @@ var ownerRecordedRow = map[string]string{
 // TestReachRegisteredPath_OwnerFactoryReset.
 var ownerR2Only = map[string]string{
 	"POST /api/core/v1/system/factory-reset": "05-rbac §6.2: core:admin, Interactive and Owner; a deliberate addition versus main, which serves no reset route",
+	// The backup flip (F8-04a): core's backup routes (05-backup §5B.3.8) replace
+	// HEAD's, and three owner routes have no HEAD twin: HEAD's gin router served
+	// no download, no revert and no cancel. Core gates each on the owner, so every
+	// non-owner is refused.
+	"GET /api/core/v1/backups/{id}/download": "05-backup §5B.3.8: core:admin, Interactive and Owner (the archive is credential-equivalent); an addition versus main, which serves no download route",
+	"POST /api/core/v1/restore/revert":       "05-backup §5B.3.8: core:backup.restore, Interactive and Owner; an addition versus main, which serves no revert",
+	"DELETE /api/core/v1/restore/pending":    "05-backup §5B.3.8: core:backup.restore, Interactive and Owner; an addition versus main, which serves no cancel",
 }
 
 // ownerRecording is the part of verdicts.json this file reads: the principals in
@@ -282,7 +298,7 @@ func ownerLetterSource(key string) string {
 }
 
 // TestReachRegisteredPath_OwnerSet: on every owner route, a non-owner is refused by
-// stage 13, in each owner configuration. The nine routes are the plan's; every
+// stage 13, in each owner configuration. The twelve routes are the plan's; every
 // principal of the table is swept, the admin session among them (a non-owner admin
 // is the case the row names), and each is held to its expected letter: R0's own
 // recorded refusal on the eight books routes, the ruled refusal on core's factory
@@ -294,7 +310,7 @@ func TestReachRegisteredPath_OwnerSet(t *testing.T) {
 		h := bootRegistered(t, registeredConfig{Owner: true})
 		n := requireOwnerRefusal(t, h, rec)
 		imported, core := ownerPrincipalCounts(h)
-		if want := 9 * (len(h.Principals) - 1); n != want || imported != 36 || core != 18 || len(h.Principals) != imported+core+1 {
+		if want := len(ownerRouteKeys) * (len(h.Principals) - 1); n != want || imported != 36 || core != 18 || len(h.Principals) != imported+core+1 {
 			t.Fatalf("%d cells over %d principals (%d of verdicts.json, %d core keys, and the owner), want %d over 36 + 18 + 1", n, len(h.Principals), imported, core, want)
 		}
 		// The admin session, named: the case the row exists for.
@@ -321,7 +337,7 @@ func TestReachRegisteredPath_OwnerSet(t *testing.T) {
 		}
 		n := requireOwnerRefusal(t, h, rec)
 		imported, core := ownerPrincipalCounts(h)
-		if want := 9 * len(h.Principals); n != want || imported != 36 || core != 18 || len(h.Principals) != imported+core {
+		if want := len(ownerRouteKeys) * len(h.Principals); n != want || imported != 36 || core != 18 || len(h.Principals) != imported+core {
 			t.Fatalf("%d cells over %d principals (%d of verdicts.json, %d core keys), want %d over 36 + 18", n, len(h.Principals), imported, core, want)
 		}
 	})
@@ -353,8 +369,8 @@ func TestReachRegisteredPath_OwnerSet(t *testing.T) {
 				t.Errorf("%s as authoff: %d %q (%s), want stage 13's interactive_required", key, res.Status, res.Code, res.Stage13)
 			}
 		}
-		if len(routes) != 9 {
-			t.Fatalf("%d owner routes, want 9", len(routes))
+		if len(routes) != len(ownerRouteKeys) {
+			t.Fatalf("%d owner routes, want %d", len(routes), len(ownerRouteKeys))
 		}
 	})
 }
@@ -384,7 +400,7 @@ func ownerAccount(t *testing.T, h *Registered) (id string, roles []string) {
 // TestReachRegisteredPath_OwnerAllow: on every owner route, the Access-verified
 // owner who lacks the route's requirement is refused and the owner who holds it is
 // admitted. R0's allow side is unrecorded (its boot had no verifier), so both are
-// asserted here: 9 routes, 2 cells each, 18 in all.
+// asserted here: 12 routes, 2 cells each, 24 in all.
 //
 // This is B10y's acceptance, and it passes since B10y landed. Every owner route
 // carries Guards.Interactive. Before B10y, stage 13 answered that guard with
@@ -394,8 +410,8 @@ func ownerAccount(t *testing.T, h *Registered) (id string, roles []string) {
 // owner proof was looked at. On an Access-only install that would have locked the
 // owner out of backup restore, factory reset, user merge and the guest-token routes,
 // which HEAD's gate (OwnerProofWhyNot: method cf_access, then the e-mail) let in.
-// B10y made Interactive consult the registered MethodSpec. All 18 cells must keep
-// passing: the 9 owner-holds-the-requirement cells admitted, the 9 lacking cells
+// B10y made Interactive consult the registered MethodSpec. All 24 cells must keep
+// passing: the 12 owner-holds-the-requirement cells admitted, the 12 lacking cells
 // refused.
 //
 // The owner is one account throughout. The Access sign-in of an address no account
@@ -463,8 +479,8 @@ func TestReachRegisteredPath_OwnerAllow(t *testing.T) {
 		}
 		admitted++
 	}
-	if refused != 9 || admitted != 9 {
-		t.Fatalf("%d lacking-the-requirement cells and %d admitted cells, want 9 and 9 (18 cells)", refused, admitted)
+	if n := len(ownerRouteKeys); refused != n || admitted != n {
+		t.Fatalf("%d lacking-the-requirement cells and %d admitted cells, want %d and %d", refused, admitted, n, n)
 	}
 }
 
@@ -821,8 +837,8 @@ func TestReachRegisteredPath_OwnerAccessNonOwner(t *testing.T) {
 		}
 		refused++
 	}
-	if refused != 9 {
-		t.Fatalf("%d of 9 owner routes refused the non-owner admin", refused)
+	if refused != len(ownerRouteKeys) {
+		t.Fatalf("%d of %d owner routes refused the non-owner admin", refused, len(ownerRouteKeys))
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -31,11 +32,12 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 )
 
-// TestBootZeroModules is 06 §6.10's G7 row: core boots with no module. At R1
-// no core route is mounted yet (/readyz and /api/core/v1/modules land with
-// their rows), so "serves /api/core/v1/*" is checked as core's claim
-// dispatching: a path under it gets core's problem 404, not the SPA or a
-// legacy answer. The health-ready half waits for the row that mounts /readyz.
+// TestBootZeroModules is 06 §6.10's G7 row: core boots with no module.
+// "Serves /api/core/v1/*" is checked as core's claim dispatching: a path under
+// it that no route matches gets core's problem 404, not the SPA or a legacy
+// answer. The health half: /readyz is mounted and Public (F8-04a), so an
+// anonymous probe reaches it; the harness never calls Run, so the kernel is
+// still starting and the answer is 503 core.kernel:starting.
 func TestBootZeroModules(t *testing.T) {
 	h := New(t)
 	if mods := h.App().Modules(); len(mods) != 0 {
@@ -45,14 +47,21 @@ func TestBootZeroModules(t *testing.T) {
 		Status int    `json:"status"`
 		Code   string `json:"code"`
 	}
-	status := h.Anonymous().GetJSON(t, "/api/core/v1/health", &problem)
+	const unmatched = "/api/core/v1/gotham-no-such-route"
+	status := h.Anonymous().GetJSON(t, unmatched, &problem)
 	if status != http.StatusNotFound || problem.Status != http.StatusNotFound || problem.Code != "not_found" {
-		t.Fatalf("GET /api/core/v1/health = %d %+v, want core's problem 404", status, problem)
+		t.Fatalf("GET %s = %d %+v, want core's problem 404", unmatched, status, problem)
 	}
-	resp := h.Anonymous().Do(mustRequest(t, http.MethodGet, "/api/core/v1/health"))
+	resp := h.Anonymous().Do(mustRequest(t, http.MethodGet, unmatched))
 	defer resp.Body.Close()
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/problem+json") {
 		t.Fatalf("Content-Type = %q, want application/problem+json", ct)
+	}
+	ready := h.Anonymous().Do(mustRequest(t, http.MethodGet, "/readyz"))
+	defer ready.Body.Close()
+	body, _ := io.ReadAll(ready.Body)
+	if ready.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), "core.kernel:starting") {
+		t.Fatalf("GET /readyz before Run = %d %s, want 503 core.kernel:starting", ready.StatusCode, body)
 	}
 	// Zero modules build zero routes: the gate must pass an empty route set,
 	// not fail or panic on it.

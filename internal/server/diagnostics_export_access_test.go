@@ -6,12 +6,8 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -21,181 +17,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
-
-// seedCompletedExport inserts a finished op of def whose result is a real file,
-// queued by actor (nil: no recorded actor), with the scope the export was built
-// for recorded as narrowed (nil: the result carries no record).
-func seedCompletedExport(t *testing.T, store database.Store, id, def string, actor *string, narrowed *[]string) {
-	t.Helper()
-	zip := filepath.Join(t.TempDir(), id+".zip")
-	require.NoError(t, os.WriteFile(zip, []byte("PK-invented-zip-body-for-"+id), 0o600))
-	res, err := json.Marshal(diagnostics.ExportResult{ZipPath: zip, NarrowedTo: narrowed})
-	require.NoError(t, err)
-	r := string(res)
-	now := time.Now().UTC()
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: id, DefID: def, Plugin: "diagnostics", Status: "completed",
-		Params: `{"category":"general"}`, ResultData: &r, ActorUserID: actor,
-		QueuedAt: now, CompletedAt: &now,
-	}))
-}
-
-// narrowedFor is the scope an export built for the account id would record now.
-func narrowedFor(srv *Server, id string) *[]string {
-	held := srv.opActorPermissions(context.Background(), &database.OperationV2Row{ActorUserID: &id})
-	out := srv.exportNarrowedTo(func(p auth.Permission) bool { return held[p] })
-	return &out
-}
-
-// TestDiagnosticsDownload_ServedOnlyToACallerHoldingTheRecordedScope: the zip is
-// narrowed, when built, to what the account it was built for may read, and the
-// build records that scope on the export's result. The download route
-// (settings.manage) serves it only to a caller whose own request holds all of
-// it, so the narrowing cannot be undone from the run list's id: a custom role
-// with settings.manage but not users.manage cannot read an admin's export, and
-// neither can a narrowly scoped API key of the admin's own account. The gate
-// reads the record, not the account's roles now, and fails closed.
-// Not parallel: it swaps the process-wide config.
-func TestDiagnosticsDownload_ServedOnlyToACallerHoldingTheRecordedScope(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	mgrToken := opsManagerToken(t, f)
-	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
-	mgr, err := store.GetUserByUsername("opsmgr")
-	require.NoError(t, err)
-	admin, err := store.GetUserByUsername("admin")
-	require.NoError(t, err)
-	require.NotNil(t, mgr)
-	require.NotNil(t, admin)
-
-	adminScope, mgrScope := narrowedFor(f.srv, admin.ID), narrowedFor(f.srv, mgr.ID)
-	require.Contains(t, *adminScope, string(auth.PermUsersManage))
-	require.NotContains(t, *mgrScope, string(auth.PermUsersManage))
-	gone := "01JNOSUCHACCOUNT00000000A"
-	empty := []string{}
-
-	seedCompletedExport(t, store, "exp-by-admin", "diagnostics.export", &admin.ID, adminScope)
-	seedCompletedExport(t, store, "exp-by-manager", "diagnostics.export", &mgr.ID, mgrScope)
-	seedCompletedExport(t, store, "exp-no-actor", "diagnostics.export", nil, &empty)
-	seedCompletedExport(t, store, "exp-no-record", "diagnostics.export", &admin.ID, nil)
-	seedCompletedExport(t, store, "exp-actor-gone", "diagnostics.export", &gone, mgrScope)
-	seedCompletedExport(t, store, "op-not-an-export", "repairs.plan", &admin.ID, adminScope)
-
-	dl := func(token, id string) int {
-		return getAs(f.srv, token, "/api/v1/diagnostics/export/"+id+"/download").Code
-	}
-	assert.Equal(t, http.StatusForbidden, dl(mgrToken, "exp-by-admin"),
-		"a role without users.manage does not read an admin's export")
-	assert.Equal(t, http.StatusOK, dl(f.admin, "exp-by-admin"), "the account it was built for")
-	assert.Equal(t, http.StatusOK, dl(mgrToken, "exp-by-manager"), "the account it was built for")
-	assert.Equal(t, http.StatusOK, dl(f.admin, "exp-by-manager"), "an account that holds more than the export was narrowed to")
-	assert.Equal(t, http.StatusOK, dl(mgrToken, "exp-no-actor"), "built holding nothing: nothing to undo")
-	assert.Equal(t, http.StatusNotFound, dl(mgrToken, "exp-does-not-exist"), "a missing export is still the handler's 404")
-	assert.Equal(t, http.StatusForbidden, dl(f.editor, "exp-by-admin"), "the route's own gate is unchanged")
-
-	// Fails closed.
-	assert.Equal(t, http.StatusForbidden, dl(f.admin, "exp-no-record"),
-		"an export whose result records no scope is served to nobody, its own account included")
-	assert.Equal(t, http.StatusForbidden, dl(f.admin, "exp-actor-gone"),
-		"an export whose account cannot be read back is served to nobody")
-	assert.Equal(t, http.StatusNotFound, dl(f.admin, "op-not-an-export"),
-		"another op's result is not an export and its path is not served")
-
-	// An API key of the admin's own account, scoped to the route's permission
-	// only, is not the account: it holds less than the export was narrowed to.
-	raw, hash, err := database.GenerateAPIKeyToken()
-	require.NoError(t, err)
-	exp := time.Now().Add(time.Hour)
-	_, err = store.CreateAPIKey(&database.APIKey{
-		UserID: admin.ID, Name: "synthetic narrow key", TokenHash: hash,
-		Scopes: []string{string(auth.PermSettingsManage)}, Status: "active", CreatedAt: time.Now(), ExpiresAt: &exp,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusForbidden, dl(raw, "exp-by-admin"),
-		"a narrowly scoped key of the account that built the export does not read it")
-	assert.Equal(t, http.StatusForbidden, dl(raw, "exp-by-manager"),
-		"nor one built for a manager, whose scope the key does not cover")
-	assert.Equal(t, http.StatusOK, dl(raw, "exp-no-actor"),
-		"it may read an export that was narrowed to nothing")
-
-	// The record is compared as stored: raising the account's roles after the
-	// build does not change what the export requires of a caller. A key of the
-	// manager's account scoped to what it held at the build holds the recorded
-	// scope, though the account now holds users.manage as well.
-	base := []auth.Permission{auth.PermLibraryView, auth.PermScanTrigger, auth.PermLibraryEditMetadata, auth.PermSettingsManage}
-	setOpsManagerPermissions(t, f, append(base, auth.PermUsersManage)...)
-	mgrRaw, mgrHash, err := database.GenerateAPIKeyToken()
-	require.NoError(t, err)
-	_, err = store.CreateAPIKey(&database.APIKey{
-		UserID: mgr.ID, Name: "synthetic manager key", TokenHash: mgrHash,
-		Scopes: []string{string(base[0]), string(base[1]), string(base[2]), string(base[3])},
-		Status: "active", CreatedAt: time.Now(), ExpiresAt: &exp,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, dl(mgrRaw, "exp-by-manager"),
-		"the gate reads the recorded scope, not the account's roles as they are now")
-
-	// A disabled account's export is served to nobody.
-	_, err = store.SetUserStatus(mgr.ID, "disabled")
-	require.NoError(t, err)
-	w := getAs(f.srv, f.admin, "/api/v1/diagnostics/export/exp-by-manager/download")
-	assert.Equal(t, http.StatusForbidden, w.Code, "the account it was built for is no longer active")
-	assert.Contains(t, w.Body.String(), "not active")
-}
-
-// failingUserStore is a store whose user count or account lookup fails, for the
-// download check that reads them when the request runs.
-type failingUserStore struct {
-	database.Store
-	countErr, userErr error
-}
-
-func (s failingUserStore) CountUsers() (int, error) {
-	if s.countErr != nil {
-		return 0, s.countErr
-	}
-	return s.Store.CountUsers()
-}
-
-func (s failingUserStore) GetUserByID(id string) (*database.User, error) {
-	if s.userErr != nil {
-		return nil, s.userErr
-	}
-	return s.Store.GetUserByID(id)
-}
-
-// TestDiagnosticsDownload_ACheckThatCannotDecideDoesNotPass: the scope check
-// reads the user count and the account the export was built for when the
-// request runs; a store failure on either is a 500 and the archive is not
-// served, where the old middleware let the request through on any error.
-// Not parallel: it swaps the process-wide config.
-func TestDiagnosticsDownload_ACheckThatCannotDecideDoesNotPass(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	real, ok := f.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
-	admin, err := real.GetUserByUsername("admin")
-	require.NoError(t, err)
-	require.NotNil(t, admin)
-	seedCompletedExport(t, real, "exp-court-of-owls", "diagnostics.export", &admin.ID, narrowedFor(f.srv, admin.ID))
-	path := "/api/v1/diagnostics/export/exp-court-of-owls/download"
-	require.Equal(t, http.StatusOK, getAs(f.srv, f.admin, path).Code, "served while the store answers")
-
-	orig := f.srv.store
-	t.Cleanup(func() { f.srv.store = orig })
-
-	f.srv.store = failingUserStore{Store: real, countErr: errors.New("pebble: closed")}
-	w := getAs(f.srv, f.admin, path)
-	assert.Equal(t, http.StatusInternalServerError, w.Code, "the user count could not be read")
-	assert.NotContains(t, w.Body.String(), "PK-invented-zip-body", "and nothing was served")
-
-	f.srv.store = failingUserStore{Store: real, userErr: errors.New("pebble: corrupt user")}
-	w = getAs(f.srv, f.admin, path)
-	assert.Equal(t, http.StatusInternalServerError, w.Code, "the account the export was built for could not be read")
-	assert.NotContains(t, w.Body.String(), "PK-invented-zip-body")
-}
 
 // TestRepairsList_LastRunErrorIsReadThroughTheTextRule pins the Repairs
 // handler's WithOpAccess wiring: GET /repairs serves a fixer's last run with its
@@ -255,42 +78,24 @@ func TestRepairsList_LastRunErrorIsReadThroughTheTextRule(t *testing.T) {
 	assert.Contains(t, got, activity.WithheldUserText)
 }
 
-// TestOpActorPermissions_CapAtTheRequestsScopeAndRefuseDisabledAccounts: an
-// export runs after its request is gone, so what it may read is the account's
-// current roles capped at the permission set the request held (an API key's
-// scopes), and nothing once the account is disabled.
-func TestOpActorPermissions_CapAtTheRequestsScopeAndRefuseDisabledAccounts(t *testing.T) {
+// TestDiagnosticsSections_AScopedKeyNarrowsTheBundle: a bundle is narrowed to
+// the run's viewer, which core resolves as the account's current roles capped
+// by the start request's snapshot (an API key's scopes). A key scoped to
+// settings.manage of the admin's own account does not reach users.manage or a
+// fixer that needs more than settings.manage through its account.
+// Not parallel: it swaps the process-wide config.
+func TestDiagnosticsSections_AScopedKeyNarrowsTheBundle(t *testing.T) {
 	f := newRepairsOpAccessFixture(t)
-	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
-	admin, err := store.GetUserByUsername("admin")
+	admin, err := f.srv.storeForWiring().GetUserByUsername("admin")
 	require.NoError(t, err)
 	require.NotNil(t, admin)
-	id := admin.ID
 
-	rowOf := func(perms []string) *database.OperationV2Row {
-		return &database.OperationV2Row{ID: "x", ActorUserID: &id, ActorPermissions: perms}
-	}
+	opsJSON, _ := exportFiles(t, f, admin.ID)
+	assert.Contains(t, opsJSON, opDefaultApply, "the admin's own session reads every Repairs run")
 
-	full := f.srv.opActorPermissions(context.Background(), rowOf(nil))
-	assert.True(t, full[auth.PermUsersManage], "no stamped set: the account's roles")
-
-	// A recorded empty set is a request that held nothing: the job holds
-	// nothing, not the account's roles that a nil (never recorded) set falls to.
-	assert.Empty(t, f.srv.opActorPermissions(context.Background(), rowOf([]string{})), "a recorded empty set caps the job at nothing")
-
-	scoped := f.srv.opActorPermissions(context.Background(), rowOf([]string{string(auth.PermSettingsManage)}))
-	assert.True(t, scoped[auth.PermSettingsManage])
-	assert.False(t, scoped[auth.PermUsersManage], "a key scoped to settings.manage does not reach users.manage through its account")
-
-	// The same reach decides what the export carries.
-	opsJSON, _ := exportFiles(t, f, seedExportOpWithPerms(t, store, "op-export-scoped-key", &id, []string{string(auth.PermSettingsManage)}))
+	opsJSON, _ = exportFiles(t, f, admin.ID, auth.PermSettingsManage)
 	assert.NotContains(t, opsJSON, opDefaultApply, "a Repairs run of a fixer the key's scope does not cover is left out")
 	assert.Contains(t, opsJSON, opScopedPlan, "one whose fixer needs only settings.manage stays")
-
-	_, err = store.SetUserStatus(admin.ID, "disabled")
-	require.NoError(t, err)
-	assert.Empty(t, f.srv.opActorPermissions(context.Background(), rowOf(nil)), "a disabled account holds nothing")
 }
 
 // TestOperationRow_KeepsAnEmptyActorPermissionSetApartFromNone: the stored op

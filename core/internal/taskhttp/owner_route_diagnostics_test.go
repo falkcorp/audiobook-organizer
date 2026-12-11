@@ -6,7 +6,10 @@
 package taskhttp
 
 import (
+	"context"
+	"errors"
 	"net/http"
+	"os"
 	"testing"
 
 	"github.com/falkcorp/mediacore/auth"
@@ -15,10 +18,23 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-type fakeExportBackend struct{}
-
-func (fakeExportBackend) Export(*tasks.RC, diagnostics.ExportParams) (diagnostics.ExportResult, error) {
-	return diagnostics.ExportResult{}, nil
+// exportDefinition is core.diagnostics.export over a native exporter on a
+// fresh directory: the generic start refuses it before any run, so the
+// exporter is never asked.
+func exportDefinition(t *testing.T) tasks.Definition {
+	t.Helper()
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	e, err := diagnostics.New(diagnostics.Config{Root: diagnostics.DirOf(root), ViewerFor: func(context.Context, tasks.Actor) (diagnostics.Viewer, error) {
+		return diagnostics.Viewer{}, errors.New("never asked")
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return diagnostics.ExportTask(e)
 }
 
 // TestStart_DiagnosticsExportRefusedOnTheGenericRoute: core.diagnostics.export
@@ -31,7 +47,7 @@ func (fakeExportBackend) Export(*tasks.RC, diagnostics.ExportParams) (diagnostic
 // says the kind cannot be started here.
 func TestStart_DiagnosticsExportRefusedOnTheGenericRoute(t *testing.T) {
 	const manage = rbac.Permission("core:system.manage")
-	g := newRig(t, func(d *Deps) { d.Definitions = append(defs(), diagnostics.ExportTask(fakeExportBackend{})) })
+	g := newRig(t, func(d *Deps) { d.Definitions = append(defs(), exportDefinition(t)) })
 	path := "/definitions/" + string(diagnostics.ExportKind) + "/runs"
 	forged := `{"params": {"actor_id": "alfred", "perms": ["core:admin", "core:system.manage", "core:backup.restore"]}}`
 

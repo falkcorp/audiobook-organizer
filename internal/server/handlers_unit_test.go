@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -648,20 +647,6 @@ func TestHandler_CountAuthors_StoreError(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
 
-// =============== handleEvents (SSE hub nil check) ===============
-
-func TestHandler_HandleEvents_NoHub(t *testing.T) {
-	srv, _, router := setupHandlerTest(t)
-
-	router.GET("/events", newSystemHandler(srv).HandleEvents)
-
-	req := httptest.NewRequest("GET", "/events", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
-}
-
 // =============== renameAuthor ===============
 
 func TestHandler_RenameAuthor_Success(t *testing.T) {
@@ -1097,20 +1082,4 @@ func TestHandler_CountNarrators_Success(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &envelope))
 	assert.Equal(t, float64(3), envelope.Data["count"])
-}
-
-// =============== deleteBackup (path traversal guard) ===============
-
-func TestHandler_DeleteBackup_PathTraversal(t *testing.T) {
-	srv, _, router := setupHandlerTest(t)
-
-	router.DELETE("/backups/:filename", newSystemHandler(srv).DeleteBackup)
-
-	req := httptest.NewRequest("DELETE", "/backups/passwd", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	// Will return 500 because the file doesn't exist
-	assert.True(t, w.Code == http.StatusOK || w.Code == http.StatusInternalServerError,
-		fmt.Sprintf("unexpected status %d", w.Code))
 }

@@ -7,6 +7,7 @@
 // Provides typed functions for all backend endpoints
 
 import type { FilterOptions } from '../types';
+import type { BackupArchive } from './coreBackups';
 
 import { withOptimisticOperation } from '../utils/withOptimisticOperation';
 import { apiFetch } from '../utils/apiFetch';
@@ -3009,7 +3010,11 @@ export async function startBulkMetadataFetch(
 
 export async function startLibraryImport(path: string): Promise<{ operation_id: string }> {
   return wrapTrigger('library.import', async () => {
-    const started = await coreTasks.startDef('library.import', { path }, 'Failed to start manual import');
+    const started = await coreTasks.startDef(
+      'library.import',
+      { path },
+      'Failed to start manual import'
+    );
     return { operation_id: started.id };
   });
 }
@@ -3189,7 +3194,6 @@ export async function cancelOperation(id: string): Promise<void> {
 export function operationLogDownloadUrl(id: string): string {
   return coreTasks.runLogDownloadUrl(id);
 }
-
 
 /**
  * discardOperation deletes the record of a run nothing is executing any more
@@ -4744,84 +4748,12 @@ export async function includeFilesystemPath(path: string): Promise<void> {
   }
 }
 
-export interface BackupInfo {
-  filename: string;
-  path?: string;
-  size: number;
-  checksum?: string;
-  database_type?: string;
-  created_at: string;
-  auto?: boolean;
-  trigger?: string;
-  status?: string;
-}
-
-export interface BackupListResponse {
-  backups: BackupInfo[];
-  count: number;
-}
-
-export async function createBackup(maxBackups?: number): Promise<BackupInfo> {
-  const response = await apiFetch(`${API_BASE}/backup/create`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(typeof maxBackups === 'number' ? { max_backups: maxBackups } : {}),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to create backup');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-export async function listBackups(): Promise<BackupListResponse> {
-  const response = await apiFetch(`${API_BASE}/backup/list`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to list backups');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
 /**
- * POST /backup/restore's answer (202). The server does not restore in place:
- * it stages the archive in its one restore slot and restarts, and the swap
- * runs at the next boot, before the database opens. `verified` is whether
- * the archive was checked against its checksum file; a requested check that
- * cannot run (no checksum file) or fails is refused instead (400 or 409).
+ * One backup archive. Backups are core's since the F8-04a flip: the list, create,
+ * restore and delete calls go through services/coreBackups (/api/core/v1/backups*),
+ * whose catalogue entry this is (`id` names it in every call, `name` is the file).
  */
-export interface RestoreStagedResponse {
-  message: string;
-  restart_required: boolean;
-  restore_id: string;
-  verified: boolean;
-  verify_requested: boolean;
-}
-
-export async function restoreBackup(
-  filename: string,
-  verify = true
-): Promise<RestoreStagedResponse> {
-  const response = await apiFetch(`${API_BASE}/backup/restore`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ backup_filename: filename, verify }),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to restore backup');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-export async function deleteBackup(filename: string): Promise<void> {
-  const response = await apiFetch(`${API_BASE}/backup/${filename}`, {
-    method: 'DELETE',
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to delete backup');
-  }
-}
+export type BackupInfo = BackupArchive;
 
 // Blocked Hashes Management
 export interface BlockedHash {
@@ -6230,7 +6162,9 @@ export async function getRegisteredTasks(): Promise<TaskInfo[]> {
 }
 
 /** Starts a run of the kind now (POST /api/core/v1/tasks/definitions/{kind}/runs). */
-export async function runTask(name: string): Promise<{ id: string; type: string; message: string }> {
+export async function runTask(
+  name: string
+): Promise<{ id: string; type: string; message: string }> {
   const started = await coreTasks.startKind(name, {}, 'Failed to run task');
   return {
     id: started.id,
@@ -6267,11 +6201,13 @@ export interface RunMaintenanceWindowResult {
 
 /** Starts the nightly window's kind now (core.window.nightly), outside its hours. */
 export async function runMaintenanceWindow(): Promise<RunMaintenanceWindowResult> {
-  const started = await coreTasks.startKind(NIGHTLY_WINDOW_KIND, {}, 'Failed to run maintenance window');
+  const started = await coreTasks.startKind(
+    NIGHTLY_WINDOW_KIND,
+    {},
+    'Failed to run maintenance window'
+  );
   return {
-    message: started.existing
-      ? 'Maintenance is already queued'
-      : 'Maintenance window triggered',
+    message: started.existing ? 'Maintenance is already queued' : 'Maintenance window triggered',
     folded: started.existing,
     runId: started.id,
   };
@@ -6313,7 +6249,9 @@ export async function getMaintenanceWindowStatus(): Promise<MaintenanceWindowSta
   ]);
   const m = cfg.maintenance;
   const start = m?.window_start ?? 0;
-  const live = page.runs.some((r) => !r.finished && (r.state === 'running' || r.state === 'stopping' || r.state === 'queued'));
+  const live = page.runs.some(
+    (r) => !r.finished && (r.state === 'running' || r.state === 'stopping' || r.state === 'queued')
+  );
   const last = page.runs
     .map((r) => r.finished)
     .filter((f): f is string => !!f)
@@ -6661,25 +6599,24 @@ export interface DiagnosticsAIResults {
   raw_responses: unknown[];
 }
 
+/**
+ * Starts a diagnostics bundle of the category's sections on core
+ * (POST /api/core/v1/diagnostics, core.diagnostics.export). The returned
+ * operation_id is the run's id: poll it with getOperationStatus and fetch the
+ * zip with downloadDiagnosticsExport. Core's start takes no description.
+ */
 export async function startDiagnosticsExport(
-  category: string,
-  description: string
+  category: string
 ): Promise<{ operation_id: string; status: string }> {
-  return wrapTrigger('diagnostics.export', async () => {
-    const response = await apiFetch(`${API_BASE}/diagnostics/export`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ category, description }),
-    });
-    if (!response.ok) throw await buildApiError(response, 'Failed to start export');
-    return (await response.json()).data;
-  });
+  return wrapTrigger('diagnostics.export', async () => ({
+    operation_id: await coreTasks.startDiagnostics(category),
+    status: 'queued',
+  }));
 }
 
+/** The bundle's zip (GET /api/core/v1/diagnostics/{run}). */
 export async function downloadDiagnosticsExport(operationId: string): Promise<Blob> {
-  const response = await apiFetch(`${API_BASE}/diagnostics/export/${operationId}/download`);
-  if (!response.ok) throw await buildApiError(response, 'Failed to download export');
-  return response.blob();
+  return coreTasks.downloadDiagnostics(operationId);
 }
 
 /**

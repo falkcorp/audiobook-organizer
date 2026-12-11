@@ -390,14 +390,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		func() system.SystemStore { return s.storeForWiring() },
 		sysSvc,
 		sysPlugins,
-		// Lazy hub provider: resolve s.hub at request time with a typed-nil guard
-		// so a nil *realtime.EventHub is never boxed into a non-nil interface.
-		func() system.EventStreamer {
-			if s.hub == nil {
-				return nil
-			}
-			return s.hub
-		},
 		sysOpLogs,
 		getDiskStats,
 		func() string { return appVersion },
@@ -409,9 +401,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		WithCoreRecentRuns(s.coreRecentRunsHook()).
 		// Lazy: books installs the provider after wiring (SetPostureTokens).
 		WithPostureTokens(s.currentPostureTokens).
-		WithANNSnapshotDivergence(s.markHNSWSnapshotDiverged).
-		// Lazy: books installs the stager after wiring (SetRestoreStager).
-		WithRestoreStager(s.currentRestoreStager).
+		// Lazy: books installs the App registry's reader after wiring
+		// (SetHealthSnapshot); /health answers from it (05-health §5H.3.3).
+		WithHealthSnapshot(s.currentHealthSnapshot).
 		// Lazy: books installs its atom table after wiring (SetConfigAtoms).
 		WithConfigAtoms(s.configAtomsFor).
 		WithConfigFirstRun(s.configFirstRun)
@@ -567,10 +559,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.embeddingStore,
 		s.aiScanStore,
 		opReg,
-	).WithDownloadCheck(s.diagnosticsDownloadCheck()).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow)
-	if e := s.diagnosticsExportOnCore(); e != nil {
-		diagH = diagH.WithExportOnCore(e, e)
-	}
+	).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow)
 	// Runtime flight recorder snapshots (list + download). Guard typed-nil
 	// boxing so a Server built without NewServer lists nothing.
 	var traceStore handlers.TraceStore

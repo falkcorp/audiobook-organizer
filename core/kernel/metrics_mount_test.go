@@ -237,10 +237,10 @@ func TestMetricsMount_RealCheckers(t *testing.T) {
 	}
 }
 
-// TestMetricsMount_DarkUntilMounted is the dark proof. A booted kernel's
-// Provider (which ABO's gin /metrics serves today) carries no build_info
-// family and no /metrics route is mounted; the global Prometheus registry
-// never carries one at all. Only mountMetrics adds the gauge, with the exact
+// TestMetricsMount_DarkUntilMounted: a kernel booted without core identity
+// (mountMetricsRoute runs only from the identity mount, F8-04a) has a Provider
+// with no build_info family and no /metrics route; the global Prometheus
+// registry never carries one at all. Only mountMetrics adds the gauge, with the exact
 // exposition <namespace>_build_info{version="…"} 1 under the app's namespace.
 // kernel_families.golden is untouched by this row, and its test staying green
 // is the rest of the proof.

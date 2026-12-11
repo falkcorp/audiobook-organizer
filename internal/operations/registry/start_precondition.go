@@ -48,7 +48,7 @@ import (
 //     bypasses it.
 //
 // req is the options the start carries (who started it, with which permissions),
-// already applied. Return nil to allow the start; RefuseStart(reason) to refuse
+// already applied. Return nil to allow the start; a *StartRefusedError to refuse
 // it with a reason a client can be told; any other error is treated as a failure
 // of the check itself and surfaces as an internal error. A refused start enqueues
 // nothing: no row, no batch entry, no dedupe against an active run, and a
@@ -65,10 +65,6 @@ type StartRefusedError struct {
 }
 
 func (e *StartRefusedError) Error() string { return "registry: start refused: " + e.Reason }
-
-// RefuseStart is how a StartPrecondition refuses: it returns a StartRefusedError
-// carrying reason.
-func RefuseStart(reason string) error { return &StartRefusedError{Reason: reason} }
 
 // validateStartPrecondition refuses a definition that sets StartPrecondition
 // together with a path that creates the run without carrying the starting

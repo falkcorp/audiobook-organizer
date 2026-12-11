@@ -157,7 +157,7 @@ func TestLegacyManifest_MatchesGinRoutes(t *testing.T) {
 				assert.Equal(t, limited[key], lr.RateClass == httpapi.RateDefault,
 					"%s: RateDefault iff the /api rate limiter is in the chain", key)
 			}
-			assert.Equal(t, 429, atoms, "s.perm routes: the 424 s.perm call sites plus the five worker routes of its one shared s.perm")
+			assert.Equal(t, 423, atoms, "s.perm routes: the 418 s.perm call sites plus the five worker routes of its one shared s.perm")
 		})
 	}
 }
@@ -236,7 +236,7 @@ func TestLegacyManifest_OwnerGuardsMatchRegistrations(t *testing.T) {
 			}
 			slices.Sort(rows)
 			slices.Sort(registered)
-			assert.Len(t, registered, 8, "ownerCredRoute registrations at the base")
+			assert.Len(t, registered, 7, "ownerCredRoute registrations at the base")
 			assert.Equal(t, registered, rows, "Guards.Owner rows vs ownerCredRoute registrations")
 		})
 	}
@@ -403,11 +403,11 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 				_, ok := served[gr.Method+" "+gr.Path]
 				assert.True(t, ok, "gin route %s %s is not served by a mux pattern", gr.Method, gr.Path)
 			}
-			want := 499
+			want := 491
 			if abs {
-				want = 578
+				want = 570
 			}
-			assert.Equal(t, want, n, "gin routes besides GET / (500 and 579 with it)")
+			assert.Equal(t, want, n, "gin routes besides GET / (492 and 571 with it)")
 			assert.Len(t, served, n)
 
 			gen, kept := generalised(abs)
@@ -695,7 +695,7 @@ func TestCollidingNamespacesStillRedirect_VersionedLookalikes(t *testing.T) {
 		}
 	}
 	// HEAD's exclusions: still not redirected.
-	for _, p := range []string{"/api/v1/audiobooks", "/api/v3/ops/defs", "/api/health", "/api/events", "/api/metrics", "/api/me"} {
+	for _, p := range []string{"/api/v1/audiobooks", "/api/v3/ops/defs", "/api/health", "/api/metrics", "/api/me"} {
 		_, ok := legacyAPIRedirect(http.MethodGet, p)
 		assert.False(t, ok, p)
 	}

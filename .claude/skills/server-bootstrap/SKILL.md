@@ -206,7 +206,7 @@ this"):
 - `POST /api/v1/auth/api-keys` with another user's `user_id` (and the retired
   `POST /api/v1/auth/api-keys/:id/rotate` on another user's key, which is still
   refused before it answers 410)
-- `POST /api/v1/backup/restore`
+- `POST /api/core/v1/backups/{id}/restore` (core's since F8-04a)
 - `PUT /api/v1/config` when it changes a sign-in setting (`enable_auth`,
   `basic_auth_*`, `oauth_*`, `cf_access_*`, `abs_api_enabled`,
   `abs_auth_modes`, the ABS token lifetimes, `write_startup_readonly_key`)

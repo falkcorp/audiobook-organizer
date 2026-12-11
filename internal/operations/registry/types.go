@@ -124,7 +124,7 @@ type OperationDef struct {
 	// StartPrecondition). It is the one place for a refusal that every route to
 	// EnqueueOp must make, such as "this operation cannot be started while the
 	// server is in a mode that leaves it no account to run for". A refusal
-	// (RefuseStart) enqueues nothing. Nil asks nothing.
+	// (a *StartRefusedError) enqueues nothing. Nil asks nothing.
 	StartPrecondition StartPrecondition
 
 	// MergeQueuedParams may merge a new request into an existing QUEUED run of

@@ -88,10 +88,8 @@ export interface PendingRestore {
  * restart_required: true (core/internal/backuphttp/routes.go): the swap happens at the
  * next start whether or not `restart` was asked.
  *
- * `restart` is a NO-OP until the kernel wires backup.Options.Restart: today the server
- * stages and leaves the restart to the operator. Defaulting to no restart is an F8-04a
- * flip obligation: HEAD's restoreBackup always restarted, so the flip must pass
- * `restart: true` wherever the old behaviour is wanted.
+ * The kernel wires backup.Options.Restart to its restart request (F8-04a), and the
+ * settings page passes `restart: true`, as HEAD's restore always restarted.
  */
 export interface BackupRestoreRequest {
   verify?: BackupVerifyLevel;

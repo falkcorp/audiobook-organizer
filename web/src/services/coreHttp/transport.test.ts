@@ -481,6 +481,31 @@ describe('the body read is covered by the deadline and the caller signal', () =>
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('a 204 that arrives with an empty stream (Chromium) is an answer, not a TypeError', async () => {
+    vi.useFakeTimers();
+    // new Response(stream, { status: 204 }) throws, so the platform's answer is built by hand.
+    const platform = {
+      ok: true,
+      status: 204,
+      statusText: 'No Content',
+      type: 'basic',
+      headers: new Headers(),
+      body: new ReadableStream<Uint8Array>({
+        start(c) {
+          c.close();
+        },
+      }),
+    } as unknown as Response;
+    const res = await make({ fetch: fake(platform).fetch }).send('op', {
+      method: 'DELETE',
+      path: '/x',
+    });
+    expect(res.status).toBe(204);
+    expect(res.body).toBeNull();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('with no deadline a stalled body ends only by the caller signal', async () => {
     vi.useFakeTimers();
     const ctl = new AbortController();

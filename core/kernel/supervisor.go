@@ -225,8 +225,9 @@ func (k *Kernel) Run(ctx context.Context) error {
 		started = append(started, k.awaitLateStart(ctx, late, deadline)...)
 		return errors.Join(err, k.stopHooks(ctx, started, deadline), k.closeCore(ctx, deadline))
 	}
-	// (3) Module workers. Step (3a) arrives with health.
+	// (3) Module workers, then (3a) health's component checks and heartbeat.
 	ws := k.startWorkers(ctx)
+	k.startHealth(ctx)
 	// (4) The events bus opens: no handler ran before the hooks and workers it
 	// may call had started (05-events COR-8). Only an app that declared the
 	// identity flip has one.
@@ -271,7 +272,7 @@ func (k *Kernel) Run(ctx context.Context) error {
 	default:
 		k.followPerimeter(cc.http)
 		k.sendExtend(coreOwner, kernelStepPrefix+"run open listener")
-		if srv, err = k.listen(httpapi.ListenOptions{Addr: hs.Listen, TLSCertFile: hs.TLS.CertFile, TLSKeyFile: hs.TLS.KeyFile},
+		if srv, err = k.listen(httpapi.ListenOptions{Addr: hs.Listen, TLSCertFile: hs.TLS.CertFile, TLSKeyFile: hs.TLS.KeyFile, OnShutdown: k.shutdownHooks()},
 			k.handler, k.coreLog("http")); err != nil {
 			err = fmt.Errorf("kernel: listener: %w", err)
 		}
@@ -287,6 +288,9 @@ func (k *Kernel) Run(ctx context.Context) error {
 	// (8) Readiness. The readiness core and its /readyz arrive with health
 	// (F2); until then readiness is the notifier's READY=1. The checkpoint
 	// records were marked served before step (1), so READY=1 implies it.
+	// The startup table is complete: the registry stops reporting
+	// core.kernel:starting (05-health §5H.3.2).
+	k.startup.complete()
 	k.signal(ctx, "ready", k.notifier.Ready())
 	k.signal(ctx, "status", k.notifier.Status(statusServing))
 	k.log.InfoContext(ctx, "kernel: ready")
@@ -331,7 +335,9 @@ func (k *Kernel) Run(ctx context.Context) error {
 func (k *Kernel) stop(ctx context.Context, deadline time.Time, srv Server, served <-chan error, serveDone bool,
 	ws *workerSet, started []moduleHook) error {
 	var errs []error
-	k.signal(ctx, "stopping", k.notifier.Stopping())
+	// Readiness false first (05-health §5H.4): /readyz answers 503
+	// core.kernel:stopping and STOPPING=1 goes out, before the drain.
+	k.beginStopping(ctx)
 	k.signal(ctx, "status", k.notifier.Status(statusStopping))
 	k.log.InfoContext(ctx, "kernel: stopping", "budget", time.Until(deadline).Round(time.Millisecond).String())
 	// The checkpoint sweeper started last (after readiness), so it stops

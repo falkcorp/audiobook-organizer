@@ -13,11 +13,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -172,7 +174,7 @@ func (r *hhRig) deps() Deps {
 		},
 		Runs:     r.runs,
 		Enqueuer: r.enq,
-		Bundles:  r.root,
+		Bundles:  diagnostics.DirOf(r.root),
 		Audit:    r.rec,
 		App:      "gotham-audio", Version: "9.9.9",
 		Log: slog.New(slog.NewTextHandler(r.logs, nil)),
@@ -241,7 +243,7 @@ func (r *hhRig) bundleFor(id, actor string) {
 		}}}
 	}
 	e, err := diagnostics.New(diagnostics.Config{
-		Root: r.root,
+		Root: diagnostics.DirOf(r.root),
 		ViewerFor: func(_ context.Context, a tasks.Actor) (diagnostics.Viewer, error) {
 			return diagnostics.Viewer{ActorID: a.UserID, Can: func(p rbac.Permission) bool { return p == manage || p == adminPerm }}, nil
 		},
@@ -676,6 +678,23 @@ func TestDiagnosticsDownload_StatesAndHeaders(t *testing.T) {
 	r.runs["run-evil"] = Run{ActorID: hhBruce, File: "../../etc/passwd"}
 	if rep := r.do(p, "GET", "/diagnostics/run-evil", "", ""); rep.status != 410 {
 		t.Errorf("escaping file = %d, want 410", rep.status)
+	}
+}
+
+// TestDiagnosticsDownload_NoDirectoryYet: core.diagnostics.dir is created by
+// the first export, never by the boot, so a download that finds no directory
+// answers as a pruned bundle does (410) and creates nothing.
+func TestDiagnosticsDownload_NoDirectoryYet(t *testing.T) {
+	r := newRig(t)
+	absent := filepath.Join(t.TempDir(), "diagnostics")
+	r.mount(func(d *Deps) { d.Bundles = diagnostics.NewDir(absent) })
+	r.runs["run-bruce"] = Run{ActorID: hhBruce, File: "run-bruce.zip"}
+	p := hhAs(hhBruce, auth.MethodSession, manage)
+	if rep := r.do(p, "GET", "/diagnostics/run-bruce", "", ""); rep.status != 410 || problemCode(t, rep) != "bundle_expired" {
+		t.Errorf("download with no directory = %d %s, want 410 bundle_expired", rep.status, rep.body)
+	}
+	if _, err := os.Stat(absent); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the download created %s: %v", absent, err)
 	}
 }
 

@@ -11,7 +11,7 @@
 //
 // Dependencies that lived on the *Server receiver are reached through narrow
 // interfaces (SystemStore, SystemService,
-// PluginHealthChecker, EventStreamer, OperationLogsProvider) plus three
+// PluginHealthChecker, OperationLogsProvider) plus three
 // injected funcs (getDiskStats, appVersion, filterReviewedAuthorGroups) that wrap
 // server-package helpers / build-tagged functions / mutable package vars that
 // stay in package server. As a result package system never imports package
@@ -23,9 +23,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
-	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -33,20 +30,14 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/policy"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
-	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 	"github.com/falkcorp/mediacore/health"
-	"github.com/falkcorp/mediacore/library"
-	"github.com/falkcorp/mediacore/storage/restorejournal"
 	"github.com/gin-gonic/gin"
 )
 
@@ -60,7 +51,7 @@ type Handler struct {
 	// inject a mock — so snapshotting the store at wire time would capture the
 	// pre-swap store and miss the mock's expectations. The provider closure
 	// performs the typed-nil guard. Mirrors the operations handler's getScheduler
-	// and this handler's getHub seams.
+	// seam.
 	getStore  func() SystemStore
 	systemSvc SystemService
 	plugins   PluginHealthChecker
@@ -73,15 +64,6 @@ type Handler struct {
 	// not complete); nil is never in it. See WithConfigFirstRun.
 	configFirstRun func() bool
 	opLogs         OperationLogsProvider
-
-	// getHub resolves the SSE event hub lazily, at request time. The original
-	// handleEvents read s.hub at call time (late binding), and a test
-	// (TestHandleEventsUnavailable) nils s.hub AFTER wiring to exercise the 503
-	// guard — so snapshotting the hub at wire time would capture a live hub and
-	// invoke HandleSSE instead of returning 503. The provider closure performs
-	// the typed-nil guard so a nil *realtime.EventHub is never boxed into a
-	// non-nil interface. Mirrors the operations handler's getScheduler seam.
-	getHub func() EventStreamer
 
 	// now is the clock HealthCheck stamps its answer with; nil is time.Now.
 	// Set by WithClock, so a test can pin the one volatile field of an
@@ -104,7 +86,7 @@ type Handler struct {
 	filterReviewedAuthorGroups func([]dedup.AuthorDedupGroup) []dedup.AuthorDedupGroup
 
 	// getDegraded resolves, at request time, the startup steps that failed
-	// without stopping the process (internal/startup). Lazy because the
+	// without stopping the process (the App's startup table). Lazy because the
 	// server stores its startup runner in Start, after the handlers are
 	// wired. Nil, or a provider yielding nil, means no step is degraded.
 	getDegraded func() DegradedSource
@@ -115,46 +97,16 @@ type Handler struct {
 	// WithPostureTokens.
 	postureTokens func() []PostureToken
 
+	// healthSnapshot reads the App's health registry (05-health §5H.3.3:
+	// books' /health is served from the registry). ok is false until the App
+	// exists. Nil, or ok false, is HEAD's reading: the store ping alone. See
+	// WithHealthSnapshot.
+	healthSnapshot func() (health.Snapshot, bool)
+
 	// repairsAccess decides which Repairs operations (repairs.plan,
 	// repairs.apply) the caller may see in GET /dashboard's recent_operations.
 	// Unset (nil) hides every Repairs operation: see WithRepairsOpAccess.
 	repairsAccess *opaccess.Repairs
-
-	// annDiverged marks the live HNSW vector store diverged
-	// (database.SnapshotDivergence) so this run's stop writes no clean-stop
-	// marker. RestoreBackup calls it: see WithANNSnapshotDivergence.
-	annDiverged func(reason string)
-	// restoreStager yields, at request time, the stager POST /backup/restore
-	// stages through. Nil, or a provider yielding nil, answers 503. See
-	// WithRestoreStager.
-	restoreStager func() RestoreStager
-}
-
-// RestoreStager stages a backup restore in the journaled swap and asks for
-// the restart that applies it (05-backup §5B.3.4, release R1's form):
-// internal/books implements it over backup.StageRestore and the kernel's
-// Deps.RequestRestart.
-type RestoreStager interface {
-	// StageRestore stages a restore of the archive filename in backupDir
-	// (matched against the directory's listing) and returns what it
-	// staged; verify requires the archive's checksum sidecar. diverged runs
-	// once every check passed, before the HNSW clean-stop marker beside the
-	// live store is discarded and before the intent is written: the
-	// handler's mark that keeps this run's stop, the restart that applies
-	// the restore, from writing a new marker for the rows the swap replaces
-	// (markANNSnapshotDiverged). A refused restore never runs it.
-	StageRestore(ctx context.Context, backupDir, filename string, verify bool, requestedBy string, diverged func()) (backup.StagedRestore, error)
-	// RequestRestart asks the service to stop and exit 75, so the service
-	// manager starts it again and the boot applies the staged restore.
-	RequestRestart(reason string)
-}
-
-// WithRestoreStager installs the provider of POST /backup/restore's stager.
-// Lazy, as WithPostureTokens is: books installs it once the App exists,
-// after the handlers are wired.
-func (h *Handler) WithRestoreStager(f func() RestoreStager) *Handler {
-	h.restoreStager = f
-	return h
 }
 
 // WithRepairsOpAccess installs the check that keeps a Repairs operation out of
@@ -226,6 +178,41 @@ func (h *Handler) WithPostureTokens(f func() []PostureToken) *Handler {
 	return h
 }
 
+// WithHealthSnapshot installs the App registry's reader /health answers from
+// (05-health §5H.3.3, OPS-27: ABO's shape, served by books from the registry).
+// A setter, as WithPostureTokens is. Unset, or a reader answering ok false,
+// leaves /health on the store ping alone.
+func (h *Handler) WithHealthSnapshot(f func() (health.Snapshot, bool)) *Handler {
+	h.healthSnapshot = f
+	return h
+}
+
+// componentStorage is core's storage component (core/kernel/health.go): Down
+// when the engine does not answer, which /health reports as "degraded".
+const componentStorage health.ComponentID = "core.storage"
+
+// registryHealth is /health's reading of the App's registry: storageDown when
+// core.storage is Down or the heartbeat stalled (the process is serving, the
+// store or the kernel is not), notReady while the registry is not ready
+// (starting, stopping, or a Readiness component down), and the registry's
+// degraded startup tokens. ok is false with no registry yet.
+func (h *Handler) registryHealth() (storageDown, notReady bool, startup []string, ok bool) {
+	if h.healthSnapshot == nil {
+		return false, false, nil, false
+	}
+	snap, ok := h.healthSnapshot()
+	if !ok {
+		return false, false, nil, false
+	}
+	storageDown = !snap.Live
+	for _, c := range snap.Components {
+		if c.ID == componentStorage && c.Result.Status == health.StatusDown {
+			storageDown = true
+		}
+	}
+	return storageDown, !snap.Ready, snap.Startup, true
+}
+
 // HealthPostureTokens is the registry's token route into WithPostureTokens
 // (05-health §5H.3.1, §5H.10 F2): every component of r whose current
 // Result.Reason is non-empty contributes that Reason, with the component's ID
@@ -260,21 +247,10 @@ func SnapshotPostureTokens(s health.Snapshot) []PostureToken {
 	return out
 }
 
-// WithANNSnapshotDivergence installs fn, which marks the live HNSW vector
-// store diverged. POST /backup/restore calls it because extraction writes
-// Pebble files directly, behind the GatedDB whose writes the store counts
-// against its clean-stop marker: without it, a run that restores and then
-// stops quietly writes a marker, and the next boot trusts the old graph for
-// the restored rows. A setter for the same reason as WithRepairsOpAccess;
-// TestRestoreBackup_NoCleanStopMarkerAfterARestore pins the server's wiring.
-func (h *Handler) WithANNSnapshotDivergence(fn func(reason string)) *Handler {
-	h.annDiverged = fn
-	return h
-}
-
 // DegradedSource reports the fixed tokens of startup steps that failed but
-// were classified Degraded (startup.Table), e.g. "search_index".
-// Implemented by *startup.Steps; the handler sees only this.
+// were classified Degraded in the App's startup table, e.g. "search_index".
+// The server implements it over the table's health.Startup; the handler sees
+// only this.
 type DegradedSource interface {
 	Tokens() []string
 }
@@ -284,7 +260,6 @@ func New(
 	getStore func() SystemStore,
 	systemSvc SystemService,
 	plugins PluginHealthChecker,
-	getHub func() EventStreamer,
 	opLogs OperationLogsProvider,
 	getDiskStats func(path string) (total, free uint64, err error),
 	appVersion func() string,
@@ -295,7 +270,6 @@ func New(
 		getStore:                   getStore,
 		systemSvc:                  systemSvc,
 		plugins:                    plugins,
-		getHub:                     getHub,
 		opLogs:                     opLogs,
 		getDiskStats:               getDiskStats,
 		appVersion:                 appVersion,
@@ -312,15 +286,6 @@ func (h *Handler) resolveStore() SystemStore {
 		return nil
 	}
 	return h.getStore()
-}
-
-// resolveHub returns the live SSE hub via the lazy provider, or nil if no
-// provider was supplied (e.g. some unit tests) or the provider yields nil.
-func (h *Handler) resolveHub() EventStreamer {
-	if h.getHub == nil {
-		return nil
-	}
-	return h.getHub()
 }
 
 // readinessSource is implemented by a store that warms an in-memory read layer
@@ -340,18 +305,29 @@ const DegradedMemdbWarming = "memdb_warming"
 // httpapi.BasicGateNoPasswordToken; internal/server asserts they stay equal.
 const DegradedBasicGateNoPassword = "basic_gate_no_password"
 
+// DegradedSearchIndex is the token of the server's "searchindex" startup
+// step (server.StartupSteps) while it is degraded: search falls back.
+const DegradedSearchIndex = "search_index"
+
+// DegradedGapFillStrip is the token of books' "gapFillStrip" startup step
+// while it is degraded: config.yaml's gap-fill keys were not stripped.
+const DegradedGapFillStrip = "gap_fill_strip"
+
+// startupTokens are the tokens of the startup table's Degraded rows, the
+// only startup tokens /health may carry. The rows live above this package
+// (internal/server, internal/books) and take their tokens from the constants
+// above; internal/books' TestStartupDegradedTokensMatchTheTable pins every
+// Degraded row of the table books builds to one of them, and each of them to
+// a row.
+var startupTokens = []string{DegradedGapFillStrip, DegradedSearchIndex}
+
 // unauthenticatedToken reports whether tok is in 05-health §5H.3.1's fixed
 // set, the only tokens /health may carry: memdb_warming, the token of a
-// startup step classified Degraded (startup.Table) and
+// startup step classified Degraded (startupTokens) and
 // basic_gate_no_password. Every other token is a posture token, reported on
 // GET /system/status only. Pinned by TestHealth_UnauthenticatedTokenSetGolden.
 func unauthenticatedToken(tok string) bool {
-	if tok == DegradedMemdbWarming || tok == DegradedBasicGateNoPassword {
-		return true
-	}
-	return slices.ContainsFunc(startup.Table, func(st startup.Step) bool {
-		return st.Class == startup.Degraded && st.Token != "" && st.Token == tok
-	})
+	return tok == DegradedMemdbWarming || tok == DegradedBasicGateNoPassword || slices.Contains(startupTokens, tok)
 }
 
 // readiness is the store's warmup state: ready once the in-memory read
@@ -388,7 +364,8 @@ func (h *Handler) fixedTokens(ready bool) []string {
 	return tokens
 }
 
-// HealthCheck implements GET /health (and /api/health, /api/v1/health).
+// HealthCheck implements GET /health, books' health route (OPS-27). Its two
+// HEAD aliases under /api were deleted by F8-04a (05-health §5H.3.3).
 //
 // LIVENESS PLUS READINESS — it deliberately says nothing about what this server
 // is or what it holds. The only additions to liveness are the readiness flags
@@ -422,7 +399,20 @@ func (h *Handler) HealthCheck(c *gin.Context) {
 	}
 	store := h.resolveStore()
 	ready, memReady, warmupDone, warmupMS := readiness(store)
-	if store != nil {
+	tokens := h.fixedTokens(ready)
+	if storageDown, notReady, startup, ok := h.registryHealth(); ok {
+		// Served from the App's registry (05-health §5H.3.3): core.storage's
+		// probe replaces the per-request store read, `ready` also waits for
+		// the registry (the startup table done, not stopping, every Readiness
+		// component up: what /readyz answers), and the registry's degraded
+		// startup tokens join the list, still filtered to the
+		// unauthenticated set below.
+		if storageDown {
+			resp["status"] = "degraded"
+		}
+		ready = ready && !notReady
+		tokens = append(tokens, startup...)
+	} else if store != nil {
 		// CountAuthors is the cheapest of the aggregates and, like the others,
 		// fails when the store is unreachable — which is the whole signal. The
 		// value is read and discarded on purpose.
@@ -437,7 +427,7 @@ func (h *Handler) HealthCheck(c *gin.Context) {
 	// tokens, never error text, sorted so the list is stable across probes.
 	// A token outside the set is left out here and reported on GET
 	// /system/status, which carries every token.
-	degraded := slices.DeleteFunc(h.fixedTokens(ready), func(tok string) bool { return !unauthenticatedToken(tok) })
+	degraded := slices.DeleteFunc(tokens, func(tok string) bool { return !unauthenticatedToken(tok) })
 	slices.Sort(degraded)
 	degraded = slices.Compact(degraded)
 	resp["ready"] = ready
@@ -687,258 +677,6 @@ func (h *Handler) GetSystemActivityLog(c *gin.Context) {
 		logs = readable
 	}
 	httputil.RespondWithOK(c, gin.H{"items": logs, "count": len(logs)})
-}
-
-// HandleEvents handles Server-Sent Events (SSE) for real-time updates.
-// Implements GET /api/events.
-func (h *Handler) HandleEvents(c *gin.Context) {
-	hub := h.resolveHub()
-	if hub == nil {
-		httputil.RespondWithError(c, 503, "event hub not initialized", "SERVICE_UNAVAILABLE")
-		return
-	}
-	hub.HandleSSE(c)
-}
-
-// CreateBackup creates a database backup. Implements POST /backup/create.
-func (h *Handler) CreateBackup(c *gin.Context) {
-	// max_backups drives backup ROTATION, which deletes. A malformed body left it
-	// nil, DefaultBackupConfig()'s retention was used instead of the caller's, and
-	// rotation could then delete backups the caller had explicitly asked to keep.
-	// A silently-substituted retention count is data-loss-adjacent, so an
-	// unreadable body is refused. An absent body still means "use the default",
-	// which is the documented behaviour of this endpoint.
-	var req struct {
-		MaxBackups *int `json:"max_backups"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
-		httputil.RespondWithBadRequest(c, "invalid request body: "+err.Error())
-		return
-	}
-
-	backupConfig := backup.DefaultBackupConfig()
-	if req.MaxBackups != nil {
-		backupConfig.MaxBackups = *req.MaxBackups
-	}
-	backupConfig.MaxTotalBytes = backup.ResolveMaxTotalBytes(config.AppConfig.BackupMaxTotalBytes)
-	backupConfig.Compression = config.AppConfig.BackupCompression
-	backupConfig.CompressionLevel = config.AppConfig.BackupCompressionLevel
-
-	// Get database path and type from app config
-	dbPath := config.AppConfig.DatabasePath
-	dbType := config.AppConfig.DatabaseType
-
-	// Resolve backup dir relative to database directory so it's always absolute
-	backupConfig.BackupDir = backup.ResolveDir(config.AppConfig.BackupDir, dbPath)
-
-	var info *backup.BackupInfo
-	var err error
-	// Only use the Checkpointable (Pebble-native) path when the configured DB
-	// type is pebble. For sqlite (or any other type), fall through to the
-	// file-copy path so the source-path existence check runs and returns an
-	// appropriate error when the DB file is missing.
-	if store := h.resolveStore(); store != nil && dbType == "pebble" {
-		// database.AsCapability, NOT a bare `store.(backup.Checkpointable)`.
-		// The production store is wrapped by the search-index decorator, whose
-		// method set does not include Checkpoint, so a bare assertion fails and
-		// silently drops to the live-directory walk that races Pebble
-		// compaction. Same shape as the version-group backfill bug (PR #2295).
-		if cp, ok := database.AsCapability[backup.Checkpointable](store); ok {
-			info, err = backup.CreateBackupWithCheckpoint(cp, dbPath, dbType, backupConfig)
-		} else {
-			slog.Warn("backup: store does not expose Checkpoint, falling back to a live-directory archive",
-				"store_type", fmt.Sprintf("%T", store))
-			info, err = backup.CreateBackup(dbPath, dbType, backupConfig)
-		}
-	} else {
-		info, err = backup.CreateBackup(dbPath, dbType, backupConfig)
-	}
-	if err != nil {
-		httputil.InternalError(c, "failed to create backup", err)
-		return
-	}
-
-	httputil.RespondWithOK(c, info)
-}
-
-// ListBackups lists all available backups. Implements GET /backup/list.
-func (h *Handler) ListBackups(c *gin.Context) {
-	backupConfig := backup.DefaultBackupConfig()
-	backupConfig.BackupDir = backup.ResolveDir(config.AppConfig.BackupDir, config.AppConfig.DatabasePath)
-
-	// Checksums are OPT-IN because computing them reads every byte of every
-	// archive. Measured on production 2026-08-29, with ~16 GB of archives this
-	// endpoint did not respond within two minutes; at the sizes this application
-	// produces, hashing on every list makes the backup screen unusable.
-	//
-	// A caller that actually wants to verify integrity asks for it, and accepts
-	// the wait. The default answer to "what backups exist" must be cheap.
-	var (
-		backups []backup.BackupInfo
-		err     error
-	)
-	if c.Query("checksums") == "true" {
-		backups, err = backup.ListBackupsWithChecksums(backupConfig.BackupDir)
-	} else {
-		backups, err = backup.ListBackups(backupConfig.BackupDir)
-	}
-	if err != nil {
-		httputil.InternalError(c, "failed to list backups", err)
-		return
-	}
-
-	// Ensure we never return null - always return empty array
-	if backups == nil {
-		backups = []backup.BackupInfo{}
-	}
-
-	httputil.RespondWithOK(c, gin.H{
-		"backups": backups,
-		"count":   len(backups),
-	})
-}
-
-// RestoreBackup stages a restore of a backup. Implements POST
-// /backup/restore.
-//
-// A restore never extracts over the running store any more (09 §9.1; R1-25):
-// the archive is extracted into the journaled swap's staging directory and
-// staged as a KindArchive intent (backup.StageRestore through the books
-// stager), the request is answered 202 with restart_required, and then the
-// service is asked to restart (exit 75). The swap runs at the next boot,
-// before the store opens. target_path is refused: a restore into another
-// directory runs offline (storage restore-offline --into).
-//
-// Errors: 403 operator_only_until_owner_set under core identity while no owner
-// is set (nothing is staged); 400 for a target_path or for verify=true on an archive without a
-// checksum sidecar (backup.ErrVerificationUnsupported); 404 for an archive
-// not in the backup directory; 409 for an archive whose sidecar disagrees
-// (backup.ErrChecksumMismatch) or a restore or reset already staged or in
-// flight (restorejournal.ErrSwapPending); 422 for a swap whose renames the
-// filesystem would refuse (restorejournal.ErrRenameRefused,
-// ErrTargetsRefused); 503 when this process has no stager; 500 otherwise.
-// Nothing is staged on any error.
-func (h *Handler) RestoreBackup(c *gin.Context) {
-	// Under core identity, while no owner is set, restoring through the API is
-	// refused to every caller: a restored database carries the stored settings
-	// that decide who the owner is, which are operator-only until an owner
-	// exists. Checked before the body is read and before anything is staged, so
-	// a refused request changes nothing. The operator restores on the server. A
-	// HEAD build (no Identity) is never refused here.
-	if legacyauth.OperatorOnlyUntilOwnerSet(c.Request.Context()) {
-		httputil.RespondWithError(c, http.StatusForbidden, legacyauth.OperatorOnlyRestoreMessage, legacyauth.OperatorOnlyCode)
-		return
-	}
-	var req struct {
-		BackupFilename string `json:"backup_filename" binding:"required"`
-		TargetPath     string `json:"target_path"`
-		Verify         bool   `json:"verify"`
-	}
-
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httputil.RespondWithBadRequest(c, err.Error())
-		return
-	}
-	if req.TargetPath != "" {
-		httputil.RespondWithBadRequest(c, "target_path is not supported: a restore replaces the served database at the next restart; "+
-			"to restore into another directory, stop the service and run `audiobook-organizer storage restore-offline --archive <file> --into <dir>`")
-		return
-	}
-	var stager RestoreStager
-	if h.restoreStager != nil {
-		stager = h.restoreStager()
-	}
-	if stager == nil {
-		httputil.RespondWithServiceUnavailable(c, "restore is not available in this process")
-		return
-	}
-
-	backupDir := backup.ResolveDir(config.AppConfig.BackupDir, config.AppConfig.DatabasePath)
-	requestedBy := "api"
-	if u, ok := servermiddleware.CurrentUser(c); ok && u != nil {
-		requestedBy = "user:" + u.Username
-	}
-	// The filename is only ever a lookup key in the backup directory's
-	// listing (backup.StageRestore's lookupArchive; CodeQL go/path-injection).
-	staged, err := stager.StageRestore(c.Request.Context(), backupDir, library.SanitizeFilename(req.BackupFilename), req.Verify, requestedBy,
-		h.markANNSnapshotDiverged)
-	if err != nil {
-		switch {
-		// An archive a backup this program wrote never is (an entry that
-		// climbs out of the target, one in an HNSW snapshot directory):
-		// refused before anything is extracted, a 400 as HEAD's in-place
-		// restore answered (R1-15). An empty or truncated archive stays a
-		// 500, as it was there: the backup itself is broken.
-		case errors.Is(err, backup.ErrVerificationUnsupported),
-			errors.Is(err, backup.ErrArchiveEntryEscapes),
-			errors.Is(err, backup.ErrArchiveCarriesHNSWSnapshot):
-			httputil.RespondWithBadRequest(c, err.Error())
-		case errors.Is(err, os.ErrNotExist):
-			httputil.RespondWithNotFound(c, "backup", req.BackupFilename)
-		case errors.Is(err, backup.ErrChecksumMismatch), errors.Is(err, restorejournal.ErrSwapPending):
-			httputil.RespondWithConflict(c, err.Error())
-		case errors.Is(err, restorejournal.ErrRenameRefused), errors.Is(err, restorejournal.ErrTargetsRefused):
-			httputil.RespondWithError(c, http.StatusUnprocessableEntity, err.Error(), "restore_refused")
-		default:
-			httputil.InternalError(c, "failed to stage the restore", err)
-		}
-		return
-	}
-
-	// "verified" is whether the archive was checked against its checksum
-	// sidecar: always with verify=true (StageRestore refuses otherwise), and
-	// without it whenever the archive has a sidecar.
-	httputil.RespondWithSuccess(c, http.StatusAccepted, gin.H{
-		"message":          "restore staged; the service restarts now to apply it",
-		"restart_required": true,
-		"restore_id":       staged.ID,
-		"verified":         staged.Verified,
-		"verify_requested": req.Verify,
-	})
-	// After the answer is written: the restart's stop drains the listener
-	// within the shutdown budget, so the 202 reaches the client.
-	stager.RequestRestart("restore " + staged.ID + " staged")
-}
-
-// annRestoreReason is the divergence reason a restore gives the HNSW store.
-const annRestoreReason = "a backup restore is staged, and the next boot swaps in database files the write gate does not see"
-
-// markANNSnapshotDiverged stops this run's stop from vouching for the HNSW
-// snapshot once a restore is staged (R1-15 round-2 review B1, round-3 B1-r3
-// for when; R1-25 for the staged restore). The stager runs it once every
-// check passed, before it discards the marker on disk and writes the
-// intent: the restart that applies the restore stops this run, and a quiet
-// stop would otherwise write a new marker, which the boot after the swap
-// would take as vouching for the restored rows. A restore whose intent
-// write then fails leaves the mark; its cost is one boot that reconciles
-// the snapshot instead of trusting it.
-func (h *Handler) markANNSnapshotDiverged() {
-	if h.annDiverged != nil {
-		h.annDiverged(annRestoreReason)
-	}
-}
-
-// DeleteBackup deletes a backup file. Implements DELETE /backup/:filename.
-func (h *Handler) DeleteBackup(c *gin.Context) {
-	filename := c.Param("filename")
-	if filename == "" {
-		httputil.RespondWithBadRequest(c, "filename required")
-		return
-	}
-
-	backupConfig := backup.DefaultBackupConfig()
-	backupConfig.BackupDir = backup.ResolveDir(config.AppConfig.BackupDir, config.AppConfig.DatabasePath)
-	filename = library.SanitizeFilename(filename)
-
-	// DeleteBackupIn (not DeleteBackup): filename is only ever used as a
-	// directory-listing lookup key (CodeQL go/path-injection), as in the
-	// restore stager's backup.StageRestore above.
-	if err := backup.DeleteBackupIn(backupConfig.BackupDir, filename); err != nil {
-		httputil.InternalError(c, "failed to delete backup", err)
-		return
-	}
-
-	httputil.RespondWithOK(c, gin.H{"message": "backup deleted successfully"})
 }
 
 // RecentOperationsWindow is how many of the newest operations GET /dashboard

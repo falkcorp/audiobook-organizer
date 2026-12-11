@@ -88,7 +88,14 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 	// core.log from the layers. Nothing before it reads state. Describe
 	// performs no I/O, so it has no config boot.
 	if !describe {
-		if err := k.phase(phaseP0, func() error { return k.bootCoreConfig(ctx) }); err != nil {
+		// The startup table (startup_table.go): built here, with the core
+		// rows, because P0 runs the first of them; the registry it reports
+		// on is attached at P4c.
+		if k.startup, err = newStartupTable(k.coreLog("startup")); err != nil {
+			return nil, err
+		}
+		// No step extender: phase has just asked for start time for P0.
+		if err := k.phase(phaseP0, func() error { return k.startup.stateDir(ctx, nil, k.bootCoreConfig) }); err != nil {
 			return nil, err
 		}
 	}
@@ -161,6 +168,13 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 	// open store once its gauge exists; Run starts it after readiness.
 	k.newSweeper()
 	if err := k.phase(phaseP6, func() error {
+		// Core backup first under the backup switch: the modules' Deps.Backup
+		// is the service it builds (backup_wire.go).
+		if !describe {
+			if err := k.buildBackup(ctx); err != nil {
+				return err
+			}
+		}
 		if err := k.register(ctx); err != nil {
 			return err
 		}
@@ -181,6 +195,10 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 		}
 		if describe {
 			return nil
+		}
+		// The enabled modules' startup rows, before any start hook runs one.
+		if err := k.startup.addModules(k.entries); err != nil {
+			return err
 		}
 		if k.identityBootDeclared() {
 			if err := k.identityConsume(ctx); err != nil {
@@ -344,6 +362,12 @@ func (k *Kernel) services(ctx context.Context, describe bool) error {
 	// module's legacy prefix over it collides at P7 (05-http-api §4.9). Core
 	// routes join it as their packages land.
 	k.router.CoreGroup()
+	// Health (health_wire.go): the series on the Provider, then /livez and
+	// /readyz, Public, before any module handler.
+	if err := k.attachHealthMetrics(); err != nil {
+		return err
+	}
+	k.mountHealthProbes()
 	// The identity boot's services (identity_p5.go), after the Provider and the
 	// router they hang on. Describe opens no store and builds none.
 	if k.identityBootDeclared() {
@@ -608,6 +632,9 @@ func (k *Kernel) closeCore(ctx context.Context, deadline time.Time) error {
 		// The account resolver refuses first: a sign-in that starts from here
 		// is refused, not resolved against stores that are closing.
 		k.unbindAccountResolver()
+		// The health checks and heartbeat probe the store: they stop while it
+		// is open (a no-op when Run did not start them).
+		k.stopHealth()
 		// Whatever Run (or coretest) started stops first, scheduler before
 		// executor before the audit writer (06 §6.5.2), while storage is open;
 		// a no-op for a boot that started none, or when Run's stop order
@@ -640,8 +667,11 @@ func (k *Kernel) closeCore(ctx context.Context, deadline time.Time) error {
 		if err := k.stopJournalTap(cctx); err != nil {
 			errs = append(errs, err)
 		}
-		if err := k.closeStorage(); err != nil {
+		if err := k.closeStorage(deadline); err != nil {
 			errs = append(errs, err)
+		}
+		if err := k.closeDiagnostics(); err != nil {
+			errs = append(errs, fmt.Errorf("kernel: diagnostics close: %w", err))
 		}
 		// No deadline: the defaults-only store has no subscriber to drain, so
 		// this returns at once, and an expired budget must not turn that into
@@ -673,11 +703,15 @@ func (k *Kernel) closeCore(ctx context.Context, deadline time.Time) error {
 // first, so the executor's Ready wait has the registry it reads (F2-10); then
 // the native task stores (tasks.go). Neither starts a goroutine or writes.
 func (k *Kernel) buildStores(ctx context.Context) error {
-	reg, rep, err := buildHealth(k.store.db.Admin())
+	reg, rep, err := buildHealth(k.store.db.Admin(), k.healthOptions())
 	if err != nil {
 		return err
 	}
 	k.healthReg, k.reporters = reg, rep
+	// The startup table built before P0 reports on the registry from here.
+	if err := k.startup.attach(ctx, reg); err != nil {
+		return err
+	}
 	if err := k.registerCoreStoreHealth(ctx); err != nil {
 		return err
 	}

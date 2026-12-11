@@ -511,8 +511,14 @@ func (k *Kernel) markServed(now time.Time) error {
 
 // closeStorage closes the store P2 opened, after the metrics Provider and
 // before logging (06 §6.5.2: storage closes regardless of the shutdown
-// budget, with its own core.storage.close_timeout to drain its leases).
-func (k *Kernel) closeStorage() error {
+// budget, with its own core.storage.close_timeout to drain its leases). A
+// non-zero deadline also bounds the lease drain (TODO-F8-03-CLOSE-TIMEOUT):
+// the close_timeout default (30 s) is longer than the whole shutdown budget
+// (25 s, 8 s in a container), so a drain that used it would outlive the stop
+// timeout the service manager kills at. The bound is never below
+// lateStopFloor (atLeastFloor), and the WAL sync and engine close still run
+// after a drain that finished in it.
+func (k *Kernel) closeStorage(deadline time.Time) error {
 	// The secret store writes through the store, so it closes first (wiping its
 	// key material); every close of the store goes through here, the failed
 	// restore boot's step x included.
@@ -520,7 +526,11 @@ func (k *Kernel) closeStorage() error {
 	if k.store == nil || k.store.opened == nil {
 		return serr
 	}
-	if err := k.store.opened.Close(); err != nil && !errors.Is(err, storage.ErrClosed) {
+	var within time.Duration
+	if !deadline.IsZero() {
+		within = time.Until(atLeastFloor(deadline))
+	}
+	if err := k.store.opened.CloseWithin(within); err != nil && !errors.Is(err, storage.ErrClosed) {
 		return errors.Join(serr, fmt.Errorf("kernel: storage close: %w", err))
 	}
 	return serr

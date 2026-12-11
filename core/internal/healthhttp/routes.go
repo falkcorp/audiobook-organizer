@@ -27,9 +27,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -86,8 +86,8 @@ type Deps struct {
 	Info     func(ctx context.Context) (sysinfo.Info, error)
 	Runs     Runs
 	Enqueuer Enqueuer
-	// Bundles is the os.Root on core.diagnostics.dir.
-	Bundles *os.Root
+	// Bundles is core.diagnostics.dir, read only if an export created it.
+	Bundles *diagnostics.Dir
 	// Retention reads core.diagnostics.retention: a bundle older than it is
 	// 410 even if the prune task has not removed it yet. It is called on
 	// every download, never cached, because the prune task reads the same
@@ -137,7 +137,7 @@ type api struct {
 	info    func(context.Context) (sysinfo.Info, error)
 	runs    Runs
 	enq     Enqueuer
-	root    *os.Root
+	root    *diagnostics.Dir
 	keep    func() time.Duration
 	now     func() time.Time
 	audit   Recorder
@@ -483,7 +483,16 @@ func (a *api) download(w http.ResponseWriter, r *http.Request, c caller) {
 	if a.keep != nil {
 		keep = a.keep()
 	}
-	b, err := diagnostics.OpenBundle(a.root, run.File, keep, a.now())
+	// A directory no export created holds no bundle: the run's file is gone,
+	// as a pruned one is.
+	root, err := a.root.Open()
+	if errors.Is(err, fs.ErrNotExist) {
+		err = diagnostics.ErrExpired
+	}
+	var b *diagnostics.Bundle
+	if err == nil {
+		b, err = diagnostics.OpenBundle(root, run.File, keep, a.now())
+	}
 	switch {
 	case errors.Is(err, diagnostics.ErrExpired):
 		a.fail(w, r, &httpapi.Error{Status: http.StatusGone, Code: "bundle_expired", Detail: "the bundle is past its retention and was removed"})

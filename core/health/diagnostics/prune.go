@@ -6,8 +6,9 @@
 package diagnostics
 
 import (
+	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"time"
 
 	"github.com/falkcorp/mediacore/rbac"
@@ -40,14 +41,15 @@ type PruneResult struct {
 	Retention string `json:"retention"`
 }
 
-// PruneTask returns the definition of core.diagnostics.prune over root, the
-// os.Root on core.diagnostics.dir that the exporter and the download route
-// use. retention reads core.diagnostics.retention at the start of each run,
+// PruneTask returns the definition of core.diagnostics.prune over dir,
+// core.diagnostics.dir as the exporter and the download route use it. A
+// directory no export has created yet holds nothing to prune: the pass
+// removes nothing and creates nothing. retention reads core.diagnostics.retention at the start of each run,
 // so a changed value applies to the next pass; a value of zero or less is
 // DefaultRetention (Prune's rule, the same as OpenBundle's, so the prune
 // never deletes a bundle the download route would still serve; a partial is
 // kept at least ExportTimeout, so a short retention never deletes a running
-// export's file). now is the clock (nil = time.Now). A nil root or retention yields a definition whose
+// export's file). now is the clock (nil = time.Now). A nil dir or retention yields a definition whose
 // Run is nil, which tasks.Problems reports, so registration fails closed.
 //
 // Perms.Start is core:tasks.manage for the reason core.tasks.prune's is: the
@@ -55,14 +57,14 @@ type PruneResult struct {
 // AuthRequired scope (SEC2-15), and core:system.manage is AuthRequired.
 //
 //tasklint:constructor the kernel passes the result to Registrar.Tasks at P6 when it wires core.diagnostics (F8-04); this package registers nothing
-func PruneTask(root *os.Root, retention func() time.Duration, now func() time.Time) tasks.Definition {
+func PruneTask(dir *Dir, retention func() time.Duration, now func() time.Time) tasks.Definition {
 	var run func(rc *tasks.RC, _ PruneParams) (PruneResult, error)
-	if root != nil && retention != nil {
+	if dir != nil && retention != nil {
 		if now == nil {
 			now = time.Now
 		}
 		run = func(rc *tasks.RC, _ PruneParams) (PruneResult, error) {
-			return prunePass(rc, root, retention(), now())
+			return prunePass(rc, dir, retention(), now())
 		}
 	}
 	return tasks.Task(PruneKind, tasks.TaskSpec[PruneParams, PruneResult]{
@@ -79,9 +81,17 @@ func PruneTask(root *os.Root, retention func() time.Duration, now func() time.Ti
 }
 
 // prunePass is one run: the retention after the default rule, then Prune.
-func prunePass(rc *tasks.RC, root *os.Root, keep time.Duration, now time.Time) (PruneResult, error) {
+func prunePass(rc *tasks.RC, dir *Dir, keep time.Duration, now time.Time) (PruneResult, error) {
 	if keep <= 0 {
 		keep = DefaultRetention
+	}
+	root, err := dir.Open()
+	if errors.Is(err, fs.ErrNotExist) {
+		rc.Progress().Note("no diagnostics bundles: the directory has not been created")
+		return PruneResult{Retention: keep.String()}, nil
+	}
+	if err != nil {
+		return PruneResult{Retention: keep.String()}, fmt.Errorf("diagnostics: prune: %w", err)
 	}
 	n, err := Prune(root, keep, now)
 	out := PruneResult{Removed: n, Retention: keep.String()}

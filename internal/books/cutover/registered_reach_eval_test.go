@@ -1110,12 +1110,12 @@ var (
 )
 
 // registeredFPWorkerNarrowing: a key whose owner holds only the fp-worker role
-// reaches no authenticated-only route. 32 routes x 3 keys. It is the F4-07 golden's
+// reaches no authenticated-only route. 31 routes x 3 keys. It is the F4-07 golden's
 // 96-cell row (05-rbac 6.3), now measured through stage 13. Ruled 2026-11-22: the
 // fingerprint worker never calls these routes; the PR body names the difference.
 var registeredFPWorkerNarrowing = diffTable{
 	name: "fp-worker keys reach no authenticated-only route",
-	want: 96, // the fp-worker keys have no core-native twin (h.NoCoreTwin)
+	want: 93, // the fp-worker keys have no core-native twin (h.NoCoreTwin)
 	rows: []diffRow{
 		{
 			routes: []string{
@@ -1147,11 +1147,35 @@ var registeredFPWorkerNarrowing = diffTable{
 			why: "playlist routes: Authenticated-only at HEAD",
 		},
 		{
-			routes: []string{"GET /api/events", "GET /metrics"},
+			routes: []string{"GET /metrics"},
 			who:    fpWorkerKeys, r0: 'A', flip: 'D', status: 403, code: "permission_denied",
-			why: "the event stream and the metrics scrape: Authenticated-only at HEAD",
+			why: "the metrics scrape: Authenticated-only at HEAD",
 		},
 	},
+}
+
+// registeredMetricsScope: the metrics flip (F8-04a) moved /metrics from gin,
+// where any credential passed, to the kernel's Router.Infra mount, which needs
+// core:metrics.read (05-metrics §6, SEC2-14; brief blocker 10). The imported keys
+// keep their scrape: the cutover gives every imported key the ambient scopes
+// (core:self, core:metrics.read, books:reading). A core-minted key holds only the
+// scopes it was minted with, so the twelve whose scopes do not name
+// core:metrics.read (and whose owner's role is not core:admin) are refused. They
+// are listed by name, not as twins: their imported twins still answer 200.
+var registeredMetricsScope = diffTable{
+	name: "core-minted keys without core:metrics.read cannot scrape the kernel's /metrics (F8-04a)",
+	want: 12,
+	rows: []diffRow{{
+		routes: []string{"GET /metrics"},
+		who: []string{
+			"corekey:admin:settings", "corekey:admin:users", "corekey:admin:view",
+			"corekey:custom-all:empty", "corekey:custom-all:every", "corekey:custom-subset:empty",
+			"corekey:editor:empty", "corekey:editor:every", "corekey:editor:view",
+			"corekey:viewer:empty", "corekey:viewer:every", "corekey:viewer:view",
+		},
+		r0: 'A', flip: 'D', status: 403, code: "permission_denied",
+		why: "05-metrics §6: the kernel's /metrics requires core:metrics.read; a core-minted key's scopes are exactly what it was minted with",
+	}},
 }
 
 // registeredRuledNarrowings: the 6 cells F4-07 pinned (reachHandlerAdmin's
@@ -1173,20 +1197,13 @@ var registeredRuledNarrowings = diffTable{
 	},
 }
 
-// registeredRestoreOperatorOnly: the API restore while no owner is set (F4-08 S1).
-// R0 recorded the handler's own 400 for a session holding settings.manage; the flip
-// refuses every caller 403 operator_only_until_owner_set from the handler, behind an
-// admit by stage 13. The other principals are refused by their guards on both sides.
-var registeredRestoreOperatorOnly = diffTable{
-	name: "the API restore is operator-only while no owner is set (F4-08 S1; 05-backup 5B.3.8)",
-	want: 2,
-	rows: []diffRow{{
-		routes: []string{"POST /api/v1/backup/restore"},
-		who:    []string{"session:admin", "session:custom-all"},
-		r0:     'A', flip: 'D', status: 403, code: "operator_only_until_owner_set", handler: true,
-		why: "restore replaces the store the owner is read from, so before an owner exists it is the operator's, on the server; an owner set later lifts it and the owner-only rule applies unchanged",
-	}},
-}
+// The API restore while no owner is set (F4-08 S1) had a table here,
+// registeredRestoreOperatorOnly, until the backup flip deleted POST
+// /api/v1/backup/restore (registeredDeletedAtBackupFlip). Its successor, core's POST
+// /api/core/v1/backups/{id}/restore, is not a recorded route; the same two cells
+// (R0 A, flip 403 operator_only_until_owner_set) are held on it by
+// TestReachRegisteredPath_HiddenHandlerChecks (rhrKnownNarrowing), and the boot
+// tests in internal/books (identity_restore_operator_only_boot_test.go).
 
 // registeredBootstrapRefused: the books bootstrap route under identity (B10bs). R0
 // recorded 400 for every principal, the probe's empty body read first; the flip's
@@ -1221,7 +1238,7 @@ var (
 	}
 )
 
-// registeredAuthOffTightening: the 10 cells of the auth-disabled principal that HEAD
+// registeredAuthOffTightening: the 9 cells of the auth-disabled principal that HEAD
 // admitted and the flip refuses on purpose. Ruled by the coordinator (2026-11-22): these
 // are RECORDED TIGHTENINGS, not defects. 05-rbac.md section 4.11, "Auth-off tightenings
 // (SEC2-21, SEC5-8)" (a): every Guards.Interactive route refuses the auth-disabled
@@ -1238,16 +1255,15 @@ var (
 // Two cells left the table at the flip (F4-08 r13): POST /api/v1/auth/temp-tokens is
 // deleted (registeredDeletedAtFlip), so no boot judges it; and POST
 // /api/v1/auth/api-keys/:id/rotate answers the auth-disabled principal 410 as HEAD
-// did, now that the credential guard in front of the retired stub is gone.
+// did, now that the credential guard in front of the retired stub is gone. A third
+// left at the backup flip (F8-04a): POST /api/v1/backup/restore is deleted
+// (registeredDeletedAtBackupFlip); its successor, core's backup restore, is
+// Interactive too and refuses the auth-disabled principal the same way
+// (internal/books identity_restore_operator_only_boot_test.go).
 var registeredAuthOffTightening = diffTable{
 	name: "auth-off tightening: Guards.Interactive refuses the auth-disabled principal (05-rbac 4.11(a), 05-authn 4.11, SEC5-8)",
-	want: 10,
+	want: 9,
 	rows: []diffRow{
-		{
-			routes: []string{"POST /api/v1/backup/restore"},
-			who:    []string{Authoff}, r0: 'A', flip: 'D', status: 403, code: "interactive_required",
-			why: "05-rbac 4.11(a), 05-authn 4.11 (SEC5-8): backup restore is Interactive; the release note names it (backup routes)",
-		},
 		{
 			routes: []string{
 				"POST /api/v1/import-paths", "POST /api/v1/tools/:name/install", "POST /api/v1/update/apply", "PUT /api/v1/plugins/:id/settings",
@@ -1291,7 +1307,7 @@ var registeredRetiredRotate = diffTable{
 // who holds its Start (403 tasks.owner_route_only, after the permission check).
 // The file-move kinds (internal/server t7GuardFileMoves) start only through
 // their metadata routes, which judge the params (library.organize for a
-// rename); diagnostics.export only through POST /api/v1/diagnostics/export;
+// rename); core.diagnostics.export only through POST /api/core/v1/diagnostics;
 // maintenance.user-merge only through the Users page's merge routes, which ask
 // an interactive owner session and mint the grant a Live run redeems.
 // HEAD's v3 start admitted the same callers (F5-18 step 5; 05-tasks OwnerRouteOnly).
@@ -1470,33 +1486,13 @@ var registeredGoneUnderIdentityAuthOff = goneUnderIdentity(
 	4, 0,
 )
 
-// authOffExportRefusedWhy names the one auth-off cell the diagnostics export's start
-// precondition moved (todo AUTH-OFF-EXPORT; internal/server/diagnostics_export_start.go).
-// R0 queued an export for the auth-disabled principal (202). Under core identity an
-// export is narrowed to the account that asked for it, and with authentication off no
-// account exists, so the start is refused (409) before anything is queued. The letter
-// stays A, the cell's class moves from 2xx to 4xx, and the principal loses a success:
-// the set of principals the route lets through shrinks.
-const authOffExportRefusedWhy = "AUTH-OFF-EXPORT: under core identity an export is built for the account that asked, and the auth-disabled principal has none, so the start precondition refuses it 409 before anything is queued (R0: 202); a lost success, not a gained one"
-
-// registeredAuthOffExportRefused: auth-off, one cell, no twin.
-var registeredAuthOffExportRefused = diffTable{
-	name:     "diagnostics export: the auth-disabled principal's start is refused (a change of class, letter A on both sides)",
-	want:     1,
-	wantTwin: 0,
-	rows: []diffRow{{
-		routes: []string{"POST /api/v1/diagnostics/export"}, who: []string{Authoff},
-		r0: 'A', flip: 'A', status: http.StatusConflict, r0Class: "2xx",
-		why: authOffExportRefusedWhy,
-	}},
-}
-
 // registeredDeletedAtFlip are R0's routes the identity flip deletes (F4-08 spec step
-// 3; internal/server routesDeletedAtTheFlip): no pattern matches them and they answer
-// 404 to every principal. Core's POST /api/core/v1/users/{id}/temp-login and POST
+// 3; internal/server routesDeletedAtTheFlip) and F6-03's GET /api/events: no pattern
+// matches them and they answer every principal the status listed (404; the legacy
+// /api redirect's 301 for GET /api/events). Core's POST /api/core/v1/users/{id}/temp-login and POST
 // /api/core/v1/auth/temp-login/consume replace them. No boot judges them, so the
 // verdict sweep does not send them (TestRegisteredHarness_DeletedRoutesAreNotRegistered
-// holds them to 404 instead) and the oracle pins them in registeredUnregistered.
+// holds them to their listed status instead) and the oracle pins them in registeredUnregistered.
 //
 // The tasks flip (F5-18 step 5; internal/server routesDeletedAtTheTasksFlip)
 // deletes HEAD's run and task routes the same way: core's /api/core/v1/tasks
@@ -1504,7 +1500,8 @@ var registeredAuthOffExportRefused = diffTable{
 var registeredDeletedAtFlip = append([]unregisteredRoute{
 	{"GET /auth/temp-login", http.StatusNotFound, deletedAtFlipWhy},
 	{"POST /api/v1/auth/temp-tokens", http.StatusNotFound, deletedAtFlipWhy},
-}, registeredDeletedAtTasksFlip...)
+	{"GET /api/events", http.StatusMovedPermanently, "F6-03 deleted hub A and its route: the legacy /api redirect sends every principal to /api/v1/events before any authorization step, and that answers 404 (TestAPIEventsGone); core's GET /api/core/v1/events is the successor"},
+}, slices.Concat(registeredDeletedAtTasksFlip, registeredDeletedAtBackupFlip, registeredDeletedAtDiagnosticsFlip)...)
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
 
@@ -1546,6 +1543,32 @@ var registeredDeletedAtTasksFlip = []unregisteredRoute{
 
 const deletedAtTasksFlipWhy = "route deleted at the tasks flip, replaced by core's /api/core/v1/tasks routes (F5-18 step 5)"
 
+// registeredDeletedAtBackupFlip are the 4 routes of the backup flip's deletion
+// (F8-04a): HEAD's gin backup routes are gone and core's /api/core/v1/backups*
+// routes replace them. Their owner gate moves with them: POST
+// /api/core/v1/backups/{id}/restore is the successor of the recorded owner route
+// POST /api/v1/backup/restore and is judged against its owner_set row
+// (registered_owner_test.go ownerRecordedRow, reach_tables_test.go reachOwnerSuccessors).
+var registeredDeletedAtBackupFlip = []unregisteredRoute{
+	{"GET /api/v1/backup/list", http.StatusNotFound, deletedAtBackupFlipWhy},
+	{"POST /api/v1/backup/create", http.StatusNotFound, deletedAtBackupFlipWhy},
+	{"POST /api/v1/backup/restore", http.StatusNotFound, deletedAtBackupFlipWhy},
+	{"DELETE /api/v1/backup/:filename", http.StatusNotFound, deletedAtBackupFlipWhy},
+}
+
+const deletedAtBackupFlipWhy = "route deleted at the backup flip, replaced by core's /api/core/v1/backups routes (F8-04a)"
+
+// registeredDeletedAtDiagnosticsFlip are HEAD's diagnostics export start and
+// download, deleted when the export went native (F8-04a): core's POST
+// /api/core/v1/diagnostics and GET /api/core/v1/diagnostics/{run} replace them,
+// and books contributes its sections to core's bundle.
+var registeredDeletedAtDiagnosticsFlip = []unregisteredRoute{
+	{"POST /api/v1/diagnostics/export", http.StatusNotFound, deletedAtDiagnosticsFlipWhy},
+	{"GET /api/v1/diagnostics/export/:operationId/download", http.StatusNotFound, deletedAtDiagnosticsFlipWhy},
+}
+
+const deletedAtDiagnosticsFlipWhy = "route deleted at the diagnostics flip, replaced by core's /api/core/v1/diagnostics routes (F8-04a)"
+
 // unregisteredRoute is an R0 route no registered pattern matches, with the status the
 // flip answers every principal and why.
 type unregisteredRoute struct {
@@ -1572,7 +1595,7 @@ var registeredCanaryNarrowing = map[string][2]int{
 
 const (
 	registeredR0Routes     = 574
-	registeredProbed       = 471 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs (registeredDeletedAtFlip)
+	registeredProbed       = 464 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until F6-03 deleted GET /api/events, 470 until the backup flip deleted the 4 gin backup routes, 466 until the diagnostics flip deleted the export start and download (registeredDeletedAtFlip)
 	registeredDelegated    = 68
 	registeredPrincipals   = 36 // the recorded abk_ keys, sessions and the anonymous caller
 	registeredCoreKeys     = 18 // core-native mck_ twins, held to their imported twin's recording
@@ -1872,7 +1895,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
 		}
 		t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
-		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredRestoreOperatorOnly, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden}
+		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredMetricsScope, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden}
 		h.checkDiffs(t, diffs, tables)
 		h.checkR2OnlyLetters(t, r0, false)
 		hc, hcStage13 := h.checkHandlerCells(t, pass, false)
@@ -1895,7 +1918,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Fatalf("no verdict: %v; canary drift: %v", pass.noVerdict, pass.canaryDrift)
 		}
 		diffs, compared := compareToR0(r0, pass)
-		h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff, registeredAuthOffExportRefused})
+		h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff})
 		if compared != registeredAuthOffCells {
 			t.Errorf("auth-off compared %d cells, pinned %d", compared, registeredAuthOffCells)
 		}

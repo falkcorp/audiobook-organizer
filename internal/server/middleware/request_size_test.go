@@ -28,7 +28,8 @@ func TestMethodHasBody(t *testing.T) {
 func TestSelectBodyLimit(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, int64(10), selectBodyLimit("/api/v1/backup/create", 1, 10))
+	// The gin backup routes are gone (F8-04a): a stray path is plain JSON.
+	assert.Equal(t, int64(1), selectBodyLimit("/api/v1/backup/create", 1, 10))
 	assert.Equal(t, int64(10), selectBodyLimit("/api/v1/import/file", 1, 10))
 	// The folder import is a one-field JSON body, not an upload.
 	assert.Equal(t, int64(1), selectBodyLimit("/api/v1/import/folder", 1, 10))

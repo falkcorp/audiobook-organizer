@@ -66,7 +66,7 @@ describe('apiFetch applies the rule on every response', () => {
     const { abo } = await load('old-1');
     vi.stubGlobal('fetch', vi.fn(async () => answer({ 'X-App-Build': 'new-2' })));
     expect(abo.getStaleReasons()).toEqual([]);
-    const res = await abo.apiFetch('/api/v1/health', { timeoutMs });
+    const res = await abo.apiFetch('/health', { timeoutMs });
     expect(res.status).toBe(200);
     expect(abo.getStaleReasons()).toEqual(['header-mismatch']);
   });
@@ -77,7 +77,7 @@ describe('apiFetch applies the rule on every response', () => {
       'fetch',
       vi.fn(async () => answer({ 'Reporting-Endpoints': 'csp="/api/v1/csp-report"' })),
     );
-    await abo.apiFetch('/api/v1/health');
+    await abo.apiFetch('/health');
     expect(abo.getStaleReasons()).toEqual(['pre-r1-server']);
   });
 
@@ -86,14 +86,14 @@ describe('apiFetch applies the rule on every response', () => {
     const heard = vi.fn();
     runtime.onStaleBuild(heard);
     vi.stubGlobal('fetch', vi.fn(async () => answer({ 'X-App-Build': 'new-2' })));
-    await abo.apiFetch('/api/v1/health');
+    await abo.apiFetch('/health');
     expect(heard).toHaveBeenCalledWith('header-mismatch');
   });
 
   it('stays quiet when the page has no build ID', async () => {
     const { abo } = await load(null);
     vi.stubGlobal('fetch', vi.fn(async () => answer({ 'X-App-Build': 'new-2' })));
-    await abo.apiFetch('/api/v1/health');
+    await abo.apiFetch('/health');
     expect(abo.getStaleReasons()).toEqual([]);
   });
 });

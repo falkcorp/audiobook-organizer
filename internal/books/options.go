@@ -18,13 +18,11 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	system "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
 	"github.com/falkcorp/audiobook-organizer/internal/updater"
 	"github.com/falkcorp/mediacore/app"
@@ -63,9 +61,9 @@ const (
 // ServeInputs are the values of serve books needs.
 type ServeInputs struct {
 	// Server is HEAD's listener flags (--host, --port, the timeouts, the TLS
-	// pair, --http3-port, --external-url). Its StartupSteps is the startup
-	// runner; nil = Options makes one. Books runs its steps through it and
-	// hands it to the server, so /health reports every degraded step.
+	// pair, --http3-port, --external-url). Its StartupSteps is ignored:
+	// Register hands the server the App's startup table (Deps.Startup), so
+	// /health reports every degraded step.
 	Server server.ServerConfig
 	// Telemetry is the config snapshot HEAD's InitOTEL read: before the
 	// stored settings and env overrides apply (books' settings boot, in
@@ -116,28 +114,20 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 		return app.Options{}, err
 	}
 	cfg := in.Server
-	if cfg.StartupSteps == nil {
-		cfg.StartupSteps = newSteps()
-	}
-	m.steps = cfg.StartupSteps
 	m.cfg.Store(&cfg)
 
 	// One resolver owns the store path and the state directory: core's step
 	// 0 over the environment, the flags and the operator file. Books asks it
 	// here, before app.New, because its state-file table, its swap check and
 	// its Manifest need both; the boot resolves the same layers again and
-	// must agree.
-	var dbPath string
-	if err := m.steps.Run("EnsureSecureStateDir", func() error {
-		db, dir, err := ResolveBootPaths(context.Background(), mod, in.Boot)
-		if err != nil {
-			return fmt.Errorf("failed to resolve the store and the state directory: %w", err)
-		}
-		m.stateDir, dbPath = dir, db
-		return nil
-	}); err != nil {
-		return app.Options{}, err
+	// must agree. The kernel's P0 runs that resolution as the
+	// EnsureSecureStateDir row of the startup table; this read precedes the
+	// kernel, so it is no step, and a failure here stops serve the same way.
+	dbPath, stateDir, err := ResolveBootPaths(context.Background(), mod, in.Boot)
+	if err != nil {
+		return app.Options{}, fmt.Errorf("failed to resolve the store and the state directory: %w", err)
 	}
+	m.stateDir = stateDir
 	m.dbPath, m.version = dbPath, telemetry.Version()
 	snap := config.Snapshot()
 	// ABO's log file lives under the state directory (core.log.file.path,
@@ -186,12 +176,21 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 	// registers a kind with no row.
 	ao.TaskStartCoRequirements = taskStartCoRequirements()
 	if tasksFlipOn() {
-		// The three late-owner core kinds run over HEAD's own bodies until F7 and
-		// F8 own them. The server does not exist when Options runs: the backends
-		// resolve it when a run starts. With the predicate off no backend is
-		// named and the kernel registers none of the three kinds.
-		ib := server.NewInterimBackends(m.srv.Load, interimAtoms)
-		ao.InterimBackends = app.InterimBackends{Holds: ib.Holds, Poll: ib.Poll, Export: ib.Export}
+		// The two late-owner core kinds still interim run over HEAD's own bodies
+		// until F7 owns them. The server does not exist when Options runs: the
+		// backends resolve it when a run starts. With the predicate off no
+		// backend is named and the kernel registers neither kind. The third,
+		// core.diagnostics.export, is native: books contributes its sections
+		// (Register, diagnostics_sections.go).
+		ib := server.NewInterimBackends(m.srv.Load)
+		ao.InterimBackends = app.InterimBackends{Holds: ib.Holds, Poll: ib.Poll}
+		ao.DiagnosticsRoots = diagnosticsRoots
+	}
+	// The backup switch rides books' one predicate (backup_flip.go): core
+	// backup, its routes and kinds, and books' step before a restore's intent.
+	if backupFlipOn() {
+		ao.BackupBoot = true
+		ao.BackupBeforeStage = m.beforeRestoreStage
 	}
 	if identityOn() {
 		if err := m.identityOptions(&ao); err != nil {
@@ -265,9 +264,13 @@ func (m *booksModule) identityOptions(ao *app.Options) error {
 // (app.OfflineCommands, 06 §6.4.5), which cmd wraps as cobra commands: the
 // identity, the store and state directory serve's Options names, so an
 // offline command and serve always reach the same database, serve's
-// state-file table, the HNSW marker removal before a swap
-// (database.DiscardHNSWCleanStop) and the archive extractor
-// (backup.ExtractStore). It reads the loaded config (the root command's
+// state-file table and the HNSW marker removal before a swap
+// (database.DiscardHNSWCleanStop). It sets no archive extractor:
+// storage restore-offline --archive reads through core's backup.ExtractStore,
+// which takes both formats (mediacore-backup/1, what core.backup.create
+// writes since F8-04a, and HEAD's legacy-abo/0). HEAD's internal/backup
+// extractor read only legacy-abo/0, so setting it here refused every archive
+// the running build makes (F6/F8 rehearsal 1, 2026-12-09). It reads the loaded config (the root command's
 // PersistentPreRun loads it) and builds no server, logging pipeline or
 // telemetry. readOnly is the command's own declaration for its arguments
 // (app.Command.ReadOnly): a read-only command's resolve creates no state
@@ -311,8 +314,6 @@ func OfflineOptions(boot BootInputs, readOnly bool) (app.Options, error) {
 		// moved. The commands run with the service stopped (the swap lock,
 		// taken exclusively), so no live HNSW store writes it again.
 		R1BeforeSwap: database.DiscardHNSWCleanStop,
-		// storage restore-offline --archive: HEAD's backup archives.
-		R1ArchiveExtract: backup.ExtractStore,
 		// The process logger, through internal/logger (the slog guard):
 		// prune-checkpoints logs each deletion beside its stdout report.
 		Logger: logger.FromContext(context.Background()).With("subsystem", "offline"),
@@ -397,11 +398,6 @@ func swapVoidReason(stateDir string) string {
 		return fmt.Sprintf("this boot's pre-boot swap may replace the store (%v)", st.Err())
 	}
 	return ""
-}
-
-// newSteps is the startup runner when serve hands none.
-func newSteps() *startup.Steps {
-	return startup.New().SetErrorLog(logger.New("startup").Error)
 }
 
 // errNoDatabasePath is Options' refusal of an empty database_path: core
@@ -510,9 +506,8 @@ func (m *booksModule) r1Listen(o httpapi.ListenOptions, h http.Handler, log *slo
 // serves (05-metrics §6, §13 item 2), the activity feed becomes a tap on
 // the App's log pipeline, and GET /system/status's posture tokens read the
 // App's checkpoint health (the storage_checkpoint_* tokens, 05-health
-// §5H.10 R1), and POST /backup/restore gets its stager (restoreStager: the
-// restore staged in the journaled swap, then a restart). A disabled books (no store or server built) has
-// nothing to attach.
+// §5H.10 R1). A disabled books (no store or server built) has nothing to
+// attach. Restores are core backup's (backup_flip.go).
 func Attach(mod module.Module, a *app.App) error {
 	m, err := asBooks(mod)
 	if err != nil {
@@ -540,24 +535,14 @@ func Attach(mod module.Module, a *app.App) error {
 		}
 	}
 	p := a.Metrics()
-	if err := srv.AttachMetrics(p.Registerer(), p.Gatherer(), p.Handler()); err != nil {
+	if err := srv.AttachMetrics(p.Registerer(), p.Gatherer()); err != nil {
 		return fmt.Errorf("books: attach the served registry: %w", err)
 	}
 	tapActivity(a, srv.ActivityLogWriter())
 	srv.SetConfigAtoms(atomsWithScope)
 	srv.SetPostureTokens(func() []system.PostureToken { return postureTokens(a, time.Now()) })
-	// POST /backup/restore stages through the swap (R1-25). The binary ID is
-	// the one the kernel computed from the same Options.Version, so the next
-	// boot's P0a accepts the intent as this binary's.
-	buildID, err := app.BinaryID(app.Options{Version: m.version})
-	if err != nil {
-		return fmt.Errorf("books: the binary ID for the restore stager: %w", err)
-	}
-	if admin := a.StorageAdmin(); admin != nil && m.requestRestart != nil && m.dbPath != "" {
-		srv.SetRestoreStager(restoreStager{
-			stateDir: m.stateDir, dbPath: m.dbPath, buildID: buildID,
-			installID: admin.InstallID(), restart: m.requestRestart,
-		})
-	}
+	// Books' /health is served from the App's registry (05-health §5H.3.3,
+	// OPS-27): its readiness and core.storage's probe.
+	srv.SetHealthSnapshot(a.HealthSnapshot)
 	return nil
 }

@@ -71,7 +71,7 @@ type Startup struct {
 
 	mu       sync.Mutex
 	steps    map[string]StartupStep
-	degraded map[string]struct{} // failed Degraded steps' tokens
+	degraded map[string]StartupStep // failed Degraded steps by token (the first step to record it)
 }
 
 // NewStartup builds a table from steps and attaches it to reg (nil reg keeps
@@ -79,7 +79,7 @@ type Startup struct {
 // Token, a Degraded step without a valid Token (the grammar of a Reason) or a
 // Class that is neither is an error and builds nothing.
 func NewStartup(reg *Registry, log *slog.Logger, steps ...StartupStep) (*Startup, error) {
-	s := &Startup{reg: reg, log: log, steps: map[string]StartupStep{}, degraded: map[string]struct{}{}}
+	s := &Startup{reg: reg, log: log, steps: map[string]StartupStep{}, degraded: map[string]StartupStep{}}
 	if err := s.Add(steps...); err != nil {
 		return nil, err
 	}
@@ -87,6 +87,52 @@ func NewStartup(reg *Registry, log *slog.Logger, steps ...StartupStep) (*Startup
 		reg.setStartup(true, nil)
 	}
 	return s, nil
+}
+
+// Attach attaches the table to reg when it was built without one: a table that
+// must exist before the registry does (the kernel builds its table before P0,
+// whose state-directory step is a row, and the registry at P4c). From here reg
+// is not ready, with core.kernel:starting, until Complete, and every Degraded
+// step that already failed is reported on it as Run reports one. It is an
+// error when the table already has a registry or reg is nil; nothing changes
+// then.
+func (s *Startup) Attach(ctx context.Context, reg *Registry) error {
+	if reg == nil {
+		return errors.New("health: Startup.Attach needs a registry")
+	}
+	s.mu.Lock()
+	if s.reg != nil {
+		s.mu.Unlock()
+		return errors.New("health: startup table is already attached to a registry")
+	}
+	s.reg = reg
+	failed := make([]StartupStep, 0, len(s.degraded))
+	for _, st := range s.degraded {
+		failed = append(failed, st)
+	}
+	s.mu.Unlock()
+	slices.SortFunc(failed, func(a, b StartupStep) int { return strings.Compare(a.Token, b.Token) })
+	reg.setStartup(true, nil)
+	for _, st := range failed {
+		s.markDegraded(ctx, st)
+	}
+	return nil
+}
+
+// stepExtenderKey carries the start-time extension Run asks for before a step.
+type stepExtenderKey struct{}
+
+// WithStepExtender returns ctx carrying extend, which Run calls with the step's
+// name immediately before it runs the step: the per-step start-timeout
+// extension of 05-health §5H.3.4 (a module passes its Deps.ExtendStart). It
+// travels with the call, not the table, because one table serves several
+// owners: the kernel runs a core row under its own extension and a module the
+// rows it runs under the module's. A nil extend leaves ctx as it is.
+func WithStepExtender(ctx context.Context, extend func(step string)) context.Context {
+	if extend == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, stepExtenderKey{}, extend)
 }
 
 // Add adds rows to the table (a module's Registrar.StartupSteps), all or none.
@@ -157,10 +203,16 @@ func (s *Startup) Run(ctx context.Context, name string, fn func(context.Context)
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownStep, name)
 	}
+	if extend, ok := ctx.Value(stepExtenderKey{}).(func(string)); ok {
+		extend(name)
+	}
 	err := fn(ctx)
 	if err == nil {
-		if st.Class == Degraded && s.reg != nil {
-			s.reg.metrics.recordStartup(st.Name, false)
+		s.mu.Lock()
+		reg := s.reg
+		s.mu.Unlock()
+		if st.Class == Degraded && reg != nil {
+			reg.metrics.recordStartup(st.Name, false)
 		}
 		return nil
 	}
@@ -177,23 +229,26 @@ func (s *Startup) Run(ctx context.Context, name string, fn func(context.Context)
 // markDegraded records st's token and reports its component.
 func (s *Startup) markDegraded(ctx context.Context, st StartupStep) {
 	s.mu.Lock()
-	s.degraded[st.Token] = struct{}{}
+	if _, seen := s.degraded[st.Token]; !seen {
+		s.degraded[st.Token] = st
+	}
 	tokens := s.tokensLocked()
+	reg := s.reg
 	s.mu.Unlock()
-	if s.reg == nil {
+	if reg == nil {
 		return
 	}
-	s.reg.metrics.recordStartup(st.Name, true)
+	reg.metrics.recordStartup(st.Name, true)
 	id := ComponentID(degradedComponentPrefix + st.Token)
 	res := Result{Status: StatusDegraded, Reason: st.Token, Detail: "startup step " + st.Name + " failed"}
 	// Two steps may share a token, so the component may already exist: that
 	// answer is expected and report below sets its result. Any other refusal
 	// (an invalid token) is logged, not swallowed.
-	if _, err := s.reg.Register(Check{ID: id, Title: "Startup step " + st.Name}); err != nil && !errors.Is(err, ErrComponentExists) && s.log != nil {
+	if _, err := reg.Register(Check{ID: id, Title: "Startup step " + st.Name}); err != nil && !errors.Is(err, ErrComponentExists) && s.log != nil {
 		s.log.ErrorContext(ctx, "startup degraded component not registered", "step", st.Name, "token", st.Token, "err", err)
 	}
-	s.reg.report(id, res)
-	s.reg.setStartupTokens(tokens)
+	reg.report(id, res)
+	reg.setStartupTokens(tokens)
 }
 
 // Degraded is the tokens of the Degraded steps that failed, sorted and without
@@ -217,10 +272,13 @@ func (s *Startup) tokensLocked() []string {
 // core.kernel:starting. The kernel calls it once the last Fatal step has
 // succeeded and the listeners are up.
 func (s *Startup) Complete() {
-	if s.reg == nil {
+	s.mu.Lock()
+	reg := s.reg
+	s.mu.Unlock()
+	if reg == nil {
 		return
 	}
-	s.reg.setStartupPending(false)
+	reg.setStartupPending(false)
 }
 
 // CoreStartupSteps is the core rows of the startup table (the steps core runs

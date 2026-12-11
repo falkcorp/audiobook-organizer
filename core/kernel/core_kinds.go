@@ -12,7 +12,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/falkcorp/mediacore/internal/executor"
@@ -34,15 +33,15 @@ const coreModuleID module.ID = "core"
 // the census is kept (storage keeps the constant unexported).
 const storageKeyspaceOwner storage.Owner = "core/storage"
 
-// InterimBackends are the three late-owner kinds' backends (05-tasks 5T.8.2):
+// InterimBackends are the two late-owner kinds' backends (05-tasks 5T.8.2):
 // each kind is registered over its backend only when the app supplies one, so
-// an app with no provider holds, no AI batch jobs or no diagnostics export
-// registers none of the three. F7 and F8 move each backend into its owner and
-// delete the field. app.InterimBackends mirrors it.
+// an app with no provider holds or no AI batch jobs registers neither. F7
+// moves each backend into its owner and deletes the field (F8-04a moved
+// core.diagnostics.export onto its native body, diagnosticsDefinitions).
+// app.InterimBackends mirrors it.
 type InterimBackends struct {
-	Holds  providerhttp.InterimHolds // core.integrations.release-holds
-	Poll   ai.InterimPoll            // core.ai.batch-poll
-	Export diagnostics.InterimExport // core.diagnostics.export
+	Holds providerhttp.InterimHolds // core.integrations.release-holds
+	Poll  ai.InterimPoll            // core.ai.batch-poll
 }
 
 // tasksFlipOn is the one predicate of the F5 tasks switch (Config.TasksBoot):
@@ -76,42 +75,54 @@ func (k *Kernel) taskEntries() []*entry {
 // failing here is better than a switch that silently does nothing (fail closed).
 // Describe opens no store and does not call it (boot runs it at P6 only for a real boot).
 func (k *Kernel) registerCoreKinds(ctx context.Context) error {
-	if !k.tasksFlipOn() {
+	events := k.eventsTaskDefinitions()
+	if !k.tasksFlipOn() && len(events) == 0 {
 		return nil
 	}
 	if k.tasks == nil || k.store == nil || k.store.db == nil {
-		return fmt.Errorf("kernel: the tasks switch is on and no store is open (core.storage.path is not set: kernel.Config.StoragePath)")
+		return fmt.Errorf("kernel: the tasks switch or the events flip is on and no store is open (core.storage.path is not set: kernel.Config.StoragePath)")
 	}
-	cfg, err := k.coreConfig()
-	if err != nil {
-		return err
-	}
-	sks, ok := k.store.db.Keyspace(storageKeyspaceOwner)
-	if !ok {
-		return fmt.Errorf("kernel: tasks: the store has no %s keyspace", storageKeyspaceOwner)
-	}
-	lks, ok := k.store.db.Keyspace(logjournal.Owner)
-	if !ok {
-		return fmt.Errorf("kernel: tasks: the store has no %s keyspace", logjournal.Owner)
-	}
-	k.journal = &kernelJournal{store: logjournal.New(lks)}
-	now := bootClock(ctx)
-	admin := k.store.db.Admin()
-	defs := []tasks.Definition{
-		storagetasks.CompactTask(admin, storagetasks.Options{Now: now}),
-		storagetasks.CensusTask(admin, storagetasks.NewCensusStore(sks), storagetasks.Options{Now: now}),
-		executor.PruneDefinition(k.tasks.stores.Runs, func() time.Duration { return cfg.tasks.Get().HistoryRetention.Std() }, now),
-		logjournal.PruneDefinition(k.journal.store, func() logjournal.Settings { return *cfg.journal.Get() }, now),
-	}
-	defs = append(defs, k.windowDefinitions(cfg)...)
-	if b := k.cfg.Interim.Holds; b != nil {
-		defs = append(defs, providerhttp.ReleaseHoldsTask(b))
-	}
-	if b := k.cfg.Interim.Poll; b != nil {
-		defs = append(defs, ai.BatchPollTask(b))
-	}
-	if b := k.cfg.Interim.Export; b != nil {
-		defs = append(defs, diagnostics.ExportTask(b))
+	// The events flip's kinds come first (the relay), then the tasks switch's.
+	defs := events
+	if k.tasksFlipOn() {
+		cfg, err := k.coreConfig()
+		if err != nil {
+			return err
+		}
+		sks, ok := k.store.db.Keyspace(storageKeyspaceOwner)
+		if !ok {
+			return fmt.Errorf("kernel: tasks: the store has no %s keyspace", storageKeyspaceOwner)
+		}
+		lks, ok := k.store.db.Keyspace(logjournal.Owner)
+		if !ok {
+			return fmt.Errorf("kernel: tasks: the store has no %s keyspace", logjournal.Owner)
+		}
+		k.journal = &kernelJournal{store: logjournal.New(lks)}
+		now := bootClock(ctx)
+		admin := k.store.db.Admin()
+		defs = append(defs,
+			storagetasks.CompactTask(admin, storagetasks.Options{Now: now}),
+			storagetasks.CensusTask(admin, storagetasks.NewCensusStore(sks), storagetasks.Options{Now: now}),
+			executor.PruneDefinition(k.tasks.stores.Runs, func() time.Duration { return cfg.tasks.Get().HistoryRetention.Std() }, now),
+			logjournal.PruneDefinition(k.journal.store, func() logjournal.Settings { return *cfg.journal.Get() }, now),
+		)
+		defs = append(defs, k.windowDefinitions(cfg)...)
+		if b := k.cfg.Interim.Holds; b != nil {
+			defs = append(defs, providerhttp.ReleaseHoldsTask(b))
+		}
+		if b := k.cfg.Interim.Poll; b != nil {
+			defs = append(defs, ai.BatchPollTask(b))
+		}
+		// core.diagnostics.export over the native exporter and
+		// core.diagnostics.prune (diagnostics_wire.go), with the identity boot.
+		diag, err := k.diagnosticsDefinitions(ctx)
+		if err != nil {
+			return err
+		}
+		defs = append(defs, diag...)
+		// core.backup.{create,verify,prune,stage-restore} over the service
+		// buildBackup built (the backup switch); none without it.
+		defs = append(defs, backupTaskDefinitions(k.backup)...)
 	}
 
 	r := module.NewRegistrar(module.RegistrarConfig{Context: ctx, Deps: module.Deps{Module: coreModuleID}})

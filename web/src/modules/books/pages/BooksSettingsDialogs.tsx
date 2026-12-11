@@ -239,7 +239,7 @@ export function BooksSettingsDialogs() {
             current database is moved aside, not deleted.
           </Alert>
           <Typography variant="body2" gutterBottom>
-            Restore from <strong>{restoreTarget?.filename || 'selected backup'}</strong>?
+            Restore from <strong>{restoreTarget?.name || 'selected backup'}</strong>?
           </Typography>
           <FormControlLabel
             control={
@@ -266,7 +266,7 @@ export function BooksSettingsDialogs() {
         <DialogTitle>Delete Backup</DialogTitle>
         <DialogContent>
           <Typography variant="body2">
-            Delete <strong>{deleteBackupTarget?.filename || 'this backup'}</strong>?
+            Delete <strong>{deleteBackupTarget?.name || 'this backup'}</strong>?
           </Typography>
         </DialogContent>
         <DialogActions>

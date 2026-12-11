@@ -23,12 +23,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/auth/password"
 	coreconfig "github.com/falkcorp/mediacore/config"
@@ -659,7 +659,7 @@ func legacyArchive(t *testing.T) string {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	info, err := backup.CreateBackup(src, "pebble", backup.BackupConfig{BackupDir: t.TempDir(), MaxBackups: 1})
+	info, err := legacybackup.CreateBackup(src, "pebble", legacybackup.BackupConfig{BackupDir: t.TempDir(), MaxBackups: 1})
 	if err != nil {
 		t.Fatalf("archive: %v", err)
 	}

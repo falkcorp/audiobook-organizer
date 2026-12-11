@@ -559,6 +559,80 @@ type sectionWriter struct {
 	st      *build
 	section string
 	open    bool // a JSONL sink is open
+	// perm is the section's declared Perm and extra the permissions the
+	// section added with RequireOnDownload, in call order, once each.
+	perm  rbac.Requirement
+	extra []rbac.Permission
+}
+
+// DownloadRequirer is what the Writer a bundle hands a section also
+// implements: it records permissions the section's content depends on, which
+// the download re-checks beside the section's Perm (RequireOnDownload).
+type DownloadRequirer interface {
+	RequireOnDownload(perms ...rbac.Permission) error
+}
+
+// ErrNoDownloadRequirement is RequireOnDownload's refusal: the writer cannot
+// record a requirement, a permission is empty, or the section's Perm is not one
+// a permission can be added to (AnyOf).
+var ErrNoDownloadRequirement = errors.New("diagnostics: the section's download requirement cannot be recorded")
+
+// RequireOnDownload records on w that what the section wrote depends on the
+// viewer holding every one of perms: a section that narrowed its rows to what
+// the run's viewer may read records the permissions the narrowing read as
+// held. The manifest then records the section's requirement as its Perm AND
+// every one of perms, so the download (Bundle.Stream) serves the section only
+// to a downloader who holds them all at download time, and a bundle built for
+// a wider reader is never served whole to a narrower one. It only ever
+// narrows who may download the section.
+//
+// It fails closed: a Writer that is not the bundle's, an empty permission or
+// a section whose Perm is AnyOf (to which a permission cannot be added and
+// still mean "and") is ErrNoDownloadRequirement, and the section should fail
+// rather than write what it narrowed.
+func RequireOnDownload(w Writer, perms ...rbac.Permission) error {
+	r, ok := w.(DownloadRequirer)
+	if !ok {
+		return ErrNoDownloadRequirement
+	}
+	return r.RequireOnDownload(perms...)
+}
+
+// RequireOnDownload implements DownloadRequirer.
+func (w *sectionWriter) RequireOnDownload(perms ...rbac.Permission) error {
+	switch w.perm.Kind() {
+	case rbac.KindAllOf, rbac.KindPublic, rbac.KindAuthenticated:
+	default:
+		return fmt.Errorf("%w: section %s's Perm is %v", ErrNoDownloadRequirement, w.section, w.perm.Kind())
+	}
+	if slices.Contains(perms, "") {
+		return fmt.Errorf("%w: an empty permission", ErrNoDownloadRequirement)
+	}
+	for _, p := range perms {
+		if !slices.Contains(w.extra, p) {
+			w.extra = append(w.extra, p)
+		}
+	}
+	return nil
+}
+
+// recorded is the requirement the manifest records for the section: its Perm,
+// and with RequireOnDownload's permissions, all_of the Perm's scopes and them.
+func (w *sectionWriter) recorded() PermSpec {
+	spec := specOf(w.perm)
+	if len(w.extra) == 0 {
+		return spec
+	}
+	out := PermSpec{Kind: "all_of"}
+	if spec.Kind == "all_of" {
+		out.Perms = slices.Clone(spec.Perms)
+	}
+	for _, p := range w.extra {
+		if !slices.Contains(out.Perms, string(p)) {
+			out.Perms = append(out.Perms, string(p))
+		}
+	}
+	return out
 }
 
 // entry starts the zip entry <section>/<name>.

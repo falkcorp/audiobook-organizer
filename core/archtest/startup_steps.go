@@ -32,7 +32,7 @@ const healthPath = mediacorePath + "/health"
 // A Run call is recognised by its receiver: an identifier declared as
 // *health.Startup (or assigned from health.NewStartup) in the enclosing
 // function or at package level, or a field declared as one in a struct of the
-// package. It is a syntactic scan, as internal/startup's is; a Startup reached
+// package. It is a syntactic scan, as internal/books' guard is; a Startup reached
 // through a helper's return value is not tracked, and the guard's own tests
 // pin what it does see. Test files are not scanned.
 func StartupSteps(t testing.TB, table []string, pkgs ...string) {

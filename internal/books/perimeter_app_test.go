@@ -69,7 +69,7 @@ func TestPerimeter_ThroughTheRunningApp(t *testing.T) {
 		{name: "/api redirect", path: "/api/audiobooks"},
 		{name: "legacy 404, gzip, same origin", path: "/api/v1/riddler-unrouted", header: gzipSame},
 		{name: "core group, gzip, same origin", path: "/api/core/v1/riddler", header: gzipSame, coreBody: true},
-		{name: "routed, gzip, same origin", path: "/api/v1/health", header: gzipSame,
+		{name: "routed, gzip, same origin", path: "/health", header: gzipSame,
 			gzip: true, vary: []string{"Origin", "Accept-Encoding"},
 			// /health answers in httputil's {"data": {...}} envelope and stamps
 			// the second it answered in (data.timestamp); the two requests can
@@ -203,10 +203,13 @@ func readableBody(h http.Header, b []byte) string {
 // stream holds its connection busy, so the listener's graceful drain would
 // wait on it until core.shutdown.http_drain (10s) ran out. The stop ends the
 // streams first (R1Listener.Shutdown's pre-drain step: endStreamsOnShutdown
-// for /api/events). With the App running as serve runs it, each open stream
-// must reach EOF well inside the drain once Run is cancelled. The tasks flip
-// (F5-18 step 5) deleted the v2 operations stream and the v3 ops stream, and
-// core's task routes serve no stream, so /api/events is the one left.
+// for HEAD's streams). The tasks flip (F5-18 step 5) deleted the v2
+// operations stream and the v3 ops stream, and the events flip (F6-03)
+// deleted /api/events, so core's own stream, /api/core/v1/events, is the one
+// left. It is ended by the realtime hub's Close, which the listener runs when
+// its shutdown begins (httpapi.ListenOptions.OnShutdown). With the App
+// running as serve runs it, each open stream must reach EOF well inside the
+// drain once Run is cancelled.
 func TestStop_EventStreamsEndBeforeTheDrain(t *testing.T) {
 	r := runComposed(t)
 	const drain = 10 * time.Second // core.shutdown.http_drain's default
@@ -218,7 +221,7 @@ func TestStop_EventStreamsEndBeforeTheDrain(t *testing.T) {
 		at   time.Time
 		err  error
 	}
-	paths := []string{"/api/events"}
+	paths := []string{"/api/core/v1/events"}
 	done := make(chan ended, len(paths))
 	for _, p := range paths {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*drain)

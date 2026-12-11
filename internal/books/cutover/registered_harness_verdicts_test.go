@@ -44,7 +44,9 @@ import (
 // direction: a fix that makes a cell match R0 again must delete its row.
 //
 // A core-native key (corekey:...) is held to its abk_ twin's verdict: it mismatches
-// exactly where its twin does, and the row lists the twin only.
+// exactly where its twin does, and the row lists the twin only. The exception is a
+// route whose permission a core-minted key can lack while its imported twin holds it
+// ambiently (GET /metrics, core:metrics.read): that row names the corekey cells.
 //
 // The routes the flip deletes (registeredDeletedAtFlip) are not swept: no pattern
 // matches them, so a 404 would read as the letter A and compare nothing. They are
@@ -70,8 +72,6 @@ type verdictRow struct {
 }
 
 var verdictRows = []verdictRow{
-	{Method: "POST", Route: "/api/v1/backup/restore", Class: classKnown, Principals: []string{"session:admin", "session:custom-all"},
-		Why: "F4-08 S1: the API restore is refused to every caller while no owner is set (403 operator_only_until_owner_set, from the handler); HEAD admitted a session holding settings.manage to the handler"},
 	{Method: "DELETE", Route: "/api/v1/audiobooks/:id/status", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "DELETE", Route: "/api/v1/auth/api-keys/:id", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
@@ -83,8 +83,6 @@ var verdictRows = []verdictRow{
 	{Method: "DELETE", Route: "/api/v1/playlists/:id", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "DELETE", Route: "/api/v1/playlists/:id/books/:bookID", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
-		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
-	{Method: "GET", Route: "/api/events", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "GET", Route: "/api/v1/audiobooks/:id/position", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
@@ -110,6 +108,8 @@ var verdictRows = []verdictRow{
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "GET", Route: "/metrics", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
+	{Method: "GET", Route: "/metrics", Class: classKnown, Principals: []string{"corekey:admin:settings", "corekey:admin:users", "corekey:admin:view", "corekey:custom-all:empty", "corekey:custom-all:every", "corekey:custom-subset:empty", "corekey:editor:empty", "corekey:editor:every", "corekey:editor:view", "corekey:viewer:empty", "corekey:viewer:every", "corekey:viewer:view"},
+		Why: "F8-04a brief, blocker 10: the kernel /metrics mount requires core:metrics.read, which a core-minted key holds only when minted with it (its imported abk_ twin keeps the ambient scope); the prod scrape key's scope is an owner check at deploy"},
 	{Method: "PATCH", Route: "/api/v1/audiobooks/:id/status", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "PATCH", Route: "/api/v1/books/:id/status", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
@@ -152,7 +152,6 @@ var verdictRows = []verdictRow{
 	{Method: "POST", Route: "/api/v1/auth/api-keys/:id/rotate", Class: classKnown, Principals: registeredRetiredRotate.rows[0].who,
 		Why: "retired stub: 410 to every caller once the credential guard is gone (approved reach contract 11-22; R0's 403 was HEAD's credential guard in front of the 410; nothing is minted); the oracle's registeredRetiredRotate holds the same 35 cells"},
 	{Method: "POST", Route: "/api/v1/update/apply", Class: classKnown, Principals: []string{"session:admin"}, Why: updateApplyStateWhy},
-	{Method: "POST", Route: "/api/v1/diagnostics/export", Class: classKnown, Principals: []string{Authoff}, Why: authOffExportRefusedWhy},
 }
 
 // authOffTightening is a route that R0 recorded as open to the auth-off principal and
@@ -488,11 +487,11 @@ func deletedAtFlip(method, route string) bool {
 // TestRegisteredHarness_DeletedRoutesAreNotRegistered holds the routes the sweep
 // skips (registeredDeletedAtFlip) to what the flip does with them: no registered
 // pattern matches them on either boot, and every principal of the boot is answered
-// 404 with no session cookie. A route re-mounted under identity fails here by name,
+// the listed status (404, or 301 for GET /api/events) with no session cookie. A route re-mounted under identity fails here by name,
 // without the oracle's full sweep.
 func TestRegisteredHarness_DeletedRoutesAreNotRegistered(t *testing.T) {
-	if len(registeredDeletedAtFlip) != 2+32 {
-		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3 and the 32 of the tasks flip", len(registeredDeletedAtFlip))
+	if len(registeredDeletedAtFlip) != 2+32+1+4+2 {
+		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3, the 32 of the tasks flip, F6-03's GET /api/events, the 4 of the backup flip and the 2 of the diagnostics flip", len(registeredDeletedAtFlip))
 	}
 	for _, boot := range []struct {
 		name    string

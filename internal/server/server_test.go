@@ -33,7 +33,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oklog/ulid/v2"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -71,7 +70,7 @@ func newTestServer(t testing.TB, store database.Store) *Server {
 func attachTestMetrics(t testing.TB, s *Server) *prometheus.Registry {
 	t.Helper()
 	reg := prometheus.NewRegistry()
-	if err := s.AttachMetrics(reg, reg, promhttp.HandlerFor(reg, promhttp.HandlerOpts{})); err != nil {
+	if err := s.AttachMetrics(reg, reg); err != nil {
 		t.Fatalf("attach a test metrics registry: %v", err)
 	}
 	return reg
@@ -87,20 +86,11 @@ func attachTestMetrics(t testing.TB, s *Server) *prometheus.Registry {
 // and the package took 585s. On an in-memory FS the same work costs 0.01s and
 // the package takes 42s. See database.NewPebbleStoreInMemory for the profile.
 //
-// If your test needs the database to exist as bytes on disk — it copies, backs
-// up, or re-opens the DB by path — use setupTestServerRealFS instead.
+// A test that needs the database to exist as bytes on disk (it copies or
+// re-opens the DB by path) builds its own store with database.NewPebbleStore
+// and uses setupTestServerWithStore. The real-FS variant of this helper went
+// with the gin backup handlers' tests, its last callers (F8-04a).
 func setupTestServer(t *testing.T) (*Server, func()) {
-	return setupTestServerFS(t, true)
-}
-
-// setupTestServerRealFS builds a test server whose database is real files on
-// disk. Only for tests that operate on those files directly; everything else
-// should use setupTestServer, which is ~150x faster to construct.
-func setupTestServerRealFS(t *testing.T) (*Server, func()) {
-	return setupTestServerFS(t, false)
-}
-
-func setupTestServerFS(t *testing.T, inMemory bool) (*Server, func()) {
 	// Set Gin to test mode
 	gin.SetMode(gin.TestMode)
 
@@ -123,12 +113,7 @@ func setupTestServerFS(t *testing.T, inMemory bool) (*Server, func()) {
 	})
 
 	// Initialize database
-	var store *database.PebbleStore
-	if inMemory {
-		store, err = database.NewPebbleStoreInMemory(config.Get().DatabasePath)
-	} else {
-		store, err = database.NewPebbleStore(config.Get().DatabasePath)
-	}
+	store, err := database.NewPebbleStoreInMemory(config.Get().DatabasePath)
 	require.NoError(t, err)
 	// Wait for the async memdb warmup: the fail-closed reads (BookFilesAtPath,
 	// BookFilesWithHash, ...) refuse until it is serving, and a purge with
@@ -266,7 +251,7 @@ func TestHealthCheck(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	for _, path := range []string{"/api/health", "/api/v1/health"} {
+	for _, path := range []string{"/health"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		w := httptest.NewRecorder()
 
@@ -694,26 +679,6 @@ func TestGetConfig(t *testing.T) {
 	assert.True(t, ok, "log_level is a key of the View")
 }
 
-// TestListBackups tests listing backups
-func TestListBackups(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/backup/list", nil)
-	w := httptest.NewRecorder()
-
-	server.router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-
-	var wrapper struct {
-		Data map[string]any `json:"data"`
-	}
-	err := json.Unmarshal(w.Body.Bytes(), &wrapper)
-	require.NoError(t, err)
-	assert.NotNil(t, wrapper.Data["backups"])
-}
-
 // TestBatchUpdateMetadata tests batch metadata updates
 func TestBatchUpdateMetadata(t *testing.T) {
 	server, cleanup := setupTestServer(t)
@@ -834,10 +799,10 @@ func TestCORSPreflight(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	req := httptest.NewRequest(http.MethodOptions, "/api/health", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/health", nil)
 	w := httptest.NewRecorder()
 
-	_, h := stagesOver(t, server.router, httpapi.Deps{}, httpapi.LegacyRoute{Method: http.MethodGet, GinPath: "/api/health", Perm: rbac.Public, Public: true})
+	_, h := stagesOver(t, server.router, httpapi.Deps{}, httpapi.LegacyRoute{Method: http.MethodGet, GinPath: "/health", Perm: rbac.Public, Public: true})
 	h.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusNoContent, w.Code)
@@ -885,7 +850,7 @@ func BenchmarkHealthCheck(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		req := httptest.NewRequest(http.MethodGet, "/health", nil)
 		w := httptest.NewRecorder()
 		server.router.ServeHTTP(w, req)
 	}
@@ -911,7 +876,7 @@ func TestEndToEndWorkflow(t *testing.T) {
 
 	// Step 1: Check health
 	t.Run("check health", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		req := httptest.NewRequest(http.MethodGet, "/health", nil)
 		w := httptest.NewRecorder()
 		server.router.ServeHTTP(w, req)
 		assert.Equal(t, http.StatusOK, w.Code)
@@ -941,13 +906,6 @@ func TestEndToEndWorkflow(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 	})
 
-	// Step 5: List backups
-	t.Run("list backups", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/backup/list", nil)
-		w := httptest.NewRecorder()
-		server.router.ServeHTTP(w, req)
-		assert.Equal(t, http.StatusOK, w.Code)
-	})
 }
 
 // TestResponseTimes tests that endpoints respond within acceptable time
@@ -959,7 +917,7 @@ func TestResponseTimes(t *testing.T) {
 		method string
 		path   string
 	}{
-		{http.MethodGet, "/api/health"},
+		{http.MethodGet, "/health"},
 		{http.MethodGet, "/api/v1/audiobooks"},
 		{http.MethodGet, "/api/v1/authors"},
 		{http.MethodGet, "/api/v1/series"},

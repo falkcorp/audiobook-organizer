@@ -6,14 +6,19 @@
 package kernel
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
+	"path/filepath"
+	"time"
 
 	"github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/health/diagnostics"
+	"github.com/falkcorp/mediacore/health/sysinfo"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/internal/healthhttp"
 	"github.com/falkcorp/mediacore/rbac"
@@ -22,11 +27,11 @@ import (
 
 // The kernel's diagnostics adapters (seams.d/F8-03.md, "Follow-ups for
 // F8-04" items 4 and 5): what diagnostics.Config and healthhttp.Deps take from
-// the kernel's services. They are dark: nothing in boot builds them until the
-// F8-04 fold mounts healthhttp and builds the Exporter. Each takes its
-// service through a one-method seam, so this file adds no Kernel field and
-// the fold passes the real services (auth.Service, rbac.Service, the
-// executor, the RunStore, the router).
+// the kernel's services, and the wiring F8-04a added below them, which builds
+// the exporter and hands the health routes their collaborators. Each adapter
+// takes its service through a one-method seam, so the boot passes the real
+// services (auth.Service, rbac.Service, the executor, the RunStore, the
+// router).
 
 // diagnosticsUsers is the auth.Service method ViewerFor reads.
 type diagnosticsUsers interface {
@@ -215,4 +220,198 @@ func diagnosticsRoutePatterns(r routeLister) func() []string {
 		}
 		return out
 	}
+}
+
+// kernelDiagnostics is core.diagnostics as the boot wired it (F8-04a):
+// core.diagnostics.dir, which the exporter writes, the download route reads
+// and core.diagnostics.prune empties (opened on first use, never by the boot:
+// a boot writes nothing past its boot filesystem, COR10-7), the live section,
+// and the exporter, built at P6 once the modules registered their sections.
+type kernelDiagnostics struct {
+	dir      *diagnostics.Dir
+	settings *config.Handle[diagnosticsSettings]
+	exp      *diagnostics.Exporter
+}
+
+// retention is core.diagnostics.retention, read on every call (the download
+// and the prune read the live value).
+func (d *kernelDiagnostics) retention() time.Duration { return d.settings.Get().Retention.Std() }
+
+// diagnosticsDir resolves core.diagnostics.dir: an absolute value as is,
+// otherwise against the database's parent directory, as core.backup.dir is
+// (resolveBackupDir), with "diagnostics" for an empty value.
+func diagnosticsDir(configured, dbPath string) string {
+	if filepath.IsAbs(configured) {
+		return configured
+	}
+	dir := cmp.Or(configured, "diagnostics")
+	if dbPath == "" {
+		return dir
+	}
+	return filepath.Join(filepath.Dir(dbPath), dir)
+}
+
+// openDiagnostics resolves core.diagnostics.dir once, for the identity boot's
+// health routes at P5 and the export and prune kinds at P6. It touches nothing
+// on disk: the first export creates the directory (0700).
+// Only a boot with the layered config store has the section to read; every
+// other boot gets an error, and the routes and kinds are not wired.
+func (k *Kernel) openDiagnostics() (*kernelDiagnostics, error) {
+	if k.diag != nil {
+		return k.diag, nil
+	}
+	if k.cfgBoot == nil {
+		return nil, errors.New("kernel: diagnostics: the config store is not built")
+	}
+	h, ok := handleOf[diagnosticsSettings](k.cfgBoot.handles)
+	if !ok {
+		return nil, errors.New("kernel: diagnostics: the core.diagnostics section is not registered")
+	}
+	dir := diagnostics.NewDir(diagnosticsDir(h.Get().Dir, k.cfg.StoragePath))
+	k.diag = &kernelDiagnostics{dir: dir, settings: h}
+	return k.diag, nil
+}
+
+// closeDiagnostics releases the directory handle; a no-op when none was
+// opened.
+func (k *Kernel) closeDiagnostics() error {
+	if k.diag == nil {
+		return nil
+	}
+	return k.diag.dir.Close()
+}
+
+// diagnosticsRoots are the app's library roots (Config.DiagnosticsRoots),
+// which the bundle and the health route's detail text write as
+// "<root:NAME>"; nil, which writes every location "<path>", when the app
+// names none.
+func (k *Kernel) diagnosticsRoots() []diagnostics.PathRoot {
+	if k.cfg.DiagnosticsRoots == nil {
+		return nil
+	}
+	return k.cfg.DiagnosticsRoots()
+}
+
+// diagnosticsDefinitions are core.diagnostics.export over the native exporter
+// and core.diagnostics.prune, registered by registerCoreKinds at P6 when the
+// app declared the identity boot: the exporter resolves the run's actor
+// through auth and rbac (diagnosticsViewerFor), which only that boot builds.
+// The exporter's sections are core's and then the enabled modules'
+// (Registrar.Diagnostics), so it is built here, after the modules registered.
+// Any problem fails the boot: a boot that mounts the diagnostics routes and
+// cannot build what they start is not one to serve.
+func (k *Kernel) diagnosticsDefinitions(ctx context.Context) ([]tasks.Definition, error) {
+	if !k.identityBootDeclared() {
+		return nil, nil
+	}
+	if k.ident == nil || k.ident.svc.Auth == nil || k.ident.svc.RBAC == nil {
+		return nil, errors.New("kernel: diagnostics: the identity services are not built (P5 has not run)")
+	}
+	d, err := k.openDiagnostics()
+	if err != nil {
+		return nil, err
+	}
+	var contrib []diagnostics.Contributor
+	for _, e := range k.entries {
+		if e.enabled && len(e.rec.Diagnostics) > 0 {
+			contrib = append(contrib, moduleSections(e.rec.Diagnostics))
+		}
+	}
+	cfg := diagnostics.Config{
+		Root:          d.dir,
+		ViewerFor:     diagnosticsViewerFor(k.ident.svc.Auth, k.ident.svc.RBAC),
+		Sources:       k.diagnosticsSources(),
+		Contributors:  contrib,
+		Redactor:      k.redactor,
+		Roots:         k.diagnosticsRoots(),
+		RoutePatterns: diagnosticsRoutePatterns(k.router),
+		Now:           bootClock(ctx),
+		App:           k.cfg.AppID,
+		Version:       k.cfg.Version,
+		MaxFileBytes:  int64(d.settings.Get().MaxFileBytes),
+	}
+	if k.healthMx != nil {
+		cfg.Metrics = k.healthMx
+	}
+	exp, err := diagnostics.New(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("kernel: diagnostics: %w", err)
+	}
+	d.exp = exp
+	return []tasks.Definition{
+		diagnostics.ExportTask(exp),
+		diagnostics.PruneTask(d.dir, d.retention, bootClock(ctx)),
+	}, nil
+}
+
+// moduleSections is one module's Registrar.Diagnostics sections as the
+// exporter's Contributor.
+type moduleSections []diagnostics.Section
+
+func (m moduleSections) Sections() []diagnostics.Section { return m }
+
+// diagnosticsSources are core's own sections the kernel can feed today: the
+// host and process facts (core.system) and the health snapshot with its
+// detail (core.health). The rest of 5H.3.5's core sections (config, tasks,
+// storage, outbox, logs, metrics) have no producer yet and are left out (a
+// nil source drops its section).
+func (k *Kernel) diagnosticsSources() diagnostics.CoreSources {
+	src := diagnostics.CoreSources{
+		System: func(ctx context.Context, _ diagnostics.Viewer) (any, error) {
+			info := sysinfo.Collect(ctx, nil)
+			info.App = k.cfg.AppID
+			return info, nil
+		},
+	}
+	if reg := k.healthReg; reg != nil {
+		src.Health = func(context.Context, diagnostics.Viewer) (any, error) { return reg.Snapshot(), nil }
+	}
+	return src
+}
+
+// healthDiagnosticsDeps are the diagnostics collaborators of the health
+// routes (healthhttp.Deps), over the directory openDiagnostics opened: the
+// start goes to the executor and the download reads the run store, both
+// resolved when a request arrives (the routes mount at P5, the executor is
+// built at P7), and the retention is the live core.diagnostics.retention. A
+// boot whose directory cannot be opened leaves them unset, which answers 503.
+func (k *Kernel) healthDiagnosticsDeps(d *healthhttp.Deps) error {
+	kd, err := k.openDiagnostics()
+	if err != nil {
+		return err
+	}
+	d.Bundles = kd.dir
+	d.Retention = kd.retention
+	d.Enqueuer = diagnosticsEnqueuer{tasks: lateExportStarter{k: k}}
+	d.Runs = diagnosticsRuns{store: lateRunRecords{k: k}}
+	return nil
+}
+
+// errDiagnosticsNoTasks is a diagnostics start or download on a boot whose
+// tasks switch is off or whose executor was not built: there is nothing to run
+// the export. It is a function so every refusal gets its own value.
+func errDiagnosticsNoTasks() error {
+	return httpapi.Unavailable("diagnostics is not available: the task executor is not running", 5*time.Second)
+}
+
+// lateExportStarter is the executor's Start, resolved per call.
+type lateExportStarter struct{ k *Kernel }
+
+func (s lateExportStarter) Start(ctx context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
+	kt := s.k.tasks
+	if kt == nil || kt.exec == nil || s.k.diag == nil || s.k.diag.exp == nil {
+		return tasks.RunRef{}, errDiagnosticsNoTasks()
+	}
+	return kt.exec.Start(ctx, kind, req)
+}
+
+// lateRunRecords is the run store's Get, resolved per call.
+type lateRunRecords struct{ k *Kernel }
+
+func (s lateRunRecords) Get(ctx context.Context, id tasks.RunID) (tasks.RunRecord, error) {
+	kt := s.k.tasks
+	if kt == nil || kt.stores.Runs == nil {
+		return tasks.RunRecord{}, errDiagnosticsNoTasks()
+	}
+	return kt.stores.Runs.Get(ctx, id)
 }

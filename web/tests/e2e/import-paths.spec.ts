@@ -4,7 +4,7 @@
 // last-edited: 2026-09-25
 
 import { test, expect } from '@playwright/test';
-import { setupMockApi, signedInAdminAuth } from './utils/test-helpers';
+import { HEALTH_URL, setupMockApi, signedInAdminAuth } from './utils/test-helpers';
 import { paths } from './utils/paths';
 
 test.describe('Import paths workflows', () => {
@@ -89,7 +89,7 @@ test.describe('Import paths workflows', () => {
       });
     });
 
-    await page.route('**/api/v1/health', (route) => {
+    await page.route(HEALTH_URL, (route) => {
       route.fulfill({ status: 200, body: JSON.stringify({ status: 'ok' }) });
     });
 

@@ -30,7 +30,7 @@ import (
 func (f *fixture) exporterWith(viewer func(context.Context, tasks.Actor) (diagnostics.Viewer, error), adjust func(*diagnostics.Config)) *diagnostics.Exporter {
 	f.t.Helper()
 	cfg := diagnostics.Config{
-		Root: f.root, ViewerFor: viewer, Metrics: f.sink,
+		Root: diagnostics.DirOf(f.root), ViewerFor: viewer, Metrics: f.sink,
 		Now: func() time.Time { return fixedNow }, App: "gotham-audio", Version: "9.9.9",
 	}
 	adjust(&cfg)

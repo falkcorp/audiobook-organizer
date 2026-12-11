@@ -35,10 +35,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/mediacore/app"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/coretest"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
@@ -399,8 +399,8 @@ func TestABOMetricsGatherNoDuplicate(t *testing.T) {
 	}
 	c := bootComposed(t, false, nil, nil)
 
-	w := c.serve(http.MethodGet, "/api/v1/health", nil)
-	require.Equal(t, http.StatusOK, w.Code, "GET /api/v1/health: %s", w.Body.String())
+	w := c.serve(http.MethodGet, "/health", nil)
+	require.Equal(t, http.StatusOK, w.Code, "GET /health: %s", w.Body.String())
 
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {
@@ -571,14 +571,7 @@ func TestComposedApp_UnmatchedMethodMatchesGin(t *testing.T) {
 					case g.Code == http.StatusUnauthorized && g.Body.String() == ginNeedsPrincipal:
 						// A gin route serves the pair and wants stage 12's principal.
 						siblings++
-						switch {
-						case m == http.MethodDelete && slices.Contains([]string{"/api/v1/backup/create", "/api/v1/backup/list", "/api/v1/backup/restore"}, p):
-							// The backup delete handler reports a missing archive as 500.
-							assert.Equal(t, http.StatusInternalServerError, k.Code, "%s %s", m, p)
-							assert.Contains(t, k.Body.String(), "failed to delete backup", "%s %s", m, p)
-						default:
-							assert.Less(t, k.Code, 500, "%s %s: a gin route serves it, and the App answers %d %s", m, p, k.Code, k.Body.String())
-						}
+						assert.Less(t, k.Code, 500, "%s %s: a gin route serves it, and the App answers %d %s", m, p, k.Code, k.Body.String())
 						assert.NotEqual(t, "application/problem+json", k.Header().Get("Content-Type"),
 							"%s %s: a gin route serves it, and core refused it before gin: %s", m, p, k.Body.String())
 					case m == http.MethodHead && (p == "/api/v1/auth/oauth/riddler/start" || p == "/api/v1/auth/oauth/riddler/callback"):
@@ -853,12 +846,13 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		last = i
 	}
 
-	// Every row of startup.Table is a request, read from the table so a row
-	// added to it is required here without editing this test. The two
-	// exemptions run outside books' composed boot: EnsureSecureStateDir in
-	// serve before the App exists, and http in serve's listener step, which
-	// the kernel's own "run open listener" request covers here.
-	for _, row := range startup.Table {
+	// Every row of the startup table books runs is a request, read from the
+	// rows so a row added to them is required here without editing this test.
+	// The two exemptions are not books' to ask for: EnsureSecureStateDir is
+	// the kernel's P0 (its "boot P0" request above), and http is serve's
+	// listener step, which the kernel's own "run open listener" request
+	// covers here.
+	for _, row := range append(health.CoreStartupSteps(), startupSteps()...) {
 		if row.Name == "EnsureSecureStateDir" || row.Name == "http" {
 			continue
 		}

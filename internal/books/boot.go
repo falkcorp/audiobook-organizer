@@ -6,20 +6,23 @@
 package books
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
+
+	"github.com/falkcorp/mediacore/health"
 )
 
 // books' settings boot (06 §6.4.3 "Health, startup steps and diagnostics",
 // R4-6, COR4-1, MOD4-17): from release R1 the kernel opens the store at P2,
 // and the HEAD steps serve ran over it before app.New run here, in books'
 // Register, over the store core opened: the key guard, the encryption init
-// and config.Validate. Each is Fatal as it was in serve (startup.Table).
+// and config.Validate. Each is a Fatal core row of the App's startup table
+// (health.CoreStartupSteps), as it was in serve's.
 // HEAD's settings load (config.LoadConfigFromDatabase) and its env sync are
 // gone since F3-07: the effective config comes from the core config Facade
 // that installAppConfig binds before this runs. They run in Register, not in
@@ -37,14 +40,15 @@ type settingsStore interface {
 	GetAllImportPaths() ([]database.ImportPath, error)
 }
 
-// bootSettings runs HEAD's pre-server steps over store, through steps, in
-// HEAD's order. stateDir is the secure state directory Options resolved and
+// bootSettings runs HEAD's pre-server steps over store, through the App's
+// startup table (core rows, so they are in it when Register runs), in HEAD's
+// order; ctx carries the step extender (health.WithStepExtender). stateDir is the secure state directory Options resolved and
 // dbPath the store it resolved; the key's legacy location is the store's own
 // directory (legacyKeyDir), the same one StateFiles tells the checkpoint to
 // copy the key from, so the file the boot loads is the file the checkpoint saved.
-func bootSettings(store settingsStore, steps *startup.Steps, stateDir, dbPath string) error {
+func bootSettings(ctx context.Context, store settingsStore, steps *health.Startup, stateDir, dbPath string) error {
 	legacyKeyDir := legacyKeyDir(dbPath)
-	if err := steps.Run("guardAgainstKeyRegeneration", func() error {
+	if err := steps.Run(ctx, "guardAgainstKeyRegeneration", func(context.Context) error {
 		return guardAgainstKeyRegeneration(store, stateDir, legacyKeyDir)
 	}); err != nil {
 		return err
@@ -55,7 +59,7 @@ func bootSettings(store settingsStore, steps *startup.Steps, stateDir, dbPath st
 	// there keeps working. InitEncryption reads it there and logs where to
 	// move it; it never copies the file, and it never generates a
 	// replacement for a key it merely failed to read.
-	if err := steps.Run("initEncryption", func() error {
+	if err := steps.Run(ctx, "initEncryption", func(context.Context) error {
 		if err := initEncryption(stateDir, legacyKeyDir); err != nil {
 			return fmt.Errorf("failed to initialize encryption: %w", err)
 		}
@@ -74,7 +78,7 @@ func bootSettings(store settingsStore, steps *startup.Steps, stateDir, dbPath st
 	}
 	bootLog.Info("configuration: root dir (organize output): %s; OpenAI API key: %s", snap.RootDir, openAIKeyState)
 
-	if err := steps.Run("config.Validate", validateServeConfig); err != nil {
+	if err := steps.Run(ctx, "config.Validate", func(context.Context) error { return validateServeConfig() }); err != nil {
 		return err
 	}
 

@@ -77,7 +77,7 @@ type edge = archtest.Edge
 //
 // Classification rule for packages the table does not name: directory family
 // (internal/plugins/*, internal/maintenance/jobs = 4; internal/server/**,
-// internal/realtime, internal/syncapi = 5; cmd/*, tools/cmd/* = 6), else
+// internal/syncapi = 5; cmd/*, tools/cmd/* = 6), else
 // max(layer of the package's in-module imports) floored at 3, else 0 when it
 // imports no module package. matcher and fingerprint are the table's domain
 // packages that internal/books/store imports; each imports only layer-0
@@ -112,6 +112,7 @@ var layerOf = map[string]int{
 	"internal/books/store/aggtest":     0, // computed: imports no module package
 	"internal/dedup/unified":           0, // computed: imports no module package (the score types and provenance helpers formerly in internal/models)
 	"internal/diagnosis":               0, // computed: imports no module package
+	"internal/diagnostics/dxtest":      0, // computed: imports no module package (core's diagnostics exporter and tasks only; the test bundle builder)
 	"internal/errhandling":             0, // computed: imports no module package
 	"internal/filehash":                0, // computed: imports no module package
 	"internal/fingerprint":             0, // reclassified from domain: imports only internal/audioutil
@@ -145,7 +146,6 @@ var layerOf = map[string]int{
 	"internal/seqnum":                  0, // table: leaf
 	"internal/serverdecode":            0, // computed: imports no module package
 	"internal/serviceregistry":         0, // computed: imports no module package
-	"internal/startup":                 0, // computed: imports no module package
 	"internal/syncapi/conformance":     0, // computed: imports no module package
 	"internal/syncapi/progress":        0, // computed: imports no module package
 	"internal/taskkit":                 0, // computed: imports no module package (core's tasks only; every books task constructor's SetSchedule helper)
@@ -195,7 +195,7 @@ var layerOf = map[string]int{
 	"internal/authority":                3, // computed: max of imports=2, floored at 3
 	"internal/authorjunk":               3, // computed: max of imports=0, floored at 3
 	"internal/authormerge":              3, // computed: max of imports=3 (undo), floored at 3
-	"internal/backup":                   3, // computed: max of imports=0, floored at 3
+	"internal/backup":                   0, // computed: imports no module package (ResolveDir and the codecs, since HEAD's extractor went at F8-04a)
 	"internal/batch":                    3, // computed: max of imports=3, floored at 3
 	"internal/boilerplate":              3, // computed: max of imports=0, floored at 3
 	"internal/bookfileaudio":            3, // computed: max of imports=3, floored at 3
@@ -280,13 +280,13 @@ var layerOf = map[string]int{
 	"internal/plugins/metafetch":          4, // family: internal/plugins/* is jobs
 	"internal/plugins/webhook":            4, // family: internal/plugins/* is jobs
 	"internal/scheduler":                  4, // table: jobs
+	"internal/itunes/service":             4, // computed: max of imports=4, floored at 3
 	"internal/testutil":                   4, // computed: max of imports=4, floored at 3
+	"internal/testutil/legacybackup":      3, // computed: max of imports=3 (internal/backup); HEAD's backup writer, test fixture code since the F8 backup flip
 	"pkg/ops/opstest":                     4, // computed: max of imports=4 (registry); a test harness, imported by tests only
 	"pkg/plugin/sdk":                      4, // computed: max of imports=4, floored at 3
 
 	// Layer 5: transport
-	"internal/itunes/service":                   5, // computed: max of imports=5, floored at 3
-	"internal/realtime":                         5, // table: transport
 	"internal/server":                           5, // family: internal/server/** is transport
 	"internal/server/absauth":                   5, // family: internal/server/** is transport
 	"internal/server/handlers":                  5, // family: internal/server/** is transport
@@ -344,13 +344,11 @@ var layerOf = map[string]int{
 // allowed is the shrink-only list of known wrong-way edges (importer,
 // imported) with a one-line reason. See the package comment for the ratchet.
 var allowed = map[edge]string{
-	{"internal/config", "internal/aidispatch"}:                  "config reaches a package that floors at domain; 07-M1 makes config a leaf",
-	{"internal/config", "internal/backup"}:                      "config reaches a package that floors at domain; 07-M1",
-	{"internal/dedup", "internal/operations/registry"}:          "domain package registers operations itself; move registration into plugins/dedup",
-	{"internal/metadata", "internal/operations/registry"}:       "provider clients import the operations registry; 07-M4",
-	{"internal/plugins/maintenance", "internal/itunes/service"}: "itunes/service imports realtime (transport), so it computes to layer 5",
-	{"internal/reconcile", "internal/operations/registry"}:      "domain package registers operations itself",
-	{"internal/reconcile", "pkg/plugin/sdk"}:                    "pkg/plugin/sdk imports the operations registry, so it computes to layer 4",
+	{"internal/config", "internal/aidispatch"}:             "config reaches a package that floors at domain; 07-M1 makes config a leaf",
+	{"internal/dedup", "internal/operations/registry"}:     "domain package registers operations itself; move registration into plugins/dedup",
+	{"internal/metadata", "internal/operations/registry"}:  "provider clients import the operations registry; 07-M4",
+	{"internal/reconcile", "internal/operations/registry"}: "domain package registers operations itself",
+	{"internal/reconcile", "pkg/plugin/sdk"}:               "pkg/plugin/sdk imports the operations registry, so it computes to layer 4",
 }
 
 // repoRoot walks up from the working directory to the directory holding go.mod.
@@ -534,7 +532,7 @@ var namedLayer = map[string]int{
 	// Layer 4 jobs.
 	"internal/operations/registry": 4, "internal/scheduler": 4, "internal/maintenance/jobs": 4,
 	// Layer 5 transport.
-	"internal/realtime": 5, "internal/syncapi": 5,
+	"internal/syncapi": 5,
 	// Layer 6 entry: the module-root main package.
 	".": 6,
 }

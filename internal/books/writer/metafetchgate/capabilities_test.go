@@ -25,7 +25,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/metafetchgate"
@@ -86,8 +85,6 @@ var capabilities = []capability{
 	{name: "SyncIdentityStore", class: hiddenWrite,
 		has:   func(v any) bool { return database.AsSyncIdentityStore(v) != nil },
 		sinks: []string{"AsSyncIdentityStore"}},
-	{name: "backup.Checkpointable", class: hiddenWrite, has: has[backup.Checkpointable],
-		sinks: []string{"AsCapability[backup.Checkpointable]"}},
 	{name: "database.FileProvenanceRecorder", class: hiddenWrite, has: has[database.FileProvenanceRecorder],
 		sinks: []string{"AsCapability[database.FileProvenanceRecorder]"}},
 

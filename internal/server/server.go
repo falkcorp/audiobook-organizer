@@ -76,7 +76,6 @@ import (
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
-	"github.com/falkcorp/audiobook-organizer/internal/realtime"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
@@ -84,7 +83,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/fpworker"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/updater"
@@ -270,18 +268,18 @@ type Server struct {
 	// time.
 	operationsHandler *operationshandlers.Handler
 	// systemHandler is the migrated system-domain handler (instantiated in
-	// wireHandlers). The public /health and /api/events routes are registered in
+	// wireHandlers). The public /health routes are registered in
 	// setupRoutes (before the /api/* redirect middleware, so their pre-middleware
 	// ordering is preserved) via closures that delegate to this handler; the
 	// remaining protected system routes are registered directly in wireHandlers.
 	systemHandler *systemhandlers.Handler
-	// startupSteps is the process's startup step runner and degraded-token
-	// set (internal/startup). cmd builds it, runs the pre-server steps
-	// through it and passes it in ServerConfig.StartupSteps; Start stores it
-	// here and runs its own steps through it. Atomic because /health reads it
-	// through a lazy provider and Start writes it; nil before Start, which
-	// /health renders as "no startup step degraded".
-	startupSteps atomic.Pointer[startup.Steps]
+	// startupSteps is the App's startup table (05-health §5H.3.2), handed in
+	// ServerConfig.StartupSteps (books passes Deps.Startup); Start stores it
+	// here and runs its own steps through it, and /health reads its
+	// degraded tokens. Atomic because /health reads it through a lazy
+	// provider and Start writes it; nil before Start, which /health renders
+	// as "no startup step degraded".
+	startupSteps atomic.Pointer[diagflight.Startup]
 	// startExtend is WithStartExtender's function, kept for the start hook's
 	// own loops (the iTunes write-back purge); nil when none was given.
 	startExtend func(step string)
@@ -291,11 +289,14 @@ type Server struct {
 	// the same reason as startupSteps. Nil reports none. See
 	// SetPostureTokens.
 	postureTokens atomic.Pointer[func() []systemhandlers.PostureToken]
-	// restoreStager is POST /backup/restore's stager (backup.StageRestore
-	// and the restart request), installed by books' Attach once the App
-	// exists, after the handlers are wired: atomic for the same reason as
-	// postureTokens. Nil answers the route 503. See SetRestoreStager.
-	restoreStager atomic.Pointer[systemhandlers.RestoreStager]
+	// healthSnapshot reads the App's health registry for /health (05-health
+	// §5H.3.3: books' /health is served from the registry), installed by
+	// books' Attach as postureTokens is. Nil: /health pings the store itself.
+	// See SetHealthSnapshot.
+	healthSnapshot atomic.Pointer[func() diagflight.Snapshot]
+	// healthAliases is the deprecation log of HEAD's /api/health and
+	// /api/v1/health aliases (health_alias.go): a WARN once per caller.
+	healthAliases *healthAliasLog
 	// configAtoms is the lookup the settings routes build Actor.Can from (HEAD's
 	// permission atoms whose native scopes include a permission): books' atom table
 	// is books' code, so books installs it from Attach once the handlers are
@@ -377,7 +378,6 @@ type Server struct {
 	// claim a book before fetching it (candidate_refetch.go).
 	candidateFetchClaims bookFetchClaims
 
-	hub        *realtime.EventHub
 	fileIOPool *FileIOPool
 	// opRegistry is the UOS-02 registry. Plugins register their OperationDefs
 	// here; the registry owns dispatch and worker pool lifecycle.
@@ -464,8 +464,8 @@ type Server struct {
 	// owns the teardown, and ReleaseUnstarted does nothing.
 	startHookRan atomic.Bool
 	// streamsClosing is closed by the pre-drain step (closeStreams), before
-	// the listener drains, so the long-lived event streams (/api/events, the
-	// ops v2 events) end instead of holding the drain for its whole budget.
+	// the listener drains, so the long-lived event streams (the ops v2 events)
+	// end instead of holding the drain for its whole budget.
 	streamsClosing   chan struct{}
 	closeStreamsOnce sync.Once
 
@@ -567,11 +567,13 @@ type ServerConfig struct {
 	// of trusting the inbound Host header. Leave empty to return relative paths.
 	ExternalURL string
 
-	// StartupSteps is the runner cmd used for the steps before the server
-	// existed. Start runs its own steps (startup.Table: opRegistrationGate,
-	// container.Start, searchindex, http) through the same value so /health's
-	// `degraded` list covers the whole process. Nil gets a fresh runner.
-	StartupSteps *startup.Steps
+	// StartupSteps is the App's startup table (module.Deps.Startup), which
+	// books ran its pre-server steps through. Start runs its own steps
+	// (opRegistrationGate and http from core's rows, container.Start and
+	// searchindex from StartupSteps()) through the same value, so /health's
+	// `degraded` list covers the whole process. Nil gets a standalone table
+	// (standaloneStartup).
+	StartupSteps *diagflight.Startup
 }
 
 // Ops returns the narrow view of the store: the methods internal/server
@@ -743,10 +745,10 @@ func (s *Server) LegacyHandler() http.Handler { return s.router }
 func LegacyRoutes(absEnabled bool) []httpapi.LegacyRoute { return legacyManifest(absEnabled) }
 
 // servedMetrics is the registry AttachMetrics binds: the App's Provider
-// registry and the handler that serves it.
+// registry, which the kernel's /metrics mount serves (core/kernel
+// metrics_mount.go, F8-04a).
 type servedMetrics struct {
 	gatherer prometheus.Gatherer
-	handler  http.Handler
 }
 
 // errMetricsNotAttached is what a read of the served registry returns before
@@ -754,15 +756,14 @@ type servedMetrics struct {
 var errMetricsNotAttached = errors.New("server: the App's metrics registry is not attached yet")
 
 // AttachMetrics registers internal/metrics' families on reg and binds the
-// registry /metrics serves (05-metrics §6 R1 row, §13 item 2). In production
-// reg, g and h are the App's Provider Registerer, Gatherer and Handler
-// (books.Attach, after app.New and before Run): the gin /metrics route serves
-// Provider.Handler() until F8 moves it to the kernel's infra mount. A family
-// reg already holds is an error naming it, and the caller fails boot. It may
-// be called once.
-func (s *Server) AttachMetrics(reg prometheus.Registerer, g prometheus.Gatherer, h http.Handler) error {
-	if reg == nil || g == nil || h == nil {
-		return errors.New("server: AttachMetrics needs a registerer, a gatherer and a handler")
+// registry the server's own readers gather (05-metrics §6 R1 row, §13 item 2).
+// In production reg and g are the App's Provider Registerer and Gatherer
+// (books.Attach, after app.New and before Run); the kernel's /metrics mount
+// serves the same Provider. A family reg already holds is an error naming
+// it, and the caller fails boot. It may be called once.
+func (s *Server) AttachMetrics(reg prometheus.Registerer, g prometheus.Gatherer) error {
+	if reg == nil || g == nil {
+		return errors.New("server: AttachMetrics needs a registerer and a gatherer")
 	}
 	if s.served.Load() != nil {
 		return errors.New("server: the metrics registry is already attached")
@@ -770,7 +771,7 @@ func (s *Server) AttachMetrics(reg prometheus.Registerer, g prometheus.Gatherer,
 	if err := metrics.Register(reg); err != nil {
 		return fmt.Errorf("server: register the legacy metric families on the App's registry: %w", err)
 	}
-	if !s.served.CompareAndSwap(nil, &servedMetrics{gatherer: g, handler: h}) {
+	if !s.served.CompareAndSwap(nil, &servedMetrics{gatherer: g}) {
 		return errors.New("server: the metrics registry is already attached")
 	}
 	return nil
@@ -787,25 +788,6 @@ func (s *Server) metricsGatherer() prometheus.Gatherer {
 		}
 		return m.gatherer.Gather()
 	})
-}
-
-// MetricsHandler is the handler the legacy gin /metrics route serves (behind
-// its auth chain): the handler AttachMetrics bound, the App's
-// Provider.Handler() in production. internal/telemetrypolicy's series
-// contract scrapes it, so the contract reads what the route serves
-// (TestContractScrapesServedHandler).
-func (s *Server) MetricsHandler() http.Handler { return http.HandlerFunc(s.serveMetrics) }
-
-// serveMetrics is the /metrics handler: the attached Provider handler, or 503
-// before AttachMetrics (unreachable in production, where Run opens the
-// listener only after books.Attach).
-func (s *Server) serveMetrics(w http.ResponseWriter, r *http.Request) {
-	m := s.served.Load()
-	if m == nil {
-		http.Error(w, errMetricsNotAttached.Error(), http.StatusServiceUnavailable)
-		return
-	}
-	m.handler.ServeHTTP(w, r)
 }
 
 // NewServer constructs a Server with an explicit Store dependency.
@@ -1059,6 +1041,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		traceSnap:              flightRec,
 		shutdownArmed:          make(chan struct{}),
 		opsV3Closing:           make(chan struct{}),
+		healthAliases:          newHealthAliasLog(),
 		stopped:                make(chan struct{}),
 		streamsClosing:         make(chan struct{}),
 		router:                 router,
@@ -1405,17 +1388,9 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		})
 	}
 
-	// Create hub, batcher, and file I/O pool as Server fields
-	server.hub = realtime.NewEventHub()
-
-	// books.changed: every committed book write (the store's library-generation
-	// funnel) is coalesced into 250 ms batches and broadcast, so the Library
-	// patches the affected rows in place instead of reloading the page.
-	bookChanges := realtime.NewBookChangeCoalescer(250*time.Millisecond, server.hub.Broadcast)
-	database.SetBookChangeObserver(func(kind database.BookChangeKind, id string) {
-		bookChanges.Add(string(kind), id)
-	})
-
+	// The file I/O pool is a Server field. (Hub A, the SSE event hub, and the
+	// books.changed coalescer that fed it are gone: books publishes
+	// books.book.changed.v1 on core's bus, module.go.)
 	server.fileIOPool = NewFileIOPool(4)
 	server.fileIOPool.SetStore(store)
 

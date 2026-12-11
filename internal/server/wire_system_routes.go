@@ -46,14 +46,8 @@ func (s *Server) wireSystemRoutes(
 	// behind the IP rate limiter wired in server_lifecycle.go.
 	protected.POST("/setup/validate-openai-key", s.perm(auth.PermSettingsManage), handlers.ValidateOpenAIKey)
 	protected.GET("/dashboard", s.perm(auth.PermLibraryView), systemH.GetDashboard)
-	protected.POST("/backup/create", s.perm(auth.PermSettingsManage), systemH.CreateBackup)
-	protected.GET("/backup/list", s.perm(auth.PermSettingsManage), systemH.ListBackups)
-	// s.credRoute: a restore replaces every user, password hash and session
-	// with the backup's, so it is a credential change; and the restored
-	// settings can predate owner_email, so it is owner-only while an owner
-	// is set (ownerGateWhenOwnerSet; plan D15).
-	s.ownerCredRoute(protected, http.MethodPost, "/backup/restore", s.perm(auth.PermSettingsManage), systemH.RestoreBackup)
-	protected.DELETE("/backup/:filename", s.perm(auth.PermSettingsManage), systemH.DeleteBackup)
+	// The backup routes are core's (/api/core/v1/backups*, F8-04a): the
+	// kernel mounts them under the backup switch.
 	protected.GET("/library/quick-queries", s.perm(auth.PermLibraryView), systemH.GetQuickQueries)
 	protected.GET("/maintenance/transcribe-stats", s.perm(auth.PermLibraryView), systemH.GetTranscribeStats)
 	protected.GET("/maintenance/file-intro-stats", s.perm(auth.PermLibraryView), systemH.GetFileIntroStats)

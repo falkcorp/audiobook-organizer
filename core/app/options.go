@@ -14,6 +14,7 @@ import (
 
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/auth/oidc"
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
@@ -186,12 +187,34 @@ type Options struct {
 	// switch makes it unconditional and deletes the field.
 	TasksBoot bool
 
-	// InterimBackends are the three late-owner task kinds' backends (05-tasks
+	// InterimBackends are the two late-owner task kinds' backends (05-tasks
 	// 5T.8.2): each kind is registered over its backend only with TasksBoot and
-	// only when the backend is set, so an app with no provider holds, no AI
-	// batch jobs or no diagnostics export registers none of the three. F7 and F8
-	// move each backend into its owner and delete the field.
+	// only when the backend is set, so an app with no provider holds or no AI
+	// batch jobs registers neither. F7 moves each backend into its owner and
+	// deletes the field. core.diagnostics.export runs on its native body from
+	// F8-04a and takes no backend.
 	InterimBackends InterimBackends
+
+	// DiagnosticsRoots returns the app's library roots: the diagnostics bundle
+	// and the health route's component detail write a location under one as
+	// "<root:NAME>" and any other as "<path>" (05-health 5H.3.5). It is called
+	// once when the identity boot mounts the health routes and once when it
+	// builds the exporter, so a root added later is not named until the next
+	// start (it is written "<path>", which is the safe side). nil names none.
+	DiagnosticsRoots func() []diagnostics.PathRoot
+
+	// BackupBoot declares the F8 backup switch (F8-04a): the kernel builds
+	// core backup, hands it to modules as module.Deps.Backup, registers the
+	// core.backup.* kinds and mounts /api/core/v1/backups*. Requires
+	// IdentityBoot and TasksBoot. false, the default, builds none of it.
+	// Temporary like TasksBoot.
+	BackupBoot bool
+
+	// BackupBeforeStage runs, for every restore the backup service stages,
+	// after the swapper's refusals and before the intent is written (ABO:
+	// books marks its vector index diverged and discards the index's
+	// clean-stop marker). Read only with BackupBoot; nil runs nothing.
+	BackupBeforeStage backup.BeforeStageFunc
 
 	// ResolveAtom is the app's atom table for stage 13: it resolves the
 	// rbac.LegacyAtom and rbac.LegacyCheck requirements of the routes it
@@ -368,9 +391,8 @@ type Options struct {
 // InterimBackends is the value of Options.InterimBackends. It mirrors
 // kernel.InterimBackends field for field, so New converts one into the other.
 type InterimBackends struct {
-	Holds  providerhttp.InterimHolds // core.integrations.release-holds
-	Poll   ai.InterimPoll            // core.ai.batch-poll
-	Export diagnostics.InterimExport // core.diagnostics.export
+	Holds providerhttp.InterimHolds // core.integrations.release-holds
+	Poll  ai.InterimPoll            // core.ai.batch-poll
 }
 
 // CoreDefaults is the value of Options.CoreDefaults. It mirrors

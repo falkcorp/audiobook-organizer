@@ -7,6 +7,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -18,7 +19,6 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -91,17 +91,19 @@ func TestBasicGateNoPassword_TokenOnHealthSource(t *testing.T) {
 
 	t.Run("source merges the startup runner", func(t *testing.T) {
 		s := &Server{}
-		steps := startup.New()
-		require.NoError(t, steps.Run("searchindex", func() error { return errors.New("index missing") }))
-		s.startupStepsFor(ServerConfig{StartupSteps: steps})
+		steps, err := standaloneStartup()
+		require.NoError(t, err)
+		require.NoError(t, steps.Run(t.Context(), "searchindex", func(context.Context) error { return errors.New("index missing") }))
+		_, err = s.startupStepsFor(ServerConfig{StartupSteps: steps})
+		require.NoError(t, err)
 
 		setBasicGate(t, true, "admin", "", nil)
 		assert.ElementsMatch(t,
-			[]string{startup.TokenSearchIndex, BasicGateNoPasswordToken},
+			[]string{TokenSearchIndex, BasicGateNoPasswordToken},
 			sourceTokens(s.startupDegradedSource()))
 
 		config.SetForTest(func(c *config.Config) { c.BasicAuthPassword = "secret" })
-		assert.Equal(t, []string{startup.TokenSearchIndex}, sourceTokens(s.startupDegradedSource()))
+		assert.Equal(t, []string{TokenSearchIndex}, sourceTokens(s.startupDegradedSource()))
 	})
 
 	t.Run("through the real /health wiring", func(t *testing.T) {
@@ -115,8 +117,8 @@ func TestBasicGateNoPassword_TokenOnHealthSource(t *testing.T) {
 		health := func() []string {
 			t.Helper()
 			w := httptest.NewRecorder()
-			stack.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
-			require.Equal(t, http.StatusOK, w.Code, "/api/v1/health is exempt from the gate: %s", w.Body.String())
+			stack.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
+			require.Equal(t, http.StatusOK, w.Code, "/health is exempt from the gate: %s", w.Body.String())
 			var resp struct {
 				Data struct {
 					Degraded []string `json:"degraded"`
@@ -193,7 +195,9 @@ func TestStart_LogsBasicGatePosture(t *testing.T) {
 
 			// A fatal first step stops Start right after the posture line.
 			s := &Server{opRegistrationErrs: []error{errors.New("registry: RegisterOp(x): boom")}}
-			require.Error(t, s.Start(ServerConfig{StartupSteps: startup.New()}))
+			steps, err := standaloneStartup()
+			require.NoError(t, err)
+			require.Error(t, s.Start(ServerConfig{StartupSteps: steps}))
 
 			mu.Lock()
 			out := buf.String()

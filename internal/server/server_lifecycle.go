@@ -32,7 +32,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
-	"github.com/falkcorp/audiobook-organizer/internal/realtime"
 	"github.com/falkcorp/audiobook-organizer/internal/remux"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
@@ -40,8 +39,8 @@ import (
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/watcher"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/gin-gonic/gin"
 	"github.com/quic-go/quic-go"
@@ -119,16 +118,16 @@ func (s *Server) startSearchIndexing() {
 //
 // Bleve open failures are logged inside IndexService.Start, which then
 // returns nil with Index() nil, and the server runs without search. That
-// contract is kept; the "searchindex" step (Degraded in startup.Table) is
+// contract is kept; the "searchindex" step (Degraded in StartupSteps) is
 // what makes the missing index visible as the search_index token in /health.
 // There is no reopen path, so nothing Clears the token in this process.
-func (s *Server) adoptSearchIndex(steps *startup.Steps) {
+func (s *Server) adoptSearchIndex(ctx context.Context, steps *health.Startup) {
 	if s.container != nil && s.searchIndex == nil {
 		if idx, ok := serviceregistry.TryGet[*search.IndexService](s.container, "searchindex"); ok && idx != nil {
 			s.searchIndex = idx.Index()
 		}
 	}
-	_ = steps.Run("searchindex", func() error {
+	_ = steps.Run(ctx, "searchindex", func(context.Context) error {
 		if s.searchIndex == nil {
 			return errors.New("search index not open")
 		}
@@ -234,15 +233,18 @@ func (s *Server) releaseUnstarted() {
 	s.closeActivityStore(context.Background())
 }
 
-// startupStepsFor stores the runner Start uses for its steps, creating one
-// when cmd did not supply it (tests, child mode), and returns it.
-func (s *Server) startupStepsFor(cfg ServerConfig) *startup.Steps {
+// startupStepsFor stores the table Start runs its steps through, a
+// standalone one when books handed none (tests, child mode), and returns it.
+func (s *Server) startupStepsFor(cfg ServerConfig) (*health.Startup, error) {
 	steps := cfg.StartupSteps
 	if steps == nil {
-		steps = startup.New().SetErrorLog(lifecycleLog.Error)
+		var err error
+		if steps, err = standaloneStartup(); err != nil {
+			return nil, err
+		}
 	}
 	s.startupSteps.Store(steps)
-	return steps
+	return steps, nil
 }
 
 // SetPostureTokens installs the provider of GET /system/status's posture
@@ -251,6 +253,22 @@ func (s *Server) startupStepsFor(cfg ServerConfig) *startup.Steps {
 // on that authenticated route only, never on /health.
 func (s *Server) SetPostureTokens(f func() []systemhandlers.PostureToken) {
 	s.postureTokens.Store(&f)
+}
+
+// SetHealthSnapshot installs the App registry's reader /health answers from
+// (05-health §5H.3.3, OPS-27): internal/books hands it the App's
+// HealthSnapshot once New has returned.
+func (s *Server) SetHealthSnapshot(f func() health.Snapshot) {
+	s.healthSnapshot.Store(&f)
+}
+
+// currentHealthSnapshot is the system handler's lazy registry reader: the
+// snapshot of the reader SetHealthSnapshot installed, and false before.
+func (s *Server) currentHealthSnapshot() (health.Snapshot, bool) {
+	if f := s.healthSnapshot.Load(); f != nil && *f != nil {
+		return (*f)(), true
+	}
+	return health.Snapshot{}, false
 }
 
 // currentPostureTokens is the system handler's lazy provider: the tokens of
@@ -294,30 +312,13 @@ func (s *Server) configFirstRun() bool {
 	return err == nil && n == 0
 }
 
-// SetRestoreStager installs POST /backup/restore's stager (05-backup
-// §5B.3.4; R1-25): internal/books hands it one over the App's state
-// directory, store path and restart request once New has returned. Until
-// then the route answers 503 and nothing is staged.
-func (s *Server) SetRestoreStager(st systemhandlers.RestoreStager) {
-	s.restoreStager.Store(&st)
-}
-
-// currentRestoreStager is the system handler's lazy provider: the stager
-// SetRestoreStager installed, nil before.
-func (s *Server) currentRestoreStager() systemhandlers.RestoreStager {
-	if st := s.restoreStager.Load(); st != nil {
-		return *st
-	}
-	return nil
-}
-
 // startupDegradedSource is /health's lazy provider for its fixed degraded
 // tokens, called once per probe: the degraded startup-step tokens of the
 // runner Start stored, plus basic_gate_no_password while the Basic gate is
 // enabled with no effective password. The gate is read here, once per probe
 // from one config snapshot, so saving a password clears the token on the next
 // probe without a restart. With no runner yet and no gate token it returns
-// nil, so a nil *startup.Steps is never boxed into a non-nil interface.
+// nil, so a nil *health.Startup is never boxed into a non-nil interface.
 func (s *Server) startupDegradedSource() systemhandlers.DegradedSource {
 	st := s.startupSteps.Load()
 	noPassword := basicGateNoPassword()
@@ -333,12 +334,15 @@ func (s *Server) startupDegradedSource() systemhandlers.DegradedSource {
 // startupDegradedSource read it for this probe. HealthCheck sorts and
 // de-duplicates the merged list.
 type healthTokenSource struct {
-	steps               *startup.Steps
+	steps               *health.Startup
 	basicGateNoPassword bool
 }
 
 func (h healthTokenSource) Tokens() []string {
-	tokens := h.steps.Tokens()
+	var tokens []string
+	if h.steps != nil {
+		tokens = h.steps.Degraded()
+	}
 	if h.basicGateNoPassword {
 		tokens = append(tokens, BasicGateNoPasswordToken)
 	}
@@ -569,7 +573,7 @@ func (s *Server) Start(cfg ServerConfig) error {
 	// Fatal, as HEAD's "http" step: the listener stack binds synchronously,
 	// so a port in use or an unreadable cert fails Start.
 	var ln *R1Listener
-	if err := s.life.cfg.StartupSteps.Run("http", func() error {
+	if err := s.life.cfg.StartupSteps.Run(context.Background(), "http", func(context.Context) error {
 		var err error
 		ln, err = s.listenR1(cfg, listenOptionsFor(cfg), s.router)
 		return err
@@ -623,7 +627,7 @@ func listenOptionsFor(cfg ServerConfig) httpapi.ListenOptions {
 
 // StartHook is books' start hook (06 §6.5.2 start step 2): HEAD's Start up to
 // the listener. Every step runs through the process's startup runner
-// (cfg.StartupSteps), which applies the step's class from startup.Table
+// (cfg.StartupSteps), which applies the step's class from the App's table
 // (Fatal returns the error, Degraded records a /health token and continues).
 // A failure flushes the deferred activity entries and stops the flight
 // recorder; the kernel then does not call StopHook.
@@ -636,7 +640,10 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 			s.markStopped()
 		}
 	}()
-	steps := s.startupStepsFor(cfg)
+	steps, err := s.startupStepsFor(cfg)
+	if err != nil {
+		return err
+	}
 	cfg.StartupSteps = steps
 	s.life.cfg = cfg
 	s.life.shutdown = make(chan struct{})
@@ -646,7 +653,7 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 	// Refuse to serve with a hole in the operations registry, before touching
 	// anything else -- nothing below this line should run on a server that is
 	// about to be rejected.
-	if err := steps.Run("opRegistrationGate", s.opRegistrationGate); err != nil {
+	if err := steps.Run(ctx, "opRegistrationGate", func(context.Context) error { return s.opRegistrationGate() }); err != nil {
 		return err
 	}
 
@@ -672,7 +679,7 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 	// Container.Start runs services in resolved dep order; failures
 	// abort startup and roll back already-started services.
 	if s.container != nil {
-		if err := steps.Run("container.Start", func() error {
+		if err := steps.Run(ctx, "container.Start", func(context.Context) error {
 			if err := s.container.Start(s.bgCtx); err != nil {
 				return fmt.Errorf("container start: %w", err)
 			}
@@ -703,7 +710,7 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 	// start writing through s.store, so no write made after Start can
 	// miss the queue (pre-PR #903 this happened later and was
 	// timing-dependent).
-	s.adoptSearchIndex(steps)
+	s.adoptSearchIndex(ctx, steps)
 
 	// HNSW snapshot is now loaded earlier, in NewServer (between Build and PostInit),
 	// so that dedup.Engine.PostInit can detect the populated store and skip the
@@ -836,47 +843,36 @@ func (s *Server) afterListen() {
 		return
 	}
 
-	// Heartbeat: push periodic system.status events via SSE (every 5s) while running
+	// Heartbeat: refresh the process and library gauges every 5 s while running.
+	// (It also pushed a system.status frame to hub A's /api/events; nothing read
+	// it, and its successor, core.system.status-changed.v1, is F8-04a's.)
 	ticker := time.NewTicker(5 * time.Second)
-	libraryCountTick, bookCount, folderCount := 0, 0, 0 // the counts are re-read once a minute, re-sent every tick
+	libraryCountTick := 0 // the library counts are re-read once a minute
 	backgroundWG.Go(func() {
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ticker.C:
-				if s.hub != nil {
-					// Gather lightweight metrics
-					var alloc runtime.MemStats
-					runtime.ReadMemStats(&alloc)
-					// The library counts walk every book row (CountPrimaryBooks
-					// is a full Pebble scan when the memdb is not serving it):
-					// 27% of all CPU on prod 2026-10-03 at the old 5 s cadence,
-					// so they refresh once a minute; the process gauges stay at 5 s.
-					if libraryCountTick%12 == 0 && s.Ops() != nil {
-						if bc, err := s.Ops().CountPrimaryBooks(); err == nil {
-							bookCount = bc
-							metrics.SetBooks(bc)
-						}
-						if folders, err := s.Ops().GetAllImportPaths(); err == nil {
-							folderCount = len(folders)
-							metrics.SetFolders(folderCount)
-						}
+				var alloc runtime.MemStats
+				runtime.ReadMemStats(&alloc)
+				// The library counts walk every book row (CountPrimaryBooks
+				// is a full Pebble scan when the memdb is not serving it):
+				// 27% of all CPU on prod 2026-10-03 at the old 5 s cadence,
+				// so they refresh once a minute; the process gauges stay at 5 s.
+				if libraryCountTick%12 == 0 && s.Ops() != nil {
+					if bc, err := s.Ops().CountPrimaryBooks(); err == nil {
+						metrics.SetBooks(bc)
 					}
-					libraryCountTick++
-
-					// Update Prometheus metrics
-					metrics.SetMemoryAlloc(alloc.Alloc)
-					metrics.SetGoroutines(runtime.NumGoroutine())
-					s.updateSearchIndexMetrics()
-
-					s.hub.SendSystemStatus(map[string]any{
-						"books":        bookCount,
-						"folders":      folderCount,
-						"memory_alloc": alloc.Alloc,
-						"goroutines":   runtime.NumGoroutine(),
-						"timestamp":    time.Now().Unix(),
-					})
+					if folders, err := s.Ops().GetAllImportPaths(); err == nil {
+						metrics.SetFolders(len(folders))
+					}
 				}
+				libraryCountTick++
+
+				// Update Prometheus metrics
+				metrics.SetMemoryAlloc(alloc.Alloc)
+				metrics.SetGoroutines(runtime.NumGoroutine())
+				s.updateSearchIndexMetrics()
 			case <-shutdown:
 				return
 			}
@@ -909,12 +905,6 @@ func (s *Server) afterListen() {
 		// per event.
 		cb := func(path string) {
 			watchLog.Info("Auto-scan triggered for: %s", path)
-			if s.hub != nil {
-				s.hub.Broadcast(&realtime.Event{
-					Type: "scan.auto_triggered",
-					Data: map[string]any{"path": path},
-				})
-			}
 			if s.scanService != nil && s.opRegistry != nil {
 				go func() {
 					scanPath := path
@@ -970,10 +960,10 @@ func (s *Server) afterListen() {
 }
 
 // beforeDrain is the stop's first steps, which R1Listener.Shutdown runs before
-// the HTTP drain (HEAD's order): stop the scheduler, tickers and watchers,
-// tell the connected clients, and end the long-lived event streams so the
-// drain does not wait on them for its whole budget (/api/events, the ops v2
-// and v3 event streams). STOPPING=1 is the kernel's: it sends it at the first
+// the HTTP drain (HEAD's order): stop the scheduler, tickers and watchers, and
+// end the long-lived event streams so the
+// drain does not wait on them for its whole budget (the ops v2 and v3 event
+// streams). STOPPING=1 is the kernel's: it sends it at the first
 // stop step, before the listener drains and so before this runs.
 func (s *Server) beforeDrain() {
 	if s.life.shutdown != nil {
@@ -982,17 +972,9 @@ func (s *Server) beforeDrain() {
 
 	slog.Info("Shutting down server...")
 
-	// Broadcast shutdown event to all connected clients FIRST
-	if s.hub != nil {
-		s.hub.Broadcast(&realtime.Event{
-			Type: "system.shutdown",
-			Data: map[string]any{
-				"message": "Server is shutting down",
-			},
-		})
-		// Give clients a moment to receive the event
-		time.Sleep(500 * time.Millisecond)
-	}
+	// The shutdown frame the SPA's backdrop and a backup restore wait for is
+	// core.stream.closed.v1{reason: shutdown}, sent by core's realtime hub when
+	// the listener begins to drain (httpapi.ListenOptions.OnShutdown).
 
 	// End the event streams, or the graceful HTTP shutdown waits on them for
 	// its whole timeout.
@@ -1009,9 +991,9 @@ func (s *Server) closeStreams() {
 }
 
 // endStreamsOnShutdown is the middleware of a long-lived event-stream route
-// whose handler ends only when its request context does (/api/events, the ops
-// v2 events): the request context is cancelled when closeStreams runs, before
-// the listener drains (R1-15).
+// whose handler ends only when its request context does (the ops v2 events):
+// the request context is cancelled when closeStreams runs, before the listener
+// drains (R1-15).
 func (s *Server) endStreamsOnShutdown() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx, cancel := context.WithCancel(c.Request.Context())
@@ -1491,6 +1473,10 @@ type R1Listener struct {
 	tls       bool
 	cfg       ServerConfig
 	afterDone chan struct{} // closed when afterListen has run (Serve starts it)
+	// onShutdown runs ListenOptions.OnShutdown once, however many paths ask: the
+	// stdlib server's own RegisterOnShutdown hook and Shutdown's explicit call
+	// ahead of HTTP/3. nil when the options carry no hook.
+	onShutdown func()
 }
 
 // R1Listen returns books' app.Options.R1Listen for cfg (HEAD's --http3-port,
@@ -1503,10 +1489,13 @@ func (s *Server) R1Listen(cfg ServerConfig) func(o httpapi.ListenOptions, h http
 		// the process's runner, so /health's step record stays complete.
 		steps := s.life.cfg.StartupSteps
 		if steps == nil {
-			steps = s.startupStepsFor(cfg)
+			var err error
+			if steps, err = s.startupStepsFor(cfg); err != nil {
+				return nil, err
+			}
 		}
 		var ln *R1Listener
-		err := steps.Run("http", func() error {
+		err := steps.Run(context.Background(), "http", func(context.Context) error {
 			var err error
 			ln, err = s.listenR1(cfg, o, h)
 			return err
@@ -1585,6 +1574,23 @@ func (s *Server) listenR1(cfg ServerConfig, o httpapi.ListenOptions, inner http.
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
 		MaxHeaderBytes:    1 << 20, // 1MB
+	}
+	// o.OnShutdown is the realtime hub's Close, which ends the open
+	// /api/core/v1/events streams with closed{shutdown} so the drain is not held
+	// open by them (httpapi.ListenOptions.OnShutdown). R1Listener.Shutdown runs
+	// it BEFORE it drains HTTP/3, so an HTTP/3 client receives the frame; the
+	// stdlib server's hook covers a Shutdown that reaches it first, and the Once
+	// makes the second call a wait on the first.
+	if len(o.OnShutdown) > 0 {
+		hooks := slices.Clone(o.OnShutdown)
+		l.onShutdown = sync.OnceFunc(func() {
+			var wg sync.WaitGroup
+			for _, f := range hooks {
+				wg.Go(f)
+			}
+			wg.Wait()
+		})
+		s.httpServer.RegisterOnShutdown(l.onShutdown)
 	}
 	if cfg.TLSCertFile == "" || cfg.TLSKeyFile == "" {
 		ln, err := s.bindMainListener()
@@ -1734,6 +1740,12 @@ func (l *R1Listener) Shutdown(ctx context.Context) error {
 	// afterListen after this point would race the whole stop.
 	s.life.afterGate.seal(ctx)
 	s.beforeDrain()
+	// The shutdown hooks first (the hub's closed{shutdown} frame), then HTTP/3:
+	// a QUIC server shut down before them sends GOAWAY and the frame never
+	// reaches an HTTP/3 client.
+	if l.onShutdown != nil {
+		l.onShutdown()
+	}
 	lifecycleLog.Info("Stopping HTTP servers...")
 	// HTTP/3 drains gracefully (GOAWAY, then the requests in flight) beside the
 	// main server, both bounded by ctx. Close would cut every QUIC connection
@@ -2027,14 +2039,15 @@ func (s *Server) markHNSWCleanStop(abandoned []string) {
 	}
 }
 
-// markHNSWSnapshotDiverged marks the HNSW vector store diverged
+// MarkHNSWSnapshotDiverged marks the HNSW vector store diverged
 // (database.SnapshotDivergence), so this run's stop writes no clean-stop
-// marker. The system handler's restore stager calls it once a staged
-// restore passed its checks, before the intent: the next boot swaps in
-// Pebble files behind the GatedDB the store counts writes through (R1-15
-// round-2 review, B1; R1-25 for the staged restore). Resolved at call time:
-// the container is the one the server holds when the restore is staged.
-func (s *Server) markHNSWSnapshotDiverged(reason string) {
+// marker. Books' before-stage step of core backup calls it once a staged
+// restore passed the swapper's checks, before the intent: the next boot swaps
+// in Pebble files behind the GatedDB the store counts writes through (R1-15
+// round-2 review, B1; R1-25 and F8-04a for the staged restore). Resolved at
+// call time: the container is the one the server holds when the restore is
+// staged.
+func (s *Server) MarkHNSWSnapshotDiverged(reason string) {
 	if s.container == nil {
 		return
 	}
@@ -2810,8 +2823,7 @@ func legacyAPIRedirect(method, path string) (string, bool) {
 		// /api/v3/ops is the operations v3 API: its own version, not a
 		// v1 path missing its prefix.
 		!strings.HasPrefix(path, "/api/v3/") &&
-		!strings.HasPrefix(path, "/api/health") &&
-		!strings.HasPrefix(path, "/api/events") &&
+		!healthAliasPath(path) &&
 		!strings.HasPrefix(path, "/api/metrics") &&
 		!absReservedPath(path) &&
 		// Gated on the flag, unlike every other exclusion here: these paths
@@ -2854,73 +2866,37 @@ func (s *Server) setupRoutes() error {
 	// configured). Built FIRST, ahead of every route registration below, because
 	// gin binds a route's middleware chain at registration time: a top-level
 	// route can only inherit cfMW if cfMW already exists when that route is
-	// registered, and a later router.Use() cannot retrofit it. Both /metrics and
-	// /api/events depend on that. buildOAuthWiring is a pure constructor (it
+	// registered, and a later router.Use() cannot retrofit it. /metrics depends
+	// on that. buildOAuthWiring is a pure constructor (it
 	// reads config and builds handlers/verifiers; it registers no routes), so
 	// hoisting it is safe, and it is still called exactly once.
 	oauthH, cfMW, cfRecoveryMW := s.buildOAuthWiring()
 
-	// Health check endpoint
-	// Prometheus metrics endpoint (standard path). AUTHENTICATED.
-	//
-	// This was previously unauthenticated as an accepted risk (pen-test MED-1),
-	// on the stated grounds that "Prometheus scrapers don't send auth" and that
-	// the endpoint could be restricted "at the network layer (firewall /
-	// separate internal port)".
-	//
-	// Both halves of that were wrong in practice. Prometheus DOES authenticate —
-	// scrape_configs supports authorization / bearer_token / bearer_token_file /
-	// basic_auth / oauth2 — so the premise that gating it breaks scraping is
-	// simply false. And the network-layer restriction it deferred to was never
-	// built: the origin listens on 0.0.0.0, so /metrics and /health were the only
-	// two endpoints any host on the LAN could read without a credential.
-	//
-	// A credential is now required. Any valid credential works — an `abk_` API
-	// key via Authorization: Bearer is the intended one for a scraper (see
-	// deploy/prometheus/scrape-config.yml). No permission beyond authentication
-	// is demanded: the payload is aggregate counters and Go runtime stats with
-	// no per-book or per-user labels, so gating it further would add operator
-	// friction without protecting anything more.
-	metricsAuth := s.requireAuth()
-	s.router.GET("/metrics", buildTopLevelAuthChain(cfMW, metricsAuth,
-		gin.WrapH(s.MetricsHandler()))...)
+	// /metrics is the kernel's (core/kernel/metrics_mount.go, F8-04a): it
+	// serves the App's Provider with core:metrics.read, so there is no gin
+	// route at that path.
 
-	// Health check endpoint (both paths for compatibility). Registered here on
-	// s.router BEFORE the /api/* redirect middleware (below) so they keep
-	// bypassing it; they delegate to the migrated system handler, which is wired
-	// later in wireHandlers (always before any request is served).
+	// Health check endpoint: books' /health (OPS-27), read from the App's
+	// health registry once books installs it (SetHealthSnapshot). HEAD's two
+	// aliases under /api stay through R3 as deprecated aliases (owner
+	// decision, 2026-12-09): the same answer as /health, never a redirect,
+	// and a WARN once per caller naming the path (health_alias.go).
+	// Registered here on s.router BEFORE the /api/* redirect middleware
+	// (below), which also excludes them (healthAliasPath); they delegate to the
+	// migrated system handler, which is wired later in wireHandlers (always
+	// before any request is served).
 	s.router.GET("/health", func(c *gin.Context) { s.systemHandler.HealthCheck(c) })
-	s.router.GET("/api/health", func(c *gin.Context) { s.systemHandler.HealthCheck(c) })
-	s.router.GET("/api/v1/health", func(c *gin.Context) { s.systemHandler.HealthCheck(c) })
+	s.router.GET(healthAliasAPI, s.healthAliasHandler(healthAliasAPI))
+	s.router.GET(healthAliasAPIV1, s.healthAliasHandler(healthAliasAPIV1))
 
 	// Content-Security-Policy violation reports (csp.go points the policy here).
 	// Unauthenticated, rate limited and size capped (csp_report.go); registered
 	// before the /api/* redirect below so it keeps its /api/v1 path.
 	s.router.POST(cspReportPath, defaultCSPReporter.handle)
 
-	// Real-time events (SSE). Same pre-middleware-ordering rationale as /health.
-	// Gated behind auth (pen-test finding MED-2): the stream carries library
-	// events (imports, scan progress, metadata updates) that anonymous clients
-	// must not see. Anonymous clients get 401. When auth is disabled (local
-	// single-user mode) this is a no-op, like the rest of the API. Built inline
-	// because the shared authMiddleware is constructed later in this function
-	// (and routes registered before a router.Use() don't inherit it).
-	//
-	// cfMW runs FIRST and fail-open, exactly as it does on /api/v1: without core
-	// identity it binds the user resolved from a valid Cf-Access-Jwt-Assertion so
-	// the RequireAuth below short-circuits, and otherwise passes through
-	// untouched; under core identity it only verifies and marks the request
-	// (accessMiddleware) and core's principal authenticates. Without it this
-	// route was the one authenticated endpoint the Cloudflare Access passthrough
-	// never reached, because a browser under Access SSO has NO session cookie —
-	// identity arrives only in that header — so EventSource 401'd in a reconnect
-	// loop and the UI showed a permanent "Connection lost" banner while every
-	// /api/v1 call succeeded.
-	eventsAuth := s.requireAuth()
-	// endStreamsOnShutdown first: the stream ends when the stop closes the
-	// event streams, before the listener drains (R1-15).
-	s.router.GET("/api/events", append([]gin.HandlerFunc{s.endStreamsOnShutdown()},
-		buildTopLevelAuthChain(cfMW, eventsAuth, func(c *gin.Context) { s.systemHandler.HandleEvents(c) })...)...)
+	// GET /api/events (hub A's SSE) is gone: the stream is core's
+	// /api/core/v1/events (F6-03), mounted by the kernel's router, so this engine
+	// registers no route for it.
 
 	// Public temp-login consumer at the root so URLs are short and
 	// browser-friendly. Validates the token, deletes it (single-use),
@@ -2965,7 +2941,7 @@ func (s *Server) setupRoutes() error {
 		slog.Warn("rate limiting is disabled (enable_rate_limit=false) despite api_rate_limit_per_minute being set — the API is vulnerable to abuse. Set enable_rate_limit=true in config.yaml for production deployments")
 	}
 
-	// oauthH and cfMW were built earlier, before the /api/events route that also
+	// oauthH and cfMW were built earlier, before the /metrics route that
 	// needs cfMW — see the comment at that call site.
 
 	// Audiobookshelf-compatible surface. A separate TOP-LEVEL group, not a child of

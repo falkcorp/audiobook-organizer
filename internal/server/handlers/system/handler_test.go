@@ -50,13 +50,10 @@ type deps struct {
 	store   *systemmocks.MockSystemStore
 	sysSvc  *systemmocks.MockSystemService
 	plugins *systemmocks.MockPluginHealthChecker
-	hub     *systemmocks.MockEventStreamer
 	opLogs  *systemmocks.MockOperationLogsProvider
 }
 
 // newTestHandler builds a Handler with all-mock deps and benign stub funcs.
-// The hub is wired non-nil here; tests that need the 503 nil-hub branch
-// construct a bespoke handler.
 func newTestHandler(t *testing.T) (*system.Handler, deps) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -64,14 +61,12 @@ func newTestHandler(t *testing.T) (*system.Handler, deps) {
 		store:   systemmocks.NewMockSystemStore(t),
 		sysSvc:  systemmocks.NewMockSystemService(t),
 		plugins: systemmocks.NewMockPluginHealthChecker(t),
-		hub:     systemmocks.NewMockEventStreamer(t),
 		opLogs:  systemmocks.NewMockOperationLogsProvider(t),
 	}
 	h := system.New(
 		func() system.SystemStore { return d.store },
 		d.sysSvc,
 		d.plugins,
-		func() system.EventStreamer { return d.hub },
 		d.opLogs,
 		func(path string) (uint64, uint64, error) { return 1000, 400, nil },
 		func() string { return "test-version" },
@@ -89,12 +84,10 @@ func newTestHandlerWithOpLogs(t *testing.T, opLogs system.OperationLogsProvider)
 		store:   systemmocks.NewMockSystemStore(t),
 		sysSvc:  systemmocks.NewMockSystemService(t),
 		plugins: systemmocks.NewMockPluginHealthChecker(t),
-		hub:     systemmocks.NewMockEventStreamer(t),
 	}
 	h := system.New(
 		func() system.SystemStore { return d.store },
 		d.sysSvc, d.plugins,
-		func() system.EventStreamer { return d.hub },
 		opLogs,
 		func(path string) (uint64, uint64, error) { return 1000, 400, nil },
 		func() string { return "test-version" },
@@ -347,85 +340,6 @@ func TestGetSystemActivityLog_OK(t *testing.T) {
 	var resp map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, float64(1), resp["data"].(map[string]any)["count"])
-}
-
-// --- HandleEvents ---
-
-func TestHandleEvents_NilHub503(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	store := systemmocks.NewMockSystemStore(t)
-	h := system.New(
-		func() system.SystemStore { return store },
-		nil, nil,
-		nil, // nil getHub provider -> resolveHub() returns nil -> 503
-		nil, nil, nil, nil, nil,
-	)
-	w := run(http.MethodGet, "/api/events", "/api/events", nil, func(r *gin.Engine) {
-		r.GET("/api/events", h.HandleEvents)
-	})
-	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
-}
-
-func TestHandleEvents_DelegatesToHub(t *testing.T) {
-	h, d := newTestHandler(t)
-	d.hub.EXPECT().HandleSSE(mock.Anything).Run(func(c *gin.Context) {
-		c.Status(http.StatusOK)
-	}).Return()
-
-	w := run(http.MethodGet, "/api/events", "/api/events", nil, func(r *gin.Engine) {
-		r.GET("/api/events", h.HandleEvents)
-	})
-	assert.Equal(t, http.StatusOK, w.Code)
-}
-
-// --- CreateBackup ---
-
-func TestCreateBackup_Error(t *testing.T) {
-	h, _ := newTestHandler(t)
-	prev := config.Get().DatabasePath
-	config.SetForTest(func(c *config.Config) { c.DatabasePath = "/nonexistent/path/does-not-exist.db" })
-	defer func() { config.SetForTest(func(c *config.Config) { c.DatabasePath = prev }) }()
-
-	w := run(http.MethodPost, "/backup/create", "/backup/create", []byte(`{}`), func(r *gin.Engine) {
-		r.POST("/backup/create", h.CreateBackup)
-	})
-	// CreateBackup on a missing source DB returns an internal error.
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
-}
-
-// --- ListBackups ---
-
-func TestListBackups_EmptyDir(t *testing.T) {
-	h, _ := newTestHandler(t)
-	prev := config.Get().DatabasePath
-	cowV1 := t.TempDir() + "/audiobooks.db"
-	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV1 })
-	defer func() { config.SetForTest(func(c *config.Config) { c.DatabasePath = prev }) }()
-
-	w := run(http.MethodGet, "/backup/list", "/backup/list", nil, func(r *gin.Engine) {
-		r.GET("/backup/list", h.ListBackups)
-	})
-	assert.Equal(t, http.StatusOK, w.Code)
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, float64(0), resp["data"].(map[string]any)["count"])
-}
-
-// --- DeleteBackup ---
-
-func TestDeleteBackup_RequiresFilename(t *testing.T) {
-	h, _ := newTestHandler(t)
-	w := run(http.MethodDelete, "/backup/:filename", "/backup/", nil, func(r *gin.Engine) {
-		r.DELETE("/backup/:filename", h.DeleteBackup)
-	})
-	// Empty :filename does not match the route; Gin returns 404. Use a slash-only
-	// filename to hit the handler's own "filename required" guard instead.
-	_ = w
-	w2 := run(http.MethodDelete, "/backup/:filename", "/backup/missing.tar.gz", nil, func(r *gin.Engine) {
-		r.DELETE("/backup/:filename", h.DeleteBackup)
-	})
-	// Deleting a non-existent backup returns an internal error.
-	assert.Equal(t, http.StatusInternalServerError, w2.Code)
 }
 
 // --- GetDashboard ---

@@ -16,4 +16,4 @@ const OperatorOnlyCode = "operator_only_until_owner_set"
 // way out and nothing of the archive, the caller or the settings. The refusal
 // is for every caller: no credential could meet it, so it never asks for a
 // stronger one.
-const OperatorOnlyMessage = "no owner is set, so a backup cannot be imported or restored through the API; set an owner first, or the operator restores on the server"
+const OperatorOnlyMessage = "no owner is set, so a backup cannot be imported or restored through the API; set an owner first, or the operator restores on the server with storage restore-offline"

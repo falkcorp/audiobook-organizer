@@ -724,15 +724,6 @@ func bootRegistered(t *testing.T, cfg registeredConfig) *Registered {
 		ABSAPIEnabled: true,
 		ABSAuthModes:  cmp.Or(cfg.ABSModes, "jwt"),
 		ABSJWTSecret:  "synthetic-registered-harness-secret-0123456789abcdef",
-		// The oracle probes POST /api/v1/backup/create once per admitted
-		// principal (about a dozen per pass) while its other probes grow the
-		// store (0.8 MB to 18 MB in one pass). Each create gzips the whole store
-		// synchronously, and at the default level (BestCompression) under -race
-		// the last ones took 6-7 s locally and over the probe's 30 s no-status
-		// window on a loaded CI shard (PR 5283). The oracle checks who reaches
-		// the route, not archive ratio: the fastest gzip level keeps the same
-		// handler path.
-		BackupCompressionLevel: gzip.BestSpeed,
 	}
 	origCfg := config.Snapshot()
 	config.ReplaceForTest(c)
