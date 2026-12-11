@@ -3803,6 +3803,7 @@ func (de *Engine) PurgeStaleCandidates(ctx context.Context) (int, error) {
 		normTitle      string
 		filePath       string
 		missing        bool
+		retired        bool
 	}
 	cache := make(map[string]bookMeta, len(candidates)*2)
 	lookup := func(id string) bookMeta {
@@ -3828,6 +3829,7 @@ func (de *Engine) PurgeStaleCandidates(ctx context.Context) (int, error) {
 		m.seriesNumber = seriesNumberOf(b)
 		m.normTitle = normalizeTitle(b.Title)
 		m.filePath = b.FilePath
+		m.retired = b.IsRetired()
 		cache[id] = m
 		return m
 	}
@@ -3865,6 +3867,14 @@ func (de *Engine) PurgeStaleCandidates(ctx context.Context) (int, error) {
 		switch {
 		case a.missing || b.missing:
 			// One side no longer exists — the candidate can't be actioned.
+			stale = true
+		case a.retired || b.retired:
+			// One side is in the trash or merged into another book. No
+			// emitter pairs a retired book (collectors skip soft-deleted
+			// rows), so the row is a leftover from before the merge/trash;
+			// a pair between the live merge target and the other book is
+			// the scanner's to emit on its own. Prod 2026-12-09: 1,720 of
+			// 2,304 pending title_leak rows had a retired side.
 			stale = true
 		case a.isNonPrimary || b.isNonPrimary:
 			stale = true

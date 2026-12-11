@@ -48,6 +48,13 @@ func t03TriageBook(id, title string, fileSize int64, duration int, itunesPID str
 	return b
 }
 
+// t03TriageMerged marks b as merged into another book (Book.IsRetired).
+func t03TriageMerged(b database.Book) database.Book {
+	into := "some-winner"
+	b.MergedIntoBookID = &into
+	return b
+}
+
 // t03HardSignalBreakdown returns a ScoreBreakdown carrying a hard signal
 // (ISBN/ASIN), which ClassifyCandidate treats as TriageClassGenuine.
 func t03HardSignalBreakdown() *unified.UnifiedDedupScore {
@@ -80,6 +87,9 @@ func t03TriageFixture(t *testing.T) (srv *Server, ids map[maintenanceplugin.Tria
 		// title_leak: both iTunes imports, exact layer, only a soft signal.
 		"leak-a": t03TriageBook("leak-a", "Leaked Title", 5*1024*1024, 3600, "itunes-a"),
 		"leak-b": t03TriageBook("leak-b", "Leaked Title", 5*1024*1024, 3500, "itunes-b"),
+		// stale: book B was merged into another book.
+		"stale-a": t03TriageBook("stale-a", "Stale Pair", 5*1024*1024, 3600, ""),
+		"stale-b": t03TriageMerged(t03TriageBook("stale-b", "Stale Pair", 5*1024*1024, 1200, "")),
 		// unknown: exact layer, soft signal only, non-iTunes, different titles.
 		"unk-a": t03TriageBook("unk-a", "Unknown Book A", 5*1024*1024, 3600, ""),
 		"unk-b": t03TriageBook("unk-b", "Unknown Book B", 5*1024*1024, 3600, ""),
@@ -112,6 +122,10 @@ func t03TriageFixture(t *testing.T) (srv *Server, ids map[maintenanceplugin.Tria
 			EntityType: "book", EntityAID: "leak-a", EntityBID: "leak-b",
 			Layer: "exact", ScoreBreakdown: t03SoftSignalBreakdown(),
 		},
+		maintenanceplugin.TriageClassStale: {
+			EntityType: "book", EntityAID: "stale-a", EntityBID: "stale-b",
+			Layer: "exact", ScoreBreakdown: t03SoftSignalBreakdown(),
+		},
 		maintenanceplugin.TriageClassUnknown: {
 			EntityType: "book", EntityAID: "unk-a", EntityBID: "unk-b",
 			Layer: "exact", ScoreBreakdown: t03SoftSignalBreakdown(),
@@ -137,10 +151,10 @@ func TestDedupTriageExactPending_DryRun_DismissesNothing(t *testing.T) {
 
 	report, err := srv.DedupTriageExactPending(context.Background(), false)
 	require.NoError(t, err)
-	require.Equal(t, 5, report.TotalScanned)
+	require.Equal(t, 6, report.TotalScanned)
 	require.Equal(t, 0, report.DismissedCount)
 
-	// Purgeable classes (stub, title_leak) show up as purgeable, not dismissed.
+	// Purgeable classes (stub, stale) show up as purgeable, not dismissed.
 	require.Equal(t, 2, report.PurgeableCount)
 
 	for cls, id := range ids {
@@ -151,22 +165,23 @@ func TestDedupTriageExactPending_DryRun_DismissesNothing(t *testing.T) {
 }
 
 // TestDedupTriageExactPending_Apply_DismissesOnlyPurgeable proves apply=true
-// dismisses stub + title_leak candidates only, leaves genuine/fragment/unknown
-// pending, and DismissedCount matches the number of statuses actually flipped.
+// dismisses stub + stale candidates only, leaves genuine/fragment/title_leak/
+// unknown pending, and DismissedCount matches the number of statuses actually flipped.
 func TestDedupTriageExactPending_Apply_DismissesOnlyPurgeable(t *testing.T) {
 	srv, ids := t03TriageFixture(t)
 
 	report, err := srv.DedupTriageExactPending(context.Background(), true)
 	require.NoError(t, err)
-	require.Equal(t, 5, report.TotalScanned)
-	require.Equal(t, 2, report.DismissedCount, "stub + title_leak = 2 purgeable candidates")
+	require.Equal(t, 6, report.TotalScanned)
+	require.Equal(t, 2, report.DismissedCount, "stub + stale = 2 purgeable candidates")
 	require.Equal(t, 2, report.PurgeableCount)
 
 	wantStatus := map[maintenanceplugin.TriageClass]string{
 		maintenanceplugin.TriageClassGenuine:   "pending",
 		maintenanceplugin.TriageClassStub:      "dismissed",
 		maintenanceplugin.TriageClassFragment:  "pending",
-		maintenanceplugin.TriageClassTitleLeak: "dismissed",
+		maintenanceplugin.TriageClassStale:     "dismissed",
+		maintenanceplugin.TriageClassTitleLeak: "pending",
 		maintenanceplugin.TriageClassUnknown:   "pending",
 	}
 	for cls, id := range ids {
@@ -189,7 +204,7 @@ func TestDedupTriageExactPending_Apply_SecondRunDoesNotRecountDismissed(t *testi
 
 	second, err := srv.DedupTriageExactPending(context.Background(), true)
 	require.NoError(t, err)
-	require.Equal(t, 3, second.TotalScanned, "the 2 dismissed candidates must not reappear as pending")
+	require.Equal(t, 4, second.TotalScanned, "the 2 dismissed candidates must not reappear as pending")
 	require.Equal(t, 0, second.DismissedCount, "nothing new to dismiss — already-dismissed rows are excluded from the pending scan")
 
 	// Statuses from the first run remain untouched (dismissed stays dismissed,
@@ -197,7 +212,7 @@ func TestDedupTriageExactPending_Apply_SecondRunDoesNotRecountDismissed(t *testi
 	for cls, id := range ids {
 		got, err := srv.embeddingStore.GetCandidateByID(id)
 		require.NoError(t, err)
-		if cls == maintenanceplugin.TriageClassStub || cls == maintenanceplugin.TriageClassTitleLeak {
+		if cls == maintenanceplugin.TriageClassStub || cls == maintenanceplugin.TriageClassStale {
 			require.Equal(t, "dismissed", got.Status)
 		} else {
 			require.Equal(t, "pending", got.Status)

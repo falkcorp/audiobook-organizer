@@ -139,3 +139,48 @@ func TestPebbleMetricNamesKeptOnABOsBoot(t *testing.T) {
 		assert.Positive(t, mainSeries["audiobook_organizer_pebble_"+n], "no store=main series of audiobook_organizer_pebble_%s", n)
 	}
 }
+
+// TestTaskSideRecordsWriteOnTheFlippedStore: the per-run results, state blobs
+// and summaries the jobs still keep (op_result:, opstate:, opsummary: before
+// the tasks flip retired those claims) are written and read back on the
+// flipped store. On prod fa4c6451 every metadata candidate-fetch result row,
+// the backfill-file-hashes chunk journal and the metadata-upgrade sweep cursor
+// were refused with the retired claim's mode.
+func TestTaskSideRecordsWriteOnTheFlippedStore(t *testing.T) {
+	c := bootComposed(t, false, nil, nil)
+	s := c.store
+
+	const run = "01M9DJNG830Q8WT25PSZKAETGN"
+	require.NoError(t, s.SaveOperationState(run, []byte(`{"phase":"hash"}`)), "run state")
+	require.NoError(t, s.SaveOperationState(run+":params", []byte(`{"version":1}`)), "chunk journal")
+	require.NoError(t, s.SaveOperationState("metabatch:metadata-upgrade-cursor", []byte(`"b42"`)), "upgrade sweep cursor")
+	got, err := s.GetOperationState(run + ":params")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"version":1}`, string(got))
+	require.NoError(t, s.DeleteOperationState(run))
+	for _, id := range []string{run, run + ":params"} {
+		got, err = s.GetOperationState(id)
+		require.NoError(t, err)
+		assert.Nil(t, got, "DeleteOperationState left %q", id)
+	}
+
+	for _, book := range []string{"b1", "b2"} {
+		require.NoError(t, s.CreateOperationResult(&database.OperationResult{OperationID: run, BookID: book, Status: "matched", ResultJSON: `{}`}), "result row for %s", book)
+	}
+	results, err := s.GetOperationResults(run)
+	require.NoError(t, err)
+	assert.Len(t, results, 2)
+	page, total, err := s.GetOperationResultsPage(run, 1, 1)
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.Len(t, page, 1)
+
+	require.NoError(t, s.SaveOperationSummaryLog(&database.OperationSummaryLog{ID: run, Type: "backfill-file-hashes", Status: "completed", CreatedAt: time.Now()}))
+	sum, err := s.GetOperationSummaryLog(run)
+	require.NoError(t, err)
+	require.NotNil(t, sum)
+	assert.Equal(t, "completed", sum.Status)
+	all, err := s.ListOperationSummaryLogs(10, 0)
+	require.NoError(t, err)
+	assert.True(t, slices.ContainsFunc(all, func(l database.OperationSummaryLog) bool { return l.ID == run }))
+}

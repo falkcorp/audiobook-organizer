@@ -58,7 +58,23 @@ const (
 	// iTunes tree — the both-iTunes precondition alone classified 0 of 6,921
 	// proven title-leak pairs. Books under ANY library path qualify when the
 	// title-identity evidence fires.
+	//
+	// NOT purgeable since 2026-12-09. A 208-pair stratified sample on prod
+	// found that once the stale pairs (one side merged away or trashed) are
+	// taken out, 32 of 76 sampled title_leak pairs between two LIVE books
+	// were real duplicates (~44%, about 258 of 584). A title leak is now a
+	// review-queue label only.
 	TriageClassTitleLeak TriageClass = "title_leak"
+
+	// TriageClassStale — one or both books are retired (in the trash or merged
+	// into another book; Book.IsRetired). The scanner never emits a pair with a
+	// retired side, so the row is a leftover from before the merge or trash,
+	// and a pair between the live merge target and the other book is the
+	// scanner's to find on its own. Measured on prod 2026-12-09: 1,720 of
+	// 2,304 title_leak rows had a retired side; 0 of 122 sampled pairs with
+	// BOTH sides retired was a real duplicate. Purgeable (dismissed, so the
+	// row stays on record and can be reopened).
+	TriageClassStale TriageClass = "stale"
 
 	// TriageClassUnknown — pre-T015 candidate with no ScoreBreakdown, or a
 	// combination of signals that doesn't fit the above buckets cleanly.
@@ -97,7 +113,7 @@ type TriageReport struct {
 	// lookups classify with a nil book, so a nonzero value means the
 	// population counts may be skewed toward stub/unknown.
 	BookLookupErrors int `json:"book_lookup_errors,omitempty"`
-	// DismissedCount is the number of purgeable candidates (stub/title_leak)
+	// DismissedCount is the number of purgeable candidates (stub/stale)
 	// actually dismissed via UpdateCandidateStatus. Only populated when the op
 	// ran with apply=true; stays 0 in dry-run mode, where PurgeableCount above
 	// already communicates "would dismiss this many".
@@ -108,9 +124,11 @@ type TriageReport struct {
 // TriageClassFragment is intentionally excluded: duration-data quality issues
 // (CONS-17 books with unverified ms-stored durations) mean fragment candidates
 // require manual review before any purge is authorised.
+//
+// TriageClassTitleLeak is excluded too (2026-12-09): see its comment.
 var purgeableClasses = map[TriageClass]bool{
-	TriageClassStub:      true,
-	TriageClassTitleLeak: true,
+	TriageClassStub:  true,
+	TriageClassStale: true,
 }
 
 // IsPurgeable reports whether cls is safe to delete without human review.
@@ -125,12 +143,30 @@ const minPlausibleAudioBytes = 256 * 1024
 // as milliseconds (CONS-17 iTunes-importer bug). 360 000 s = 100 hours.
 const maxPlausibleAudioSeconds = 360_000
 
-// ClassifyCandidate classifies a dedup candidate into one of the four triage
-// populations. It returns the class and a short human-readable reason string.
-// a and b may be nil if the book was deleted; in that case it falls to unknown.
-func ClassifyCandidate(c database.DedupCandidate, a, b *database.Book) (TriageClass, string) {
+// TriageFiles carries the live book_file rows of both books of a candidate
+// (GetBookFiles: retired rows already left out). nil means "not loaded": the
+// file-overlap check is then skipped.
+type TriageFiles struct {
+	A, B []database.BookFile
+}
+
+// ClassifyCandidate classifies a dedup candidate into one of the
+// triage populations. It returns the class and a short human-readable reason
+// string. a and b may be nil if the book was deleted; in that case it falls to
+// unknown. files, when non-nil, lets a shared audio file mark the pair genuine.
+func ClassifyCandidate(c database.DedupCandidate, a, b *database.Book, files *TriageFiles) (TriageClass, string) {
 	if a == nil || b == nil {
 		return TriageClassUnknown, "one or both books missing"
+	}
+
+	// 0. Stale: a retired side means the pair is a leftover the scanner would
+	// never emit again. Checked first: whatever else the pair looks like, a
+	// merged-away or trashed book is nothing to merge into.
+	if a.IsRetired() {
+		return TriageClassStale, fmt.Sprintf("book A (%s) is retired (trashed or merged into another book)", a.ID)
+	}
+	if b.IsRetired() {
+		return TriageClassStale, fmt.Sprintf("book B (%s) is retired (trashed or merged into another book)", b.ID)
 	}
 
 	// 1. Stub: either book has a tiny file + no real audio duration.
@@ -144,6 +180,18 @@ func ClassifyCandidate(c database.DedupCandidate, a, b *database.Book) (TriageCl
 	// 2. Hard signal in ScoreBreakdown → genuine duplicate.
 	if hasHardSignal(c) {
 		return TriageClassGenuine, hardSignalName(c)
+	}
+
+	// 2b. The books' own files overlap: they share an audio file (same
+	// content hash) or files of matching length that cover at least half of
+	// the shorter book. Prod sample 2026-12-09: 18 of 18 such pairs were real
+	// duplicates and no true leak had the overlap. Three of them shared a file
+	// hash on a row whose rule was title_author or organize_collision, which
+	// hasHardSignal does not read.
+	if files != nil {
+		if reason := fileOverlap(files.A, files.B); reason != "" {
+			return TriageClassGenuine, reason
+		}
 	}
 
 	// 3. Fragment-vs-full: duration ratio < 5%.
@@ -201,6 +249,77 @@ func ClassifyCandidate(c database.DedupCandidate, a, b *database.Book) (TriageCl
 		return TriageClassUnknown, "pre-T015 candidate, no ScoreBreakdown"
 	}
 	return TriageClassUnknown, fmt.Sprintf("layer=%s, no hard signal, signals=%s", c.Layer, signalList(c))
+}
+
+// overlapMinFileSeconds keeps short files (intros, silence, credits) out of the
+// matched-length overlap: many unrelated books carry a 30-second intro.
+const overlapMinFileSeconds = 60
+
+// overlapLengthToleranceSec is how close two files' lengths must be to count
+// as the same recording in the matched-length overlap.
+const overlapLengthToleranceSec = 1
+
+// fileOverlap names the evidence that two books hold the same audio, or "".
+// It is either a shared content hash, or files of matching length (each file
+// of the shorter book paired with at most one of the other's) covering at
+// least half of the shorter book's measured runtime.
+func fileOverlap(fa, fb []database.BookFile) string {
+	if len(fa) == 0 || len(fb) == 0 {
+		return ""
+	}
+	hashes := make(map[string]bool, len(fa))
+	for i := range fa {
+		if h := fa[i].FileHash; h != "" {
+			hashes[h] = true
+		}
+	}
+	for i := range fb {
+		if h := fb[i].FileHash; h != "" && hashes[h] {
+			return "the books share an audio file (same content hash)"
+		}
+	}
+
+	lengths := func(fs []database.BookFile) (all []int, total int) {
+		for i := range fs {
+			if fs[i].Duration == nil || *fs[i].Duration <= 0 {
+				continue
+			}
+			d := *fs[i].Duration
+			total += d
+			if d >= overlapMinFileSeconds {
+				all = append(all, d)
+			}
+		}
+		return all, total
+	}
+	la, ta := lengths(fa)
+	lb, tb := lengths(fb)
+	short, long, shortTotal := la, lb, ta
+	if tb < ta {
+		short, long, shortTotal = lb, la, tb
+	}
+	if shortTotal <= 0 || len(short) == 0 {
+		return ""
+	}
+	used := make([]bool, len(long))
+	matched := 0
+	for _, d := range short {
+		for j, e := range long {
+			if used[j] {
+				continue
+			}
+			if diff := d - e; diff >= -overlapLengthToleranceSec && diff <= overlapLengthToleranceSec {
+				used[j] = true
+				matched += d
+				break
+			}
+		}
+	}
+	if 2*matched >= shortTotal {
+		return fmt.Sprintf("files of matching length cover %d%% of the shorter book (%ds of %ds)",
+			matched*100/shortTotal, matched, shortTotal)
+	}
+	return ""
 }
 
 // leakDurationTolerance is the runtime agreement that marks a pair as the same
@@ -416,7 +535,7 @@ func signalList(c database.DedupCandidate) string {
 // dedupExactTriageParams are the JSON parameters accepted by
 // maintenance.dedup-exact-triage.
 type dedupExactTriageParams struct {
-	// Apply, if true, dismisses every purgeable candidate (stub/title_leak)
+	// Apply, if true, dismisses every purgeable candidate (stub/stale)
 	// via UpdateCandidateStatus(id, "dismissed"). Default false — the
 	// original report-only contract is preserved: no candidates are
 	// modified, and the report's PurgeableCount communicates what WOULD be
@@ -444,7 +563,7 @@ type dedupExactTriageNativeParams struct {
 func (p *Plugin) dedupExactTriageKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Definition {
 	return tasks.Task(dedupExactTriageKind, tasks.TaskSpec[dedupExactTriageNativeParams, TriageReport]{
 		Title: "Dedup exact-pending triage (dry-run / apply)",
-		Help:  "Classifies all pending exact-layer dedup candidates into 5 populations (genuine/stub/fragment/title_leak/unknown) and reports counts. A preview (the default) deletes nothing. Started in live mode, it dismisses every purgeable candidate (stub/title_leak) via a status update; genuine/fragment/unknown candidates are never touched.",
+		Help:  "Classifies all pending exact-layer dedup candidates into 6 populations (genuine/stale/stub/fragment/title_leak/unknown) and reports counts. A preview (the default) deletes nothing. Started in live mode, it dismisses every purgeable candidate (stale/stub) via a status update; genuine/fragment/title_leak/unknown candidates are never touched.",
 		// Dismissing a candidate is a status update on a dedup candidate row,
 		// which lives in the embedding store.
 		Effects: tasks.Writes(t6g4Res(ops.ResEmbeddings)...),
@@ -503,7 +622,7 @@ func (p *Plugin) runDedupExactTriageCore(ctx context.Context, params dedupExactT
 
 	// Log per-population summaries.
 	for _, cls := range []TriageClass{
-		TriageClassGenuine, TriageClassStub, TriageClassFragment, TriageClassTitleLeak, TriageClassUnknown,
+		TriageClassGenuine, TriageClassStale, TriageClassStub, TriageClassFragment, TriageClassTitleLeak, TriageClassUnknown,
 	} {
 		pop := report.Populations[cls]
 		action := "KEEP"
