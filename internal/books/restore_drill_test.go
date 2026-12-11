@@ -240,6 +240,7 @@ func normalizeAnswerPair(want, got map[string]any) {
 			maskBootRuns(responseBody(we), responseBody(ge))
 		case "/api/v1/users/invites":
 			dropAgedAccepts(responseBody(we), suiteStart)
+			dropAgedAccepts(responseBody(ge), suiteStart)
 		}
 	}
 }
@@ -291,8 +292,9 @@ func maskBootRuns(want, got any) {
 	}
 }
 
-// dropAgedAccepts drops from the recorded invites answer each accepted invite
-// that HEAD's list no longer shows at now: the list is the accepts of the last
+// dropAgedAccepts drops from an invites answer each accepted invite that
+// HEAD's list no longer shows at now (from both sides, so an answer compared
+// with itself still matches): the list is the accepts of the last
 // m3.AcceptedInviteWindow (HEAD's handlers.acceptedInviteWindow), so a replay
 // a month after the recording lists none of the corpus's accepts, which is the
 // window working and not the restore losing them (the store comparison in
