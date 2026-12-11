@@ -146,30 +146,11 @@ func legacyStatusFor(v2Status string) string {
 }
 
 // isInterruptedStatus is the prefix match the comment above argues for. It is
-// state.IsInterrupted, so IsTerminalStatus, legacyStatusFor and
-// IsInterruptedStatus cannot disagree about what the interrupted family
+// state.IsInterrupted, so legacyStatusFor and IsInterruptedStatus cannot
+// disagree about what the interrupted family
 // contains.
 func isInterruptedStatus(v2Status string) bool {
 	return state.IsInterrupted(v2Status)
-}
-
-// IsTerminalStatus reports whether a v2 operation status is settled — the op
-// has stopped and a poller has nothing more to wait for: state.Props.Settled
-// (completed, failed, canceled, or any interrupted* status).
-//
-// Despite the name this is NOT state.Props.Terminal. An interrupted_quiesced
-// row is settled (it stopped) but not terminal (the boot sweep will resume it);
-// a writer deciding whether to stamp completed_at or drop resume state wants
-// database.IsTerminalV2Status instead.
-//
-// Exported so callers outside this package can ask the question without
-// restating the answer. A caller that enumerates terminal statuses itself gets
-// the bug documented on legacyStatusFor above: the interrupted family grew twice
-// (interrupted_quiesced, interrupted_restart) and the enumerated copy silently
-// classified both as "still running". Anything polling on that mistake waits
-// forever.
-func IsTerminalStatus(v2Status string) bool {
-	return state.IsSettled(v2Status)
 }
 
 // propagateLegacyOpStatus mirrors a v2 op's terminal status onto the legacy

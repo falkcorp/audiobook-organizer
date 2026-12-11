@@ -32,6 +32,7 @@ import {
   Delete as DeleteIcon,
 } from '@mui/icons-material';
 import * as api from '../services/api';
+import { backupDownloadUrl } from '../services/coreBackups';
 import {
   FALLBACK_NAMING_PATTERN_TOKENS,
   generatePatternExample,
@@ -774,7 +775,7 @@ export function SettingsGeneral(props: SettingsGeneralProps) {
         ) : (
           <List>
             {props.backups.map((backup) => (
-              <ListItem key={backup.filename}>
+              <ListItem key={backup.id}>
                 <ListItemIcon>
                   <FolderIcon />
                 </ListItemIcon>
@@ -787,8 +788,8 @@ export function SettingsGeneral(props: SettingsGeneralProps) {
                         alignItems: 'center',
                       }}
                     >
-                      <Typography variant="body2">{backup.filename}</Typography>
-                      {(backup.auto || backup.trigger === 'schedule') && (
+                      <Typography variant="body2">{backup.name}</Typography>
+                      {backup.reason !== undefined && backup.reason !== 'manual' && (
                         <Chip label="Auto" size="small" color="info" />
                       )}
                     </Stack>
@@ -801,7 +802,7 @@ export function SettingsGeneral(props: SettingsGeneralProps) {
                   <Button
                     size="small"
                     component="a"
-                    href={`/api/v1/backup/${backup.filename}`}
+                    href={backupDownloadUrl(backup.id)}
                     download
                   >
                     Download

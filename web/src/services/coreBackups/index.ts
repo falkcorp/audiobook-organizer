@@ -4,8 +4,8 @@
 // last-edited: 2026-11-20
 
 // Public surface of the core backups client (F8-04 slice A6).
-// UNWIRED: no running code imports this until the F8-04a flip replaces the
-// /api/v1/backup/* calls in services/api.ts and hooks/useBackupHandlers.ts.
+// Since the F8-04a flip it replaces HEAD's /api/v1/backup/* calls (services/api.ts
+// keeps only the BackupInfo type, which is this client's BackupArchive).
 
 export {
   BACKUPS_PATH,

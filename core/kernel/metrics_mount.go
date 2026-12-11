@@ -22,14 +22,13 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 )
 
-// The /metrics mount (05-metrics §6, M5; 05-http-api §3.5). It is dark: boot
-// does not call mountMetrics until the F8-04 fold, and until then ABO's gin
-// /metrics route serves the same Provider.Handler().
+// The /metrics mount (05-metrics §6, M5; 05-http-api §3.5). A boot with core
+// identity calls mountMetrics at P5 (mountMetricsRoute, F8-04a); ABO's gin
+// /metrics route, which served the same Provider.Handler(), is deleted.
 //
 // Everything the mount adds to the App's registry is added INSIDE
-// mountMetrics, never by a constructor or at boot: the <namespace>_build_info
-// gauge registered at boot would be a new family on today's gin /metrics
-// (which serves this Provider), so the mount would not be dark.
+// mountMetrics, never by a constructor: a boot that does not mount /metrics
+// gains no <namespace>_build_info family.
 
 // metricsPermission is the scope /metrics requires (05-metrics §6, SEC2-14).
 const metricsPermission rbac.Permission = "core:metrics.read"

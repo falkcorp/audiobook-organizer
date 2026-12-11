@@ -51,7 +51,7 @@ func states(reg *health.Registry) map[health.ComponentID]health.ComponentState {
 // (Up). F2-16 adds the boot-path assertion.
 func TestKernel_RegistersStorageAndSecretsComponents(t *testing.T) {
 	db := memStore(t)
-	reg, rep, err := buildHealth(db.Admin())
+	reg, rep, err := buildHealth(db.Admin(), health.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestKernel_RegistersStorageAndSecretsComponents(t *testing.T) {
 
 // The reporters are the components' own: F3's tokens ride them.
 func TestKernel_ReportersRaiseTheF3Tokens(t *testing.T) {
-	reg, rep, err := buildHealth(memStore(t).Admin())
+	reg, rep, err := buildHealth(memStore(t).Admin(), health.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestKernel_ClosedStoreIsDownAtRegister(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reg, _, err := buildHealth(admin)
+	reg, _, err := buildHealth(admin, health.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestKernel_ClosedStoreIsDownAtRegister(t *testing.T) {
 }
 
 func TestKernel_BuildHealthNeedsAStore(t *testing.T) {
-	if _, _, err := buildHealth(nil); err == nil {
-		t.Fatal("buildHealth(nil) = nil error")
+	if _, _, err := buildHealth(nil, health.Options{}); err == nil {
+		t.Fatal("buildHealth(nil, health.Options{}) = nil error")
 	}
 }

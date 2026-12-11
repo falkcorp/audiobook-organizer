@@ -87,7 +87,7 @@ func viewerOf(perms ...rbac.Permission) func(context.Context, tasks.Actor) (diag
 func (f *fixture) exporter(viewer func(context.Context, tasks.Actor) (diagnostics.Viewer, error), src diagnostics.CoreSources, contrib ...diagnostics.Contributor) *diagnostics.Exporter {
 	f.t.Helper()
 	e, err := diagnostics.New(diagnostics.Config{
-		Root: f.root, ViewerFor: viewer, Sources: src, Contributors: contrib,
+		Root: diagnostics.DirOf(f.root), ViewerFor: viewer, Sources: src, Contributors: contrib,
 		Metrics: f.sink, Now: func() time.Time { return fixedNow }, App: "gotham-audio", Version: "9.9.9",
 	})
 	if err != nil {
@@ -600,7 +600,7 @@ func TestDiagnostics_FileSizeCapAndTextOnly(t *testing.T) {
 		return w.File("bin.dat", bytes.NewReader([]byte{'o', 'k', 0, 'x'}))
 	}}}
 	e, err := diagnostics.New(diagnostics.Config{
-		Root: f.root, ViewerFor: viewerOf("core:system.manage"), Contributors: []diagnostics.Contributor{big}, MaxFileBytes: 256, Now: func() time.Time { return fixedNow },
+		Root: diagnostics.DirOf(f.root), ViewerFor: viewerOf("core:system.manage"), Contributors: []diagnostics.Contributor{big}, MaxFileBytes: 256, Now: func() time.Time { return fixedNow },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -662,13 +662,13 @@ func TestDiagnostics_NewRefusesMalformedSections(t *testing.T) {
 		"core clash": {Name: "core.build", Perm: manage, Write: ok},
 	}
 	for name, s := range cases {
-		_, err := diagnostics.New(diagnostics.Config{Root: f.root, ViewerFor: viewerOf(), Contributors: []diagnostics.Contributor{contributor{s}}})
+		_, err := diagnostics.New(diagnostics.Config{Root: diagnostics.DirOf(f.root), ViewerFor: viewerOf(), Contributors: []diagnostics.Contributor{contributor{s}}})
 		if err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	dup := contributor{{Name: "batcave.x", Perm: manage, Write: ok}, {Name: "batcave.x", Perm: manage, Write: ok}}
-	if _, err := diagnostics.New(diagnostics.Config{Root: f.root, ViewerFor: viewerOf(), Contributors: []diagnostics.Contributor{dup}}); err == nil {
+	if _, err := diagnostics.New(diagnostics.Config{Root: diagnostics.DirOf(f.root), ViewerFor: viewerOf(), Contributors: []diagnostics.Contributor{dup}}); err == nil {
 		t.Error("duplicate section accepted")
 	}
 	if _, err := diagnostics.New(diagnostics.Config{ViewerFor: viewerOf()}); err == nil {

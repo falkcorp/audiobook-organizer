@@ -115,6 +115,11 @@ func TestBus_SlowSubscriberDropsAndCounts(t *testing.T) {
 	if got := sample(t, p, "mediacore_events_dropped_total", dropLabels("gotham.fast", "queue_full")); got != -1 {
 		t.Errorf("fast drops = %v, want none", got)
 	}
+	// Dropped is what core.events' probe reads: the same five, and Close's
+	// own drops (reason closed) never join it.
+	if got := b.Dropped(); got != 5 {
+		t.Errorf("Dropped() = %d, want 5", got)
+	}
 	if n := lb.count("dropping events for a subscriber"); n != 1 {
 		t.Errorf("drop warnings = %d, want 1 per subscriber per minute\n%s", n, lb.String())
 	}

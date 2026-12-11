@@ -71,24 +71,17 @@ func TestRepairsApplyResult_DiagnosticsExportWithholdsTheOwnerAndFixerText(t *te
 	_ = opsManagerToken(t, f)
 	seedApplyWithOwnerRows(t, f)
 	store := f.srv.storeForWiring()
-	now := time.Now().UTC()
 	mgr, err := store.GetUserByUsername("opsmgr")
 	require.NoError(t, err)
 	admin, err := store.GetUserByUsername("admin")
 	require.NoError(t, err)
-	for id, actor := range map[string]string{"op-export-apply-mgr": mgr.ID, "op-export-apply-admin": admin.ID} {
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: "diagnostics.export", Plugin: "diagnostics", Status: "running",
-			Params: `{"category":"general"}`, ActorUserID: &actor, QueuedAt: now,
-		}))
-	}
 
-	opsJSON, _ := exportFiles(t, f, "op-export-apply-mgr")
+	opsJSON, _ := exportFiles(t, f, mgr.ID)
 	require.Contains(t, opsJSON, opApplyOwners, "the run is in the manager's export: its fixer is one the manager may use")
 	require.NotContains(t, opsJSON, applyOwnerID, "but not the account its owner rows ran under, nor any text naming it")
 	require.Contains(t, opsJSON, activity.WithheldUserText)
 	require.Contains(t, opsJSON, "disk full while writing Knightfall")
 
-	opsJSON, _ = exportFiles(t, f, "op-export-apply-admin")
+	opsJSON, _ = exportFiles(t, f, admin.ID)
 	require.Contains(t, opsJSON, applyOwnerID, "the admin's export carries the result whole")
 }

@@ -54,9 +54,12 @@ import (
 //     with LegacyRoute.OwnerWhenSet, so stage 13 demands the owner only while
 //     one is required and otherwise leaves the row's Interactive and Perm to
 //     decide, as HEAD's gate passed through with owner_email unset.
-//   - fBasicExempt: HEAD's Basic-gate health exemption, read by core's stage 8
+//   - fBasicExempt: the Basic-gate health exemption, read by core's stage 8
 //     (httpapi.LegacyRoute.BasicExempt; the gate's other exemptions are
-//     pABS's OwnAuth and LegacyBasicExemptAssets).
+//     pABS's OwnAuth and LegacyBasicExemptAssets). It is /health's and
+//     its two deprecated aliases' (/api/health, /api/v1/health, kept
+//     through R3: health_alias.go). HEAD exempted only the aliases; F8-04a
+//     made /health, the path every caller now uses, exempt too.
 //   - fNoCompress: HEAD's compressionMiddleware exclusions (server.go).
 //   - fABSOnly: registered only while the ABS surface is enabled.
 //
@@ -400,7 +403,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/collections/:id/book", pABS, fABSOnly},
 		{http.MethodDelete, "/api/collections/:id/book/:bookId", pABS, fABSOnly},
 		{http.MethodPost, "/api/emails/send-ebook-to-device", pABS, fABSOnly},
-		{http.MethodGet, "/api/events", pAuth, fNoCompress},
 		{http.MethodGet, "/api/health", pPublic, fBasicExempt},
 		{http.MethodGet, "/api/items/:id", pABS, fABSOnly},
 		{http.MethodGet, "/api/items/:id/cover", pPublic, fABSOnly},
@@ -638,10 +640,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/authors/duplicates/refresh", pAtom("library.edit_metadata"), fRated},
 		{http.MethodPost, "/api/v1/authors/merge", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/authors/ref-audit", pAtom("library.view"), fRated},
-		{http.MethodDelete, "/api/v1/backup/:filename", pAtom("settings.manage"), fRated},
-		{http.MethodPost, "/api/v1/backup/create", pAtom("settings.manage"), fRated},
-		{http.MethodGet, "/api/v1/backup/list", pAtom("settings.manage"), fRated},
-		{http.MethodPost, "/api/v1/backup/restore", pAtom("settings.manage"), fRated | fInteractive | fOwner},
 		{http.MethodGet, "/api/v1/blocked-hashes", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/blocked-hashes", pAtom("library.edit_metadata"), fRated},
 		{http.MethodDelete, "/api/v1/blocked-hashes/:hash", pAtom("library.delete"), fRated},
@@ -721,8 +719,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/diagnostics/apply-suggestions", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/diagnostics/db-census", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/diagnostics/db-health", pAtom("settings.manage"), fRated},
-		{http.MethodPost, "/api/v1/diagnostics/export", pAtom("settings.manage"), fRated},
-		{http.MethodGet, "/api/v1/diagnostics/export/:operationId/download", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/diagnostics/fingerprint-failures", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/diagnostics/submit-ai", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/diagnostics/traces", pAtom("settings.manage"), fRated},
@@ -958,10 +954,9 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/auth/openid/callback", pPublic, fABSOnly},
 		{http.MethodPost, "/auth/refresh", pPublic, fABSOnly},
 		{http.MethodGet, "/auth/temp-login", pPublic, 0},
-		{http.MethodGet, "/health", pPublic, 0},
+		{http.MethodGet, "/health", pPublic, fBasicExempt},
 		{http.MethodPost, "/login", pPublic, fABSOnly},
 		{http.MethodPost, "/logout", pABS, fABSOnly},
-		{http.MethodGet, "/metrics", pAuth, fNoCompress},
 		{http.MethodGet, "/ping", pPublic, fABSOnly},
 		{http.MethodGet, "/public/session/:id/track/:index", pPublic, fABSOnly},
 		{http.MethodGet, "/status", pPublic, fABSOnly},

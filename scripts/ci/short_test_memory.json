@@ -108,7 +108,6 @@
   "internal/server/legacyauth": 80,
   "internal/server/middleware": 120,
   "internal/serviceregistry": 130,
-  "internal/startup": 630,
   "internal/tagger": 90,
   "internal/telemetry": 30,
   "internal/telemetrypolicy": 240,

@@ -321,45 +321,6 @@ func OpenStandalone(path string, o StandaloneOptions) (_ *PebbleStore, err error
 	return store, nil
 }
 
-// VerifyStoreOpensWith opens the store directory dir read-only through core
-// storage, with books and the extra owners o names (its Spec and ExtraOwners;
-// nothing else is read) and this build's guard and claims, and closes it
-// (05-backup's VerifyOpen): ABO's restore stager (backup.StageRestore) runs
-// it on an extracted archive, so a store this build cannot open is never
-// staged, and an archive taken after the cutover raised the levels opens. It
-// writes nothing (Pebble read-only, nothing created) and leaves pending
-// migrations to the restore boot, which runs them. (Its zero-options form,
-// VerifyStoreOpens, went when the stager moved to the cutover spec, F3-07.)
-func VerifyStoreOpensWith(o StandaloneOptions) func(ctx context.Context, dir string) error {
-	return func(ctx context.Context, dir string) error {
-		return verifyStoreOpens(ctx, dir, o)
-	}
-}
-
-func verifyStoreOpens(ctx context.Context, dir string, so StandaloneOptions) error {
-	build, err := standaloneBuildID()
-	if err != nil {
-		return fmt.Errorf("pebble store: %w", err)
-	}
-	opened, err := storage.Open(ctx, storage.OpenOptions{
-		Path:      dir,
-		ReadOnly:  true,
-		MustExist: true,
-		Build:     build,
-		// No migration observer: a read-only open runs no step (storage
-		// refuses one with pending steps only at Offline, and nothing here
-		// calls Migrate), and the store is the staged copy, whose HNSW
-		// marker no boot reads. The live store's marker is voided by the
-		// stager and by the boot that swaps (books' restoreStager, Register).
-		Owners: so.owners(nil),
-		Logger: logger.FromContext(ctx).With("subsystem", "storage"),
-	})
-	if err != nil {
-		return err
-	}
-	return opened.Close()
-}
-
 // refuseSwap is the standalone opener's pre-boot swap check (R1-23 review
 // S5; 05-storage §5S.4 "Offline open" rule 1): it has no P0a, so it never
 // finishes a swap; it refuses while one is staged or in flight, naming the

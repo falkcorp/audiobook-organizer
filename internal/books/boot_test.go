@@ -156,8 +156,7 @@ func TestOptions_StorageInputs(t *testing.T) {
 		{Label: "gap_fill", Path: filepath.Join(filepath.Dir(db), "config.yaml")},
 	}, opts.StorageStateFiles)
 	m := mod.(*booksModule)
-	require.NotNil(t, m.steps, "Options made no startup runner")
-	assert.Same(t, m.steps, m.serveConfig().StartupSteps, "the server does not get books' startup runner")
+	assert.Nil(t, m.startup, "Options builds no startup table: Register takes the App's (Deps.Startup)")
 }
 
 // TestBooksConstructorWritesNothing (05-storage §5S.4 step 12): books' P6

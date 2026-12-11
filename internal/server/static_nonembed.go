@@ -57,7 +57,7 @@ func (s *Server) setupPlaceholder() {
         <h2>Available API Endpoints:</h2>
         <div class="api-list">
             <h3>Health & System:</h3>
-            <code class="api-endpoint"><span class="method">GET</span> /api/health - Health check</code>
+            <code class="api-endpoint"><span class="method">GET</span> /health - Health check</code>
             <code class="api-endpoint"><span class="method">GET</span> /api/v1/system/status - System status</code>
             <code class="api-endpoint"><span class="method">GET</span> /api/v1/config - Get configuration</code>
 
@@ -76,14 +76,14 @@ func (s *Server) setupPlaceholder() {
             <code class="api-endpoint"><span class="method">GET</span> /api/v1/operations/:id/status - Get operation status</code>
 
             <h3>Backup:</h3>
-            <code class="api-endpoint"><span class="method">GET</span> /api/v1/backup/list - List backups</code>
-            <code class="api-endpoint"><span class="method">POST</span> /api/v1/backup/create - Create backup</code>
-            <code class="api-endpoint"><span class="method">POST</span> /api/v1/backup/restore - Restore backup</code>
+            <code class="api-endpoint"><span class="method">GET</span> /api/core/v1/backups - List backups</code>
+            <code class="api-endpoint"><span class="method">POST</span> /api/core/v1/backups - Create backup</code>
+            <code class="api-endpoint"><span class="method">POST</span> /api/core/v1/backups/{id}/restore - Restore backup</code>
         </div>
 
         <h3>Quick Links:</h3>
         <p>
-            <a href="/api/health" target="_blank">Health Check</a> |
+            <a href="/health" target="_blank">Health Check</a> |
             <a href="/api/v1/config" target="_blank">Configuration</a> |
             <a href="/api/v1/audiobooks" target="_blank">Audiobooks</a> |
             <a href="/api/v1/system/status" target="_blank">System Status</a>

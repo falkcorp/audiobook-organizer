@@ -7,22 +7,41 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../services/api';
 import {
+  BackupRequestError,
+  type BackupRestoreStaged,
+  type BackupsClient,
+} from '../../services/coreBackups';
+import {
   restoreFailedMessage,
   restoreStagedMessage,
   useBackupHandlers,
 } from '../useBackupHandlers';
 
-vi.mock('../../services/api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../services/api')>();
+// A legacy archive HEAD wrote (pre_provenance): restoring it is a foreign restore.
+const target: api.BackupInfo = {
+  id: 'legacy-audiobooks_pebble_20261109_010203',
+  name: 'audiobooks_pebble_20261109_010203.tar.gz',
+  size: 42,
+  created_at: '2026-11-09T01:02:03Z',
+  format: 'legacy-abo/0',
+  provenance: 'pre_provenance',
+};
+
+function fakeClient(): BackupsClient & { restore: ReturnType<typeof vi.fn> } {
   return {
-    ...actual,
-    restoreBackup: vi.fn(),
-  };
-});
+    list: vi.fn(),
+    create: vi.fn(),
+    remove: vi.fn(),
+    importArchive: vi.fn(),
+    restore: vi.fn(),
+    revert: vi.fn(),
+    pending: vi.fn(),
+    cancelRestore: vi.fn(),
+    downloadUrl: vi.fn(),
+  } as unknown as BackupsClient & { restore: ReturnType<typeof vi.fn> };
+}
 
-const target = { filename: 'backup-batcave-20261109.tar.gz' } as api.BackupInfo;
-
-function harness() {
+function harness(client: BackupsClient, restoreTarget: api.BackupInfo = target, restoreVerify = true) {
   const setBackupNotice = vi.fn();
   const setRestoreDialogOpen = vi.fn();
   const setRestoreInProgress = vi.fn();
@@ -38,43 +57,50 @@ function harness() {
       setDeleteBackupInProgress: vi.fn(),
       setCreateBackupInProgress: vi.fn(),
       setNewFolderPath: vi.fn(),
-      restoreTarget: target,
-      restoreVerify: true,
+      restoreTarget,
+      restoreVerify,
       deleteBackupTarget: null,
+      client,
     })
   );
   return { result, setBackupNotice, setRestoreDialogOpen, setRestoreInProgress };
 }
 
-describe('useBackupHandlers restore (POST /backup/restore stages and restarts)', () => {
+const staged: BackupRestoreStaged = {
+  pending: {
+    archive_id: target.id,
+    kind: 'archive',
+    staged_at: '2026-12-08T01:02:03Z',
+    expires_at: '2026-12-09T01:02:03Z',
+    warnings: [],
+  },
+  restart_required: true,
+};
+
+describe('useBackupHandlers restore (core POST /backups/{id}/restore stages and restarts)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.mocked(api.restoreBackup).mockReset();
   });
 
-  it('reports the staged restore and the restart, closes the dialog and does not reload', async () => {
-    const staged: api.RestoreStagedResponse = {
-      message: 'restore staged; the service restarts now to apply it',
-      restart_required: true,
-      restore_id: '20261109T010203Z-0a1b2c3d',
-      verified: true,
-      verify_requested: true,
-    };
-    vi.mocked(api.restoreBackup).mockResolvedValue(staged);
+  it('stages through core with restart, reports it, closes the dialog and does not reload', async () => {
+    const client = fakeClient();
+    client.restore.mockResolvedValue(staged);
     const reload = vi.fn();
     vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, reload });
-    const h = harness();
+    const h = harness(client);
 
     await act(async () => {
       await h.result.current.handleConfirmRestore();
     });
 
-    expect(api.restoreBackup).toHaveBeenCalledWith(target.filename, true);
+    // restart: true keeps HEAD's restore-then-restart (the drain sends the
+    // shutdown frame the reconnect overlay waits for); a legacy archive is foreign.
+    expect(client.restore).toHaveBeenCalledWith(target.id, { verify: 'open', foreign: true, restart: true });
     expect(h.setBackupNotice).toHaveBeenLastCalledWith({
       severity: 'info',
       message: restoreStagedMessage(staged),
     });
-    expect(restoreStagedMessage(staged)).toContain(staged.restore_id);
+    expect(restoreStagedMessage(staged)).toContain(target.id);
     expect(restoreStagedMessage(staged)).toContain('restarting');
     expect(h.setRestoreDialogOpen).toHaveBeenCalledWith(false);
     expect(h.setRestoreInProgress).toHaveBeenLastCalledWith(false);
@@ -83,12 +109,37 @@ describe('useBackupHandlers restore (POST /backup/restore stages and restarts)',
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('restores this install\'s own archive as not foreign, and verify off as a weak checksum', async () => {
+    const client = fakeClient();
+    client.restore.mockResolvedValue(staged);
+    const own: api.BackupInfo = { ...target, id: 'b-own', provenance: 'own', format: 'mediacore-backup/1' };
+    const h = harness(client, own, false);
+
+    await act(async () => {
+      await h.result.current.handleConfirmRestore();
+    });
+
+    expect(client.restore).toHaveBeenCalledWith('b-own', {
+      verify: 'checksum',
+      allow_weak_verify: true,
+      restart: true,
+    });
+  });
+
   it('shows the server reason for a refused restore and keeps the dialog open', async () => {
-    vi.mocked(api.restoreBackup).mockRejectedValue(
-      new api.ApiError('a restore or reset is already staged (restore_pending)', 409)
+    const client = fakeClient();
+    client.restore.mockRejectedValue(
+      new BackupRequestError({
+        operation: 'restore',
+        status: 409,
+        code: 'swap_pending',
+        detail: 'a restore or reset is already staged',
+        requestId: 'r1',
+        retryAfterMs: null,
+      })
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const h = harness();
+    const h = harness(client);
 
     await act(async () => {
       await h.result.current.handleConfirmRestore();
@@ -96,7 +147,7 @@ describe('useBackupHandlers restore (POST /backup/restore stages and restarts)',
 
     expect(h.setBackupNotice).toHaveBeenLastCalledWith({
       severity: 'error',
-      message: 'Restore refused: a restore or reset is already staged (restore_pending)',
+      message: 'Restore refused: a restore or reset is already staged',
     });
     expect(h.setRestoreDialogOpen).not.toHaveBeenCalledWith(false);
     expect(h.setRestoreInProgress).toHaveBeenLastCalledWith(false);
@@ -107,18 +158,5 @@ describe('useBackupHandlers restore (POST /backup/restore stages and restarts)',
       'Failed to restore backup.'
     );
     expect(restoreFailedMessage(new api.ApiError('', 500))).toBe('Failed to restore backup.');
-  });
-
-  it('mentions the checksum only when the archive was verified', () => {
-    const base = {
-      message: '',
-      restart_required: true,
-      restore_id: 'r1',
-      verify_requested: false,
-    };
-    expect(restoreStagedMessage({ ...base, verified: false })).not.toContain('checksum');
-    expect(restoreStagedMessage({ ...base, verified: true, verify_requested: true })).toContain(
-      'checksum'
-    );
   });
 });

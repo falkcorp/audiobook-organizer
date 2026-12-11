@@ -30,7 +30,7 @@ func gatedMountRouter(t *testing.T, gate *BasicGateOptions) http.Handler {
 	for _, p := range []string{"GET /livez", "GET /readyz", "GET /metrics"} {
 		r.Infra(p, rbac.Public, ok)
 	}
-	for _, c := range []string{"/api/", "/ping", "/status", "/login"} {
+	for _, c := range []string{"/api/", "/health", "/ping", "/status", "/login"} {
 		if err := r.Claim("gcpd", c); err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +38,7 @@ func gatedMountRouter(t *testing.T, gate *BasicGateOptions) http.Handler {
 	r.AllowAuthMethods("gcpd", "gcpd.signal")
 	routes := gcpdBasicRoutes()
 	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(ginRoutesOf(routes)...), Auth: LegacyAuthCore,
-		ServesSPA: true, TopSegments: []string{"ping", "status"}, SPAShared: []string{"login"},
+		ServesSPA: true, TopSegments: []string{"health", "ping", "status"}, SPAShared: []string{"login"},
 		BasicExemptAssets: headBasicAssets, BasicGate: gate, Routes: manifestOf(routes...)}); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestBuild_BasicGateIsStage8OfTheOuterChain(t *testing.T) {
 		t.Errorf("right credentials refused: %d", rec.Code)
 	}
 	// The exempt set still passes unauthenticated.
-	for _, target := range []string{"/livez", "/readyz", "/api/health", "/api/v1/items/42", "/assets/cowl.js"} {
+	for _, target := range []string{"/livez", "/readyz", "/health", "/api/v1/items/42", "/assets/cowl.js"} {
 		if rec := basicRequest(h, http.MethodGet, target, ""); rec.Code == http.StatusUnauthorized {
 			t.Errorf("GET %s is exempt but the gate refused it", target)
 		}
@@ -112,7 +112,7 @@ func TestBuild_BasicGateDisabledAndFailClosed(t *testing.T) {
 				t.Errorf("%s: creds %q passed an enabled gate with no usable password (must fail closed)", name, creds)
 			}
 		}
-		if rec := basicRequest(h, http.MethodGet, "/api/health", ""); rec.Code == http.StatusUnauthorized {
+		if rec := basicRequest(h, http.MethodGet, "/health", ""); rec.Code == http.StatusUnauthorized {
 			t.Errorf("%s: the exempt health route was refused", name)
 		}
 	}
@@ -126,14 +126,14 @@ func TestBuild_BasicGateNeverLogsTheCredentials(t *testing.T) {
 	r := NewRouter(Options{}, Deps{Log: lg})
 	wireSignedIn(t, r)
 	routes := gcpdBasicRoutes()
-	for _, c := range []string{"/api/", "/ping", "/status", "/login"} {
+	for _, c := range []string{"/api/", "/health", "/ping", "/status", "/login"} {
 		if err := r.Claim("gcpd", c); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.AllowAuthMethods("gcpd", "gcpd.signal")
 	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(ginRoutesOf(routes)...), Auth: LegacyAuthCore,
-		ServesSPA: true, TopSegments: []string{"ping", "status"}, SPAShared: []string{"login"},
+		ServesSPA: true, TopSegments: []string{"health", "ping", "status"}, SPAShared: []string{"login"},
 		BasicGate: &BasicGateOptions{Settings: settingsOf(true, "bwayne"), Password: gatePW("Wayne-Manor", nil),
 			Realm: headRealm, Log: lg}, Routes: manifestOf(routes...)}); err != nil {
 		t.Fatal(err)
@@ -196,14 +196,14 @@ func TestBuild_BasicGateRefusalOfARedirectedPathCarriesTheMountsPolicy(t *testin
 	r := NewRouter(Options{}, Deps{})
 	wireSignedIn(t, r)
 	routes := gcpdBasicRoutes()
-	for _, c := range []string{"/api/health", "/api/v1/", "/api/v2/", "/ping", "/status", "/login"} {
+	for _, c := range []string{"/health", "/api/v1/", "/api/v2/", "/ping", "/status", "/login"} {
 		if err := r.Claim("gcpd", c); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.AllowAuthMethods("gcpd", "gcpd.signal")
 	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(ginRoutesOf(routes)...), Auth: LegacyAuthCore,
-		ServesSPA: true, TopSegments: []string{"ping", "status"}, SPAShared: []string{"login"},
+		ServesSPA: true, TopSegments: []string{"health", "ping", "status"}, SPAShared: []string{"login"},
 		DefaultCSP: func(*http.Request) string { return csp }, BasicExemptAssets: headBasicAssets, Routes: manifestOf(routes...),
 		BasicGate: &BasicGateOptions{Settings: settingsOf(true, "bwayne"), Password: gatePW("Wayne-Manor", nil), Realm: headRealm},
 		Redirects: []LegacyRedirect{{Prefix: "/api/old/", Location: func(*http.Request) (string, bool) { return "/new", true }}}}); err != nil {

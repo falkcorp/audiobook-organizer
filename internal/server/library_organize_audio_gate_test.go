@@ -20,7 +20,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -129,7 +128,7 @@ func TestLibraryOrganizeHoldsBackSettledAudioFaultsUnlessAPersonPickedTheBook(t 
 		c.RootDir = root
 		c.OrganizationStrategy = "copy"
 	})
-	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
+	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
 	env := libraryOrganizeEnv{t7Env: t7Env{Log: func(slog.Level, string, ...slog.Attr) {}}, Writer: headLibraryOrganize{s: srv}}
 	run := func(p libraryOrganizeParams) map[string]any {
 		t.Helper()

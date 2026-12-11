@@ -49,7 +49,9 @@ func selectBodyLimit(path string, jsonLimitBytes, uploadLimitBytes int64) int64 
 	if path == importFolderPath {
 		return jsonLimitBytes
 	}
-	if strings.Contains(path, "/import/") || strings.Contains(path, "/backup/") {
+	// No "/backup/" arm: the backup routes are core's since F8-04a, and core
+	// routes never pass through gin middleware (backuphttp bounds its import).
+	if strings.Contains(path, "/import/") {
 		return uploadLimitBytes
 	}
 	// OL dump uploads can be multi-GB — no practical limit

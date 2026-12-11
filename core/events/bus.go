@@ -68,7 +68,18 @@ type Bus struct {
 	allDone chan struct{} // closed when the last one exits
 
 	rejected sync.Map // topic name -> struct{}: publish_rejected logged once per topic
+
+	// lost counts the events a live subscriber never received (a full queue
+	// or an encode failure), never the ones a Close drops: what core.events'
+	// probe reads (Dropped).
+	lost atomic.Uint64
 }
+
+// Dropped is how many events a running subscriber never received since the
+// bus was built: a full queue or an encode failure, never the events Close
+// drops. It only grows. The kernel's core.events probe reads the difference
+// between two checks (05-health §5H.3.1).
+func (b *Bus) Dropped() uint64 { return b.lost.Load() }
 
 // BusOptions is what the kernel builds a Bus from (coined: 05-events gives
 // the Bus no constructor signature).

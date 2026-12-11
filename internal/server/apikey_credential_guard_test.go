@@ -309,28 +309,3 @@ func TestCredentialGuard_KeyWithoutExpiryRefused(t *testing.T) {
 	w = f.do(t, raw, http.MethodPost, "/api/v1/auth/api-keys", map[string]any{"name": "child", "expires_in_days": 365})
 	assert.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
 }
-
-// Store-replacing routes: a backup restore brings back the backup's users and
-// password hashes. The session request
-// carries an empty body, so the handler's own 400 proves the guard let it
-// through without wiping the test's store.
-func TestCredentialGuard_StoreReplacingRoutes(t *testing.T) {
-	f := setupCredGuardServer(t)
-	routes := []struct{ name, path string }{
-		{"backup restore", "/api/v1/backup/restore"},
-	}
-	for _, r := range routes {
-		t.Run("api key/"+r.name, func(t *testing.T) {
-			w := f.do(t, f.apiKey, http.MethodPost, r.path, map[string]any{"backup_filename": "x.tar.gz"})
-			assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-			assert.Contains(t, w.Body.String(), servermiddleware.CredentialChangeRefusedMessage)
-		})
-		t.Run("session/"+r.name, func(t *testing.T) {
-			w := f.do(t, f.sessionToken, http.MethodPost, r.path, map[string]any{})
-			assert.Equal(t, http.StatusBadRequest, w.Code, "guard must let a session through to the handler: %s", w.Body.String())
-		})
-	}
-	n, err := f.store.CountUsers()
-	require.NoError(t, err)
-	assert.GreaterOrEqual(t, n, 2, "no route may have wiped the users")
-}

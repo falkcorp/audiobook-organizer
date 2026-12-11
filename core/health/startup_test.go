@@ -297,3 +297,57 @@ func TestSupervisor_WatchdogTickPingsAtHalfThePeriod(t *testing.T) {
 		t.Error("pinged a watchdog the unit did not enable")
 	}
 }
+
+// TestStartup_AttachReportsWhatFailedBefore: a table built without a registry
+// (the kernel's, before P4c) and attached later makes the registry not ready
+// until Complete and reports the Degraded steps that failed before Attach as
+// Run would have; a second Attach and a nil registry are refused.
+func TestStartup_AttachReportsWhatFailedBefore(t *testing.T) {
+	su, _ := NewStartup(nil, nil, testSteps()...)
+	_ = su.Run(t.Context(), "searchindex", func(context.Context) error { return errors.New("bleve closed") })
+	if err := su.Attach(t.Context(), nil); err == nil {
+		t.Fatal("Attach(nil) succeeded")
+	}
+	r := NewRegistry()
+	if err := su.Attach(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	if ready, nr := r.Ready(); ready || !slices.Equal(nr, []string{"core.kernel:starting"}) {
+		t.Fatalf("Ready after Attach = %v %v", ready, nr)
+	}
+	if c := stateOf(r, "core.startup.search_index"); c.Result.Status != StatusDegraded || c.Result.Reason != "search_index" {
+		t.Errorf("component after Attach = %+v, want Degraded search_index", c)
+	}
+	if got := r.Snapshot().Startup; !slices.Equal(got, []string{"search_index"}) {
+		t.Errorf("Snapshot.Startup = %v", got)
+	}
+	_ = su.Run(t.Context(), "metricsInit", func(context.Context) error { return errors.New("x") })
+	if got := r.Snapshot().Startup; !slices.Equal(got, []string{"metrics_disabled", "search_index"}) {
+		t.Errorf("Snapshot.Startup after a failure past Attach = %v", got)
+	}
+	if err := su.Attach(t.Context(), NewRegistry()); err == nil {
+		t.Error("a second Attach succeeded")
+	}
+	su.Complete()
+	if ready, nr := r.Ready(); !ready {
+		t.Errorf("Ready after Complete = %v %v", ready, nr)
+	}
+}
+
+// TestStartup_StepExtenderRunsBeforeTheStep: the extension a caller puts on
+// ctx is asked for with the step's name before the step runs, once per Run,
+// and not for a name the table refuses.
+func TestStartup_StepExtenderRunsBeforeTheStep(t *testing.T) {
+	su, _ := NewStartup(nil, nil, testSteps()...)
+	var log []string
+	ctx := WithStepExtender(t.Context(), func(step string) { log = append(log, "extend "+step) })
+	_ = su.Run(ctx, "openCave", func(context.Context) error { log = append(log, "run openCave"); return nil })
+	_ = su.Run(ctx, "nope", okStep)
+	_ = su.Run(t.Context(), "searchindex", okStep) // no extender on ctx
+	if want := []string{"extend openCave", "run openCave"}; !slices.Equal(log, want) {
+		t.Errorf("calls = %v, want %v", log, want)
+	}
+	if WithStepExtender(t.Context(), nil) != t.Context() {
+		t.Error("a nil extender changed ctx")
+	}
+}

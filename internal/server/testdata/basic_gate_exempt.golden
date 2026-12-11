@@ -5,6 +5,7 @@
 # abs_off
 GET /api/health basic-exempt
 GET /api/v1/health basic-exempt
+GET /health basic-exempt
 # abs_on
 POST /api/authorize own-auth
 GET /api/authors/:id own-auth
@@ -75,6 +76,7 @@ POST /api/session/:id/sync own-auth
 POST /api/session/local own-auth
 POST /api/session/local-all own-auth
 GET /api/v1/health basic-exempt
+GET /health basic-exempt
 POST /logout own-auth
 # static-asset rule on the / owner
 /assets/index-abc.js true

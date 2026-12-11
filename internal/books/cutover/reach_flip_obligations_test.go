@@ -85,14 +85,29 @@ type reachObligation struct {
 // reachAuthOffName is the auth-disabled principal in the recording's table.
 const reachAuthOffName = "authoff"
 
-// reachCoreOwnerRoutes are the owner routes core's own router carries, which no
-// manifest holds. POST /api/core/v1/system/factory-reset is core's staged reset
-// (05-rbac 6.2), a deliberate addition versus R0 (main at f6698f9bf runs the reset
-// only offline) whose letters are ruled (registered_owner_test.go ownerR2Only);
-// TestReachObligations_TheCoreOwnerRouteIsStillCores holds the claim to core's source.
-var reachCoreOwnerRoutes = []string{"POST /api/core/v1/system/factory-reset"}
+// reachCoreOwnerRoutes are the owner routes of core's own router the owner bar
+// holds, which no manifest holds, in the bar's spelling (":name" parameters).
+// POST /api/core/v1/system/factory-reset is core's staged reset (05-rbac 6.2), a
+// deliberate addition versus R0 (main at f6698f9bf runs the reset only offline)
+// whose letters are ruled (registered_owner_test.go ownerR2Only). POST
+// /api/core/v1/backups/:id/restore is the successor of the recorded owner route
+// POST /api/v1/backup/restore since the backup flip (F8-04a, reachOwnerSuccessors),
+// judged against that route's owner_set row. Core's other backup owner routes
+// (download, revert, cancel) are R2-only additions the registered owner tests
+// sweep (ownerR2Only) without a bar row. TestReachObligations_TheCoreOwnerRouteIsStillCores
+// holds each claim to core's source: reachCoreOwnerSources names the file and the
+// text that registers it.
+var reachCoreOwnerRoutes = []string{
+	"POST /api/core/v1/backups/:id/restore",
+	"POST /api/core/v1/system/factory-reset",
+}
 
-const reachCoreOwnerSource = "../../../core/internal/storagehttp/routes.go"
+// reachCoreOwnerSources are, for each reachCoreOwnerRoutes route, the core source
+// that registers it and the text that does.
+var reachCoreOwnerSources = map[string][2]string{
+	"POST /api/core/v1/system/factory-reset": {"../../../core/internal/storagehttp/routes.go", `"POST /api/core/v1/system/factory-reset"`},
+	"POST /api/core/v1/backups/:id/restore":  {"../../../core/internal/backuphttp/routes.go", `{method: http.MethodPost, path: "/backups/{id}/restore", name: "restoreBackup", gate: restore,`},
+}
 
 // reachObligations are the rows. The row names are held to the seams file in both
 // directions (reachObligationProblems), so a row cannot be dropped without the

@@ -22,14 +22,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -38,7 +35,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/gin-gonic/gin"
@@ -60,38 +56,14 @@ type MergeService interface {
 	MergeBooks(bookIDs []string, primaryID string) (*merge.Result, error)
 }
 
-// --- op param wrapper ---
-//
-// diagnosticsExportOpParams is the body HEAD's registry start of the export
-// took. Under the tasks flip the start is core.diagnostics.export
-// (WithExportOnCore), which takes neither field: the interim backend writes
-// HEAD's "general" bundle.
-type diagnosticsExportOpParams struct {
-	Category    string `json:"category"`
-	Description string `json:"description"`
-}
-
 // DiagnosticsAIDefID is the registry id of the AI-diagnostics OperationDef,
 // shared with its registration in package server so the two cannot drift.
 const DiagnosticsAIDefID = "diagnostics.ai-analyze"
 
-// DiagnosticsExportDefID is the registry id of the diagnostics export
-// OperationDef: the only operation whose result DownloadExport serves.
-const DiagnosticsExportDefID = diagnostics.ExportOpID
-
-// ExportDownloadCheck decides whether the caller may be served the archive of
-// the export row, whose parsed result is res. DownloadExport calls it on the
-// very row (and result) it is about to serve, after reading both once, so the
-// verdict and the file cannot come from two different reads of the row. It
-// returns a non-empty refusal to answer 403 with that text, an error for a
-// failure to decide (answered 500: the archive is not served), or ("", nil) to
-// allow it.
-type ExportDownloadCheck func(c *gin.Context, row *database.OperationV2Row, res diagnostics.ExportResult) (refusal string, err error)
-
 // DiagnosticsAIOpParams is the param shape for DiagnosticsAIDefID.
 //
 // Deliberately exported and used verbatim by the server-side registration,
-// rather than mirrored the way diagnosticsExportOpParams above is. A mirrored
+// rather than mirrored in package server. A mirrored
 // pair is coupled only by its JSON tags, so dropping a field on one side is
 // silent wire-shape drift instead of a build error — the same trap that made
 // the AI author-review params worth deleting in #2771.
@@ -260,19 +232,9 @@ type DiagnosticsHandler struct {
 	expired        expiredCounter           // ?deep=true expired-row count: single-flight + short cache
 	pcache         pcacheCounter            // ?deep=true shared provider-answer cache count
 
-	// downloadCheck decides, per export row, who may be served the archive
-	// (WithDownloadCheck). With auth on, DownloadExport refuses every download
-	// while it is nil.
-	downloadCheck ExportDownloadCheck
 	// access reads an operation's free text the way the operation routes serve
 	// it (WithOpAccess); nil withholds text that could name a user.
 	access *opaccess.Repairs
-
-	// exportStarter and exportRuns are the export's start and run read under
-	// the tasks flip (WithExportOnCore): core.diagnostics.export runs, not
-	// HEAD's registry and op rows. nil keeps HEAD's.
-	exportStarter ExportStarter
-	exportRuns    ExportRuns
 
 	// coreRun reads an AI analysis run that is core's under the tasks flip
 	// (WithCoreRuns). Nil: v2 rows only.
@@ -297,37 +259,8 @@ func (h *DiagnosticsHandler) aiRun(ctx context.Context, opID string) (*database.
 	return h.coreRun(ctx, opID, DiagnosticsAIDefID)
 }
 
-// ExportStarter starts the diagnostics export and returns the run's id.
-type ExportStarter interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
-}
-
-// ExportRuns reads one export run as the HEAD op row DownloadExport judges:
-// DefID DiagnosticsExportDefID, a HEAD status, the actor, and once completed
-// the ExportResult as ResultData. (nil, nil) is no such export run.
-type ExportRuns interface {
-	ExportRun(ctx context.Context, id string) (*database.OperationV2Row, error)
-}
-
-// WithExportOnCore moves the export's start and run read onto core's runs
-// (F5-18 step 4a): HEAD's diagnostics.export definition is deleted under the
-// tasks flip, and its op rows are not written there.
-func (h *DiagnosticsHandler) WithExportOnCore(start ExportStarter, runs ExportRuns) *DiagnosticsHandler {
-	h.exportStarter, h.exportRuns = start, runs
-	return h
-}
-
-// WithDownloadCheck wires the per-row scope check of DownloadExport. It is
-// required when auth is enabled: without it every download is refused (403), so
-// an unwired handler cannot serve an archive to a caller whose scope it never
-// compared with the export's.
-func (h *DiagnosticsHandler) WithDownloadCheck(check ExportDownloadCheck) *DiagnosticsHandler {
-	h.downloadCheck = check
-	return h
-}
-
 // WithOpAccess wires the reader of an operation's free text (its progress
-// message, which DownloadExport serves while the export runs). Unwired, such
+// message, which GetAIResults serves while the analysis runs). Unwired, such
 // text is withheld when it could name a user.
 func (h *DiagnosticsHandler) WithOpAccess(a *opaccess.Repairs) *DiagnosticsHandler {
 	h.access = a
@@ -357,175 +290,6 @@ func NewDiagnosticsHandler(
 		aiScanStore:    aiScanStore,
 		registry:       registry,
 	}
-}
-
-// StartExport creates a diagnostic ZIP export asynchronously.
-func (h *DiagnosticsHandler) StartExport(c *gin.Context) {
-	var req struct {
-		Category    string `json:"category"`
-		Description string `json:"description"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httputil.RespondWithBadRequest(c, err.Error())
-		return
-	}
-
-	if req.Category == "" {
-		req.Category = "general"
-	}
-
-	validCategories := map[string]bool{
-		"deduplication":    true,
-		"error_analysis":   true,
-		"metadata_quality": true,
-		"general":          true,
-	}
-	if !validCategories[req.Category] {
-		httputil.RespondWithBadRequest(c, "invalid category; must be one of: deduplication, error_analysis, metadata_quality, general")
-		return
-	}
-
-	store := h.store
-	if store == nil {
-		httputil.RespondWithInternalError(c, "database not initialized")
-		return
-	}
-
-	params := diagnosticsExportOpParams{
-		Category:    req.Category,
-		Description: req.Description,
-	}
-	// Return the id EnqueueOp minted. The client polls this against
-	// GET /operations/v2/:id and passes it back to DownloadExport, so it has to
-	// be the v2 run's own id — a separately-minted legacy id resolves at neither.
-	//
-	// The caller is stamped on the op as its actor: the export runs after this
-	// request is gone and narrows its operation rows and log lines to what that
-	// account may read (server.diagnosticsExportOptionsFor), re-read from the op
-	// row rather than taken from params, which a generic start can set.
-	opts := servermiddleware.ActorOptions(c)
-	// A start the definition refuses (no account to build the export for) is a
-	// 409 with its reason, made by the registry for every route that starts the
-	// export, not here.
-	var starter ExportStarter = h.registry
-	if h.exportStarter != nil {
-		starter = h.exportStarter
-	}
-	opID, enqErr := starter.EnqueueOp(c.Request.Context(), DiagnosticsExportDefID, params, opts...)
-	if enqErr != nil {
-		servermiddleware.RespondEnqueueError(c, "failed to enqueue diagnostics export", enqErr)
-		return
-	}
-
-	httputil.RespondWithSuccess(c, 202, gin.H{
-		"operation_id": opID,
-		"status":       "queued",
-	})
-}
-
-// DownloadExport serves the ZIP file for a completed diagnostics export.
-func (h *DiagnosticsHandler) DownloadExport(c *gin.Context) {
-	opID := c.Param("operationId")
-
-	store := h.store
-	if store == nil {
-		httputil.RespondWithInternalError(c, "database not initialized")
-		return
-	}
-
-	// Reads the v2 row, because that is where ExportDiagnostics' op now lives and
-	// where its Run stores the zip path (via ReporterSetResult). The id in the URL
-	// came from EnqueueOp, so looking it up as a legacy row would always 404.
-	var op *database.OperationV2Row
-	var err error
-	if h.exportRuns != nil {
-		op, err = h.exportRuns.ExportRun(c.Request.Context(), opID)
-	} else {
-		op, err = store.GetOperationV2(opID)
-	}
-	if err != nil {
-		// Split from the not-found case deliberately. GetOperationV2 returns
-		// (nil, nil) for an absent row, so a non-nil error here is a store
-		// failure — reporting that as "no such export" tells the user their
-		// export never existed and logs nothing.
-		httputil.InternalError(c, "failed to load export operation", err)
-		return
-	}
-	// Only a diagnostics export answers here. The id in the URL is any
-	// operation's, and a status, progress message or result path of another one
-	// (a Repairs run the caller may not read, say) is not this route's to serve.
-	if op == nil || op.DefID != DiagnosticsExportDefID {
-		httputil.RespondWithNotFound(c, "operation", opID)
-		return
-	}
-
-	// Terminal-but-not-completed has to be distinguishable from still-running.
-	// Both used to take the 202 branch below, which reports a SUCCESS envelope
-	// carrying ProgressMessage — so a failed export was byte-identical to a
-	// running one and a polling client never stopped. ErrorMessage is the only
-	// field the worker writes the reason into, and nothing read it.
-	if opsregistry.IsTerminalStatus(op.Status) && op.Status != "completed" {
-		reason := op.Status
-		if op.ErrorMessage != nil && *op.ErrorMessage != "" {
-			reason = *op.ErrorMessage
-		}
-		httputil.InternalError(c, "diagnostics export did not complete",
-			fmt.Errorf("operation %s ended as %s: %s", opID, op.Status, reason))
-		return
-	}
-
-	if op.Status != "completed" {
-		httputil.RespondWithSuccess(c, 202, gin.H{
-			"operation_id": opID,
-			"status":       op.Status,
-			"message":      h.access.For(c).UserText(op.ProgressMessage),
-		})
-		return
-	}
-
-	if op.ResultData == nil || *op.ResultData == "" {
-		httputil.RespondWithInternalError(c, "no result data available")
-		return
-	}
-
-	result, err := diagnostics.ParseExportResult(*op.ResultData)
-	if err != nil {
-		httputil.RespondWithInternalError(c, "failed to parse result data")
-		return
-	}
-
-	// The scope decision is made here, on the row just read and parsed and no
-	// other: a check run earlier (a middleware that read the row itself) can see
-	// a different state than the one served, and one that cannot decide must not
-	// pass. With auth on, no check wired is a refusal.
-	if h.downloadCheck != nil {
-		refusal, err := h.downloadCheck(c, op, result)
-		if err != nil {
-			httputil.InternalError(c, "failed to check who this export was built for", err)
-			return
-		}
-		if refusal != "" {
-			httputil.RespondWithForbidden(c, refusal)
-			return
-		}
-	} else if config.Snapshot().EnableAuth {
-		httputil.RespondWithForbidden(c, "diagnostics export downloads are not available: no scope check is wired")
-		return
-	}
-
-	zipPath := result.ZipPath
-	if zipPath == "" {
-		httputil.RespondWithInternalError(c, "zip path not found in result")
-		return
-	}
-
-	if _, err := os.Stat(zipPath); os.IsNotExist(err) {
-		httputil.RespondWithNotFound(c, "export file", "no longer available")
-		return
-	}
-
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=diagnostics-%s.zip", opID))
-	c.File(zipPath)
 }
 
 // SubmitAI generates a diagnostics export and submits it to OpenAI batch API.

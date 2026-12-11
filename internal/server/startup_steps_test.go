@@ -6,33 +6,35 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // A fatal server step (opRegistrationGate) still aborts Start, runs through
-// the runner cmd supplied, and records no /health token.
+// the table books supplied, and records no /health token.
 func TestStart_FatalStepUsesSuppliedRunnerAndRecordsNoToken(t *testing.T) {
-	steps := startup.New()
+	steps, err := standaloneStartup()
+	require.NoError(t, err)
 	s := &Server{opRegistrationErrs: []error{errors.New("registry: RegisterOp(x): boom")}}
 
-	err := s.Start(ServerConfig{StartupSteps: steps})
+	err = s.Start(ServerConfig{StartupSteps: steps})
 	require.Error(t, err, "a fatal step must stop Start")
-	assert.Same(t, steps, s.startupSteps.Load(), "Start must use cmd's runner, not a private one")
-	assert.Empty(t, steps.Tokens())
+	assert.Same(t, steps, s.startupSteps.Load(), "Start must use the App's table, not a private one")
+	assert.Empty(t, steps.Degraded())
 }
 
-// Start without a runner (tests, child mode) gets a fresh one.
+// Start without a table (tests, child mode) gets a standalone one.
 func TestStartupStepsFor_DefaultsWhenNil(t *testing.T) {
 	s := &Server{}
-	got := s.startupStepsFor(ServerConfig{})
+	got, err := s.startupStepsFor(ServerConfig{})
+	require.NoError(t, err)
 	require.NotNil(t, got)
 	assert.Same(t, got, s.startupSteps.Load())
 }
@@ -41,11 +43,12 @@ func TestStartupStepsFor_DefaultsWhenNil(t *testing.T) {
 // into the search_index token instead of a silent search-less server, and
 // does not start the indexing goroutines.
 func TestAdoptSearchIndex_MissingIndexIsDegraded(t *testing.T) {
-	steps := startup.New()
+	steps, err := standaloneStartup()
+	require.NoError(t, err)
 	s := &Server{}
-	s.adoptSearchIndex(steps)
+	s.adoptSearchIndex(t.Context(), steps)
 
-	assert.Equal(t, []string{startup.TokenSearchIndex}, steps.Tokens())
+	assert.Equal(t, []string{TokenSearchIndex}, steps.Degraded())
 	s.indexQueueMu.RLock()
 	defer s.indexQueueMu.RUnlock()
 	assert.Nil(t, s.indexQueue, "no index: search indexing must not be switched live")
@@ -61,7 +64,7 @@ func TestHealth_ReportsDegradedStartupStepsThroughWiring(t *testing.T) {
 	get := func() []string {
 		t.Helper()
 		w := httptest.NewRecorder()
-		srv.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
+		srv.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
 		require.Equal(t, http.StatusOK, w.Code, "a degraded step must leave /health serving 200")
 		var resp struct {
 			Data struct {
@@ -73,12 +76,14 @@ func TestHealth_ReportsDegradedStartupStepsThroughWiring(t *testing.T) {
 	}
 
 	// Before Start stores a runner: no startup tokens.
-	assert.NotContains(t, get(), startup.TokenSearchIndex)
+	assert.NotContains(t, get(), TokenSearchIndex)
 
 	// What cmd does when the search index fails to start, then hands the runner to Start.
-	steps := startup.New()
-	require.NoError(t, steps.Run("searchindex", func() error { return errors.New("index missing") }))
-	srv.startupStepsFor(ServerConfig{StartupSteps: steps})
+	steps, err := standaloneStartup()
+	require.NoError(t, err)
+	require.NoError(t, steps.Run(t.Context(), "searchindex", func(context.Context) error { return errors.New("index missing") }))
+	_, err = srv.startupStepsFor(ServerConfig{StartupSteps: steps})
+	require.NoError(t, err)
 
-	assert.Contains(t, get(), startup.TokenSearchIndex)
+	assert.Contains(t, get(), TokenSearchIndex)
 }

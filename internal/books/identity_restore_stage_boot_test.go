@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
 
@@ -42,14 +43,14 @@ func TestIdentityBoot_ABooksStagedRestoreServesTheRestoredStore(t *testing.T) {
 	_, err := store.CreateBook(&database.Book{ID: "joker", Title: "Hush", FilePath: filepath.Join(filepath.Dir(h.path), "library", "Hush.m4b")})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
-	info, err := backup.CreateBackup(h.path, "pebble", backup.BackupConfig{BackupDir: backup.ResolveDir("", h.path), MaxBackups: 5})
+	info, err := legacybackup.CreateBackup(h.path, "pebble", legacybackup.BackupConfig{BackupDir: backup.ResolveDir("", h.path), MaxBackups: 5})
 	require.NoError(t, err)
 	store = openStore()
 	require.NoError(t, store.DeleteBook("joker"))
 	require.NoError(t, store.Close())
 
 	restarts := 0
-	_, err = h.liveStager(&restarts).StageRestore(context.Background(), filepath.Dir(info.Path), info.Filename, true, "user:alfred", nil)
+	_, err = h.coreStager(&restarts, nil).StageRestore(ownerProof(context.Background()), filepath.Dir(info.Path), info.Filename, true, "user:alfred", nil)
 	require.NoError(t, err)
 	require.True(t, h.slot().Busy(), "nothing staged")
 	// What the boot reads: the staged intent names the staging directory and

@@ -46,6 +46,28 @@ var reachOwnerRecorded = []string{
 	"POST /api/v1/users/merges/:jid/undo",
 }
 
+// reachOwnerSuccessors are the recorded owner routes a flip deleted from the books
+// manifest, each with core's route that took its place. The backup flip (F8-04a)
+// deleted POST /api/v1/backup/restore; core's POST /api/core/v1/backups/{id}/restore
+// carries the same owner gate and is judged against the recorded row on the
+// registered path (registered_owner_test.go ownerRecordedRow). The successor is in
+// the owner bar through reachCoreOwnerRoutes.
+var reachOwnerSuccessors = map[string]string{
+	"POST /api/v1/backup/restore": "POST /api/core/v1/backups/:id/restore",
+}
+
+// reachOwnerBooks are the recorded owner routes the books manifest still serves:
+// reachOwnerRecorded without the ones reachOwnerSuccessors moved to core.
+func reachOwnerBooks() []string {
+	var out []string
+	for _, k := range reachOwnerRecorded {
+		if _, moved := reachOwnerSuccessors[k]; !moved {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // reachOwnerAssured says whether a principal is the Access-verified owner. The
 // table of 05-rbac section 12 holds none, so it is false for every name. It is
 // the ONE predicate: the owner-set comparison judges the recording with it
@@ -159,7 +181,6 @@ var reachMaskedRoutes = map[string]string{
 	"POST /api/v1/admin/guest-service-tokens/:userId/revoke":  "core:admin",
 	"POST /api/v1/admin/guest-service-tokens/:userId/reissue": "core:admin",
 	"GET /api/v1/admin/guest-service-tokens/plan":             "core:admin",
-	"POST /api/v1/backup/restore":                             "legacy(settings.manage)",
 	"PUT /api/v1/users/:id/email":                             "legacy(users.manage)",
 	"GET /api/v1/users/:id/footprint":                         "legacy(users.manage)",
 	"POST /api/v1/users/:id/merge-into/:target/apply":         "legacy(users.manage)",
@@ -217,7 +238,26 @@ var reachHandlerRefusalCells = append(slices.Clone(reachIdentityRoutes), "POST /
 // the reason. A route that appears or disappears fails, never silently.
 var (
 	reachWantR0Only = []string{
+		// The backup flip (F8-04a) deleted HEAD's gin backup routes; core's
+		// /api/core/v1/backups* serve them (registeredDeletedAtBackupFlip).
+		// Sorted, as the comparison is.
+		"DELETE /api/v1/backup/:filename",
 		"GET /", // the SPA handler, outside the manifest (served by the embedded frontend)
+		// F6-03: hub A's SSE stream, deleted; core's GET /api/core/v1/events
+		// succeeds it and /api/events answers 301 to /api/v1/events, which is
+		// 404 (TestAPIEventsGone).
+		"GET /api/events",
+		"GET /api/v1/backup/list",
+		// The diagnostics flip (F8-04a) deleted HEAD's export start and
+		// download; core's /api/core/v1/diagnostics* serve them
+		// (registeredDeletedAtDiagnosticsFlip).
+		"GET /api/v1/diagnostics/export/:operationId/download",
+		// The metrics flip (F8-04a) deleted the gin /metrics route; the
+		// kernel's Router.Infra mount serves it, outside the manifest.
+		"GET /metrics",
+		"POST /api/v1/backup/create",
+		"POST /api/v1/backup/restore",
+		"POST /api/v1/diagnostics/export",
 	}
 	// R0 is main at f6698f9bf (F4-08), which serves the reissue route (1619250eb)
 	// and has dropped reconcile/preview (64fdc707e) and the reset pair (623da76d3),
@@ -275,7 +315,7 @@ var reachWantR2OnlyVerdicts = map[string]string{
 //   - the recording boots R0 with owner_email set and no Access verifier, so its
 //     owner_set names an owner and covers exactly reachOwnerRecorded;
 //   - the manifest's Guards.Owner routes, the delegated ones left out, are the
-//     recorded ones;
+//     recorded ones but those a flip moved to core (reachOwnerSuccessors);
 //   - no principal passes an owner route in the recording (the table holds no
 //     owner: reachOwnerAssured is false for every name), the admin session's
 //     refusal is the owner gate's, some principal the main recording allowed is
@@ -305,13 +345,13 @@ func reachOwnerTableProblems(vd *reachR0Doc, manifest []httpapi.LegacyRoute) []s
 			have = append(have, lr.Method+" "+lr.GinPath)
 		}
 	}
-	want := slices.Sorted(slices.Values(reachOwnerRecorded))
+	want := slices.Sorted(slices.Values(reachOwnerBooks()))
 	slices.Sort(have)
 	if !slices.Equal(have, want) {
 		p = append(p, "the manifest's Guards.Owner routes are "+strings.Join(have, ", ")+", the recording's are "+strings.Join(want, ", "))
 	}
-	if len(have) != len(reachOwnerRecorded) {
-		p = append(p, fmt.Sprintf("the manifest has %d Guards.Owner routes, the recording %d", len(have), len(reachOwnerRecorded)))
+	if len(have) != len(reachOwnerBooks()) {
+		p = append(p, fmt.Sprintf("the manifest has %d Guards.Owner routes, the recording %d less %d moved to core", len(have), len(reachOwnerRecorded), len(reachOwnerSuccessors)))
 	}
 
 	main := map[string]string{}

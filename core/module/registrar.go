@@ -13,11 +13,15 @@ import (
 	"sync"
 
 	"github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/health"
+	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/log"
+	"github.com/falkcorp/mediacore/outbox"
+	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -28,8 +32,10 @@ import (
 // effect before P7 (A8). These are the R1 members, Tasks and Resources (F2),
 // Topics and Subscribe (the identity flip's events surface, recorded
 // only until F4-08's boot wiring reads them), Lanes, ChangeSink and Health
-// (the tasks flip, F5-18), and StartupSteps (recorded only until the F8 flip's
-// kernel table reads it); the rest arrive with their packages (06 §6.4.10).
+// (the tasks flip, F5-18), StartupSteps (the kernel adds them to its
+// startup table at P7, F8-04a), Backup (core backup archives the artifacts,
+// F8-04a) and Diagnostics (the diagnostics bundle writes the sections,
+// F8-04a); the rest arrive with their packages (06 §6.4.10).
 type Registrar struct {
 	id       ID
 	ctx      context.Context
@@ -101,9 +107,23 @@ type Registrations struct {
 	// and binds Deps.Health's reporters to them.
 	Health []health.Check
 	// StartupSteps are the module's rows of the startup table, in call order
-	// (Registrar.StartupSteps). Recorded only: the kernel adds them to its
-	// health.Startup next to health.CoreStartupSteps() (05-health §5H.3.2).
+	// (Registrar.StartupSteps). The kernel adds them to its health.Startup
+	// next to health.CoreStartupSteps() at P7 (05-health §5H.3.2).
 	StartupSteps []health.StartupStep
+	// Backup are the artifacts outside storage the module declared, in call
+	// order (Registrar.Backup): every archive core backup writes captures the
+	// enabled modules' artifacts (05-backup §5B.3.2).
+	Backup []backup.Artifact
+	// Diagnostics are the diagnostics bundle sections the module declared, in
+	// call order (Registrar.Diagnostics): core.diagnostics.export writes the
+	// enabled modules' sections after core's own (05-health §5H.3.5).
+	Diagnostics []diagnostics.Section
+	// OutboxHandlers are the module's outbox consumers, in call order
+	// (Registrar.OutboxHandler). Recorded as declared: the kernel declares
+	// every manifest's OutboxConsumers first and then registers these with the
+	// outbox at P7, which refuses a name the manifest did not list, a topic that
+	// is not Durable and a second handler of one name.
+	OutboxHandlers []outbox.Handler
 }
 
 // NewRegistrar returns the registrar of one module's Register call.
@@ -140,6 +160,9 @@ func (r *Registrar) Close() Registrations {
 	rec.Lanes = slices.Clone(rec.Lanes)
 	rec.Health = slices.Clone(rec.Health)
 	rec.StartupSteps = slices.Clone(rec.StartupSteps)
+	rec.Backup = slices.Clone(rec.Backup)
+	rec.Diagnostics = slices.Clone(rec.Diagnostics)
+	rec.OutboxHandlers = slices.Clone(rec.OutboxHandlers)
 	return rec
 }
 
@@ -441,6 +464,100 @@ func (r *Registrar) StartupSteps(s ...health.StartupStep) {
 		}
 		r.rec.StartupSteps = all
 	})
+}
+
+// Backup declares module-owned artifacts outside storage (05-backup §5B.3.2;
+// 06 §6.4.3). They are registrar calls, not manifest data, because their
+// Snapshot and Restore hooks close over services built in Register. It only
+// records (06 §6.5.1 P6); every archive core backup writes from P7 on captures
+// the enabled modules' artifacts.
+//
+// An artifact's Name is "<ID>.<name>", so no two modules' names meet in the
+// archive, and its Owner is the module's own storage owner (an empty Owner is
+// filled in). Anything backup.CheckArtifact refuses, a name outside the module,
+// another owner or a name this module already declared is
+// ProblemInvalidRegistration, and none of that call's artifacts is recorded:
+// the call is all or none, as StartupSteps is.
+func (r *Registrar) Backup(a ...backup.Artifact) {
+	r.record("Backup", func() {
+		owner := storage.Owner(r.id)
+		prefix := string(r.id) + "."
+		all := slices.Clone(r.rec.Backup)
+		var bad []string
+		for _, art := range a {
+			if art.Owner == "" {
+				art.Owner = owner
+			}
+			switch {
+			case art.Owner != owner:
+				bad = append(bad, fmt.Sprintf("artifact %q names owner %q; a module's artifacts are its own owner's (%q)", art.Name, art.Owner, owner))
+			case !strings.HasPrefix(art.Name, prefix) || art.Name == prefix:
+				bad = append(bad, fmt.Sprintf("artifact %q: the name must be %q followed by the artifact's own", art.Name, prefix))
+			case slices.ContainsFunc(all, func(o backup.Artifact) bool { return o.Name == art.Name }):
+				bad = append(bad, fmt.Sprintf("artifact %q declared twice", art.Name))
+			default:
+				if err := backup.CheckArtifact(art); err != nil {
+					bad = append(bad, err.Error())
+				}
+			}
+			all = append(all, art)
+		}
+		if len(bad) > 0 {
+			r.problem(ProblemInvalidRegistration, "Backup: %s", strings.Join(bad, "; "))
+			return
+		}
+		r.rec.Backup = all
+	})
+}
+
+// Diagnostics declares the module's sections of the diagnostics bundle
+// (05-health §5H.3.5, the Contributor of 06's addition). It only records (06
+// §6.5.1 P6); the kernel hands the enabled modules' sections to the exporter it
+// builds for core.diagnostics.export, after core's own, and the exporter checks
+// each against the rest at boot (diagnostics.New).
+//
+// A section's Name is "<ID>.<name>" in the bundle's grammar, so no two modules'
+// sections meet in the zip; it needs a Write and a Perm, the requirement the
+// viewer must meet for the section to be written and that the download checks
+// again. A name outside the module, a malformed one, a missing Write, a zero
+// Perm or a name this module already declared is ProblemInvalidRegistration,
+// and none of that call's sections is recorded: the call is all or none, as
+// Backup is.
+func (r *Registrar) Diagnostics(s ...diagnostics.Section) {
+	r.record("Diagnostics", func() {
+		prefix := string(r.id) + "."
+		all := slices.Clone(r.rec.Diagnostics)
+		var bad []string
+		for _, sec := range s {
+			switch {
+			case !strings.HasPrefix(sec.Name, prefix) || !diagnostics.ValidSectionName(sec.Name):
+				bad = append(bad, fmt.Sprintf("section %q: the name must be %q followed by the section's own, in [a-z0-9_-] segments", sec.Name, prefix))
+			case slices.ContainsFunc(all, func(o diagnostics.Section) bool { return o.Name == sec.Name }):
+				bad = append(bad, fmt.Sprintf("section %q declared twice", sec.Name))
+			case sec.Write == nil:
+				bad = append(bad, fmt.Sprintf("section %q has no Write", sec.Name))
+			case sec.Perm.IsZero():
+				bad = append(bad, fmt.Sprintf("section %q has no Perm", sec.Name))
+			}
+			all = append(all, sec)
+		}
+		if len(bad) > 0 {
+			r.problem(ProblemInvalidRegistration, "Diagnostics: %s", strings.Join(bad, "; "))
+			return
+		}
+		r.rec.Diagnostics = all
+	})
+}
+
+// OutboxHandler registers outbox consumers built with outbox.Consume,
+// ConsumeTx, ConsumeIntoTask or the raw forms (06 §6.4.3). A module's handlers
+// are ConsumeIntoTask only (core/archtest.OutboxModuleConsumersAreTasks);
+// each consumer name must be listed in Manifest.OutboxConsumers and each
+// topic must be a Durable catalog entry. It only records (06 §6.5.1 P6): the
+// kernel registers the handlers at P7, after every consumer name and topic is
+// declared, and delivery begins when the relay starts (06 §6.5.2).
+func (r *Registrar) OutboxHandler(h ...outbox.Handler) {
+	r.record("OutboxHandler", func() { r.rec.OutboxHandlers = append(r.rec.OutboxHandlers, h...) })
 }
 
 // Err returns the problems recorded so far, as a *ValidationError; nil if

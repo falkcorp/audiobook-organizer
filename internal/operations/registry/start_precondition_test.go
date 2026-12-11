@@ -30,7 +30,7 @@ func TestEnqueueOp_StartPrecondition(t *testing.T) {
 	gated.StartPrecondition = func(_ context.Context, req registry.EnqueueOptions) error {
 		seen = append(seen, req)
 		if req.ActorUserID == "" {
-			return registry.RefuseStart("no account to start this for")
+			return &registry.StartRefusedError{Reason: "no account to start this for"}
 		}
 		if req.ActorUserID == "01HZBROKEN0000000000000000" {
 			return errors.New("the check itself broke")
@@ -94,7 +94,7 @@ func TestRetryInterrupted_StartPrecondition(t *testing.T) {
 	def.StartPrecondition = func(_ context.Context, req registry.EnqueueOptions) error {
 		seen = append(seen, req)
 		if req.ActorUserID == "" {
-			return registry.RefuseStart("no account to retry this for")
+			return &registry.StartRefusedError{Reason: "no account to retry this for"}
 		}
 		return nil
 	}

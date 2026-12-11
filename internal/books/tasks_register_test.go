@@ -82,13 +82,15 @@ func TestTasksRegister_OptionsTasksBootFollowsThePredicate(t *testing.T) {
 	assert.True(t, on.TasksBoot, "TasksBoot is off with the predicate on")
 }
 
-// The three late-owner core kinds' backends ride the predicate too: named with
-// it on (the kernel registers a kind only when its backend is non-nil).
+// The two late-owner core kinds' backends still interim ride the predicate
+// too: named with it on (the kernel registers a kind only when its backend is
+// non-nil). The diagnostics export takes none: it is native, and books names
+// its library root for the bundle instead.
 func TestTasksRegister_OptionsInterimBackendsFollowThePredicate(t *testing.T) {
 	_, on, _ := composedOptions(t, false, "", nil, nil)
 	assert.NotNil(t, on.InterimBackends.Holds, "release-holds has no backend with the predicate on")
 	assert.NotNil(t, on.InterimBackends.Poll, "batch-poll has no backend with the predicate on")
-	assert.NotNil(t, on.InterimBackends.Export, "export has no backend with the predicate on")
+	assert.NotNil(t, on.DiagnosticsRoots, "the diagnostics bundle is given no library root")
 }
 
 type fakeWarmup struct{ ready, done bool }

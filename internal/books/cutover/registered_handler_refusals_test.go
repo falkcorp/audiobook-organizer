@@ -153,8 +153,19 @@ func (r *rhrRecorded) status(t testing.TB, route, who string) int {
 
 // headStatus is HEAD's recorded status for the cell: the approval's own recording
 // for the approve (a real run id), the route's otherwise.
+// rhrRecordedAs names, for a core route that replaced a recorded books route at a
+// flip, the recorded route whose row HEAD's answer is read from. Core's backup
+// restore replaced POST /api/v1/backup/restore at the backup flip (F8-04a), with
+// the same owner gate (registered_owner_test.go ownerRecordedRow).
+var rhrRecordedAs = map[string]string{
+	"POST /api/core/v1/backups/:id/restore": "POST /api/v1/backup/restore",
+}
+
 func (r *rhrRecorded) headStatus(t testing.TB, route, who string) int {
 	t.Helper()
+	if pred, ok := rhrRecordedAs[route]; ok {
+		route = pred
+	}
 	if route == "POST /api/v3/ops/runs/:id/approve" {
 		return r.approval.Status[r.idx[who]]
 	}
@@ -163,6 +174,9 @@ func (r *rhrRecorded) headStatus(t testing.TB, route, who string) int {
 
 func (r *rhrRecorded) letter(t testing.TB, route, who string) byte {
 	t.Helper()
+	if pred, ok := rhrRecordedAs[route]; ok {
+		route = pred
+	}
 	return rhrLetter(r.status(t, route, who))
 }
 
@@ -574,8 +588,8 @@ var rhrKnownNarrowing = []rhrNarrow{
 		why: "core refuses the fingerprint-worker scope on the key listing (permission_denied); HEAD's route is AnyAuthenticated. The same cell as GET /api/v1/auth/me, already ruled"},
 	{route: "PUT /api/v1/config", who: "key:admin:empty", head: 0, flip: 403,
 		why: "recorded (coordinator, 11-22, option 1): core refuses an API key on a protected key even when the write leaves it unchanged; HEAD refused a non-interactive caller only for a protected field that changed (internal/config/update_service.go:784 at origin/main), and the probe writes the stored value, so HEAD admitted it (derived, not recorded, hence head 0). A changing write is refused by both"},
-	{route: "POST /api/v1/backup/restore", who: "session:admin", head: 400, flip: 403, why: rhrWhyRestoreOperatorOnly},
-	{route: "POST /api/v1/backup/restore", who: "session:custom-all", head: 400, flip: 403, why: rhrWhyRestoreOperatorOnly},
+	{route: "POST /api/core/v1/backups/:id/restore", who: "session:admin", head: 400, flip: 403, why: rhrWhyRestoreOperatorOnly},
+	{route: "POST /api/core/v1/backups/:id/restore", who: "session:custom-all", head: 400, flip: 403, why: rhrWhyRestoreOperatorOnly},
 	{route: "PUT /api/v1/config", who: "key:admin:every", head: 0, flip: 403,
 		why: "recorded (coordinator, 11-22, option 1): core refuses an API key on a protected key even when the write leaves it unchanged; HEAD refused a non-interactive caller only for a protected field that changed (internal/config/update_service.go:784 at origin/main), and the probe writes the stored value, so HEAD admitted it (derived, not recorded, hence head 0). A changing write is refused by both"},
 }
@@ -768,7 +782,7 @@ var rhrHiddenRoutes = []string{
 	"POST /api/core/v1/system/factory-reset",
 	"POST /api/v1/admin/guest-service-tokens/:userId/revoke", "POST /api/v1/admin/guest-service-tokens/:userId/reissue",
 	"GET /api/v1/admin/guest-service-tokens/plan",
-	"POST /api/v1/backup/restore",
+	"POST /api/core/v1/backups/:id/restore", // POST /api/v1/backup/restore until the backup flip (rhrRecordedAs)
 	"POST /api/v1/users/:id/merge-into/:target/apply", "POST /api/v1/users/:id/merge-into/:target/preview",
 	"POST /api/v1/users/merges/:jid/resume", "POST /api/v1/users/merges/:jid/undo",
 }
@@ -1010,7 +1024,7 @@ func TestReachRegisteredPath_HiddenHandlerChecks(t *testing.T) {
 			"POST /api/v1/admin/guest-service-tokens/:userId/revoke":  "/api/v1/admin/guest-service-tokens/" + ids.target + "/revoke",
 			"POST /api/v1/admin/guest-service-tokens/:userId/reissue": "/api/v1/admin/guest-service-tokens/" + ids.target + "/reissue",
 			"GET /api/v1/admin/guest-service-tokens/plan":             "/api/v1/admin/guest-service-tokens/plan",
-			"POST /api/v1/backup/restore":                             "/api/v1/backup/restore",
+			"POST /api/core/v1/backups/:id/restore":                   "/api/core/v1/backups/legacy-r2reach-missing/restore",
 			"POST /api/v1/users/:id/merge-into/:target/apply":         "/api/v1/users/" + ids.keyOwner + "/merge-into/" + ids.target + "/apply",
 			"POST /api/v1/users/:id/merge-into/:target/preview":       "/api/v1/users/" + ids.keyOwner + "/merge-into/" + ids.target + "/preview",
 			"POST /api/v1/users/merges/:jid/resume":                   "/api/v1/users/merges/r2reach-missing/resume",

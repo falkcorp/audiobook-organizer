@@ -11,11 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/stretchr/testify/require"
 )
 
-// TestMetricsScrape_ExportsPebbleSeriesForMainStore scrapes /metrics through a
-// real NewServer (the production wiring path, not a hand-registered collector)
+// TestMetricsScrape_ExportsPebbleSeriesForMainStore scrapes the registry a
+// real NewServer attached (the production wiring path, not a hand-registered collector)
 // and asserts the pebble_* series appear for the main store. It fails if
 // Server.AttachMetrics stops registering the collector (metrics.Register(reg) on
 // the App's Provider registry) or if NewServer stops calling
@@ -24,10 +25,7 @@ func TestMetricsScrape_ExportsPebbleSeriesForMainStore(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	require.Equal(t, http.StatusOK, w.Code)
-	body := w.Body.String()
+	body := scrapeBody(t, server)
 
 	for _, want := range []string{
 		`audiobook_organizer_pebble_block_cache_hits_total{store="main"}`,
@@ -45,10 +43,12 @@ func TestMetricsScrape_ExportsPebbleSeriesForMainStore(t *testing.T) {
 	}
 }
 
+// scrapeBody serves one scrape of the registry srv attached, as the kernel's
+// /metrics mount serves the App's Provider registry (F8-04a).
 func scrapeBody(t *testing.T, srv *Server) string {
 	t.Helper()
 	w := httptest.NewRecorder()
-	srv.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	promhttp.HandlerFor(srv.metricsGatherer(), promhttp.HandlerOpts{}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	require.Equal(t, http.StatusOK, w.Code)
 	return w.Body.String()
 }

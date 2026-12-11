@@ -465,8 +465,9 @@ func seedStage2() error {
 // metric identity, installed as the OTel global meter provider (what
 // app.InstallProcessDefaults does in production), with internal/metrics'
 // families registered through internal/server's AttachMetrics on the
-// Provider's Registerer, and the handler the legacy gin /metrics route serves
-// (Server.MetricsHandler). Every scrape below goes through servedHandler.
+// Provider's Registerer, and the handler the kernel's /metrics mount serves
+// (Provider.Handler(), behind core:metrics.read: core/kernel
+// metrics_mount.go, F8-04a). Every scrape below goes through servedHandler.
 var (
 	servedProvider *coremetrics.Provider
 	servedHandler  http.Handler
@@ -504,11 +505,11 @@ func runMain(m *testing.M) int {
 	}()
 	otel.SetMeterProvider(p.MeterProvider())
 	srv := new(server.Server)
-	if err := srv.AttachMetrics(p.Registerer(), p.Gatherer(), p.Handler()); err != nil {
+	if err := srv.AttachMetrics(p.Registerer(), p.Gatherer()); err != nil {
 		fmt.Fprintln(os.Stderr, "AttachMetrics:", err)
 		return 1
 	}
-	servedProvider, servedHandler = p, srv.MetricsHandler()
+	servedProvider, servedHandler = p, p.Handler()
 	aidispatch.RegisterMetrics()
 	for _, row := range seedingTable {
 		if err := row.seed(); err != nil {
@@ -529,7 +530,7 @@ type scrapedFamily struct {
 }
 
 // scrapeServed serves one GET /metrics through servedHandler, the handler
-// the legacy gin /metrics route serves, and returns the response.
+// the kernel's /metrics mount serves, and returns the response.
 func scrapeServed(t *testing.T) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -552,45 +553,19 @@ func scrape(t *testing.T) map[string]*scrapedFamily {
 }
 
 // TestContractScrapesServedHandler (05-metrics §6, §12): the handler this
-// contract scrapes is the one the legacy gin /metrics route serves
-// (Server.MetricsHandler, bound by AttachMetrics to the App's
-// Provider.Handler(); the kernel's Router.Infra mount from F8). Before
-// AttachMetrics the route's handler answers 503, so a scrape that succeeds
-// read the attached registry; and it exposes exactly the families the
-// Provider's own handler does, including internal/metrics' client_golang
-// families registered through the Provider's Registerer and the OTel
-// families of the global meter provider.
+// contract scrapes is the one the kernel's /metrics mount serves, the App's
+// Provider.Handler() (core/kernel metrics_mount.go wraps it in the
+// core:metrics.read gate and nothing else, F8-04a), and it exposes
+// internal/metrics' client_golang families registered through
+// Server.AttachMetrics on the Provider's Registerer and the OTel families of
+// the global meter provider, so one scrape carries both halves.
 func TestContractScrapesServedHandler(t *testing.T) {
-	unattached := httptest.NewRecorder()
-	new(server.Server).MetricsHandler().ServeHTTP(unattached, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if unattached.Code != http.StatusServiceUnavailable {
-		t.Fatalf("the route's handler before AttachMetrics answered %d, want 503", unattached.Code)
-	}
-
-	direct := httptest.NewRecorder()
-	servedProvider.Handler().ServeHTTP(direct, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	want, err := parseExposition(direct.Body.String())
-	if err != nil {
-		t.Fatalf("parse the Provider's scrape: %v", err)
-	}
 	got := scrape(t)
-	gotNames, wantNames := sortedKeys(familySet(got)), sortedKeys(familySet(want))
-	if !slices.Equal(gotNames, wantNames) {
-		t.Fatalf("the served handler and Provider.Handler() expose different families:\n served   %v\n provider %v", gotNames, wantNames)
-	}
 	for _, name := range []string{"audiobook_organizer_operations_started_total", "http_server_request_duration_seconds", targetInfo} {
 		if _, ok := got[name]; !ok {
 			t.Errorf("the served handler does not expose %s", name)
 		}
 	}
-}
-
-func familySet(fams map[string]*scrapedFamily) map[string]bool {
-	out := make(map[string]bool, len(fams))
-	for name := range fams {
-		out[name] = true
-	}
-	return out
 }
 
 // parseExposition reads the Prometheus text format: "# TYPE name type" opens a

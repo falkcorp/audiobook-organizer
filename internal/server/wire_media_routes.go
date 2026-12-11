@@ -66,8 +66,6 @@ func (s *Server) wireMediaRoutes(
 	// Diagnostics (migrated from server_lifecycle.go).
 	protected.GET("/diagnostics/db-health", s.perm(auth.PermSettingsManage), diagH.GetDBHealth)
 	protected.GET("/diagnostics/db-census", s.perm(auth.PermSettingsManage), diagH.GetDBCensus)
-	protected.POST("/diagnostics/export", s.perm(auth.PermSettingsManage), diagH.StartExport)
-	protected.GET("/diagnostics/export/:operationId/download", s.perm(auth.PermSettingsManage), diagH.DownloadExport)
 	protected.POST("/diagnostics/submit-ai", s.perm(auth.PermSettingsManage), diagH.SubmitAI)
 	protected.GET("/diagnostics/ai-results/:operationId", s.perm(auth.PermSettingsManage), diagH.GetAIResults)
 	protected.POST("/diagnostics/apply-suggestions", s.perm(auth.PermSettingsManage), diagH.ApplySuggestions)

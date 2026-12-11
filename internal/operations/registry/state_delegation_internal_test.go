@@ -36,9 +36,6 @@ func TestLegacyDelegates(t *testing.T) {
 		if got := isTerminalStatus(s); got != p.Terminal {
 			t.Errorf("isTerminalStatus(%q) = %v, state Terminal = %v", s, got, p.Terminal)
 		}
-		if got := IsTerminalStatus(s); got != p.Settled {
-			t.Errorf("IsTerminalStatus(%q) = %v, state Settled = %v", s, got, p.Settled)
-		}
 		if got, want := IsInterruptedStatus(s), state.IsInterrupted(s); got != want {
 			t.Errorf("IsInterruptedStatus(%q) = %v, state.IsInterrupted = %v", s, got, want)
 		}
