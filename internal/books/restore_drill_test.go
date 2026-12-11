@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
@@ -202,6 +203,7 @@ func drillProblems(pre, restored *storeScan, wrote *prefreezeRows) []string {
 // suite drove (at or after suiteStart; a daily task's boot catch-up). The
 // maintenance window needs no normalization: the replays move it with the
 // boot's time zone (record_r0_answers.py --shift-window), not its settings.
+// The accepted invites HEAD lists are the last 30 days' (dropAgedAccepts).
 func answersProblems(t *testing.T, want, got string) []string {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(want, "*.json"))
@@ -233,8 +235,11 @@ func normalizeAnswerPair(want, got map[string]any) {
 	for i := range min(len(wx), len(gx)) {
 		we, _ := wx[i].(map[string]any)
 		ge, _ := gx[i].(map[string]any)
-		if requestPath(ge) == "/api/v1/tasks" {
+		switch requestPath(ge) {
+		case "/api/v1/tasks":
 			maskBootRuns(responseBody(we), responseBody(ge))
+		case "/api/v1/users/invites":
+			dropAgedAccepts(responseBody(we), suiteStart)
 		}
 	}
 }
@@ -284,6 +289,30 @@ func maskBootRuns(want, got any) {
 			delete(w, "last_run")
 		}
 	}
+}
+
+// dropAgedAccepts drops from the recorded invites answer each accepted invite
+// that HEAD's list no longer shows at now: the list is the accepts of the last
+// m3.AcceptedInviteWindow (HEAD's handlers.acceptedInviteWindow), so a replay
+// a month after the recording lists none of the corpus's accepts, which is the
+// window working and not the restore losing them (the store comparison in
+// drillProblems holds every accept row byte for byte).
+func dropAgedAccepts(want any, now time.Time) {
+	data, _ := dig(want, "data").(map[string]any)
+	list, ok := data["accepted"].([]any)
+	if !ok {
+		return
+	}
+	kept := []any{}
+	for _, x := range list {
+		s, _ := dig(x, "accepted_at").(string)
+		at, err := time.Parse(time.RFC3339Nano, s)
+		if err == nil && now.Sub(at) > m3.AcceptedInviteWindow {
+			continue
+		}
+		kept = append(kept, x)
+	}
+	data["accepted"] = kept
 }
 
 // jsonDiff lists up to twenty paths where want and got differ.
@@ -1343,4 +1372,17 @@ func testAnswersSelftest(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDropAgedAccepts: the drill's invites answer keeps an accept HEAD would
+// still list at the replay's time and drops one past HEAD's window.
+func TestDropAgedAccepts(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) any {
+		return map[string]any{"accepted_at": now.Add(-d).Format(time.RFC3339Nano)}
+	}
+	recent, aged := at(m3.AcceptedInviteWindow-time.Hour), at(m3.AcceptedInviteWindow+time.Hour)
+	body := map[string]any{"data": map[string]any{"accepted": []any{aged, recent}}}
+	dropAgedAccepts(body, now)
+	require.Equal(t, []any{recent}, dig(body, "data").(map[string]any)["accepted"])
 }
