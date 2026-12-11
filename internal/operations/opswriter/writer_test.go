@@ -344,18 +344,20 @@ func TestFenceRevokedWhileWritingRefusesEveryLaterWrite(t *testing.T) {
 					t.Errorf("unexpected error: %v", err)
 				}
 				if g == 0 && i == 50 {
-					revoked.Store(true)
 					revoke()
+					revoked.Store(true)
 				}
 			}
 		})
 	}
 	wg.Wait()
 	// A write whose gate passed before the revoke may still commit; one that
-	// reached the gate after it may not. The flag is set just before the
-	// revoke, and each goroutine writes sequentially, so a goroutine can have
-	// at most one write that passed the gate in time and runs its callback
-	// after the flag: 8 in all. Without the fence check every later write of
+	// reached the gate after it may not. The flag is set just after the
+	// revoke returns, and each goroutine writes sequentially, so a goroutine
+	// can have at most one write that passed the gate in time and runs its
+	// callback after the flag: 8 in all. (With the flag set before the revoke,
+	// a goroutine could finish several whole writes in the gap between the
+	// two and count each, which failed this test under -race on 2026-12-11.) Without the fence check every later write of
 	// every goroutine would count, well over a thousand.
 	if n := lateWrites.Load(); n > 8 {
 		t.Fatalf("%d writes committed after the revoke (more than the 8 in flight)", n)
