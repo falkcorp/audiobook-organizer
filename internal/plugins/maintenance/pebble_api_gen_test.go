@@ -22,7 +22,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (811). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (813). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -133,6 +133,7 @@ type pebbleAPI interface {
 	CreateBookSegment(bookNumericID int, segment *database.BookSegment) (*database.BookSegment, error)
 	CreateBookTombstone(book *database.Book) error
 	CreateBookVersion(v *database.BookVersion) (*database.BookVersion, error)
+	CreateBookWithRelocation(book *database.Book, originalID string) (*database.Book, error)
 	CreateBookmark(b progress.Bookmark) error
 	CreateCollection(col *database.Collection) (*database.Collection, error)
 	CreateDeferredITunesUpdate(bookID string, persistentID string, oldPath string, newPath string, updateType string) error
@@ -660,6 +661,7 @@ type pebbleAPI interface {
 	RehomeRetiredVersion(versionID string, newHolderID string) error
 	ReleaseDeepCoverageScan()
 	ReleaseReviewItemClaim(id string, token string) (*database.ReviewItem, error)
+	RelocationOutboxInstalled() bool
 	RemoveAuthorTag(authorID int, tag string) error
 	RemoveAuthorTagsByPrefix(authorID int, prefix string, source string) error
 	RemoveBlockedHash(hash string) error

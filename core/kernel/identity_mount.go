@@ -72,7 +72,15 @@ func (k *Kernel) mountIdentity(ctx context.Context) error {
 	if err := mountIdentityRoutes(k.router, in); err != nil {
 		return err
 	}
-	return nil
+	// /api/core/v1/health, /system/* and /diagnostics* (health_wire.go).
+	if err := k.mountHealthRoutes(k.router.CoreGroup(), true); err != nil {
+		return err
+	}
+	// /metrics with core:metrics.read (metrics_mount.go).
+	if err := k.mountMetricsRoute(); err != nil {
+		return err
+	}
+	return k.mountEventsRoutes()
 }
 
 // identityRoutesInput is everything mountIdentityRoutes takes, from the boot.
@@ -276,6 +284,14 @@ func (k *Kernel) describeIdentity() error {
 	if err := k.router.SetAuth(httpapi.AuthWiring{Service: inertAuthenticator{}, ResolveAtom: k.cfg.ResolveAtom, Catalog: cat}); err != nil {
 		return fmt.Errorf("kernel: describe: stages 12 and 13: %w", err)
 	}
+	// The health routes and /metrics mount with core identity, as the boot
+	// mounts them.
+	if err := k.mountHealthRoutes(k.router.CoreGroup(), false); err != nil {
+		return err
+	}
+	if err := k.mountMetricsRoute(); err != nil {
+		return err
+	}
 	// The task routes mount with the tasks switch (buildTasks), so Describe
 	// carries them exactly when the boot would serve them.
 	if k.tasksFlipOn() {
@@ -285,6 +301,14 @@ func (k *Kernel) describeIdentity() error {
 		if err := describeLogRoutes(k.router.CoreGroup()); err != nil {
 			return err
 		}
+		// The backup routes mount with the task routes under the backup
+		// switch (constructTasks), so Describe carries them then too.
+		if k.cfg.BackupBoot {
+			describeBackupRoutes(k.router.CoreGroup())
+		}
+	}
+	if err := k.describeEventsRoutes(); err != nil {
+		return err
 	}
 	return mountIdentityRoutes(k.router, identityRoutes{
 		Auth: new(auth.Service), RBAC: new(rbac.Service), Review: review, Audit: new(audit.Store),

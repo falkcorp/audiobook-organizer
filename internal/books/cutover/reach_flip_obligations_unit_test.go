@@ -127,13 +127,13 @@ func TestReachObligations_TheTableIsStatedInTheSeamsAndEachRowIsOpenUntilItsDisc
 	}
 }
 
-// The owner routes the bar names are the manifest's Guards.Owner routes, so every
-// recorded owner route (reissue among them) is in it, and core's own route is a
-// real one.
+// The owner routes the bar names are the manifest's Guards.Owner routes and core's
+// (reachCoreOwnerRoutes), so every recorded owner route (reissue among them) is in
+// it, the one the backup flip moved to core under its successor's name.
 func TestReachObligations_TheOwnerBarHoldsTheReissueRouteAndCoresFactoryReset(t *testing.T) {
 	in := reachObligationInputOf(t)
 	owner := reachOwnerRoutes(in)
-	for _, want := range append(slices.Clone(reachOwnerRecorded), reachCoreOwnerRoutes...) {
+	for _, want := range append(reachOwnerBooks(), reachCoreOwnerRoutes...) {
 		if !slices.Contains(owner, want) {
 			t.Errorf("%s is not an owner route of the bar: %v", want, owner)
 		}
@@ -141,13 +141,21 @@ func TestReachObligations_TheOwnerBarHoldsTheReissueRouteAndCoresFactoryReset(t 
 }
 
 func TestReachObligations_TheCoreOwnerRouteIsStillCores(t *testing.T) {
-	src, err := os.ReadFile(reachCoreOwnerSource)
-	if err != nil {
-		t.Fatal(err)
+	if len(reachCoreOwnerSources) != len(reachCoreOwnerRoutes) {
+		t.Fatalf("%d core owner routes, %d with a source", len(reachCoreOwnerRoutes), len(reachCoreOwnerSources))
 	}
 	for _, k := range reachCoreOwnerRoutes {
-		if !strings.Contains(string(src), `"`+k+`"`) {
-			t.Errorf("%s no longer names %s: the successor of the reset pair moved, so the owner bar reads a route that is gone", reachCoreOwnerSource, k)
+		where, ok := reachCoreOwnerSources[k]
+		if !ok {
+			t.Errorf("%s has no source in reachCoreOwnerSources", k)
+			continue
+		}
+		src, err := os.ReadFile(where[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(src), where[1]) {
+			t.Errorf("%s no longer registers %s (%s): the route moved, so the owner bar reads a route that is gone", where[0], k, where[1])
 		}
 	}
 }

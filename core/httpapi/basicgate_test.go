@@ -53,8 +53,8 @@ func gcpdBasicRoutes() []LegacyRoute {
 		return lr
 	}
 	return []LegacyRoute{
-		health("/api/health"),
-		health("/api/v1/health"),
+		health("/health"),
+		health("/api/v1/beacon"),
 		ownAuth("/api/v1/items/:id"),
 		public(http.MethodGet, "/api/v1/items/:id/cover"),
 		ownAuth("/api/v1/libraries/:id/items"),
@@ -100,7 +100,7 @@ func gcpdBasicRouterBuilt(t *testing.T, assets func(string) bool) (*Router, http
 	for _, p := range []string{"GET /livez", "GET /readyz", "GET /metrics", "GET /build.js"} {
 		r.Infra(p, rbac.Public, ok)
 	}
-	for _, c := range []string{"/api/", "/ping", "/status", "/login"} {
+	for _, c := range []string{"/api/", "/health", "/ping", "/status", "/login"} {
 		if err := r.Claim("gcpd", c); err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +108,7 @@ func gcpdBasicRouterBuilt(t *testing.T, assets func(string) bool) (*Router, http
 	r.AllowAuthMethods("gcpd", "gcpd.signal")
 	routes := gcpdBasicRoutes()
 	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(ginRoutesOf(routes)...), Auth: LegacyAuthCore,
-		ServesSPA: true, TopSegments: []string{"ping", "status"}, SPAShared: []string{"login"},
+		ServesSPA: true, TopSegments: []string{"health", "ping", "status"}, SPAShared: []string{"login"},
 		BasicExemptAssets: assets, Routes: manifestOf(routes...)}); err != nil {
 		t.Fatal(err)
 	}
@@ -238,10 +238,10 @@ func TestBasicGate_HEADExemptRules(t *testing.T) {
 		// method the manifest does not list is gated, HEAD included (HEAD's
 		// path test exempted both into gin's 404), and a path only the
 		// generalised pattern of a BasicExempt collision set matches is gated.
-		{http.MethodGet, "/api/health", true},
-		{http.MethodHead, "/api/health", false},
-		{http.MethodGet, "/api/v1/health", true},
-		{http.MethodPost, "/api/health", false},
+		{http.MethodGet, "/health", true},
+		{http.MethodHead, "/health", false},
+		{http.MethodGet, "/api/v1/beacon", true},
+		{http.MethodPost, "/health", false},
 		{http.MethodGet, "/api/v1/watchtower/42/beacon", true},
 		{http.MethodGet, "/api/v1/watchtower/recent/lanterns", true},
 		{http.MethodGet, "/api/v1/watchtower/42/lanterns", false},
@@ -320,7 +320,7 @@ func TestBasicGate_HEADExemptRules(t *testing.T) {
 			{http.MethodGet, "/assets/cowl-3f2a.js", false},
 			{http.MethodGet, "/api/v1/cases/clue.js", false},
 			{http.MethodGet, "/favicon.ico", false},
-			{http.MethodGet, "/api/health", true},
+			{http.MethodGet, "/health", true},
 			{http.MethodGet, "/api/v1/items/42", true},
 			{http.MethodGet, "/livez", true},
 		} {
@@ -501,8 +501,8 @@ func TestBasicGate_EmptyPasswordRefuses(t *testing.T) {
 		exempt         bool
 	}{
 		{http.MethodGet, "/livez", true},
-		{http.MethodGet, "/api/health", true},
-		{http.MethodGet, "/api/v1/health", true},
+		{http.MethodGet, "/health", true},
+		{http.MethodGet, "/api/v1/beacon", true},
 		{http.MethodGet, "/api/v1/items/42", true},
 		{http.MethodGet, "/assets/cowl-3f2a.js", true},
 		{http.MethodGet, "/api/v1/cases/clue.css", true},
@@ -748,7 +748,7 @@ func TestGinPathMatches(t *testing.T) {
 			t.Errorf("ginPathMatches(%q, %q) = %v, want %v", c.gin, c.path, got, c.want)
 		}
 	}
-	if !slices.Equal(ginRoutesOf(gcpdBasicRoutes()[:1]), []string{"GET /api/health"}) {
+	if !slices.Equal(ginRoutesOf(gcpdBasicRoutes()[:1]), []string{"GET /health"}) {
 		t.Fatal("fixture: ginRoutesOf")
 	}
 }

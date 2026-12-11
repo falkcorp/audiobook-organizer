@@ -34,15 +34,18 @@ import (
 	"sync/atomic"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	"github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
-	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/startprogress"
@@ -130,10 +133,11 @@ func absSurfaceFromEnv() bool {
 type booksModule struct {
 	abs bool
 
-	// steps is serve's startup runner and stateDir the secure state
-	// directory, both set by Options before app.New, whose Register reads
-	// them on the same goroutine.
-	steps    *startup.Steps
+	// startup is the App's startup table (Deps.Startup), which Register
+	// takes and the start hooks run books' later steps through; stateDir is
+	// the secure state directory Options resolved before app.New, whose
+	// Register reads it on the same goroutine.
+	startup  *health.Startup
 	stateDir string
 	// swapVoid is why this boot must not trust the HNSW clean-stop marker
 	// because of the swap slot, "" when it may (swapVoidReason, read by
@@ -244,6 +248,12 @@ func (m *booksModule) Manifest() module.Manifest {
 		// when the flip is, so a boot without it declares nothing to rbac.
 		mf.Permissions, mf.Roles, mf.ImportedRoleIDs = booksPermissions(), booksRoles(), booksImportedRoleIDs()
 	}
+	if relocationFollowUpOn() {
+		// The outbox consumers books registers (Register's OutboxHandler), listed
+		// so the kernel declares them for a disabled books too and keeps the
+		// messages staged for them (TestDisabledModuleOutboxRetained).
+		mf.OutboxConsumers = []string{deluge.RelocationConsumerName}
+	}
 	return mf
 }
 
@@ -333,12 +343,37 @@ func versionSegment(s string) bool {
 func (m *booksModule) Register(r *module.Registrar) error {
 	m.registered.Add(1)
 	m.requestRestart = r.Deps().RequestRestart
+	// The organizer's pre-organize backup is core backup's Ensure (the backup
+	// flip, backup_flip.go); nil skips it, as a process with no service must.
+	organizer.SetBackupEnsurer(r.Deps().Backup)
+	// Books' rows of the startup table, and the table it runs every step
+	// through: the App's (Deps.Startup), or a standalone one when the
+	// kernel hands none. The kernel adds these rows at P7, before the start
+	// hooks that run them; the core rows Register runs are in it already.
+	r.StartupSteps(startupSteps()...)
+	m.startup = r.Deps().Startup
+	if m.startup == nil {
+		st, err := standaloneStartup()
+		if err != nil {
+			return fmt.Errorf("books: startup table: %w", err)
+		}
+		m.startup = st
+	}
 	// The resource kinds task definitions may name in their Effects. Nothing
 	// registers a task yet (F5-18 passes the kind lists to Registrar.Tasks), and
 	// the kernel checks a declaration only against registered tasks, so this
 	// changes no behaviour until then. It comes before the no-storage return:
 	// the declaration does not depend on a store.
 	r.Resources(taskResourceKinds()...)
+	if identityOn() {
+		// The events flip (F6-03): books' two catalog topics and the durable
+		// relocation follow-up. The consumer starts a task run, so it is the one
+		// kind of handler a module may register (ConsumeIntoTask).
+		r.Topics(database.BookChangedTopicSpec(), database.BookRelocatedTopicSpec())
+	}
+	if relocationFollowUpOn() {
+		r.OutboxHandler(deluge.RelocationConsumer())
+	}
 	legacy := r.Deps().Storage.Legacy
 	if legacy == (storage.LegacyRange{}) {
 		return nil
@@ -410,6 +445,11 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		}
 	}
 	database.SetGlobalStore(store)
+	// Before anything writes through the store (installRelocationOutbox).
+	installRelocationOutbox(store, r.Deps().Outbox)
+	// Every committed book write publishes books.book.changed.v1 (the zero
+	// Deps.Events of a boot without the identity flip publishes nothing).
+	database.PublishBookChanges(r.Deps().Events)
 	// With the core config boot on, the Facade is bound before the settings
 	// boot and the server read AppConfig (config_wire.go); without it Deps.Config
 	// is nil and HEAD's loaders below stay the source.
@@ -423,20 +463,17 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if m.beforeSettings != nil {
 		m.beforeSettings(store)
 	}
-	steps := m.steps
-	if steps == nil {
-		steps = newSteps()
-	}
 	// The start-timeout extension (05-health §5H.3.4): Deps.ExtendStart
 	// reaches the service manager and, while a hook of this module's Start
 	// is running, that hook's own start window. Each startup step asks for
 	// time through it on the goroutine that runs the step, never from a
-	// timer: the startup runner before every row of startup.Table, the
-	// service container before every service's Build, PostInit and Start,
-	// NewServer before the HNSW import, the repairs hook before each repair.
+	// timer: Startup.Run before every step books runs (stepCtx carries it,
+	// health.WithStepExtender), the service container before every
+	// service's Build, PostInit and Start, NewServer before the HNSW import,
+	// the repairs hook before each repair.
 	extendStart := r.Deps().ExtendStart
-	steps.SetExtender(extendStart)
-	if err := bootSettings(store, steps, m.stateDir, m.dbPath); err != nil {
+	stepCtx := health.WithStepExtender(context.Background(), extendStart)
+	if err := bootSettings(stepCtx, store, m.startup, m.stateDir, m.dbPath); err != nil {
 		return err
 	}
 	if config.AppConfig.ABSAPIEnabled != m.abs {
@@ -487,6 +524,20 @@ func (m *booksModule) Register(r *module.Registrar) error {
 			// does, with the same semantics (identityPolicyFrom).
 			server.WithAccessAllowList(func() (string, error) { return cfaccessAllowedEmails(deps.Config) }))
 	}
+	// The one store the server is built over is database.NewBooksStore's concrete
+	// *PebbleStore, handed to NewServer unwrapped (no cache, metrics or tx wrapper
+	// sits between them). The single-book organize copy needs its
+	// CreateBookWithRelocation, which database.Store does not carry, so a store
+	// that lost it stops the boot here rather than every Deluge move silently.
+	if err := audiobooks.RequireRelocatingCopyCreator(store); err != nil {
+		return err
+	}
+	// And with the follow-up wired, a store that stages nothing (no outbox was
+	// installed: the boot has no core outbox, or the install above was skipped)
+	// would copy the book and never move its torrents: refuse the boot.
+	if err := requireRelocationWiring(store); err != nil {
+		return err
+	}
 	// A refusal comes back as an error, and NewServer has released whatever it
 	// had begun to build, so there is no server for Release to tear down: the
 	// error returns to the kernel's caller, and Release closes the store.
@@ -497,6 +548,9 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// Stored before any check can fail, so Release tears it down when New
 	// then refuses.
 	m.srv.Store(srv)
+	// Books' sections of core's diagnostics bundle: HEAD's whole export zip,
+	// narrowed per bundle to what its viewer may read (F8-04a).
+	r.Diagnostics(m.diagnosticsSections()...)
 	if tasksFlipOn() {
 		// The task definitions, over the server just built: the services their
 		// inputs read exist from NewServer on, and Register is still P6, so the
@@ -540,7 +594,7 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		// Stop for a hook whose Start failed.
 		Start: func(ctx context.Context) error {
 			m.repairsBegan.Store(true)
-			return m.startRepairs(ctx, steps, store, extendStart)
+			return m.startRepairs(ctx, store, extendStart)
 		},
 		Stop: func(context.Context) error { return m.closeStore() },
 	})
@@ -583,10 +637,11 @@ func (m *booksModule) Register(r *module.Registrar) error {
 			// the op gates and the service container included, is not cut
 			// off sooner than HEAD's was. Later steps extend again.
 			extendStart("books server start")
-			// The runner's extender serves the pre-listener steps only:
-			// afterListen runs the later ones after this hook returned and
-			// the start window closed, where there is nothing to extend.
-			defer steps.SetExtender(nil)
+			// The steps of the server's start ask for time through
+			// ctx's extender; the listener's "http" step runs after this
+			// hook returned and the start window closed, on a context
+			// without one, where there is nothing to extend.
+			ctx = health.WithStepExtender(ctx, extendStart)
 			if mirror == nil {
 				return srv.StartHook(ctx, cfg)
 			}
@@ -639,10 +694,14 @@ func taskLogMirror(r *module.Registrar, srv *server.Server) *activity.TaskLogMir
 
 // serveConfig is the ServerConfig Options recorded, or HEAD's defaults.
 func (m *booksModule) serveConfig() server.ServerConfig {
+	cfg := server.GetDefaultServerConfig()
 	if c := m.cfg.Load(); c != nil {
-		return *c
+		cfg = *c
 	}
-	return server.GetDefaultServerConfig()
+	// The App's startup table, so the server's steps and /health's degraded
+	// list are the process's (ServerConfig.StartupSteps).
+	cfg.StartupSteps = m.startup
+	return cfg
 }
 
 // asBooks returns the books module behind mod.
@@ -660,10 +719,10 @@ func asBooks(mod module.Module) (*booksModule, error) {
 // begun: the config.yaml gap-fill strip, then the boot repairs, whose
 // failure closes the store (the kernel calls no Stop for a hook whose Start
 // failed).
-func (m *booksModule) startRepairs(ctx context.Context, steps *startup.Steps, store *database.PebbleStore, extend func(step string)) error {
+func (m *booksModule) startRepairs(ctx context.Context, store *database.PebbleStore, extend func(step string)) error {
 	// A failed or refused strip degrades /health, it does not stop the boot: the
 	// file is untouched or already stripped, and the next boot runs it again.
-	if err := steps.Run("gapFillStrip", func() error { return m.stripGapFill(ctx) }); err != nil {
+	if err := m.startup.Run(health.WithStepExtender(ctx, extend), "gapFillStrip", m.stripGapFill); err != nil {
 		return errors.Join(err, m.closeStore())
 	}
 	// The repairs scan the ops tables page by page on parallel workers: they
@@ -681,6 +740,7 @@ func (m *booksModule) closeStore() error {
 		return nil
 	}
 	database.SetGlobalStore(nil)
+	database.SetBookChangeObserver(nil)
 	m.releaseAppConfig()
 	if err := store.Close(); err != nil {
 		return fmt.Errorf("books: close the store: %w", err)

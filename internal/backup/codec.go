@@ -7,7 +7,6 @@ package backup
 
 import (
 	"compress/gzip"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -74,13 +73,6 @@ func ResolveCodec(name string) (Codec, error) {
 		return nil, fmt.Errorf("unknown backup compression %q (want %s, %s or %s)",
 			name, CompressionGzip, CompressionZstd, CompressionNone)
 	}
-}
-
-// archiveExtensions are every suffix a backup archive can carry. ListBackups
-// matches against all of them so archives written by an older build, or under a
-// since-changed setting, stay visible and restorable.
-func archiveExtensions() []string {
-	return []string{".tar.gz", ".tar.zst", ".tar"}
 }
 
 // safeCloser makes Close idempotent.
@@ -189,64 +181,6 @@ func (noneCodec) NewReader(r io.Reader) (io.ReadCloser, error) {
 type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
-
-// SniffCodec identifies an archive's compression from its leading magic bytes.
-//
-// The file extension is a hint, not a fact. Every archive written before this
-// setting existed is gzip regardless of what it is named; a user can rename a
-// file; an archive copied in from another install can carry any suffix. The
-// magic bytes are what the decompressor actually acts on, so they are what
-// decides. Restoring by extension instead would turn a renamed file into a
-// confusing "gzip: invalid header" rather than a successful restore.
-//
-// r must be positioned at the start. SniffCodec restores that position before
-// returning, so the caller can hand r straight to the codec's reader.
-func SniffCodec(r io.ReadSeeker) (Codec, error) {
-	var magic [4]byte
-	n, err := io.ReadFull(r, magic[:])
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("read archive magic: %w", err)
-	}
-	if _, serr := r.Seek(0, io.SeekStart); serr != nil {
-		return nil, fmt.Errorf("rewind archive: %w", serr)
-	}
-	switch {
-	case n >= 2 && magic[0] == 0x1f && magic[1] == 0x8b:
-		return gzipCodec{}, nil
-	case n >= 4 && magic[0] == 0x28 && magic[1] == 0xb5 && magic[2] == 0x2f && magic[3] == 0xfd:
-		return zstdCodec{}, nil
-	default:
-		// An uncompressed tar. Not an error: "none" is a supported setting.
-		return noneCodec{}, nil
-	}
-}
-
-// archiveNamePrefix is the prefix CreateBackup gives every archive it writes.
-const archiveNamePrefix = "audiobooks_"
-
-// hasArchiveExtension reports whether name is an archive THIS PROGRAM wrote.
-//
-// Both halves matter. The suffix alone is not enough: backup_dir is an
-// operator-settable absolute path that may be a shared directory, and ".tar" is
-// one of the most common suffixes there is. ListBackups feeds enforceRetention,
-// which DELETES, and the organizer's freshness check, which SUPPRESSES backups
-// -- so a loose predicate has two distinct harms. A stray "nightly-etc.tar"
-// would become a deletion target, and merely being recent would make
-// newestBackupAge report the library as freshly backed up and skip the real
-// backup, logging a healthy-looking line while protection quietly stopped.
-//
-// Requiring the prefix keeps the rule to files this code is responsible for.
-func hasArchiveExtension(name string) bool {
-	if !strings.HasPrefix(name, archiveNamePrefix) {
-		return false
-	}
-	for _, ext := range archiveExtensions() {
-		if strings.HasSuffix(name, ext) {
-			return true
-		}
-	}
-	return false
-}
 
 // ValidateLevel rejects a level the codec cannot use.
 //

@@ -214,13 +214,13 @@ class APITester:
         print("Note: Skipping PUT /api/v1/config (would modify configuration)")
 
         # Backup endpoints
-        self.test_endpoint("GET", "/api/v1/backup/list", description="List backups")
+        self.test_endpoint("GET", "/api/core/v1/backups", description="List backups")
 
         # Note: We won't create/restore/delete backups in test mode
         print("\n" + "=" * 80)
-        print("Note: Skipping POST /api/v1/backup/create (would create backup)")
-        print("Note: Skipping POST /api/v1/backup/restore (would restore database)")
-        print("Note: Skipping DELETE /api/v1/backup/:filename (would delete backup)")
+        print("Note: Skipping POST /api/core/v1/backups (would create backup)")
+        print("Note: Skipping POST /api/core/v1/backups/{id}/restore (would restore database)")
+        print("Note: Skipping DELETE /api/core/v1/backups/{id} (would delete backup)")
 
         # Metadata endpoints
         self.test_endpoint(

@@ -44,7 +44,7 @@ describe('StaleBuildBanner', () => {
     render(<StaleBuildBanner />);
     stubServerBuild('same-1');
     await act(async () => {
-      await apiFetch('/api/v1/health');
+      await apiFetch('/health');
     });
     expect(screen.queryByText(/new version is available/i)).not.toBeInTheDocument();
   });
@@ -54,7 +54,7 @@ describe('StaleBuildBanner', () => {
     render(<StaleBuildBanner />);
     stubServerBuild('new-2');
     await act(async () => {
-      await apiFetch('/api/v1/health');
+      await apiFetch('/health');
     });
     expect(screen.queryByText(/new version is available/i)).not.toBeInTheDocument();
   });
@@ -64,7 +64,7 @@ describe('StaleBuildBanner', () => {
     render(<StaleBuildBanner />);
     stubServerBuild('new-2');
     await act(async () => {
-      await apiFetch('/api/v1/health');
+      await apiFetch('/health');
     });
     expect(screen.queryByText(/new version is available/i)).not.toBeInTheDocument();
   });
@@ -74,7 +74,7 @@ describe('StaleBuildBanner', () => {
     render(<StaleBuildBanner />);
     stubServerBuild('new-2');
     await act(async () => {
-      await apiFetch('/api/v1/health');
+      await apiFetch('/health');
     });
     expect(await screen.findByText(/new version is available/i)).toBeInTheDocument();
 
@@ -92,7 +92,7 @@ describe('StaleBuildBanner', () => {
   it('is shown when it mounts after the response that proved the build stale', async () => {
     const { apiFetch, StaleBuildBanner } = await mount('old-1');
     stubServerBuild('new-2');
-    await apiFetch('/api/v1/health');
+    await apiFetch('/health');
     render(<StaleBuildBanner />);
     expect(await screen.findByText(/new version is available/i)).toBeInTheDocument();
   });

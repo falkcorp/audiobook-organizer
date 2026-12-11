@@ -89,6 +89,7 @@ func (k *Kernel) storageOwners() []storage.OwnerSpec {
 	// The identity flip's three (F4-08 B3), only for an app that declared it.
 	if k.identityBootDeclared() {
 		owners = append(owners, identityOwners()...)
+		owners = append(owners, k.eventsOwners()...)
 	}
 	for _, e := range k.entries {
 		if DeclaresStorage(e.man) {
@@ -193,9 +194,18 @@ func (k *Kernel) runP0a(ctx context.Context) error {
 		return err
 	}
 	clock := bootClock(ctx)
-	sw, err := restoreswap.New(restoreswap.Options{FS: fs, StateDir: k.cfg.StateDir, BuildID: build, Clock: clock,
+	so := restoreswap.Options{FS: fs, StateDir: k.cfg.StateDir, BuildID: build, Clock: clock,
 		Owners: k.storageOwners(), Probe: bootProbe(ctx, fs), Logger: k.coreLog("restoreswap"), RewriteStep: k.rewriteID(),
-		ExtendStart: k.extendStart(coreOwner)})
+		ExtendStart: k.extendStart(coreOwner)}
+	var sw *restoreswap.Swapper
+	if k.cfg.BackupBoot {
+		// The backup switch stages restores through core backup, which stages
+		// a manifest beside each archive intent: P0a's step b checks it as
+		// well as the swapper's default (backupRecheck).
+		sw, err = newBackupSwapper(so, k.backupRehashOnBoot)
+	} else {
+		sw, err = restoreswap.New(so)
+	}
 	if err != nil {
 		return fmt.Errorf("kernel: pre-boot swap (P0a): %w", err)
 	}
@@ -326,7 +336,7 @@ func (k *Kernel) swapFailed(ctx context.Context, phase string, cause error) erro
 	if out.Boot != restoreswap.BootRestore {
 		return cause
 	}
-	if err := k.closeStorage(); err != nil {
+	if err := k.closeStorage(time.Time{}); err != nil {
 		return errors.Join(cause, fmt.Errorf("kernel: step x of %s needs the store closed: %w", out.ID, err))
 	}
 	k.store = nil

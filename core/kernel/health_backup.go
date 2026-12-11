@@ -158,7 +158,7 @@ func restoreTokens(r hookReport) []backupToken {
 	return out
 }
 
-// backupProbe is core.backup's probe (coreComponentSources.Backup): the
+// backupProbe is core.backup's probe (the identity boot registers it at P4d): the
 // journal's tokens and the restore tokens, combined. Either source may be nil
 // (no journal bound, no restore hooks this build). The journal's Health reads
 // no store and writes nothing; the restore source reads the report the hooks

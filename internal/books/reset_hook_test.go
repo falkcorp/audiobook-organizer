@@ -23,9 +23,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
@@ -467,7 +467,7 @@ func (h *offlineABO) storedRoot() string {
 // nothing in flight.
 func TestRestoreOfflineArchive_R1(t *testing.T) {
 	h := newOfflineABO(t)
-	info, err := backup.CreateBackup(h.path, "pebble", backup.BackupConfig{BackupDir: t.TempDir(), MaxBackups: 5})
+	info, err := legacybackup.CreateBackup(h.path, "pebble", legacybackup.BackupConfig{BackupDir: t.TempDir(), MaxBackups: 5})
 	require.NoError(t, err)
 	elsewhere := filepath.Join(t.TempDir(), "arkham")
 	h.setStoredRoot(elsewhere)

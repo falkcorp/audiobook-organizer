@@ -13,7 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	coreauth "github.com/falkcorp/mediacore/auth"
-	corebackup "github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -76,39 +75,6 @@ type Identity struct {
 	// is: a server that left it nil refuses that route under identity (503)
 	// instead of minting with any other rule.
 	Keys KeyScoper
-	// OwnerSet reports, per call, whether the deployment has an owner: the
-	// Access extension's own OwnerSet, the fact core's config and owner gate read
-	// (core's ownerSetOf). Under identity, applying an archive through the API
-	// (POST /backup/restore) is refused to every caller while it reports false
-	// (OperatorOnlyUntilOwnerSet), because a restored database carries the stored
-	// settings that decide who the owner is, which are operator-only until an owner
-	// exists. Validate requires it: without a reader "no owner" would be either
-	// permanent or invisible.
-	OwnerSet func() bool
-}
-
-// OperatorOnlyCode is the problem code of the refusal OperatorOnlyUntilOwnerSet
-// stands for. It is core's own constant (core/backup.OperatorOnlyCode, the code
-// of core's API import, restore and revert routes), so a client sees one code
-// for the refusal whichever surface it came through.
-const OperatorOnlyCode = corebackup.OperatorOnlyCode
-
-// OperatorOnlyRestoreMessage is the sentence of that refusal: the class and the
-// way out, nothing of the archive or the caller.
-const OperatorOnlyRestoreMessage = "no owner is set, so a backup cannot be restored through the API; set an owner first, or restore on the server with `audiobook-organizer storage restore-offline`"
-
-// OperatorOnlyUntilOwnerSet reports whether a request that would apply an
-// archive must be refused now: it runs under core identity and no owner is set.
-// A request on a server built without an Identity (HEAD's build) is never
-// refused here. An Identity that carries no OwnerSet reads as unowned for ever,
-// so it refuses (Validate keeps NewServer from building one). The owner is read
-// on every call, so one set after the boot lifts it.
-func OperatorOnlyUntilOwnerSet(ctx context.Context) bool {
-	id, ok := IdentityFrom(ctx)
-	if !ok {
-		return false
-	}
-	return id.OwnerSet == nil || !id.OwnerSet()
 }
 
 // KeyScoper is m3.KeyScoper as the server sees it (internal/server cannot
@@ -141,8 +107,6 @@ func (id *Identity) Validate() error {
 		return errors.New("legacyauth: identity has no Cloudflare Access resolver")
 	case id.Admin == nil:
 		return errors.New("legacyauth: identity has no account administration handle (core's auth.Admin)")
-	case id.OwnerSet == nil:
-		return errors.New("legacyauth: identity has no owner reader (OwnerSet): applying an archive through the API could not tell an unowned deployment")
 	}
 	return nil
 }

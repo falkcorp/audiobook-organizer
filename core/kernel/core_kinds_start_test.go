@@ -21,14 +21,13 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-// startRecorder is the three interim backends of the late-owner core kinds over
+// startRecorder is the two interim backends of the late-owner core kinds over
 // one set of counters: what each was handed, so a refused start is told apart
 // from an admitted one that ran.
 type startRecorder struct {
-	mu     sync.Mutex
-	holds  []providerhttp.ReleaseHoldsParams
-	polls  int
-	export int
+	mu    sync.Mutex
+	holds []providerhttp.ReleaseHoldsParams
+	polls int
 }
 
 func (r *startRecorder) ReleaseHolds(_ *tasks.RC, p providerhttp.ReleaseHoldsParams) (providerhttp.ReleaseHoldsResult, error) {
@@ -45,13 +44,6 @@ func (r *startRecorder) PollBatches(*tasks.RC, ai.BatchPollParams) (ai.BatchPoll
 	return ai.BatchPollResult{}, nil
 }
 
-func (r *startRecorder) Export(*tasks.RC, diagnostics.ExportParams) (diagnostics.ExportResult, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.export++
-	return diagnostics.ExportResult{}, nil
-}
-
 // operatorScopes are the scopes HEAD's settings.manage atom grants in core.
 func operatorScopes() []rbac.Permission { return rbac.OperatorRequirement().Permissions() }
 
@@ -66,7 +58,7 @@ func bootCoreKinds(t *testing.T) (tasks.Client, *startRecorder) {
 	t.Helper()
 	rec := &startRecorder{}
 	c, _ := taskConfig(t)
-	c.TasksBoot, c.Interim = true, InterimBackends{Holds: rec, Poll: rec, Export: rec}
+	c.TasksBoot, c.Interim = true, InterimBackends{Holds: rec, Poll: rec}
 	k := mustNew(t, c)
 	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
@@ -133,20 +125,19 @@ func TestReleaseHolds_StartIsTheOperatorRequirement(t *testing.T) {
 // settings.manage atom, and core:system.manage is held through no other atom
 // (internal/books TestAtomTable_SystemManageIsOnlyInSettingsManage), so
 // core:system.manage alone is the same set of people. Every other scope of the
-// operator set without it is refused.
+// operator set without it is refused. The kind is the native exporter's
+// (F8-04a), which the identity boot registers with the tasks switch.
 func TestExportKind_StartStaysOnSystemManage(t *testing.T) {
-	cl, rec := bootCoreKinds(t)
+	h, c := identityHost(t)
+	c.TasksBoot = true
+	k := h.mustBoot(c)
+	cl := k.TaskClient()
 	rest := slices.DeleteFunc(slices.Clone(operatorScopes()), func(p rbac.Permission) bool { return p == "core:system.manage" })
-	if err := startAs(t, cl, asHolding(t.Context(), rest...), diagnostics.ExportKind, ""); !errors.Is(err, tasks.ErrNotPermitted) {
+	req := tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: json.RawMessage(`{"actor_id":"bruce","perms":["core:system.manage"]}`)}
+	if _, err := cl.Start(asHolding(t.Context(), rest...), diagnostics.ExportKind, req); !errors.Is(err, tasks.ErrNotPermitted) {
 		t.Errorf("the operator set without core:system.manage: Start = %v, want ErrNotPermitted", err)
 	}
-	rec.mu.Lock()
-	ran := rec.export
-	rec.mu.Unlock()
-	if ran != 0 {
-		t.Fatalf("a refused start ran the export %d times", ran)
-	}
-	if err := startAs(t, cl, asHolding(t.Context(), "core:system.manage"), diagnostics.ExportKind, ""); err != nil {
+	if _, err := cl.Start(asHolding(t.Context(), "core:system.manage"), diagnostics.ExportKind, req); err != nil {
 		t.Fatalf("core:system.manage alone: Start = %v, want it started", err)
 	}
 }

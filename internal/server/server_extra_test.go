@@ -21,6 +21,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -450,52 +451,65 @@ func TestBlockedHashEndpoints(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 }
 
-func TestHandleEventsUnavailable(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
+// TestAPIEventsGone: hub A's GET /api/events is deleted (F6-03). No handler
+// serves it on the gin engine or on books' legacy mount, and nothing is
+// registered for it: it falls through to the generic /api/* compatibility rule
+// like any other unversioned path, which sends it to /api/v1/events, and that
+// is not a route either. The replacement is core's /api/core/v1/events,
+// mounted by the kernel, so the old URL is not kept as an alias (D10).
+func TestAPIEventsGone(t *testing.T) {
+	f := legacyEngine(t, false, false)
+	_, mount := booksMount(t, f)
 
-	origHub := server.hub
-	server.hub = nil
-	defer func() {
-		server.hub = origHub
-	}()
+	routes := f.srv.router.Routes()
+	for _, r := range routes {
+		assert.NotEqual(t, "/api/events", r.Path, "gin still registers %s /api/events", r.Method)
+		assert.NotEqual(t, "/api/v1/events", r.Path, "gin registers %s /api/v1/events", r.Method)
+	}
+	manifest, err := f.srv.LegacyManifest()
+	require.NoError(t, err)
+	for _, lr := range manifest {
+		assert.NotEqual(t, "/api/events", lr.GinPath, "legacy manifest row %s %s", lr.Method, lr.GinPath)
+		assert.NotEqual(t, "/api/v1/events", lr.GinPath, "legacy manifest row %s %s", lr.Method, lr.GinPath)
+	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/events", nil)
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusServiceUnavailable, w.Code)
+	loc, redirected := legacyAPIRedirect(http.MethodGet, "/api/events")
+	require.True(t, redirected, "no exclusion is left for /api/events")
+	assert.Equal(t, "/api/v1/events", loc)
+
+	for name, srv := range map[string]http.Handler{"gin": f.srv.router, "mount": mount} {
+		w := probe(srv, http.MethodGet, "/api/events", "")
+		assert.Equal(t, http.StatusMovedPermanently, w.Code, name)
+		assert.Equal(t, "/api/v1/events", w.Header().Get("Location"), name)
+		assert.NotContains(t, w.Header().Get("Content-Type"), "text/event-stream", name)
+
+		w = probe(srv, http.MethodGet, "/api/v1/events", "")
+		assert.Equal(t, http.StatusNotFound, w.Code, "%s: the redirect target serves nothing", name)
+	}
 }
 
-func TestBackupEndpointsErrors(t *testing.T) {
+// TestBackupGinRoutesGone: HEAD's /api/v1/backup/* routes are core's since the
+// backup flip (F8-04a, /api/core/v1/backups*); the gin router serves none of
+// them.
+func TestBackupGinRoutesGone(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	origConfig := config.Snapshot()
-	tempDir := t.TempDir()
-	defer func() {
-		config.ReplaceForTest(origConfig)
-	}()
-
-	cowV1 := filepath.Join(tempDir, "missing.db")
-	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV1 })
-	config.SetForTest(func(c *config.Config) { c.DatabaseType = "sqlite" })
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/backup/create", bytes.NewBufferString(`{}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusInternalServerError, w.Code)
-
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/backup/restore", bytes.NewBufferString(`{}`))
-	req.Header.Set("Content-Type", "application/json")
-	w = httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusBadRequest, w.Code)
-
-	req = httptest.NewRequest(http.MethodDelete, "/api/v1/backup/missing.tar.gz", nil)
-	w = httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusInternalServerError, w.Code)
+	for _, rt := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/backup/create"},
+		{http.MethodGet, "/api/v1/backup/list"},
+		{http.MethodPost, "/api/v1/backup/restore"},
+		{http.MethodDelete, "/api/v1/backup/missing.tar.gz"},
+	} {
+		req := httptest.NewRequest(rt.method, rt.path, bytes.NewBufferString(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		server.router.ServeHTTP(w, req)
+		require.NotEqual(t, http.StatusOK, w.Code, "%s %s is still served", rt.method, rt.path)
+		require.NotEqual(t, http.StatusAccepted, w.Code, "%s %s is still served", rt.method, rt.path)
+		require.NotEqual(t, http.StatusInternalServerError, w.Code, "%s %s still reaches a handler", rt.method, rt.path)
+		require.NotEqual(t, http.StatusBadRequest, w.Code, "%s %s still reaches a handler", rt.method, rt.path)
+	}
 }
 
 // ============================================================================

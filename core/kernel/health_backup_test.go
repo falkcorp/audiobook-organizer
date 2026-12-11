@@ -236,7 +236,7 @@ func TestBackupProbe_OnTheRegistry(t *testing.T) {
 	var rep hookReport
 	probe := backupProbe(func() []journal.Health { return jh }, func(context.Context) (hookReport, error) { return rep, nil })
 	reg := health.NewRegistry()
-	if _, err := registerCoreComponents(reg, coreComponentSources{Backup: probe}); err != nil {
+	if _, err := reg.Register(health.Check{ID: componentBackup, Title: "Backup and restore", Probe: probe}); err != nil {
 		t.Fatal(err)
 	}
 	res := backupResult(t, reg)

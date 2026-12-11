@@ -148,6 +148,7 @@ TEST_HELPER_DIRS = {
     "searchindextest",
     "tooltest",
     "enqtest",
+    "dxtest",
 }
 EXCLUDED_PKG_NAMES = {"testutil", "conformance", "rapidgen"} | TEST_HELPER_DIRS
 

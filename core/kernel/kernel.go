@@ -37,8 +37,10 @@ import (
 	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/auth/oidc"
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/health"
+	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/metrics"
@@ -70,6 +72,25 @@ type Config struct {
 	TasksBoot bool
 	// Interim are the late-owner kinds' backends, read only with TasksBoot.
 	Interim InterimBackends
+	// DiagnosticsRoots are the app's library roots (app.Options), which the
+	// diagnostics bundle and the health route's detail text write as
+	// "<root:NAME>" (diagnostics.PathRoot). Called once when the identity
+	// boot mounts the health routes and once when it builds the exporter. nil:
+	// none, so every location is written "<path>".
+	DiagnosticsRoots func() []diagnostics.PathRoot
+	// BackupBoot is the F8 backup switch (app.Options.BackupBoot): the kernel
+	// builds core backup over the identity boot's handles (backup_wire.go),
+	// hands it to every module as Deps.Backup, registers the four
+	// core.backup.* kinds, mounts /api/core/v1/backups* and builds P0a's
+	// swapper with the archive recheck. It requires IdentityBoot and
+	// TasksBoot; a boot that sets it without both fails (fail closed).
+	BackupBoot bool
+	// BackupBeforeStage is the app's step before a restore's intent is
+	// written (app.Options.BackupBeforeStage): it runs after the swapper's
+	// own refusals and before its create, for every restore the service
+	// stages, so a refused restore never runs it. nil runs nothing. Read only
+	// with BackupBoot.
+	BackupBeforeStage backup.BeforeStageFunc
 	// Logger replaces the log.Logging the kernel would build (tests).
 	Logger *slog.Logger
 	// LogOutput is where the kernel's log.Logging writes; nil = the stream of
@@ -345,7 +366,28 @@ type Kernel struct {
 	auditSc         *metrics.Scope // "<namespace>.audit"
 	healthReg       *health.Registry
 	reporters       kernelReporters
-	tasks           *kernelTasks
+	// healthSup is the supervisor Run step (3a) built (health_wire.go):
+	// the heartbeat's watchdog ping and the stop's STOPPING=1. healthStop
+	// ends the checks and the heartbeat; healthMu guards it, because
+	// closeCore may run on another goroutine than Run.
+	healthSup  *health.Supervisor
+	healthMu   sync.Mutex
+	healthStop func()
+	// startup is the startup table (startup_table.go), built before P0 with
+	// the core rows, attached to healthReg at P4c, handed to modules as
+	// Deps.Startup at P6 and given their rows at P7; nil in Describe.
+	startup *startupTable
+	// backup is core backup (backup_wire.go), built at P6 before the modules
+	// register when Config.BackupBoot holds; nil otherwise.
+	backup *backup.Svc
+	// diag is core.diagnostics (diagnostics_wire.go): the directory the
+	// identity boot opens at P5 for the health routes, and the exporter
+	// registerCoreKinds builds at P6; nil until then and in every other boot.
+	diag *kernelDiagnostics
+	// healthMx is the health series attachHealthMetrics registered, which
+	// the diagnostics bundle counts into; nil without a registry.
+	healthMx *health.Metrics
+	tasks    *kernelTasks
 	// core is core's own task registration (core_kinds.go), set at the end of P6
 	// when the tasks switch is on; nil otherwise.
 	core    *entry
@@ -694,7 +736,8 @@ func (k *Kernel) register(ctx context.Context) error {
 		deps := module.Deps{Module: id, Log: k.moduleLog(id), Metrics: scope, ExtendStart: k.extendStart(id),
 			RequestRestart: k.lifecycle.RequestRestart, Storage: k.storageHandles(id), Secrets: k.secretsScope(id),
 			State: k.moduleState(ctx), SecretsKeyringExported: k.keyringExported(),
-			Config: k.configAccess(e.man), Tasks: e.tasksDep, Health: e.healthDep, TaskRows: e.rowsDep}
+			Config: k.configAccess(e.man), Tasks: e.tasksDep, Health: e.healthDep, TaskRows: e.rowsDep,
+			Backup: k.backupEnsurer(), Startup: k.startup.table()}
 		k.applyIdentityDeps(&deps, e.man)
 		r := module.NewRegistrar(module.RegistrarConfig{
 			Context:  regCtx,

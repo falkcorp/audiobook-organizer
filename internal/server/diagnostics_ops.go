@@ -5,8 +5,8 @@
 
 // diagnostics_ops holds the narrowing the diagnostics export applies. HEAD's
 // diagnostics.export OperationDef was deleted at the F5-18 flip (step 4a): the
-// export is core.diagnostics.export over the interim backend
-// (interim_backends.go, diagnostics_on_core.go).
+// export is core.diagnostics.export, and books writes its sections of the
+// bundle (diagnostics_sections.go) narrowed by what is here.
 
 package server
 
@@ -23,9 +23,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-// diagnosticsExportOptionsFor narrows an export to what the account that queued
-// it may read, holds being that account's permission set (opActorHolds, read
-// from the op row when the export runs): operations.json leaves
+// diagnosticsExportOptionsFor narrows a bundle to what its viewer may read,
+// holds being the viewer's HEAD atoms (diagnosticsNarrowing, from core's
+// viewer when the section is written): operations.json leaves
 // out the Repairs runs it may not read, as every operations route does, and
 // blanks the params and result of an operation whose result names users
 // (opaccess.ResultUserDataDefs); logs.json leaves out the lines that name a

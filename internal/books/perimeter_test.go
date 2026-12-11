@@ -21,7 +21,7 @@ import (
 // request, is the first entry that arrives: the tap's queue is FIFO.
 func TestActivityTap_AccessLinesMakeNoEntries(t *testing.T) {
 	c := bootComposed(t, false, nil, nil)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	req.RemoteAddr = "192.0.2.9:41000"
 	c.app.Handler().ServeHTTP(httptest.NewRecorder(), req)
 	slog.Info("alfred marker")

@@ -9,7 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
+	"os"
 	"testing"
 	"time"
 
@@ -18,21 +18,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
-
-// fakeExport records the one call the kind makes of its backend.
-type fakeExport struct {
-	calls  int
-	rc     *tasks.RC
-	params diagnostics.ExportParams
-	result diagnostics.ExportResult
-	err    error
-}
-
-func (f *fakeExport) Export(rc *tasks.RC, p diagnostics.ExportParams) (diagnostics.ExportResult, error) {
-	f.calls++
-	f.rc, f.params = rc, p
-	return f.result, f.err
-}
 
 // erasedTask is the hidden method the executor reads a definition's body
 // through (core/tasks/erased.go); the test runs the body the way the executor
@@ -59,8 +44,23 @@ func runDefinition(t *testing.T, def tasks.Definition, rc *tasks.RC, params stri
 	return task.Run(rc, p)
 }
 
+// nativeExporter is an exporter over a fresh directory whose viewer holds
+// core:system.manage, with one contributed section.
+func nativeExporter(t *testing.T) (*fixture, *diagnostics.Exporter) {
+	t.Helper()
+	f := newFixture(t)
+	e := f.exporter(viewerOf("core:system.manage"), diagnostics.CoreSources{}, contributor{{
+		Name: "batcave.log", Perm: manage,
+		Write: func(_ context.Context, w diagnostics.Writer, _ diagnostics.Viewer) error {
+			return w.JSON("entries.json", map[string]string{"case": "Hush"})
+		},
+	}})
+	return f, e
+}
+
 func TestExportTask_Conformance(t *testing.T) {
-	def := diagnostics.ExportTask(&fakeExport{})
+	_, e := nativeExporter(t)
+	def := diagnostics.ExportTask(e)
 	taskstest.Conformance(t, def)
 
 	if got, want := def.Kind(), tasks.Kind("core.diagnostics.export"); got != want {
@@ -103,53 +103,63 @@ func TestExportTask_Conformance(t *testing.T) {
 	}
 }
 
-func TestExportTask_RunDelegatesToBackend(t *testing.T) {
-	b := &fakeExport{result: diagnostics.ExportResult{
-		File:       "fake-core.diagnostics.export.zip",
-		Redactions: map[string]int{"typed": 2, "pattern": 7, "permission": 1},
-	}}
-	def := diagnostics.ExportTask(b)
-	rc := taskstest.NewFakeRun(context.Background(), diagnostics.ExportKind).RC()
+// plainRun is a fake run whose ID is a plain name, as the executor's are
+// (the fake's own ID has dots, which the bundle refuses as a file name).
+type plainRun struct{ *taskstest.FakeRun }
 
-	raw, err := runDefinition(t, def, rc, `{"actor_id":"bruce","sections":["core.logs","core.tasks"]}`)
+func (plainRun) RunID() tasks.RunID { return "run-hush" }
+
+func plainRC() *tasks.RC {
+	return tasks.NewRC(plainRun{taskstest.NewFakeRun(context.Background(), diagnostics.ExportKind)})
+}
+
+// TestExportTask_RunIsTheNativeBody: the kind's Run is Exporter.Export: it
+// builds the run's bundle for the run's stamped actor and returns its file and
+// redaction counts.
+func TestExportTask_RunIsTheNativeBody(t *testing.T) {
+	f, e := nativeExporter(t)
+	rc := plainRC()
+
+	raw, err := runDefinition(t, diagnostics.ExportTask(e), rc, `{"actor_id":"bruce","perms":["core:system.manage"],"sections":["batcave.log"]}`)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
-	}
-	if b.calls != 1 {
-		t.Fatalf("backend called %d times, want 1", b.calls)
-	}
-	if b.rc != rc {
-		t.Errorf("backend got a different run context than the run's")
-	}
-	if b.params.ActorID != "bruce" || !slices.Equal(b.params.Sections, []string{"core.logs", "core.tasks"}) {
-		t.Errorf("params = %+v, want the start request's actor and sections", b.params)
 	}
 	var got diagnostics.ExportResult
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("result %s: %v", raw, err)
 	}
-	if got.File != b.result.File || len(got.Redactions) != 3 ||
-		got.Redactions["typed"] != 2 || got.Redactions["pattern"] != 7 || got.Redactions["permission"] != 1 {
-		t.Errorf("result = %+v, want %+v", got, b.result)
+	if want := diagnostics.BundleFile(string(rc.RunID())); got.File != want {
+		t.Fatalf("File = %q, want %q", got.File, want)
+	}
+	files := f.zipFiles(got.File)
+	if _, ok := files["batcave.log/entries.json"]; !ok {
+		t.Fatalf("the bundle lacks the requested section: %v", names(files))
+	}
+	if m := manifestOf(t, files); m.ActorID != "bruce" || len(m.Sections) != 1 {
+		t.Errorf("manifest = %+v, want bruce's run with the one requested section", m)
 	}
 }
 
-func TestExportTask_RunPropagatesBackendError(t *testing.T) {
-	boom := errors.New("zip not writable")
-	b := &fakeExport{err: boom}
-	rc := taskstest.NewFakeRun(context.Background(), diagnostics.ExportKind).RC()
-	raw, err := runDefinition(t, diagnostics.ExportTask(b), rc, "")
-	if !errors.Is(err, boom) {
-		t.Fatalf("err = %v, want %v", err, boom)
+// TestExportTask_RunRefusesWithoutSnapshot: a run whose params carry no
+// permission snapshot fails with ErrNoPermsSnapshot and writes no file.
+func TestExportTask_RunRefusesWithoutSnapshot(t *testing.T) {
+	f, e := nativeExporter(t)
+	rc := plainRC()
+	raw, err := runDefinition(t, diagnostics.ExportTask(e), rc, `{"actor_id":"bruce"}`)
+	if !errors.Is(err, diagnostics.ErrNoPermsSnapshot) {
+		t.Fatalf("err = %v, want ErrNoPermsSnapshot", err)
 	}
 	if raw != nil {
-		t.Errorf("a failed run whose backend returned only an error stores no result (a zero result is not kept), got %s", raw)
+		t.Errorf("a failed run stores no result, got %s", raw)
+	}
+	if entries, _ := os.ReadDir(f.dir); len(entries) != 0 {
+		t.Errorf("a refused run left %d files", len(entries))
 	}
 }
 
-func TestExportTask_NilBackendFailsRegistration(t *testing.T) {
+func TestExportTask_NilExporterFailsRegistration(t *testing.T) {
 	def := diagnostics.ExportTask(nil)
 	if len(tasks.Problems(def)) == 0 {
-		t.Fatal("a nil backend must be a constructor problem so registration fails closed")
+		t.Fatal("a nil exporter must be a constructor problem so registration fails closed")
 	}
 }

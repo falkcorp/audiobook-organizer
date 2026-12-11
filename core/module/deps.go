@@ -14,10 +14,12 @@ import (
 
 	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/metrics"
+	"github.com/falkcorp/mediacore/outbox"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
@@ -88,6 +90,26 @@ type Deps struct {
 	// from the kernel.
 	SecretsKeyringExported func() bool
 
+	// Backup is core backup's module handle (05-backup §5B.10; 06 §6.4):
+	// Ensure(ctx, maxAge, reason) archives unless an archive verified within
+	// maxAge exists (organizer's pre-organize backup). nil unless the app
+	// declared the backup switch (app.Options.BackupBoot) and the kernel built
+	// the service, so a module nil-checks it, as it does Config.
+	Backup backup.Ensurer
+
+	// Startup is the App's startup table (05-health §5H.3.2): the rows of
+	// health.CoreStartupSteps() and every enabled module's
+	// Registrar.StartupSteps, one *health.Startup the kernel builds before P0.
+	// A module runs each startup step it owns through Startup.Run with the
+	// step's literal name, in a local or a struct field declared
+	// *health.Startup (the startup-table guard reads those), and puts its
+	// ExtendStart on ctx with health.WithStepExtender so each step asks for
+	// start time. The core rows are in the table when Register runs; the
+	// module's own rows join at P7, so a module runs them from its start
+	// hooks on. A failed Degraded step is reported on the App's health
+	// registry. Nil in app.Describe, which runs no step.
+	Startup *health.Startup
+
 	// Config is the App's layered config store (05-config): every key of
 	// core and of every module, read and written as the caller's Actor, plus
 	// the secrets Manifest.AppConfig names. It is nil unless the module
@@ -106,6 +128,15 @@ type Deps struct {
 	// usable: a Scope with no bus drops every publish silently, which is what
 	// a module gets until the kernel builds the bus (F4-08, B3).
 	Events events.Scope
+
+	// Outbox stages durable messages into the module's own batches
+	// (05-events §5E.4, 06 §6.4.4): Stage adds one intake row to the batch the
+	// caller already writes, and only for a topic this module declared Durable
+	// with Registrar.Topics. The zero Writer stages nothing and every Stage
+	// through it fails, which is what a module gets on a boot that built no
+	// outbox (app.Describe, an app that did not declare the identity flip);
+	// a module that stages must check for it.
+	Outbox outbox.Writer
 
 	// Auth is the read-only identity view (05-authn §3.1): lookups by ID and
 	// username, a user listing and the request principal, no credential,

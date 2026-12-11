@@ -837,6 +837,227 @@
         "x-mediacore-permission": "public"
       }
     },
+    "/api/core/v1/diagnostics": {
+      "post": {
+        "operationId": "core_startDiagnostics",
+        "summary": "Enqueue a diagnostics bundle",
+        "description": "Body (optional) {sections?: [\"<moduleID>.<name>\", ...]}; no sections means every section the caller may read. 202 {run_id}: the bundle is built as a task, never on this request, and fetched with GET /diagnostics/{run}.",
+        "tags": [
+          "health"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/core.startRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.startResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:system.manage"
+      }
+    },
+    "/api/core/v1/diagnostics/{run}": {
+      "get": {
+        "operationId": "core_downloadDiagnostics",
+        "summary": "Download a diagnostics bundle",
+        "description": "Needs core:system.manage and the user's own interactive sign-in (not an API key or a delegated session), and the caller must be the run's actor or hold core:admin (404 otherwise). Sections the caller's current permissions no longer satisfy are left out and listed. 409 bundle_not_ready while the run has no file; 410 bundle_expired once the file is pruned. Audited as core.diagnostics.download before the stream starts.",
+        "tags": [
+          "health"
+        ],
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:system.manage",
+        "x-mediacore-guards": [
+          "interactive",
+          "session"
+        ]
+      }
+    },
+    "/api/core/v1/events": {
+      "get": {
+        "operationId": "core_streamEvents",
+        "summary": "Stream events (server-sent events)",
+        "description": "The one realtime stream. topic is repeatable and is an exact topic name, a module wildcard (module.*) or * (the default); exclude removes topics with the same grammar; key narrows to one entity; last_event_id (or the Last-Event-ID header, which wins) resumes after an event id inside the server's bounded window. An exact topic you may not see is 403 topic_not_permitted and an unknown one is 400 unknown_topic; a wildcard silently leaves out topics you may not see. Over the stream limits the answer is 429 (per user and credential class) or 503, with Retry-After. Every refusal is a problem+json status before the stream starts. The stream carries unnamed frames: id: <bootNonce>-<seq> and data: {topic, ts, key, data}, a comment line per heartbeat, and the id-less control frames core.stream.opened.v1, core.stream.reset.v1 (restart, gap or overflow: refetch over REST) and core.stream.closed.v1 (shutdown, credential_revoked or permission_revoked: reconnect). Each event is filtered for you at send time, replays included.",
+        "tags": [
+          "events"
+        ],
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "last_event_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/events/topics": {
+      "get": {
+        "operationId": "core_listEventTopics",
+        "summary": "List the topic catalog",
+        "description": "Every declared topic, by name: the permission that observes it, its payload JSON Schema, whether it is durable (an outbox topic, with its partitions) and its notification and realtime metadata. The catalog is the same for every caller of the route.",
+        "tags": [
+          "events"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Page_EventTopic"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      }
+    },
+    "/api/core/v1/health": {
+      "get": {
+        "operationId": "core_getHealth",
+        "summary": "Read every component's state",
+        "description": "The full snapshot: each component's status, reason token, redacted detail text and last check duration. Operator data, so it needs core:system.manage and a credential.",
+        "tags": [
+          "health"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.healthResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:system.manage"
+      }
+    },
     "/api/core/v1/me": {
       "get": {
         "operationId": "core_getMe",
@@ -1283,6 +1504,238 @@
         },
         "security": [],
         "x-mediacore-permission": "public"
+      }
+    },
+    "/api/core/v1/outbox/consumers": {
+      "get": {
+        "operationId": "core_listOutboxConsumers",
+        "summary": "List the outbox's consumers",
+        "description": "Every declared consumer, enabled or not, with its lag, pending, retrying and dead counts and its topic's intake backlog. A disabled module's consumer is listed with the backlog the store keeps for it (retained_backlog). A count marked capped is a floor: the store counts at most 1000 per partition. What the relay will not work on until an operator acts (a topic, a pair, a family of stored keys) is listed under stopped, beside the page and whole on every page, each with a closed cause token.",
+        "tags": [
+          "outbox"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.OutboxConsumerPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      }
+    },
+    "/api/core/v1/outbox/consumers/{consumer}/backlog": {
+      "delete": {
+        "operationId": "core_purgeConsumerBacklog",
+        "summary": "Purge a consumer's backlog",
+        "description": "Advances every cursor of the consumer to the head of its topic and clears its retries, discarding the messages it has not taken over; answers how many it skipped. Dead letters stay, and messages sequenced after the purge are delivered normally. It is the only way a disabled module's retained messages are discarded. Needs an interactive sign-in (not an API key). Audited as core.outbox.backlog_purge before the purge runs: when the record cannot be written the answer is 503 and nothing was purged; the purge then records how many messages it skipped, or the failure it ended in. The purge runs to its end even if the client hangs up. 404 when the consumer is unknown or has no backlog (it never ran); 409 when the topic is not available to this build or its partition count changed.",
+        "tags": [
+          "outbox"
+        ],
+        "parameters": [
+          {
+            "name": "consumer",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.OutboxPurgeResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)",
+        "x-mediacore-guards": [
+          "interactive"
+        ]
+      }
+    },
+    "/api/core/v1/outbox/dead": {
+      "get": {
+        "operationId": "core_listDeadLetters",
+        "summary": "List the outbox's dead letters",
+        "description": "Dead letters in (consumer, topic, seq) order, at most 500 per page; follow next_cursor until there is none (a page that ends exactly at the last letter still carries one, and the next page is empty). A letter shows its consumer, topic, seq, partition, attempts, the token that says why it died, and its idempotency key; never its payload or its key. A dead letter stays until an operator retries or discards it.",
+        "tags": [
+          "outbox"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.CursorPage_OutboxDeadLetter"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      }
+    },
+    "/api/core/v1/outbox/dead/{consumer}/{seq}": {
+      "delete": {
+        "operationId": "core_discardDeadLetter",
+        "summary": "Discard one dead letter",
+        "description": "Deletes the dead letter for good. Audited as core.outbox.dead_discard before the delete runs: when the record cannot be written the answer is 503 and nothing was discarded; a discard that then fails is recorded as the failure it was. 404 and 409 as for a retry.",
+        "tags": [
+          "outbox"
+        ],
+        "parameters": [
+          {
+            "name": "consumer",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "seq",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      }
+    },
+    "/api/core/v1/outbox/dead/{consumer}/{seq}/retry": {
+      "post": {
+        "operationId": "core_retryDeadLetter",
+        "summary": "Retry one dead letter",
+        "description": "Hands the message back to its consumer alone, at the end of the stream under a new seq, and deletes the dead letter. Audited as core.outbox.dead_retry before the retry runs: when the record cannot be written the answer is 503 and nothing was retried; a retry that then fails is recorded as the failure it was. 404 when the consumer is unknown or has no dead letter at seq; 409 when the letter changed under the operation (list it again).",
+        "tags": [
+          "outbox"
+        ],
+        "parameters": [
+          {
+            "name": "consumer",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "seq",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
       }
     },
     "/api/core/v1/roles": {
@@ -1733,6 +2186,38 @@
         ]
       }
     },
+    "/api/core/v1/system/info": {
+      "get": {
+        "operationId": "core_getSystemInfo",
+        "summary": "Read the host and process facts",
+        "tags": [
+          "health"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Info"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:system.manage"
+      }
+    },
     "/api/core/v1/system/logs": {
       "get": {
         "operationId": "core_listSystemLogs",
@@ -1817,6 +2302,39 @@
           }
         },
         "x-mediacore-permission": "core:system.manage"
+      }
+    },
+    "/api/core/v1/system/status": {
+      "get": {
+        "operationId": "core_getSystemStatus",
+        "summary": "Read readiness",
+        "description": "The /readyz body for an authenticated caller: {ready, not_ready[]} with fixed tokens only.",
+        "tags": [
+          "health"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.StatusPayload"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:system.status"
       }
     },
     "/api/core/v1/tasks/counts": {
@@ -3516,6 +4034,74 @@
         ],
         "additionalProperties": false
       },
+      "core.CursorPage_OutboxDeadLetter": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumer": {
+                  "type": "string"
+                },
+                "topic": {
+                  "type": "string"
+                },
+                "seq": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "partition": {
+                  "type": "integer"
+                },
+                "attempts": {
+                  "type": "integer"
+                },
+                "error": {
+                  "type": "string"
+                },
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "producer": {
+                  "type": "string"
+                },
+                "staged_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "dead_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "consumer",
+                "topic",
+                "seq",
+                "partition",
+                "attempts",
+                "error",
+                "idempotency_key",
+                "staged_at",
+                "dead_at"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
       "core.CursorPage_RecordView": {
         "type": "object",
         "properties": {
@@ -3598,6 +4184,136 @@
         "required": [
           "reset_id",
           "message"
+        ],
+        "additionalProperties": false
+      },
+      "core.Info": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "go_version": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "num_cpu": {
+            "type": "integer"
+          },
+          "gomaxprocs": {
+            "type": "integer"
+          },
+          "goroutines": {
+            "type": "integer"
+          },
+          "memory": {
+            "type": "object",
+            "properties": {
+              "heap_alloc": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "heap_sys": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sys": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rss": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "host_total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "host_available": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "num_gc": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "heap_alloc",
+              "heap_sys",
+              "sys",
+              "rss",
+              "host_total",
+              "host_available",
+              "num_gc"
+            ],
+            "additionalProperties": false
+          },
+          "process_uptime_ns": {
+            "type": "integer"
+          },
+          "system_uptime_ns": {
+            "type": "integer"
+          },
+          "roots": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "free_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "total_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "name",
+                "free_bytes",
+                "total_bytes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "container": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app",
+          "version",
+          "commit",
+          "go_version",
+          "os",
+          "arch",
+          "num_cpu",
+          "gomaxprocs",
+          "goroutines",
+          "memory",
+          "process_uptime_ns",
+          "system_uptime_ns",
+          "roots",
+          "container"
         ],
         "additionalProperties": false
       },
@@ -4177,6 +4893,140 @@
         ],
         "additionalProperties": false
       },
+      "core.OutboxConsumerPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "module": {
+                  "type": "string"
+                },
+                "topic": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "declared": {
+                  "type": "boolean"
+                },
+                "pending": {
+                  "type": "integer"
+                },
+                "pending_capped": {
+                  "type": "boolean"
+                },
+                "retrying": {
+                  "type": "integer"
+                },
+                "lag_ms": {
+                  "type": "integer"
+                },
+                "dead": {
+                  "type": "integer"
+                },
+                "intake_backlog": {
+                  "type": "integer"
+                },
+                "intake_capped": {
+                  "type": "boolean"
+                },
+                "retained_backlog": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "module",
+                "topic",
+                "enabled",
+                "declared",
+                "pending",
+                "pending_capped",
+                "retrying",
+                "lag_ms",
+                "dead",
+                "intake_backlog",
+                "intake_capped",
+                "retained_backlog"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "stopped": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "cause": {
+                  "type": "string"
+                },
+                "topic": {
+                  "type": "string"
+                },
+                "consumer": {
+                  "type": "string"
+                },
+                "partition": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                }
+              },
+              "required": [
+                "cause"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "offset",
+          "total",
+          "stopped"
+        ],
+        "additionalProperties": false
+      },
+      "core.OutboxPurgeResult": {
+        "type": "object",
+        "properties": {
+          "skipped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "skipped"
+        ],
+        "additionalProperties": false
+      },
       "core.Page_APIKey": {
         "type": "object",
         "properties": {
@@ -4259,6 +5109,103 @@
                 "created_at",
                 "use_count",
                 "imported"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "offset",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "core.Page_EventTopic": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "permission": {
+                  "type": "string"
+                },
+                "schema": true,
+                "durable": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "partitions": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "partitions"
+                  ],
+                  "additionalProperties": false
+                },
+                "notify": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "default_severity": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "default_severity"
+                  ],
+                  "additionalProperties": false
+                },
+                "realtime": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "coalesce_ms": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "coalesce_ms"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "name",
+                "permission"
               ],
               "additionalProperties": false
             }
@@ -5186,6 +6133,28 @@
         ],
         "additionalProperties": false
       },
+      "core.StatusPayload": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "not_ready": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ready",
+          "not_ready"
+        ],
+        "additionalProperties": false
+      },
       "core.TempLoginConsume": {
         "type": "object",
         "properties": {
@@ -5285,7 +6254,108 @@
         ],
         "additionalProperties": false
       },
-      "core.Value": true
+      "core.Value": true,
+      "core.healthResponse": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "components": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "critical": {
+                  "type": "boolean"
+                },
+                "duration_ms": {
+                  "type": "number"
+                },
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "critical",
+                "duration_ms"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "startup_degraded": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "app",
+          "version",
+          "ready",
+          "live",
+          "components",
+          "startup_degraded"
+        ],
+        "additionalProperties": false
+      },
+      "core.startRequest": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "core.startResponse": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "additionalProperties": false
+      }
     },
     "securitySchemes": {
       "bearer": {

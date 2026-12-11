@@ -6,44 +6,64 @@
 package server
 
 import (
-	"archive/zip"
-	"context"
-	"io"
-	"os"
+	"slices"
 	"testing"
 
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
+	"github.com/falkcorp/audiobook-organizer/internal/diagnostics/dxtest"
+	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
-// exportFiles runs the diagnostics export as operation opID (whose actor decides
-// what it may carry) and returns operations.json and logs.json.
-func exportFiles(t *testing.T, f *repairsOpAccessFixture, opID string) (opsJSON, logsJSON string) {
-	t.Helper()
-	svc := diagnostics.NewService(f.srv.storeForWiring(), nil, "")
-	holds, err := f.srv.opActorHolds(context.Background(), opID)
-	require.NoError(t, err)
-	zipPath, err := svc.GenerateExport(context.Background(), "general", "test", f.srv.diagnosticsExportOptionsFor(holds), nil)
-	require.NoError(t, err)
-	defer os.Remove(zipPath)
-	r, err := zip.OpenReader(zipPath)
-	require.NoError(t, err)
-	defer r.Close()
-	read := func(name string) string {
-		for _, zf := range r.File {
-			if zf.Name != name {
-				continue
-			}
-			rc, err := zf.Open()
-			require.NoError(t, err)
-			defer rc.Close()
-			b, err := io.ReadAll(rc)
-			require.NoError(t, err)
-			return string(b)
-		}
-		t.Fatalf("%s is not in the export", name)
-		return ""
+// testScope is the core scope testExportAtoms maps the atom a to.
+func testScope(a auth.Permission) rbac.Permission { return rbac.Permission("test:" + string(a)) }
+
+// testExportAtoms is an atom table that maps every HEAD atom to one scope of its
+// own (testScope), so a viewer's scopes say exactly which atoms it holds.
+func testExportAtoms() []ExportAtom {
+	var out []ExportAtom
+	for _, a := range auth.All() {
+		out = append(out, ExportAtom{Atom: a, Scopes: []rbac.Permission{testScope(a)}})
 	}
-	return read("operations.json"), read("logs.json")
+	return out
+}
+
+// exportPerm is the books sections' Perm in these tests: the settings.manage
+// atom's scope, as books passes the atom's route requirement.
+var exportPerm = rbac.Need(testScope(auth.PermSettingsManage))
+
+// scopesFor is the viewer core would resolve for the books account userID: the
+// scopes of the atoms its roles hold now, capped (when capAt is given) at the
+// atoms of the start request's snapshot, as an API key's scopes cap it.
+func scopesFor(t *testing.T, f *repairsOpAccessFixture, userID string, capAt ...auth.Permission) []string {
+	t.Helper()
+	store := f.srv.storeForWiring()
+	u, err := store.GetUserByID(userID)
+	require.NoError(t, err)
+	require.NotNil(t, u, "account %s", userID)
+	var out []string
+	for _, a := range servermiddleware.EffectivePermissionsFor(store, u) {
+		if len(capAt) == 0 || slices.Contains(capAt, a) {
+			out = append(out, string(testScope(a)))
+		}
+	}
+	return out
+}
+
+// exportFiles builds a real diagnostics bundle of books' sections for the books
+// account userID (capped at capAt, when given) through core's exporter, and
+// returns operations.json and logs.json.
+func exportFiles(t *testing.T, f *repairsOpAccessFixture, userID string, capAt ...auth.Permission) (opsJSON, logsJSON string) {
+	t.Helper()
+	b := dxtest.Build(t, DiagnosticsSections(func() *Server { return f.srv }, exportPerm, testExportAtoms),
+		scopesFor(t, f, userID, capAt...), diagnostics.SectionOperations, diagnostics.SectionLogs)
+	read := func(section, name string) string {
+		s, ok := b.Files[section+"/"+name]
+		require.True(t, ok, "%s/%s is not in the bundle (manifest errors: %v)", section, name, b.Manifest.Errors)
+		return s
+	}
+	return read(diagnostics.SectionOperations, "operations.json"), read(diagnostics.SectionLogs, "logs.json")
 }
