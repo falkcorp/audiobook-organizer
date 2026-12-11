@@ -40,6 +40,8 @@ type runAllReporter struct {
 	ckptProgress []int
 	result       any
 	phases       []string
+	// onCheckpoint, when set, sees each checkpoint after it is recorded.
+	onCheckpoint func(state string)
 }
 
 func (r *runAllReporter) UpdateProgress(cur, total int, msg string) error {
@@ -63,6 +65,9 @@ func (r *runAllReporter) Checkpoint(state any) error {
 		cur = r.progress[n-1].cur
 	}
 	r.ckptProgress = append(r.ckptProgress, cur)
+	if r.onCheckpoint != nil {
+		r.onCheckpoint(string(b))
+	}
 	return nil
 }
 func (r *runAllReporter) IsCanceled() bool { return false }
@@ -525,12 +530,17 @@ func TestRunAll_RejectsUnknownStep(t *testing.T) {
 func TestRunAll_CancelDuringWaitReturnsContextError(t *testing.T) {
 	p, _, ops, _ := newRunAllPlugin(t, true)
 	ops.byDef["dedup.full-scan"] = []database.OperationV2Row{{Status: "running"}}
-	rep := &runAllReporter{}
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		time.Sleep(20 * time.Millisecond)
-		cancel()
-	}()
+	defer cancel()
+	// Cancel once the child is checkpointed, so the cancel lands during the
+	// wait: a fixed sleep raced the enqueue under -race on a loaded runner and
+	// cancelled before any child existed.
+	rep := &runAllReporter{onCheckpoint: func(state string) {
+		var st runAllState
+		if json.Unmarshal([]byte(state), &st) == nil && st.ChildOpID != "" {
+			cancel()
+		}
+	}}
 	err := p.runRunAll(ctx, mustJSON(t, runAllState{DryRun: opmode.Live(), Plan: []string{"find", "ai-review"}}), rep)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
