@@ -25,7 +25,7 @@ func TestImportFile_MultiAuthorArtistIsSplit(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, body, 0o600))
 
 	var rows []*database.BookFile
-	store := importStore(dir, &rows)
+	store := importStore(t, dir, &rows)
 	authors := map[string]*database.Author{
 		"J. N. Chaney":       {ID: 1, Name: "J. N. Chaney"},
 		"Jonathan P. Brazee": {ID: 2, Name: "Jonathan P. Brazee"},
@@ -75,7 +75,7 @@ func TestImportFile_UnknownPartLeavesTheBookAuthorless(t *testing.T) {
 	body := append([]byte("\x00\x00\x00\x1cftypM4A \x00\x00\x02\x00M4A isomiso2"), bytes.Repeat([]byte("audio-payload"), 64)...)
 	require.NoError(t, os.WriteFile(path, body, 0o600))
 	var rows []*database.BookFile
-	store := importStore(dir, &rows)
+	store := importStore(t, dir, &rows)
 	authors := map[string]*database.Author{"J. N. Chaney": {ID: 1, Name: "J. N. Chaney"}}
 	store.GetAuthorByNameFunc = func(name string) (*database.Author, error) { return authors[name], nil }
 	store.CreateAuthorFunc = func(name string) (*database.Author, error) {
@@ -105,7 +105,7 @@ func importArtist(t *testing.T, artist string) (*database.Book, []string) {
 	body := append([]byte("\x00\x00\x00\x1cftypM4A \x00\x00\x02\x00M4A isomiso2"), bytes.Repeat([]byte("audio-payload"), 64)...)
 	require.NoError(t, os.WriteFile(path, body, 0o600))
 	var rows []*database.BookFile
-	store := importStore(dir, &rows)
+	store := importStore(t, dir, &rows)
 	store.GetAuthorByNameFunc = func(string) (*database.Author, error) { return nil, nil }
 	var created []string
 	store.CreateAuthorFunc = func(name string) (*database.Author, error) {

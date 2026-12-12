@@ -12,11 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	"github.com/gin-gonic/gin"
 )
 
 // ---------------------------------------------------------------------------
@@ -27,12 +26,12 @@ import (
 
 type autoscanStore struct{ handlers.FilesystemStore }
 
-func (autoscanStore) UpdateImportPath(id int, p *database.ImportPath) error { return nil }
+func (autoscanStore) UpdateImportPath(id int, p *roots.ImportRoot) error { return nil }
 
 type autoscanPathCreator struct{}
 
-func (autoscanPathCreator) CreateImportPath(path, name string) (*database.ImportPath, error) {
-	return &database.ImportPath{ID: 7, Path: path, Name: name, Enabled: true}, nil
+func (autoscanPathCreator) CreateImportPath(path, name string) (*roots.ImportRoot, error) {
+	return &roots.ImportRoot{ID: 7, Path: path, Name: name, Enabled: true}, nil
 }
 
 type autoscanEnqueuer struct {

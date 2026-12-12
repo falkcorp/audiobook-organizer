@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
@@ -385,7 +386,7 @@ func TestVersionPurgeGuard_UnresolvableRootIsTransientNotAPermanentKeep(t *testi
 // failingImportPaths is a store whose import-path list cannot be read.
 type failingImportPaths struct{ *database.PebbleStore }
 
-func (failingImportPaths) GetAllImportPaths() ([]database.ImportPath, error) {
+func (failingImportPaths) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	return nil, errors.New("injected import-path read failure")
 }
 

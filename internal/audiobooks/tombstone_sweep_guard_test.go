@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/sweep"
 )
@@ -38,8 +39,7 @@ func TestTombstoneSweepGuard_Check(t *testing.T) {
 	svc, store, base := setupPurgeBoundary(t)
 	lib := libroot.Dir()
 	imports := filepath.Join(base, "downloads")
-	_, err := store.CreateImportPath(imports, "downloads")
-	require.NoError(t, err)
+	_ := roots.AddImportRootForTest(t, imports, "downloads")
 
 	file := func(rel string) string {
 		p := filepath.Join(base, rel)

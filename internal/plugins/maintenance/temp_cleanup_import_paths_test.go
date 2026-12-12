@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -45,8 +46,7 @@ func newTranscodeTempFixture(t *testing.T) transcodeTempFixture {
 	a, b := t.TempDir(), t.TempDir()
 	missing := filepath.Join(t.TempDir(), "gone")
 	for i, p := range []string{a, b, missing} {
-		_, err := store.CreateImportPath(p, []string{"a", "b", "missing"}[i])
-		require.NoError(t, err)
+		_ := roots.AddImportRootForTest(t, p, []string{"a", "b", "missing"}[i])
 	}
 	withPluginAppDirs(t, a, true)
 

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -68,8 +69,7 @@ func TestImportPaths_ListNilAndRemoveInvalidID(t *testing.T) {
 	// inject the mock store before constructing the server via setupTestServerWithStore.
 	mockStore := dbmocks.NewMockStore(t)
 	mockStore.EXPECT().SetRootDir(mock.Anything).Return()
-	mockStore.EXPECT().GetAllImportPaths().Return(([]database.ImportPath)(nil), nil)
-	mockStore.EXPECT().DeleteImportPath(mock.Anything).Return(nil).Maybe()
+	roots.InstallForTest(t)
 	// Suppress any store calls made during server construction / route registration.
 	mockStore.EXPECT().GetDashboardStats().Return(nil, fmt.Errorf("no stats")).Maybe()
 	mockStore.EXPECT().CountBooksByPathPrefix(mock.Anything).Return(0, nil).Maybe()
@@ -120,7 +120,7 @@ func TestAddImportPath_Returns201(t *testing.T) {
 
 	store := dbmocks.NewMockStore(t)
 	store.EXPECT().SetRootDir(mock.Anything).Return()
-	created := &database.ImportPath{ID: 123, Path: importDir, Name: "Test Import", Enabled: true}
+	created := &roots.ImportRoot{ID: 123, Path: importDir, Name: "Test Import", Enabled: true}
 	store.EXPECT().CreateImportPath(importDir, "Test Import").Return(created, nil)
 
 	var enqueued database.OperationV2Row

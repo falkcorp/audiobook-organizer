@@ -4,6 +4,7 @@
 package store
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"sort"
 	"testing"
 )
@@ -113,9 +114,9 @@ func TestComputeLibraryStats_MemDB_SiblingIsUnorganizedAndNotInImportPath(t *tes
 		{ID: "root-sibling", Title: "b", FilePath: "/lib2/b.m4b", FileSize: &s20},
 		{ID: "imp-sibling", Title: "c", FilePath: "/imp2/c.m4b", FileSize: &s40},
 	}, nil, nil, nil)
-	ip := ImportPath{ID: 7, Path: "/imp"}
+	ip := roots.ImportRoot{ID: 7, Path: "/imp"}
 
-	stats, err := m.ComputeLibraryStats("/lib", []ImportPath{ip})
+	stats, err := m.ComputeLibraryStats("/lib", []roots.ImportRoot{ip})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,10 +131,7 @@ func TestComputeLibraryStats_MemDB_SiblingIsUnorganizedAndNotInImportPath(t *tes
 func TestComputeLibraryStats_Pebble_SiblingIsUnorganizedAndNotInImportPath(t *testing.T) {
 	p := newBoundaryPebble(t)
 	p.SetRootDir("/lib")
-	ip, err := p.CreateImportPath("/imp", "imp")
-	if err != nil {
-		t.Fatalf("create import path: %v", err)
-	}
+	ip := roots.InstallForTest(t).AddForTest(t, "/imp", "imp")
 	boundaryBook(t, p, "in-root", "/lib/a.m4b", 10, "")
 	boundaryBook(t, p, "root-sibling", "/lib2/b.m4b", 20, "")
 	boundaryBook(t, p, "imp-child", "/imp/c.m4b", 30, "")
@@ -153,9 +151,7 @@ func TestComputeLibraryStats_Pebble_SiblingIsUnorganizedAndNotInImportPath(t *te
 
 func TestQuickQueryInImportPath_SiblingExcluded(t *testing.T) {
 	p := newBoundaryPebble(t)
-	if _, err := p.CreateImportPath("/imp", "imp"); err != nil {
-		t.Fatalf("create import path: %v", err)
-	}
+	roots.InstallForTest(t).AddForTest(t, "/imp", "imp")
 	boundaryBook(t, p, "imp-child", "/imp/a.m4b", 1, "")
 	boundaryBook(t, p, "imp-sibling", "/imp2/b.m4b", 1, "")
 

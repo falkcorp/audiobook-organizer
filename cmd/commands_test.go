@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -34,14 +35,12 @@ func stubCommandDeps(t *testing.T) {
 
 	openCLIStore = func(context.Context, bool) (cliStore, func(), error) {
 		// Command tests only need GlobalStore to be non-nil for the
-		// startup sequence to proceed. The only store method the
-		// startup path actually touches is GetAllImportPaths (in
-		// root.go — it prints the import path count). We register
-		// it as .Maybe() so the mock tolerates both "called" and
-		// "not called". If new startup code calls additional Store
-		// methods, add them here and the test will tell you which.
+		// startup sequence to proceed. The import paths it counts are
+		// books' import roots, an empty test service here. If new
+		// startup code calls Store methods, add them here and the test
+		// will tell you which.
 		ms := mocks.NewMockStore(t)
-		ms.EXPECT().GetAllImportPaths().Return(nil, nil).Maybe()
+		roots.InstallForTest(t)
 		database.SetGlobalStore(ms)
 		return ms, func() { database.SetGlobalStore(nil) }, nil
 	}

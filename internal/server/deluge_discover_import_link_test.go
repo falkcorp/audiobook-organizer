@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
@@ -107,8 +108,7 @@ func newLinkImportEnv(t *testing.T) *linkImportEnv {
 	t.Cleanup(func() { store.Close() })
 
 	dir := t.TempDir()
-	_, err = store.CreateImportPath(dir, "downloads")
-	require.NoError(t, err)
+	_ := roots.AddImportRootForTest(t, dir, "downloads")
 	content := filepath.Join(dir, "Example Book.m4b")
 	require.NoError(t, os.WriteFile(content, []byte("audiodata"), 0o644))
 

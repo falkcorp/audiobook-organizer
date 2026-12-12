@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
@@ -643,7 +644,7 @@ func TestImportPathService_UpdateImportPathEnabled(t *testing.T) {
 		mockStore := mocks.NewMockStore(t)
 		svc := importer.NewImportPathService(mockStore)
 
-		importPath := &database.ImportPath{
+		importPath := &roots.ImportRoot{
 			ID:      1,
 			Path:    "/test/path",
 			Name:    "Test Path",
@@ -651,7 +652,7 @@ func TestImportPathService_UpdateImportPathEnabled(t *testing.T) {
 		}
 
 		mockStore.EXPECT().GetImportPathByID(1).Return(importPath, nil)
-		mockStore.EXPECT().UpdateImportPath(1, &database.ImportPath{
+		mockStore.EXPECT().UpdateImportPath(1, &roots.ImportRoot{
 			ID:      1,
 			Path:    "/test/path",
 			Name:    "Test Path",
@@ -701,7 +702,7 @@ func TestImportPathService_GetImportPath(t *testing.T) {
 		mockStore := mocks.NewMockStore(t)
 		svc := importer.NewImportPathService(mockStore)
 
-		expectedPath := &database.ImportPath{
+		expectedPath := &roots.ImportRoot{
 			ID:      1,
 			Path:    "/test/path",
 			Name:    "Test Path",
@@ -889,7 +890,7 @@ func TestFilesystemService_CreateExclusion_NotDirectory(t *testing.T) {
 	// Store must allow the path so the allow-list gate passes and the
 	// not-a-directory check is what rejects it.
 	mockStore := new(mocks.MockImportPathStore)
-	mockStore.On("GetAllImportPaths").Return([]database.ImportPath{{Path: filepath.Dir(tmpFile)}}, nil)
+	mockStore.On("GetAllImportPaths").Return([]roots.ImportRoot{{Path: filepath.Dir(tmpFile)}}, nil)
 	svc := fileops.NewFilesystemService(mockStore)
 
 	err := svc.CreateExclusion(context.Background(), tmpFile)

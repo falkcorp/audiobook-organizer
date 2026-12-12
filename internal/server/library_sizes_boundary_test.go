@@ -4,12 +4,11 @@
 package server
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // expireLibrarySizeCache forces the next calculateLibrarySizes call to walk
@@ -42,7 +41,7 @@ func TestCalculateLibrarySizes_SiblingImportFolderIsCounted(t *testing.T) {
 
 	expireLibrarySizeCache(t)
 	t.Cleanup(func() { expireLibrarySizeCache(t) })
-	_, importSize := calculateLibrarySizes(root, []database.ImportPath{{ID: 1, Path: sibling, Enabled: true}})
+	_, importSize := calculateLibrarySizes(root, []roots.ImportRoot{{ID: 1, Path: sibling, Enabled: true}})
 	if importSize <= 0 {
 		t.Fatalf("importSize = %d, want > 0: %s is a sibling of %s, not inside it", importSize, sibling, root)
 	}
@@ -56,7 +55,7 @@ func TestCalculateLibrarySizes_SiblingImportFolderIsCounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	expireLibrarySizeCache(t)
-	if _, got := calculateLibrarySizes(root, []database.ImportPath{{ID: 2, Path: inner, Enabled: true}}); got != 0 {
+	if _, got := calculateLibrarySizes(root, []roots.ImportRoot{{ID: 2, Path: inner, Enabled: true}}); got != 0 {
 		t.Fatalf("importSize for an import folder inside the root = %d, want 0", got)
 	}
 }

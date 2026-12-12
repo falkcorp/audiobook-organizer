@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
@@ -45,7 +46,7 @@ func setITunesPaths(t *testing.T, read, itl string) {
 
 type failingImportPathLister struct{}
 
-func (failingImportPathLister) GetAllImportPaths() ([]database.ImportPath, error) {
+func (failingImportPathLister) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	return nil, errors.New("store is closed")
 }
 
@@ -113,7 +114,7 @@ func TestProtectedPathChecked_SymlinkIntoAnImportPath(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(base, "lib", "Gotham"), 0o755))
 	link := filepath.Join(base, "lib", "Gotham", "link")
 	require.NoError(t, os.Symlink(filepath.Join(imports, "Batman Hush"), link))
-	store := &fakeImportPathLister{paths: []database.ImportPath{{Path: imports}}}
+	store := &fakeImportPathLister{paths: []roots.ImportRoot{{Path: imports}}}
 
 	got, err := protectedPathChecked(store, filepath.Join(link, "hush.m4b"))
 	require.NoError(t, err)
@@ -131,7 +132,7 @@ func TestProtectedPathChecked_UnprotectedPathStaysUnprotected(t *testing.T) {
 	writeFile(t, free)
 	link := filepath.Join(base, "lib", "Arkham", "link")
 	require.NoError(t, os.Symlink(filepath.Join(base, "lib", "Arkham", "Joker"), link))
-	store := &fakeImportPathLister{paths: []database.ImportPath{{Path: filepath.Join(base, "downloads")}}}
+	store := &fakeImportPathLister{paths: []roots.ImportRoot{{Path: filepath.Join(base, "downloads")}}}
 
 	for name, p := range map[string]string{
 		"plain":        free,
@@ -343,8 +344,7 @@ func importFolderAddedAfterTheListWasCached(t *testing.T, store *database.Pebble
 	writeFile(t, file)
 
 	require.False(t, isProtectedPath(store, file), "no import path yet, and the cache now holds the empty list")
-	_, err := store.CreateImportPath(incoming, "Incoming")
-	require.NoError(t, err)
+	_ := roots.AddImportRootForTest(t, incoming, "Incoming")
 	return file
 }
 
@@ -393,7 +393,7 @@ func TestPlanPurgePathIn_AnUnreadableImportListIsNotServedFromTheCache(t *testin
 // fails, everything else passing through.
 type failingImportPathStore struct{ audiobookStore }
 
-func (failingImportPathStore) GetAllImportPaths() ([]database.ImportPath, error) {
+func (failingImportPathStore) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	return nil, errors.New("store is closed")
 }
 

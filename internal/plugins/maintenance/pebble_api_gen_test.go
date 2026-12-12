@@ -7,6 +7,7 @@ package maintenance
 
 import (
 	context "context"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	cache "github.com/falkcorp/audiobook-organizer/internal/cache"
 	fingerprint "github.com/falkcorp/audiobook-organizer/internal/fingerprint"
@@ -137,7 +138,7 @@ type pebbleAPI interface {
 	CreateDeferredITunesUpdate(bookID string, persistentID string, oldPath string, newPath string, updateType string) error
 	CreateExternalIDMapping(mapping *database.ExternalIDMapping) error
 	CreateGuestServiceToken(rec database.GuestServiceToken) error
-	CreateImportPath(path string, name string) (*database.ImportPath, error)
+	CreateImportPath(path string, name string) (*roots.ImportRoot, error)
 	CreateInvite(invite *database.Invite) (*database.Invite, error)
 	CreateNarrator(name string) (*database.Narrator, error)
 	CreateOAuthIdentity(identity *database.OAuthIdentity) (*database.OAuthIdentity, error)
@@ -256,8 +257,8 @@ type pebbleAPI interface {
 	GetAllBooksCore(limit int, offset int) ([]database.BookCore, error)
 	GetAllBooksCoreComplete(limit int, offset int) ([]database.BookCore, error)
 	GetAllBooksFullFrom(afterID string, limit int) ([]database.Book, error)
-	GetAllImportPaths() ([]database.ImportPath, error)
-	GetAllImportPaths_Pebble() ([]database.ImportPath, error)
+	GetAllImportPaths() ([]roots.ImportRoot, error)
+	GetAllImportPaths_Pebble() ([]roots.ImportRoot, error)
 	GetAllNarratorRefs() (database.NarratorRefs, error)
 	GetAllPreferencesForUser(userID string) ([]database.UserPreferenceKV, error)
 	GetAllSeries() ([]database.Series, error)
@@ -376,8 +377,8 @@ type pebbleAPI interface {
 	GetGuestServiceToken(userID string) (*database.GuestServiceToken, error)
 	GetITunesDirtyBooks() ([]database.Book, error)
 	GetITunesPurgePendingBooks() ([]database.Book, error)
-	GetImportPathByID(id int) (*database.ImportPath, error)
-	GetImportPathByPath(path string) (*database.ImportPath, error)
+	GetImportPathByID(id int) (*roots.ImportRoot, error)
+	GetImportPathByPath(path string) (*roots.ImportRoot, error)
 	GetInterruptedOperations() ([]database.Operation, error)
 	GetInvite(token string) (*database.Invite, error)
 	GetInviteByID(id string) (*database.Invite, error)
@@ -791,7 +792,7 @@ type pebbleAPI interface {
 	UpdateCollectionBooks(id string, fn func(current []string) ([]string, error)) (*database.Collection, error)
 	UpdateCollectionBooksAndMark(id string, fn func(current []string) ([]string, error), mark database.OperationMark) (*database.Collection, error)
 	UpdateGuestServiceToken(userID string, fn func(*database.GuestServiceToken) error) (*database.GuestServiceToken, error)
-	UpdateImportPath(id int, importPath *database.ImportPath) error
+	UpdateImportPath(id int, importPath *roots.ImportRoot) error
 	UpdateOpCheckpointV2(id string, newHWM int) error
 	UpdateOpPhaseV2(id string, phase *string) error
 	UpdateOpProgressV2(id string, current int, total int, message string) error
@@ -815,7 +816,7 @@ type pebbleAPI interface {
 	UpsertBookFile(file *database.BookFile) error
 	UpsertBookFileToMemDB(bf *database.BookFile)
 	UpsertBookToMemDB(ctx context.Context, book *database.Book)
-	UpsertImportPathToMemDB(ip *database.ImportPath)
+	UpsertImportPathToMemDB(ip *roots.ImportRoot)
 	UpsertMetadataFieldState(state *database.MetadataFieldState) error
 	UpsertNarratorToMemDB(n *database.Narrator)
 	UpsertOpDefinitionV2(row database.OpDefinitionV2Row) error

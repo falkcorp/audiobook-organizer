@@ -5,21 +5,20 @@ package audiobooks
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // fakeImportPathLister is a minimal importPathLister used to count how many
 // times GetAllImportPaths is actually invoked, independent of any cache.
 type fakeImportPathLister struct {
 	calls atomic.Int32
-	paths []database.ImportPath
+	paths []roots.ImportRoot
 }
 
-func (f *fakeImportPathLister) GetAllImportPaths() ([]database.ImportPath, error) {
+func (f *fakeImportPathLister) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	f.calls.Add(1)
 	return f.paths, nil
 }
@@ -39,7 +38,7 @@ func TestIsProtectedPathCachesImportPaths(t *testing.T) {
 	importPathCacheTTLForHelper = 20 * time.Millisecond
 	t.Cleanup(func() { importPathCacheTTLForHelper = origTTL })
 
-	store := &fakeImportPathLister{paths: []database.ImportPath{{Path: "/library/imports"}}}
+	store := &fakeImportPathLister{paths: []roots.ImportRoot{{Path: "/library/imports"}}}
 
 	if !isProtectedPath(store, "/library/imports/book.m4b") {
 		t.Fatalf("expected /library/imports/book.m4b to be protected")

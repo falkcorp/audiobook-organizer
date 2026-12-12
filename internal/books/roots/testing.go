@@ -4,8 +4,12 @@
 package roots
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"bytes"
 	"context"
@@ -45,7 +49,12 @@ func InstallForTest(t testing.TB) *TestRoots {
 		panic("roots.InstallForTest called outside a test binary")
 	}
 	tr := newTestRoots(t)
-	t.Cleanup(Install(tr.Service))
+	restore := Install(tr.Service)
+	prev := testInstalled.Swap(tr)
+	t.Cleanup(func() {
+		testInstalled.Store(prev)
+		restore()
+	})
 	return tr
 }
 
@@ -95,9 +104,21 @@ func newTestRoots(t testing.TB) *TestRoots {
 			if _, err := os.Stat(sp.Path); err != nil {
 				continue
 			}
-			if err := m.(library.SentinelWriter).WriteSentinel(ctx, sp.ID); err != nil {
-				return err
+			err := m.(library.SentinelWriter).WriteSentinel(ctx, sp.ID)
+			if errors.Is(err, fs.ErrExist) {
+				// A directory an earlier test's service registered under another
+				// root: the test owns it, so its stale sentinel is replaced.
+				appDir := sp.AppDir
+				if appDir == "" {
+					appDir = library.DefaultAppDir
+				}
+				_ = os.Remove(filepath.Join(sp.Path, appDir, "root.json"))
+				err = m.(library.SentinelWriter).WriteSentinel(ctx, sp.ID)
 			}
+			// Any other refusal (a protected system directory, an overlap) leaves
+			// the root registered and disabled, as library leaves it in
+			// production: the test reads that state.
+			_ = err
 		}
 		return m.(library.Reloader).Reload(ctx)
 	}
@@ -255,3 +276,86 @@ var (
 	_ ConfigStore = (*memConfig)(nil)
 	_ Rows        = (*memRows)(nil)
 )
+
+// FailListForTest makes every read of the service fail with err, as an
+// unreadable store made HEAD's GetAllImportPaths fail.
+func (tr *TestRoots) FailListForTest(err error) *TestRoots {
+	tr.listErr = err
+	return tr
+}
+
+// SeedForTest installs a test service holding entries, each an import root
+// with HEAD's import-path fields: ID (0 takes the next free n), Path (made
+// absolute), Name (the root ID when empty), Enabled, CreatedAt, LastScan and
+// BookCount, which land in its rootscan row. It is the replacement for a
+// fixture that stubbed GetAllImportPaths or created import_path rows.
+func SeedForTest(t testing.TB, entries ...ImportRoot) *TestRoots {
+	t.Helper()
+	tr := InstallForTest(t)
+	for _, e := range entries {
+		tr.SeedOneForTest(t, e)
+	}
+	return tr
+}
+
+// SeedOneForTest adds one import root as SeedForTest does and returns it as
+// the service lists it.
+func (tr *TestRoots) SeedOneForTest(t testing.TB, e ImportRoot) ImportRoot {
+	t.Helper()
+	ctx := context.Background()
+	n := e.ID
+	if n == 0 {
+		next, err := tr.reader.NextImportN(ctx)
+		if err != nil {
+			t.Fatalf("roots: %v", err)
+		}
+		n = next
+	}
+	abs, err := filepath.Abs(e.Path)
+	if err != nil {
+		t.Fatalf("roots: %v", err)
+	}
+	name := e.Name
+	if name == "" {
+		name = string(RootIDFor(n))
+	}
+	if err := tr.writer.AddImportRoot(ctx, tr.actor, n, abs, name, e.Enabled); err != nil {
+		t.Fatalf("roots: seed %s: %v", e.Path, err)
+	}
+	created := e.CreatedAt
+	if created.IsZero() {
+		created = time.Now()
+	}
+	raw, err := json.Marshal(ScanState{Enabled: e.Enabled, CreatedAt: created, LastScan: e.LastScan, BookCount: e.BookCount})
+	if err != nil {
+		t.Fatalf("roots: %v", err)
+	}
+	tr.rows.set(string(scanKey(RootIDFor(n))), raw)
+	ir, err := tr.reader.ImportRootByLegacyID(ctx, n)
+	if err != nil {
+		t.Fatalf("roots: seeded %s not listed: %v", e.Path, err)
+	}
+	return ir
+}
+
+// AddImportRootForTest adds an enabled import root at path to the installed
+// test service, installing one first when the installed service is not a
+// test service: the replacement for a fixture's CreateImportPath. Returns the
+// root as listed.
+func AddImportRootForTest(t testing.TB, path, name string) ImportRoot {
+	t.Helper()
+	return EnsureForTest(t).AddForTest(t, path, name)
+}
+
+// EnsureForTest is the installed test service, installing one when the
+// installed service is not a test service.
+func EnsureForTest(t testing.TB) *TestRoots {
+	t.Helper()
+	if tr := testInstalled.Load(); tr != nil && Installed() == tr.Service {
+		return tr
+	}
+	tr := InstallForTest(t)
+	return tr
+}
+
+var testInstalled atomic.Pointer[TestRoots]

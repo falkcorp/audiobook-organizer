@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
@@ -359,15 +360,15 @@ func TestRelinkPreFixImports_LocationChecksRootFirst(t *testing.T) {
 		wantIn     string
 	}{
 		{"import folder", "/data/imports/a.m4b",
-			pfrEnvironment{rootDir: "/data/lib", importPaths: []database.ImportPath{{Path: "/data/imports"}}}, true, "import path /data/imports"},
+			pfrEnvironment{rootDir: "/data/lib", importPaths: []roots.ImportRoot{{Path: "/data/imports"}}}, true, "import path /data/imports"},
 		{"import path contains the root", "/data/lib/a.m4b",
-			pfrEnvironment{rootDir: "/data/lib", importPaths: []database.ImportPath{{Path: "/data"}}}, false, "library root"},
+			pfrEnvironment{rootDir: "/data/lib", importPaths: []roots.ImportRoot{{Path: "/data"}}}, false, "library root"},
 		{"import path inside the root", "/data/lib/incoming/a.m4b",
-			pfrEnvironment{rootDir: "/data/lib", importPaths: []database.ImportPath{{Path: "/data/lib/incoming"}}}, false, "library root"},
+			pfrEnvironment{rootDir: "/data/lib", importPaths: []roots.ImportRoot{{Path: "/data/lib/incoming"}}}, false, "library root"},
 		{"neither", "/mnt/downloads/a.m4b",
-			pfrEnvironment{rootDir: "/data/lib", importPaths: []database.ImportPath{{Path: "/data/imports"}}}, false, "no registered import path"},
+			pfrEnvironment{rootDir: "/data/lib", importPaths: []roots.ImportRoot{{Path: "/data/imports"}}}, false, "no registered import path"},
 		{"sibling prefix is not under", "/data/imports-old/a.m4b",
-			pfrEnvironment{rootDir: "/data/lib", importPaths: []database.ImportPath{{Path: "/data/imports"}}}, false, "no registered import path"},
+			pfrEnvironment{rootDir: "/data/lib", importPaths: []roots.ImportRoot{{Path: "/data/imports"}}}, false, "no registered import path"},
 	}
 	for _, tc := range cases {
 		where, ok := pfrLocation(tc.path, tc.env)

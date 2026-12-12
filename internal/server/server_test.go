@@ -23,6 +23,7 @@ import (
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/rbac"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -1722,8 +1723,7 @@ func TestRemoveImportPath(t *testing.T) {
 	defer cleanup()
 
 	// Create an import path directly via DB
-	importPath, err := database.GetGlobalStore().CreateImportPath("/to/remove", "Remove Me")
-	require.NoError(t, err)
+	importPath := roots.AddImportRootForTest(t, "/to/remove", "Remove Me")
 
 	// Delete via API - note route uses :id suffix on import-paths
 	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/v1/import-paths/%d", importPath.ID), nil)

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -132,7 +133,7 @@ func TestCalculateLibrarySizes_ExcludesAppDirs(t *testing.T) {
 		writeN(t, filepath.Join(importDir, "incoming", "book.m4b"), 1000)
 		writeN(t, filepath.Join(importDir, "backups", "archive.tar.zst"), 500_000)
 
-		_, importSize := calculateLibrarySizes("", []database.ImportPath{{Path: importDir, Enabled: true}})
+		_, importSize := calculateLibrarySizes("", []roots.ImportRoot{{Path: importDir, Enabled: true}})
 		require.Less(t, importSize, int64(500_000),
 			"an app dir inside an import path must be excluded too")
 		require.Greater(t, importSize, int64(0))

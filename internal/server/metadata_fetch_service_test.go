@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -903,7 +904,7 @@ func TestWriteBackMetadataForBook_SingleFile(t *testing.T) {
 	mockStore.On("RecordMetadataChange", mock.AnythingOfType("*store.MetadataChangeRecord")).Return(nil)
 	// isProtectedPath (SERVER-GLOBAL-STORE-AUDIT phase 4) consults
 	// GetAllImportPaths via mfs.db before any write.
-	mockStore.On("GetAllImportPaths").Return([]database.ImportPath{}, nil).Maybe()
+	mockStore.On("GetAllImportPaths").Return([]roots.ImportRoot{}, nil).Maybe()
 
 	svc := metafetch.NewService(mockStore)
 	// The only file write fails (the file does not exist). A write-back in
