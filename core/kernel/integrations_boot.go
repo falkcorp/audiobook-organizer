@@ -13,14 +13,17 @@ import (
 	"slices"
 	"time"
 
+	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/integrations/notify"
 	"github.com/falkcorp/mediacore/integrations/providerhttp"
+	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/instancestore"
+	"github.com/falkcorp/mediacore/internal/storagemigrate"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/outbox"
@@ -181,7 +184,7 @@ func (k *Kernel) bindIntegrationImporters(ctx context.Context, db *storage.DB) (
 		return noop, err
 	}
 	k.importers().bindIntegrations(
-		integrations.NativeImporter(iks, integrations.ImportAudit(k.audit), integrations.ImportValidator(reg)),
+		integrations.NativeImporter(iks, integrations.ImportAudit(chunkRegionAudit{k.audit}), integrations.ImportValidator(reg)),
 		ai.NativeImporter(aks, ai.ImportWithCatalog(router)),
 		notify.NativeImporter(nks, notify.WithCatalog(k.cutoverTopicCatalog())),
 	)
@@ -191,6 +194,29 @@ func (k *Kernel) bindIntegrationImporters(ctx context.Context, db *storage.DB) (
 		}
 	}, nil
 }
+
+// chunkRegionAudit is the instance importer's audit recorder at P4b: RecordIn
+// inside the data migration chunk's crash-matrix region,
+// storagemigrate.LabelChunk. The record itself is staged into the chunk's batch;
+// its one durable write of its own is the audit sequence's lease refill
+// (storage.Sequence), which commits outside that batch. It is a write of the
+// chunk writer, under the chunk's label for the reason inChunkRegion gives the
+// quarantine lease: the shards commit concurrently and a region is the boot's,
+// so a label of its own would be counted as whichever region another shard had
+// open. Without it the lease is an unlabelled durable write of the flip boot
+// (TestBootCrashMatrix_ABOFlipCoversEveryWriter, F7-09 stage 2).
+type chunkRegionAudit struct{ integrations.AuditRecorder }
+
+func (a chunkRegionAudit) RecordIn(ctx context.Context, b *storage.Batch, e audit.Event) error {
+	exit := bootseam.Region(ctx, storagemigrate.LabelChunk)
+	defer exit()
+	return a.AuditRecorder.RecordIn(ctx, b, e)
+}
+
+// LabelCutoverRepair is the crash-matrix region of the cutover catalogs'
+// Repair hooks (runCutoverRepairs): each hook's batches and its audit
+// sequence's lease, at the end of P4b.
+const LabelCutoverRepair = "integrations.cutover.repair"
 
 // runCutoverRepairs runs each catalog's Repair at the end of P4b, after
 // db.Migrate ran the data steps and before P5 builds the Registry, so a
@@ -221,7 +247,10 @@ func (k *Kernel) runCutoverRepairs(ctx context.Context, db *storage.DB) error {
 			SecretValue: k.importers().secretValue,
 			Audit:       k.audit,
 		}
-		if err := c.Repair(ctx, in); err != nil {
+		exit := bootseam.Region(ctx, LabelCutoverRepair)
+		err := c.Repair(ctx, in)
+		exit()
+		if err != nil {
 			return fmt.Errorf("kernel: module %s: cutover repair: %w", c.Module, err)
 		}
 	}
