@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/rbac"
@@ -297,6 +298,13 @@ func TestTaskStartCoRequirements_PassesP7(t *testing.T) {
 		if tasks.CommonOf(d).Schedule != nil {
 			scheduled[d.Kind()] = true
 		}
+	}
+	// The derived indexes' build kinds: the kernel registers them from
+	// Registrar.DerivedIndex (derived_flip.go), not from Registrar.Tasks, and
+	// the manifest's TaskLedger names them.
+	for _, k := range searchindex.BuildKinds() {
+		known[k] = true
+		registered = append(registered, k)
 	}
 	cat, err := rbac.NewCatalog(append(rbac.CoreScopes(), flipOn().Manifest().Permissions...)...)
 	require.NoError(t, err)
