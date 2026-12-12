@@ -19,11 +19,11 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/gin-gonic/gin"
@@ -82,7 +82,7 @@ type FilesystemHandler struct {
 	pathCreator  ImportPathCreator
 	fileImporter FileImporter
 	opEnqueuer   SplitBookOpEnqueuer // may be nil
-	publisher    EventPublisher
+	publisher    topics.Publisher
 	rootDir      string
 	// autoOrganize reads the library's auto_organize setting NOW. It is a func
 	// and not the bool the constructor used to take because the setting changes
@@ -111,7 +111,7 @@ func NewFilesystemHandler(
 	pathCreator ImportPathCreator,
 	fileImporter FileImporter,
 	opEnqueuer SplitBookOpEnqueuer,
-	publisher EventPublisher,
+	publisher topics.Publisher,
 	rootDir string,
 	autoOrganize func() bool,
 	holds PermissionHolds,
@@ -376,10 +376,11 @@ func (h *FilesystemHandler) ImportFile(c *gin.Context) {
 	}
 
 	if h.publisher != nil {
-		h.publisher.Publish(c.Request.Context(), plugin.NewEvent(plugin.EventBookImported, result.ID, map[string]any{
-			"file_path": result.FilePath,
-			"source":    "import",
-		}))
+		h.publisher.BookImported(c.Request.Context(), topics.BookImportedV1{
+			BookID:   result.ID,
+			Source:   "import",
+			FilePath: result.FilePath,
+		})
 	}
 
 	// req.Organize used to be decoded here and read NOWHERE — not by this

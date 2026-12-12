@@ -34,11 +34,11 @@ import (
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
 	audiobooksmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
@@ -55,7 +55,7 @@ type recorders struct {
 	fieldStatesCalls int
 	fieldStatesVal   any
 	fieldStatesErr   error
-	publishedEvents  []plugin.Event
+	publishedEvents  []topics.BookDeletedV1
 	listResp         gin.H
 	listErr          error
 	// listFilters records the ListFilters the handler actually handed to
@@ -159,9 +159,7 @@ func newHandlerWithStore(t *testing.T, wrap func(*audiobooksmocks.MockAudiobooks
 			return rec.fieldStatesVal, rec.fieldStatesErr
 		},
 		func() audiobookshandler.ExternalIDStore { return rec.extIDStore },
-		func(ctx context.Context, event plugin.Event) {
-			rec.publishedEvents = append(rec.publishedEvents, event)
-		},
+		deletedRecorder{rec: rec},
 	)
 	return h, testDeps{mockStore, svc, updater, metaState, metaFetch, batchSvc, changelog, lc, fc, ac, sc, rec}
 }
@@ -1535,4 +1533,16 @@ func TestUpdateAudiobook_DeletedSeriesIDIs400NotAnAudiobook404(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "4715") {
 		t.Fatalf("the answer must name the series: %s", w.Body.String())
 	}
+}
+
+// deletedRecorder is the handler's books publisher in tests: it records each
+// book.deleted payload. The embedded nil Publisher panics on any other topic,
+// which this handler never publishes.
+type deletedRecorder struct {
+	topics.Publisher
+	rec *recorders
+}
+
+func (r deletedRecorder) BookDeleted(_ context.Context, p topics.BookDeletedV1) {
+	r.rec.publishedEvents = append(r.rec.publishedEvents, p)
 }

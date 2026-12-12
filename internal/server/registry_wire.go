@@ -18,6 +18,7 @@ import (
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
@@ -402,7 +403,9 @@ func serverServiceDefs() []serviceregistry.ServiceDef {
 			Build: func(c *serviceregistry.Container) (any, error) {
 				store := serviceregistry.Get[itunesWireStore](c, serviceregistry.KeyStore)
 				cfg := config.GetConfig(c)
-				bus := plugin.GetEventBus(c)
+				// The eventbus service is books' topics.Publisher until the
+				// F7-09 flip (internal/plugin/books_publisher.go).
+				events := serviceregistry.Get[topics.Publisher](c, serviceregistry.KeyEventBus)
 				mf := serviceregistry.Get[*metafetch.Service](c, serviceregistry.KeyMetaFetch)
 				svc, err := itunesservice.New(itunesservice.Deps{
 					Store: store,
@@ -410,7 +413,7 @@ func serverServiceDefs() []serviceregistry.ServiceDef {
 						Enabled:         true,
 						LibraryReadPath: cfg.ITunes.LibraryReadPath,
 					},
-					EventBus:  bus,
+					EventBus:  events,
 					Metafetch: mf,
 					OrganizerFactory: func() itunesservice.BookOrganizer {
 						org := organizer.NewOrganizer(cfg)

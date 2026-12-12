@@ -24,11 +24,11 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/gin-gonic/gin"
 	ulid "github.com/oklog/ulid/v2"
 )
@@ -99,7 +99,7 @@ type OrganizeHandler struct {
 	store       OrganizeStore
 	previewSvc  OrganizePreviewServicer
 	organizeSvc OrganizeServicer
-	publisher   EventPublisher
+	publisher   topics.Publisher
 
 	// resolveLibraryCopy maps a protected original to its existing library
 	// copy, so OrganizeBook organizes the row the preview showed (the
@@ -127,7 +127,7 @@ func NewOrganizeHandler(
 	store OrganizeStore,
 	previewSvc OrganizePreviewServicer,
 	organizeSvc OrganizeServicer,
-	publisher EventPublisher,
+	publisher topics.Publisher,
 ) *OrganizeHandler {
 	return &OrganizeHandler{
 		store:       store,
@@ -390,11 +390,12 @@ func (h *OrganizeHandler) organizeBookCore(ctx context.Context, r organizeRespon
 			log2.Warn("organize: undo record incomplete for book %s: %s", book.ID, logger.SanitizeLogValue(recErr.Error()))
 		}
 		if h.publisher != nil {
-			h.publisher.Publish(ctx, plugin.NewEvent(plugin.EventFileOrganized, book.ID, map[string]any{
-				"old_path":     oldPath,
-				"new_path":     newPath,
-				"operation_id": opID,
-			}))
+			h.publisher.FileOrganized(ctx, topics.FileOrganizedV1{
+				BookID:      book.ID,
+				OldPath:     oldPath,
+				NewPath:     newPath,
+				OperationID: opID,
+			})
 		}
 		r.ok(withOriginal(gin.H{
 			"message":      fmt.Sprintf("re-organized: %s → %s", oldPath, newPath),
@@ -432,12 +433,13 @@ func (h *OrganizeHandler) organizeBookCore(ctx context.Context, r organizeRespon
 	// now.
 
 	if h.publisher != nil {
-		h.publisher.Publish(ctx, plugin.NewEvent(plugin.EventFileOrganized, createdBook.ID, map[string]any{
-			"old_path":         oldPath,
-			"new_path":         newPath,
-			"original_book_id": book.ID,
-			"operation_id":     opID,
-		}))
+		h.publisher.FileOrganized(ctx, topics.FileOrganizedV1{
+			BookID:         createdBook.ID,
+			OldPath:        oldPath,
+			NewPath:        newPath,
+			OperationID:    opID,
+			OriginalBookID: book.ID,
+		})
 	}
 
 	resp := gin.H{

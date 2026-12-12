@@ -164,12 +164,12 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.importPathService,
 		s.importService,
 		s.opRegistry,
-		s.eventBus,
+		s.booksEvents(),
 		libraryRoot,
 		autoOrganize,
 		organizeHolds,
 	)
-	importFolderH := handlers.NewImportFolderHandler(s.importService, s.eventBus, s.opRegistry, libraryRoot, autoOrganize, organizeHolds)
+	importFolderH := handlers.NewImportFolderHandler(s.importService, s.booksEvents(), s.opRegistry, libraryRoot, autoOrganize, organizeHolds)
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
 	// One shared handler for the routes and the scheduled refresh; see collectionHandler.
 	collectionH := s.collectionHandler()
@@ -424,8 +424,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// inject a mock — snapshotting would miss it. s.Ops() returns the
 	// database.Store interface (a nil store stays a nil interface); s.embeddingStore
 	// is a concrete *database.EmbeddingStore (a nil pointer stays nil, no boxing).
-	// publishEvent / markDuplicatesFlaggedDirty are injected as funcs because the
-	// *Server methods stay in package server (shared with other domains).
+	// booksEvents() is books' publisher seam; markDuplicatesFlaggedDirty is
+	// injected as a func because the *Server method stays in package server.
 	var dedupOpReg deduphandler.OperationsRegistry
 	if s.opRegistry != nil {
 		dedupOpReg = s.opRegistry
@@ -453,7 +453,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		dedupOpReg,
 		dedupMergeSvc,
 		dedupEng,
-		s.publishEvent,
+		s.booksEvents(),
 		s.markDuplicatesFlaggedDirty,
 	)
 	dedupH.SetBulkApplyMax(bulkApplyMax)
@@ -589,10 +589,11 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	//
 	// buildListResponse wraps the relocated *Server.buildAudiobookListResponse
 	// (audiobooks_helpers.go), shared with the library list cache warmer.
-	// isProtectedPath / enrichBook / getFieldStates / getExternalIDStore /
-	// publishEvent wrap helpers / behavior that STAY in package server (and in two
-	// cases reference server- or metafetch-private types); the closures let the
-	// sub-package call them without importing package server.
+	// isProtectedPath / enrichBook / getFieldStates / getExternalIDStore wrap
+	// helpers / behavior that STAY in package server (and in two cases reference
+	// server- or metafetch-private types); the closures let the sub-package call
+	// them without importing package server. booksEvents() is books' publisher
+	// seam (topics.Publisher).
 	var abSvc audiobookshandler.AudiobookService
 	if s.audiobookService != nil {
 		abSvc = s.audiobookService
@@ -641,7 +642,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 			}
 			return eid
 		},
-		s.publishEvent,
+		s.booksEvents(),
 	)
 	// The same check the operations handlers got (repairsOps, above): a
 	// Repairs fixer's change-journal rows on a book need its permissions.
@@ -684,8 +685,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// interface snapshots, each typed-nil guarded so the in-method `!= nil` /
 	// `== nil` checks hold. enrichBook wraps the server-private
 	// enrichBookForResponseSingle (return type private → any).
-	// isProtectedPath / publishEvent wrap helpers that STAY in package server
-	// (server_middleware.go / the plugin event bus).
+	// isProtectedPath wraps a helper that STAYS in package server
+	// (server_middleware.go); booksEvents() is books' publisher seam.
 	var mdMetaFetch metadatahandler.MetadataFetchService
 	if s.metadataFetchService != nil {
 		mdMetaFetch = s.metadataFetchService
@@ -706,7 +707,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.listCache,
 		func(b *database.Book) any { return s.enrichBookForResponseSingle(b) },
 		s.isProtectedPath,
-		s.publishEvent,
+		s.booksEvents(),
 	)
 	// A single-book apply the library scan holds past the request's wait
 	// bound is handed to metadata.apply-when-scanned (apply_when_scanned_op.go).
@@ -835,15 +836,11 @@ func (s *Server) newOrganizeHandler() *handlers.OrganizeHandler {
 	if s.organizeService != nil {
 		organizeSvc = s.organizeService
 	}
-	var publisher handlers.EventPublisher
-	if s.eventBus != nil {
-		publisher = s.eventBus
-	}
 	organizeH := handlers.NewOrganizeHandler(
 		s.storeForWiring(),
 		organizePreviewSvc,
 		organizeSvc,
-		publisher,
+		s.booksEvents(),
 	)
 	organizeH.SetLibraryCopyResolver(resolveLibraryCopy)
 	// An organize the library scan holds past the request's wait bound is

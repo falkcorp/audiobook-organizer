@@ -24,13 +24,13 @@ import (
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/gin-gonic/gin"
 )
@@ -364,10 +364,9 @@ func (h *Handler) DeleteAudiobook(c *gin.Context) {
 // the bulk one did neither, so a webhook consumer never heard of a book removed
 // in bulk and the author and series pages kept counting it.
 func (h *Handler) afterBookDeleted(ctx context.Context, id string, softDelete, blockHash bool) {
-	h.publishEvent(ctx, plugin.NewEvent(plugin.EventBookDeleted, id, map[string]any{
-		"soft_delete": softDelete,
-		"block_hash":  blockHash,
-	}))
+	if h.events != nil {
+		h.events.BookDeleted(ctx, topics.BookDeletedV1{BookID: id, SoftDelete: softDelete, BlockHash: blockHash})
+	}
 
 	// Invalidate caches since book-author and book-series relationships may have changed
 	h.authorsCache.InvalidateAll()

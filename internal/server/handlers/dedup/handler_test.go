@@ -28,11 +28,11 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	unifiedpkg "github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	dedupmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup/mocks"
 )
@@ -104,7 +104,7 @@ func newHandler(t *testing.T, opts ...func(*handlerCfg)) (*deduphandler.Handler,
 		regArg,
 		mergeArg,
 		engineArg,
-		func(ctx context.Context, event plugin.Event) { publishedN++ },
+		mergedCounter{n: &publishedN},
 		func(reason string) { dirtyReasons = append(dirtyReasons, reason) },
 	)
 	// The cap is read the way the server wires it, so withBulkApplyCap applies.
@@ -1485,3 +1485,13 @@ func TestListDedupCandidates_SeriesIDInvalid(t *testing.T) {
 		}
 	}
 }
+
+// mergedCounter is the handler's books publisher in tests: it counts
+// dedup.merged announcements. The embedded nil Publisher panics on any other
+// topic, which this handler never publishes.
+type mergedCounter struct {
+	topics.Publisher
+	n *int
+}
+
+func (m mergedCounter) DedupMerged(context.Context, topics.DedupMergedV1) { *m.n++ }

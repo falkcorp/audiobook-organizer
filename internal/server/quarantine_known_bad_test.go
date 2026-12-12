@@ -57,10 +57,6 @@ func TestQuarantineKnownBadFiles_CancelLeavesFlagUnsetAndRunsOnce(t *testing.T) 
 	}
 }
 
-type p6NopEvents struct{}
-
-func (p6NopEvents) Publish(context.Context, plugin.Event) {}
-
 // A book whose file the transcode marked permanently unreadable
 // (transcode_skip_*) is quarantined by the real QuarantineService; an unmarked
 // book beside it is left alone.
@@ -92,7 +88,7 @@ func TestQuarantineKnownBadFiles_QuarantinesAMarkedBook(t *testing.T) {
 			}
 		}
 	}
-	srv := &Server{store: store, quarantineSvc: quarantine.NewQuarantineService(store, &config.Config{RootDir: root}, p6NopEvents{})}
+	srv := &Server{store: store, quarantineSvc: quarantine.NewQuarantineService(store, &config.Config{RootDir: root}, plugin.NewEventBus())}
 
 	n, done, err := srv.quarantineKnownBadFiles(context.Background())
 	if err != nil || done || n != 1 {

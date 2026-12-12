@@ -14,7 +14,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 )
 
 // A hard delete the bulk endpoint carried out ends like the single-book one:
@@ -48,9 +47,8 @@ func TestBatchOperations_PublishesBookDeletedForEachSuccessfulHardDelete(t *test
 	require.Equal(t, 200, w.Code, w.Body.String())
 	var got []string
 	for _, ev := range d.rec.publishedEvents {
-		require.Equal(t, plugin.EventBookDeleted, ev.Type)
 		got = append(got, ev.BookID)
-		require.Equal(t, false, ev.Data["soft_delete"])
+		require.False(t, ev.SoftDelete)
 	}
 	require.Equal(t, []string{"bane", "bane"}, got,
 		"one event per successful hard delete, none for the refused one, the soft delete or the update")
