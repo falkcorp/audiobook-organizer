@@ -396,6 +396,10 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 	c.ConfigOptions = opts.configOptions()
 	c.StateDirDefault = opts.StateDir
 	c.CoreDefaults = kernel.CoreDefaults(opts.CoreDefaults)
+	c.IntegrationLegacyRoutes = opts.IntegrationLegacyRoutes.kernel()
+	if err := c.IntegrationLegacyRoutes.Validate(); err != nil {
+		return kernel.Config{}, fmt.Errorf("app: Options.IntegrationLegacyRoutes: %w", err)
+	}
 	if opts.Logger == nil {
 		c.LogOutput = opts.LogOutput
 		if opts.R1Log != nil {

@@ -369,6 +369,13 @@ func (k *Kernel) migrateStorage(ctx context.Context) error {
 	k.importers().bindLegacy(db, k.importerAllowRegen)
 	if k.cfgBoot != nil && k.cfgBoot.store != nil {
 		k.importers().bindLookup(k.cfgBoot.store.Lookup)
+		// Importers.PassthroughValues, SecretNames and SecretValue (F7-09) read
+		// the same stores; no step reads them until the flip registers M6.
+		var sec secretReads
+		if k.sec != nil {
+			sec = k.sec.store
+		}
+		k.importers().bindReads(k.cfgBoot.store.PassthroughValues, sec)
 	}
 	if err := db.Migrate(ctx); err != nil {
 		return fmt.Errorf("kernel: migrate storage (P4b): %w", err)

@@ -122,6 +122,15 @@ func (r *Router) resolve(c Capability) (*catalogEntry, error) {
 	return e, nil
 }
 
+// ValidateCapability reports why RegisterCapability would refuse spec from
+// module on its own, before any catalog exists: everything but a duplicate and
+// a frozen catalog, which only the router can see. module.Registrar.AICapability
+// calls it so a bad spec is a registration problem at P6 whether or not the
+// kernel has built a router, and the rule stays this one.
+func ValidateCapability(module string, spec CapabilitySpec) error {
+	return validateSpec(module, spec)
+}
+
 // validateSpec applies the registration rules.
 func validateSpec(module string, s CapabilitySpec) error {
 	bad := func(format string, args ...any) error {
