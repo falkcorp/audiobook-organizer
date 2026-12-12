@@ -27,11 +27,11 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	metadatamocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata/mocks"
 )
@@ -43,7 +43,7 @@ func init() { gin.SetMode(gin.TestMode) }
 type recorders struct {
 	enrichCalls     int
 	protectedPaths  map[string]bool
-	publishedEvents []plugin.Event
+	publishedEvents []topics.MetadataAppliedV1
 }
 
 type testDeps struct {
@@ -104,7 +104,7 @@ func newHandler(t *testing.T, opts ...func(*cfg)) (*metadatahandler.Handler, tes
 			return gin.H{"id": b.ID, "title": b.Title}
 		},
 		func(p string) bool { return rec.protectedPaths[p] },
-		func(ctx context.Context, e plugin.Event) { rec.publishedEvents = append(rec.publishedEvents, e) },
+		appliedRecorder{rec: rec},
 	)
 	return h, testDeps{store: store, mfs: mfs, reg: reg, pool: pool, cache: lc, rec: rec}
 }
@@ -745,4 +745,16 @@ func TestRevertAudiobookMetadata_ASeriesDeletedInTheGapIs409(t *testing.T) {
 	if w.Code != http.StatusConflict {
 		t.Fatalf("want 409, got %d: %s", w.Code, w.Body.String())
 	}
+}
+
+// appliedRecorder is the handler's books publisher in tests: it records each
+// metadata.applied payload. The embedded nil Publisher panics on any other
+// topic, which this handler never publishes.
+type appliedRecorder struct {
+	topics.Publisher
+	rec *recorders
+}
+
+func (r appliedRecorder) MetadataAppliedEvent(_ context.Context, p topics.MetadataAppliedV1) {
+	r.rec.publishedEvents = append(r.rec.publishedEvents, p)
 }
