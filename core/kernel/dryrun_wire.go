@@ -152,6 +152,7 @@ func (w *dryRunWiring) bindCoreStores(ctx context.Context, db *storage.DB) (allo
 	w.imp.bind(cb.store.Importer(), ks.store.Importer())
 	w.imp.bindLookup(cb.store.Lookup)
 	w.imp.bindReads(cb.store.PassthroughValues, ks.store)
+	w.imp.bindStored(storedConfigRow(cb.native))
 	return allowRegen, nil
 }
 

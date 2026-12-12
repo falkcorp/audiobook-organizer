@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/metrics"
+	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/ui"
@@ -434,6 +435,22 @@ type CutoverCatalog struct {
 	Adapters       []integrations.Descriptor // what Register passes to Registrar.Adapter
 	AICapabilities []ai.CapabilitySpec       // what Register passes to Registrar.AICapability
 	Topics         []events.TopicSpec        // the notifiable topics a migrated notify rule may name
+	// Repair, when set, runs at the end of P4b, after the data steps and
+	// before the Registry is built: the module's idempotent fix-up of rows an
+	// earlier build of its cutover wrote (kernel.CutoverCatalog.Repair). An
+	// error fails the boot.
+	Repair func(ctx context.Context, in CutoverRepair) error
+}
+
+// CutoverRepair is what CutoverCatalog.Repair works over. It mirrors
+// kernel.CutoverRepair field for field.
+type CutoverRepair struct {
+	Instances integrations.InstanceStore // core's instance store over c/integrations/
+	NewBatch  func() *storage.Batch      // a batch over c/integrations/, which a repaired row commits in
+	Secrets   secrets.Importer           // the secrets importer the cutover steps stage with
+	// SecretValue reads an integration secret (Importers.SecretValue).
+	SecretValue func(ctx context.Context, n secrets.Name) (value string, found bool, err error)
+	Audit       integrations.AuditRecorder // the audit store a rewritten row's record is staged with
 }
 
 // IntegrationLegacyRoutes is the value of Options.IntegrationLegacyRoutes. It

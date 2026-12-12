@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/outbox"
 	"github.com/falkcorp/mediacore/rbac"
+	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -67,6 +68,26 @@ type CutoverCatalog struct {
 	Adapters       []integrations.Descriptor
 	AICapabilities []ai.CapabilitySpec
 	Topics         []events.TopicSpec
+	// Repair, when set, runs at the end of P4b, after the data steps ran and
+	// before P5 builds the Registry that P6 loads: a module's fix-up of the
+	// integration rows an earlier build of its cutover wrote, which a
+	// create-only importer cannot correct by running the step again (books:
+	// m6.RepairMetadataCredentials). It must be idempotent, because it runs
+	// on every boot. An error fails the boot.
+	Repair func(ctx context.Context, in CutoverRepair) error
+}
+
+// CutoverRepair is what a CutoverCatalog.Repair works over: core's instance
+// store over c/integrations/ and the batches it commits in, the secrets
+// importer and the integration-secret read the cutover steps use
+// (Importers.Secrets and SecretValue), and the audit store a rewritten row's
+// record is staged with.
+type CutoverRepair struct {
+	Instances   integrations.InstanceStore
+	NewBatch    func() *storage.Batch
+	Secrets     secrets.Importer
+	SecretValue func(ctx context.Context, n secrets.Name) (value string, found bool, err error)
+	Audit       integrations.AuditRecorder
 }
 
 // errIntegrationsBoot is a boot that set the integrations switch without what
@@ -169,6 +190,42 @@ func (k *Kernel) bindIntegrationImporters(ctx context.Context, db *storage.DB) (
 			k.coreLog("integrations").Warn("kernel: the cutover validation registry did not close cleanly", "err", err)
 		}
 	}, nil
+}
+
+// runCutoverRepairs runs each catalog's Repair at the end of P4b, after
+// db.Migrate ran the data steps and before P5 builds the Registry, so a
+// repaired row is what the Registry loads at the end of P6. Without the switch,
+// or on an open without the audit and secrets stores (an offline command that
+// opens no keyring), it runs nothing.
+func (k *Kernel) runCutoverRepairs(ctx context.Context, db *storage.DB) error {
+	if !k.integrationsOn() || k.audit == nil || k.sec == nil || k.importerSec == nil {
+		return nil
+	}
+	var iks storage.Keyspace
+	found := false
+	for _, c := range k.cfg.CutoverCatalogs {
+		if c.Repair == nil {
+			continue
+		}
+		if !found {
+			s, ok := db.Keyspace(instancestore.Owner)
+			if !ok {
+				return fmt.Errorf("kernel: cutover repair: the store has no %s keyspace", instancestore.Owner)
+			}
+			iks, found = s, true
+		}
+		in := CutoverRepair{
+			Instances:   integrations.NativeInstanceStore(iks),
+			NewBatch:    iks.NewBatch,
+			Secrets:     k.importerSec,
+			SecretValue: k.importers().secretValue,
+			Audit:       k.audit,
+		}
+		if err := c.Repair(ctx, in); err != nil {
+			return fmt.Errorf("kernel: module %s: cutover repair: %w", c.Module, err)
+		}
+	}
+	return nil
 }
 
 // validationRegistry is the throwaway Registry and router of ruling R3: the

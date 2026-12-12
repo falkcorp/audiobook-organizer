@@ -376,6 +376,9 @@ func (k *Kernel) migrateStorage(ctx context.Context) error {
 			sec = k.sec.store
 		}
 		k.importers().bindReads(k.cfgBoot.store.PassthroughValues, sec)
+		if k.cfgBoot.native != nil {
+			k.importers().bindStored(storedConfigRow(k.cfgBoot.native))
+		}
 	}
 	// Importers.Integrations, AIJobs and Notify (F7-09) under the
 	// integrations switch, judged by a validation Registry that lives for
@@ -387,6 +390,11 @@ func (k *Kernel) migrateStorage(ctx context.Context) error {
 	defer closeValidation()
 	if err := db.Migrate(ctx); err != nil {
 		return fmt.Errorf("kernel: migrate storage (P4b): %w", err)
+	}
+	// The modules' repairs of integration rows an earlier cutover build wrote,
+	// after the steps and before P5 builds the Registry over the store.
+	if err := k.runCutoverRepairs(ctx, db); err != nil {
+		return err
 	}
 	_, deferred := db.Plan()
 	for _, e := range k.entries {
