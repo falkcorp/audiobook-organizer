@@ -2274,6 +2274,8 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		deferrals.reportSummary(scanLog)
 	}
 
+	runCounts.chapterFailures.reportSummary(scanLog)
+
 	// Per-run store-failure summary (H5): once per run, not per file.
 	if d := dupLookupErrCount.Load() - dupLookupErrStart; d > 0 {
 		scanLog.Warn("scan summary: %d duplicate-detection hash lookups failed (store errors)", d)
