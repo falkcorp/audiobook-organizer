@@ -212,8 +212,8 @@ type DryRunReport struct {
 	Previews []DryRunPreview
 	Steps    []DryRunStep
 	Rewrite  *RewriteCopyStats
-	Took             time.Duration
-	Err              string // the error that stopped the run, "" when it completed
+	Took     time.Duration
+	Err      string // the error that stopped the run, "" when it completed
 }
 
 // DryRunStep is one data migration's part of a dry run.
