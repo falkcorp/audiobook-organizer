@@ -190,6 +190,9 @@ func isEmptyJSON(v any) bool { return v == nil || v == "" }
 
 func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 	used := map[string]bool{}
+	// flippedSources is the metadata sources the booted module's reader gave
+	// (metadata_sources left Config at the flip), read while it ran.
+	var flippedSources []config.MetadataSource
 	run := func(name string, after func(t *testing.T, fx *flipFixture, head, flipped config.Config)) {
 		t.Run(name, func(t *testing.T) {
 			golden := loadOracleGolden(t, name)
@@ -198,6 +201,7 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 			var flipped config.Config
 			fx.runFlipped(t, func(*composed) {
 				flipped = config.Snapshot()
+				flippedSources = metadata.Sources()
 				if m, ok := config.Current().(interface{ Missing() []string }); ok {
 					require.Empty(t, m.Missing(), "HEAD fields no row of the table covers")
 				} else {
@@ -256,7 +260,7 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 		// installed metadata.Sources() the books module builds from the
 		// integrations Registry.
 		var got string
-		for _, ms := range metadata.Sources() {
+		for _, ms := range flippedSources {
 			if ms.ID == "google-books" {
 				got = ms.Credentials["apiKey"]
 			}
