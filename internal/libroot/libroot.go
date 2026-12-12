@@ -16,20 +16,30 @@
 package libroot
 
 import (
-	"sync/atomic"
+	"sync"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
-// source is the installed root reader, or nil for the config fallback.
-var source atomic.Pointer[func() string]
+// source is the installed root reader, or nil for the config fallback. It is
+// a plain package variable under mu, not an atomic.Pointer, so the jobs write
+// oracle (internal/maintenance/jobs writes_oracle_test.go) can resolve the
+// call through it to what Install stores there.
+var (
+	mu     sync.RWMutex
+	source func() string
+)
 
 // Dir returns the library root directory, "" when none is configured. It is
-// one atomic load plus the source's own cost: callers may call it per use.
+// one uncontended read lock plus the source's own cost: callers may call it
+// per use.
 func Dir() string {
-	if f := source.Load(); f != nil {
-		return (*f)()
+	mu.RLock()
+	src := source
+	mu.RUnlock()
+	if src != nil {
+		return src()
 	}
 	return config.LibraryRootDir()
 }
@@ -38,12 +48,15 @@ func Dir() string {
 // the previous source back. A nil src restores the config fallback. Books
 // calls it once at boot (the F7-09 flip); nothing calls it before then.
 func Install(src func() string) (restore func()) {
-	var next *func() string
-	if src != nil {
-		next = &src
+	mu.Lock()
+	prev := source
+	source = src
+	mu.Unlock()
+	return func() {
+		mu.Lock()
+		source = prev
+		mu.Unlock()
 	}
-	prev := source.Swap(next)
-	return func() { source.Store(prev) }
 }
 
 // SetForTest makes Dir answer dir for the rest of t, then restores the
