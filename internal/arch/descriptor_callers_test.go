@@ -61,9 +61,10 @@ func (s descriptorSymbol) String() string { return s.pkg + "." + s.name }
 // relative to the module root) allowed to reference it. A symbol with no
 // package is one no ABO package references today.
 //
-// Updating this is the point of the test: the F7-09 flip adds the one package
-// that registers the core adapters' Descriptor() functions, and a new ABO
-// adapter package adds itself beside the two below.
+// Updating this is the point of the test: internal/books is the one package
+// that enables the core adapters' Descriptor() functions (app.Options.Adapters,
+// the F7-09 flip), and a new ABO adapter package adds itself beside the two
+// below.
 var descriptorCallers = map[descriptorSymbol][]string{
 	{corePath + "/integrations", "NewDescriptor"}: nil,
 
@@ -72,10 +73,10 @@ var descriptorCallers = map[descriptorSymbol][]string{
 	{corePath + "/integrations/download", "Adapter"}: nil,
 	{corePath + "/integrations/notify", "Adapter"}:   nil,
 
-	{corePath + "/integrations/ai/openai", "Descriptor"}:       nil,
-	{corePath + "/integrations/download/deluge", "Descriptor"}: nil,
-	{corePath + "/integrations/notify/mail", "Descriptor"}:     nil,
-	{corePath + "/integrations/notify/webhook", "Descriptor"}:  nil,
+	{corePath + "/integrations/ai/openai", "Descriptor"}:       {"internal/books"},
+	{corePath + "/integrations/download/deluge", "Descriptor"}: {"internal/books"},
+	{corePath + "/integrations/notify/mail", "Descriptor"}:     {"internal/books"},
+	{corePath + "/integrations/notify/webhook", "Descriptor"}:  {"internal/books"},
 }
 
 // skipDirs are directories the scan never enters, by name.
