@@ -265,6 +265,17 @@ func New(cfg Config, id string, raisesLevel int, after []storage.StepRef) (datam
 		RewritesInPlace: true,
 		Step:            m.Step,
 		Verify:          m.Verify,
+		// The dry run's preview (F7-09 ruling R15): Plan's report over the
+		// scratch copy's legacy range, before the step runs there. It is the
+		// census the rehearsal reads (every instance, job, root, trust grant,
+		// note and quarantined row, a dropped AI tick included).
+		Preview: func(ctx context.Context, legacy storage.Reader) ([]string, error) {
+			rep, err := Plan(ctx, legacy, cfg)
+			if err != nil {
+				return nil, err
+			}
+			return rep.Lines(), nil
+		},
 	}, nil
 }
 
