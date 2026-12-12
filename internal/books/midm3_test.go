@@ -127,10 +127,10 @@ func seedMidM3(t *testing.T, h *headKeys) func(*database.PebbleStore) {
 }
 
 // midM3Build is the flip boot the kit kills: books' manifest with the whole
-// cutover (both level steps, M2, M3, M8) and no Register of its own, as
+// cutover (both level steps, M2, M3, M6, M8) and no Register of its own, as
 // TestBootCrashMatrix_ABOFlipCells boots it, but with the identity boot serve
 // declares (identityOptions: core's auth and role importers bound at P4b, which
-// M3 stages into).
+// M3 stages into) and the tasks and integrations switches (M6's importers).
 func midM3Build(f crashmatrix.Fixture, failAt string) func(testing.TB, *crashmatrix.Injector) error {
 	retired, bindings, passthrough := flipConfigNames()
 	return func(_ testing.TB, inj *crashmatrix.Injector) error {
@@ -141,6 +141,14 @@ func midM3Build(f crashmatrix.Fixture, failAt string) func(testing.TB, *crashmat
 			Env: append([]string{storagePathEnv + "=" + f.DBDir}, midM3Env()...),
 		}
 		if err := m.identityOptions(&opts); err != nil {
+			return err
+		}
+		// The switches serve sets beside identity (aboFlipBuild): M6 imports
+		// through the integrations importers, which the kernel binds only under
+		// IntegrationsBoot, and that switch needs the tasks one (F7-09).
+		opts.TasksBoot = tasksFlipOn()
+		opts.TaskStartCoRequirements = aboFlipCoRequirements()
+		if err := declareIntegrations(&opts, nil, filepath.Dir(f.DBDir), f.StateDir); err != nil {
 			return err
 		}
 		_, err := inj.New(context.Background(), opts, midM3Module{m: m, failAt: failAt})
