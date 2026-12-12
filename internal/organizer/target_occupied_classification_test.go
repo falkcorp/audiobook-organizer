@@ -4,6 +4,7 @@
 package organizer
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,8 +48,8 @@ func TestOrganizeBook_SelfOwnedTargetIsStillANoOp(t *testing.T) {
 		t.Fatalf("write source: %v", err)
 	}
 
+	libroot.SetDirForTest(dstDir)
 	org := NewOrganizer(&config.Config{
-		RootDir:              dstDir,
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",

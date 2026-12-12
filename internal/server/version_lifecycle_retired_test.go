@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -542,7 +543,7 @@ func TestHandlePurgeVersion_LibraryRootNotReadyIsA503(t *testing.T) {
 	}
 	ver := trashedVersionWithRow(t, store, audio)
 	cowV1 := filepath.Join(t.TempDir(), "not-mounted")
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 
 	w := postPurgeNow(t, srv, ver)
 	if w.Code != http.StatusServiceUnavailable {

@@ -5,6 +5,7 @@ package organizer
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -25,8 +26,8 @@ import (
 
 func TestReOrganizeInPlace_UpdateBookFileError_MarksNeedsRescan(t *testing.T) {
 	rootDir := t.TempDir()
+	libroot.SetDirForTest(rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:             rootDir,
 		FolderNamingPattern: "{author}/{title}",
 		FileNamingPattern:   "{title}",
 	})
@@ -84,8 +85,8 @@ func TestReOrganizeInPlace_UpdateBookFileError_MarksNeedsRescan(t *testing.T) {
 
 func TestReOrganizeInPlace_UpdateBookFileSuccess_NoRescan(t *testing.T) {
 	rootDir := t.TempDir()
+	libroot.SetDirForTest(rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:             rootDir,
 		FolderNamingPattern: "{author}/{title}",
 		FileNamingPattern:   "{title}",
 	})
@@ -132,8 +133,8 @@ func TestReOrganizeInPlace_UpdateBookFileSuccess_NoRescan(t *testing.T) {
 // single-file book an apply had renamed.
 func TestReOrganizeInPlace_SingleFile_UpdatesBookFileRow(t *testing.T) {
 	rootDir := t.TempDir()
+	libroot.SetDirForTest(rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:             rootDir,
 		FolderNamingPattern: "{author}/{title}",
 		FileNamingPattern:   "{title}",
 	})
@@ -197,8 +198,8 @@ func TestReOrganizeInPlace_SingleFile_UpdatesBookFileRow(t *testing.T) {
 // corrupted.
 func TestReOrganizeInPlace_DirectoryPrefix_DoesNotRewriteSibling(t *testing.T) {
 	rootDir := t.TempDir()
+	libroot.SetDirForTest(rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:             rootDir,
 		FolderNamingPattern: "{author}/{title}",
 		FileNamingPattern:   "{title}",
 	})
@@ -254,8 +255,8 @@ func TestReOrganizeInPlace_DirectoryPrefix_DoesNotRewriteSibling(t *testing.T) {
 // book must be flagged for rescan rather than returning a silent success.
 func TestReOrganizeInPlace_SingleFile_StaleRow_MarksNeedsRescan(t *testing.T) {
 	rootDir := t.TempDir()
+	libroot.SetDirForTest(rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:             rootDir,
 		FolderNamingPattern: "{author}/{title}",
 		FileNamingPattern:   "{title}",
 	})

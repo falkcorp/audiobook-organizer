@@ -28,7 +28,6 @@ func TestProject_ConcurrentWithSnapshotReaders(t *testing.T) {
 	tagged := func(i int) Config {
 		cfg := prev
 		tag := fmt.Sprintf("arkham-%d", i)
-		cfg.RootDir = "/gotham/" + tag
 		cfg.FolderNamingPattern = tag
 		cfg.OwnerEmail = tag + "@wayne.example"
 		cfg.Maintenance.Enabled = i%2 == 0
@@ -50,9 +49,9 @@ func TestProject_ConcurrentWithSnapshotReaders(t *testing.T) {
 				}
 				cfg := Snapshot()
 				want := cfg.FolderNamingPattern
-				if cfg.RootDir != "/gotham/"+want || cfg.OwnerEmail != want+"@wayne.example" {
+				if cfg.OwnerEmail != want+"@wayne.example" {
 					select {
-					case torn <- fmt.Sprintf("torn read: root=%q pattern=%q owner=%q", cfg.RootDir, want, cfg.OwnerEmail):
+					case torn <- fmt.Sprintf("torn read: pattern=%q owner=%q", want, cfg.OwnerEmail):
 					default:
 					}
 					return

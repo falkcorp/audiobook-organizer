@@ -4,6 +4,7 @@
 package server
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"testing"
 	"time"
 
@@ -17,14 +18,14 @@ import (
 // configured, and never past what the slowest source drains within its
 // timeout.
 func TestCandidateFetchBudget(t *testing.T) {
-	prev := config.Get().MetadataSources
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.MetadataSources = prev }) })
+	prev := metadata.Sources()
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(prev) }) })
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "audible", Enabled: true, RateLimit: config.MetadataSourceRateLimit{RPS: 8, Burst: 4}},
 			{ID: "openlibrary", Enabled: true, RateLimit: config.MetadataSourceRateLimit{RPS: 5, Burst: 2, TimeoutSeconds: 10}},
 			{ID: "google-books", Enabled: false, RateLimit: config.MetadataSourceRateLimit{RPS: 0.1, Burst: 50}},
-		}
+		})
 	})
 	b := metafetch.EnabledSourcesBudget()
 	// Worst case Audible takes 5 calls a book (4 variants + an ASIN lookup)

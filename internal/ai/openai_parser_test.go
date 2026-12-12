@@ -1774,10 +1774,10 @@ func TestParseBatch_ObservedEmptyResultsThroughFakeServer(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			origBaseURL := config.Get().OpenAIBaseURL
-			config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = srv.URL })
+			origBaseURL := OpenAIBaseURL()
+			config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest(srv.URL) })
 			t.Cleanup(func() {
-				config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = origBaseURL })
+				config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest(origBaseURL) })
 			})
 
 			p := NewOpenAIParser(nil, "test-api-key", true)
@@ -2297,10 +2297,10 @@ func TestParseAudiobook_WithFakeServer(t *testing.T) {
 	defer server.Close()
 
 	// Point the configured OpenAI base URL at our fake server
-	origBaseURL := config.Get().OpenAIBaseURL
-	config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = server.URL })
+	origBaseURL := OpenAIBaseURL()
+	config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest(server.URL) })
 	defer func() {
-		config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = origBaseURL })
+		config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest(origBaseURL) })
 	}()
 
 	parser := NewOpenAIParser(nil, "fake-key", true)
@@ -2373,10 +2373,10 @@ func TestParseAudiobook_MinimalContext(t *testing.T) {
 	}))
 	defer server.Close()
 
-	origBaseURL := config.Get().OpenAIBaseURL
-	config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = server.URL })
+	origBaseURL := OpenAIBaseURL()
+	config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest(server.URL) })
 	defer func() {
-		config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = origBaseURL })
+		config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest(origBaseURL) })
 	}()
 
 	parser := NewOpenAIParser(nil, "fake-key", true)
@@ -2502,10 +2502,10 @@ func TestOpenAIParser_UsesConfiguredModels(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			origBaseURL := config.Get().OpenAIBaseURL
-			config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = srv.URL })
+			origBaseURL := OpenAIBaseURL()
+			config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest(srv.URL) })
 			t.Cleanup(func() {
-				config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = origBaseURL })
+				config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest(origBaseURL) })
 			})
 
 			p := NewOpenAIParser(tt.cfg, "test-api-key", true)

@@ -4,6 +4,7 @@
 package organizer
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"testing"
 
@@ -379,9 +380,9 @@ func TestComplexRealWorldPaths(t *testing.T) {
 	tmpDir := t.TempDir()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			libroot.SetDirForTest(tmpDir)
 			org := &Organizer{
 				config: &config.Config{
-					RootDir:             tmpDir,
 					FolderNamingPattern: tt.folderPat,
 					FileNamingPattern:   tt.filePat,
 				},

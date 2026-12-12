@@ -6,6 +6,7 @@ package scanner
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"testing"
 
@@ -65,9 +66,9 @@ func TestScanService_DetermineFolders_DisabledPathsExcluded(t *testing.T) {
 }
 
 func TestScanService_DetermineFolders_ForceUpdateIncludesRootDir(t *testing.T) {
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/library/root" })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/library/root") })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
 	mockDB := &database.MockStore{
 		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
@@ -92,9 +93,9 @@ func TestScanService_DetermineFolders_ForceUpdateIncludesRootDir(t *testing.T) {
 // "scan the whole library" and "re-hash every file in it" could not be asked for
 // separately.
 func TestScanService_DetermineFolders_IncludeRootDirWithoutForceUpdate(t *testing.T) {
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/library/root" })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/library/root") })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
 	mockDB := &database.MockStore{
 		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
@@ -113,9 +114,9 @@ func TestScanService_DetermineFolders_IncludeRootDirWithoutForceUpdate(t *testin
 
 // The default must not move. Neither flag set keeps the historical exclusion.
 func TestScanService_DetermineFolders_DefaultStillExcludesRootDir(t *testing.T) {
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/library/root" })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/library/root") })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
 	mockDB := &database.MockStore{
 		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
@@ -153,9 +154,9 @@ func TestScanService_IncludeRootDirDoesNotDisableTheScanCache(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			origRoot := config.Get().RootDir
-			config.SetForTest(func(c *config.Config) { c.RootDir = root })
-			t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+			origRoot := libroot.Dir()
+			config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+			t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
 			cacheAsked := false
 			mockDB := &database.MockStore{

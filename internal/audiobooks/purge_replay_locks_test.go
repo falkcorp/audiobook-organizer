@@ -6,6 +6,7 @@ package audiobooks
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -16,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 )
 
@@ -394,13 +394,13 @@ func TestReplay_MissingFileInAPresentFolderIsGone(t *testing.T) {
 // from ENOENT.
 func TestDecideFile_PassGuardChecksTheRootAgainAfterItsTTL(t *testing.T) {
 	svc, store, base := setupPurgeBoundary(t)
-	liveBookWithFile(t, store, "mounted-witness", filepath.Join(config.Get().RootDir, "Gotham", "year-one.m4b"))
+	liveBookWithFile(t, store, "mounted-witness", filepath.Join(libroot.Dir(), "Gotham", "year-one.m4b"))
 	softDeleted(t, store, "T", filepath.Join(base, "lib", "Gotham", "hush.m4b"))
 	book, err := store.GetBookByID("T")
 	require.NoError(t, err)
 
 	now := time.Now()
-	g := newRootGuard(svc, config.Get().RootDir, now)
+	g := newRootGuard(svc, libroot.Dir(), now)
 	g.now = func() time.Time { return now }
 	env := purgeEnv{root: g}
 

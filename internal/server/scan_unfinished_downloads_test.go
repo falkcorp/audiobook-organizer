@@ -31,19 +31,18 @@ func useDelugeAt(t *testing.T, url string) {
 	// earlier in the test had set (its temp-dir database paths), leaking them
 	// into every later test.
 	prev := config.Snapshot()
+	prevURL := deluge.WebURL()
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.DelugeWebURL = prev.DelugeWebURL
+			deluge.SetWebURLForTest(prevURL)
 			c.DelugeWebPassword = prev.DelugeWebPassword
-			c.DownloadClient.Torrent.Deluge.Host = prev.DownloadClient.Torrent.Deluge.Host
 		})
 		deluge.ResetGlobalClientForTest()
 	})
 	deluge.ResetGlobalClientForTest()
 	config.SetForTest(func(c *config.Config) {
-		c.DelugeWebURL = url
+		deluge.SetWebURLForTest(url)
 		c.DelugeWebPassword = "deluge"
-		c.DownloadClient.Torrent.Deluge.Host = ""
 	})
 }
 

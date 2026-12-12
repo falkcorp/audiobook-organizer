@@ -13,7 +13,7 @@ import (
 )
 
 func TestPlan_ConfigFieldsNoRowProjects(t *testing.T) {
-	rows := plan(New(newFake(), nil).tab, true)
+	rows := plan(New(newFake(), nil).tab)
 	covered, below := map[string]bool{}, map[string]bool{}
 	for _, r := range rows {
 		covered[r.row.Head] = true
@@ -47,10 +47,14 @@ func TestPlan_ConfigFieldsNoRowProjects(t *testing.T) {
 	// only, read and ignored, folded into ai_endpoints), so they keep the base
 	// (WithBase). The three ai_backend.parse_batch_* fields are keys of their own (class k: the
 	// scanner's AI batch phase reads them and no list carries them); the five
-	// mode and model ai_backend fields are kindAI rows. The oauth_* and root fields live inside core lists and are rows
-	// of kind fold and roots. A new Config field with no row lands here and fails
-	// the test: give it a row or name it.
-	want := []string{"ai_endpoints_routing", "auto_update.window_end", "auto_update.window_start", "database_type"}
+	// mode and model ai_backend fields were views of the ai_endpoints fold, which
+	// left the Engine with the residual at the F7-09 flip: they keep the base
+	// until stage 4 deletes them with the AI callers. The oauth_* fields live
+	// inside a core list and are rows of kind fold. A new Config field with no
+	// row lands here and fails the test: give it a row or name it.
+	want := []string{"ai_backend.embedding_mode", "ai_backend.llm_mode", "ai_backend.local_base_url",
+		"ai_backend.local_embedding_model", "ai_backend.local_llm_model",
+		"ai_endpoints_routing", "auto_update.window_end", "auto_update.window_start", "database_type"}
 	slices.Sort(gaps)
 	if !slices.Equal(gaps, want) {
 		t.Fatalf("Config fields no row projects = %v, want %v", gaps, want)

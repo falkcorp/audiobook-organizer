@@ -5,6 +5,7 @@ package organizer
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,7 +29,8 @@ func organizeOneCreditedBook(t *testing.T, store *database.PebbleStore, wrap fun
 	seed func(srcDir string, authorID int) *database.Book) *database.Book {
 	t.Helper()
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 	srcDir := t.TempDir()
 	src := filepath.Join(srcDir, "ch01.mp3")
 	require.NoError(t, os.WriteFile(src, []byte("audio"), 0o644))

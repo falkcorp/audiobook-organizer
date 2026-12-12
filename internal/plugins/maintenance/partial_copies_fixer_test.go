@@ -1271,9 +1271,11 @@ func TestPartialCopies_DelugePathsAreMappedToThisHost(t *testing.T) {
 	_, unmapped := l.plan(context.Background(), f)
 	assert.NotEqual(t, wantClasses, classes(unmapped), "the respelled paths must matter, or this test proves nothing")
 
-	prev := config.Get().DelugePathMappings
-	config.SetForTest(func(c *config.Config) { c.DelugePathMappings = []config.DelugePathMap{{From: "/container", To: l.dir}} })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.DelugePathMappings = prev }) })
+	prev := deluge.ConfiguredPathMapperRowsForTest()
+	config.SetForTest(func(c *config.Config) {
+		deluge.SetPathMappingsForTest([]config.DelugePathMap{{From: "/container", To: l.dir}})
+	})
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { deluge.SetPathMappingsForTest(prev) }) })
 	_, mapped := l.plan(context.Background(), f)
 	assert.Equal(t, wantClasses, classes(mapped))
 }

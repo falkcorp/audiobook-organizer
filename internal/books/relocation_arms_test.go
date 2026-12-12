@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -156,8 +157,8 @@ func newArms(t *testing.T) *arms {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	root := t.TempDir()
+	libroot.SetDirForTest(root)
 	config.ReplaceForTest(config.Config{
-		RootDir:              root,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -169,7 +170,7 @@ func bootSameEmail(t *testing.T) *seBoot {
 	t.Setenv("ABO_BOOKS_IDENTITY_OWNER_EMAIL", seBruce)
 	r := runComposedIn(t, fx.stateDir, func(cfg *config.Config) {
 		cfg.DatabasePath = fx.dbPath
-		cfg.RootDir = fx.dbDir
+		libroot.SetDirForTest(fx.dbDir)
 		cfg.EnableAuth = true
 	}, nil, func(o *app.Options) {
 		o.StorageFS = storage.FS{}

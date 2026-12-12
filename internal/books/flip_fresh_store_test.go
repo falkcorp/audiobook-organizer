@@ -4,6 +4,7 @@
 package books
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -47,11 +48,11 @@ func TestFlipFreshStore(t *testing.T) {
 		require.NotNil(t, in, "the boot bound no Facade")
 		blob, err := c.store.GetSetting("config_blob")
 		require.True(t, err != nil || blob == nil, "the boot wrote a settings blob before any save: the cell no longer saves into nothing")
-		require.Empty(t, snap.RootDir)
+		require.Empty(t, libroot.Dir())
 
 		_, err, _ = putUpdate(t, config.Current(), map[string]any{"root_dir": lib, "setup_complete": true})
 		require.NoError(t, err)
-		require.Equal(t, lib, config.Snapshot().RootDir, "the first root save is not the projected root")
+		require.Equal(t, lib, libroot.Dir(), "the first root save is not the projected root")
 		require.Equal(t, strconv.Quote(lib), string(blobMember(t, c.store, "root_dir")), "the first root save did not create the blob")
 	})
 }

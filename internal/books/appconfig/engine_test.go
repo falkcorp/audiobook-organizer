@@ -290,66 +290,6 @@ func TestEngine_UpdateHooksStartOpsAfterTheCommit(t *testing.T) {
 	}
 }
 
-// TestEngine_ResidualFieldsRoundTrip: class-i fields are read from the Residual,
-// written back through it by Mutate and Update (one Save, admin rows gated), and
-// redacted in the view; an Engine without a Residual refuses to write them.
-func TestEngine_ResidualFieldsRoundTrip(t *testing.T) {
-	f := newFake()
-	f.vals["core.log.level"] = json.RawMessage(`"warn"`)
-	res := newFakeResidual()
-	res.vals["openai_base_url"] = json.RawMessage(`"http://192.0.2.7:8080"`)
-	res.vals["protected_paths"] = json.RawMessage(`["/vault"]`)
-	res.redact["openai_base_url"] = true
-	e := New(f, nil, WithResidual(res))
-	if err := e.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	got := e.Snapshot()
-	if got.OpenAIBaseURL != "http://192.0.2.7:8080" || !slices.Equal(got.ProtectedPaths, []string{"/vault"}) {
-		t.Fatalf("residual projection: %q %v", got.OpenAIBaseURL, got.ProtectedPaths)
-	}
-	for _, kv := range e.View().Keys {
-		if kv.Name == "openai_base_url" && (string(kv.Value) != `"********"` || kv.Class != config.KeyClassInput) {
-			t.Errorf("view of a residual field = %s class %s", kv.Value, kv.Class)
-		}
-	}
-	if err := e.Mutate(func(c *config.Config) { c.OpenAIBaseURL = "http://192.0.2.9"; c.LogLevel = "debug" }); err != nil {
-		t.Fatalf("Mutate: %v", err)
-	}
-	if res.saves != 1 || string(res.vals["openai_base_url"]) != `"http://192.0.2.9"` || len(f.applied) != 1 {
-		t.Fatalf("saves=%d vals=%s applies=%d; want one Save and one Apply", res.saves, res.vals["openai_base_url"], len(f.applied))
-	}
-	if e.Snapshot().OpenAIBaseURL != "http://192.0.2.9" {
-		t.Fatal("the projection did not follow the residual write")
-	}
-	// protected_paths is an admin row.
-	user := config.Actor{Subject: "user:robin", Interactive: true, Can: func(string) bool { return false }}
-	_, err := e.Update(t.Context(), user, config.Update{Set: map[string]json.RawMessage{"protected_paths": json.RawMessage(`["/x"]`)}})
-	if !errors.Is(err, coreconfig.ErrForbidden) || !contains(err, "protected_paths") || res.saves != 1 {
-		t.Fatalf("admin residual row without core:admin: err=%v saves=%d", err, res.saves)
-	}
-	if _, err := e.Update(t.Context(), adminActor, config.Update{Set: map[string]json.RawMessage{"protected_paths": json.RawMessage(`"not a list"`)}}); !errors.Is(err, coreconfig.ErrInvalid) {
-		t.Fatalf("a value of the wrong shape: %v", err)
-	}
-	unres, err := e.Update(t.Context(), adminActor, config.Update{Unset: []string{"protected_paths"}})
-	if err != nil || !slices.Equal(unres.Applied, []string{"protected_paths"}) {
-		t.Fatalf("unset: err=%v applied=%v", err, unres.Applied)
-	}
-	if _, still := res.vals["protected_paths"]; still || len(e.Snapshot().ProtectedPaths) != 0 {
-		t.Fatalf("unset left protected_paths = %v", res.vals["protected_paths"])
-	}
-	// A failing Save is reported and the projection still follows what committed.
-	res.saveEr = errors.New("disk full")
-	if err := e.Mutate(func(c *config.Config) { c.OpenAIBaseURL = "http://192.0.2.10" }); err == nil || e.Snapshot().OpenAIBaseURL != "http://192.0.2.9" {
-		t.Fatalf("failing Save: err=%v url=%q", err, e.Snapshot().OpenAIBaseURL)
-	}
-	// Without a Residual the class-i fields are not the Engine's.
-	bare := New(newFake(), nil)
-	if err := bare.Mutate(func(c *config.Config) { c.OpenAIBaseURL = "x" }); !errors.Is(err, coreconfig.ErrUnknownKey) {
-		t.Fatalf("no Residual: err=%v", err)
-	}
-}
-
 // TestEngine_SecretStatesAndMissingKeys: an unset secret is simply empty; a key
 // the store does not register is reported by Missing; a secret the key cannot
 // decrypt (corrupt record, or no key) is unreadable, not projected; an
@@ -391,24 +331,17 @@ func TestEngine_SecretStatesAndMissingKeys(t *testing.T) {
 	}
 }
 
-// TestEngine_RebuildErrorsKeepTheProjection: a residual that cannot be read fails
-// the rebuild and the previous projection stays; a no-change Mutate publishes
-// nothing; a secret write that fails after another committed still re-projects
+// TestEngine_RebuildErrorsKeepTheProjection: a rebuild re-projects what is
+// stored; a no-change Mutate publishes nothing; a secret write that fails after another committed still re-projects
 // what committed.
 func TestEngine_RebuildErrorsKeepTheProjection(t *testing.T) {
 	f := newFake()
 	f.vals["core.log.level"] = json.RawMessage(`"warn"`)
-	res := newFakeResidual()
-	e := New(f, nil, WithResidual(res))
+	e := New(f, nil)
 	if err := e.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	res.loadEr = errors.New("blob unreadable")
 	f.vals["core.log.level"] = json.RawMessage(`"debug"`)
-	if err := e.Rebuild(t.Context()); err == nil || e.Snapshot().LogLevel != "warn" {
-		t.Fatalf("Rebuild with an unreadable residual: err=%v level=%q (want the old projection)", err, e.Snapshot().LogLevel)
-	}
-	res.loadEr = nil
 	if err := e.Rebuild(t.Context()); err != nil || e.Snapshot().LogLevel != "debug" {
 		t.Fatalf("Rebuild: %v %q", err, e.Snapshot().LogLevel)
 	}
@@ -426,39 +359,6 @@ func TestEngine_RebuildErrorsKeepTheProjection(t *testing.T) {
 	// openai key failed is put back (undo_test.go pins each compensation).
 	if got := e.Snapshot().OpenAIAPIKey + "/" + e.Snapshot().HardcoverAPIToken; got != "/" {
 		t.Fatalf("after a failed secret write the projection is %q, want / (nothing committed)", got)
-	}
-}
-
-// TestEngine_AHolderRowNeverCarriesTheSecretInsideIt: download_client is a class-i
-// row whose struct holds the Deluge password, a secret row of its own. The
-// residual gets the struct without the password, the password goes to the
-// secret store, and the view of download_client shows no password.
-func TestEngine_AHolderRowNeverCarriesTheSecretInsideIt(t *testing.T) {
-	f := newFake()
-	res := newFakeResidual()
-	e := New(f, nil, WithResidual(res))
-	if err := e.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	err := e.Mutate(func(c *config.Config) {
-		c.DownloadClient.Torrent.Deluge.Host = "192.0.2.20"
-		c.DownloadClient.Torrent.Deluge.Password = "ra's-al-ghul"
-	})
-	if err != nil {
-		t.Fatalf("Mutate: %v", err)
-	}
-	if strings.Contains(string(res.vals["download_client"]), "ra's-al-ghul") || strings.Contains(string(res.vals["download_client.torrent.deluge.host"]), "ra's") {
-		t.Fatalf("the residual holds the password: %v", res.vals)
-	}
-	if f.secrets["integrations.download.deluge.daemon_password"] != "ra's-al-ghul" {
-		t.Fatalf("the password did not reach the secret store: %v", f.secrets)
-	}
-	bs, _ := json.Marshal(e.View())
-	if strings.Contains(string(bs), "ra's-al-ghul") {
-		t.Fatal("the view carries the password")
-	}
-	if e.Snapshot().DownloadClient.Torrent.Deluge.Password != "ra's-al-ghul" || e.Snapshot().DownloadClient.Torrent.Deluge.Host != "192.0.2.20" {
-		t.Fatalf("projection: %+v", e.Snapshot().DownloadClient)
 	}
 }
 
@@ -579,25 +479,6 @@ func TestEngine_UnchangedUpdateIsANoOp(t *testing.T) {
 	bad := config.Update{Set: map[string]json.RawMessage{"log_level": json.RawMessage(`"warn"`), "no_such_key": json.RawMessage(`1`)}}
 	if _, err := e.Update(t.Context(), adminActor, bad); err == nil {
 		t.Fatal("an unknown key was accepted because the rest was unchanged")
-	}
-}
-
-// TestResidualHeadsAreAllExposed pins why the residual branch of View needs no
-// json:"-" case of its own today: no class-i row names a hidden field. A row that
-// does must show up here, where the branch's own `shown` check then matters.
-func TestResidualHeadsAreAllExposed(t *testing.T) {
-	e := New(newFake(), nil, WithResidual(newFakeResidual()))
-	n := 0
-	for head, p := range e.byHead {
-		if p.residual {
-			n++
-			if !exposed(p.segs) {
-				t.Errorf("residual row %s is json:\"-\": the residual View branch now needs its own test", head)
-			}
-		}
-	}
-	if n < 8 {
-		t.Fatalf("saw %d residual rows; the table changed shape", n)
 	}
 }
 

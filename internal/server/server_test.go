@@ -11,6 +11,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -104,10 +105,10 @@ func setupTestServer(t *testing.T) (*Server, func()) {
 	require.NoError(t, err)
 
 	// Initialize test configuration
+	libroot.SetDirForTest(tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),
-		RootDir:      tempDir,
 	})
 
 	// Initialize database
@@ -218,7 +219,7 @@ func setupTestServerWithStore(t *testing.T, store database.Store) (*Server, func
 	// provider throttles an earlier test installed — see the helper's comment.
 	metadata.ResetThrottlesForTesting()
 	t.Cleanup(metadata.ResetThrottlesForTesting)
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 
 	// Boot registers every OperationDef unconditionally (it used to be gated
 	// on RootDir, which meant an unset RootDir silently produced a server with

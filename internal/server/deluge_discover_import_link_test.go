@@ -271,15 +271,13 @@ func TestDiscoverImport_DelugeUnreachable_ImportsUnlinked(t *testing.T) {
 func TestDiscoverImport_NoClient_ImportsUnlinked(t *testing.T) {
 	env := newLinkImportEnv(t)
 	t.Cleanup(deluge.SetGlobalClientForTest(nil))
-	prevURL, prevHost := config.Get().DelugeWebURL, config.Get().DownloadClient.Torrent.Deluge.Host
+	prevURL := deluge.WebURL()
 	config.SetForTest(func(c *config.Config) {
-		c.DelugeWebURL = ""
-		c.DownloadClient.Torrent.Deluge.Host = ""
+		deluge.SetWebURLForTest("")
 	})
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.DelugeWebURL = prevURL
-			c.DownloadClient.Torrent.Deluge.Host = prevHost
+			deluge.SetWebURLForTest(prevURL)
 		})
 	})
 

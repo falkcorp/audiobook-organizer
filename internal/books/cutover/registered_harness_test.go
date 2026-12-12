@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io"
 	"log/slog"
 	"net"
@@ -709,10 +710,10 @@ func bootRegistered(t *testing.T, cfg registeredConfig) *Registered {
 			t.Fatal(err)
 		}
 	}
+	libroot.SetDirForTest(library)
 	c := config.Config{
 		DatabaseType:                    "pebble",
 		DatabasePath:                    filepath.Join(dbDir, "audiobooks.pebble"),
-		RootDir:                         library,
 		PlaylistDir:                     filepath.Join(stage, "playlists"),
 		OpenLibraryDumpDir:              filepath.Join(library, "openlibrary-dumps"),
 		FingerprintRemoteWorkersEnabled: true,

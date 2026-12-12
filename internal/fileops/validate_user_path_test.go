@@ -5,6 +5,7 @@ package fileops
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,18 +23,18 @@ import (
 func isolateAllowList(t *testing.T) {
 	t.Helper()
 	oldDefaults := defaultBrowseAllowPrefixes
-	oldRoot := config.Get().RootDir
+	oldRoot := libroot.Dir()
 	defaultBrowseAllowPrefixes = nil
 	setRootDir(t, "")
 	t.Cleanup(func() {
 		defaultBrowseAllowPrefixes = oldDefaults
-		config.SetForTest(func(c *config.Config) { c.RootDir = oldRoot })
+		config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(oldRoot) })
 	})
 }
 
 func setRootDir(t *testing.T, dir string) {
 	t.Helper()
-	config.SetForTest(func(c *config.Config) { c.RootDir = dir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(dir) })
 }
 
 func importPathStore(roots ...string) *mocks.MockImportPathStore {

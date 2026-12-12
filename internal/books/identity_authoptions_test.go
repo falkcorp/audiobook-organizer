@@ -5,6 +5,7 @@ package books
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -160,7 +161,7 @@ func bootOverHEADStore(t *testing.T, fx *flipFixture) *runningApp {
 	)
 	r := runComposedIn(t, fx.stateDir, func(c *config.Config) {
 		c.DatabasePath = fx.dbPath
-		c.RootDir = fx.dbDir
+		libroot.SetDirForTest(fx.dbDir)
 		c.EnableAuth = true
 		c.ABSAPIEnabled = true
 		c.ABSJWTSecret = "synthetic-composed-app-secret-0123456789abcdef"

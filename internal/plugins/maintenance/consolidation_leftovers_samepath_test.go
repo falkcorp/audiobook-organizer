@@ -5,6 +5,7 @@ package maintenance
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"strings"
 	"testing"
@@ -615,10 +616,10 @@ func TestLeftoversSamePath_HandOffNeverWritesAnITunesMember(t *testing.T) {
 	// The revert's hand-off reads the library root from config (as in
 	// prod), so the owner is an eligible incumbent and the settle reaches
 	// the demote it must refuse.
-	prevRoot := config.Get().RootDir
+	prevRoot := libroot.Dir()
 	cowV1 := f.p.deps.RootDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) })
 	rr, err := audiobooks.NewRevertService(f.s).RevertOperation("op-apply")
 	require.NoError(t, err)
 	require.Zero(t, rr.Failed, "%+v", rr)

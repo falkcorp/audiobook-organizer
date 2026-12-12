@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -139,7 +140,8 @@ func TestLiveRestoreStagesAndExits75(t *testing.T) {
 // session holds: an anonymous post is refused before the restore is staged.
 func liveRestoreChild(t *testing.T, a liveRestoreArgs) {
 	edit := func(c *config.Config) {
-		c.DatabasePath, c.RootDir = a.Path, a.Root
+		c.DatabasePath = a.Path
+		libroot.SetDirForTest(a.Root)
 		c.EnableAuth = true
 	}
 	disk := func(o *app.Options) { o.StorageFS = storage.FS{} }

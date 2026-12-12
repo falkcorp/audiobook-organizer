@@ -10,6 +10,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -48,7 +49,7 @@ func newPreflightFixture(t *testing.T, store *database.MockStore, fileNamingPatt
 	// All config is set before the handler runs and not touched again: the
 	// handler's workers read it concurrently.
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetDirForTest(root)
 		c.AutoRenameOnApply = true
 		c.AutoWriteTagsOnApply = false
 		c.FolderNamingPattern = "{author}/{title}"

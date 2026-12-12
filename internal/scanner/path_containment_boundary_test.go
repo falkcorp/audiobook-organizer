@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -40,7 +41,7 @@ func setupBoundaryScanner(t *testing.T) boundaryEnv {
 	t.Cleanup(func() { config.ReplaceForTest(prevConfig) })
 	base := t.TempDir()
 	root := filepath.Join(base, "lib")
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
 	return boundaryEnv{store: store, base: base, root: root}
 }
 

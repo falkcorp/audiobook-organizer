@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -140,7 +141,7 @@ func keysWithPrefix(kvs map[string]string, prefix string) []string {
 func onDisk(path string) (func(*config.Config), func(*app.Options)) {
 	return func(c *config.Config) {
 			c.DatabasePath = path
-			c.RootDir = filepath.Dir(path)
+			libroot.SetDirForTest(filepath.Dir(path))
 		}, func(o *app.Options) {
 			o.StorageFS = storage.FS{}
 		}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"time"
 
@@ -277,7 +278,7 @@ func (p *headPlugin) runLinkBackfill(ctx context.Context, raw json.RawMessage, r
 		Store:        p.headStore(),
 		Writer:       p.headWriter(),
 		DefaultLabel: config.AppConfig.DelugeDiscoveryLabel,
-		Root:         config.AppConfig.RootDir,
+		Root:         libroot.Dir(),
 		Hash:         p.linkHash,
 		Now:          p.linkNow,
 		RoundFiles:   p.linkRoundFiles,

@@ -4,6 +4,7 @@
 package server
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,14 +28,14 @@ func TestHandleDiscoveryImport_SourceIsDestination_ReportedSkippedNotImported(t 
 	require.NoError(t, os.MkdirAll(filepath.Dir(src), 0o755))
 	require.NoError(t, os.WriteFile(src, []byte("audiodata"), 0o644))
 
-	origRoot, origMove := config.Get().RootDir, config.Get().DelugeMoveEnabled
+	origRoot, origMove := libroot.Dir(), config.Get().DelugeMoveEnabled
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetDirForTest(root)
 		c.DelugeMoveEnabled = false
 	})
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.RootDir = origRoot
+			libroot.SetDirForTest(origRoot)
 			c.DelugeMoveEnabled = origMove
 		})
 	})

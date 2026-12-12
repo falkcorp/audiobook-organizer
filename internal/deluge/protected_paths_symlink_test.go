@@ -4,6 +4,7 @@
 package deluge
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -450,9 +451,11 @@ func TestStaticProtection_FollowsSymlinks(t *testing.T) {
 	toFile := st.link(real, filepath.Join(st.free, "book-link.m4b"))
 	free := st.write(filepath.Join(st.free, "plain.m4b"))
 
+	libroot.SetProtectedPathListForTest([]string{alias})
+	libroot.SetProtectedPathListForTest([]string{st.vault})
 	cfgs := map[string]*config.Config{
-		"configured protected path, folder given through a link": {ProtectedPaths: []string{alias}},
-		"configured protected path, file reached through a link": {ProtectedPaths: []string{st.vault}},
+		"configured protected path, folder given through a link": {},
+		"configured protected path, file reached through a link": {},
 	}
 	cfgs["iTunes library read path, folder given through a link"] = &config.Config{}
 	cfgs["iTunes library read path, folder given through a link"].ITunes.LibraryReadPath = filepath.Join(alias, "Library.xml")

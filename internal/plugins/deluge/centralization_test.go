@@ -6,6 +6,7 @@ package deluge
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -66,9 +67,9 @@ func TestRunCentralization_HydratesBeforeWriteback(t *testing.T) {
 		t.Fatalf("write src file: %v", err)
 	}
 
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) }()
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) }()
 
 	diagJSON := `{"reason":"low_confidence"}`
 
@@ -129,9 +130,9 @@ func TestRunCentralization_ExistingDestinationNeverOverwritten(t *testing.T) {
 	if err := os.WriteFile(dest, []byte("another book's bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) }()
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) }()
 
 	row := database.BookFile{ID: "f1", BookID: "b1", FilePath: srcPath}
 	store := &database.MockStore{
@@ -179,13 +180,15 @@ func TestRunCentralization_InPlaceProtectedLeftPending(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			dir := filepath.Join(root, "Example Author", "Example Book")
-			origRoot, origProt := config.Get().RootDir, config.Get().ProtectedPaths
-			config.SetForTest(func(c *config.Config) { c.RootDir, c.ProtectedPaths = root, nil })
+			origRoot, origProt := libroot.Dir(), libroot.ProtectedPathList()
+			config.SetForTest(func(c *config.Config) { libroot.SetProtectedPathListForTest(nil); libroot.SetDirForTest(root) })
 			if tc.protected != nil {
 				cowV1 := tc.protected(dir)
-				config.SetForTest(func(c *config.Config) { c.ProtectedPaths = cowV1 })
+				config.SetForTest(func(c *config.Config) { libroot.SetProtectedPathListForTest(cowV1) })
 			}
-			t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir, c.ProtectedPaths = origRoot, origProt }) })
+			t.Cleanup(func() {
+				config.SetForTest(func(c *config.Config) { libroot.SetProtectedPathListForTest(origProt); libroot.SetDirForTest(origRoot) })
+			})
 
 			row := database.BookFile{ID: "bf-1", BookID: "book-1", FilePath: filepath.Join(dir, "01.mp3"), DelugeHash: linkTorrentID(1)}
 			modifies := 0
@@ -212,7 +215,7 @@ func TestRunCentralization_InPlaceProtectedLeftPending(t *testing.T) {
 				tor := delugeclient.TorrentDetail{Hash: linkTorrentID(1), SavePath: dir}
 				_, client := newFakeDelugeClient(t, tor)
 				p.client = client
-				p.cache = delugeclient.NewProtectedPathCache(client, config.Get().ProtectedPaths)
+				p.cache = delugeclient.NewProtectedPathCache(client, libroot.ProtectedPathList())
 			}
 			if tc.unloaded {
 				down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -224,7 +227,7 @@ func TestRunCentralization_InPlaceProtectedLeftPending(t *testing.T) {
 					t.Fatal(err)
 				}
 				p.client = client
-				p.cache = delugeclient.NewProtectedPathCache(client, config.Get().ProtectedPaths)
+				p.cache = delugeclient.NewProtectedPathCache(client, libroot.ProtectedPathList())
 			}
 
 			rep := &progressCapturingReporter{}
@@ -270,9 +273,9 @@ func TestRunCentralization_FailureLeavesNoOrphanCopy(t *testing.T) {
 		if err := os.WriteFile(src, []byte("test data"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		origRoot := config.Get().RootDir
-		config.SetForTest(func(c *config.Config) { c.RootDir = root })
-		t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+		origRoot := libroot.Dir()
+		config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+		t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 		return filepath.Join(root, "book.mp3"), &database.BookFile{ID: "f1", BookID: "b1", FilePath: src}
 	}
 	assertNoDest := func(t *testing.T, dest string) {
@@ -343,9 +346,14 @@ func TestRunCentralization_StaticProtectedSourceNotCopied(t *testing.T) {
 	if err := os.WriteFile(src, []byte("test data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	origRoot, origProt := config.Get().RootDir, config.Get().ProtectedPaths
-	config.SetForTest(func(c *config.Config) { c.RootDir, c.ProtectedPaths = root, []string{srcDir} })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir, c.ProtectedPaths = origRoot, origProt }) })
+	origRoot, origProt := libroot.Dir(), libroot.ProtectedPathList()
+	config.SetForTest(func(c *config.Config) {
+		libroot.SetProtectedPathListForTest([]string{srcDir})
+		libroot.SetDirForTest(root)
+	})
+	t.Cleanup(func() {
+		config.SetForTest(func(c *config.Config) { libroot.SetProtectedPathListForTest(origProt); libroot.SetDirForTest(origRoot) })
+	})
 
 	row := database.BookFile{ID: "f1", BookID: "b1", FilePath: src}
 	store := &database.MockStore{

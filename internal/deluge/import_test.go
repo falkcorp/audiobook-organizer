@@ -7,6 +7,7 @@ package deluge
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"sync"
@@ -50,7 +51,8 @@ func TestImportToLibrary_BasicCopy(t *testing.T) {
 	}
 
 	rootDir := t.TempDir()
-	cfg := &config.Config{RootDir: rootDir, DelugeMoveEnabled: false}
+	libroot.SetDirForTest(rootDir)
+	cfg := &config.Config{DelugeMoveEnabled: false}
 	store := &fakeDelugStore{}
 	bf := &database.BookFile{ID: "id-001", FilePath: srcFile}
 
@@ -82,7 +84,8 @@ func TestImportToLibrary_SamePath_NoOp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg := &config.Config{RootDir: rootDir}
+	libroot.SetDirForTest(rootDir)
+	cfg := &config.Config{}
 	store := &fakeDelugStore{}
 	bf := &database.BookFile{ID: "id-002", FilePath: srcFile}
 
@@ -115,7 +118,8 @@ func TestImportToLibrary_DotDotNamedLibraryDirIsInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg := &config.Config{RootDir: rootDir}
+	libroot.SetDirForTest(rootDir)
+	cfg := &config.Config{}
 	store := &fakeDelugStore{}
 	bf := &database.BookFile{ID: "id-dotdot", FilePath: srcFile}
 
@@ -141,7 +145,8 @@ func TestImportToLibrary_Idempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg := &config.Config{RootDir: rootDir}
+	libroot.SetDirForTest(rootDir)
+	cfg := &config.Config{}
 	store := &fakeDelugStore{}
 	importedAt := time.Now().Add(-time.Hour)
 	bf := &database.BookFile{ID: "id-003", FilePath: srcFile, ImportedFromDelugeAt: &importedAt}
@@ -159,7 +164,8 @@ func TestImportToLibrary_Idempotent(t *testing.T) {
 }
 
 func TestImportToLibrary_NilBookFile(t *testing.T) {
-	cfg := &config.Config{RootDir: t.TempDir()}
+	libroot.SetDirForTest(t.TempDir())
+	cfg := &config.Config{}
 	store := &fakeDelugStore{}
 
 	_, err := ImportToLibrary(cfg, nil, store, nil, nil)
@@ -176,7 +182,8 @@ func TestImportToLibrary_MoveStorageNilClient_OK(t *testing.T) {
 	}
 
 	rootDir := t.TempDir()
-	cfg := &config.Config{RootDir: rootDir, DelugeMoveEnabled: true}
+	libroot.SetDirForTest(rootDir)
+	cfg := &config.Config{DelugeMoveEnabled: true}
 	store := &fakeDelugStore{}
 	bf := &database.BookFile{ID: "id-004", FilePath: srcFile, DelugeHash: "abc123"}
 
@@ -229,7 +236,8 @@ func TestImportToLibrary_UpdateFails_RemovesCopyAndRetrySucceeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	rootDir := t.TempDir()
-	cfg := &config.Config{RootDir: rootDir}
+	libroot.SetDirForTest(rootDir)
+	cfg := &config.Config{}
 	store := &failingDelugStore{fail: true}
 	bf := &database.BookFile{ID: "id-fail", FilePath: srcFile}
 	dest := filepath.Join(rootDir, "book.m4b")
@@ -273,7 +281,8 @@ func TestImportToLibrary_ExistingIdenticalDestinationIsAdopted(t *testing.T) {
 	if err := os.WriteFile(dest, []byte("audio data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{RootDir: rootDir}
+	libroot.SetDirForTest(rootDir)
+	cfg := &config.Config{}
 
 	failing := &failingDelugStore{fail: true}
 	if _, err := ImportToLibrary(cfg, nil, failing, &database.BookFile{ID: "id-adopt", FilePath: srcFile}, nil); err == nil {
@@ -304,7 +313,8 @@ func TestImportToLibrary_ExistingDifferentDestinationRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := &failingDelugStore{}
-	if _, err := ImportToLibrary(&config.Config{RootDir: rootDir}, nil, store, &database.BookFile{ID: "id-diff", FilePath: srcFile}, nil); err == nil {
+	libroot.SetDirForTest(rootDir)
+	if _, err := ImportToLibrary(&config.Config{}, nil, store, &database.BookFile{ID: "id-diff", FilePath: srcFile}, nil); err == nil {
 		t.Fatal("a different file at the destination must be refused")
 	}
 	if store.updated != nil {
@@ -330,7 +340,8 @@ func TestImportToLibrary_DestinationOwnedByAnotherRowRefused(t *testing.T) {
 	store := &fakeDelugStore{owners: map[string]*database.BookFile{
 		dest: {ID: "other-row", BookID: "other-book", FilePath: dest},
 	}}
-	if _, err := ImportToLibrary(&config.Config{RootDir: rootDir}, nil, store, &database.BookFile{ID: "id-owned", FilePath: srcFile}, nil); err == nil {
+	libroot.SetDirForTest(rootDir)
+	if _, err := ImportToLibrary(&config.Config{}, nil, store, &database.BookFile{ID: "id-owned", FilePath: srcFile}, nil); err == nil {
 		t.Fatal("a destination recorded for another book file must be refused")
 	}
 	if store.updated != nil {
@@ -399,7 +410,8 @@ func TestImportToLibrary_ConcurrentImportCannotAdoptCopyBeingRemoved(t *testing.
 	}
 	rootDir := t.TempDir()
 	dest := filepath.Join(rootDir, "book.m4b")
-	cfg := &config.Config{RootDir: rootDir}
+	libroot.SetDirForTest(rootDir)
+	cfg := &config.Config{}
 	bDone := make(chan struct{})
 	store := &raceDelugStore{byPath: map[string]*database.BookFile{}, failID: "id-a", started: make(chan struct{}), release: bDone}
 

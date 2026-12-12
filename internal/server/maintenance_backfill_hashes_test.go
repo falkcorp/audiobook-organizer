@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -70,9 +71,9 @@ func TestRunMaintenanceJob_BackfillFileHashesReportsNotFoundAndWritesNothingForI
 
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "Gotham"), 0o755))
-	prev := config.Get().RootDir
-	config.Mutate(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.Mutate(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.Mutate(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.Mutate(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 
 	gone := filepath.Join(root, "Gotham", "Batman Year One.m4b") // never created
 	here := filepath.Join(root, "Gotham", "Batman The Long Halloween.m4b")
@@ -119,9 +120,9 @@ func TestRunMaintenanceJob_BackfillFileHashesRecomputesABookOnce(t *testing.T) {
 
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "Gotham"), 0o755))
-	prev := config.Get().RootDir
-	config.Mutate(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.Mutate(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.Mutate(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.Mutate(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 
 	book, err := server.store.CreateBook(&database.Book{Title: "Batman: Knightfall", Format: "m4b", FilePath: filepath.Join(root, "Gotham", "Knightfall")})
 	require.NoError(t, err)

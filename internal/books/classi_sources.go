@@ -4,6 +4,7 @@
 package books
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/library"
+	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -33,8 +35,11 @@ import (
 //   - deluge_web_url, download_client.*: the download/deluge instance's url
 //   - openai_base_url: the ai/openai instance's url
 //   - ai_endpoints: the ai/<id> instances (the inverse of M6's mapping)
-//   - metadata_sources: the metadata/<id> instances (no credentials: they are
-//     the instances' secrets, read by the adapters)
+//   - metadata_sources: the metadata/<id> instances, each credential read from
+//     the secret M6 bound under the instance's declared field (google-books
+//     api_key as Credentials["apiKey"], hardcover api_token as
+//     Credentials["api_token"]); with no metadata instance at all, HEAD's
+//     defaults (an unset metadata_sources kept them)
 //   - path_aliases is read by the SPA only, and plugins.* by nothing.
 //
 // TODO(F7-09 stage 4): the AI, Deluge and metadata readers go with the HEAD
@@ -50,6 +55,9 @@ type classISources struct {
 		Lookup(p coreconfig.Path) (coreconfig.KeyState, bool)
 	}
 	registry *integrations.Registry
+	// secret is a secret's value by name, "" when unset or unreadable; nil
+	// with no core config.
+	secret func(name string) string
 }
 
 // installClassISources installs every reader and returns the func that puts
@@ -71,7 +79,7 @@ func installClassISources(src classISources) (restore func(), reader *roots.Read
 		undo = append(undo, ai.InstallClassISources(
 			func() string { return instanceURL(reg, integrations.KindAI, "openai") },
 			func() []config.AIEndpoint { return aiEndpointsOf(reg) }))
-		undo = append(undo, metadata.InstallSources(func() []config.MetadataSource { return metadataSourcesOf(reg) }))
+		undo = append(undo, metadata.InstallSources(func() []config.MetadataSource { return metadataSourcesOf(reg, src.secret) }))
 	}
 	return func() {
 		for _, u := range slices.Backward(undo) {
@@ -248,10 +256,20 @@ func aiEndpointsOf(reg *integrations.Registry) []config.AIEndpoint {
 	return out
 }
 
+// metadataCredentials maps a metadata instance's declared secret field to the
+// Credentials key HEAD's client reads (m6/credentials.go binds every source's
+// credential under the declared field).
+var metadataCredentials = map[string]struct{ field, key string }{
+	"google-books": {field: "api_key", key: "apiKey"},
+	"hardcover":    {field: "api_token", key: "api_token"},
+}
+
 // metadataSourcesOf is HEAD's metadata_sources list over the metadata
-// instances, in priority order. Credentials are not here: they are the
-// instances' secrets (see the TODO above).
-func metadataSourcesOf(reg *integrations.Registry) []config.MetadataSource {
+// instances, in priority order, each with the credential its secret holds.
+// A Registry with no metadata instance at all gives HEAD's defaults, as an
+// unset metadata_sources did; an instance list the operator emptied is
+// impossible to tell from that, and HEAD's behaviour was the same.
+func metadataSourcesOf(reg *integrations.Registry, secret func(string) string) []config.MetadataSource {
 	var out []config.MetadataSource
 	for inst := range reg.Instances(integrations.KindMetadata) {
 		ms := config.MetadataSource{
@@ -261,7 +279,18 @@ func metadataSourcesOf(reg *integrations.Registry) []config.MetadataSource {
 		if inst.Limits != nil {
 			ms.RateLimit.MaxConcurrent = inst.Limits.MaxConcurrent
 		}
+		if c, ok := metadataCredentials[ms.ID]; ok {
+			ms.RequiresAuth = true
+			if secret != nil {
+				if v := secret("integrations.metadata." + ms.ID + "." + c.field); v != "" {
+					ms.Credentials = map[string]string{c.key: v}
+				}
+			}
+		}
 		out = append(out, ms)
+	}
+	if out == nil {
+		return config.DefaultMetadataSources()
 	}
 	slices.SortStableFunc(out, func(a, b config.MetadataSource) int {
 		if a.Priority != b.Priority {
@@ -283,4 +312,21 @@ func configLookup(acc interface {
 		return nil
 	}
 	return acc
+}
+
+// secretReader is acc's Secret as a by-name read, nil when there is no core
+// config boot.
+func secretReader(acc interface {
+	Secret(ctx context.Context, name secrets.Name) (secrets.Value, secrets.Meta, error)
+}) func(string) string {
+	if acc == nil {
+		return nil
+	}
+	return func(name string) string {
+		v, _, err := acc.Secret(context.Background(), secrets.Name(name))
+		if err != nil {
+			return ""
+		}
+		return v.Reveal()
+	}
 }

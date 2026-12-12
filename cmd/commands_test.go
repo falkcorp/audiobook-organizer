@@ -6,6 +6,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -100,7 +101,7 @@ func TestCommandsRunWithStubs(t *testing.T) {
 	config.SetForTest(func(c *config.Config) { c.DatabaseType = "sqlite" })
 	cowV1 := filepath.Join(tempDir, "db.sqlite")
 	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV1 })
-	config.SetForTest(func(c *config.Config) { c.RootDir = tempDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(tempDir) })
 	cowV2 := filepath.Join(tempDir, "playlists")
 	config.SetForTest(func(c *config.Config) { c.PlaylistDir = cowV2 })
 
@@ -133,7 +134,7 @@ func TestScanCommandErrorPaths(t *testing.T) {
 	config.SetForTest(func(c *config.Config) { c.DatabaseType = "sqlite" })
 	cowV3 := filepath.Join(tempDir, "db.sqlite")
 	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV3 })
-	config.SetForTest(func(c *config.Config) { c.RootDir = tempDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(tempDir) })
 
 	scanDirectory = func(_ context.Context, rootDir string, _ logger.Logger) ([]scanner.Book, error) {
 		return nil, fmt.Errorf("scan failed")
@@ -275,7 +276,7 @@ func serveWithStubs(t *testing.T) (started bool, in books.ServeInputs, err error
 	config.SetForTest(func(c *config.Config) { c.DatabaseType = "pebble" })
 	cowV10 := filepath.Join(tempDir, "db.pebble")
 	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV10 })
-	config.SetForTest(func(c *config.Config) { c.RootDir = tempDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(tempDir) })
 	runApp = func(_ context.Context, got books.ServeInputs) error {
 		started, in = true, got
 		return nil

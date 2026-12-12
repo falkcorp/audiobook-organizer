@@ -25,5 +25,7 @@ func TestConfigBlob_RemovedUnreadSettingsDecode(t *testing.T) {
 		`"log_format":"text","enable_json_logging":false,"auth_rate_limit_per_minute":10,"language":"en","api_keys":{}}`
 	var c Config
 	require.NoError(t, json.Unmarshal([]byte(blob), &c))
-	assert.Equal(t, "/srv/library", c.RootDir)
+	// root_dir is class i since the F7-09 flip (core.library.roots): a blob
+	// that still names it decodes, and the member is ignored.
+	assert.Empty(t, c.PlaylistDir)
 }

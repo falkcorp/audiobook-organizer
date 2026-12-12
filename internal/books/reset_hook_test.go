@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -177,7 +178,8 @@ func TestResetPlanRefusals(t *testing.T) {
 	wipe := factory
 	wipe.DeleteLibraryFiles, wipe.LibraryRoot, wipe.LibraryFileCount = true, root, 3
 
-	withConfig(t, config.Config{RootDir: root})
+	libroot.SetDirForTest(root)
+	withConfig(t, config.Config{})
 	m := &booksModule{}
 	_, err := m.planReset(t.Context(), wipe)
 	assert.ErrorIs(t, err, storage.ErrResetRefused, "a wipe without the stored settings")
@@ -191,7 +193,8 @@ func TestResetPlanRefusals(t *testing.T) {
 	assert.Empty(t, plan.LibraryRoot)
 
 	for name, d := range map[string]string{"protected": "/", "holds the root": filepath.Dir(root), "is the root": root} {
-		withConfig(t, config.Config{RootDir: root, OpenLibraryDumpDir: d})
+		libroot.SetDirForTest(root)
+		withConfig(t, config.Config{OpenLibraryDumpDir: d})
 		_, err := m.planReset(t.Context(), factory)
 		assert.ErrorIs(t, err, storage.ErrResetRefused, "dump directory %s (%s)", d, name)
 	}
@@ -222,7 +225,7 @@ func newOfflineABO(t *testing.T) *offlineABO {
 	h := &offlineABO{t: t, state: filepath.Join(t.TempDir(), "state")}
 	h.path = filepath.Join(tempDir(t), "gotham.pebble")
 	h.root, h.dump = gotham(t)
-	h.edit = func(c *config.Config) { c.DatabasePath, c.RootDir = h.path, h.root }
+	h.edit = func(c *config.Config) { c.DatabasePath = h.path; libroot.SetDirForTest(h.root) }
 	h.disk = func(o *app.Options) { o.StorageFS = storage.FS{} }
 	h.marker = filepath.Join(filepath.Dir(h.path), "hnsw", "hnsw.clean-stop")
 	h.boot()
@@ -383,8 +386,6 @@ func TestFactoryResetPreflightCountsWhatRunRemoves(t *testing.T) {
 // library root and keeps it.
 func TestFactoryResetOffline_R1(t *testing.T) {
 	h := newOfflineABO(t)
-	elsewhere := filepath.Join(t.TempDir(), "arkham")
-	withConfig(t, func() config.Config { c := config.Snapshot(); c.RootDir = elsewhere; return c }())
 
 	out, err := h.run("storage reset", "--kind", "factory", "--confirm", "RESET", "--delete-library-files")
 	lce, ok := errors.AsType[*storage.LibraryConfirmError](err)

@@ -6,6 +6,7 @@ package organizer
 import (
 	"bytes"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -126,8 +127,8 @@ func TestOrganizeBookDirectory_ConcurrentSameTarget_NeverRecordsTheOtherBooksByt
 
 	for iter := range 30 {
 		rootDir := t.TempDir()
+		libroot.SetDirForTest(rootDir)
 		cfg := &config.Config{
-			RootDir:              rootDir,
 			OrganizationStrategy: "copy",
 			FolderNamingPattern:  "{author}/{title}",
 			FileNamingPattern:    "{title}",
@@ -191,8 +192,8 @@ func TestOrganizeBookDirectory_ConcurrentSameTargetDirectory_NeverShared(t *test
 
 	for iter := range 30 {
 		rootDir := t.TempDir()
+		libroot.SetDirForTest(rootDir)
 		cfg := &config.Config{
-			RootDir:              rootDir,
 			OrganizationStrategy: "copy",
 			FolderNamingPattern:  "{author}/{title}",
 			FileNamingPattern:    "{title} - {track:02d}",
@@ -287,8 +288,8 @@ func TestOrganizeBookDirectory_ConcurrentSameTargetDirectory_NeverShared(t *test
 // DID land is removed again, and the occupant is untouched.
 func TestOrganizeBookDirectory_RaceBranch_DoesNotAdoptAnUnprovenOccupant(t *testing.T) {
 	rootDir := t.TempDir()
+	libroot.SetDirForTest(rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",

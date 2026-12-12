@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io"
 	"log/slog"
 	"os"
@@ -143,8 +144,8 @@ func TestInitConfig_ProjectsTheOperatorLayers(t *testing.T) {
 	if got.OpenAIAPIKey != "sk-joker-test" {
 		t.Errorf("OpenAIAPIKey not projected from OPENAI_API_KEY (len %d)", len(got.OpenAIAPIKey))
 	}
-	if got.RootDir != "/srv/gotham/library" {
-		t.Errorf("RootDir = %q, want --dir", got.RootDir)
+	if libroot.Dir() != "/srv/gotham/library" {
+		t.Errorf("RootDir = %q, want --dir", libroot.Dir())
 	}
 	if v, ok := config.RootDirOverride(); !ok || v != "/srv/gotham/library" {
 		t.Errorf("RootDirOverride = %q, %v; want --dir", v, ok)
@@ -544,7 +545,7 @@ func TestScanCommandMissingRootDir(t *testing.T) {
 		config.ReplaceForTest(origConfig)
 	}()
 
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 
 	if err := scanCmd.RunE(scanCmd, nil); err == nil {
 		t.Fatal("expected error when root directory is missing")
@@ -571,7 +572,7 @@ func TestScanAndOrganizeLogToStdoutAtLogLevel(t *testing.T) {
 	origConfig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(origConfig) })
 	cowV1 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 	cowV2 := t.TempDir()
 	config.SetForTest(func(c *config.Config) { c.PlaylistDir = cowV2 })
 	cowV3 := filepath.Join(t.TempDir(), "db")
@@ -635,7 +636,7 @@ func TestServeStartupLinesGoToStdoutBeforeTheApp(t *testing.T) {
 	config.SetForTest(func(c *config.Config) { c.DatabaseType = "sqlite" })
 	cowV4 := filepath.Join(tempDir, "db.sqlite")
 	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV4 })
-	config.SetForTest(func(c *config.Config) { c.RootDir = tempDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(tempDir) })
 	cowV5 := filepath.Join(tempDir, "playlists")
 	config.SetForTest(func(c *config.Config) { c.PlaylistDir = cowV5 })
 	config.SetForTest(func(c *config.Config) { c.LogLevel = "debug" })

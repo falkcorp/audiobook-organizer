@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,8 +30,8 @@ func setupInPlace(t *testing.T) (*Service, *database.PebbleStore, string) {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	root := t.TempDir()
+	libroot.SetDirForTest(root)
 	config.ReplaceForTest(config.Config{
-		RootDir:             root,
 		FolderNamingPattern: "{author}/{title}",
 		FileNamingPattern:   "{title}",
 	})

@@ -6,6 +6,7 @@ package organizer
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,7 +77,7 @@ func TestOrganizeFailure_CreateVersionFailureIsRecorded(t *testing.T) {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = rootDir
+		libroot.SetDirForTest(rootDir)
 		c.FolderNamingPattern = "{author}"
 		c.FileNamingPattern = "{title}"
 		c.OrganizationStrategy = "copy"

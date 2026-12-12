@@ -10,6 +10,7 @@ package metafetch
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -47,7 +48,7 @@ func newIntentFixture(t *testing.T, retire func(*database.Book)) *intentFixture 
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	f := &intentFixture{root: t.TempDir(), locks: &testPathLocks{}}
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = f.root
+		libroot.SetDirForTest(f.root)
 		c.AutoRenameOnApply = true
 		c.AutoWriteTagsOnApply = true
 		c.FolderNamingPattern = "{author}/{title}"

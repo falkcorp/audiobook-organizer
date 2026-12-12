@@ -8,6 +8,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -205,9 +206,9 @@ func discoveryImportFixture(t *testing.T) (root string, full *database.BookFile)
 	srcPath := filepath.Join(srcDir, "book.m4b")
 	require.NoError(t, os.WriteFile(srcPath, []byte("audiodata"), 0o644))
 
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
 	// Pin DelugeMoveEnabled off rather than inheriting it from whatever ran
 	// before: the success path reaches ImportToLibrary with a non-nil client

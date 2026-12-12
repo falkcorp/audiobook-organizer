@@ -8,6 +8,8 @@ package server
 import (
 	"bytes"
 	json "encoding/json/v2"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -246,14 +248,14 @@ func TestSearchAndFetchMetadata(t *testing.T) {
 		ASIN: "B0TESTSRF1", Title: "Test Book", Authors: []string{"Test Author"},
 		Publisher: "Test Publisher", Language: "eng", ReleaseDate: "2020-01-01",
 	}, "Test Book"))
-	origSources := config.Get().MetadataSources
+	origSources := metadata.Sources()
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 1, BaseURL: openLibrary.URL},
 			{ID: "audible", Name: "Audible", Enabled: true, Priority: 2, BaseURL: audible.URL},
-		}
+		})
 	})
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.MetadataSources = origSources }) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(origSources) }) })
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/metadata/search", nil)
 	w := httptest.NewRecorder()
@@ -365,7 +367,7 @@ func TestAddImportPathFallbackScan(t *testing.T) {
 	config.SetForTest(func(c *config.Config) {
 		c.SupportedExtensions = []string{".m4b"}
 		c.AutoOrganize = true
-		c.RootDir = ""
+		libroot.SetDirForTest("")
 	})
 
 	payload := map[string]any{
@@ -774,7 +776,7 @@ func TestStartScanOperation(t *testing.T) {
 	rootDir := t.TempDir()
 	importDir := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = rootDir
+		libroot.SetDirForTest(rootDir)
 		c.SupportedExtensions = []string{".m4b"}
 		c.ConcurrentScans = 1
 		c.AutoOrganize = false
@@ -820,7 +822,7 @@ func TestStartOrganizeOperation(t *testing.T) {
 	rootDir := t.TempDir()
 	sourceDir := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = rootDir
+		libroot.SetDirForTest(rootDir)
 		c.OrganizationStrategy = "copy"
 		c.FolderNamingPattern = "{title}"
 		c.FileNamingPattern = "{title}"
@@ -877,7 +879,7 @@ func TestRunAutoPurgeSoftDeleted(t *testing.T) {
 
 	// The purge deletes only inside the library root (purgePathInsideRoot,
 	// 2026-10-06), so the file lives under RootDir.
-	filePath := filepath.Join(config.Get().RootDir, "old.m4b")
+	filePath := filepath.Join(libroot.Dir(), "old.m4b")
 	require.NoError(t, os.WriteFile(filePath, []byte("audio"), 0o644))
 	marked := true
 	deletedAt := time.Now().AddDate(0, 0, -2)

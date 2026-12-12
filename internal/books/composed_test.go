@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"net"
 	"net/http"
@@ -206,10 +207,10 @@ func composedOptions(t *testing.T, abs bool, stateDir string, edit func(*config.
 	// The store is in memory, but config.Validate wants the database's
 	// directory to exist, as it does on a real install.
 	require.NoError(t, os.MkdirAll(dir, 0o700))
+	libroot.SetDirForTest(dir)
 	c := config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(dir, "books.pebble"),
-		RootDir:      dir,
 		// The fingerprint worker routes answer past their flag guard, as the
 		// manifest test's engine does.
 		FingerprintRemoteWorkersEnabled: true,

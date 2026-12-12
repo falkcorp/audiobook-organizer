@@ -44,6 +44,7 @@ var egressExempt = map[string]string{
 	"whisper_remote_url":          "the remote transcription server takes no credential",
 	"oauth_redirect_base_url":     "where the sign-in returns to, not a host the client secret is sent to; admin-only",
 	"public_base_url":             "this server's own address; operator-only (env or file)",
+	"ai_backend.local_base_url":   "a view of the ai_endpoints fold, which left the Engine at the F7-09 flip: no key stores it and no write reaches it (TODO(F7-09 stage 4): the field goes with the AI callers)",
 }
 
 // egressSecretExempt are the class-s rows whose value is not sent to a host a
@@ -57,6 +58,14 @@ var egressSecretExempt = map[string]string{
 	"abs_jwt_secret":             "signs the server's own tokens; never sent",
 	"smtp_password":              "its host is an operator-only passthrough value (env or file), not a settings write",
 	"cf_policy_api_token":        "sent to the fixed Cloudflare API host; no base_url setting exists for it",
+	// The class-i URLs these went to are integration instances since the F7-09
+	// flip (M6): the instance holds its own secret ref and core's instance
+	// writes guard where it goes.
+	"google_books_api_key":                    "the metadata/google-books instance's secret since F7-09; its base_url is the instance's",
+	"hardcover_api_token":                     "the metadata/hardcover instance's secret since F7-09; its base_url is the instance's",
+	"deluge_web_password":                     "the download/deluge instance's secret since F7-09; its url is the instance's",
+	"download_client.torrent.deluge.password": "the download/deluge instance's secret since F7-09; its host is the instance's",
+	"plugins.webhook.settings.secret":         "the notify/webhook-<n> instances' secret since F7-09; their urls are the instances'",
 }
 
 // egressRule is one URL a credential travels to.
@@ -128,10 +137,10 @@ func egressViolations(before config.Config, u config.Update) []error {
 	// A secret is supplied by a write that deletes it or sets a value other than
 	// the stored one; writing back the value already stored changes nothing.
 	stored := map[string]string{
-		"openai_api_key":                          before.OpenAIAPIKey,
-		"google_books_api_key":                    before.GoogleBooksAPIKey,
-		"hardcover_api_token":                     before.HardcoverAPIToken,
-		"deluge_web_password":                     before.DelugeWebPassword,
+		"openai_api_key":       before.OpenAIAPIKey,
+		"google_books_api_key": before.GoogleBooksAPIKey,
+		"hardcover_api_token":  before.HardcoverAPIToken,
+		"deluge_web_password":  before.DelugeWebPassword,
 	}
 	supplied := func(head string) bool {
 		if slices.Contains(u.Unset, head) {

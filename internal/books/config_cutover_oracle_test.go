@@ -6,6 +6,7 @@ package books
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"maps"
 	"os"
 	"path/filepath"
@@ -251,15 +252,16 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 		require.Equal(t, "editor", head.OAuthDefaultRole)
 		require.Equal(t, head.OpenAIAPIKey, flipped.OpenAIAPIKey)
 		require.NotEmpty(t, flipped.OpenAIAPIKey, "the fixture's secret reached the flipped Config")
-		for _, c := range []config.Config{head, flipped} {
-			var got string
-			for _, ms := range c.MetadataSources {
-				if ms.ID == "google-books" {
-					got = ms.Credentials["apiKey"]
-				}
+		// metadata_sources left Config at the flip: the source list is the
+		// installed metadata.Sources() the books module builds from the
+		// integrations Registry.
+		var got string
+		for _, ms := range metadata.Sources() {
+			if ms.ID == "google-books" {
+				got = ms.Credentials["apiKey"]
 			}
-			require.Equal(t, "nightwing-source-key", got, "a metadata source credential")
 		}
+		require.Equal(t, "nightwing-source-key", got, "a metadata source credential")
 		require.Equal(t, "gotham-gh-client-secret", flipped.OAuthGithubClientSecret)
 	})
 

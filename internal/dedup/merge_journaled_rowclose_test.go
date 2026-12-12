@@ -6,6 +6,7 @@ package dedup
 import (
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -33,9 +34,9 @@ func (f *failUpdateStore) ModifyBook(id string, fn func(*database.Book) error) (
 
 func engineOn(t *testing.T, f *vptest.Fixture, svcStore database.Store) (*Engine, *database.EmbeddingStore) {
 	t.Helper()
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	es := database.NewEmbeddingStoreFromStore(f.S)
 	engine, err := NewEngine(es, f.S, nil, nil, merge.NewService(svcStore), unified.DefaultScoreConfig())
 	require.NoError(t, err)

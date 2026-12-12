@@ -4,6 +4,7 @@
 package merge
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -16,9 +17,9 @@ import (
 func combineUndoFixture(t *testing.T) *vptest.Fixture {
 	t.Helper()
 	f := vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	return f
 }
 
@@ -44,7 +45,7 @@ func TestCombineUndo_YieldsToANilFlagIncumbent(t *testing.T) {
 	require.NoError(t, err)
 	// No library root from here: the undo's own hand-off holds the group, so
 	// what the undo wrote for a is what stays.
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 
 	_, err = svc.UndoCombine(res.JournalID)
 	require.NoError(t, err)

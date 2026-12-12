@@ -6,6 +6,7 @@ package scanner
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -119,7 +120,7 @@ func TestNewUnfinishedSet_IgnoresEmptyAndRelativeGuards(t *testing.T) {
 // whole root. Without the guard the walk skips the root and finds nothing.
 func TestScanDirectoryParallel_AContentPathEqualToTheLibraryRootSuppressesNothing(t *testing.T) {
 	l := newUnfinishedLayout(t)
-	config.SetForTest(func(c *config.Config) { c.RootDir = l.root })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(l.root) })
 	installUnfinished(t, func(context.Context) ([]string, error) { return []string{l.root}, nil })
 
 	rec := newLevelRecorder()
@@ -134,7 +135,7 @@ func TestScanDirectoryParallel_AContentPathEqualToTheLibraryRootSuppressesNothin
 func TestScanDirectoryParallel_AContentPathAboveTheLibraryRootSuppressesNothing(t *testing.T) {
 	l := newUnfinishedLayout(t)
 	lib := filepath.Join(l.root, "Hush Returns")
-	config.SetForTest(func(c *config.Config) { c.RootDir = lib })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(lib) })
 	installUnfinished(t, func(context.Context) ([]string, error) { return []string{l.root}, nil })
 
 	books, err := ScanDirectoryParallel(context.Background(), lib, 2, logger.New("test"))
@@ -172,7 +173,7 @@ func TestUnfinishedGuardRoots_CollectsLibraryImportAndITunesRoots(t *testing.T) 
 	old := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = "/lib/audiobooks"
+		libroot.SetDirForTest("/lib/audiobooks")
 		c.ITunes.MediaRoot = "/it/Media"
 		c.ITunes.LibraryITLPath = "/it/ao/iTunes Library.itl"
 		c.ITunes.Libraries.Original.XMLPath = "/it/orig/iTunes Music Library.xml"
@@ -191,7 +192,7 @@ func TestUnfinishedGuardRoots_CollectsLibraryImportAndITunesRoots(t *testing.T) 
 func TestUnfinishedGuardRoots_ImportPathErrorKeepsConfiguredRoots(t *testing.T) {
 	old := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(old) })
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/lib/audiobooks" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/lib/audiobooks") })
 	rec := newLevelRecorder()
 	got := unfinishedGuardRoots(importPathStub{err: errors.New("store closed")}, rec)
 	assert.Contains(t, got, "/lib/audiobooks")

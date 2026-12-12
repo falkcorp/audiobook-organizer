@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -116,9 +117,9 @@ func newCentralizeFixture(t *testing.T, books, perBook int) *centralizeFixture {
 		probe:    newOverlapProbe(2),
 	}
 	srcDir := t.TempDir()
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = fx.root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(fx.root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
 	for b := range books {
 		for f := range perBook {

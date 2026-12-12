@@ -36,7 +36,7 @@ func TestGetIsNeverNil(t *testing.T) {
 func TestMutatePublishesANewSnapshotAndLeavesTheOldOneAlone(t *testing.T) {
 	restoreConfig(t)
 	SetForTest(func(c *Config) {
-		c.RootDir = "/tmp/gotham"
+		c.PlaylistDir = "/tmp/gotham"
 		c.SupportedExtensions = []string{".mp3", ".m4b"}
 		c.Dedup.Signals.Confidence = map[string]DedupKindConfidence{"isbn": {MinConfidence: 0.9}}
 	})
@@ -44,7 +44,7 @@ func TestMutatePublishesANewSnapshotAndLeavesTheOldOneAlone(t *testing.T) {
 	beforeCopy := before.Clone()
 
 	Mutate(func(c *Config) {
-		c.RootDir = "/tmp/batcave"
+		c.PlaylistDir = "/tmp/batcave"
 		c.SupportedExtensions[0] = ".flac" // in place on the copy
 		c.Dedup.Signals.Confidence["isbn"] = DedupKindConfidence{MinConfidence: 0.1}
 		c.Dedup.Signals.Confidence["asin"] = DedupKindConfidence{MinConfidence: 0.5}
@@ -57,7 +57,7 @@ func TestMutatePublishesANewSnapshotAndLeavesTheOldOneAlone(t *testing.T) {
 	if !reflect.DeepEqual(before, beforeCopy) {
 		t.Fatalf("the previous snapshot changed under a reader: %+v", before)
 	}
-	if after.RootDir != "/tmp/batcave" || after.SupportedExtensions[0] != ".flac" || after.Dedup.Signals.Confidence["asin"].MinConfidence != 0.5 {
+	if after.PlaylistDir != "/tmp/batcave" || after.SupportedExtensions[0] != ".flac" || after.Dedup.Signals.Confidence["asin"].MinConfidence != 0.5 {
 		t.Fatalf("the write did not reach the new snapshot: %+v", after)
 	}
 }
@@ -77,31 +77,31 @@ func TestMutateDoesNotShareAWholesaleAssignedValue(t *testing.T) {
 
 func TestPanickingMutatePublishesNothing(t *testing.T) {
 	restoreConfig(t)
-	SetForTest(func(c *Config) { c.RootDir = "/tmp/wayne-manor" })
+	SetForTest(func(c *Config) { c.PlaylistDir = "/tmp/wayne-manor" })
 	before := Get()
 	func() {
 		defer func() { _ = recover() }()
 		Mutate(func(c *Config) {
-			c.RootDir = "/tmp/arkham"
+			c.PlaylistDir = "/tmp/arkham"
 			panic("Joker")
 		})
 	}()
-	if Get() != before || Get().RootDir != "/tmp/wayne-manor" {
-		t.Fatalf("a panicking Mutate published a half-made config: %q", Get().RootDir)
+	if Get() != before || Get().PlaylistDir != "/tmp/wayne-manor" {
+		t.Fatalf("a panicking Mutate published a half-made config: %q", Get().PlaylistDir)
 	}
-	if AppConfig.RootDir != "/tmp/wayne-manor" {
-		t.Fatalf("a panicking Mutate left a half-made write in the mirror: %q", AppConfig.RootDir)
+	if AppConfig.PlaylistDir != "/tmp/wayne-manor" {
+		t.Fatalf("a panicking Mutate left a half-made write in the mirror: %q", AppConfig.PlaylistDir)
 	}
 }
 
 func TestGenerationMovesAfterThePointer(t *testing.T) {
 	restoreConfig(t)
 	g := Generation()
-	SetForTest(func(c *Config) { c.RootDir = "/tmp/gcpd" })
+	SetForTest(func(c *Config) { c.PlaylistDir = "/tmp/gcpd" })
 	if Generation() == g {
 		t.Fatal("SetForTest did not move Generation")
 	}
-	if Get().RootDir != "/tmp/gcpd" {
+	if Get().PlaylistDir != "/tmp/gcpd" {
 		t.Fatal("Generation moved but Get does not show the write")
 	}
 }
@@ -127,7 +127,7 @@ func TestConcurrentReadersAndWriters(t *testing.T) {
 					_ = e
 				}
 				_ = c.Dedup.Signals.Confidence["isbn"]
-				_ = c.RootDir
+				_ = c.PlaylistDir
 			}
 		})
 	}
@@ -135,7 +135,7 @@ func TestConcurrentReadersAndWriters(t *testing.T) {
 		Mutate(func(c *Config) {
 			c.SupportedExtensions = append(c.SupportedExtensions, ".m4b")
 			c.Dedup.Signals.Confidence["isbn"] = DedupKindConfidence{MinConfidence: float64(i)}
-			c.RootDir = filepath.Join("/tmp/gotham", "block")
+			c.PlaylistDir = filepath.Join("/tmp/gotham", "block")
 		})
 	}
 	stop.Store(true)
@@ -171,16 +171,16 @@ func TestSealCatchesAnInPlaceWriteToAPublishedSnapshot(t *testing.T) {
 
 func TestReplaceForTestPublishesACopy(t *testing.T) {
 	restoreConfig(t)
-	cfg := Config{RootDir: "/tmp/ace-chemicals", SupportedExtensions: []string{".mp3"}}
+	cfg := Config{PlaylistDir: "/tmp/ace-chemicals", SupportedExtensions: []string{".mp3"}}
 	ReplaceForTest(cfg)
 	cfg.SupportedExtensions[0] = ".ogg"
-	if got := Get(); got.RootDir != "/tmp/ace-chemicals" || got.SupportedExtensions[0] != ".mp3" {
+	if got := Get(); got.PlaylistDir != "/tmp/ace-chemicals" || got.SupportedExtensions[0] != ".mp3" {
 		t.Fatalf("ReplaceForTest published something that shares the caller's slice: %+v", got)
 	}
 }
 
 func TestFixedSource(t *testing.T) {
-	c := &Config{RootDir: "/tmp/iceberg-lounge"}
+	c := &Config{PlaylistDir: "/tmp/iceberg-lounge"}
 	if Fixed(c)() != c {
 		t.Fatal("Fixed did not return its config")
 	}
@@ -291,9 +291,9 @@ func TestReadOnlyMethodsMatchTheCodemod(t *testing.T) {
 // by unconverted ones (AppConfig, Snapshot) alike.
 func TestSetForTestUpdatesGetAndTheMirror(t *testing.T) {
 	restoreConfig(t)
-	SetForTest(func(c *Config) { c.RootDir = "/tmp/gcpd-roof" })
-	if Get().RootDir != "/tmp/gcpd-roof" || AppConfig.RootDir != "/tmp/gcpd-roof" || Snapshot().RootDir != "/tmp/gcpd-roof" {
-		t.Fatalf("SetForTest reached Get=%q AppConfig=%q Snapshot=%q", Get().RootDir, AppConfig.RootDir, Snapshot().RootDir)
+	SetForTest(func(c *Config) { c.PlaylistDir = "/tmp/gcpd-roof" })
+	if Get().PlaylistDir != "/tmp/gcpd-roof" || AppConfig.PlaylistDir != "/tmp/gcpd-roof" || Snapshot().PlaylistDir != "/tmp/gcpd-roof" {
+		t.Fatalf("SetForTest reached Get=%q AppConfig=%q Snapshot=%q", Get().PlaylistDir, AppConfig.PlaylistDir, Snapshot().PlaylistDir)
 	}
 }
 
@@ -302,10 +302,10 @@ func TestSetForTestUpdatesGetAndTheMirror(t *testing.T) {
 // publish (every write starts from the mirror).
 func TestADirectMirrorWriteIsFoldedInAtTheNextWrite(t *testing.T) {
 	restoreConfig(t)
-	AppConfig.RootDir = "/tmp/ace-chemicals" // what an unconverted test does
+	AppConfig.PlaylistDir = "/tmp/ace-chemicals" // what an unconverted test does
 	Mutate(func(c *Config) { c.LogLevel = "debug" })
-	if Get().RootDir != "/tmp/ace-chemicals" || Get().LogLevel != "debug" {
-		t.Fatalf("the next write dropped the direct mirror write: RootDir=%q LogLevel=%q", Get().RootDir, Get().LogLevel)
+	if Get().PlaylistDir != "/tmp/ace-chemicals" || Get().LogLevel != "debug" {
+		t.Fatalf("the next write dropped the direct mirror write: PlaylistDir=%q LogLevel=%q", Get().PlaylistDir, Get().LogLevel)
 	}
 }
 
@@ -337,7 +337,7 @@ func TestProjectPublishesAPrivateNormalisedCopy(t *testing.T) {
 	restoreConfig(t)
 	cfg := Config{
 		DatabaseType:        "pebble",
-		RootDir:             "/tmp/wayne-tower",
+		PlaylistDir:         "/tmp/wayne-tower",
 		SupportedExtensions: []string{".m4b"},
 		Dedup:               DedupConfig{Signals: DedupSignalConfig{Confidence: map[string]DedupKindConfidence{"asin": {MinConfidence: 0.7}}}},
 	}
@@ -349,7 +349,7 @@ func TestProjectPublishesAPrivateNormalisedCopy(t *testing.T) {
 	cfg.SupportedExtensions[0] = ".ogg"
 	cfg.Dedup.Signals.Confidence["asin"] = DedupKindConfidence{MinConfidence: 0.1}
 	got := Get()
-	if got.RootDir != "/tmp/wayne-tower" || got.SupportedExtensions[0] != ".m4b" || got.Dedup.Signals.Confidence["asin"].MinConfidence != 0.7 {
+	if got.PlaylistDir != "/tmp/wayne-tower" || got.SupportedExtensions[0] != ".m4b" || got.Dedup.Signals.Confidence["asin"].MinConfidence != 0.7 {
 		t.Fatalf("the caller's projection reached the published snapshot: %+v", got)
 	}
 	if AppConfig.SupportedExtensions[0] != ".m4b" {
@@ -375,7 +375,7 @@ func TestConcurrentReadersAndProject(t *testing.T) {
 					_ = e
 				}
 				_ = c.Dedup.Signals.Confidence["isbn"]
-				_ = c.RootDir
+				_ = c.PlaylistDir
 			}
 		})
 	}
@@ -400,7 +400,7 @@ func TestConcurrentReadersAndProject(t *testing.T) {
 // and must never write through the Facade.
 func TestNormalizeAndValidateIsANoOpOnANormalisedConfig(t *testing.T) {
 	restoreConfig(t)
-	Project(Config{DatabaseType: "pebble", RootDir: "/tmp/batcave"})
+	Project(Config{DatabaseType: "pebble", PlaylistDir: "/tmp/batcave"})
 	f := &stubFacade{}
 	installForTest(t, f)
 	before, g := Get(), Generation()

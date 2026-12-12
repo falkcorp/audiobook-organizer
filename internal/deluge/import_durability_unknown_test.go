@@ -6,6 +6,7 @@ package deluge
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -50,7 +51,8 @@ func TestImportToLibrary_DurabilityUnknownSkipsMoveStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	cfg := &config.Config{RootDir: root, DelugeMoveEnabled: true}
+	libroot.SetDirForTest(root)
+	cfg := &config.Config{DelugeMoveEnabled: true}
 	store := &durUnknownDelugStore{}
 	bf := &database.BookFile{ID: "id-du", FilePath: src, DelugeHash: "abc123"}
 

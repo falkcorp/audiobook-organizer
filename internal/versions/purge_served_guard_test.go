@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -908,9 +909,9 @@ func TestPurgeAncestorWalkStops(t *testing.T) {
 	t.Run("library root", func(t *testing.T) {
 		f := newServedFixture(t)
 		root := t.TempDir()
-		prev := config.Get().RootDir
-		config.SetForTest(func(c *config.Config) { c.RootDir = root })
-		t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+		prev := libroot.Dir()
+		config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+		t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 		shared := filepath.Join(root, "Gotham", "shared.m4b")
 		writeServed(t, shared)
 		if _, err := f.store.CreateBook(&database.Book{ID: "rootbook", Title: "Batman: Year One", FilePath: root}); err != nil {

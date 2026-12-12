@@ -3,7 +3,13 @@
 
 package deluge
 
-import "sync"
+import (
+	"sync"
+	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+)
 
 // deluge_web_url and download_client.torrent.deluge.{host,port} left
 // config.Config at the F7-09 flip: they are the download/deluge integration
@@ -42,4 +48,45 @@ func WebURL() string {
 		return ""
 	}
 	return fn()
+}
+
+// SetWebURLForTest installs url as the Deluge Web UI URL with no cleanup.
+// Test binaries only.
+func SetWebURLForTest(url string) {
+	if !testing.Testing() {
+		panic("deluge.SetWebURLForTest called outside a test binary")
+	}
+	libroot.TakeTestBaseline("deluge.web_url", InstallWebURL(func() string { return url }))
+}
+
+// SetPathMappingsForTest installs rows as the Deluge path mappings
+// (core.library.mappings, Source download:deluge) with no cleanup; the other
+// sources' mappings answer nil. Test binaries only.
+func SetPathMappingsForTest(rows []config.DelugePathMap) {
+	if !testing.Testing() {
+		panic("deluge.SetPathMappingsForTest called outside a test binary")
+	}
+	maps := make([]libroot.PathMap, 0, len(rows))
+	for _, r := range rows {
+		maps = append(maps, libroot.PathMap{From: r.From, To: r.To})
+	}
+	libroot.TakeTestBaseline("libroot.mappings", libroot.InstallMappings(func(src string) []libroot.PathMap {
+		if src == libroot.SourceDeluge {
+			return maps
+		}
+		return nil
+	}))
+}
+
+// ConfiguredPathMapperRowsForTest is the Deluge path mappings as rows, for a
+// test that saves and restores them. Test binaries only.
+func ConfiguredPathMapperRowsForTest() []config.DelugePathMap {
+	if !testing.Testing() {
+		panic("deluge.ConfiguredPathMapperRowsForTest called outside a test binary")
+	}
+	var rows []config.DelugePathMap
+	for _, m := range libroot.Mappings(libroot.SourceDeluge) {
+		rows = append(rows, config.DelugePathMap{From: m.From, To: m.To})
+	}
+	return rows
 }

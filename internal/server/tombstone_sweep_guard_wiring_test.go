@@ -7,6 +7,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 // TestWireHandlers_TombstoneSweepGuardIsInstalled: POST /operations/sweep-tombstones
@@ -33,7 +33,7 @@ func TestWireHandlers_TombstoneSweepGuardIsInstalled(t *testing.T) {
 	require.True(t, ok, "the test server runs on a PebbleStore")
 	store.WaitForWarmup()
 
-	lib := config.Get().RootDir
+	lib := libroot.Dir()
 	write := func(rel string) string {
 		p := filepath.Join(lib, rel)
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))

@@ -6,6 +6,7 @@ package books
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,7 +28,7 @@ func bootFlippedFresh(t *testing.T, extraEnv ...string) *composed {
 	t.Helper()
 	stateDir := t.TempDir()
 	return bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		c.RootDir = ""
+		libroot.SetDirForTest("")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir
@@ -45,7 +46,7 @@ func runFlippedFresh(t *testing.T) *runningApp {
 	t.Helper()
 	stateDir := t.TempDir()
 	return runComposedIn(t, stateDir, func(c *config.Config) {
-		c.RootDir = ""
+		libroot.SetDirForTest("")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir
@@ -115,7 +116,7 @@ func TestFirstRun_NoAccountNoConfigWrite(t *testing.T) {
 	} {
 		code, body := putConfig(t, r, nil, set)
 		require.Equal(t, http.StatusUnauthorized, code, "%s: %s", name, body)
-		require.Empty(t, config.Snapshot().RootDir, "%s wrote the library path", name)
+		require.Empty(t, libroot.Dir(), "%s wrote the library path", name)
 		require.False(t, config.Snapshot().SetupComplete, "%s completed setup", name)
 		require.Equal(t, before.EnableAuth, config.Snapshot().EnableAuth, "%s changed the auth switch", name)
 		require.Equal(t, before.OAuthEnabled, config.Snapshot().OAuthEnabled, "%s changed oauth", name)
@@ -142,7 +143,7 @@ func TestFirstRun_WizardWritesOverTheRealCoreStore(t *testing.T) {
 	playlists := filepath.Join(t.TempDir(), "playlists")
 	code, body := putConfig(t, r, admin, map[string]any{"root_dir": lib, "playlist_dir": playlists, "setup_complete": true})
 	require.Equal(t, http.StatusOK, code, body)
-	require.Equal(t, lib, config.Snapshot().RootDir, "the write reached the projection")
+	require.Equal(t, lib, libroot.Dir(), "the write reached the projection")
 	require.Equal(t, playlists, config.Snapshot().PlaylistDir)
 	require.True(t, config.Snapshot().SetupComplete)
 }
@@ -161,7 +162,7 @@ func TestFirstRun_OnlyTheWizardsKeysOverTheRealCoreStore(t *testing.T) {
 	} {
 		code, body := putConfig(t, r, admin, set)
 		require.Equal(t, http.StatusForbidden, code, "%s: %s", name, body)
-		require.Empty(t, config.Snapshot().RootDir, "%s wrote the library path", name)
+		require.Empty(t, libroot.Dir(), "%s wrote the library path", name)
 		require.Equal(t, before.EnableAuth, config.Snapshot().EnableAuth, "%s changed the auth switch", name)
 	}
 }

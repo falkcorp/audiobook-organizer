@@ -29,15 +29,12 @@ func TestNotifyDelugeMoveStorage_EmptyHash(t *testing.T) {
 func TestNotifyDelugeMoveStorage_NoClient(t *testing.T) {
 	// Inject nil client and clear config so GetClient returns nil.
 	restore := deluge.SetGlobalClientForTest(nil)
-	origURL := config.Get().DelugeWebURL
-	config.SetForTest(func(c *config.Config) { c.DelugeWebURL = "" })
-	origHost := config.Get().DownloadClient.Torrent.Deluge.Host
-	config.SetForTest(func(c *config.Config) { c.DownloadClient.Torrent.Deluge.Host = "" })
+	origURL := deluge.WebURL()
+	config.SetForTest(func(c *config.Config) { deluge.SetWebURLForTest("") })
 	defer func() {
 		restore()
 		config.SetForTest(func(c *config.Config) {
-			c.DelugeWebURL = origURL
-			c.DownloadClient.Torrent.Deluge.Host = origHost
+			deluge.SetWebURLForTest(origURL)
 		})
 	}()
 
@@ -102,16 +99,13 @@ func TestHandleDelugeStatus_NotConfigured(t *testing.T) {
 		store.Close()
 	})
 
-	origURL := config.Get().DelugeWebURL
-	origHost := config.Get().DownloadClient.Torrent.Deluge.Host
+	origURL := deluge.WebURL()
 	config.SetForTest(func(c *config.Config) {
-		c.DelugeWebURL = ""
-		c.DownloadClient.Torrent.Deluge.Host = ""
+		deluge.SetWebURLForTest("")
 	})
 	defer func() {
 		config.SetForTest(func(c *config.Config) {
-			c.DelugeWebURL = origURL
-			c.DownloadClient.Torrent.Deluge.Host = origHost
+			deluge.SetWebURLForTest(origURL)
 		})
 	}()
 
@@ -150,10 +144,10 @@ func TestHandleDelugeStatus_Configured(t *testing.T) {
 		store.Close()
 	})
 
-	origURL := config.Get().DelugeWebURL
-	config.SetForTest(func(c *config.Config) { c.DelugeWebURL = "http://localhost:8112" })
+	origURL := deluge.WebURL()
+	config.SetForTest(func(c *config.Config) { deluge.SetWebURLForTest("http://localhost:8112") })
 	defer func() {
-		config.SetForTest(func(c *config.Config) { c.DelugeWebURL = origURL })
+		config.SetForTest(func(c *config.Config) { deluge.SetWebURLForTest(origURL) })
 		// NewServer's deluge-plugin Build calls deluge.GetClient() while the
 		// URL above is set, which CACHES a live client in the package-level
 		// singleton. Restoring the URL string alone leaks that client into
@@ -204,15 +198,12 @@ func TestNotifyDelugeAfterVersionSwap(t *testing.T) {
 
 	// With no Deluge client configured, should not panic.
 	restore := deluge.SetGlobalClientForTest(nil)
-	origURL := config.Get().DelugeWebURL
-	config.SetForTest(func(c *config.Config) { c.DelugeWebURL = "" })
-	origHost := config.Get().DownloadClient.Torrent.Deluge.Host
-	config.SetForTest(func(c *config.Config) { c.DownloadClient.Torrent.Deluge.Host = "" })
+	origURL := deluge.WebURL()
+	config.SetForTest(func(c *config.Config) { deluge.SetWebURLForTest("") })
 	defer func() {
 		restore()
 		config.SetForTest(func(c *config.Config) {
-			c.DelugeWebURL = origURL
-			c.DownloadClient.Torrent.Deluge.Host = origHost
+			deluge.SetWebURLForTest(origURL)
 		})
 	}()
 

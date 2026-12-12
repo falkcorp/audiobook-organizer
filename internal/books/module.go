@@ -467,6 +467,7 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// boot and the server read any of them (classi_sources.go).
 	restoreClassI, rootsReader := installClassISources(classISources{
 		scope: r.Deps().Library, legacy: legacy, config: configLookup(r.Deps().Config), registry: r.Deps().Integrations,
+		secret: secretReader(r.Deps().Config),
 	})
 	m.classIRestore.Store(&restoreClassI)
 	m.rootsReader = rootsReader

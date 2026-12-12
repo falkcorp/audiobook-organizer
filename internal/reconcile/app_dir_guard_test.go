@@ -5,6 +5,7 @@ package reconcile
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -121,12 +122,12 @@ func TestFindUntrackedFiles_SkipsAppDirs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			prevRoot := config.Get().RootDir
+			prevRoot := libroot.Dir()
 			prevBackup, prevDump := config.Get().BackupDir, config.Get().OpenLibraryDumpDir
 			prevExts := config.Get().SupportedExtensions
 			prevDB, prevPlaylist := config.Get().DatabasePath, config.Get().PlaylistDir
 			config.SetForTest(func(c *config.Config) {
-				c.RootDir = root
+				libroot.SetDirForTest(root)
 				c.SupportedExtensions = []string{".m4b"}
 			})
 			if tc.appDirs {
@@ -153,7 +154,7 @@ func TestFindUntrackedFiles_SkipsAppDirs(t *testing.T) {
 			}
 			t.Cleanup(func() {
 				config.SetForTest(func(c *config.Config) {
-					c.RootDir = prevRoot
+					libroot.SetDirForTest(prevRoot)
 					c.BackupDir, c.OpenLibraryDumpDir = prevBackup, prevDump
 					c.SupportedExtensions = prevExts
 					c.DatabasePath, c.PlaylistDir = prevDB, prevPlaylist

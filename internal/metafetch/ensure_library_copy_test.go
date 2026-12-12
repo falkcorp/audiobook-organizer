@@ -4,6 +4,7 @@
 package metafetch
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,7 +39,7 @@ func TestEnsureLibraryCopy_EmptyOrganizeIsNotSuccess(t *testing.T) {
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = libRoot
+		libroot.SetDirForTest(libRoot)
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"
 		c.OrganizationStrategy = "copy"

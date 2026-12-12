@@ -6,6 +6,7 @@ package metafetch
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,7 +203,7 @@ func TestResolveLibraryCopy_RefusesWhileImportPathListUnreadable(t *testing.T) {
 	libRoot := t.TempDir()
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
-	config.SetForTest(func(c *config.Config) { c.RootDir = libRoot })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(libRoot) })
 
 	book := &database.Book{ID: "b1", Title: "Hush", FilePath: filepath.Join(t.TempDir(), "Hush")}
 	failing := true
@@ -249,7 +250,7 @@ func TestResolveLibraryCopy_ReadsImportPathsOnce(t *testing.T) {
 	libRoot := t.TempDir()
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
-	config.SetForTest(func(c *config.Config) { c.RootDir = libRoot })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(libRoot) })
 
 	book := &database.Book{ID: "b1", Title: "Hush", FilePath: filepath.Join(t.TempDir(), "Hush")}
 	var reads int
