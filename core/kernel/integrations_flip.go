@@ -27,40 +27,15 @@ import (
 )
 
 // The kernel's integrations constructors (F7-09 B3-b; 05-metadata M1.4, 06
-// section 6.10 F7 row). This file is dark: it holds constructors only, and the
-// only callers of any of them are tests. Nothing here is called from boot.go
-// or kernel.go, and nothing is registered: no owner in storageOwners, no topic
-// in coreTopics, no route, no task, no module Deps member. The F7 flip (B3-a)
-// turns each constructor into one call site:
-//
-//   - storageOwners: append integrationsOwners()...;
-//   - P5, after the events bus and the outbox exist: buildIntegrations(ctx,
-//     in) once. Its in.Catalog and in.Publisher are lazy, so it may run before
-//     P7 declares topics; in.Stager is a lateStager (integrations_stager.go)
-//     that P7 binds to the executor right after constructTasks, and
-//     in.LegacyRoutes is c.IntegrationLegacyRoutes;
-//   - P4b: lateImporters.bindIntegrations with core's integrations, AI job and
-//     notify importers, so Importers.Integrations, AIJobs and Notify stop
-//     refusing (the reads M6 also takes, PassthroughValues, SecretNames,
-//     SecretValue and Lookup, are already bound there);
-//   - P6: registerAdapters("core", ...) is already done by buildIntegrations
-//     for in.Adapters; each enabled module's Registrar.Adapter goes through
-//     registerAdapters(moduleID, ...), then load(ctx, overlay) once, then
-//     depsFor(moduleID) fills that module's Deps (Library, HTTP, Integrations,
-//     Downloads, AI, Notify);
-//   - P7: coreTopics appends integrationsTopicSpecs()...; the outbox registers
-//     notifyConsumer(s) under "core"; then freezeAI() once every module has
-//     registered its AI endpoints;
-//   - the task registrations, built where they are registered (tasklint: a
-//     dark helper that builds a tasks.Definition fails TestTasklint_Core, so
-//     none is built here): core.integrations.health runs s.probeAll,
-//     core.library.transfer-recover is library.TransferRecoverTask over
-//     s.library, release-holds and batch-poll are the D1 definitions;
-//   - the router's core group: mountIntegrationRoutes(r.CoreGroup(), s) and
-//     mountLibraryRoutes(r.CoreGroup(), s.library, log), with
-//     describeIntegrationRoutes(r, c.IntegrationLegacyRoutes) for Describe and
-//     OpenAPI;
-//   - stop: s.close(ctx), which closes in the reverse of the build order.
+// section 6.10 F7 row). integrations_boot.go is their one set of call sites,
+// under Config.IntegrationsBoot (F7-09 flip stage 1): storageOwners appends
+// integrationsOwners and the index owner, P4b binds the cutover importers, P5
+// calls buildIntegrations and mounts the routes, P6 fills each module's Deps
+// (depsFor) and loads the Registry after registerAdapters, P7 declares
+// integrationsTopicSpecs, registers notifyConsumer and freezes the AI catalog,
+// constructTasks binds the router's lateStager, and closeCore closes the
+// services in the reverse of the build order. Task definitions are built where
+// they are registered (tasklint), in integrationDefinitions.
 //
 // The app, not this file, names ABO: its adapters, its operator instances and
 // its notify/AI wiring arrive as inputs.
@@ -186,8 +161,8 @@ type integrationsInputs struct {
 	ExcludePaths   []string
 
 	// Probed, when set, is the Registry's Probed hook: called after every probe.
-	// It is nil until the owner rules on Router.ObserveProbe (F7-09 B3 brief,
-	// Q7), and it is an input so the ruling is one assignment.
+	// The flip sets it to Router.ObserveProbe (ruling R7,
+	// buildIntegrationsBoot).
 	Probed func(ref integrations.Ref, h integrations.Health)
 
 	Log func(component string) *slog.Logger // nil: every component logs nowhere

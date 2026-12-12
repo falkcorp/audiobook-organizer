@@ -60,7 +60,11 @@ func options(args []string) app.Options {
 		// hello runs core's tasks (the F5 switch, F5-18): its executor,
 		// scheduler and the task routes, which its OpenAPI document carries.
 		TasksBoot: true,
-		Args:      args,
+		// hello runs core's integrations (the F7 switch, F7-09): the
+		// Registry, library and index engine, and the integration and
+		// library-browse routes, which its OpenAPI document carries.
+		IntegrationsBoot: true,
+		Args:             args,
 	}
 }
 

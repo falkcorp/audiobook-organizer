@@ -11,9 +11,11 @@ import (
 	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/integrations/providerhttp"
+	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/logjournal"
 	"github.com/falkcorp/mediacore/internal/storagetasks"
+	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/outbox"
 	"github.com/falkcorp/mediacore/rbac"
@@ -46,6 +48,9 @@ func CoreTaskKinds() []tasks.Kind {
 		backup.KindPrune,
 		backup.KindStageRestore,
 		outbox.RelayKind,
+		integrationsHealthKind,
+		library.TransferRecoverKind,
+		bleveindex.RebuildKind,
 	}
 }
 

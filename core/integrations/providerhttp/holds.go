@@ -37,24 +37,24 @@ type ReleaseHoldsResult struct {
 	Released int `json:"released"`
 }
 
-// InterimHolds is the one-method backend the kind runs over from F5 until F7
-// (05-tasks 5T.8.2). Its method has exactly the kind's TaskSpec.Run signature,
-// so the registration's Run is the backend's method value and F7's native body
-// keeps the types. The backend is app code over its own state: it lists and,
-// in a Live run, releases the app's provider holds, and writes no module
-// entity under the core kind (COR2-11). F7 deletes this interface.
-type InterimHolds interface {
+// holdsBody is what ReleaseHoldsTask runs: a method with exactly the kind's
+// TaskSpec.Run signature. *Registry is the one production body (its native
+// ReleaseHolds, holds_native.go); the app-supplied interim backend of F5 is
+// gone with F7-09, and the interface stays unexported so no app can supply one
+// again. A test passes its own recorder.
+type holdsBody interface {
 	ReleaseHolds(rc *tasks.RC, p ReleaseHoldsParams) (ReleaseHoldsResult, error)
 }
 
 // ReleaseHoldsTask returns the final definition of core.integrations.release-holds
-// over b. The kernel registers it at P6 only when the app supplies a backend.
+// over b, the Registry. The kernel registers it at P6 under the integrations
+// switch.
 // Its fields are 05-tasks 5T.8.2's row: Writes on the owner's own core
 // resource, ResumeDrop, one minute, the operator requirement to start (HEAD's
 // throttle reset was an operation behind settings.manage), high priority, no
 // schedule. A nil b yields a definition whose Run is nil, which
 // tasks.Problems reports ("Task has no Run"), so registration fails closed.
-func ReleaseHoldsTask(b InterimHolds) tasks.Definition {
+func ReleaseHoldsTask(b holdsBody) tasks.Definition {
 	var run func(rc *tasks.RC, p ReleaseHoldsParams) (ReleaseHoldsResult, error)
 	if b != nil {
 		run = b.ReleaseHolds

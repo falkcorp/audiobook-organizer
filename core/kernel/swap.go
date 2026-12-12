@@ -89,6 +89,8 @@ func (k *Kernel) storageOwners() []storage.OwnerSpec {
 		owners = append(owners, identityOwners()...)
 		owners = append(owners, k.eventsOwners()...)
 	}
+	// The integrations switch's owners and the index owner (F7-09).
+	owners = append(owners, k.integrationsStorageOwners()...)
 	for _, e := range k.entries {
 		if DeclaresStorage(e.man) {
 			owners = append(owners, storage.OwnerSpec{Owner: storage.Owner(e.man.ID), Spec: e.man.Storage, Enabled: e.enabled})

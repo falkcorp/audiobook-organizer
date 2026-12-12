@@ -63,7 +63,7 @@ func sortedKinds(ks ...tasks.Kind) []tasks.Kind {
 // example and today's ABO boot are this case.
 func TestTasksBoot_Off_RegistersNothing(t *testing.T) {
 	c, _ := taskConfig(t)
-	c.Interim = InterimBackends{Holds: holdsStub{}, Poll: pollStub{}}
+	c.lateOwners = lateOwnerBodies{Holds: holdsStub{}, Poll: pollStub{}}
 	k := mustNew(t, c)
 	if k.core != nil {
 		t.Fatalf("core registered %d kinds with the switch off", len(k.core.rec.Tasks))
@@ -107,15 +107,15 @@ func TestTasksBoot_On_RegistersCoreKinds(t *testing.T) {
 // only over its own backend, and only that one.
 func TestTasksBoot_InterimBackends_EachAlone(t *testing.T) {
 	for name, tc := range map[string]struct {
-		b    InterimBackends
+		b    lateOwnerBodies
 		kind tasks.Kind
 	}{
-		"holds": {InterimBackends{Holds: holdsStub{}}, providerhttp.ReleaseHoldsKind},
-		"poll":  {InterimBackends{Poll: pollStub{}}, ai.BatchPollKind},
+		"holds": {lateOwnerBodies{Holds: holdsStub{}}, providerhttp.ReleaseHoldsKind},
+		"poll":  {lateOwnerBodies{Poll: pollStub{}}, ai.BatchPollKind},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, _ := taskConfig(t)
-			c.TasksBoot, c.Interim = true, tc.b
+			c.TasksBoot, c.lateOwners = true, tc.b
 			k := mustNew(t, c)
 			if got, want := registeredKinds(t, k), sortedKinds(append(slices.Clone(coreOwnKinds), tc.kind)...); !slices.Equal(got, want) {
 				t.Fatalf("registered kinds = %v, want %v", got, want)
@@ -125,7 +125,7 @@ func TestTasksBoot_InterimBackends_EachAlone(t *testing.T) {
 	t.Run("both", func(t *testing.T) {
 		c, _ := taskConfig(t)
 		c.TasksBoot = true
-		c.Interim = InterimBackends{Holds: holdsStub{}, Poll: pollStub{}}
+		c.lateOwners = lateOwnerBodies{Holds: holdsStub{}, Poll: pollStub{}}
 		k := mustNew(t, c)
 		want := sortedKinds(append(slices.Clone(coreOwnKinds), providerhttp.ReleaseHoldsKind, ai.BatchPollKind)...)
 		if got := registeredKinds(t, k); !slices.Equal(got, want) {

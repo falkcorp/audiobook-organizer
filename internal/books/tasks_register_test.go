@@ -80,14 +80,18 @@ func TestTasksRegister_OptionsTasksBootFollowsThePredicate(t *testing.T) {
 	assert.True(t, on.TasksBoot, "TasksBoot is off with the predicate on")
 }
 
-// The two late-owner core kinds' backends still interim ride the predicate
-// too: named with it on (the kernel registers a kind only when its backend is
-// non-nil). The diagnostics export takes none: it is native, and books names
-// its library root for the bundle instead.
-func TestTasksRegister_OptionsInterimBackendsFollowThePredicate(t *testing.T) {
+// The integrations switch rides its predicate: with it on the kernel registers
+// the two late-owner core kinds over their native bodies, so books names no
+// backend; it enables the four core adapters and names the legacy routes. The
+// diagnostics export is native, and books names its library root for the
+// bundle instead.
+func TestTasksRegister_OptionsIntegrationsFollowThePredicate(t *testing.T) {
 	_, on, _ := composedOptions(t, false, "", nil, nil)
-	assert.NotNil(t, on.InterimBackends.Holds, "release-holds has no backend with the predicate on")
-	assert.NotNil(t, on.InterimBackends.Poll, "batch-poll has no backend with the predicate on")
+	assert.True(t, on.IntegrationsBoot, "IntegrationsBoot is off with the predicate on")
+	assert.Len(t, on.Adapters, 4, "the core adapters ABO enables")
+	assert.Len(t, on.IntegrationLegacyRoutes, 2, "the ai and download legacy routes")
+	assert.Len(t, on.CutoverCatalogs, 1, "books' cutover catalog")
+	assert.Len(t, on.CutoverCatalogs[0].AICapabilities, 13, "books registers 13 AI capabilities")
 	assert.NotNil(t, on.DiagnosticsRoots, "the diagnostics bundle is given no library root")
 }
 

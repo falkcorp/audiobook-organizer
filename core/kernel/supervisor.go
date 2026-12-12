@@ -226,6 +226,8 @@ func (k *Kernel) Run(ctx context.Context) error {
 	// (3) Module workers, then (3a) health's component checks and heartbeat.
 	ws := k.startWorkers(ctx)
 	k.startHealth(ctx)
+	// The index reconciler (integrations switch), with step (3a).
+	k.startIntegrations(ctx)
 	// (4) The events bus opens: no handler ran before the hooks and workers it
 	// may call had started (05-events COR-8). Only an app that declared the
 	// identity flip has one.

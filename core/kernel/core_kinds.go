@@ -31,15 +31,18 @@ const coreModuleID module.ID = "core"
 // the census is kept (storage keeps the constant unexported).
 const storageKeyspaceOwner storage.Owner = "core/storage"
 
-// InterimBackends are the two late-owner kinds' backends (05-tasks 5T.8.2):
-// each kind is registered over its backend only when the app supplies one, so
-// an app with no provider holds or no AI batch jobs registers neither. F7
-// moves each backend into its owner and deletes the field (F8-04a moved
-// core.diagnostics.export onto its native body, diagnosticsDefinitions).
-// app.InterimBackends mirrors it.
-type InterimBackends struct {
-	Holds providerhttp.InterimHolds // core.integrations.release-holds
-	Poll  ai.InterimPoll            // core.ai.batch-poll
+// lateOwnerBodies are bodies a kernel test registers the two late-owner kinds
+// over (Config.lateOwners) when the integrations switch is off, so a cell can
+// record what a start was handed. No app supplies them: F7-09 deleted the
+// app's interim backends, and a production boot registers the kinds only
+// under the switch, over the Registry and the Router.
+type lateOwnerBodies struct {
+	Holds interface {
+		ReleaseHolds(*tasks.RC, providerhttp.ReleaseHoldsParams) (providerhttp.ReleaseHoldsResult, error)
+	}
+	Poll interface {
+		PollBatches(*tasks.RC, ai.BatchPollParams) (ai.BatchPollResult, error)
+	}
 }
 
 // tasksFlipOn is the one predicate of the F5 tasks switch (Config.TasksBoot):
@@ -105,11 +108,17 @@ func (k *Kernel) registerCoreKinds(ctx context.Context) error {
 			logjournal.PruneDefinition(k.journal.store, func() logjournal.Settings { return *cfg.journal.Get() }, now),
 		)
 		defs = append(defs, k.windowDefinitions(cfg)...)
-		if b := k.cfg.Interim.Holds; b != nil {
-			defs = append(defs, providerhttp.ReleaseHoldsTask(b))
-		}
-		if b := k.cfg.Interim.Poll; b != nil {
-			defs = append(defs, ai.BatchPollTask(b))
+		if k.integ != nil {
+			// The integrations switch: the native bodies of the two late-owner
+			// kinds, and its own (integrations_boot.go).
+			defs = append(defs, k.integrationDefinitions()...)
+		} else {
+			if b := k.cfg.lateOwners.Holds; b != nil {
+				defs = append(defs, providerhttp.ReleaseHoldsTask(b))
+			}
+			if b := k.cfg.lateOwners.Poll; b != nil {
+				defs = append(defs, ai.BatchPollTask(b))
+			}
 		}
 		// core.diagnostics.export over the native exporter and
 		// core.diagnostics.prune (diagnostics_wire.go), with the identity boot.

@@ -405,6 +405,172 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/core/v1/integrations/{kind}/instances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a kind's instances
+         * @description Secret fields are never returned; secrets_set says which hold a value.
+         */
+        get: operations["core_listIntegrationInstances"];
+        put?: never;
+        /**
+         * Create an instance
+         * @description Secret values go in secrets and are write-only. A body naming an existing instance is 409.
+         */
+        post: operations["core_createIntegrationInstance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/integrations/{kind}/instances/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read an instance */
+        get: operations["core_getIntegrationInstance"];
+        /**
+         * Replace an instance's editable fields
+         * @description The body carries the stored version and every editable field (name, enabled, priority, local, limits; {} limits inherit), so a GET answer edited and sent back is a valid body: the read-only keys it carries (kind, origin, secrets_set, locked, stored, updated) are accepted and ignored, and any other unknown key is a 400. A secret the body omits keeps its stored value while no destination moves; settings.<field> = null clears it.
+         */
+        put: operations["core_updateIntegrationInstance"];
+        post?: never;
+        /** Delete an instance and its secrets */
+        delete: operations["core_deleteIntegrationInstance"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/integrations/{kind}/instances/{id}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Probe an instance and report its health
+         * @description Per kind: ai asks all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage); download is not served (404); indexer is not served (404); metadata is not served (404); notify asks all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage).
+         */
+        get: operations["core_getIntegrationInstanceHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/integrations/{kind}/instances/{id}/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Release the instance's active hold
+         * @description 204 whether a hold was released or none was active, so the call is idempotent; 409 hold_changed when a different hold took its place between the read and the release (read the health again and retry); 404 for an instance that does not exist. Sends nothing to the remote.
+         */
+        delete: operations["core_releaseIntegrationInstanceHold"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/integrations/{kind}/instances/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test an unsaved body for a stored instance
+         * @description A secret the body omits is filled from the stored one only while no destination origin changes. Per kind: ai is not served (404); download is not served (404); indexer is not served (404); metadata asks all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage); notify is not served (404).
+         */
+        post: operations["core_testIntegrationInstance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/integrations/{kind}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test an unsaved configuration
+         * @description No stored instance is involved: only the body's secrets are sent. The answer is ok, class and status, never remote text. Per kind: ai is not served (404); download is not served (404); indexer is not served (404); metadata asks all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage); notify is not served (404).
+         */
+        post: operations["core_testIntegration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/integrations/adapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the adapters this binary has, with each one's settings schema
+         * @description Optional ?kind= narrows the list to one kind. The schema marks secret fields x-mediacore-secret.
+         */
+        get: operations["core_listIntegrationAdapters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/library/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the library roots, or the directories under one root path
+         * @description Without root, the roots the caller may read; with root and rel, the directories directly under that path. Directories only; symlinks are never followed.
+         */
+        get: operations["core_browseLibrary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/core/v1/me": {
         parameters: {
             query?: never;
@@ -1623,6 +1789,170 @@ export type components = {
             system_uptime_ns: number;
             version: string;
         };
+        "core.IntegrationHealth": {
+            breaker: string;
+            /** Format: date-time */
+            checked_at: string;
+            hold?: null | {
+                class: string;
+                scope: string;
+                /** Format: date-time */
+                set_at: string;
+                /** Format: date-time */
+                until: string;
+            };
+            latency_ms: number;
+            message?: string;
+            remote_version?: string;
+            status: string;
+        };
+        "core.IntegrationInstance": {
+            adapter: string;
+            enabled: boolean;
+            id: string;
+            kind: string;
+            limits: null | {
+                breaker?: null | {
+                    cooldown?: string;
+                    probe_timeout?: string;
+                    threshold?: number;
+                };
+                burst?: number;
+                daily?: null | {
+                    background: number;
+                    counters?: null | string[];
+                    total: number;
+                    zone?: string;
+                };
+                holds?: null | {
+                    durations?: {
+                        [key: string]: string;
+                    };
+                    max?: string;
+                    persist: boolean;
+                };
+                max_concurrent?: number;
+                max_retries?: number;
+                retry_after_max?: string;
+                rps?: number;
+                timeout?: string;
+            };
+            local: boolean;
+            locked?: {
+                [key: string]: string;
+            };
+            name: string;
+            origin: string;
+            priority: number;
+            secrets_set: {
+                [key: string]: boolean;
+            };
+            settings: {
+                [key: string]: unknown;
+            };
+            stored: boolean;
+            /** Format: date-time */
+            updated?: string;
+            version: number;
+        };
+        "core.IntegrationInstanceBody": {
+            adapter?: string;
+            enabled?: null | boolean;
+            id?: string;
+            limits?: null | {
+                breaker?: null | {
+                    cooldown?: string;
+                    probe_timeout?: string;
+                    threshold?: number;
+                };
+                burst?: number;
+                daily?: null | {
+                    background: number;
+                    counters?: null | string[];
+                    total: number;
+                    zone?: string;
+                };
+                holds?: null | {
+                    durations?: {
+                        [key: string]: string;
+                    };
+                    max?: string;
+                    persist: boolean;
+                };
+                max_concurrent?: number;
+                max_retries?: number;
+                retry_after_max?: string;
+                rps?: number;
+                timeout?: string;
+            };
+            local: boolean;
+            name: string;
+            priority: number;
+            secrets?: {
+                [key: string]: string;
+            };
+            settings?: {
+                [key: string]: unknown;
+            };
+            version?: number;
+        };
+        "core.IntegrationInstanceReplace": {
+            adapter?: string;
+            enabled: null | boolean;
+            id?: string;
+            kind?: string;
+            limits: null | {
+                breaker?: null | {
+                    cooldown?: string;
+                    probe_timeout?: string;
+                    threshold?: number;
+                };
+                burst?: number;
+                daily?: null | {
+                    background: number;
+                    counters?: null | string[];
+                    total: number;
+                    zone?: string;
+                };
+                holds?: null | {
+                    durations?: {
+                        [key: string]: string;
+                    };
+                    max?: string;
+                    persist: boolean;
+                };
+                max_concurrent?: number;
+                max_retries?: number;
+                retry_after_max?: string;
+                rps?: number;
+                timeout?: string;
+            };
+            local: null | boolean;
+            locked?: {
+                [key: string]: string;
+            };
+            name: null | string;
+            origin?: string;
+            priority: null | number;
+            secrets?: {
+                [key: string]: string;
+            };
+            secrets_set?: {
+                [key: string]: boolean;
+            };
+            settings?: {
+                [key: string]: unknown;
+            };
+            stored?: boolean;
+            /** Format: date-time */
+            updated?: string;
+            version: number;
+        };
+        "core.IntegrationTestResult": {
+            class: string;
+            ok: boolean;
+            status: number;
+        };
         "core.InviteAccept": {
             password: string;
             token: string;
@@ -1824,6 +2154,104 @@ export type components = {
                     coalesce_ms: number;
                 };
                 schema?: unknown;
+            }[];
+            limit: number;
+            offset: number;
+            total: number;
+        };
+        "core.Page_IntegrationAdapter": {
+            count: number;
+            items: null | {
+                display_name: string;
+                egress: string;
+                id: string;
+                info_url?: string;
+                kind: string;
+                limits?: null | {
+                    breaker?: null | {
+                        cooldown?: string;
+                        probe_timeout?: string;
+                        threshold?: number;
+                    };
+                    burst?: number;
+                    daily?: null | {
+                        background: number;
+                        counters?: null | string[];
+                        total: number;
+                        zone?: string;
+                    };
+                    holds?: null | {
+                        durations?: {
+                            [key: string]: string;
+                        };
+                        max?: string;
+                        persist: boolean;
+                    };
+                    max_concurrent?: number;
+                    max_retries?: number;
+                    retry_after_max?: string;
+                    rps?: number;
+                    timeout?: string;
+                };
+                max_instances: number;
+                origin: string;
+                settings_schema: unknown;
+                version: string;
+            }[];
+            limit: number;
+            offset: number;
+            total: number;
+        };
+        "core.Page_IntegrationInstance": {
+            count: number;
+            items: null | {
+                adapter: string;
+                enabled: boolean;
+                id: string;
+                kind: string;
+                limits: null | {
+                    breaker?: null | {
+                        cooldown?: string;
+                        probe_timeout?: string;
+                        threshold?: number;
+                    };
+                    burst?: number;
+                    daily?: null | {
+                        background: number;
+                        counters?: null | string[];
+                        total: number;
+                        zone?: string;
+                    };
+                    holds?: null | {
+                        durations?: {
+                            [key: string]: string;
+                        };
+                        max?: string;
+                        persist: boolean;
+                    };
+                    max_concurrent?: number;
+                    max_retries?: number;
+                    retry_after_max?: string;
+                    rps?: number;
+                    timeout?: string;
+                };
+                local: boolean;
+                locked?: {
+                    [key: string]: string;
+                };
+                name: string;
+                origin: string;
+                priority: number;
+                secrets_set: {
+                    [key: string]: boolean;
+                };
+                settings: {
+                    [key: string]: unknown;
+                };
+                stored: boolean;
+                /** Format: date-time */
+                updated?: string;
+                version: number;
             }[];
             limit: number;
             offset: number;
@@ -2788,6 +3216,369 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["core.healthResponse"];
                 };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_listIntegrationInstances: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.Page_IntegrationInstance"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_createIntegrationInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["core.IntegrationInstanceBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.IntegrationInstance"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_getIntegrationInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.IntegrationInstance"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_updateIntegrationInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["core.IntegrationInstanceReplace"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.IntegrationInstance"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_deleteIntegrationInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_getIntegrationInstanceHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.IntegrationHealth"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_releaseIntegrationInstanceHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_testIntegrationInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["core.IntegrationInstanceBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.IntegrationTestResult"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_testIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["core.IntegrationInstanceBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.IntegrationTestResult"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_listIntegrationAdapters: {
+        parameters: {
+            query?: {
+                kind?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.Page_IntegrationAdapter"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_browseLibrary: {
+        parameters: {
+            query?: {
+                rel?: string;
+                root?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Problem */
             default: {

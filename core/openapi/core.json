@@ -1058,6 +1058,568 @@
         "x-mediacore-permission": "core:system.manage"
       }
     },
+    "/api/core/v1/integrations/adapters": {
+      "get": {
+        "operationId": "core_listIntegrationAdapters",
+        "summary": "List the adapters this binary has, with each one's settings schema",
+        "description": "Optional ?kind= narrows the list to one kind. The schema marks secret fields x-mediacore-secret.",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Page_IntegrationAdapter"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:integrations.read"
+      }
+    },
+    "/api/core/v1/integrations/{kind}/instances": {
+      "get": {
+        "operationId": "core_listIntegrationInstances",
+        "summary": "List a kind's instances",
+        "description": "Secret fields are never returned; secrets_set says which hold a value.",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Page_IntegrationInstance"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      },
+      "post": {
+        "operationId": "core_createIntegrationInstance",
+        "summary": "Create an instance",
+        "description": "Secret values go in secrets and are write-only. A body naming an existing instance is 409.",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/core.IntegrationInstanceBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.IntegrationInstance"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      }
+    },
+    "/api/core/v1/integrations/{kind}/instances/{id}": {
+      "delete": {
+        "operationId": "core_deleteIntegrationInstance",
+        "summary": "Delete an instance and its secrets",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      },
+      "get": {
+        "operationId": "core_getIntegrationInstance",
+        "summary": "Read an instance",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.IntegrationInstance"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      },
+      "put": {
+        "operationId": "core_updateIntegrationInstance",
+        "summary": "Replace an instance's editable fields",
+        "description": "The body carries the stored version and every editable field (name, enabled, priority, local, limits; {} limits inherit), so a GET answer edited and sent back is a valid body: the read-only keys it carries (kind, origin, secrets_set, locked, stored, updated) are accepted and ignored, and any other unknown key is a 400. A secret the body omits keeps its stored value while no destination moves; settings.<field> = null clears it.",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/core.IntegrationInstanceReplace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.IntegrationInstance"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      }
+    },
+    "/api/core/v1/integrations/{kind}/instances/{id}/health": {
+      "get": {
+        "operationId": "core_getIntegrationInstanceHealth",
+        "summary": "Probe an instance and report its health",
+        "description": "Per kind: ai asks all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage); download is not served (404); indexer is not served (404); metadata is not served (404); notify asks all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage).",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.IntegrationHealth"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:integrations.manage"
+      }
+    },
+    "/api/core/v1/integrations/{kind}/instances/{id}/hold": {
+      "delete": {
+        "operationId": "core_releaseIntegrationInstanceHold",
+        "summary": "Release the instance's active hold",
+        "description": "204 whether a hold was released or none was active, so the call is idempotent; 409 hold_changed when a different hold took its place between the read and the release (read the health again and retry); 404 for an instance that does not exist. Sends nothing to the remote.",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      }
+    },
+    "/api/core/v1/integrations/{kind}/instances/{id}/test": {
+      "post": {
+        "operationId": "core_testIntegrationInstance",
+        "summary": "Test an unsaved body for a stored instance",
+        "description": "A secret the body omits is filled from the stored one only while no destination origin changes. Per kind: ai is not served (404); download is not served (404); indexer is not served (404); metadata asks all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage); notify is not served (404).",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/core.IntegrationInstanceBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.IntegrationTestResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:integrations.manage"
+      }
+    },
+    "/api/core/v1/integrations/{kind}/test": {
+      "post": {
+        "operationId": "core_testIntegration",
+        "summary": "Test an unsaved configuration",
+        "description": "No stored instance is involved: only the body's secrets are sent. The answer is ok, class and status, never remote text. Per kind: ai is not served (404); download is not served (404); indexer is not served (404); metadata asks all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage); notify is not served (404).",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/core.IntegrationInstanceBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.IntegrationTestResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:integrations.manage"
+      }
+    },
+    "/api/core/v1/library/browse": {
+      "get": {
+        "operationId": "core_browseLibrary",
+        "summary": "List the library roots, or the directories under one root path",
+        "description": "Without root, the roots the caller may read; with root and rel, the directories directly under that path. Directories only; symlinks are never followed.",
+        "parameters": [
+          {
+            "name": "root",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rel",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+      }
+    },
     "/api/core/v1/me": {
       "get": {
         "operationId": "core_getMe",
@@ -4317,6 +4879,587 @@
         ],
         "additionalProperties": false
       },
+      "core.IntegrationHealth": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "remote_version": {
+            "type": "string"
+          },
+          "latency_ms": {
+            "type": "integer"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hold": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "scope": {
+                "type": "string"
+              },
+              "class": {
+                "type": "string"
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "set_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "scope",
+              "class",
+              "until",
+              "set_at"
+            ],
+            "additionalProperties": false
+          },
+          "breaker": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "latency_ms",
+          "checked_at",
+          "breaker"
+        ],
+        "additionalProperties": false
+      },
+      "core.IntegrationInstance": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "integer"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "local": {
+            "type": "boolean"
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "secrets_set": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "limits": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "rps": {
+                "type": "number"
+              },
+              "burst": {
+                "type": "integer"
+              },
+              "max_retries": {
+                "type": "integer"
+              },
+              "timeout": {
+                "type": "string"
+              },
+              "retry_after_max": {
+                "type": "string"
+              },
+              "max_concurrent": {
+                "type": "integer"
+              },
+              "daily": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "integer"
+                  },
+                  "background": {
+                    "type": "integer"
+                  },
+                  "zone": {
+                    "type": "string"
+                  },
+                  "counters": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "total",
+                  "background"
+                ],
+                "additionalProperties": false
+              },
+              "breaker": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "threshold": {
+                    "type": "integer"
+                  },
+                  "cooldown": {
+                    "type": "string"
+                  },
+                  "probe_timeout": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "holds": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "durations": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "max": {
+                    "type": "string"
+                  },
+                  "persist": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "persist"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "updated": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "locked": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "stored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "adapter",
+          "name",
+          "enabled",
+          "priority",
+          "origin",
+          "local",
+          "settings",
+          "secrets_set",
+          "limits",
+          "version",
+          "stored"
+        ],
+        "additionalProperties": false
+      },
+      "core.IntegrationInstanceBody": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "priority": {
+            "type": "integer"
+          },
+          "local": {
+            "type": "boolean"
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "limits": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "rps": {
+                "type": "number"
+              },
+              "burst": {
+                "type": "integer"
+              },
+              "max_retries": {
+                "type": "integer"
+              },
+              "timeout": {
+                "type": "string"
+              },
+              "retry_after_max": {
+                "type": "string"
+              },
+              "max_concurrent": {
+                "type": "integer"
+              },
+              "daily": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "integer"
+                  },
+                  "background": {
+                    "type": "integer"
+                  },
+                  "zone": {
+                    "type": "string"
+                  },
+                  "counters": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "total",
+                  "background"
+                ],
+                "additionalProperties": false
+              },
+              "breaker": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "threshold": {
+                    "type": "integer"
+                  },
+                  "cooldown": {
+                    "type": "string"
+                  },
+                  "probe_timeout": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "holds": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "durations": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "max": {
+                    "type": "string"
+                  },
+                  "persist": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "persist"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "name",
+          "priority",
+          "local"
+        ],
+        "additionalProperties": false
+      },
+      "core.IntegrationInstanceReplace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "priority": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "local": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "limits": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "rps": {
+                "type": "number"
+              },
+              "burst": {
+                "type": "integer"
+              },
+              "max_retries": {
+                "type": "integer"
+              },
+              "timeout": {
+                "type": "string"
+              },
+              "retry_after_max": {
+                "type": "string"
+              },
+              "max_concurrent": {
+                "type": "integer"
+              },
+              "daily": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "integer"
+                  },
+                  "background": {
+                    "type": "integer"
+                  },
+                  "zone": {
+                    "type": "string"
+                  },
+                  "counters": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "total",
+                  "background"
+                ],
+                "additionalProperties": false
+              },
+              "breaker": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "threshold": {
+                    "type": "integer"
+                  },
+                  "cooldown": {
+                    "type": "string"
+                  },
+                  "probe_timeout": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "holds": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "durations": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "max": {
+                    "type": "string"
+                  },
+                  "persist": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "persist"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "secrets_set": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "locked": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "stored": {
+            "type": "boolean"
+          },
+          "updated": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "priority",
+          "local",
+          "limits",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "core.IntegrationTestResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "class": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "class",
+          "status"
+        ],
+        "additionalProperties": false
+      },
       "core.InviteAccept": {
         "type": "object",
         "properties": {
@@ -5206,6 +6349,381 @@
               "required": [
                 "name",
                 "permission"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "offset",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "core.Page_IntegrationAdapter": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "info_url": {
+                  "type": "string"
+                },
+                "settings_schema": true,
+                "egress": {
+                  "type": "string"
+                },
+                "limits": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "rps": {
+                      "type": "number"
+                    },
+                    "burst": {
+                      "type": "integer"
+                    },
+                    "max_retries": {
+                      "type": "integer"
+                    },
+                    "timeout": {
+                      "type": "string"
+                    },
+                    "retry_after_max": {
+                      "type": "string"
+                    },
+                    "max_concurrent": {
+                      "type": "integer"
+                    },
+                    "daily": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "total": {
+                          "type": "integer"
+                        },
+                        "background": {
+                          "type": "integer"
+                        },
+                        "zone": {
+                          "type": "string"
+                        },
+                        "counters": {
+                          "type": [
+                            "null",
+                            "array"
+                          ],
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "background"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "breaker": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "threshold": {
+                          "type": "integer"
+                        },
+                        "cooldown": {
+                          "type": "string"
+                        },
+                        "probe_timeout": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "holds": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "durations": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "max": {
+                          "type": "string"
+                        },
+                        "persist": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "persist"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "max_instances": {
+                  "type": "integer"
+                },
+                "origin": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "display_name",
+                "version",
+                "settings_schema",
+                "egress",
+                "max_instances",
+                "origin"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "offset",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "core.Page_IntegrationInstance": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "adapter": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "priority": {
+                  "type": "integer"
+                },
+                "origin": {
+                  "type": "string"
+                },
+                "local": {
+                  "type": "boolean"
+                },
+                "settings": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "secrets_set": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  }
+                },
+                "limits": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "rps": {
+                      "type": "number"
+                    },
+                    "burst": {
+                      "type": "integer"
+                    },
+                    "max_retries": {
+                      "type": "integer"
+                    },
+                    "timeout": {
+                      "type": "string"
+                    },
+                    "retry_after_max": {
+                      "type": "string"
+                    },
+                    "max_concurrent": {
+                      "type": "integer"
+                    },
+                    "daily": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "total": {
+                          "type": "integer"
+                        },
+                        "background": {
+                          "type": "integer"
+                        },
+                        "zone": {
+                          "type": "string"
+                        },
+                        "counters": {
+                          "type": [
+                            "null",
+                            "array"
+                          ],
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "background"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "breaker": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "threshold": {
+                          "type": "integer"
+                        },
+                        "cooldown": {
+                          "type": "string"
+                        },
+                        "probe_timeout": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "holds": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "durations": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "max": {
+                          "type": "string"
+                        },
+                        "persist": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "persist"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "updated": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "locked": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "stored": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "adapter",
+                "name",
+                "enabled",
+                "priority",
+                "origin",
+                "local",
+                "settings",
+                "secrets_set",
+                "limits",
+                "version",
+                "stored"
               ],
               "additionalProperties": false
             }
