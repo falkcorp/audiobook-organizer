@@ -29,8 +29,8 @@ type Publisher interface {
 	BookImported(ctx context.Context, p BookImportedV1)
 	// BookDeleted announces books.book.deleted.v1.
 	BookDeleted(ctx context.Context, p BookDeletedV1)
-	// MetadataApplied announces books.metadata.applied.v1.
-	MetadataApplied(ctx context.Context, p MetadataAppliedV1)
+	// MetadataAppliedEvent announces books.metadata.applied.v1.
+	MetadataAppliedEvent(ctx context.Context, p MetadataAppliedV1)
 	// FileOrganized announces books.file.organized.v1.
 	FileOrganized(ctx context.Context, p FileOrganizedV1)
 	// DedupMerged announces books.dedup.merged.v1.

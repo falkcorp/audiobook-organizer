@@ -45,9 +45,9 @@ func (b *EventBus) BookDeleted(ctx context.Context, p topics.BookDeletedV1) {
 	}))
 }
 
-// MetadataApplied publishes metadata.applied; message is always sent, empty or
+// MetadataAppliedEvent publishes metadata.applied; message is always sent, empty or
 // not, as the apply path sent it.
-func (b *EventBus) MetadataApplied(ctx context.Context, p topics.MetadataAppliedV1) {
+func (b *EventBus) MetadataAppliedEvent(ctx context.Context, p topics.MetadataAppliedV1) {
 	b.publishBooks(ctx, NewEvent(EventMetadataApplied, p.BookID, map[string]any{
 		"source":  p.Source,
 		"message": p.Message,

@@ -757,6 +757,6 @@ type appliedRecorder struct {
 	rec *recorders
 }
 
-func (r appliedRecorder) MetadataApplied(_ context.Context, p topics.MetadataAppliedV1) {
+func (r appliedRecorder) MetadataAppliedEvent(_ context.Context, p topics.MetadataAppliedV1) {
 	r.rec.publishedEvents = append(r.rec.publishedEvents, p)
 }

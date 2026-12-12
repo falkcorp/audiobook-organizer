@@ -388,7 +388,7 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 		}
 	}
 	if h.events != nil {
-		h.events.MetadataApplied(ctx, topics.MetadataAppliedV1{BookID: id, Source: resp.Source, Message: resp.Message})
+		h.events.MetadataAppliedEvent(ctx, topics.MetadataAppliedV1{BookID: id, Source: resp.Source, Message: resp.Message})
 	}
 	return resp, nil
 }
