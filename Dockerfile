@@ -95,7 +95,7 @@ RUN CGO_ENABLED=1 go build \
 
 # Stage 3: Minimal runtime image (scratch-compatible since binary is static)
 # SHA pinned 2026-06-23 (alpine:3.24 manifest-list).
-FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 RUN apk add --no-cache ca-certificates tzdata ffmpeg \
     && addgroup -g 1000 audiobook \
