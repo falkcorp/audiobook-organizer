@@ -32,9 +32,14 @@ import (
 // (coordinator STOP W-2). The check belongs in core/integrations/write.go, the
 // one place every secret write passes; this mount deliberately adds no
 // kernel-side gate so the follow-up is that one edit.
+//
+// The app's legacy routes (integrationsInputs.LegacyRoutes, from
+// Config.IntegrationLegacyRoutes) go to the route package as its
+// WithLegacyRoutes option, so a probe core does not serve for a kind names the
+// app's route that does.
 func mountIntegrationRoutes(g *httpapi.Group, s *integrationsServices) {
 	holds, rec := s.routeCollaborators()
-	integrationhttp.Register(g, s.registry, holds, rec)
+	integrationhttp.Register(g, s.registry, holds, rec, s.in.LegacyRoutes.options()...)
 }
 
 // routeCollaborators are the hold releaser and audit logger the integration
@@ -95,8 +100,9 @@ func (emptyLibrary) Roots(library.RootFilter) []*library.Root   { return nil }
 
 // describeIntegrationRoutes is Describe's counterpart of the two mounts: the
 // same routes over inputs that cannot serve, so the OpenAPI document carries
-// them. Nothing it mounts is ever called.
-func describeIntegrationRoutes(r *httpapi.Router) error {
-	mountIntegrationRoutes(r.CoreGroup(), &integrationsServices{})
+// them. Nothing it mounts is ever called. legacy is the app's legacy routes,
+// which the documentation of a probe core does not serve names.
+func describeIntegrationRoutes(r *httpapi.Router, legacy IntegrationLegacyRoutes) error {
+	mountIntegrationRoutes(r.CoreGroup(), &integrationsServices{in: integrationsInputs{LegacyRoutes: legacy}})
 	return mountLibraryBrowse(r.CoreGroup(), emptyLibrary{}, nil)
 }

@@ -20,6 +20,17 @@ func settingsProblems(entries []*entry) []module.Problem {
 	return probs
 }
 
+// requirementProblems is P1's shape check of every manifest's Requires and
+// Library, enabled or not (module.RequirementProblems). It refuses a malformed
+// declaration only; counting instances and roots against it is F7-09's flip.
+func requirementProblems(entries []*entry) []module.Problem {
+	var probs []module.Problem
+	for _, e := range entries {
+		probs = append(probs, module.RequirementProblems(e.man)...)
+	}
+	return probs
+}
+
 // rewriteProblems is P1's one-M8 rule (05-storage §5S.3.13: the store
 // rewrite runs once, last, under one R2 ID): every declaring manifest after
 // the first, in ID order, a disabled module's included, is a problem.
