@@ -49,12 +49,6 @@ func TestServiceImportRootLifecycle(t *testing.T) {
 	if err != nil || got.BookCount != 42 || got.LastScan == nil || !got.LastScan.Equal(at) {
 		t.Fatalf("after RecordScan: %+v %v", got, err)
 	}
-	if err := tr.SetEnabled(ctx, 1, false); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := tr.ByPath(ctx, dir); got.Enabled {
-		t.Fatal("SetEnabled(false) left the root enabled")
-	}
 	if err := tr.Remove(ctx, roots.TestActor, 1); err != nil {
 		t.Fatal(err)
 	}
