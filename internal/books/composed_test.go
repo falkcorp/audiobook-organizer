@@ -833,11 +833,13 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		"kernel: boot P1", "kernel: boot P0", "kernel: boot P0a", "kernel: boot P3", "kernel: boot P2",
 		"storage.open", "kernel: boot P4a", "kernel: boot P4b", "kernel: boot P4c", "kernel: boot P4d",
 		"kernel: boot P5", "kernel: boot P6", "guardAgainstKeyRegeneration", "initEncryption", "config.Validate",
-		"service build searchindex", "hnsw snapshot import", "service postinit audiobook",
+		// No "service build/start searchindex": HEAD's Bleve index service is
+		// gone (F7-09 flip, R20); books' module opens the core index.
+		"service build chromemstore", "hnsw snapshot import", "service postinit audiobook",
 		"kernel: boot P7", "kernel: boot P8", "kernel: run mark checkpoint served",
 		"kernel: hook start books.repairs", "gapFillStrip", "books boot repairs",
 		"kernel: hook start books.server", "books server start", "opRegistrationGate", "container.Start",
-		"service start searchindex", "searchindex",
+		"searchindex",
 		"kernel: run start core services", "kernel: run open listener",
 	}
 	last := -1
@@ -872,7 +874,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		}
 	}
 	require.GreaterOrEqual(t, len(built), 30, "the container built %d services: %q", len(built), built)
-	for _, name := range []string{"searchindex", "audiobook", "dedup", "activitywriter"} {
+	for _, name := range []string{"audiobook", "dedup", "activitywriter"} {
 		require.Contains(t, built, name)
 	}
 	for _, step := range []string{"service start opregistry", "service start updatescheduler", "service start activitywriter"} {
