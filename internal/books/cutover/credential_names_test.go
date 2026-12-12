@@ -6,7 +6,6 @@ package cutover
 import (
 	"strings"
 	"testing"
-
 )
 
 // TestCredentialNames_RoundTripTheKeysHEADReads: the two credential keys HEAD's
