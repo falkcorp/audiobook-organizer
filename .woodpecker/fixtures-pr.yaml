@@ -2,7 +2,7 @@
 # guid: 72758a22-01e3-4fe5-86ae-b5c737e1de93
 #
 # The fixture suite (`make test-fixtures`, every package whose tests skip
-# under -short, run without -short and with -race) for pull requests, on U1.
+# under -short, run without -short and with -race) on U1, started by hand.
 #
 # Why here and not on GitHub (2026-12-08): ci.yml's six `Fixture Tests` jobs
 # took about 150 runner-minutes per pull request (20-30 minutes each) and six
@@ -20,6 +20,17 @@
 # paused 22:00-08:30 America/New_York) hold a run queued at night until the
 # morning; nothing on GitHub waits on it.
 #
+# MANUAL ONLY (owner 2026-12-12): this pipeline no longer starts on pull
+# requests. U1 sits next to the owner and is often napped or powered off for
+# fan noise, and automatic runs piled up (186 queued shards, mostly superseded
+# runs of one PR). A Claude thread starts a run when it needs one, on the
+# branch it wants tested, and cancels runs that a newer push makes stale:
+#   POST /api/repos/1/pipelines  {"branch": "<branch>"}
+#   POST /api/repos/1/pipelines/<n>/cancel
+# Starting it manually also runs the other workflows that accept `manual`.
+# For fixture coverage on every pull request without U1, set the repository
+# variable FIXTURES_ON_GITHUB to 'true' (ci.yml's Fixture Tests jobs).
+#
 # The matrix is fixture_test_packages.SHARDS (6) shards;
 # scripts/tests/test_go_shard_matrix.py fails if the two disagree.
 
@@ -27,15 +38,8 @@ labels:
   host: u1
 
 when:
-  - event: [pull_request, manual]
-    path:
-      exclude:
-        - 'docs/**'
-        - '**/*.md'
-        - 'web/**'
-        - 'core/web/**'
-        - 'changelog.d/**'
-        - 'todo.d/**'
+  # No path filter: a run started by hand always runs.
+  - event: manual
 
 matrix:
   FIXTURE_SHARD:
