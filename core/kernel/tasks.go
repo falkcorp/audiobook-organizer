@@ -429,6 +429,12 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	if err := k.bindIntegrationsStager(x); err != nil {
 		return err
 	}
+	// Step (3a)'s boot stager: bound here, where the executor is a local, so
+	// the executor never escapes startTasks as a value (internal/arch's
+	// relay-after-sweep rule).
+	if err := k.bindDerivedStager(x); err != nil {
+		return err
+	}
 	// The scheduler starts through the handle that carries the schedule origin
 	// (executor.ScheduleStager), the one thing that lets a scheduled kind's
 	// Permissions.SystemStart apply; every other holder of the executor starts

@@ -407,8 +407,12 @@ type Kernel struct {
 	// once Run started it.
 	integ       *integrationsServices
 	integStager *lateStager
-	index       *bleveindex.Engine
-	indexRun    *indexRunner
+	// derivedStager is step (3a)'s boot stager (executor.BootStager, service
+	// "derived"), bound by bindDerivedStager right after constructTasks built
+	// the executor; nil when no derived index or core index is registered.
+	derivedStager tasks.Stager
+	index         *bleveindex.Engine
+	indexRun      *indexRunner
 	// backup is core backup (backup_wire.go), built at P6 before the modules
 	// register when Config.BackupBoot holds; nil otherwise.
 	backup *backup.Svc

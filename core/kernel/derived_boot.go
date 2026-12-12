@@ -6,6 +6,7 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/internal/executor"
@@ -112,6 +113,25 @@ func (k *Kernel) derivedBuildsByKind() map[tasks.Kind]derivedDecl {
 	return out
 }
 
+// bindDerivedStager binds step (3a)'s boot stager (executor.BootStager)
+// over the executor right after constructTasks built it, so the executor
+// never leaves startTasks as a value; runDerivedStep starts through it.
+func (k *Kernel) bindDerivedStager(x tasks.Executor) error {
+	if len(k.derivedDecls()) == 0 && k.index == nil {
+		return nil
+	}
+	st := k.derivedStage()
+	if st == nil {
+		return nil
+	}
+	stager, err := executor.BootStager(x, st.name, st.declares)
+	if err != nil {
+		return fmt.Errorf("kernel: derived indexes: the boot stager: %w", err)
+	}
+	k.derivedStager = stager
+	return nil
+}
+
 // runDerivedStep is Run step (3a) for the derived indexes, after module hooks
 // and workers started and before the bus opens: runDerived over the
 // registrations, with this boot's restore bit, starting each owed build
@@ -127,14 +147,9 @@ func (k *Kernel) runDerivedStep(ctx context.Context) {
 	}
 	log := k.coreLog("derived")
 	kt := k.tasks
-	if kt == nil || kt.exec == nil {
+	stager := k.derivedStager
+	if kt == nil || kt.st == nil || stager == nil {
 		log.ErrorContext(ctx, "kernel: derived indexes are registered but the task executor was not built; no build is started")
-		return
-	}
-	st := k.derivedStage()
-	stager, err := executor.BootStager(kt.exec, st.name, st.declares)
-	if err != nil {
-		log.ErrorContext(ctx, "kernel: derived indexes: no boot stager", "err", err)
 		return
 	}
 	db := k.store.db
