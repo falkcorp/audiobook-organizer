@@ -132,6 +132,7 @@ func SetForTest(t testing.TB, dir string) {
 	if !testing.Testing() {
 		panic("libroot.SetForTest called outside a test binary")
 	}
+	settleBaselineForTest("libroot.dir")
 	restore := Install(func() string { return dir })
 	t.Cleanup(restore)
 }
@@ -143,6 +144,7 @@ func SetProtectedPathsForTest(t testing.TB, paths ...string) {
 	if !testing.Testing() {
 		panic("libroot.SetProtectedPathsForTest called outside a test binary")
 	}
+	settleBaselineForTest("libroot.protected")
 	cp := append([]string(nil), paths...)
 	t.Cleanup(InstallProtectedPaths(func() []string { return cp }))
 }
@@ -154,6 +156,7 @@ func SetMappingsForTest(t testing.TB, source string, maps ...PathMap) {
 	if !testing.Testing() {
 		panic("libroot.SetMappingsForTest called outside a test binary")
 	}
+	settleBaselineForTest("libroot.mappings")
 	cp := append([]PathMap(nil), maps...)
 	t.Cleanup(InstallMappings(func(s string) []PathMap {
 		if s == source {
@@ -213,6 +216,22 @@ func TakeBaselineForTest(key string, undo func()) {
 	defer testMu.Unlock()
 	if _, ok := testUndo[key]; !ok {
 		testUndo[key] = undo
+	}
+}
+
+// settleBaselineForTest runs and forgets the baseline recorded for key, if
+// any, before a t-scoped setter installs over it. Without it a baseline an
+// earlier test left pending (it changed the reader with a no-cleanup setter
+// and its cleanup did not run config.ReplaceForTest) would fire at this
+// test's own config.ReplaceForTest and put back the reader from before that
+// earlier test, discarding the value this test just scoped to itself.
+func settleBaselineForTest(key string) {
+	testMu.Lock()
+	undo, ok := testUndo[key]
+	delete(testUndo, key)
+	testMu.Unlock()
+	if ok {
+		undo()
 	}
 }
 

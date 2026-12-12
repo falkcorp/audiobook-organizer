@@ -65,3 +65,31 @@ func TestMappingsBySource(t *testing.T) {
 		t.Fatalf("Mappings(itunes) = %v, want nil", got)
 	}
 }
+
+// TestScopedSetterSettlesAPendingBaseline: an earlier test that changed the
+// root with the no-cleanup SetDirForTest and restored it the same way leaves
+// a baseline pending. A later test's SetForTest must survive its own
+// config.ReplaceForTest (RestoreBaselinesForTest): the pending baseline is
+// settled before the scoped install, never fired over it. This is the order
+// that broke TestOrganizeInPlace_DirectoryMoveUndoRoundTrip after
+// TestAudiobookService_RestoreAudiobook_Success.
+func TestScopedSetterSettlesAPendingBaseline(t *testing.T) {
+	outer := Install(func() string { return "/srv/original" })
+	defer outer()
+	defer RestoreBaselinesForTest()
+
+	// The earlier test: set and "restore" with the no-cleanup setter.
+	SetDirForTest("/lib")
+	SetDirForTest("/srv/original")
+
+	t.Run("later", func(t *testing.T) {
+		SetForTest(t, "/srv/scoped")
+		RestoreBaselinesForTest() // what config.ReplaceForTest runs
+		if got := Dir(); got != "/srv/scoped" {
+			t.Fatalf("Dir() = %q after RestoreBaselinesForTest, want the test's scoped root", got)
+		}
+	})
+	if got := Dir(); got != "/srv/original" {
+		t.Fatalf("Dir() after the scoped test = %q, want the original reader", got)
+	}
+}
