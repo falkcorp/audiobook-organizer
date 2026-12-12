@@ -233,8 +233,9 @@ func TestOwnerProtectBoot_LockedOwnerKeyIsNotDroppedAsUnchanged(t *testing.T) {
 }
 
 // TestOwnerProtectBoot_ClearingTheOwnerWithASecretOrResidualWriteIsRefused: the
-// owner's save that clears owner_email beside a secret put, a secret clear or a
-// residual (non-core) write is refused with 422 before anything is written. The
+// owner's save that clears owner_email beside a secret put or a secret clear
+// (a write outside core's batch; the residual writes were the other kind until
+// the F7-09 flip deleted them) is refused with 422 before anything is written. The
 // clear would commit in core's batch and leave no owner set, so a later step of
 // the same save that failed could not be undone (core refuses an owner-only key
 // to every caller while no owner is set; the next cell). Generation, the
@@ -248,7 +249,6 @@ func TestOwnerProtectBoot_ClearingTheOwnerWithASecretOrResidualWriteIsRefused(t 
 	for name, others := range map[string]map[string]any{
 		"secret put":   {"openai_api_key": "gotham-synthetic-secret"},
 		"secret clear": {"openai_api_key": ""},
-		"residual set": {"protected_paths": []string{"/vault"}},
 	} {
 		for how, clear := range map[string]json.RawMessage{"empty": json.RawMessage(`""`), "null": json.RawMessage(`null`)} {
 			form := map[string]any{"owner_email": clear}
@@ -288,13 +288,13 @@ func TestOwnerProtectBoot_ClearingTheOwnerAloneStillWorksAndOnlyTheOperatorResto
 
 // TestOwnerProtectBoot_ResendingAnEmptyOwnerWhileNoOwnerIsSetStillSaves: the
 // refusal above is for clearing an owner that is set. In a world with no owner, a
-// whole-form save by an admin resends owner_email empty beside a residual
+// whole-form save by an admin resends owner_email empty beside another
 // setting, and goes through: it changes nothing about the owner.
 func TestOwnerProtectBoot_ResendingAnEmptyOwnerWhileNoOwnerIsSetStillSaves(t *testing.T) {
 	w := bootUnownedWorld(t)
 	require.Empty(t, config.Snapshot().OwnerEmail)
-	rec := w.legacyPut(t, w.session, map[string]any{"owner_email": json.RawMessage(`""`), "protected_paths": []string{"/vault"}})
+	rec := w.legacyPut(t, w.session, map[string]any{"owner_email": json.RawMessage(`""`), "scan_on_startup": true})
 	require.Equal(t, http.StatusOK, rec.Code, "a form save resending an empty owner with no owner set: %s", rec.Body.String())
-	require.JSONEq(t, `["/vault"]`, viewValue(t, "protected_paths"))
+	require.JSONEq(t, `true`, viewValue(t, "scan_on_startup"))
 	require.Empty(t, config.Snapshot().OwnerEmail)
 }
