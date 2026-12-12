@@ -25,6 +25,7 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/matcher"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
@@ -2810,6 +2811,7 @@ func (p *PebbleStore) createBook(book *Book, opts bookCreateOpts) (*Book, error)
 	// stored row to take an object from, and none to lose one from, so
 	// nothing is recorded (the result is always nil here).
 	enforceSeriesInvariant(book, nil)
+	book.Language = langnorm.NormalizePtr(book.Language)
 
 	// The author credit row this create writes (create_book_credits.go).
 	var credits createCredits
@@ -3241,6 +3243,9 @@ func (p *PebbleStore) updateBookLockedMode(id string, book *Book, opts bookWrite
 	if !opts.legacySeries {
 		seriesLost = enforceSeriesInvariant(book, oldBook)
 	}
+	// Language is stored in one spelling (langnorm.Name), so "english", "eng"
+	// and "English" are one language to the filter and the review lane.
+	book.Language = langnorm.NormalizePtr(book.Language)
 	if clearSig {
 		book.BookSigV1, book.BookSigV1Mask, book.BookSigSegments = nil, nil, nil
 		book.BookSigBuiltAt, book.BookSigCoveragePct, book.BookSigVersion = nil, nil, nil
