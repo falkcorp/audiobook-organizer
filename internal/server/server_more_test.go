@@ -18,12 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -315,6 +314,7 @@ func TestImportFileEndpoint(t *testing.T) {
 func TestAddImportPathAutoScan(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
+	asRootsAdmin(t, server)
 
 	importDir := t.TempDir()
 	copyFixtureToDir(t, "test_sample.m4b", importDir)
@@ -361,6 +361,7 @@ func TestAddImportPathAutoScan(t *testing.T) {
 func TestAddImportPathFallbackScan(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
+	asRootsAdmin(t, server)
 
 	importDir := t.TempDir()
 	copyFixtureToDir(t, "test_sample.m4b", importDir)

@@ -16,8 +16,6 @@ const (
 	KeyDedup          = "dedup"
 	KeyEmbeddingStore = "embeddingstore"
 	KeyEventBus       = "eventbus"
-	KeyFilesystem     = "filesystem"
-	KeyImportPath     = "importpath"
 	KeyITunes         = "itunes"
 	KeyMerge          = "merge"
 	KeyMetadataState  = "metadatastate"
