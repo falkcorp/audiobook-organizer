@@ -55,6 +55,10 @@ type classISources struct {
 		Lookup(p coreconfig.Path) (coreconfig.KeyState, bool)
 	}
 	registry *integrations.Registry
+	// rootsConfig is where books' import roots are written (core.library.roots,
+	// ruling R19); nil with no core config, which installs a read-only
+	// service whose adds and removes fail.
+	rootsConfig roots.ConfigStore
 	// secret is a secret's value by name, "" when unset or unreadable; nil
 	// with no core config.
 	secret func(name string) string
@@ -66,8 +70,17 @@ type classISources struct {
 func installClassISources(src classISources) (restore func(), reader *roots.Reader) {
 	var undo []func()
 	if src.scope != nil {
-		reader = roots.NewReader(src.scope, roots.NewScanStore(src.legacy))
+		scans := roots.NewScanStore(src.legacy)
+		reader = roots.NewReader(src.scope, scans)
 		undo = append(undo, libroot.Install(reader.RootDir))
+		// HEAD's import paths are books' import roots (R19): the readers read
+		// them, the scanner records a scan in the rootscan row, and the
+		// import-paths routes add and remove core.library.roots entries.
+		var w *roots.Writer
+		if src.rootsConfig != nil {
+			w = roots.NewWriter(src.rootsConfig)
+		}
+		undo = append(undo, roots.Install(roots.NewService(reader, scans, w, src.scope, config.InternalActor)))
 		undo = append(undo, libroot.InstallMappings(scopeMappings(src.scope)))
 	}
 	if src.config != nil {
@@ -329,4 +342,13 @@ func secretReader(acc interface {
 		}
 		return v.Reveal()
 	}
+}
+
+// rootsConfigOf is acc as the roots writer's store, nil (not a typed nil) when
+// there is no core config.
+func rootsConfigOf(acc roots.ConfigStore) roots.ConfigStore {
+	if acc == nil {
+		return nil
+	}
+	return acc
 }

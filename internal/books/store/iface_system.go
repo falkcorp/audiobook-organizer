@@ -95,16 +95,11 @@ type LifecycleStore interface {
 	Close() error
 }
 
-// ImportPathStore covers managed import path CRUD.
-type ImportPathStore interface {
-	GetAllImportPaths() ([]ImportPath, error)
-	GetImportPathByID(id int) (*ImportPath, error)
-	GetImportPathByPath(path string) (*ImportPath, error)
-	CreateImportPath(path, name string) (*ImportPath, error)
-	UpdateImportPath(id int, importPath *ImportPath) error
-	DeleteImportPath(id int) error
+// BookPathCountStore is what is left of HEAD's ImportPathStore: the count of
+// the books under a path. The import paths themselves are books' import roots
+// (internal/books/roots, ruling R19).
+type BookPathCountStore interface {
 	// CountBooksByPathPrefix returns the total number of books whose FilePath
-	// starts with the given prefix. Used to persist accurate BookCount on
-	// ImportPath after a scan without doing a live count on every read.
+	// starts with the given prefix.
 	CountBooksByPathPrefix(prefix string) (int, error)
 }
