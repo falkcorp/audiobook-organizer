@@ -15,11 +15,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	"github.com/gin-gonic/gin"
 )
@@ -387,11 +387,8 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 				logger.SanitizeLogValue(id))
 		}
 	}
-	if h.publishEvent != nil {
-		h.publishEvent(ctx, plugin.NewEvent(plugin.EventMetadataApplied, id, map[string]any{
-			"source":  resp.Source,
-			"message": resp.Message,
-		}))
+	if h.events != nil {
+		h.events.MetadataApplied(ctx, topics.MetadataAppliedV1{BookID: id, Source: resp.Source, Message: resp.Message})
 	}
 	return resp, nil
 }

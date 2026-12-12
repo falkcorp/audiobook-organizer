@@ -35,7 +35,8 @@
 //   - getFieldStates — wraps *MetadataStateService.LoadMetadataState, whose
 //     return type (map[string]metadataFieldState) is metafetch-private.
 //   - getExternalIDStore — wraps asExternalIDStore(s.Ops()) (server adapter).
-//   - publishEvent — wraps *Server.publishEvent (shared plugin event bus).
+//   - events — books' publisher seam (topics.Publisher; the plugin bus until
+//     the F7-09 flip).
 //
 // As a result package audiobookshandler never imports package server.
 //
@@ -62,6 +63,7 @@ import (
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -69,7 +71,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/querygrammar"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/searchcache"
@@ -158,9 +159,10 @@ type Handler struct {
 	// returning nil when the store does not implement external IDs.
 	getExternalIDStore func() ExternalIDStore
 
-	// publishEvent wraps *Server.publishEvent (the shared plugin event bus), used
-	// by deleteAudiobook.
-	publishEvent func(ctx context.Context, event plugin.Event)
+	// events is books' publisher seam (topics.Publisher), used by
+	// afterBookDeleted. The plugin bus until the F7-09 flip; nil publishes
+	// nothing.
+	events topics.Publisher
 
 	// repairsAccess decides which of a book's change-journal rows the caller
 	// may read (GET /audiobooks/:id/changes and /changelog): a Repairs fixer's
@@ -285,7 +287,7 @@ func New(
 	enrichBook func(book *database.Book) any,
 	getFieldStates func(id string) (any, error),
 	getExternalIDStore func() ExternalIDStore,
-	publishEvent func(ctx context.Context, event plugin.Event),
+	events topics.Publisher,
 ) *Handler {
 	return &Handler{
 		store:                store,
@@ -305,7 +307,7 @@ func New(
 		enrichBook:           enrichBook,
 		getFieldStates:       getFieldStates,
 		getExternalIDStore:   getExternalIDStore,
-		publishEvent:         publishEvent,
+		events:               events,
 	}
 }
 

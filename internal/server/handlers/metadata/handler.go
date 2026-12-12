@@ -26,7 +26,8 @@
 //   - enrichBook — wraps *Server.enrichBookForResponseSingle, whose concrete
 //     return type (enrichedBookResponse) is server-private (surfaced as any).
 //   - isProtectedPath — wraps *Server.isProtectedPath (server_middleware.go).
-//   - publishEvent — wraps *Server.publishEvent (the shared plugin event bus).
+//   - events — books' publisher seam (topics.Publisher; the plugin bus until
+//     the F7-09 flip).
 //
 // As a result package metadatahandler never imports package server.
 //
@@ -39,7 +40,6 @@
 package metadatahandler
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,6 +54,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -63,7 +64,6 @@ import (
 	metadatapkg "github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/gin-gonic/gin"
@@ -113,9 +113,10 @@ type Handler struct {
 	// by handleBulkWriteBack to skip write-back for protected paths.
 	isProtectedPath func(filePath string) bool
 
-	// publishEvent wraps *Server.publishEvent (the shared plugin event bus), used
-	// by applyAudiobookMetadata.
-	publishEvent func(ctx context.Context, event plugin.Event)
+	// events is books' publisher seam (topics.Publisher), used by
+	// applyAudiobookMetadata. The plugin bus until the F7-09 flip; nil
+	// publishes nothing.
+	events topics.Publisher
 
 	// browseSources returns the author-catalog reads the browse search
 	// (Candidates view "Search again") uses. New sets the production
@@ -142,7 +143,7 @@ func New(
 	listCache *cache.Cache[gin.H],
 	enrichBook func(book *database.Book) any,
 	isProtectedPath func(filePath string) bool,
-	publishEvent func(ctx context.Context, event plugin.Event),
+	events topics.Publisher,
 ) *Handler {
 	h := &Handler{
 		store:                store,
@@ -152,7 +153,7 @@ func New(
 		listCache:            listCache,
 		enrichBook:           enrichBook,
 		isProtectedPath:      isProtectedPath,
-		publishEvent:         publishEvent,
+		events:               events,
 	}
 	h.browseSources = h.defaultBrowseSources
 	return h

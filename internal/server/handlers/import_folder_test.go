@@ -21,10 +21,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
@@ -45,13 +45,18 @@ func (f *fakeFolderImporter) ImportFolder(_ context.Context, req *importer.Impor
 	return f.resp, nil
 }
 
-type recordingPublisher struct{ events []plugin.Event }
+// recordingPublisher records each book.imported payload. The embedded nil
+// Publisher panics on any other topic, which this handler never publishes.
+type recordingPublisher struct {
+	topics.Publisher
+	events []topics.BookImportedV1
+}
 
-func (p *recordingPublisher) Publish(_ context.Context, e plugin.Event) {
+func (p *recordingPublisher) BookImported(_ context.Context, e topics.BookImportedV1) {
 	p.events = append(p.events, e)
 }
 
-func doImportFolder(t *testing.T, imp *fakeFolderImporter, pub handlers.EventPublisher, body string) *httptest.ResponseRecorder {
+func doImportFolder(t *testing.T, imp *fakeFolderImporter, pub topics.Publisher, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	return doImportFolderOrganizing(t, imp, pub, nil, "/library", nil, body)
 }
@@ -72,7 +77,7 @@ func (e *orgEnqueuer) EnqueueOp(_ context.Context, defID string, params any, _ .
 
 // doImportFolderOrganizing is doImportFolder with the organize wiring spelled
 // out. enq is a typed-nil-safe parameter: pass nil for "no registry".
-func doImportFolderOrganizing(t *testing.T, imp *fakeFolderImporter, pub handlers.EventPublisher, enq *orgEnqueuer, rootDir string, autoOrganize func() bool, body string) *httptest.ResponseRecorder {
+func doImportFolderOrganizing(t *testing.T, imp *fakeFolderImporter, pub topics.Publisher, enq *orgEnqueuer, rootDir string, autoOrganize func() bool, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	return doImportFolderAs(t, imp, pub, enq, rootDir, autoOrganize, holdsAll, body)
 }
@@ -87,7 +92,7 @@ func holdsOnly(held ...auth.Permission) handlers.PermissionHolds {
 
 // doImportFolderAs is doImportFolderOrganizing for a caller whose permissions
 // are decided by holds.
-func doImportFolderAs(t *testing.T, imp *fakeFolderImporter, pub handlers.EventPublisher, enq *orgEnqueuer, rootDir string, autoOrganize func() bool, holds handlers.PermissionHolds, body string) *httptest.ResponseRecorder {
+func doImportFolderAs(t *testing.T, imp *fakeFolderImporter, pub topics.Publisher, enq *orgEnqueuer, rootDir string, autoOrganize func() bool, holds handlers.PermissionHolds, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -130,6 +135,9 @@ func TestImportFolderHandler_CreatedBodyAndEvent(t *testing.T) {
 	}
 	if len(pub.events) != 1 {
 		t.Fatalf("want one book-imported event, got %d", len(pub.events))
+	}
+	if want := (topics.BookImportedV1{BookID: imp.resp.ID, Source: "import-folder", FilePath: imp.resp.FolderPath}); pub.events[0] != want {
+		t.Errorf("event = %+v, want %+v", pub.events[0], want)
 	}
 }
 

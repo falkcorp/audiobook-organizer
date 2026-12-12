@@ -6,7 +6,6 @@
 package audiobookshandler_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -17,7 +16,6 @@ import (
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
 	audiobooksmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks/mocks"
 )
@@ -86,7 +84,7 @@ func realUpdateHandler(store *database.PebbleStore, svc *audiobooksmocks.MockAud
 		func(string) bool { return true }, // protected path: no file write-back
 		func(b *database.Book) any { return b },
 		nil, nil,
-		func(context.Context, plugin.Event) {},
+		nil,
 	)
 
 }

@@ -187,7 +187,6 @@ packages:
       MetadataCacheBookStore:
       MetadataCacheFetchService:
       FileIOPool:
-      EventPublisher:
       OrganizePreviewServicer:
       OrganizeServicer:
       FilesystemBrowser:
