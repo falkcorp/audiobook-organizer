@@ -182,13 +182,20 @@ func durability(o *pebble.WriteOptions) storage.Durability {
 
 // write stages fn into a one-off batch and commits it with o's durability.
 func (l *legacyBackend) write(o *pebble.WriteOptions, fn func(b *storage.Batch) error) error {
-	b := l.r.NewBatch()
-	defer func() { _ = b.Close() }()
-	if err := fn(b); err != nil {
-		return legacyErr(err)
-	}
-	n := b.Count()
-	if err := b.Commit(context.Background(), durability(o)); err != nil {
+	// fn stages the whole write into a fresh batch each attempt, so a
+	// storage.ErrConflict (only an index stager's marks carry a precondition,
+	// index_stage.go) is retried with the write staged again.
+	var n int
+	err := storage.RetryOnConflict(context.Background(), indexCommitAttempts, func(ctx context.Context) error {
+		b := l.r.NewBatch()
+		defer func() { _ = b.Close() }()
+		if err := fn(b); err != nil {
+			return err
+		}
+		n = b.Count()
+		return b.Commit(ctx, durability(o))
+	})
+	if err != nil {
 		return legacyErr(err)
 	}
 	if n > 0 {

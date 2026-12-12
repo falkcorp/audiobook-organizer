@@ -1136,6 +1136,12 @@ type GatedBatch struct {
 	// indexErr is a stager failure, which fails every later Commit too.
 	stager      IndexStager
 	indexWrites []IndexWrite
+	// indexOps are the batch's writes with their values, kept while it has a
+	// stager, and newLB builds a fresh core batch: a Commit the stager's marks
+	// made conflict (storage.ErrConflict) is replayed into a new batch with
+	// fresh marks (commitReplaying).
+	indexOps    []batchOp
+	newLB       func() *storage.Batch
 	indexStaged bool
 	indexErr    error
 }
@@ -1150,7 +1156,7 @@ var traceBatchWrites atomic.Int32
 
 // newCoreBatch wraps a core batch of d's, traced when traceBatchWrites is set.
 func (d *GatedDB) newCoreBatch(lb *storage.Batch, indexed bool) *GatedBatch {
-	b := &GatedBatch{lb: lb, indexed: indexed, gate: d.gate, commits: &d.lr.commits, watch: &d.verdict, stager: d.index.load()}
+	b := &GatedBatch{lb: lb, indexed: indexed, gate: d.gate, commits: &d.lr.commits, watch: &d.verdict, stager: d.index.load(), newLB: d.lr.r.NewBatch}
 	if traceBatchWrites.Load() > 0 {
 		b.trace = &[]batchOp{}
 	}
@@ -1180,7 +1186,7 @@ func (b *GatedBatch) Commit(o *pebble.WriteOptions) error {
 			return err
 		}
 		n := b.lb.Count()
-		if err := b.lb.Commit(context.Background(), durability(o)); err != nil {
+		if err := b.commitReplaying(durability(o)); err != nil {
 			return legacyErr(err)
 		}
 		if n > 0 {
@@ -1189,6 +1195,54 @@ func (b *GatedBatch) Commit(o *pebble.WriteOptions) error {
 		return nil
 	}
 	return b.b.Commit(o)
+}
+
+// indexCommitAttempts bounds commitReplaying: the first commit and its
+// replays.
+const indexCommitAttempts = 8
+
+// commitReplaying commits the core batch. Without a stager, or when the
+// stager staged nothing, it is one Commit. With one, a storage.ErrConflict
+// can only come from the stager's marks (index.MarkDirty is a
+// read-modify-write under a precondition; books' own writes are blind), so
+// the batch's writes are replayed, as staged, into a fresh core batch with
+// fresh marks and committed again (storage.RetryOnConflict). Replaying the
+// recorded values is exactly what the first Commit would have written: no
+// read is repeated, so the write is the caller's, never recomputed.
+func (b *GatedBatch) commitReplaying(d storage.Durability) error {
+	if b.stager == nil || len(b.indexWrites) == 0 {
+		return b.lb.Commit(context.Background(), d)
+	}
+	first := true
+	return storage.RetryOnConflict(context.Background(), indexCommitAttempts, func(ctx context.Context) error {
+		if first {
+			first = false
+			return b.lb.Commit(ctx, d)
+		}
+		nb := b.newLB()
+		for _, op := range b.indexOps {
+			var err error
+			switch op.kind {
+			case batchOpSet:
+				err = nb.Set(op.key, op.value)
+			case batchOpDelete:
+				err = nb.Delete(op.key)
+			case batchOpDeleteRange:
+				err = stageClaimedDeleteRange(nb, op.key, op.value)
+			}
+			if err != nil {
+				_ = nb.Close()
+				return err
+			}
+		}
+		if err := b.stager.StageIndex(ctx, nb, b.indexWrites); err != nil {
+			_ = nb.Close()
+			return err
+		}
+		_ = b.lb.Close()
+		b.lb = nb
+		return nb.Commit(ctx, d)
+	})
 }
 
 // Get reads key through an indexed batch: the batch's own writes over the

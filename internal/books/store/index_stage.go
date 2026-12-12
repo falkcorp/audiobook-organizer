@@ -117,6 +117,10 @@ func (d *GatedDB) SetIndexStager(s IndexStager) error {
 // stageOne wraps a one-write core batch's staging function (GatedDB.Set,
 // Delete, DeleteRange) so the installed stager, if any, stages that write's
 // marks into the same batch after it.
+//
+// legacyBackend.write rebuilds the one-write batch on every attempt, so a
+// conflict of the stager's marks is retried there (storage.RetryOnConflict)
+// with fresh marks.
 func (d *GatedDB) stageOne(w IndexWrite, fn func(b *storage.Batch) error) func(b *storage.Batch) error {
 	s := d.index.load()
 	if s == nil {
@@ -136,6 +140,7 @@ func (b *GatedBatch) noteIndexWrite(kind uint8, key, end []byte) {
 	if b.stager == nil {
 		return
 	}
+	appendOp(&b.indexOps, kind, key, end)
 	w := IndexWrite{Key: append([]byte(nil), key...)}
 	switch kind {
 	case batchOpSet:
