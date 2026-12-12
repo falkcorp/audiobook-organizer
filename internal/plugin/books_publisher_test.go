@@ -60,7 +60,7 @@ func TestBooksPublisher_HEADShapes(t *testing.T) {
 		{
 			name: "metadata applied, empty message still sent",
 			publish: func(ctx context.Context, p topics.Publisher) {
-				p.MetadataApplied(ctx, topics.MetadataAppliedV1{BookID: "b4", Source: "audible"})
+				p.MetadataAppliedEvent(ctx, topics.MetadataAppliedV1{BookID: "b4", Source: "audible"})
 			},
 			typ: EventMetadataApplied, bookID: "b4",
 			data: map[string]any{"source": "audible", "message": ""},
@@ -153,7 +153,7 @@ func TestBooksPublisher_NilBus(t *testing.T) {
 	require.NotPanics(t, func() {
 		p.BookImported(ctx, topics.BookImportedV1{BookID: "b"})
 		p.BookDeleted(ctx, topics.BookDeletedV1{BookID: "b"})
-		p.MetadataApplied(ctx, topics.MetadataAppliedV1{BookID: "b"})
+		p.MetadataAppliedEvent(ctx, topics.MetadataAppliedV1{BookID: "b"})
 		p.FileOrganized(ctx, topics.FileOrganizedV1{BookID: "b"})
 		p.DedupMerged(ctx, topics.DedupMergedV1{EntityAID: "b"})
 		p.BookQuarantined(ctx, topics.BookQuarantinedV1{BookID: "b"})
