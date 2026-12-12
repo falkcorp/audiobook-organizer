@@ -3,7 +3,8 @@
 
 ### Changed
 
-- CI: the U1 Woodpecker fixture pipeline (`.woodpecker/fixtures-pr.yaml`) no
-  longer starts on pull requests; it runs only when started by hand. U1 is
-  often napped or powered off for fan noise, and automatic runs queued up
-  behind it.
+- CI: the Woodpecker fixture pipeline (`.woodpecker/fixtures-pr.yaml`) no
+  longer starts on pull requests and no longer runs on U1. It runs only when
+  started by hand with `RUN_FIXTURES=1`, on whichever Mac agent has a free
+  slot. U1 is often napped or powered off for fan noise, and automatic runs
+  queued up behind it.
