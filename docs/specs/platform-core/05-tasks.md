@@ -419,7 +419,7 @@ func (ic *ItemRC) LockRefs(refs ...entity.Ref) (release func(), err error) // 5T
 |---|---|---|
 | Worker shape | Fixed set of `min(par.Workers(), len)` goroutines (started with `wg.Go`) pulling the next index from an atomic cursor; no goroutine per item | `run_items.go:335-358` spawns per item |
 | Cancellation | Each worker checks `ctx.Err()` **before taking** an index and **again before calling** `fn`; once the run ctx is done no new `fn` starts. Items never started count `NotStarted`. In-flight items see their ctx canceled with the run's cause | `run_items.go:336-345` random `select`; the per-op guard in `docs/decisions/2026-10-31-lsh-backfill-cancel-guard.md` becomes unnecessary |
-| Pause | Workers park on the **executor's** pause gate reached through `rc`, before the item clock starts | global `pause_gate.go:197-199` |
+| Pause | Workers park on the **executor's** pause gate reached through `rc`, before the item clock starts; in a run of a kind the pause does not hold (below) they pass it at once | global `pause_gate.go:197-199` |
 | Partitions | With `PartitionBy`, a worker takes a whole partition from the cursor and runs its items one at a time, in item order, each through the item path of the rows above and below (pause gate, ref locks, CPU slot, its own `ItemTimeout` clock, `Skip`, counts); distinct keys run in parallel. `RunSeq` refuses it (a stream cannot be grouped before it ends). A Batch's `PartitionBy` and a Fixer apply's are this option (the Fixer's alongside `Row.Subjects` as `ExclusiveRefs`) | the executor's first cut ran a partition as one item, so `ItemTimeout` timed the whole partition (F2-03) |
 | Exclusion | With `ExclusiveRefs`, the worker takes the executor's keyed ref locks for the item (sorted, all-or-wait, cancellable) after the pause gate and before the item clock; items whose ref sets overlap therefore never run concurrently, in this run or against any other run locking the same refs. Fixer apply does the same with `Row.Subjects` (COR-7: a season pack and an overlapping single episode cannot import into one slot at once) | `PartitionBy` alone takes one key per item |
 | Label | `Label(item)` is called in the worker before `fn` for "current item"; progress text is rendered by core from atomic counters (`done/total`, counters), never by the caller | `run_items.go:45-54,268` race; the CLAUDE.md note about `Label` closures becomes structurally impossible except via deliberately captured mutable state, which `-race` in `coretest` catches |
@@ -431,6 +431,22 @@ func (ic *ItemRC) LockRefs(refs ...entity.Ref) (release func(), err error) // 5T
 | Watermark | Contiguous-completion prefix (v2 `completionTracker`, `run_items.go:114-137`) checkpointed via `rc.Checkpoint` under `Watermark` name, serialised; restored automatically on resume; failed items never advance it | caller-wired `ResumeFrom`/`CheckpointStateFn` |
 | Liveness | Every completed item touches liveness; the watchdog never kills a progressing loop | — |
 | Stand-down hold | If the run holds a stand-down (5T.3.7), each item renews it and a lost hold fails the item before its write | `run_items.go:263-267` |
+
+**What the operator pause holds (F7-09 ruling R24).** `Pause` holds every kind at dispatch (the run stays
+`queued` with the deferral `paused`) and parks every item of a running run at the item gate, with two
+exceptions: a derived index's build, the kind `<module>.derived.<name>.build` of 05-storage §5S.3.9, and
+core's full-text rebuild `core.index.rebuild` (05-storage §5S.3.8). Those run while the executor is
+paused, items and all. They are system upkeep that readiness and search wait on (books' memdb warmup is
+its derived build, so `/health` waits on it), and HEAD ran that work outside its task system (memdb
+warmed at open, the search backfill was a goroutine), so it ran on a paused install; holding it would boot
+a paused store not-ready until an operator unpaused. The pause is for user-facing jobs, and those are
+still held. The set is the executor's `Options.RunWhilePaused`, which the kernel fills from the
+registrations (every enabled module's registered build kind, and `core.index.rebuild` when the index
+engine is built), never by matching a kind's name, so a module cannot exempt an ordinary kind by naming it
+like a build; `executor.New` refuses an entry that names no registered kind. Tests:
+`TestPausedExecutor_RunsDerivedBuildAndRebuild_HoldsOrdinaryKind`,
+`TestNew_RunWhilePausedRefusesAnUnregisteredKind` (executor), `TestDerivedBuildRunsOnAPausedExecutor`
+(kernel).
 
 `guards.RunItemsDeclareParallelism(t, pkgs...)` (03 R7's guard; package `core/archtest/guards`) replaces
 `internal/plugins/runitems_concurrency_lint_test.go`. For the parallelism argument of

@@ -394,6 +394,7 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 		Lanes:               k.moduleLanes(),
 		ChangeSinks:         k.moduleSinks(),
 		OnTerminal:          k.derivedOnTerminal(k.derivedBuildsByKind()),
+		RunWhilePaused:      k.derivedRunWhilePaused(),
 		Catalog:             cat,
 		Principal:           taskhttp.Principal,
 		WindowMembers: func(window string) []tasks.Kind {

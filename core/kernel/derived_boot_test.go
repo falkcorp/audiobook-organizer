@@ -7,11 +7,13 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/falkcorp/mediacore/httpapi"
+	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
@@ -140,4 +142,53 @@ func TestDerivedIndexRebuildTriggers_Boot(t *testing.T) {
 			t.Fatalf("Run: %v", err)
 		}
 	})
+}
+
+// TestDerivedBuildRunsOnAPausedExecutor (F7-09 ruling R24): a pause marker
+// left in the store (the R0 corpus carries one) does not hold step (3a)'s owed
+// derived build, which readiness waits on. The executor's RunWhilePaused is
+// the registered build kinds plus core.index.rebuild when the index engine is
+// built, read from the registrations.
+func TestDerivedBuildRunsOnAPausedExecutor(t *testing.T) {
+	signal := []storage.DerivedIndex{{Name: "signal", Version: "1"}}
+	ledger := []tasks.Kind{"alfred.derived.signal.build"}
+	p := &derivedProbe{}
+	reg := func(r *module.Registrar) { r.DerivedIndex("signal", p.hooks(), p.build("alfred", "signal")) }
+	h, cfg := derivedHost(t, signal, ledger, reg)
+	rec := &recorder{}
+	cfg.Notifier = notifier{rec}
+	cfg.Listen = func(httpapi.ListenOptions, http.Handler, *slog.Logger) (Server, error) {
+		return &fakeServer{rec: rec, stopped: make(chan struct{})}, nil
+	}
+	cfg.Exit = func(int) {}
+	withCore(&cfg, "core.http.listen", "127.0.0.1:0")
+	k := h.mustBoot(cfg)
+
+	got := k.derivedRunWhilePaused()
+	if k.index == nil {
+		t.Fatal("the integrations host built no index engine; core.index.rebuild is not registered")
+	}
+	want := []tasks.Kind{"alfred.derived.signal.build", bleveindex.RebuildKind}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("derivedRunWhilePaused = %v, want %v", got, want)
+	}
+
+	if err := k.tasks.exec.PauseAs("r2corpus: paused executor", tasks.Actor{System: "test"}); err != nil {
+		t.Fatalf("PauseAs: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- k.Run(ctx) }()
+	pollFor(t, func() bool {
+		r, found, err := k.store.db.DerivedRecord(context.Background(), "alfred", "signal")
+		return err == nil && found && r.State == storage.DerivedReady
+	}, "the paused executor never ran the owed derived build")
+	if _, paused, err := k.tasks.exec.PauseState(context.Background()); err != nil || !paused {
+		t.Errorf("PauseState = %v, %v; want still paused (the build ran under the pause)", paused, err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
+	}
 }
