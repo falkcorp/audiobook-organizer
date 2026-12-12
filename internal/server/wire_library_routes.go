@@ -59,8 +59,9 @@ func (s *Server) wireLibraryRoutes(
 	protected.POST("/dedup/split-book-candidates/bulk-merge", s.perm(auth.PermLibraryEditMetadata), splitBookH.BulkMergeSplitBookCandidates)
 
 	// Filesystem + import paths
-	protected.GET("/filesystem/home", s.perm(auth.PermSettingsManage), filesystemH.GetHomeDirectory)
-	protected.GET("/filesystem/browse", s.perm(auth.PermSettingsManage), filesystemH.BrowseFilesystem)
+	// The directory picker is core's GET /api/core/v1/library/browse
+	// (rbac.OperatorRequirement()); HEAD's /filesystem/browse and
+	// /filesystem/home are deleted with fileops' browse service (F7-09, R20).
 	protected.POST("/filesystem/exclude", s.perm(auth.PermSettingsManage), filesystemH.CreateExclusion)
 	protected.DELETE("/filesystem/exclude", s.perm(auth.PermSettingsManage), filesystemH.RemoveExclusion)
 	protected.GET("/import-paths", s.perm(auth.PermSettingsManage), filesystemH.ListImportPaths)

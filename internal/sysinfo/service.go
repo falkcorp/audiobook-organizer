@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
@@ -20,7 +22,6 @@ import (
 // pure pass-through of database.* embeds — 45 methods, none of them declared
 // here and almost none of them used.
 type SystemServiceStore interface {
-	GetAllImportPaths() ([]database.ImportPath, error)
 	GetDashboardStats() (*database.DashboardStats, error)
 	GetOperationLogs(operationID string) ([]database.OperationLog, error)
 	ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error)
@@ -114,7 +115,7 @@ func MergeRecent(v2, core []database.Operation) []database.Operation {
 }
 
 // LibrarySizesFn computes library and import-path disk usage.
-type LibrarySizesFn func(rootDir string, importFolders []database.ImportPath) (librarySize, importSize int64)
+type LibrarySizesFn func(rootDir string, importFolders []roots.ImportRoot) (librarySize, importSize int64)
 
 type SystemService struct {
 	db         SystemServiceStore
@@ -129,7 +130,7 @@ type SystemService struct {
 // implementation is used (both sizes returned as 0).
 func NewSystemService(db SystemServiceStore, version string, libSizesFn LibrarySizesFn) *SystemService {
 	if libSizesFn == nil {
-		libSizesFn = func(_ string, _ []database.ImportPath) (int64, int64) { return 0, 0 }
+		libSizesFn = func(_ string, _ []roots.ImportRoot) (int64, int64) { return 0, 0 }
 	}
 	return &SystemService{
 		db:         db,
@@ -215,9 +216,9 @@ func (ss *SystemService) CollectSystemStatus(mayRead OperationReadCheck) (*Syste
 		return nil, fmt.Errorf("database not initialized")
 	}
 
-	importFolders, err := ss.db.GetAllImportPaths()
+	importFolders, err := roots.Installed().List(context.Background())
 	if err != nil {
-		importFolders = []database.ImportPath{}
+		importFolders = []roots.ImportRoot{}
 	}
 
 	rootDir := libroot.Dir()

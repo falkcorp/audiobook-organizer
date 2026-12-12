@@ -32,6 +32,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -288,13 +289,6 @@ func (mss *metadataStateSvc) recordChange(bookID, field, changeType, source stri
 
 // --- path helpers -----------------------------------------------------------
 
-// importPathLister is the narrow slice isProtectedPath needs from any
-// store: just GetAllImportPaths. Both database.Store and the audiobook
-// service's narrower audiobookStore satisfy it.
-type importPathLister interface {
-	GetAllImportPaths() ([]database.ImportPath, error)
-}
-
 // importPathCacheTTLForHelper controls how long cachedImportPathsForHelper
 // reuses a previously fetched import-path list before re-querying the
 // store. Import paths change extremely infrequently (an admin action via
@@ -305,19 +299,19 @@ var importPathCacheTTLForHelper = 5 * time.Second
 
 var (
 	importPathCacheForHelperMu sync.Mutex
-	importPathCacheForHelper   []database.ImportPath
+	importPathCacheForHelper   []roots.ImportRoot
 	importPathCacheForHelperAt time.Time
 )
 
-// cachedImportPathsForHelper returns store.GetAllImportPaths(), reusing the
+// cachedImportPathsForHelper returns books' import roots (roots.Installed()), reusing the
 // previous result if it was fetched within importPathCacheTTLForHelper.
-func cachedImportPathsForHelper(store importPathLister) ([]database.ImportPath, error) {
+func cachedImportPathsForHelper() ([]roots.ImportRoot, error) {
 	importPathCacheForHelperMu.Lock()
 	defer importPathCacheForHelperMu.Unlock()
 	if time.Since(importPathCacheForHelperAt) < importPathCacheTTLForHelper {
 		return importPathCacheForHelper, nil
 	}
-	paths, err := store.GetAllImportPaths()
+	paths, err := roots.Installed().List(context.Background())
 	if err != nil {
 		return nil, err
 	}
@@ -331,11 +325,10 @@ func cachedImportPathsForHelper(store importPathLister) ([]database.ImportPath, 
 var protectedPathLog = logger.New("audiobooks.protected-path")
 
 // isProtectedPath returns true if filePath is under a configured import
-// path, an iTunes library path, or another protected location. Takes an
-// explicit importPathLister so callers thread their own database
-// reference rather than reaching for the package global
-// (SERVER-GLOBAL-STORE-AUDIT phase 6). Pass nil to skip the import-path
-// check; the iTunes / .failed checks still apply. A path is tested as spelled
+// path, an iTunes library path, or another protected location. The import
+// paths are books' import roots (roots.Installed(), ruling R19); the store
+// parameter that threaded a database reference here went with the store's
+// import-path CRUD. A path is tested as spelled
 // and with its symlinks resolved (pathutil.UnderProtectedPath), and one whose
 // symlinks cannot be resolved counts as protected.
 //
@@ -343,8 +336,8 @@ var protectedPathLog = logger.New("audiobooks.protected-path")
 // which is right for the callers that only decide whether to touch a file's
 // tags or show it in a preview and wrong for one that deletes: those use
 // protectedPathChecked, which reports the failed read instead.
-func isProtectedPath(store importPathLister, filePath string) bool {
-	protected, _ := protectedPathChecked(store, filePath)
+func isProtectedPath(filePath string) bool {
+	protected, _ := protectedPathChecked(filePath)
 	return protected
 }
 
@@ -368,8 +361,8 @@ var errProtectedPathUnresolved = errors.New("symlinks of the path cannot be reso
 // deletes (planPurgePathIn) keeps the file rather than reading it as a protected
 // path it is done with: held in the trash for a retry when the failure may pass,
 // purged with the file left in place when it is a link cycle.
-func protectedPathChecked(store importPathLister, filePath string) (protected bool, err error) {
-	return protectedPathCheckedWith(store, filePath, pathutil.UnderProtectedPath, cachedImportPathsForHelper)
+func protectedPathChecked(filePath string) (protected bool, err error) {
+	return protectedPathCheckedWith(filePath, pathutil.UnderProtectedPath, cachedImportPathsForHelper)
 }
 
 // protectedPathCheckedFresh is protectedPathChecked with nothing reused, for the
@@ -382,47 +375,43 @@ func protectedPathChecked(store importPathLister, filePath string) (protected bo
 // tag writes, previews and organize, which run in whole-library loops, wrong for a
 // deletion, where a stale "not protected" is the answer that loses a file. An
 // unreadable list is reported in err exactly as protectedPathChecked does.
-func protectedPathCheckedFresh(store importPathLister, filePath string) (protected bool, err error) {
-	return protectedPathCheckedWith(store, filePath, pathutil.UnderProtectedPathUncached, importPathsFromStore)
+func protectedPathCheckedFresh(filePath string) (protected bool, err error) {
+	return protectedPathCheckedWith(filePath, pathutil.UnderProtectedPathUncached, importPathsFresh)
 }
 
-// importPathsFromStore reads the import paths from the store itself.
-func importPathsFromStore(store importPathLister) ([]database.ImportPath, error) {
-	return store.GetAllImportPaths()
+// importPathsFresh reads books' import roots with no cache.
+func importPathsFresh() ([]roots.ImportRoot, error) {
+	return roots.Installed().List(context.Background())
 }
 
 // protectedPathCheckedWith is the shared body: underProtectedPath says whether the
 // path is under the roots (cached or fresh folder resolution) and listImportPaths
 // where the import paths come from (cached or fresh).
 func protectedPathCheckedWith(
-	store importPathLister,
 	filePath string,
 	underProtectedPath func(string, []string) (bool, error),
-	listImportPaths func(importPathLister) ([]database.ImportPath, error),
+	listImportPaths func() ([]roots.ImportRoot, error),
 ) (protected bool, err error) {
-	var roots []string
-	if store != nil {
-		importPaths, lerr := listImportPaths(store)
-		if lerr != nil {
-			err = lerr
-		} else {
-			for _, ip := range importPaths {
-				roots = append(roots, ip.Path)
-			}
+	var dirs []string
+	if importPaths, lerr := listImportPaths(); lerr != nil {
+		err = lerr
+	} else {
+		for _, ip := range importPaths {
+			dirs = append(dirs, ip.Path)
 		}
 	}
 	if config.AppConfig.ITunes.LibraryReadPath != "" {
-		roots = append(roots, filepath.Dir(config.AppConfig.ITunes.LibraryReadPath))
+		dirs = append(dirs, filepath.Dir(config.AppConfig.ITunes.LibraryReadPath))
 	}
 	if config.AppConfig.ITunes.LibraryITLPath != "" {
-		roots = append(roots, filepath.Dir(config.AppConfig.ITunes.LibraryITLPath))
+		dirs = append(dirs, filepath.Dir(config.AppConfig.ITunes.LibraryITLPath))
 	}
 
 	// The path as spelled and with its symlinks resolved (and the folders
 	// likewise): a path reached through a link into an iTunes or import folder is
 	// the same file. Until 2026-10-29 only the spelled path was tested, so such a
 	// file could be purged. A path that cannot be resolved is protected.
-	under, perr := underProtectedPath(filePath, roots)
+	under, perr := underProtectedPath(filePath, dirs)
 	if perr != nil {
 		if pathutil.ShouldLogProtectedPathError(perr) {
 			protectedPathLog.Warn("treating path as protected: cannot resolve its symlinks: path=%s error=%s",

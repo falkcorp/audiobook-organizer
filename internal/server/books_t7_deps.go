@@ -297,10 +297,6 @@ func (w *booksT7Writer) voidCtx(ctx context.Context, method string, call func())
 	}
 }
 
-func (r booksT7Reads) GetAllImportPaths() ([]database.ImportPath, error) {
-	return r.s.Ops().GetAllImportPaths()
-}
-
 func (r booksT7Reads) RunPurgePreview(ctx context.Context, opts audiobooks.PurgeOptions) (*audiobooks.PurgeResult, error) {
 	if r.s.audiobookService == nil {
 		return nil, fmt.Errorf("%s: audiobook service not initialized", purgeSoftDeletedOpID)
@@ -314,10 +310,6 @@ func (r booksT7Reads) DedupAvailable() bool {
 
 func (r booksT7Reads) GetBookByFilePath(path string) (*database.Book, error) {
 	return r.folderAutoScan().GetBookByFilePath(path)
-}
-
-func (r booksT7Reads) GetImportPathByID(id int) (*database.ImportPath, error) {
-	return r.folderAutoScan().GetImportPathByID(id)
 }
 
 func (r booksT7Reads) ScanFolder(ctx context.Context, folderPath string, workers int, scanLog logger.Logger) ([]scanner.Book, error) {
@@ -571,8 +563,8 @@ func (w *booksT7Writer) ProcessScanned(ctx context.Context, books []scanner.Book
 	return w.gate.Err(ctx, "ProcessScanned", w.subject(), func() error { return w.folderAutoScan().ProcessScanned(ctx, books, workers, scanLog, onWarn) })
 }
 
-func (w *booksT7Writer) UpdateImportPath(id int, path *database.ImportPath) error {
-	return w.gate.Err(context.Background(), "UpdateImportPath", w.subject(), func() error { return w.folderAutoScan().UpdateImportPath(id, path) })
+func (w *booksT7Writer) RecordImportScan(ctx context.Context, n, bookCount int, at time.Time) error {
+	return w.gate.Err(ctx, "RecordImportScan", w.subject(), func() error { return w.folderAutoScan().RecordImportScan(ctx, n, bookCount, at) })
 }
 
 func (w *booksT7Writer) PerformScan(ctx context.Context, req *scanner.ScanRequest, log logger.Logger) error {

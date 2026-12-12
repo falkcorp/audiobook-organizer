@@ -140,7 +140,6 @@ type FolderMemo struct {
 // import paths.
 type FolderMemoStore interface {
 	database.BookDirLister
-	ImportPathReader
 }
 
 // memoKey keys one listing: a folder's direct children, or (wrapped) the
@@ -582,8 +581,8 @@ func (j *titleJudge) importRoots() map[string]bool {
 		j.rootsLoaded = true
 		// A failed read is logged inside; the row is then judged with no
 		// import roots, as a cold failure on the memo path is.
-		if roots, _, ok := readImportRoots(j.files); ok {
-			j.roots = roots
+		if set, _, ok := readImportRoots(j.files); ok {
+			j.roots = set
 		}
 	}
 	return j.roots

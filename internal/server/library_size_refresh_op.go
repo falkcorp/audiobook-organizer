@@ -18,7 +18,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
@@ -26,26 +26,18 @@ import (
 // librarySizeRefreshOpID is the HEAD def ID; the native kind is "books." plus it.
 const librarySizeRefreshOpID = "library.size-refresh"
 
-// librarySizeRefreshStore is the one store read the size refresh makes.
-type librarySizeRefreshStore interface {
-	GetAllImportPaths() ([]database.ImportPath, error)
-}
-
 // librarySizeRefreshEnv is what the shared core takes from its shell (rule R2,
-// R10): the run's hooks and the store it reads.
+// R10): the run's hooks. It reads no store: the roots it walks are the
+// library root and books' import roots (roots.Installed(), ruling R19).
 type librarySizeRefreshEnv struct {
 	t7Env
-	Store librarySizeRefreshStore
 }
 
 // librarySizeRefreshCore is the body of the op, shared by HEAD's shell and the
 // native kind. It invalidates the package-level size cache and then calls
 // calculateLibrarySizes to repopulate it from a fresh filesystem walk.
 func librarySizeRefreshCore(_ context.Context, env librarySizeRefreshEnv) error {
-	if env.Store == nil {
-		return fmt.Errorf("%s: database not initialized", librarySizeRefreshOpID)
-	}
-	folders, err := env.Store.GetAllImportPaths()
+	folders, err := roots.Installed().List(context.Background())
 	if err != nil {
 		return err
 	}
@@ -95,9 +87,6 @@ func (s *Server) librarySizeRefreshDef() opsregistry.OperationDef {
 		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead},
 		Run: func(ctx context.Context, _ json.RawMessage, reporter opsregistry.Reporter) error {
 			env := librarySizeRefreshEnv{t7Env: t7HeadEnv(reporter, true)}
-			if store := s.Ops(); store != nil {
-				env.Store = store
-			}
 			return librarySizeRefreshCore(ctx, env)
 		},
 	}
@@ -121,9 +110,6 @@ func (s *Server) librarySizeRefreshNative(deps t7Deps, sched func(tasks.Kind) *t
 		Common: c,
 		Run: func(rc *tasks.RC, _ json.RawMessage) (struct{}, error) {
 			env := librarySizeRefreshEnv{t7Env: t7NativeEnv(rc)}
-			if deps.Store != nil {
-				env.Store = deps.Store
-			}
 			return struct{}{}, librarySizeRefreshCore(rc.Context(), env)
 		},
 	})

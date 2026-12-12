@@ -123,7 +123,6 @@ type t6g3ConfigReader interface {
 
 // t6g3ImportPathReader is the import-path read.
 type t6g3ImportPathReader interface {
-	GetAllImportPaths() ([]database.ImportPath, error)
 }
 
 // t6g3PreferenceReader is the user-preference read.

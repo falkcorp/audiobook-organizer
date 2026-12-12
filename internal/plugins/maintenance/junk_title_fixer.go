@@ -24,6 +24,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -366,7 +367,7 @@ func (f *junkTitleFixer) buildJunkIndexSnapshotVia(st FixerStores) (*junkIndex, 
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("GetAllSeries: %w", err)
 	}
-	imports, err := store.GetAllImportPaths()
+	imports, err := roots.Installed().List(context.Background())
 	if err != nil {
 		// Fail closed: without the roots the path-segment refusal is blind.
 		return nil, nil, nil, fmt.Errorf("GetAllImportPaths: %w", err)

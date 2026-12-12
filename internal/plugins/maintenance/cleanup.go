@@ -16,6 +16,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -378,7 +379,7 @@ type transcodeTempCleanupResult struct {
 
 // runTranscodeTempCleanupCore is the shared body of both shells.
 func runTranscodeTempCleanupCore(ctx context.Context, env transcodeTempCleanupEnv) (transcodeTempCleanupResult, error) {
-	paths, err := env.Store.GetAllImportPaths()
+	paths, err := roots.Installed().List(context.Background())
 	if err != nil {
 		return transcodeTempCleanupResult{}, fmt.Errorf("list import paths: %w", err)
 	}

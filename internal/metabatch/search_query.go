@@ -302,7 +302,6 @@ type SearchQueryReader interface {
 	BookFilesGetter
 	database.BookAuthorReader
 	database.BookDirLister
-	ImportPathReader
 	authority.Reader
 }
 

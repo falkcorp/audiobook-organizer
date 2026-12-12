@@ -23,7 +23,6 @@ type OrganizePreviewService = organizer.PreviewService
 // this package binds into it by closure.
 type organizePreviewStore interface {
 	organizer.Store
-	importPathLister
 	authorSeriesStore
 }
 
@@ -35,7 +34,7 @@ type organizePreviewStore interface {
 func NewOrganizePreviewService(db organizePreviewStore) *OrganizePreviewService {
 	svc := organizer.NewPreviewService(db)
 	svc.IsProtectedPath = func(filePath string) bool {
-		return isProtectedPath(db, filePath)
+		return isProtectedPath(filePath)
 	}
 	svc.ResolveAuthorAndSeriesNames = func(book *database.Book) (string, string) {
 		return resolveAuthorAndSeriesNames(db, book)

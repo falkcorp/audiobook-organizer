@@ -85,7 +85,6 @@ type revertLedgerStore interface {
 
 	// Needed by the embedded isProtectedPath call in revertTagWrite
 	// (SERVER-GLOBAL-STORE-AUDIT phase 6).
-	GetAllImportPaths() ([]database.ImportPath, error)
 }
 
 // revertFieldStateStore lifts the field lock a repair set (revertFieldLock).
@@ -3121,7 +3120,7 @@ func (rs *RevertService) revertTagWrite(c *database.OperationChange) error {
 	if _, statErr := os.Stat(target); statErr != nil {
 		return fmt.Errorf("tag %s not restored: %w", tag, statErr)
 	}
-	if isProtectedPath(rs.db, target) {
+	if isProtectedPath(target) {
 		return fmt.Errorf("tag %s not restored: %s is a protected path", tag, target)
 	}
 
