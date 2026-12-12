@@ -166,7 +166,8 @@ var layerOf = map[string]int{
 	"internal/books/cutover/kindrename/gen/cmd": 0, // override: imports only kindrename/gen (layer 0)
 
 	// Layer 1: config
-	"internal/config": 1, // table: config
+	"internal/config":  1, // table: config
+	"internal/libroot": 1, // override: imports only internal/config (layer 1); books' library-root accessor (F7-09), so every package from config up may read the root (see layerOverride)
 
 	// Layer 2: storage
 	"internal/books/store": 2, // table: storage
@@ -566,6 +567,12 @@ var layerOverride = map[string]int{
 	"internal/handsoff":                         0,
 	"internal/books/cutover/kindrename/gen":     0,
 	"internal/books/cutover/kindrename/gen/cmd": 0,
+
+	// libroot imports only internal/config (go list -f '{{.Imports}}'): the
+	// ImportFloor would put it at 3 for importing the config layer, but it is
+	// the root accessor every reader of root_dir moves to, so it sits with
+	// config at 1.
+	"internal/libroot": 1,
 }
 
 // familyLayer returns the layer of a directory family, or false.

@@ -1925,6 +1925,18 @@ func KeptSweepApplyEnabled() bool {
 	return AppConfig.KeptSweepApplyEnabled
 }
 
+// LibraryRootDir reports root_dir under the read lock: the fallback that
+// internal/libroot.Dir answers until books installs the library's own root
+// reader at the F7-09 flip. It reads the AppConfig mirror, as Snapshot does,
+// so a test that still assigns AppConfig.RootDir directly is seen at once
+// (config.Get would see it only at the next publish). One field under RLock,
+// not a whole-struct Snapshot copy per read. Call libroot.Dir, not this.
+func LibraryRootDir() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return AppConfig.RootDir
+}
+
 // Mutate applies fn to AppConfig under a write lock.
 // ALL write sites (startup init, update service, test setups) must use this.
 //
