@@ -1,7 +1,7 @@
 // file: internal/dedup/merge_journaled_rowclose_test.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 3e6b9d24-8a51-4c7f-b0d2-9f4a1c7e5b68
-// last-edited: 2026-11-17
+// last-edited: 2026-12-12
 
 package dedup
 

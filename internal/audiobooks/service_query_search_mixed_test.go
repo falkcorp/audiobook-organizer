@@ -1,7 +1,7 @@
 // file: internal/audiobooks/service_query_search_mixed_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: b4d7e2a9-6f13-4c58-9e0b-2a5c8d1f7e34
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package audiobooks
 

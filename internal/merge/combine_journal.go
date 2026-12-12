@@ -1,7 +1,7 @@
 // file: internal/merge/combine_journal.go
-// version: 1.36.3
+// version: 1.36.4
 // guid: 4e8b1c27-93d5-4f0a-a6e2-7c51d9b03f18
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package merge
 

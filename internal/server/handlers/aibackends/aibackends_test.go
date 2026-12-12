@@ -1,7 +1,7 @@
 // file: internal/server/handlers/aibackends/aibackends_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 8d4e0f32-5b6c-4a7d-8e9f-2b3c4d5e6f7a
-// last-edited: 2026-07-03
+// last-edited: 2026-12-12
 
 package aibackendshandler_test
 

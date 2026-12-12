@@ -1,7 +1,7 @@
 // file: web/tests/e2e/library-load-freeze.spec.ts
-// version: 1.1.0
+// version: 1.1.1
 // guid: 9f2e4a71-6b3c-4d58-8e19-0c7a5b2d6f34
-// last-edited: 2026-08-11
+// last-edited: 2026-12-12
 
 import { test, expect, type Page } from '@playwright/test';
 import { generateTestBooks, setupLibraryWithBooks } from './utils/test-helpers';

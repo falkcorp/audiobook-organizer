@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dryrun_spelling_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 3f0d6b52-8c1e-4a97-b5d4-71e2a9c04f68
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

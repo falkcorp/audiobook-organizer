@@ -1,7 +1,7 @@
 // file: pkg/ops/validate_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: c975d2f3-cff0-4c7b-9f24-535762042e04
-// last-edited: 2026-10-19
+// last-edited: 2026-12-12
 
 package ops
 

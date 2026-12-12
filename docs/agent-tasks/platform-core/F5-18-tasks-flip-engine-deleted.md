@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/F5-18-tasks-flip-engine-deleted.md -->
-<!-- version: 1.2.0 -->
+<!-- version: 1.2.1 -->
 <!-- guid: ec04b9ab-cec9-4e59-bc6b-19f091354077 -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-12 -->
 
 # F5-18 — The F5 flip, one PR: core's executor and scheduler started in ABO, every converted definition and the three late-owner kinds registered, M4 and M5 registered, HEAD's engine and task routes deleted, the Activity page on core's task routes, the ops metric families with their dashboards and rules, the journal the only system-log writer
 

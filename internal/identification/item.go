@@ -1,7 +1,7 @@
 // file: internal/identification/item.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 6d14d647-d925-4db9-8df1-4aac425555bf
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package identification
 

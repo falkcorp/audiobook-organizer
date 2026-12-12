@@ -1,7 +1,7 @@
 // file: internal/books/cutover/reach_pin_source_test.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 6dca55f4-5b1d-4718-b6a4-30854084cc7c
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package cutover
 

@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/purge_ua_duplicates_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 2c9f5e73-1b48-4d06-a7e3-6d0b8f4c2a95
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package jobs
 

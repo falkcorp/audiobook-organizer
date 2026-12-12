@@ -1,7 +1,7 @@
 // file: cmd/diagnostics.go
-// version: 1.7.2
+// version: 1.7.3
 // guid: c8f6a0d4-2a8b-48cf-9d08-02cc9915d9fc
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package cmd
 

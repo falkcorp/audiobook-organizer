@@ -1,7 +1,7 @@
 // file: internal/config/ai_endpoints.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 3f0b6c2e-8a41-4d7e-9b15-6e2c7a9d4f10
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package config
 

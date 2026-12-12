@@ -1,7 +1,7 @@
 # file: scripts/r2corpus/r0config/r0reach-record.workflow.yml.txt
-# version: 1.0.0
+# version: 1.0.1
 # guid: 9a4e7c15-3d82-4b60-a1f9-5c0e8b2d6a37
-# last-edited: 2026-11-14
+# last-edited: 2026-12-12
 #
 # A template, not a workflow: it is a .txt outside .github/workflows, so it never
 # runs from here. It is the temporary workflow that recorded

@@ -1,6 +1,6 @@
 // file: web/src/pages/Dashboard.test.tsx
-// version: 1.1.0
-// last-edited: 2026-09-11
+// version: 1.1.1
+// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';

@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/05-download.md -->
-<!-- version: 1.12.2 -->
+<!-- version: 1.12.3 -->
 <!-- guid: 513fb395-c640-4bb6-b76c-d9fe80b3224e -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-12 -->
 
 # 05 — Download clients (`integrations/download`)
 

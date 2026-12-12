@@ -1,7 +1,7 @@
 // file: core/internal/scheduler/window.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 595ea63d-e3fd-4e96-98e7-440412a07142
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package scheduler
 

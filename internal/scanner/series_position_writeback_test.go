@@ -1,7 +1,7 @@
 // file: internal/scanner/series_position_writeback_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 7b3e0d19-5a42-4c88-b6f0-2e91c7d4a86f
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

@@ -1,7 +1,7 @@
 // file: core/backup/journal/hookrun_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: be4e1514-55f2-457c-b928-1ced9dfc10aa
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package journal
 

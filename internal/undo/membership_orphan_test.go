@@ -1,7 +1,7 @@
 // file: internal/undo/membership_orphan_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 9e4b27c1-5a38-4d60-b1f7-a83c0d6e2f54
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package undo
 

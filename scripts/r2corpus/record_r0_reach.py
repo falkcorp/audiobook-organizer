@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/record_r0_reach.py
-# version: 1.11.1
+# version: 1.11.2
 # guid: 8e5b1d7c-4a92-4f36-b0c8-2d7a9e3f6b14
-# last-edited: 2026-11-15
+# last-edited: 2026-12-12
 """Record the R0 binary's reach over the R2 overlay corpus (F4-07).
 
 05-rbac §6.3 / 09 §9.2.6: the reach oracle compares, for every (route, principal)

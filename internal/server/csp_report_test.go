@@ -1,7 +1,7 @@
 // file: internal/server/csp_report_test.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: b0cfe71e-4a49-4714-bc3b-9cbae5c214f5
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package server
 

@@ -1,7 +1,7 @@
 // file: internal/books/swap_slot_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7c3e1a95-4b8d-4f26-9e07-d2a6b58f1c43
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package books
 

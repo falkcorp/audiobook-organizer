@@ -1,7 +1,7 @@
 // file: core/auth/password/password_guard_test.go
-// version: 3.1.0
+// version: 3.1.1
 // guid: b81d3e64-2a97-4c05-8f1e-d7a09c5e3b72
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package password
 

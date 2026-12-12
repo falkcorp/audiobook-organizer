@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retired_versions_apply_revert_test.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: 9b2e5d74-1c38-4f06-a7d9-6e0b3f8a2c51
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package maintenance
 

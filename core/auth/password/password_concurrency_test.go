@@ -1,7 +1,7 @@
 // file: core/auth/password/password_concurrency_test.go
-// version: 2.0.0
+// version: 2.0.1
 // guid: 6c2f94d1-7e03-4a58-b9d6-1a4e8f307c25
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package password
 

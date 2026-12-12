@@ -1,7 +1,7 @@
 // file: internal/books/store/book_file_live_sample_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: d41a7c2e-9b6f-4e03-8a57-61f0c93e2b8d
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

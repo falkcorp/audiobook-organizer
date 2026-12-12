@@ -1,7 +1,7 @@
 // file: internal/books/store/credits_store.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: 3ef0e962-a1f0-4d40-a589-c54d7e618523
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

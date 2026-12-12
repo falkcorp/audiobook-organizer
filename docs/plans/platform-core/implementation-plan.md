@@ -1,7 +1,7 @@
 <!-- file: docs/plans/platform-core/implementation-plan.md -->
-<!-- version: 2.6.4 -->
+<!-- version: 2.6.5 -->
 <!-- guid: e0650f4a-4aec-4453-a256-aed84bf5ef1c -->
-<!-- last-edited: 2026-11-17 -->
+<!-- last-edited: 2026-12-12 -->
 
 # mediacore — implementation plan (Phase 6, R0–R3)
 

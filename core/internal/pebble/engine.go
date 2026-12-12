@@ -1,7 +1,7 @@
 // file: core/internal/pebble/engine.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1f0b30a9-2400-473a-be39-654bb7480460
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 // Package pebble is core storage's engine (05-storage §5S.3, §5S.9.3 rows
 // 1-2): the Pebble open without a format version and the ratchet to the one

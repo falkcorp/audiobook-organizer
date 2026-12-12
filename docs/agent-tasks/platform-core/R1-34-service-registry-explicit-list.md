@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/R1-34-service-registry-explicit-list.md -->
-<!-- version: 1.0.5 -->
+<!-- version: 1.0.6 -->
 <!-- guid: 27c7bc09-4001-4dfe-a02e-1a93adb8163e -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-12 -->
 
 # R1-34 — Service registry step 3: the 24 registering files export ServiceDefs() instead of an init() Register, books passes one explicit list to NewContainerFrom, and Register, ResetForTest, IncludeAll and IncludeGroup are deleted
 

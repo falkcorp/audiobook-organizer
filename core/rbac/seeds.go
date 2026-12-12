@@ -1,7 +1,7 @@
 // file: core/rbac/seeds.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: c4e81f27-3a9d-4b6c-8f15-0d7a2e9b4c63
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package rbac
 

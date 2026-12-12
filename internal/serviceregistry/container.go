@@ -1,6 +1,6 @@
 // file: internal/serviceregistry/container.go
-// version: 1.4.0
-// last-edited: 2026-11-08
+// version: 1.4.1
+// last-edited: 2026-12-12
 
 package serviceregistry
 

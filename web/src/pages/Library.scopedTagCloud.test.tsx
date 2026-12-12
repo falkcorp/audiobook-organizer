@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.scopedTagCloud.test.tsx
-// version: 1.2.1
+// version: 1.2.2
 // guid: 0d7b4f2a-8c3e-4a19-b6d5-2e9f1c7a3b84
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';

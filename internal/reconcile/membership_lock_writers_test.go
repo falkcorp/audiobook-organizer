@@ -1,7 +1,7 @@
 // file: internal/reconcile/membership_lock_writers_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7e2a6c91-4f3b-4d58-b0c7-1a9e5d8f2b36
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package reconcile
 

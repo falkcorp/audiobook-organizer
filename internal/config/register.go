@@ -1,6 +1,6 @@
 // file: internal/config/register.go
-// version: 1.2.3
-// last-edited: 2026-11-09
+// version: 1.2.4
+// last-edited: 2026-12-12
 
 package config
 

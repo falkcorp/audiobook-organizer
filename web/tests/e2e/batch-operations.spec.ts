@@ -1,7 +1,7 @@
 // file: web/tests/e2e/batch-operations.spec.ts
-// version: 1.3.1
+// version: 1.3.2
 // guid: 5d6e7f80-9a0b-1c2d-3e4f-5a6b7c8d9e0f
-// last-edited: 2026-11-04
+// last-edited: 2026-12-12
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import {

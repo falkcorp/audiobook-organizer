@@ -1,7 +1,7 @@
 // file: core/kernel/restore_archive_files_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8a4c1e72-5d39-4f6b-a0e7-2b9d3c6f1a85
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package kernel
 

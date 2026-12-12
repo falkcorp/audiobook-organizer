@@ -1,7 +1,7 @@
 // file: core/kernel/restore_fixture_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 4c9a7e31-b258-4d06-93f1-6e0d2a8b7c15
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package kernel
 

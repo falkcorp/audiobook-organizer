@@ -1,7 +1,7 @@
 // file: internal/server/handlers/abs/browse_client_sort.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 0b122ca1-3d17-4eb2-b2dd-5707ab882ef2
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 //
 // ── client sorts the store cannot push down ─────────────────────────────────
 //

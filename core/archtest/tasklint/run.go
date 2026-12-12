@@ -1,7 +1,7 @@
 // file: core/archtest/tasklint/run.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 3353e3e5-8aaf-477a-bffd-f8c6bf6de79c
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package tasklint
 

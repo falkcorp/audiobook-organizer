@@ -1,7 +1,7 @@
 // file: internal/server/handlers/audiobooks/handler_applycap_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2e7b9c04-6d1f-4a83-95c2-f0d4a8e6b371
-// last-edited: 2026-09-02
+// last-edited: 2026-12-12
 
 package audiobookshandler_test
 

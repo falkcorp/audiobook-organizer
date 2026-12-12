@@ -1,7 +1,7 @@
 # file: scripts/tests/test_whisper_mlx_server.py
-# version: 1.19.0
+# version: 1.19.1
 # guid: 8b4d19f2-6c30-4e71-a5d9-1f7c3e8a2b45
-# last-edited: 2026-11-17
+# last-edited: 2026-12-12
 #
 # Contract tests for scripts/whisper_mlx_server.py.
 #

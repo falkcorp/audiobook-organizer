@@ -1,7 +1,7 @@
 // file: internal/versions/swap.go
-// version: 1.9.1
+// version: 1.9.2
 // guid: 6c3d5a2e-8b4c-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 //
 // Primary-version swap tracked operation (spec 3.1 task 3).
 //

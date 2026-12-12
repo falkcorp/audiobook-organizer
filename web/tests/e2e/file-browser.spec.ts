@@ -1,7 +1,7 @@
 // file: web/tests/e2e/file-browser.spec.ts
-// version: 1.5.0
+// version: 1.5.1
 // guid: bbd8bdb0-5dc1-448f-a520-def03ae76825
-// last-edited: 2026-08-08
+// last-edited: 2026-12-12
 
 import { test, expect, type Page } from '@playwright/test';
 import {

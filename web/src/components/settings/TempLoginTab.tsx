@@ -1,7 +1,7 @@
 // file: web/src/components/settings/TempLoginTab.tsx
-// version: 1.1.2
+// version: 1.1.3
 // guid: 6c7d8e9f-0a1b-2c3d-4e5f-6a7b8c9d0e1f
-// last-edited: 2026-08-19
+// last-edited: 2026-12-12
 
 // Settings tab: pick a user, mint a 15-min single-use login URL,
 // copy it to the clipboard. Useful for signing yourself in on a new

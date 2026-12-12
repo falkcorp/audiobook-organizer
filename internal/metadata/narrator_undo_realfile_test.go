@@ -1,7 +1,7 @@
 // file: internal/metadata/narrator_undo_realfile_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 8c4e1a7d-2b9f-4d63-a0e5-6f1c3b8d9e24
-// last-edited: 2026-09-14
+// last-edited: 2026-12-12
 
 package metadata
 

@@ -1,7 +1,7 @@
 // file: core/tasks/taskstest/parity/kit.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: f9960b87-6628-4c89-97f3-68902d08625c
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package parity
 

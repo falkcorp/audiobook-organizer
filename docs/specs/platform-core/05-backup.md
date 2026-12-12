@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/05-backup.md -->
-<!-- version: 1.12.13 -->
+<!-- version: 1.12.14 -->
 <!-- guid: 604febb0-a09e-4cf9-99ee-5f3722534da6 -->
-<!-- last-edited: 2026-11-11 -->
+<!-- last-edited: 2026-12-12 -->
 
 # 05 — Backup and restore (`backup`)
 

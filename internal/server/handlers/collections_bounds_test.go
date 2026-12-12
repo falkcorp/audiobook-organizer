@@ -1,7 +1,7 @@
 // file: internal/server/handlers/collections_bounds_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 8b4e1f73-2a96-4c05-9d38-e6a1c7f50b24
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package handlers_test
 

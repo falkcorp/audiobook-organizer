@@ -1,7 +1,7 @@
 <!-- file: docs/AI-REFERENCE.md -->
-<!-- version: 1.8.4 -->
+<!-- version: 1.8.5 -->
 <!-- guid: e5f4g3h2-i1j0-k9l8-m7n6-o5p4q3r2s1t0 -->
-<!-- last-edited: 2026-11-08 -->
+<!-- last-edited: 2026-12-12 -->
 
 # AI Reference Guide — Audiobook Organizer
 

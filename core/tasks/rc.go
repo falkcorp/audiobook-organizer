@@ -1,7 +1,7 @@
 // file: core/tasks/rc.go
-// version: 1.1.5
+// version: 1.1.6
 // guid: 485cb90e-f19f-43ac-911a-0ba9d24400dc
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package tasks
 

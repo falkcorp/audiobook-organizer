@@ -1,7 +1,7 @@
 // file: web/src/App.notfound.test.tsx
-// version: 1.2.1
+// version: 1.2.2
 // guid: 5d1e8a73-2c94-4b6f-8e07-a3f9c1d4b620
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';

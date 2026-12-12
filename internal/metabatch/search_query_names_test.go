@@ -1,7 +1,7 @@
 // file: internal/metabatch/search_query_names_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 4d230bdc-f5c8-4daf-a1a4-8ae60cd023e0
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package metabatch
 

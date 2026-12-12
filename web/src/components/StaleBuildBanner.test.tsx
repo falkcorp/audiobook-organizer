@@ -1,7 +1,7 @@
 // file: web/src/components/StaleBuildBanner.test.tsx
-// version: 1.0.0
+// version: 1.0.1
 // guid: b7122aae-38ff-485c-8454-4bfbcb71c306
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';

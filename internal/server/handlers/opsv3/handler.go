@@ -1,7 +1,7 @@
 // file: internal/server/handlers/opsv3/handler.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: b12d50f5-488d-4f11-bf35-03e56a5ca698
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Package opsv3 serves /api/v3/ops/*: the operations v3 run model over HTTP.
 //

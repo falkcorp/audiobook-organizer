@@ -1,7 +1,7 @@
 // file: core/storage/checkpoints.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7b3f2c18-9e4a-4d61-8a57-2f6c0d9e4b13
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package storage
 

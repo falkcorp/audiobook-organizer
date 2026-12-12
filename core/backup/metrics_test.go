@@ -1,7 +1,7 @@
 // file: core/backup/metrics_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7b1e4d93-2c60-4a85-9f3e-8d0a5c7b2e14
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package backup_test
 

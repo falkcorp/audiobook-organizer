@@ -1,7 +1,7 @@
 // file: core/events/bus_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 15316ef2-102c-47b6-b868-5dee13f7d746
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package events_test
 

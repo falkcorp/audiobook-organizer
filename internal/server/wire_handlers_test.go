@@ -1,7 +1,7 @@
 // file: internal/server/wire_handlers_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 1a9dc63b-e7ec-4a27-ad84-f117b891a41f
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

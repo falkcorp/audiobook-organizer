@@ -1,7 +1,7 @@
 // file: core/internal/executor/instruments.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 0ead5429-af5c-47ad-afaa-91de7e8f5069
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package executor
 

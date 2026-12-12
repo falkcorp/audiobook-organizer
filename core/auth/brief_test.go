@@ -1,7 +1,7 @@
 // file: core/auth/brief_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 068d005d-674b-4819-93ce-0a8377ecd7b3
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package auth_test
 

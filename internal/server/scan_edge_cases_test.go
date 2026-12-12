@@ -1,7 +1,7 @@
 // file: internal/server/scan_edge_cases_test.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: c3d4e5f6-a7b8-9012-3456-789012abcdef
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

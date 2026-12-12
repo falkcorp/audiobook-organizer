@@ -1,7 +1,7 @@
 // file: internal/applygate/transcribed_identity.go
-// version: 1.7.0
+// version: 1.7.1
 // guid: fedfaa92-fca3-4c73-b38b-25f4b0426918
-// last-edited: 2026-11-17
+// last-edited: 2026-12-12
 
 package applygate
 

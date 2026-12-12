@@ -1,7 +1,7 @@
 # file: .gitignore
-# version: 1.0.6
+# version: 1.0.7
 # guid: f7d7af3c-a1f1-4d89-87ef-4a8dc9faea8a
-# last-edited: 2026-11-10
+# last-edited: 2026-12-12
 
 # Local overrides
 Makefile.local

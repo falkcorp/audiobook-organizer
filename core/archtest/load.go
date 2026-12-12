@@ -1,7 +1,7 @@
 // file: core/archtest/load.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 62e56953-af8e-4e5b-a936-1a80e6b6953d
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package archtest
 

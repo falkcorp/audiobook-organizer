@@ -1,7 +1,7 @@
 // file: internal/masterlist/identifiers.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 9f55d631-2d6d-4b9e-80f6-2ff098e1419e
-// last-edited: 2026-10-23
+// last-edited: 2026-12-12
 
 package masterlist
 

@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.savedFilterPresets.test.tsx
-// version: 1.1.1
+// version: 1.1.2
 // guid: e7f8a9b0-c1d2-4e3f-8a9b-0c1d2e3f4a5b
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';

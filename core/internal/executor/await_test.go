@@ -1,7 +1,7 @@
 // file: core/internal/executor/await_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 5e0b3f52-8a1d-4c6e-9b47-2d6a1f0c8e93
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package executor
 

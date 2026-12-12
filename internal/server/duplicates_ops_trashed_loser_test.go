@@ -1,7 +1,7 @@
 // file: internal/server/duplicates_ops_trashed_loser_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 0c6f2a9e-5b1d-4e83-9f47-3d8a1b6c7e20
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

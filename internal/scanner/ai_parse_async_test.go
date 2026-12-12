@@ -1,7 +1,7 @@
 // file: internal/scanner/ai_parse_async_test.go
-// version: 2.0.1
+// version: 2.0.2
 // guid: d0871769-241c-463d-91ac-02ba0dac2f94
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

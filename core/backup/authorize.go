@@ -1,7 +1,7 @@
 // file: core/backup/authorize.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: d6a3f8e1-4b92-4c07-b5e0-9a1c7d2f3e58
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package backup
 

@@ -1,7 +1,7 @@
 // file: core/internal/httpmw/state.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 1519fbdb-d993-45c7-afd5-d1d3296554cd
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 // Package httpmw implements the core perimeter stages of 05-http-api §4.2
 // for core/httpapi: the fixed chain every request the kernel serves runs

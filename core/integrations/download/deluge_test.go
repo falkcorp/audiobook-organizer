@@ -1,7 +1,7 @@
 // file: core/integrations/download/deluge_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 03c433a1-166f-4a72-b8e2-669e1899056a
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package download_test
 

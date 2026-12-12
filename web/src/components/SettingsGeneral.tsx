@@ -1,7 +1,7 @@
 // file: web/src/components/SettingsGeneral.tsx
-// version: 1.5.0
+// version: 1.5.1
 // guid: 72ebd6f3-7436-4f24-8233-205c50dd05fb
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 import { Dispatch, SetStateAction } from 'react';
 import {

@@ -1,7 +1,7 @@
 // file: core/integrations/ai/openai/batch.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: e2b7a9d5-4f30-4c68-b1d4-6a9f3c8e0b25
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package openai
 

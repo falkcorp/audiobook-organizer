@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/regroup_apply.go
-// version: 1.20.4
+// version: 1.20.5
 // guid: e2a7c9d4-1f68-4b03-9c5e-7a0d3f814b62
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Package maintenance — the APPLY path for the regroup review queue (PR-B2).
 //

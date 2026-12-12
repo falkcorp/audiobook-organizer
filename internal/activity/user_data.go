@@ -1,7 +1,7 @@
 // file: internal/activity/user_data.go
-// version: 1.9.3
+// version: 1.9.4
 // guid: 8f75db40-9f7a-4cb3-ad7f-757dd64ea827
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package activity
 

@@ -1,7 +1,7 @@
 // file: core/kernel/lazycoreconfig_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 1b69ef8e-ed2c-4179-bffa-8f9bede4fe1a
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package kernel
 

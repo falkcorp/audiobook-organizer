@@ -1,7 +1,7 @@
 // file: web/src/components/BatchToolbar.test.tsx
-// version: 1.1.0
+// version: 1.1.1
 // guid: 8324ad03-fdda-4015-a682-001e28717ebe
-// last-edited: 2026-10-25
+// last-edited: 2026-12-12
 
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';

@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.tagTermQueries.test.tsx
-// version: 1.0.3
+// version: 1.0.4
 // guid: ba4d9425-349f-45d9-94a5-c8b56faf4856
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';

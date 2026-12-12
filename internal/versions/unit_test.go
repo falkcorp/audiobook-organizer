@@ -1,7 +1,7 @@
 // file: internal/versions/unit_test.go
-// version: 1.6.5
+// version: 1.6.6
 // guid: 5d2f8a14-3c67-4e09-b1d8-7f4a2e6c9b03
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package versions
 

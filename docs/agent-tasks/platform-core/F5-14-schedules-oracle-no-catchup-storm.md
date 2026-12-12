@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/F5-14-schedules-oracle-no-catchup-storm.md -->
-<!-- version: 1.2.1 -->
+<!-- version: 1.2.2 -->
 <!-- guid: 80c882d4-5cd4-40d6-8c6b-e278487a2d3d -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-12 -->
 
 # F5-14 — Conversion group T7, schedules: the 38 `TaskDefinition`s become `ScheduleFromConfig` declarations in `internal/books`, the 15 dead v2 `Schedule` strings deleted per Q-C (the 14 jobs they duplicate keep their real cadence), with the schedule oracle and the no-catch-up-storm test
 

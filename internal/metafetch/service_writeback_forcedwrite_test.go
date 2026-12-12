@@ -1,7 +1,7 @@
 // file: internal/metafetch/service_writeback_forcedwrite_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 5b91d2c7-3a48-4e60-9f15-8c27a04be3d1
-// last-edited: 2026-10-11
+// last-edited: 2026-12-12
 
 package metafetch
 

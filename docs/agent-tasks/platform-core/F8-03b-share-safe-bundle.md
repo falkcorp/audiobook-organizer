@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/F8-03b-share-safe-bundle.md -->
-<!-- version: 1.4.0 -->
+<!-- version: 1.4.1 -->
 <!-- guid: 3c8e5f21-7a94-4d06-b2e1-0f6d9a4c7b85 -->
-<!-- last-edited: 2026-11-16 -->
+<!-- last-edited: 2026-12-12 -->
 
 # F8-03b — Share-safe diagnostics bundle: replace the path redactor in `core/health/diagnostics` with a sanitizer that meets S1, delete the F8-03b marker, its runtime refusal and its gate
 

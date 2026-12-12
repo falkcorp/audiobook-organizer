@@ -1,7 +1,7 @@
 // file: core/kernel/supervisor_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: e9d797ab-e187-456c-b23a-12fae047e7b9
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 package kernel
 

@@ -1,7 +1,7 @@
 // file: internal/server/credential_routes.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 0b7e3f5a-9c21-4d84-a6f3-5e8d2c1b7a90
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 package server
 

@@ -1,7 +1,7 @@
 // file: internal/transcribe/workerswap_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 2c80f6dd-e49e-4cf4-acef-60b49489f7aa
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package transcribe
 

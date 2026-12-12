@@ -1,7 +1,7 @@
 // file: core/integrations/download/pool_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 24159203-d959-4a43-af07-d438c1d504a1
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package download_test
 

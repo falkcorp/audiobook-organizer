@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/05-health.md -->
-<!-- version: 1.13.9 -->
+<!-- version: 1.13.10 -->
 <!-- guid: 182e343b-a8da-4dd5-8327-3939173ed75c -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-12 -->
 
 # 05 — Health (`core/health`): liveness, readiness, components, diagnostics, sysinfo
 

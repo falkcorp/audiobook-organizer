@@ -1,7 +1,7 @@
 // file: internal/audiobooks/purge_retired_path_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5c1a8e36-b2f9-4d70-8a14-9e63d7b0c2f5
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package audiobooks
 

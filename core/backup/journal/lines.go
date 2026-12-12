@@ -1,7 +1,7 @@
 // file: core/backup/journal/lines.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 0b7f3c85-d2a1-4e96-8f40-5c8a1d6e3b72
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package journal
 

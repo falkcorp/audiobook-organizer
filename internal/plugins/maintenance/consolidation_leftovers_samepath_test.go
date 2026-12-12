@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/consolidation_leftovers_samepath_test.go
-// version: 1.7.2
+// version: 1.7.3
 // guid: f05ffd91-1eeb-4d83-be86-1d16d9d8e1e8
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

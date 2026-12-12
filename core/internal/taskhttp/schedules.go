@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/schedules.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 096960e8-d9c8-4d1a-ad90-4fe23647f17a
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package taskhttp
 

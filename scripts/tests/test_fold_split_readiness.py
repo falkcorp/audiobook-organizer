@@ -1,7 +1,7 @@
 # file: scripts/tests/test_fold_split_readiness.py
-# version: 1.0.0
+# version: 1.0.1
 # guid: 3fca1fc2-f7e7-4839-9285-72dbdcf11d35
-# last-edited: 2026-11-08
+# last-edited: 2026-12-12
 """Tests for scripts/ci/fold_split_readiness.py (12 §12.3.11; the nightly split-readiness.yml fold-in)."""
 
 from __future__ import annotations

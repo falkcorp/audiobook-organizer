@@ -1,7 +1,7 @@
 // file: core/coretest/assert.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 59cf8223-d373-45d6-8bc7-8a8068d0d1ed
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package coretest
 

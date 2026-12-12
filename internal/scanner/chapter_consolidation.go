@@ -1,7 +1,7 @@
 // file: internal/scanner/chapter_consolidation.go
-// version: 2.4.6
+// version: 2.4.7
 // guid: f9a0b1c2-d3e4-5f60-a7b8-c9d0e1f2a3b4
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

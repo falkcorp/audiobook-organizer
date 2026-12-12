@@ -1,7 +1,7 @@
 // file: core/auth/sessions_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7f584349-8aa0-429c-91e5-486755963259
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package auth_test
 

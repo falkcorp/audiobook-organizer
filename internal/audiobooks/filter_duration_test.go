@@ -1,7 +1,7 @@
 // file: internal/audiobooks/filter_duration_test.go
-// version: 1.1.4
+// version: 1.1.5
 // guid: 9a3d6e14-2c7b-4f58-8e01-6b4f2d9c7a35
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package audiobooks
 

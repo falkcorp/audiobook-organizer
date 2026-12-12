@@ -1,7 +1,7 @@
 // file: core/kernel/health_loops_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 4d740c96-10cf-4011-bacb-8508f19cebed
-// last-edited: 2026-11-13
+// last-edited: 2026-12-12
 
 package kernel
 

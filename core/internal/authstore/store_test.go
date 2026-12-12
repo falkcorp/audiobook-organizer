@@ -1,7 +1,7 @@
 // file: core/internal/authstore/store_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: ff601fd8-fd3d-4cde-82ec-c1c09c875e1a
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package authstore
 

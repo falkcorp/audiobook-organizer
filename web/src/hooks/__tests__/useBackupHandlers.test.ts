@@ -1,7 +1,7 @@
 // file: web/src/hooks/__tests__/useBackupHandlers.test.ts
-// version: 1.0.0
+// version: 1.0.1
 // guid: 11a15723-c35e-4686-891d-4cea739b32a9
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

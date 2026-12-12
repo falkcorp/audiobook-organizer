@@ -1,7 +1,7 @@
 # file: scripts/tests/test_whisper_decode_child.py
-# version: 2.4.0
+# version: 2.4.1
 # guid: 2c9d7e15-6a48-4f3b-8e01-d5b7a39c6f82
-# last-edited: 2026-11-17
+# last-edited: 2026-12-12
 #
 # Tests for scripts/whisper_decode_child.py, the killable decode child of the
 # non-Mac Whisper worker, with REAL spawned child processes and a fake backend

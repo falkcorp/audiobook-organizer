@@ -1,7 +1,7 @@
 // file: core/internal/healthhttp/routes_test.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: e6dcf7f8-396a-47a8-b1bd-154ed75f5597
-// last-edited: 2026-11-16
+// last-edited: 2026-12-12
 
 package healthhttp
 

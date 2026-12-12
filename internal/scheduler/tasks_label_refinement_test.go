@@ -1,7 +1,7 @@
 // file: internal/scheduler/tasks_label_refinement_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 3f1a6c92-8d47-4b0e-9a25-1c7e6b4d0f83
-// last-edited: 2026-10-15
+// last-edited: 2026-12-12
 
 package scheduler
 

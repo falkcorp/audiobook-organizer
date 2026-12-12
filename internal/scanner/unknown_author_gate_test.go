@@ -1,7 +1,7 @@
 // file: internal/scanner/unknown_author_gate_test.go
-// version: 2.2.3
+// version: 2.2.4
 // guid: 3d9a5f71-2e84-4c06-b1f3-6a05e97c2db4
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

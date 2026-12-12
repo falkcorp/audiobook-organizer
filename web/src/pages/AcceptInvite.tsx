@@ -1,7 +1,7 @@
 // file: web/src/pages/AcceptInvite.tsx
-// version: 1.3.2
+// version: 1.3.3
 // guid: 8e5c1a47-2d93-4b6f-a0e8-3f7b9d2c6a15
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 // Public page an invitee opens from their invitation link: /invite#token=... (core's link form,
 // F4-08 B8). The token is read from the URL fragment once and the fragment is removed at once

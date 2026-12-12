@@ -1,7 +1,7 @@
 // file: core/storage/datamigrate/datamigrate_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 72299917-b231-46be-ba88-bdff57fcb1e0
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package datamigrate_test
 

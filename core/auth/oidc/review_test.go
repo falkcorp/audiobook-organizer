@@ -1,7 +1,7 @@
 // file: core/auth/oidc/review_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 602d69a3-19d6-41e4-a35b-9b55bffac1d9
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package oidc
 

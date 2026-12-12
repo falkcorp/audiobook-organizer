@@ -1,7 +1,7 @@
 // file: internal/scanner/chapter_grouping_test.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: 950c3ace-c8d3-4885-9a1d-d90682d41415
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

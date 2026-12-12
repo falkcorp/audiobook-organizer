@@ -1,5 +1,5 @@
 // file: tests/e2e/files-history.spec.ts
-// version: 1.2.0
+// version: 1.2.1
 // guid: bd99e21f-38d1-4976-8ac2-43060c5fc17a
 
 import { expect, test } from '@playwright/test';

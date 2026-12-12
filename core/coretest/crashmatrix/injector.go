@@ -1,7 +1,7 @@
 // file: core/coretest/crashmatrix/injector.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 81489850-3e9c-4d6d-a657-d875036d118e
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package crashmatrix
 

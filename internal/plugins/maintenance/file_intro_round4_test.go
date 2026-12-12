@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/file_intro_round4_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 3b7e1c92-5d48-4a06-8f1d-c9a2e6b04d37
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package maintenance
 

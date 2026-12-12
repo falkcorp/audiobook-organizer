@@ -1,7 +1,7 @@
 // file: internal/audiobooks/protected_path_symlink_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 0d6b9f41-8a27-4c53-b1e8-73f5a2c90d14
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package audiobooks
 

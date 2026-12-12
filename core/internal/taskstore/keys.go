@@ -1,7 +1,7 @@
 // file: core/internal/taskstore/keys.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: c2337f4c-99d8-4f8b-ba15-6aca8b3118e4
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 // Package taskstore is the key layout and the raw staging of core's one task
 // store, the c/tasks/ keyspace (05-tasks 5T.6, 5T.6.1). It knows keys, index

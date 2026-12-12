@@ -1,7 +1,7 @@
 // file: internal/decisions/retention_test.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: 2c8e5b17-94d0-4f63-a1b2-7e03d6c58a49
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package decisions_test
 

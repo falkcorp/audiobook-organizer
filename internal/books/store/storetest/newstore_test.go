@@ -1,7 +1,7 @@
 // file: internal/books/store/storetest/newstore_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: c4a9d1e6-72b3-4f58-8e0a-1b6d3f9a2c57
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package storetest
 

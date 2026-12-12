@@ -1,7 +1,7 @@
 // file: internal/books/store/master_list_elsewhere_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 0e8c41d7-6a52-4b93-8f1d-72a9c0b5e3d4
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

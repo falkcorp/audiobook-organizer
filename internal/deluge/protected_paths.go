@@ -1,7 +1,7 @@
 // file: internal/deluge/protected_paths.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: d5b8e2a1-3c9f-4076-b7d4-0e8a2c5f1b93
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 // Package deluge provides integration with the Deluge BitTorrent client.
 package deluge

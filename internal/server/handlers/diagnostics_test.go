@@ -1,7 +1,7 @@
 // file: internal/server/handlers/diagnostics_test.go
-// version: 1.7.1
+// version: 1.7.2
 // guid: 8ab4b825-05c3-4569-b450-0dca6b872771
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package handlers_test
 

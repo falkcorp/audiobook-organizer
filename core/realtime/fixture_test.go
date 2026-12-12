@@ -1,7 +1,7 @@
 // file: core/realtime/fixture_test.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: ea2c4934-b4a3-4e4c-ac47-4a7c90f8f521
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package realtime_test
 

@@ -1,7 +1,7 @@
 // file: internal/server/handlers/diagnostics_applycap_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 5f2c8d17-9b3e-4a60-b7d4-1c6e0a2f8b95
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package handlers_test
 

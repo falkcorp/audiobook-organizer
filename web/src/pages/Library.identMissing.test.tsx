@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.identMissing.test.tsx
-// version: 1.2.1
+// version: 1.2.2
 // guid: 5933b47b-1eb7-4447-9cd1-6f441bc5d00e
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 /**
  * Typing `ident:missing` in the Library search bar sends the ident field

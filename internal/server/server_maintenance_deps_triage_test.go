@@ -1,7 +1,7 @@
 // file: internal/server/server_maintenance_deps_triage_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 858930a2-ded4-48a8-9404-abc75c5bd103
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

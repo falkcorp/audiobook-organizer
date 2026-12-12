@@ -1,7 +1,7 @@
 // file: cmd/dedup_bench.go
-// version: 1.5.3
+// version: 1.5.4
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 //go:build bench
 

@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/07-ui-shell.md -->
-<!-- version: 1.13.3 -->
+<!-- version: 1.13.4 -->
 <!-- guid: 651865f1-0fad-4e15-8169-ceaf4a573f13 -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-12 -->
 
 # 07 — UI shell: `@mediacore/*` npm packages and the Go `ui` package
 

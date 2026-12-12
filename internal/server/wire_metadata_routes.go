@@ -1,7 +1,7 @@
 // file: internal/server/wire_metadata_routes.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: d4e5f6a7-b8c9-0123-defa-456789012345
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 package server
 

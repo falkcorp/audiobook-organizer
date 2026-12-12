@@ -1,7 +1,7 @@
 // file: internal/pathutil/protected.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: f82848e0-20ca-446c-b8c5-b0e2f209bd51
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 package pathutil
 

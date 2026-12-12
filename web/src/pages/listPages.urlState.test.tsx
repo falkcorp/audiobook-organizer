@@ -1,7 +1,7 @@
 // file: web/src/pages/listPages.urlState.test.tsx
-// version: 1.1.1
+// version: 1.1.2
 // guid: e3a60d92-81f4-47c5-b2d7-5c19f0a8e473
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 /**
  * Deep links for the two paged, server-searched list pages: Series and Authors.

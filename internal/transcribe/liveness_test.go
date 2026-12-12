@@ -1,7 +1,7 @@
 // file: internal/transcribe/liveness_test.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 91b4c7d2-5e08-4a3f-b6d1-0f8a2c9e7413
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 package transcribe
 

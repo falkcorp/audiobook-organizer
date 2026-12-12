@@ -1,7 +1,7 @@
 // file: internal/server/itunes_writeback_cleanup.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6431384b-3b6a-4482-873b-5d295bf639e7
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 //
 // One-shot startup cleanup of the state the removed iTunes write-back left in
 // the store (owner decision 2026-10-07: iTunes is import-only).

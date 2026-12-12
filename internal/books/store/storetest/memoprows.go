@@ -1,7 +1,7 @@
 // file: internal/books/store/storetest/memoprows.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: d2169091-2ad9-44a3-aa72-502009e2a522
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package storetest
 

@@ -1,7 +1,7 @@
 // file: web/src/hooks/useCollections.ts
-// version: 1.1.0
+// version: 1.1.1
 // guid: 2672340e-bb50-4079-a288-928e62a50163
-// last-edited: 2026-10-18
+// last-edited: 2026-12-12
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';

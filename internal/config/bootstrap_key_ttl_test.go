@@ -1,7 +1,7 @@
 // file: internal/config/bootstrap_key_ttl_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 9a2f7c48-1e5b-4d93-b6a0-3c8d1f2e7b59
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package config
 

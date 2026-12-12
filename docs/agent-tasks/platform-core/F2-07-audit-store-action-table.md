@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/F2-07-audit-store-action-table.md -->
-<!-- version: 1.1.4 -->
+<!-- version: 1.1.5 -->
 <!-- guid: dbe44289-51c8-493f-bbe3-5173191430f8 -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-12 -->
 
 # F2-07 — `core/audit`: `audit.Store` built before P4b, and 05-rbac's normative action table (`core.storage.*` and `core.settings.update` included)
 

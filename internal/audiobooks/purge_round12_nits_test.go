@@ -1,7 +1,7 @@
 // file: internal/audiobooks/purge_round12_nits_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5e2a8c13-7b94-4d06-a1f8-92c3d70b6e48
-// last-edited: 2026-10-26
+// last-edited: 2026-12-12
 
 package audiobooks
 

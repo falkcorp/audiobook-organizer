@@ -1,7 +1,7 @@
 // file: core/auth/restore_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 7f3a9c52-0e6d-4b81-a4c7-d2158e90b6f3
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package auth_test
 

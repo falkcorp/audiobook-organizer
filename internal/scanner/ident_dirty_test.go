@@ -1,7 +1,7 @@
 // file: internal/scanner/ident_dirty_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 5573453b-2e51-4af2-8502-ac8cec772b10
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

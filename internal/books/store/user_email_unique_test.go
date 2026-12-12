@@ -1,7 +1,7 @@
 // file: internal/books/store/user_email_unique_test.go
-// version: 2.10.1
+// version: 2.10.2
 // guid: 76d177ea-781f-4827-8e57-febd941f7965
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

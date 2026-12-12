@@ -1,7 +1,7 @@
 // file: internal/deluge/client_test.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 0b8c9d7e-1f2a-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-10-20
+// last-edited: 2026-12-12
 
 package deluge
 

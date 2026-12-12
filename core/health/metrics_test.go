@@ -1,7 +1,7 @@
 // file: core/health/metrics_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: b7e3a5c9-4d12-4f68-9a0e-2c8d6f1b3a74
-// last-edited: 2026-11-13
+// last-edited: 2026-12-12
 
 package health_test
 

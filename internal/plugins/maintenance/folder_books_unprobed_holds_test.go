@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/folder_books_unprobed_holds_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 406b9bc1-da96-44bc-b198-fc0b48344643
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

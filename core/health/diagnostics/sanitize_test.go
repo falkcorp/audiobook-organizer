@@ -1,7 +1,7 @@
 // file: core/health/diagnostics/sanitize_test.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 36bfade5-be50-496e-b763-33a05bf55746
-// last-edited: 2026-11-16
+// last-edited: 2026-12-12
 
 package diagnostics
 

@@ -1,7 +1,7 @@
 // file: core/integrations/ai/batchpoll.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: dadc6b9e-28c7-46cd-825b-259db75f2454
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 // Package ai is the provider-neutral AI contract of 05-ai: the capability
 // catalog, the per-App Router with its routing, failover, health and slots,

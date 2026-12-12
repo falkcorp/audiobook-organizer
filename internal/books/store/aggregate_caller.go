@@ -1,7 +1,7 @@
 // file: internal/books/store/aggregate_caller.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 3c9e17ab-64d2-4f80-9153-8ad7be2f01c6
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Package database — caller attribution for aggregate recomputation.
 //

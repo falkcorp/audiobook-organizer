@@ -1,6 +1,6 @@
 // file: web/src/main.tsx
-// version: 2.2.1
-// last-edited: 2026-11-07
+// version: 2.2.2
+// last-edited: 2026-12-12
 // guid: 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d
 
 import React from 'react';

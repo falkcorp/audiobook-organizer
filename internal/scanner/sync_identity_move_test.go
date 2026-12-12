@@ -1,7 +1,7 @@
 // file: internal/scanner/sync_identity_move_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 5867d69f-d4f1-4d1e-9850-300c607a271b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/README.md -->
-<!-- version: 1.6.9 -->
+<!-- version: 1.6.10 -->
 <!-- guid: c5bd460b-74ea-452f-875c-f7767087cfc1 -->
-<!-- last-edited: 2026-11-17 -->
+<!-- last-edited: 2026-12-12 -->
 
 # Workstream — platform core (mediacore extraction, R0–R3)
 

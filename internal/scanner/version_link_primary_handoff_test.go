@@ -1,7 +1,7 @@
 // file: internal/scanner/version_link_primary_handoff_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 4c1d8e27-5a93-4b6f-9e02-7f3a1b6c8d54
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

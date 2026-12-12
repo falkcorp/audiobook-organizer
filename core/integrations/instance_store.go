@@ -1,7 +1,7 @@
 // file: core/integrations/instance_store.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 2141de3b-d072-48fc-a0f7-b1f628eb04a5
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package integrations
 

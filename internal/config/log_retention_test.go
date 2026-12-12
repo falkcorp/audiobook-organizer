@@ -1,7 +1,7 @@
 // file: internal/config/log_retention_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 2e7b4c91-0a6d-4f38-9c15-b8d3e6a0f472
-// last-edited: 2026-11-06
+// last-edited: 2026-12-12
 
 // log_retention_days was never read by InitConfig, so AppConfig carried 0 on
 // every boot and purge_old_logs was disabled everywhere; the first settings

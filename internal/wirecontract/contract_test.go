@@ -1,7 +1,7 @@
 // file: internal/wirecontract/contract_test.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 8e3a6b14-0c5d-4f72-9a81-d2b7e4c6f039
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Package wirecontract pins the JSON the generated TypeScript types describe
 // (07-F1). For each type tygo generates (tygo.yaml) it marshals a fully

@@ -1,7 +1,7 @@
 # file: scripts/tests/test_check_embed_context.py
-# version: 1.0.3
+# version: 1.0.4
 # guid: 65991395-4743-4674-ac13-5ce6e1a54129
-# last-edited: 2026-11-10
+# last-edited: 2026-12-12
 """Tests for the embed-context check, core's half of it, the image probe and the
 docker-image workflow (R1-04; 03 §3.2 item 4; 09 §9.2.1 docker-image row).
 

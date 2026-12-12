@@ -1,7 +1,7 @@
 // file: web/src/pages/ActivityLog.urlState.test.tsx
-// version: 1.1.1
+// version: 1.1.2
 // guid: 8d41f7a3-26c9-4b05-9e1a-d3b70c58f6e2
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 /**
  * The Activity page's deep links: the URL seeds the feed's filters, page and open

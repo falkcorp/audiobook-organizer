@@ -1,7 +1,7 @@
 // file: internal/usermerge/undo.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: e2b94a57-0c31-4d86-b7f5-6a3d8c1f9e20
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package usermerge
 

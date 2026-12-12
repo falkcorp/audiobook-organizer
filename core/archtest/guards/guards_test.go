@@ -1,7 +1,7 @@
 // file: core/archtest/guards/guards_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 72447f4d-bf7d-4e3d-8cb9-1efecea9b890
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package guards
 

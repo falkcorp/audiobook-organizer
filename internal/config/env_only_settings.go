@@ -1,7 +1,7 @@
 // file: internal/config/env_only_settings.go
-// version: 2.0.0
+// version: 2.0.1
 // guid: 3e9b1c74-5a2d-4f86-b0e7-c41d8a6f2b93
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package config
 

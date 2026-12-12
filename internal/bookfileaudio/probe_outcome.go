@@ -1,7 +1,7 @@
 // file: internal/bookfileaudio/probe_outcome.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: f73c3b52-b052-4d0f-9243-cf0b7a98bffc
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package bookfileaudio
 

@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.deleteSelection.test.tsx
-// version: 1.0.1
+// version: 1.0.2
 // guid: 0a6e2d94-7b31-4c58-8f1d-5e9c3b7a2d60
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 /**
  * Library: a book deleted from its row menu leaves the selection. The

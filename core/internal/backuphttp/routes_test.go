@@ -1,7 +1,7 @@
 // file: core/internal/backuphttp/routes_test.go
-// version: 1.0.5
+// version: 1.0.6
 // guid: 71e57c75-3bcb-4631-a4cb-85a8d13a48d1
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package backuphttp
 

@@ -1,7 +1,7 @@
 // file: core/kernel/restore_keptadmin_test.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 409dcde0-998e-4c55-8b60-bda571d2d6ab
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package kernel
 

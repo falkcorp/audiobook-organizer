@@ -1,7 +1,7 @@
 // file: internal/server/handlers/oauth_login.go
-// version: 1.3.5
+// version: 1.3.6
 // guid: 2e9c0b47-6a31-4d58-8f04-1b5a7c2e9d63
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package handlers
 

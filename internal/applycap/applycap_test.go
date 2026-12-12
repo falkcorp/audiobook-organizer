@@ -1,7 +1,7 @@
 // file: internal/applycap/applycap_test.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 9e2b7c41-3f8a-4d16-b6e5-0a7c4d9f2e18
-// last-edited: 2026-10-19
+// last-edited: 2026-12-12
 
 package applycap
 

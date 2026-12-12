@@ -1,7 +1,7 @@
 // file: web/src/pages/ActivityLog.tsx
-// version: 2.42.1
+// version: 2.42.2
 // guid:b2c3d4e5-f6a7-8901-bcde-f12345678901
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { ActivityLogFrame } from '../components/activity/ActivityLogFrame';
 import { booksActivityBindings } from '../modules/books/activity/activityBindings';

@@ -1,7 +1,7 @@
 // file: core/coretest/ai.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: b3e7a914-5d26-4f08-9c1b-6a8d2e0f4c75
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package coretest
 

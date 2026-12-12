@@ -1,7 +1,7 @@
 // file: internal/server/openlibrary_status_race_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7c2d9e41-5b3a-4806-a1f7-e0d4c8b26935
-// last-edited: 2026-10-11
+// last-edited: 2026-12-12
 
 package server
 

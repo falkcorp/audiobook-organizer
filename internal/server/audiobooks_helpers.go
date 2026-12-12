@@ -1,7 +1,7 @@
 // file: internal/server/audiobooks_helpers.go
-// version: 1.13.2
+// version: 1.13.3
 // guid: 439aa827-edea-481d-8918-ddacd2c140b7
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Server-package helpers relocated out of audiobooks_handlers.go when the
 // audiobooks HTTP handlers were extracted into the handlers/audiobooks

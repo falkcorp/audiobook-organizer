@@ -1,7 +1,7 @@
 // file: internal/books/store/legacyrange.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: 4c7e1a92-6b3d-4f05-9e28-d1a5b7c3f604
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

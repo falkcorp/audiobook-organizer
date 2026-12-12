@@ -1,7 +1,7 @@
 // file: internal/config/supported_extensions_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 505e0a00-d587-4090-b366-3eaea1af006c
-// last-edited: 2026-10-12
+// last-edited: 2026-12-12
 
 package config
 

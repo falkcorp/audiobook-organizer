@@ -1,7 +1,7 @@
 // file: core/health/diagnostics/export_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 20b184c5-2d48-477e-a3f2-dce9e82377db
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package diagnostics_test
 

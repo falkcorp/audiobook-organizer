@@ -1,7 +1,7 @@
 // file: internal/books/store/metadata_bucket_parallel_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 9f1f8930-ec96-4070-a620-dda756a2b000
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

@@ -1,7 +1,7 @@
 // file: internal/books/boot_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 4e1b7c92-3a6d-4f08-8b25-9c0d7e5a1f36
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package books
 

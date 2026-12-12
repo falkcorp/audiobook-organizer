@@ -1,7 +1,7 @@
 // file: internal/books/store/retired_book_files_race_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 91e6c4d2-7a3b-4f05-b8d9-2c1a5e60f7b4
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

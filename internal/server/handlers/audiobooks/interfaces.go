@@ -1,7 +1,7 @@
 // file: internal/server/handlers/audiobooks/interfaces.go
-// version: 1.19.1
+// version: 1.19.2
 // guid: 110386de-3e07-4ef3-b0e0-2e717a249e91
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Narrow dependency interfaces for the audiobooks-domain HTTP handlers (the
 // main library list / CRUD domain: list, count, facets, soft-delete /

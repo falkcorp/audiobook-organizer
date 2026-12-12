@@ -1,7 +1,7 @@
 // file: internal/reconcile/itunes_heal_transcript_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5c0f6a52-9a4e-4d57-8f0b-6f0a2b7f1c11
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package reconcile
 

@@ -1,7 +1,7 @@
 // file: internal/server/handlers/audiobooks/handler_permission.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: b2ad1676-bf02-4c1d-aa05-4a9b36df896c
-// last-edited: 2026-10-25
+// last-edited: 2026-12-12
 
 package audiobookshandler
 

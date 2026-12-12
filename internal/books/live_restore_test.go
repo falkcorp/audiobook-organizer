@@ -1,7 +1,7 @@
 // file: internal/books/live_restore_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2f8c5a17-6e3b-4d94-b1a0-7c9e4d28f53b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package books
 

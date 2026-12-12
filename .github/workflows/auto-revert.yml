@@ -1,7 +1,7 @@
 # file: .github/workflows/auto-revert.yml
-# version: 1.5.1
+# version: 1.5.2
 # guid: 2f7c4e19-6b83-4a05-9d21-8e5b0a3f7c64
-# last-edited: 2026-11-06
+# last-edited: 2026-12-12
 
 # Restore main to its last known-good commit when the CI gate goes red.
 #

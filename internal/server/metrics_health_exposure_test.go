@@ -1,7 +1,7 @@
 // file: internal/server/metrics_health_exposure_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2f8a41c6-93d7-4e05-b17a-6c40e9d8b325
-// last-edited: 2026-08-01
+// last-edited: 2026-12-12
 
 package server
 

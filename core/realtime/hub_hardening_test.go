@@ -1,7 +1,7 @@
 // file: core/realtime/hub_hardening_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5a7d2e91-1c43-4b6f-8e05-d3f4a9b61c28
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package realtime_test
 

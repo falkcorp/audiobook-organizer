@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/R3-01-r3-dead-package-deletions.md -->
-<!-- version: 1.1.6 -->
+<!-- version: 1.1.7 -->
 <!-- guid: c637a7a0-9253-4a38-bf4b-34bc36514047 -->
-<!-- last-edited: 2026-11-17 -->
+<!-- last-edited: 2026-12-12 -->
 
 # R3-01 — R3 deletions: serviceregistry, pkg/plugin/sdk with sdkguard, the no-op --db-type and SQLite flags, bookfiles, writeback; internal/models merged into internal/dedup/unified
 

@@ -1,7 +1,7 @@
 // file: core/internal/executor/watchdog.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6372f0c4-063d-47dd-8f0e-ab0caf15e5fa
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package executor
 

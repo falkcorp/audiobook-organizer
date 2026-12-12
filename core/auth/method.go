@@ -1,7 +1,7 @@
 // file: core/auth/method.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 52a74e31-1d25-42c9-950d-3275d209be9e
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package auth
 

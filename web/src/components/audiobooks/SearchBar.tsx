@@ -1,6 +1,6 @@
 // file: web/src/components/audiobooks/SearchBar.tsx
-// version: 2.12.0
-// last-edited: 2026-10-18
+// version: 2.12.1
+// last-edited: 2026-12-12
 // guid: 1d2e3f4a-5b6c-7d8e-9f0a-1b2c3d4e5f6a
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';

@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/F9-04-cut-shell-pages-dark.md -->
-<!-- version: 1.0.5 -->
+<!-- version: 1.0.6 -->
 <!-- guid: 7e3b5f23-bec9-40f3-bf21-45877bf529e2 -->
-<!-- last-edited: 2026-11-17 -->
+<!-- last-edited: 2026-12-12 -->
 
 # F9-04 — Cut the shell-classified pages, dark: Login, AcceptInvite, Setup, NotFound, Users, System with its Storage, Quota and SystemInfo tabs and the split MaintenanceTab, the Settings frame, Dashboard, Diagnostics and the WelcomeWizard frame; their audiobook parts become books widgets, setup and userPageExtensions
 

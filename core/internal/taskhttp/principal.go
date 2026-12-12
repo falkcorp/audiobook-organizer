@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/principal.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7fb7534f-53c4-457d-91e0-655ddbd009cf
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package taskhttp
 

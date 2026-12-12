@@ -1,7 +1,7 @@
 // file: internal/server/cf_recovery_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: b2d8f4a6-1c73-4e95-9a0b-6f3e7d2c8a15
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package server
 

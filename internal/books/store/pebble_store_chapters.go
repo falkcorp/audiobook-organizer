@@ -1,7 +1,7 @@
 // file: internal/books/store/pebble_store_chapters.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 0f6522aa-ef55-433a-a7b2-73cc1c898134
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

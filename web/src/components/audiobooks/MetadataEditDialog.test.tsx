@@ -1,7 +1,7 @@
 // file: web/src/components/audiobooks/MetadataEditDialog.test.tsx
-// version: 1.2.0
+// version: 1.2.1
 // guid: 217b8da3-cea9-45bb-bcda-ca895cd7b6e0
-// last-edited: 2026-10-03
+// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useState } from 'react';

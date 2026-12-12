@@ -1,7 +1,7 @@
 // file: internal/decisions/store_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: e91a7d04-3b58-4c62-a0f7-5d28c61b94e3
-// last-edited: 2026-10-21
+// last-edited: 2026-12-12
 
 package decisions
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/dump_r0_routes.py
-# version: 1.0.0
+# version: 1.0.1
 # guid: 5a7e2c91-3b64-4d08-9f1a-8c0d6e4b2a57
-# last-edited: 2026-11-13
+# last-edited: 2026-12-12
 """Dump the R0 commit's gin route table into internal/books/rbacreach/routes.json (F4-07).
 
 R0 here is main at the commit ``r0config/r0_reach_commit.txt`` pins (F4-08,

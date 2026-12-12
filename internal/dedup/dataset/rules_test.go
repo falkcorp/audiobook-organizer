@@ -1,7 +1,7 @@
 // file: internal/dedup/dataset/rules_test.go
-// version: 1.3.2
+// version: 1.3.3
 // guid: c1d4e8b5-7f23-4a90-9b01-6e2c5d8f3a47
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package dataset
 

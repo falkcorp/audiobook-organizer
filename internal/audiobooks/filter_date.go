@@ -1,7 +1,7 @@
 // file: internal/audiobooks/filter_date.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 953a0b92-fcf9-4757-8f95-5c6463dfc016
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package audiobooks
 

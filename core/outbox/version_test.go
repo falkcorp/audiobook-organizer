@@ -1,7 +1,7 @@
 // file: core/outbox/version_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 7c1e9b44-2a85-4f6d-93a0-b5d8e2f17c39
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package outbox_test
 

@@ -1,7 +1,7 @@
 // file: internal/deluge/client.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 9a7b8c6d-0e1f-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-10-10
+// last-edited: 2026-12-12
 //
 // Deluge Web JSON-RPC client (backlog 6.1).
 //

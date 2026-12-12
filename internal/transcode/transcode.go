@@ -1,7 +1,7 @@
 // file: internal/transcode/transcode.go
-// version: 1.10.2
+// version: 1.10.3
 // guid: f8a1b2c3-d4e5-6789-abcd-ef0123456789
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package transcode
 

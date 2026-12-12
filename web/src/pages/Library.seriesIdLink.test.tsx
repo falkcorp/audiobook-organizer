@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.seriesIdLink.test.tsx
-// version: 1.1.1
+// version: 1.1.2
 // guid: 8dabbf78-942b-49cc-a8a6-224e6697a42f
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';

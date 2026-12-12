@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/credits_backfill.go
-// version: 1.6.7
+// version: 1.6.8
 // guid: c57e24de-1f92-4c65-ab7d-c7938aef4df2
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package maintenance
 

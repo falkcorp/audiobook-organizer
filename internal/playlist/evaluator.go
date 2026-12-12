@@ -1,7 +1,7 @@
 // file: internal/playlist/evaluator.go
-// version: 1.8.1
+// version: 1.8.2
 // guid: 9c2d5f1e-6b4a-4a70-b8c5-3d7e0f1b9a68
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 //
 // Smart playlist query evaluator (spec 3.4 task 2).
 //

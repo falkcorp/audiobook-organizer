@@ -1,7 +1,7 @@
 <!-- file: docs/plans/platform-core/task-summary.md -->
-<!-- version: 1.5.2 -->
+<!-- version: 1.5.3 -->
 <!-- guid: 98285867-08c9-4873-8207-d381e15999fc -->
-<!-- last-edited: 2026-11-17 -->
+<!-- last-edited: 2026-12-12 -->
 
 # Platform-core: every task in plain language
 

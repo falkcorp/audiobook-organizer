@@ -1,7 +1,7 @@
 // file: web/src/components/tools/ToolsPanel.tsx
-// version: 1.0.3
+// version: 1.0.4
 // guid: f8a9b0c1-d2e3-4567-fabc-567890123456
-// last-edited: 2026-08-19
+// last-edited: 2026-12-12
 
 import { useState, useEffect } from 'react';
 import {

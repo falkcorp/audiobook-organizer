@@ -1,7 +1,7 @@
 // file: internal/server/quarantine_handlers_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7b2e5c14-9a30-4d68-bf27-c05e83a4d916
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

@@ -1,8 +1,8 @@
 #!/bin/sh
 # file: scripts/ci/ensure_core_web.sh
-# version: 1.0.0
+# version: 1.0.1
 # guid: 5d3c2f61-8a47-4b0e-9c15-6e0b7a2d41f8
-# last-edited: 2026-11-08
+# last-edited: 2026-12-12
 #
 # Builds @mediacore/api-client, ui-kit and shell (in that order) only when web/ would not find a
 # fresh build of each.

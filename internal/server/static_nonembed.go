@@ -1,9 +1,9 @@
 //go:build !embed_frontend
 
-// version: 1.4.0
+// version: 1.4.1
 // file: internal/server/static_nonembed.go
 // guid: 2b3c4d5e-6f7a-8b9c-0d1e-2f3a4b5c6d7e
-// last-edited: 2026-10-23
+// last-edited: 2026-12-12
 
 package server
 

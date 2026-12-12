@@ -1,7 +1,7 @@
 // file: internal/serviceregistry/keys.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: b2c3d4e5-f6a7-8901-bcde-f01234567890
-// last-edited: 2026-06-23
+// last-edited: 2026-12-12
 
 package serviceregistry
 

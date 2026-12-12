@@ -1,7 +1,7 @@
 // file: tools/cmd/sdkguard/main.go
-// version: 2.0.1
+// version: 2.0.2
 // guid: e8f9a0b1-c2d3-4567-e890-f12345678901
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Package main implements sdkguard, a CI tool that asserts pkg/plugin/sdk has
 // no unexpected internal/ dependencies.

@@ -1,7 +1,7 @@
 // file: cmd/child_mode_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 5e2b9c71-3f4a-4d86-a0e7-8c1f6b2d9a34
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package cmd
 

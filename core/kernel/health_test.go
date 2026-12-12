@@ -1,7 +1,7 @@
 // file: core/kernel/health_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8c842fd1-600f-443e-a1eb-c30bde81c922
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package kernel
 

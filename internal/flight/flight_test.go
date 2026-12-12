@@ -1,7 +1,7 @@
 // file: internal/flight/flight_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 4c9e2a6b-7d13-4f58-a2b0-9e6d1c3f7a85
-// last-edited: 2026-10-09
+// last-edited: 2026-12-12
 
 package flight
 

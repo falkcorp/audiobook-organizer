@@ -1,7 +1,7 @@
 // file: core/internal/authhttp/guard.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7a3f9d12-6c85-4e0b-a1d7-93b8e5c2f046
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package authhttp
 

@@ -1,7 +1,7 @@
 // file: core/library/task_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6b3f2f0e-5a0a-4a1f-9c53-0f4b2f5e8d71
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package library
 

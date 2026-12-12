@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/optimize_backfill_gate_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 8e3a1c96-5b70-4d2f-9a41-c7f0d6b28e53
-// last-edited: 2026-10-09
+// last-edited: 2026-12-12
 
 package maintenance
 

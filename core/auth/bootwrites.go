@@ -1,7 +1,7 @@
 // file: core/auth/bootwrites.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: c4e0a7b3-5d18-4f92-8a6c-1b9d3e7f2054
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package auth
 

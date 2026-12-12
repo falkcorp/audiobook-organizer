@@ -1,7 +1,7 @@
 // file: web/eslint.config.mjs
-// version: 1.5.0
+// version: 1.5.1
 // guid: 456e7890-b12c-34d5-c678-901234567890
-// last-edited: 2026-10-10
+// last-edited: 2026-12-12
 
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';

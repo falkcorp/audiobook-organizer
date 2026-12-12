@@ -1,7 +1,7 @@
 // file: internal/books/r2corpus_stage2_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 27e316b7-79f4-4da7-9d37-2321e45eb255
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package books
 

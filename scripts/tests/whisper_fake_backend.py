@@ -1,7 +1,7 @@
 # file: scripts/tests/whisper_fake_backend.py
-# version: 1.2.0
+# version: 1.2.1
 # guid: 8a2f6c41-9d37-4e05-b1c8-3f7e5a09d264
-# last-edited: 2026-11-17
+# last-edited: 2026-12-12
 #
 # A fake decode backend for tests/test_whisper_decode_child.py. The decode child
 # imports this module BY NAME in a spawned process (whisper_decode_child's backend

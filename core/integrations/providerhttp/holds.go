@@ -1,7 +1,7 @@
 // file: core/integrations/providerhttp/holds.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 9458aaad-d25b-4455-b4f8-535c65819b12
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package providerhttp
 

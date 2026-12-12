@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/test_deadcode_ratchet.py
-# version: 1.2.2
+# version: 1.2.3
 # guid: 2b8e41c7-6d09-4f3a-a5e2-90c1d7f3b648
-# last-edited: 2026-11-09
+# last-edited: 2026-12-12
 """Unit tests for scripts/deadcode-ratchet.py (stdlib unittest, no Go needed)."""
 
 import importlib.util

@@ -1,7 +1,7 @@
 // file: internal/books/cutover/fixtures_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 91d4a0c2-6a5e-4b1f-8c47-2f6e3a7b8d07
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package cutover
 

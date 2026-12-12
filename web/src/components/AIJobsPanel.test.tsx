@@ -1,5 +1,5 @@
 // file: web/src/components/AIJobsPanel.test.tsx
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5b8c9d0e-1f2a-3b4c-5d6e-7f8a9b0c1d2e
 
 import { render, screen, waitFor } from '@testing-library/react';

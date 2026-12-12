@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # file: scripts/run_demo_recording.sh
-# version: 1.0.0
+# version: 1.0.1
 # Orchestrates the complete demo recording process
 
 set -e

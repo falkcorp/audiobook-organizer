@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/14-risks-open-questions.md -->
-<!-- version: 1.14.0 -->
+<!-- version: 1.14.1 -->
 <!-- guid: e270beb6-8eea-48b1-8397-4ef4ec709956 -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-12 -->
 
 # 14 — Risks, migration hazards, open questions
 

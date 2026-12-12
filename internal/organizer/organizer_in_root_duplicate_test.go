@@ -1,7 +1,7 @@
 // file: internal/organizer/organizer_in_root_duplicate_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 0e6f2b73-5a91-4d48-b3c7-9a14d8e0f625
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package organizer
 

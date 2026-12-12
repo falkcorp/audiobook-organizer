@@ -1,7 +1,7 @@
 // file: internal/server/metadata_candidate_resume_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: d8016715-746c-43a2-ba58-66617900815d
-// last-edited: 2026-10-06
+// last-edited: 2026-12-12
 
 package server
 

@@ -1,7 +1,7 @@
 // file: web/src/components/bookdetail/BookDetailInfoTab.serieslink.test.tsx
-// version: 1.0.2
+// version: 1.0.3
 // guid: b04f6783-b12c-4e4f-b95c-ce44143815d5
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

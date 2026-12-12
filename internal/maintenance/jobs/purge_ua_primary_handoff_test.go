@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/purge_ua_primary_handoff_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 8f4d2a19-3c7b-4e65-9a81-b0e6c5d27f34
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package jobs
 

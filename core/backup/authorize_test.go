@@ -1,7 +1,7 @@
 // file: core/backup/authorize_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1e7c4a92-8d05-4b36-a9f1-6c3b0d5e7a28
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package backup_test
 

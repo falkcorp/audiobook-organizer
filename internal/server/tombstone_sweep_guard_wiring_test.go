@@ -1,7 +1,7 @@
 // file: internal/server/tombstone_sweep_guard_wiring_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: e17b3a60-2c95-4d48-9f06-b84d1c7a5e23
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 //go:build !windows
 

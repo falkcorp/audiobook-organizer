@@ -1,7 +1,7 @@
 // file: web/src/components/review/lanes/useRegroupLane.ts
-// version: 1.14.2
+// version: 1.14.3
 // guid: 3f8b2c07-9d41-4e56-b8a3-1c7e05d9a264
-// last-edited: 2026-10-26
+// last-edited: 2026-12-12
 
 /**
  * The regroup lane's data layer.

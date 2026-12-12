@@ -1,7 +1,7 @@
 // file: core/internal/scheduler/window_e2e_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8b2d4e61-77c3-4f0a-9e15-c6a0d3b9f472
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package scheduler
 

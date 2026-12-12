@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g3.go
-// version: 1.0.7
+// version: 1.0.8
 // guid: 29eb0771-6105-406d-b32a-2a11e3535809
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package maintenance
 

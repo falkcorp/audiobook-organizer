@@ -1,7 +1,7 @@
 // file: web/src/pages/Series.pagination.test.tsx
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8e41c0a7-6f2b-4b39-b5d1-97c3a0e2f614
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 // WEB-02: the Series page asks the server for ONE page at a time. The table's
 // page, page size, search, filter and sort drive the request, and a refresh after

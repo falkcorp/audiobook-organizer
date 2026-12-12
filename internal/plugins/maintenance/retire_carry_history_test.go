@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retire_carry_history_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 3e8b1c74-9a52-4d06-b7f1-c20d5a96e183
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

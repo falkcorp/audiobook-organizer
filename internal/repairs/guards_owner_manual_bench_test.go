@@ -1,7 +1,7 @@
 // file: internal/repairs/guards_owner_manual_bench_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 6a2f9d83-1c75-4e08-b4a6-3d91e7f05c28
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package repairs
 

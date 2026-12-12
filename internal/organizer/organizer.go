@@ -1,7 +1,7 @@
 // file: internal/organizer/organizer.go
-// version: 1.44.2
+// version: 1.44.3
 // guid: 5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package organizer
 

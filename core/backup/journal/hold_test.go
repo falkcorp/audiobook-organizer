@@ -1,7 +1,7 @@
 // file: core/backup/journal/hold_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: b696000e-8360-40f8-ad9d-62dfe60176af
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package journal
 

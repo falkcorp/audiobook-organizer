@@ -1,7 +1,7 @@
 // file: internal/books/store/file_provenance.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 7c1f4a92-3d6b-4e08-9a5c-1b2e8f0d4a37
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

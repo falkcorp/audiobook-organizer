@@ -1,7 +1,7 @@
 // file: internal/appdirs/database_dir_test.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 1a06f2b8-5d47-4e93-8c20-b7e14a385c96
-// last-edited: 2026-10-19
+// last-edited: 2026-12-12
 
 package appdirs
 

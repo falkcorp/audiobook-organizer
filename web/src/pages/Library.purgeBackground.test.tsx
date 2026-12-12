@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.purgeBackground.test.tsx
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7e1c4b92-3a68-4d05-9f27-b84d0c6a1e53
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 /**
  * Library "Purge Deleted": the purge is a background operation. Clicking

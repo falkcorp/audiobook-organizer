@@ -1,7 +1,7 @@
 // file: internal/audiobooks/revert_retire_guard_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 9a2dc3c4-95fe-49aa-95aa-9d97cd9599db
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package audiobooks
 

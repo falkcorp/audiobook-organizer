@@ -1,7 +1,7 @@
 // file: core/integrations/download/deluge/adapter_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2a6c829d-2d25-42ae-a63b-47c67bdfbcda
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package deluge
 

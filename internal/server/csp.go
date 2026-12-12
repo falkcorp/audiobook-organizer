@@ -1,7 +1,7 @@
 // file: internal/server/csp.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 95fa1ac8-51ae-43a4-8c85-5055eef7c9dd
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 package server
 

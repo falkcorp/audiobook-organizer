@@ -1,7 +1,7 @@
 // file: internal/repairs/writer_credits.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 2d552bb6-33a3-4168-9c64-c78bec530ec4
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package repairs
 

@@ -1,7 +1,7 @@
 // file: core/integrations/ai/openai_egress_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 0e6b3d94-7a15-4c82-9f3b-5d1c8a2e4f67
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package ai_test
 

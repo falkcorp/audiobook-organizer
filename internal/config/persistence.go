@@ -1,7 +1,7 @@
 // file: internal/config/persistence.go
-// version: 1.62.3
+// version: 1.62.4
 // guid: 9c8d7e6f-5a4b-3c2d-1e0f-9a8b7c6d5e4f
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package config
 

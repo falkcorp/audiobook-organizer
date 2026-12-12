@@ -1,7 +1,7 @@
 // file: core/kernel/dryrun_estimate_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: b24fe9c3-d4d8-485a-9234-24234d3a08b1
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package kernel
 

@@ -1,7 +1,7 @@
 // file: internal/metafetch/service_writeback_realfile_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 3e5f7a91-8c24-4b6d-a017-5d92c4e8b3f0
-// last-edited: 2026-10-11
+// last-edited: 2026-12-12
 
 package metafetch
 

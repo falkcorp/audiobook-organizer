@@ -1,7 +1,7 @@
 # file: scripts/tests/test_gen_production_shaped.py
-# version: 1.1.1
+# version: 1.1.2
 # guid: 6f5d38ad-dc4d-42f5-b83c-f79c1e1d4f7c
-# last-edited: 2026-11-10
+# last-edited: 2026-12-12
 """Tests for scripts/r2corpus/gen_production_shaped.py and the Go row writer (F2-14).
 
 The generator runs for real over the committed stage-1 corpus with a tiny counts

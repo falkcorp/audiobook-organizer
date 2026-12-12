@@ -1,7 +1,7 @@
 // file: internal/books/store/bookcore.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 7f3c1e28-9a4d-4b61-8c2f-bookcore000001
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

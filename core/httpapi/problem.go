@@ -1,7 +1,7 @@
 // file: core/httpapi/problem.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 58d791ab-c222-4ab1-b523-0444ce052274
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package httpapi
 

@@ -1,7 +1,7 @@
 // file: internal/server/version_lifecycle_retired_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 6d2a9c41-3b7e-4f08-a5d1-7e9b04c8f326
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

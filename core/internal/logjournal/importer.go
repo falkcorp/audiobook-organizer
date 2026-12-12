@@ -1,7 +1,7 @@
 // file: core/internal/logjournal/importer.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 92d5a1c3-7e08-4b64-a3f9-0d1c6b8e4a25
-// last-edited: 2026-11-13
+// last-edited: 2026-12-12
 
 package logjournal
 

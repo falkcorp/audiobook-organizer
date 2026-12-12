@@ -1,7 +1,7 @@
 // file: core/storage/cutover_blockers_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5d8c3b72-9e41-4a06-b1f7-0c62e9a4d835
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package storage
 

@@ -1,7 +1,7 @@
 // file: internal/dedup/itunes_guard_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 3c9e1f47-2b8a-4d6e-9f15-7a0c4e2b8d61
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package dedup
 

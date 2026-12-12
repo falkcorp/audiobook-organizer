@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/dedup_books_elect_successor_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5e9b3d72-1a4c-4f08-b6d3-2c8e7a01f495
-// last-edited: 2026-09-24
+// last-edited: 2026-12-12
 
 package jobs
 

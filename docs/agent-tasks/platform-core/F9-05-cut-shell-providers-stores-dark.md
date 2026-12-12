@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/F9-05-cut-shell-providers-stores-dark.md -->
-<!-- version: 1.0.8 -->
+<!-- version: 1.0.9 -->
 <!-- guid: 63f1b27d-a358-4726-9d66-3132e9ec5db8 -->
-<!-- last-edited: 2026-11-17 -->
+<!-- last-edited: 2026-12-12 -->
 
 # F9-05 — Cut the shell-classified providers, stores and presentational pieces, dark: the Activity page with `useOperationsStore`, `operationGrouping` and `OperationTrackerProvider`, `AuthContext`, `ToastProvider`, `useAppStore`, the `storageKeys` split, `components/common`, `ErrorBoundary`, `KeyboardShortcutsDialog`, `AnnouncementBanner`, the four ui-kit hooks and the `apiFetch` group
 

@@ -1,7 +1,7 @@
 // file: internal/server/handlers/opaccess/user_data_results_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5a1d8e37-2c96-4b04-8f7a-d03e6b19c452
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package opaccess
 

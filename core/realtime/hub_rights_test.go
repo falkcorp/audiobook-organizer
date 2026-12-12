@@ -1,7 +1,7 @@
 // file: core/realtime/hub_rights_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 3b9e5c70-6d21-4f48-8a0c-91e7f2b4d615
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package realtime_test
 

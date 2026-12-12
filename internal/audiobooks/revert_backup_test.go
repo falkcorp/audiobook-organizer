@@ -1,7 +1,7 @@
 // file: internal/audiobooks/revert_backup_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: b6eccdfb-58cb-4b57-a684-da00c47257fd
-// last-edited: 2026-10-10
+// last-edited: 2026-12-12
 
 package audiobooks
 

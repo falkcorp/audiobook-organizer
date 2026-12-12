@@ -1,7 +1,7 @@
 // file: internal/reconcile/path_containment_boundary_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 71a4c9e2-3f8b-4d06-a5c1-e92b7d04f6a3
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package reconcile
 

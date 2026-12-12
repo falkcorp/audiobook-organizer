@@ -1,7 +1,7 @@
 // file: web/tests/e2e/collections.spec.ts
-// version: 1.0.1
+// version: 1.0.2
 // guid: bd2cb2a2-6bcf-4036-9269-c4563947e32d
-// last-edited: 2026-10-26
+// last-edited: 2026-12-12
 
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { setupMockApi } from './utils/test-helpers';

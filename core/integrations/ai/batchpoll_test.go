@@ -1,7 +1,7 @@
 // file: core/integrations/ai/batchpoll_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1a195828-744b-4db6-99d6-c99842ee39a1
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package ai_test
 

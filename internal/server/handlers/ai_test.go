@@ -1,7 +1,7 @@
 // file: internal/server/handlers/ai_test.go
-// version: 1.4.3
+// version: 1.4.4
 // guid: 0e40aea8-a75e-4dc9-9521-11521efacaf8
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package handlers_test
 

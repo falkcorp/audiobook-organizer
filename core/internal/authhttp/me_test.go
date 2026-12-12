@@ -1,7 +1,7 @@
 // file: core/internal/authhttp/me_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7b3c9e04-1d58-4a26-b6f1-d85a02c7e913
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package authhttp
 

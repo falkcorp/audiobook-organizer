@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_resources.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 3f9b6d21-5a84-4e07-b1c3-7d2e08a46f59
-// last-edited: 2026-11-17
+// last-edited: 2026-12-12
 
 package maintenance
 

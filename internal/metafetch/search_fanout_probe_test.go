@@ -1,7 +1,7 @@
 // file: internal/metafetch/search_fanout_probe_test.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: 8bda3876-c00e-45e0-aae3-0f7e50356f5e
-// last-edited: 2026-11-16
+// last-edited: 2026-12-12
 
 package metafetch
 

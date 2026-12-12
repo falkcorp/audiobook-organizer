@@ -1,7 +1,7 @@
 // file: internal/scanner/library_state_guard.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 146e0696-abbc-4b4c-a3fd-889a292ad957
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 
