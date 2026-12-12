@@ -75,7 +75,7 @@ func (m IntegrationLegacyRoutes) Validate() error {
 func (r IntegrationLegacyRoute) validate() error {
 	if r.Route == "" {
 		if r.Until != "" {
-			return errors.New("Until is set with no Route")
+			return errors.New("the until field is set with no route")
 		}
 		return nil
 	}
