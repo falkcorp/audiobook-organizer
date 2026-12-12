@@ -23,12 +23,11 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
-
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/keyedmutex"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // IngestVersionParams describes the provenance of a newly-ingested file.

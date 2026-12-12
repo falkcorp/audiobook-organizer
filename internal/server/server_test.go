@@ -575,40 +575,6 @@ func TestListSeries(t *testing.T) {
 	assert.NotNil(t, response["items"])
 }
 
-// TestBrowseFilesystem tests filesystem browsing
-func TestBrowseFilesystem(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	tests := []struct {
-		name           string
-		queryParams    string
-		expectedStatus int
-	}{
-		{
-			name:           "browse root",
-			queryParams:    "?path=/",
-			expectedStatus: http.StatusForbidden,
-		},
-		{
-			name:           "browse without path",
-			queryParams:    "",
-			expectedStatus: http.StatusBadRequest,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/filesystem/browse"+tt.queryParams, nil)
-			w := httptest.NewRecorder()
-
-			server.router.ServeHTTP(w, req)
-
-			assert.Equal(t, tt.expectedStatus, w.Code)
-		})
-	}
-}
-
 // TestListImportPaths tests listing import paths
 func TestListImportPaths(t *testing.T) {
 	server, cleanup := setupTestServer(t)
@@ -1421,6 +1387,7 @@ func TestUpdateAudiobookPersistsOverrides(t *testing.T) {
 func TestAddImportPath(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
+	asRootsAdmin(t, server)
 
 	payload := map[string]any{
 		"path": "/some/import/path",
@@ -1721,6 +1688,7 @@ func TestLinkAudiobookVersion(t *testing.T) {
 func TestRemoveImportPath(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
+	asRootsAdmin(t, server)
 
 	// Create an import path directly via DB
 	importPath := roots.AddImportRootForTest(t, "/to/remove", "Remove Me")
@@ -1747,19 +1715,6 @@ func TestCreateExclusion(t *testing.T) {
 
 	// Should succeed (200/201) or error gracefully
 	assert.True(t, w.Code < 500, "unexpected server error: %d %s", w.Code, w.Body.String())
-}
-
-// TestGetHomeDirectory tests home directory endpoint
-func TestGetHomeDirectory(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/filesystem/home", nil)
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), "path")
 }
 
 // TestGetAudiobookNotFound tests 404 for nonexistent audiobook

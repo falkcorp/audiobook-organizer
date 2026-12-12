@@ -270,6 +270,12 @@ type Server struct {
 	// ordering is preserved) via closures that delegate to this handler; the
 	// remaining protected system routes are registered directly in wireHandlers.
 	systemHandler *systemhandlers.Handler
+	// configActor fills the config writer of a route that writes a config key
+	// on the request's behalf (the import-path routes write
+	// core.library.roots, R19). wireHandlers sets it to the system handler's
+	// ConfigActor, so every such route fills its Actor the settings routes'
+	// way; read at request time.
+	configActor func(*gin.Context) config.Actor
 	// startupSteps is the App's startup table (05-health §5H.3.2), handed in
 	// ServerConfig.StartupSteps (books passes Deps.Startup); Start stores it
 	// here and runs its own steps through it, and /health reads its

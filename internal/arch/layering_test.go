@@ -256,7 +256,6 @@ var layerOf = map[string]int{
 	"internal/versionprimary":           3, // table: domain
 	"internal/versionprimary/vptest":    3, // computed: max of imports=2, floored at 3
 	"internal/versions":                 3, // table: domain
-	"internal/watcher":                  3, // computed: max of imports=3, floored at 3
 	"internal/wirecontract":             0, // computed: imports no module package (test-only package)
 	"internal/work":                     3, // computed: max of imports=2, floored at 3
 	"pkg/ops":                           3, // computed: max of imports=3 (auth, undo), floored at 3

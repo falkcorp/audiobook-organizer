@@ -205,6 +205,7 @@ func TestExclusionEndpoints(t *testing.T) {
 func TestImportPathEndpoints(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
+	asRootsAdmin(t, server)
 
 	dir := t.TempDir()
 	payload := bytes.NewBufferString(`{"path":"` + dir + `","name":"Test Import","enabled":false}`)

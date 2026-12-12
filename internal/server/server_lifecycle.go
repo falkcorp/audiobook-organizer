@@ -38,7 +38,6 @@ import (
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
-	"github.com/falkcorp/audiobook-organizer/internal/watcher"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/gin-gonic/gin"
@@ -382,7 +381,7 @@ type lifecycleRun struct {
 	shutdown      chan struct{}
 	closeShutdown sync.Once
 	backgroundWG  sync.WaitGroup
-	watchers      *watcher.Supervisor
+	watchers      *roots.Watcher
 	// startConfig is the slice of config.AppConfig that afterListen and what
 	// it starts read, as StartHook captured it (captureStartConfig).
 	// afterListen runs concurrently with serving, and after a stop that ran
@@ -887,57 +886,66 @@ func (s *Server) afterListen() {
 		return
 	}
 
-	// Start auto-scan file watchers if enabled. ONE watcher per enabled
-	// import path, supervised by watcher.Supervisor, which re-reads the
-	// desired set on a ticker and reports every failure.
+	// Start the auto-scan watches if enabled: books' import roots watched
+	// through core library's Manager.Watch (roots.Watcher, which replaced
+	// HEAD's internal/watcher.Supervisor). One watch per enabled, watched,
+	// mounted import root; the desired set is re-read on every reconcile, so a
+	// root added through the UI is watched without a restart.
 	//
-	// These watchers remain the LOW-LATENCY path only. The guaranteed
-	// catch-all is the periodic scheduled scan (scheduled.library_scan):
-	// fsnotify does not see writes made by remote NFS/SMB clients and can
-	// exhaust the inotify watch limit on a large tree, so it must never be
-	// the only discovery mechanism.
+	// The watches remain the LOW-LATENCY path only. The guaranteed catch-all
+	// is the periodic scheduled scan (scheduled.library_scan): a filesystem
+	// event source can miss writes made by remote NFS/SMB clients (library
+	// falls back to polling there), so it must never be the only discovery
+	// mechanism.
 	if s.life.startConfig.autoScanEnabled && s.Ops() != nil {
-		debounce := s.life.startConfig.autoScanDebounce
 		watchLog := logger.NewWithActivityLog("auto-scan", s.storeForWiring())
-		// The same callback is reused across watchers because each watcher
-		// invokes it with its own root path, so the scan target is correct
-		// per event.
-		cb := func(path string) {
-			watchLog.Info("Auto-scan triggered for: %s", path)
-			if s.scanService != nil && s.opRegistry != nil {
-				go func() {
-					scanPath := path
-					if _, enqErr := s.opRegistry.EnqueueOp(context.Background(), "library.scan", scanner.LibraryScanParams{FolderPath: &scanPath}); enqErr != nil {
-						watchLog.Error("Auto-scan: failed to enqueue: %v", enqErr)
-					}
-				}()
-			}
-		}
-		// Re-read on every reconcile, not once: this is what makes a path
-		// added through the UI get a watcher without a restart.
-		paths := func() ([]string, error) {
-			importPaths, err := roots.Installed().List(context.Background())
+		// A change scans its whole import root, as HEAD's watcher did: the
+		// root is where book folders are detected from.
+		handle := func(ctx context.Context, c roots.Change) {
+			ir, err := roots.Installed().ByRootID(ctx, c.Root)
 			if err != nil {
-				return nil, fmt.Errorf("GetAllImportPaths: %w", err)
+				watchLog.Error("Auto-scan: import root %s: %v", c.Root, err)
+				return
 			}
-			var enabled []string
-			for _, ip := range importPaths {
-				if ip.Enabled {
-					enabled = append(enabled, ip.Path)
-				}
+			watchLog.Info("Auto-scan triggered for: %s", ir.Path)
+			if s.scanService == nil || s.opRegistry == nil {
+				return
 			}
-			return enabled, nil
+			scanPath := ir.Path
+			if _, enqErr := s.opRegistry.EnqueueOp(context.Background(), "library.scan", scanner.LibraryScanParams{FolderPath: &scanPath}); enqErr != nil {
+				watchLog.Error("Auto-scan: failed to enqueue: %v", enqErr)
+			}
 		}
-		ws := watcher.NewSupervisor(paths, cb, debounce, 0)
-		ws.SetErrorHook(func(err error) {
-			// Surfaced in the activity log too, so an operator sees it in the
-			// UI rather than only in journalctl.
-			watchLog.Error("Auto-scan watcher problem: %v", err)
+		ws, err := roots.Installed().Watcher(roots.WatcherOptions{
+			Handler: handle,
+			// The configured audio extensions as of this start; a change
+			// applies when a watch resubscribes (a registry reload) or at the
+			// next start.
+			Extensions: config.SupportedExtensionSet().Sorted(),
+			Debounce:   s.life.startConfig.autoScanDebounce,
+			// Surfaced in the activity log too, so an operator sees it in
+			// the UI rather than only in journalctl.
+			OnError: func(err error) { watchLog.Error("Auto-scan watcher problem: %v", err) },
+			Logger:  slog.Default(),
 		})
-		s.life.watchers = ws
-		backgroundWG.Go(func() {
-			ws.Run(shutdown)
-		})
+		if err != nil {
+			watchLog.Error("Auto-scan watcher not started: %v", err)
+		} else {
+			s.life.watchers = ws
+			backgroundWG.Go(func() {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				go func() {
+					select {
+					case <-shutdown:
+					case <-ctx.Done():
+					}
+					cancel()
+				}()
+				_ = ws.Run(ctx)
+				ws.Stop()
+			})
+		}
 	}
 
 	// Periodic cleanup of expired/revoked auth sessions.
@@ -1250,17 +1258,17 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 	// anyway (closeActivityStore).
 	s.closeActivityStore(ctx)
 
-	// Stop every file watcher (one per import path). The supervisor goroutine
-	// has already returned via shutdown; this only tears down the live
-	// watchers it left running.
+	// Stop every import-root watch (one per watched root). The watcher's Run
+	// has normally returned via shutdown and stopped them; Stop is
+	// idempotent and waits for each watch's goroutine, handler included.
 	// life.watchers is afterListen's: read only once it returned. When it is
 	// still running at its share of the budget, the watchers are stopped by a
 	// goroutine that waits for it, so StopHook neither reads the field early
 	// nor leaves them running.
 	stopWatchers := func() {
 		if ws := s.life.watchers; ws != nil {
-			stopped := len(ws.WatchedPaths())
-			ws.StopAll()
+			stopped := len(ws.Watched())
+			ws.Stop()
 			if stopped > 0 {
 				slog.Info("File watchers stopped", "fileWatchers_count", stopped)
 			}

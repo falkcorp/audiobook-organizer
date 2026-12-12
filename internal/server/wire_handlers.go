@@ -165,10 +165,10 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		libraryRoot,
 		autoOrganize,
 		organizeHolds,
-		// Lazy: the system handler is built below. Import paths are books'
-		// import roots in core.library.roots (R19), written as the request's
-		// user with the settings routes' own Actor.
-		func(c *gin.Context) config.Actor { return s.systemHandler.ConfigActor(c) },
+		// Lazy: s.configActor is set with the system handler below. Import
+		// paths are books' import roots in core.library.roots (R19), written
+		// as the request's user with the settings routes' own Actor.
+		func(c *gin.Context) config.Actor { return s.configActor(c) },
 	)
 	importFolderH := handlers.NewImportFolderHandler(s.importService, s.booksEvents(), s.opRegistry, libraryRoot, autoOrganize, organizeHolds)
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
@@ -409,6 +409,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		WithConfigAtoms(s.configAtomsFor).
 		WithConfigFirstRun(s.configFirstRun)
 	s.systemHandler = systemH
+	s.configActor = systemH.ConfigActor
 
 	// Dedup domain handler (candidate / cluster / series listing, merge /
 	// dismiss / remove, bulk merge, stats, CSV/JSON export, the dedup / embed /

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	coreconfig "github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/library"
 )
 
 // ErrNotInstalled is returned by a Service write when books has not installed
@@ -119,6 +120,32 @@ func (s *Service) ByID(ctx context.Context, n int) (ImportRoot, error) {
 		return ImportRoot{}, fmt.Errorf("%w: %s", ErrNoSuchRoot, RootIDFor(n))
 	}
 	return s.reader.ImportRootByLegacyID(ctx, n)
+}
+
+// ByRootID is the import root library registered as id; ErrNoSuchRoot when
+// there is none.
+func (s *Service) ByRootID(ctx context.Context, id library.RootID) (ImportRoot, error) {
+	if s == nil {
+		return ImportRoot{}, fmt.Errorf("%w: %s", ErrNoSuchRoot, id)
+	}
+	return s.reader.ImportRoot(ctx, id)
+}
+
+// Watcher builds the import roots' watcher (it replaced HEAD's
+// internal/watcher.Supervisor): o's Source is books' Scope and its Desired
+// Reader.WatchRoots, re-read on every reconcile so a root added, enabled or
+// removed at runtime is picked up. The caller fills Handler and the tuning.
+func (s *Service) Watcher(o WatcherOptions) (*Watcher, error) {
+	if s == nil {
+		return nil, ErrNotInstalled
+	}
+	src, ok := s.paths.(WatchSource)
+	if !ok {
+		return nil, errors.New("roots: the service's scope cannot watch")
+	}
+	o.Source = src
+	o.Desired = s.reader.WatchRoots
+	return NewWatcher(o)
 }
 
 // ByPath is the import root at path; ErrNoSuchRoot when there is none.

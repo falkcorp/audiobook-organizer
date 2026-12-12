@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/gin-gonic/gin"
 
 	"context"
 
@@ -123,9 +124,6 @@ func TestAddImportPath_Returns201(t *testing.T) {
 
 	store := dbmocks.NewMockStore(t)
 	store.EXPECT().SetRootDir(mock.Anything).Return()
-	// The import path is books' import root (R19): the add writes
-	// core.library.roots and the root's rootscan row, not the store.
-	tr := roots.InstallForTest(t)
 
 	var enqueued database.OperationV2Row
 	store.EXPECT().InsertOperationV2(mock.Anything).
@@ -136,6 +134,9 @@ func TestAddImportPath_Returns201(t *testing.T) {
 
 	server, cleanup := setupTestServerWithStore(t, store)
 	defer cleanup()
+	// The import path is books' import root (R19): the add writes
+	// core.library.roots and the root's rootscan row, not the store.
+	tr := asRootsAdmin(t, server)
 
 	body := bytes.NewBufferString(`{"path":"` + importDir + `","name":"Test Import"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/import-paths", body)
@@ -227,4 +228,38 @@ func TestBlockedHashes_CRUD(t *testing.T) {
 	w = httptest.NewRecorder()
 	server.router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
+}
+
+// asRootsAdmin installs a test import-root service and makes server's
+// import-path routes write core.library.roots as an interactive admin. These
+// tests run with auth off, where no request is an admin and config refuses
+// the admin-protected key (05-config 1.3.7; TestAddImportPath_AuthOffIsRefused).
+func asRootsAdmin(t *testing.T, s *Server) *roots.TestRoots {
+	t.Helper()
+	tr := roots.InstallForTest(t)
+	prev := s.configActor
+	s.configActor = func(*gin.Context) config.Actor { return roots.TestActor }
+	t.Cleanup(func() { s.configActor = prev })
+	return tr
+}
+
+// TestAddImportPath_AuthOffIsRefused: core.library.roots is protect admin,
+// and with auth off no request is an interactive admin (HEAD's auth-off
+// exemption ended at F3), so adding an import path is refused 403 and nothing
+// is registered.
+func TestAddImportPath_AuthOffIsRefused(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+	tr := roots.InstallForTest(t)
+
+	body := bytes.NewBufferString(`{"path":"` + t.TempDir() + `","name":"Batcave"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import-paths", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	server.router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	listed, err := tr.List(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, listed)
 }
