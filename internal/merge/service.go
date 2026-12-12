@@ -16,7 +16,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
@@ -1785,7 +1785,7 @@ func requireReplayedLosersInGroup(books []*database.Book, versionGroupID string,
 // before this ran. No probe: the chapter table ranks, which restores the
 // one-primary invariant without an ffprobe per merge.
 func handOffLeftGroups(store Store, groups map[string]bool) {
-	env := versionprimary.Env{RootDir: config.AppConfig.RootDir}
+	env := versionprimary.Env{RootDir: libroot.Dir()}
 	for gid := range groups {
 		res, err := versionprimary.EnsureSinglePrimary(context.Background(), store, gid, env)
 		if err != nil {

@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
@@ -328,7 +328,7 @@ func groupKeyForBooks(group []database.Book) string {
 // invariant; re-ranking is version-group-primary-repair's job. A held group
 // is left as it is (EnsureSinglePrimary logs it).
 func handOffRetiredPrimaries(ctx context.Context, store Store, groups map[string]bool) {
-	env := versionprimary.Env{RootDir: config.AppConfig.RootDir}
+	env := versionprimary.Env{RootDir: libroot.Dir()}
 	for gid := range groups {
 		res, err := versionprimary.EnsureSinglePrimary(ctx, store, gid, env)
 		if err != nil {

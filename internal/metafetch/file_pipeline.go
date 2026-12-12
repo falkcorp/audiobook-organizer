@@ -29,6 +29,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 )
@@ -77,7 +78,7 @@ func RenameFiles(entries []FileRenameEntry, policy *CollisionPolicy) (*RenameRes
 // book succeeds or fails depending on which button pressed it.
 func applyCollisionPolicy(store organizer.CollisionStore, bookID string) *CollisionPolicy {
 	return &CollisionPolicy{
-		RootDir: config.AppConfig.RootDir,
+		RootDir: libroot.Dir(),
 		BookID:  bookID,
 		Store:   store,
 	}

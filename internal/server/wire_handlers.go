@@ -12,6 +12,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -150,7 +151,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// One reading of the library root and the auto_organize setting for both
 	// import endpoints. The setting is read per request, not captured here: see
 	// FilesystemHandler.autoOrganize.
-	libraryRoot := config.AppConfig.RootDir
+	libraryRoot := libroot.Dir()
 	autoOrganize := func() bool { return config.Snapshot().AutoOrganize }
 	// Both import routes require scan.trigger; an explicit organize:true also
 	// needs library.organize, asked of the caller through the server's own

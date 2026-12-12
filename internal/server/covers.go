@@ -12,9 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/covers"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/gin-gonic/gin"
 )
@@ -34,7 +34,7 @@ func (s *Server) handleCoverProxy(c *gin.Context) {
 		return
 	}
 
-	cacheDirSP, err := library.Join(config.AppConfig.RootDir, ".covers")
+	cacheDirSP, err := library.Join(libroot.Dir(), ".covers")
 	if err != nil {
 		httputil.RespondWithInternalError(c, "invalid cache directory")
 		return
@@ -71,14 +71,14 @@ func (s *Server) handleLocalCover(c *gin.Context) {
 	}
 
 	// Validate cover path with safepath
-	coverSP, err := library.Join(config.AppConfig.RootDir, "covers", filename)
+	coverSP, err := library.Join(libroot.Dir(), "covers", filename)
 	if err != nil {
 		httputil.RespondWithBadRequest(c, "invalid filename")
 		return
 	}
 	coverPath := coverSP.String()
 
-	coverPath, err = covers.FindCoverFile(filepath.Base(coverPath), config.AppConfig.RootDir)
+	coverPath, err = covers.FindCoverFile(filepath.Base(coverPath), libroot.Dir())
 	if err != nil {
 		if os.IsNotExist(err) {
 			httputil.RespondWithNotFound(c, "cover", "")

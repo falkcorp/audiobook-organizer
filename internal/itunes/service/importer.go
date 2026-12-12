@@ -22,10 +22,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/itunes"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -862,7 +862,7 @@ func (imp *Importer) softDeleteBlockedBook(bookID, hashedPath, hash string, impo
 	// the soft-delete has landed.
 	if row.VersionGroupID != nil && *row.VersionGroupID != "" {
 		if _, herr := versionprimary.EnsureSinglePrimary(context.Background(), imp.store, *row.VersionGroupID,
-			versionprimary.Env{RootDir: config.AppConfig.RootDir}); herr != nil {
+			versionprimary.Env{RootDir: libroot.Dir()}); herr != nil {
 			log.Warn("Hash validation: primary hand-off for version group %s failed: %v",
 				logger.SanitizeLogValue(*row.VersionGroupID), herr)
 		}

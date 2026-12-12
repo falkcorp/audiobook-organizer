@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 )
 
@@ -32,7 +32,7 @@ type versionPurgeGuard struct{ svc *AudiobookService }
 // A version purge always deletes files, so unlike the book purge it has no
 // "delete files is off" case in which to skip it.
 func (g versionPurgeGuard) RootReady() error {
-	return g.svc.libraryRootReady(config.Snapshot().RootDir)
+	return g.svc.libraryRootReady(libroot.Dir())
 }
 
 func (g versionPurgeGuard) NewDecider() versions.PurgeDecider {
@@ -53,7 +53,7 @@ type versionPurgeDecider struct {
 // InsideRoot is purgePathInsideRoot on the configured root: nil only for a
 // folder strictly inside the library once its symlinks are resolved.
 func (d *versionPurgeDecider) InsideRoot(dir string) error {
-	return purgePathInsideRoot(dir, config.Snapshot().RootDir)
+	return purgePathInsideRoot(dir, libroot.Dir())
 }
 
 func (d *versionPurgeDecider) Decide(path string) (versions.PurgeDecision, string, error) {

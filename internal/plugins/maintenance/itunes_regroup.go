@@ -18,9 +18,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/itunes"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -211,7 +211,7 @@ func (p *Plugin) runITunesRegroup(ctx context.Context, raw json.RawMessage, repo
 	}
 	env := regroupEnv{
 		t6g5Base: p.t6g5HeadBase(ctx, reporter, !dryRun),
-		RootDir:  config.Snapshot().RootDir,
+		RootDir:  libroot.Dir(),
 		NewStore: func() (regroupCoreStore, func(itunesRegroupStore) t6g5RegroupUserState, error) {
 			rstore, err := newRegroupRunStore(store, p.deps.BookTagReader())
 			return rstore, p.t6g5RegroupUserStateFor, err

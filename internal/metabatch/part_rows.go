@@ -27,7 +27,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"golang.org/x/sync/singleflight"
@@ -553,7 +553,7 @@ func (j *titleJudge) isRootDir(dir string) bool {
 	if dir == "." || dir == string(filepath.Separator) || metadata.IsGenericDirName(filepath.Base(dir)) {
 		return true
 	}
-	if root := strings.TrimSpace(config.AppConfig.RootDir); root != "" && filepath.Clean(root) == dir {
+	if root := strings.TrimSpace(libroot.Dir()); root != "" && filepath.Clean(root) == dir {
 		return true
 	}
 	return j.importRoots()[dir]

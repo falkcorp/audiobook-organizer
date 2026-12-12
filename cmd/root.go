@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -72,7 +73,7 @@ var scanCmd = &cobra.Command{
 	Short: "Scan audiobook directories",
 	Long:  `Scan audiobook directories to identify books and series.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if config.AppConfig.RootDir == "" {
+		if libroot.Dir() == "" {
 			return fmt.Errorf("root directory not specified")
 		}
 		defer logger.InstallStdoutDefault(config.AppConfig.LogLevel, os.Stderr)()
@@ -85,10 +86,10 @@ var scanCmd = &cobra.Command{
 		defer closeCLIStore()
 
 		fmt.Printf("Using database: %s (%s)\n", config.AppConfig.DatabasePath, config.AppConfig.DatabaseType)
-		fmt.Printf("Scanning directory: %s\n", config.AppConfig.RootDir)
+		fmt.Printf("Scanning directory: %s\n", libroot.Dir())
 
 		// Start scanning
-		books, err := scanDirectory(cmd.Context(), config.AppConfig.RootDir, nil)
+		books, err := scanDirectory(cmd.Context(), libroot.Dir(), nil)
 		if err != nil {
 			return fmt.Errorf("scan error: %w", err)
 		}
@@ -161,7 +162,7 @@ var organizeCmd = &cobra.Command{
 	Short: "Run the complete organization process",
 	Long:  `Scan audiobooks, identify series, generate playlists, and update tags.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if config.AppConfig.RootDir == "" {
+		if libroot.Dir() == "" {
 			return fmt.Errorf("root directory not specified")
 		}
 		defer logger.InstallStdoutDefault(config.AppConfig.LogLevel, os.Stderr)()
@@ -175,8 +176,8 @@ var organizeCmd = &cobra.Command{
 
 		// Step 1: Scan files
 		fmt.Printf("Using database: %s (%s)\n", config.AppConfig.DatabasePath, config.AppConfig.DatabaseType)
-		fmt.Printf("Scanning directory: %s\n", config.AppConfig.RootDir)
-		books, err := scanDirectory(cmd.Context(), config.AppConfig.RootDir, nil)
+		fmt.Printf("Scanning directory: %s\n", libroot.Dir())
+		books, err := scanDirectory(cmd.Context(), libroot.Dir(), nil)
 		if err != nil {
 			return fmt.Errorf("scan error: %w", err)
 		}

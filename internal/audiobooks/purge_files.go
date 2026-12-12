@@ -18,7 +18,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
@@ -282,7 +282,7 @@ func (svc *AudiobookService) removeDeferredFiles(ctx context.Context, files *pen
 	if len(pending) == 0 {
 		return 0, nil
 	}
-	root := config.Snapshot().RootDir
+	root := libroot.Dir()
 	// Every "not there" below reads as "already gone" and settles its record, so
 	// with the library root not up (an unmounted library is an empty directory)
 	// nothing is decided and every record is kept for a later pass

@@ -13,8 +13,8 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
@@ -227,7 +227,7 @@ func (s *Server) startReconcile(c *gin.Context) {
 
 func (s *Server) cleanupDuplicateVersionGroupsHandler(c *gin.Context) {
 	dryRun := c.Query("dry_run") == "true"
-	result, err := reconcile.CleanupDuplicateVersionGroups(s.storeForWiring(), config.AppConfig.RootDir, dryRun)
+	result, err := reconcile.CleanupDuplicateVersionGroups(s.storeForWiring(), libroot.Dir(), dryRun)
 	if err != nil {
 		httputil.InternalError(c, "failed to cleanup version groups", err)
 		return
@@ -253,7 +253,7 @@ func (s *Server) markBrokenSegmentBooksHandler(c *gin.Context) {
 
 func (s *Server) mergeNoVGDuplicatesHandler(c *gin.Context) {
 	dryRun := c.Query("dry_run") == "true"
-	result, err := reconcile.MergeNoVGDuplicates(s.storeForWiring(), config.AppConfig.RootDir, dryRun)
+	result, err := reconcile.MergeNoVGDuplicates(s.storeForWiring(), libroot.Dir(), dryRun)
 	if err != nil {
 		httputil.InternalError(c, "failed to merge duplicates", err)
 		return
@@ -265,7 +265,7 @@ func (s *Server) mergeNoVGDuplicatesHandler(c *gin.Context) {
 }
 
 func (s *Server) assignOrphanVGsHandler(c *gin.Context) {
-	result, err := reconcile.AssignOrphanVGs(s.storeForWiring(), config.AppConfig.RootDir)
+	result, err := reconcile.AssignOrphanVGs(s.storeForWiring(), libroot.Dir())
 	if err != nil {
 		httputil.InternalError(c, "failed to assign version groups", err)
 		return
@@ -296,7 +296,7 @@ func (s *Server) assignOrphanVGsHandler(c *gin.Context) {
 func (s *Server) electMissingPrimariesHandler(c *gin.Context) {
 	dryRun := c.DefaultQuery("dry_run", "true") != "false"
 	exclude := electExcludeGroupsFromQuery(c)
-	env := reconcile.ElectEnv{RootDir: config.AppConfig.RootDir}
+	env := reconcile.ElectEnv{RootDir: libroot.Dir()}
 	if probe, perr := versionprimary.FFprobeChapterCounter(); perr == nil {
 		env.Probe = probe
 	} else {

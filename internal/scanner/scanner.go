@@ -32,6 +32,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/matcher"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
@@ -3707,7 +3708,7 @@ func directoryBook(files []string) Book {
 
 // saveBookToDatabase saves the book information to the database.
 // ctx is used to abort early if the enclosing operation has been canceled —
-// in particular, we snapshot config.AppConfig.RootDir at entry so goroutine
+// in particular, we snapshot the library root (libroot.Dir) at entry so goroutine
 // workers never read the global config after it has been restored by test
 // teardown (the CI race detected at scanner.go:1700).
 func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error) {
@@ -3717,7 +3718,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 	// Snapshot the fields we need from the global config so that even if
 	// config.AppConfig is written by another goroutine (e.g. the next test's
 	// setupTestServer) after this point, we use a consistent local copy.
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 
 	// Prefer using the unified Store API when available
 	if getStore() != nil {

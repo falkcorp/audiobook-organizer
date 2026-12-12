@@ -18,8 +18,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -907,7 +907,7 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 		bitrateVal = 128
 	}
 	logf := func(level, msg string) { progress.Log(level, msg, nil) }
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 
 	// A re-run of a transcode an interrupt cut short after it recorded the
 	// output finishes that run instead of transcoding again (hours) and

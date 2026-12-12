@@ -19,7 +19,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
@@ -69,7 +69,7 @@ func (j *purgeUADuplicatesJob) CanResume() bool { return false } // idempotent
 const uaProbeSize = 64 * 1024
 
 func (j *purgeUADuplicatesJob) Run(ctx context.Context, store maintenance.JobStore, reporter maintenance.ProgressReporter, dryRun bool) error {
-	root := config.AppConfig.RootDir
+	root := libroot.Dir()
 	if root == "" {
 		return fmt.Errorf("purge-unknown-author-duplicates: RootDir not configured")
 	}
