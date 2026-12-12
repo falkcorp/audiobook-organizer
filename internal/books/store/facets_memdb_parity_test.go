@@ -49,7 +49,7 @@ func TestGenreLanguageFacets_MemdbMatchesPebble(t *testing.T) {
 	require.Equal(t, pebGenres, memGenres)
 	require.Equal(t, pebLangs, memLangs)
 	require.Equal(t, map[string]int{"fantasy": 2, "scifi": 1}, memGenres, "trashed history book excluded")
-	require.Equal(t, []string{"de", "en"}, memLangs, "trashed fr book excluded")
+	require.Equal(t, []string{"English", "German"}, memLangs, "trashed fr book excluded; codes stored as names (langnorm)")
 }
 
 // CountTagsForBookIDs (one tag_idx scan) must agree with counting

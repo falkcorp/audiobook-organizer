@@ -94,7 +94,7 @@ func TestApplyOverrideToPayloadUsesTheLockVocabulary(t *testing.T) {
 		{database.FieldKeySeriesName, "S", func(p *AudiobookUpdate) bool { return p.SeriesName != nil && *p.SeriesName == "S" }},
 		{database.FieldKeyNarrator, "N", func(p *AudiobookUpdate) bool { return p.Narrator != nil && *p.Narrator == "N" }},
 		{database.FieldKeyPublisher, "P", func(p *AudiobookUpdate) bool { return p.Publisher != nil && *p.Publisher == "P" }},
-		{database.FieldKeyLanguage, "de", func(p *AudiobookUpdate) bool { return p.Language != nil && *p.Language == "de" }},
+		{database.FieldKeyLanguage, "de", func(p *AudiobookUpdate) bool { return p.Language != nil && *p.Language == "German" }}, // stored spelling (langnorm.Name)
 		{database.FieldKeyAudiobookReleaseYear, float64(2019), func(p *AudiobookUpdate) bool {
 			return p.AudiobookReleaseYear != nil && *p.AudiobookReleaseYear == 2019
 		}},

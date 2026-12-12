@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
 	"log/slog"
 	"math"
 	"os"
@@ -96,6 +97,13 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 	}
 	if svc.store == nil {
 		return nil, fmt.Errorf("database not initialized")
+	}
+	// The store keeps one spelling of a language (langnorm.Name). Normalize the
+	// edit up front so its field lock and history row record what GET will
+	// show ("fr" is stored and shown as "French"); a placeholder ("XXX")
+	// is a clear.
+	if req != nil && req.Updates != nil && req.Updates.Language != nil {
+		req.Updates.Language = new(langnorm.Name(*req.Updates.Language))
 	}
 	// The store must be able to write a book and its credits together. Checked
 	// before anything is resolved or created: the narrator cast below creates
@@ -1773,7 +1781,9 @@ func ApplyOverrideToPayload(payload *AudiobookUpdate, field string, value any) {
 		}
 	case database.FieldKeyLanguage:
 		if v, ok := value.(string); ok {
-			payload.Language = new(v)
+			// The stored spelling (langnorm.Name), so the lock and history
+			// finalized from this payload match what GET shows.
+			payload.Language = new(langnorm.Name(v))
 		}
 	case database.FieldKeyAudiobookReleaseYear:
 		switch v := value.(type) {

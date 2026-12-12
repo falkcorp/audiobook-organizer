@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
+
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
@@ -135,10 +137,10 @@ func Decide(p metadata.CatalogProduct, name string, res Resolution) Decision {
 // language filter. An empty provider language is kept (the field is
 // sometimes missing); a different one is not.
 func LanguageMatches(productLang, want string) bool {
-	w := strings.ToLower(strings.TrimSpace(want))
+	w := langnorm.Code(want)
 	if w == "" {
 		return true
 	}
-	pl := strings.ToLower(strings.TrimSpace(productLang))
+	pl := langnorm.Code(productLang)
 	return pl == "" || pl == w
 }

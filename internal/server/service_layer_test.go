@@ -461,8 +461,8 @@ func TestApplyOverrideToPayload(t *testing.T) {
 	t.Run("language", func(t *testing.T) {
 		payload := &AudiobookUpdate{Book: &database.Book{}}
 		applyOverrideToPayload(payload, "language", "en")
-		if payload.Language == nil || *payload.Language != "en" {
-			t.Errorf("expected 'en', got %v", payload.Language)
+		if payload.Language == nil || *payload.Language != "English" {
+			t.Errorf("expected 'English' (stored spelling, langnorm.Name), got %v", payload.Language)
 		}
 	})
 

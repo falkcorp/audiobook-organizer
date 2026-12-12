@@ -184,7 +184,7 @@ func TestPipeline_FetchMetadata_MultiSourceFallback(t *testing.T) {
 	require.NotNil(t, updated.Publisher)
 	assert.Equal(t, "Chilton Books", *updated.Publisher)
 	require.NotNil(t, updated.Language)
-	assert.Equal(t, "en", *updated.Language)
+	assert.Equal(t, "English", *updated.Language)
 	// Nothing of Google's matched record was written.
 	if updated.Description != nil {
 		assert.NotEqual(t, "Synthetic review-only description", *updated.Description)

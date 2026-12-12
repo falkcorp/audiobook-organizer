@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
+
 	"github.com/gin-gonic/gin"
 	"golang.org/x/sync/singleflight"
 
@@ -689,31 +691,13 @@ func reviewProviderID(source string) string {
 	return n
 }
 
-var reviewLanguageCanonical = map[string]string{
-	"english": "en", "eng": "en",
-	"spanish": "es", "spa": "es",
-	"french": "fr", "fre": "fr", "fra": "fr",
-	"german": "de", "ger": "de", "deu": "de",
-	"italian": "it", "ita": "it",
-	"japanese": "ja", "jpn": "ja",
-	"chinese": "zh", "chi": "zh", "zho": "zh", "mandarin": "zh",
-	"portuguese": "pt", "por": "pt",
-	"russian": "ru", "rus": "ru",
-	"dutch": "nl", "nld": "nl",
-	"korean": "ko", "kor": "ko",
-	"arabic": "ar", "ara": "ar",
-}
-
-// normalizeReviewLanguage is an ISO 639-1 code for the spellings it knows, else
-// the lower-cased value. This is the only implementation: the lane's
-// TypeScript twin (useMetadataLane.ts normalizeLanguage) was deleted with the
-// full-index mode.
+// normalizeReviewLanguage is the lane's comparison form of a language: the
+// ISO 639-1 code for a known spelling, else the lower-cased value
+// (langnorm.Code, the same rule the store and the language tag use). This is
+// the only implementation: the lane's TypeScript twin (useMetadataLane.ts
+// normalizeLanguage) was deleted with the full-index mode.
 func normalizeReviewLanguage(lang string) string {
-	s := strings.ToLower(strings.TrimSpace(lang))
-	if c, ok := reviewLanguageCanonical[s]; ok {
-		return c
-	}
-	return s
+	return langnorm.Code(lang)
 }
 
 // reviewLanguageHidden is the lane's language rule: hidden only when BOTH

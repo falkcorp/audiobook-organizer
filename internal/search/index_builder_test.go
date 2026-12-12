@@ -64,7 +64,7 @@ func TestBookToDoc_ResolvesRelations(t *testing.T) {
 	if doc.Format != "m4b" {
 		t.Errorf("Format = %q", doc.Format)
 	}
-	if doc.Language != "en" {
+	if doc.Language != "English" { // stored spelling (langnorm.Name)
 		t.Errorf("Language = %q", doc.Language)
 	}
 	if doc.Type != BookDocType {
