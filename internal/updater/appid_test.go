@@ -35,27 +35,12 @@ func TestCoreOptions(t *testing.T) {
 	if _, ok := o.Source.(coreupdater.Binder); !ok {
 		t.Error("the source takes no HTTP client or user agent from the updater")
 	}
-	// The gin apply asks for HEAD's name, as it did before the move.
-	if o.AssetName != nil {
-		t.Error("CoreOptions names an asset: the gin apply must keep core's RawBinary default (HEAD's name)")
-	}
-	if got := coreupdater.RawBinary(o.BinaryName)(coreupdater.Release{}, "linux", "arm64"); got != "audiobook-organizer-linux-arm64" {
-		t.Errorf("the release asset is %q, want audiobook-organizer-linux-arm64", got)
-	}
-}
-
-// TestFetchOptions: what app.Options.Updater carries, which `updater
-// fetch-release` reads: CoreOptions' app, with the asset name releases publish.
-func TestFetchOptions(t *testing.T) {
-	o := updater.FetchOptions()
-	c := updater.CoreOptions()
-	if o.AppID != c.AppID || o.BinaryName != c.BinaryName || o.DefaultMode != c.DefaultMode {
-		t.Errorf("FetchOptions = %+v, CoreOptions = %+v", o, c)
-	}
+	// The gin apply and `updater fetch-release` both ask for the name
+	// releases publish (issue #5306): never core's RawBinary default.
 	if o.AssetName == nil {
-		t.Fatal("FetchOptions has no asset namer")
+		t.Fatal("CoreOptions has no asset namer: the apply would ask for HEAD's name, which no release publishes")
 	}
 	if got := o.AssetName(coreupdater.Release{}, "linux", "arm64"); got != "audiobook-organizer_Linux_arm64" {
-		t.Errorf("the fetched asset is %q, want audiobook-organizer_Linux_arm64", got)
+		t.Errorf("the release asset is %q, want audiobook-organizer_Linux_arm64", got)
 	}
 }

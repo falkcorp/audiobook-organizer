@@ -285,10 +285,11 @@ HEAD, with the hotfix's rules. Steps, each a `rc.Phase`:
 2. Download the raw asset (HEAD's raw-binary form, no archive): the release asset `AssetName` names. **ABO's name
    is goreleaser's raw binary `audiobook-organizer_<Title(os)>_<x86_64|arm64>` (owner ruling O-5, 2026-11-20), the same
    name the offline fetch behind `make rollback-restore RELEASE=<tag>` asks for**: rendered by ABO's `ReleasedAsset`,
-   wired as `FetchOptions().AssetName` and held to `.goreleaser.yml` by `TestReleasedAssetMatchesGoreleaser`. HEAD's
+   wired as `CoreOptions().AssetName` and held to `.goreleaser.yml` by `TestReleasedAssetMatchesGoreleaser`. HEAD's
    `audiobook-organizer-<GOOS>-<GOARCH>` (`updater.go:318-326`, the default `RawBinary`) is published by no release,
-   so the core apply task does not use it and the gin path's behaviour changes with it (F8-04b wires this; a release
-   without the asset is `no_asset`),
+   so neither the core apply task nor the gin path uses it: the gin apply moved to the published name on 2026-12-12
+   (#5306), with the `--version-json` self-test on and no 30 s whole-request bound on the download (a release that
+   lacks the asset is `no_asset`),
    fetched through `providerhttp` with user agent `<BinaryName>/<version>` (ABO: HEAD's
    `audiobook-organizer/<ver>`, `updater.go:239`) and streamed straight into `<exe>.new`, mode 0755, in
    the executable's directory, so the rename is atomic (HEAD's `updater.go:254-265`). The body is capped
@@ -542,7 +543,7 @@ Check) and the durable clock of the `core.updater.check` kind, which `tasks.Stor
 2. (Closed, OPS2-11/R2-4/OPS3-7/OPS6-1, revised by D10: an upgrade-path constraint is a boot refusal only. A
    binary whose store it cannot serve exits 78 before any write, naming the release to install first; the
    updater checks nothing before the swap.)
-3. (Closed by owner ruling O-5, 2026-11-20: ABO's core apply task asks for goreleaser's raw asset name, `FetchOptions().AssetName`.) The asset naming the reusable release workflow publishes was checked for
+3. (Closed by owner ruling O-5, 2026-11-20: ABO's core apply task asks for goreleaser's raw asset name, `CoreOptions().AssetName`; the gin apply too since 2026-12-12.) The asset naming the reusable release workflow publishes was checked for
    the fetch on 2026-11-18, on the releases `v0.223.0`, `v0.230.0`, `v0.231.0`, `v0.232.0` and `v0.232.1-rc.4`: each publishes `audiobook-organizer_Linux_x86_64`,
    `_Linux_arm64`, `_Darwin_x86_64` and `_Darwin_arm64` (and the archives) and none publishes HEAD's
    `audiobook-organizer-<os>-<arch>`, so the live `/api/v1/update/apply` finds no asset on any of them. The owner ruled

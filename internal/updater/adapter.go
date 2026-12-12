@@ -54,12 +54,11 @@ const (
 	Repo  = "audiobook-organizer"
 	// AppID is the app field a release's --version-json prints (main.go's
 	// versionInfo, books.AppID: TestAppIDIsTheBooksAppID holds the two equal);
-	// the core updater's self-test holds a downloaded binary to it. The gin
-	// path never self-tests (LegacySkipSelfTest) but core's New requires one.
+	// the core updater's self-test holds a downloaded binary to it before the
+	// swap, on the gin apply and `updater fetch-release` alike.
 	AppID = "abo"
-	// BinaryName is the raw release asset's prefix ("<BinaryName>-<goos>-<goarch>"
-	// on the gin path, "<BinaryName>_<Os>_<arch>" in a published release) and the
-	// user agent's product.
+	// BinaryName is the raw release asset's prefix ("<BinaryName>_<Os>_<arch>"
+	// in a published release, ReleasedAsset) and the user agent's product.
 	BinaryName = "audiobook-organizer"
 )
 
@@ -83,25 +82,17 @@ var errDevelopApply = errors.New("develop channel binary downloads require CI-pu
 // IsLocalBuild reports whether version carries a git describe suffix.
 func IsLocalBuild(version string) bool { return coreupdater.IsLocalBuild(version) }
 
-// CoreOptions is the core updater's Options for this app on the gin path: the
-// source, the binary name and the app ID its self-test holds a downloaded
-// binary to, and HEAD's asset name "audiobook-organizer-<goos>-<goarch>"
-// (core's RawBinary default). That name is what the live /api/v1/update/apply
-// asks for, as it did before the move; no release publishes it (see
-// ReleasedAsset), which is why FetchOptions, not this, is what the offline
-// fetch gets.
+// CoreOptions is the core updater's Options for this app: the source, the
+// binary name and the app ID its self-test holds a downloaded binary to, and
+// the asset name releases really publish (ReleasedAsset). The gin
+// /api/v1/update/apply and `updater fetch-release` (app.Options.Updater) both
+// use it, and so does the core apply task F8-04 wires.
+//
+// Core's RawBinary default, HEAD's "audiobook-organizer-<goos>-<goarch>", is
+// not used: no release has ever published that name, so until 2026-12-12 the
+// gin apply answered "no asset" on every release (issue #5306).
 func CoreOptions() coreupdater.Options {
-	return coreupdater.Options{AppID: AppID, BinaryName: BinaryName, Source: NewSource(), DefaultMode: coreupdater.ModeCheck}
-}
-
-// FetchOptions is the core updater's Options for `updater fetch-release`
-// (app.Options.Updater): CoreOptions with the asset name releases really
-// publish. The gin apply keeps CoreOptions' HEAD name until F8-04 replaces it
-// with the core apply task, which inherits this choice (todo.d, F8-04).
-func FetchOptions() coreupdater.Options {
-	o := CoreOptions()
-	o.AssetName = ReleasedAsset
-	return o
+	return coreupdater.Options{AppID: AppID, BinaryName: BinaryName, Source: NewSource(), DefaultMode: coreupdater.ModeCheck, AssetName: ReleasedAsset}
 }
 
 // ReleasedAsset is the raw-binary asset of a published release for goos and
@@ -127,7 +118,7 @@ func ReleasedAsset(_ coreupdater.Release, goos, goarch string) string {
 
 // NewSource is the release source the core updater is built with for this
 // app: GitHub releases of falkcorp/audiobook-organizer. The asset looked for in
-// a release is the Options' AssetName (CoreOptions, FetchOptions). F8-04
+// a release is the Options' AssetName (CoreOptions). F8-04
 // passes it as coreupdater.Options.Source when it wires the core updater into
 // main.
 func NewSource(opts ...github.Option) coreupdater.Source { return github.New(Owner, Repo, opts...) }
@@ -228,19 +219,22 @@ func NewUpdater(currentVersion string, opts ...Option) *Updater {
 	// (which binds a source that implements Binder again, replacing the
 	// environment) finds one that does not: recordingSource only forwards.
 	if b, ok := src.(coreupdater.Binder); ok {
-		// R0 sent every request, the asset download included, through a client
-		// with a 30 s timeout: the apply's download keeps that bound here.
-		src = b.Bind(coreupdater.Env{HTTP: u.client(), UserAgent: BinaryName + "/" + currentVersion})
+		// The bound client carries no whole-request timeout: a release binary
+		// is ~150 MB, which R0's 30 s client cut off on any link under ~5 MB/s.
+		// The download is bounded by core instead (DownloadIdleTimeout between
+		// reads, DownloadMaxDuration overall), the response headers by
+		// transferClient, and a check by its own context (checkTimeout).
+		src = b.Bind(coreupdater.Env{HTTP: u.transferClient(), UserAgent: BinaryName + "/" + currentVersion})
 	}
 	u.rec = &recordingSource{Source: src}
 
 	with := append([]coreupdater.Option{
 		coreupdater.WithVersion(currentVersion),
 		coreupdater.WithStateDir(u.stateDir),
-		// The gin path keeps R0's behaviour until F8-04 deletes it: a release
-		// from before --version-json still applies. The task path never sets
-		// this (05-updater 5U.4).
-		coreupdater.LegacySkipSelfTest(),
+		// No LegacySkipSelfTest: the downloaded binary must answer
+		// --version-json as this app at the target version before it is
+		// swapped in. Every release since v0.232.0 prints it, and an apply only
+		// ever moves to a newer release than the running one.
 		// Check-only mode: this adapter never schedules an apply.
 		coreupdater.WithSettings(func() coreupdater.Settings { return coreupdater.DefaultSettings(coreupdater.ModeCheck) }),
 	}, u.coreOpts...)
@@ -397,11 +391,27 @@ func (u *Updater) client() *http.Client {
 	if u.httpClient != nil {
 		return u.httpClient
 	}
-	timeout := checkTimeout
+	return &http.Client{Timeout: u.requestTimeout()}
+}
+
+func (u *Updater) requestTimeout() time.Duration {
 	if u.timeout > 0 {
-		timeout = u.timeout
+		return u.timeout
 	}
-	return &http.Client{Timeout: timeout}
+	return checkTimeout
+}
+
+// transferClient is the client bound into the release source, which both
+// looks releases up and downloads the asset. It has no whole-request timeout
+// (a download may take minutes); a server that never answers is still given
+// up on after the request timeout, waiting for response headers.
+func (u *Updater) transferClient() *http.Client {
+	if u.httpClient != nil {
+		return u.httpClient
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.ResponseHeaderTimeout = u.requestTimeout()
+	return &http.Client{Transport: tr}
 }
 
 // checkDevelop is HEAD's develop channel: the latest commit on main, which

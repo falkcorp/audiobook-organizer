@@ -284,7 +284,7 @@ func OfflineOptions(boot BootInputs, readOnly bool) (app.Options, error) {
 	// the CLI's own prints) get the store the layers named, as HEAD's
 	// InitConfig gave them the database_path it resolved.
 	config.Mutate(func(c *config.Config) { c.DatabasePath, c.DatabaseType = dbPath, "pebble" })
-	coreOpts := updater.FetchOptions()
+	coreOpts := updater.CoreOptions()
 	o := bootOptions(boot)
 	ao := app.Options{
 		RetiredConfigNames: o.RetiredConfigNames,
@@ -318,7 +318,7 @@ func OfflineOptions(boot BootInputs, readOnly bool) (app.Options, error) {
 		// prune-checkpoints logs each deletion beside its stdout report.
 		Logger: logger.FromContext(context.Background()).With("subsystem", "offline"),
 		// updater fetch-release: the release source of this app's own
-		// releases, with the asset name they publish (FetchOptions); F8-04
+		// releases, with the asset name they publish (CoreOptions); F8-04
 		// hands the kernel the same.
 		Updater: &coreOpts,
 	}

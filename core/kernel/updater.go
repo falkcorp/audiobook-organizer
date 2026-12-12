@@ -49,7 +49,7 @@ const updaterOwnerID storage.Owner = "core/updater"
 // updaterInputs are what the app hands over: app.Options.Updater's fields plus
 // the core.updater section's default mode. updater.New refuses a blank AppID or
 // BinaryName and a nil Source, so they are not re-checked here. A nil
-// AssetName leaves core's RawBinary default; ABO sets it (FetchOptions, owner
+// AssetName leaves core's RawBinary default; ABO sets it (CoreOptions, owner
 // ruling O-5).
 type updaterInputs struct {
 	AppID       string
