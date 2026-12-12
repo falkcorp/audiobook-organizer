@@ -35,10 +35,14 @@ type Source interface {
 // descMax is how many runes of the description it holds (0: all of it;
 // Options.DescriptionMaxChars).
 func Document(book *database.Book, rel *search.BookRelations, descMax int) index.Doc {
-	return docFromBookDocument(search.BookToDocWithRelations(book, rel, descMax))
+	return FromBookDocument(search.BookToDocWithRelations(book, rel, descMax))
 }
 
-func docFromBookDocument(b search.BookDocument) index.Doc {
+// FromBookDocument is the index document of HEAD's flat BookDocument: the
+// conversion Document applies after building it. Tests that seed the index
+// with BookDocuments directly (searchindextest.DocEngine) go through it, so
+// they index exactly what a book's own document would.
+func FromBookDocument(b search.BookDocument) index.Doc {
 	d := index.Doc{}
 	if b.BookID != "" {
 		d[FieldBookID] = b.BookID

@@ -13,8 +13,9 @@
 package searchindex
 
 import (
-	"github.com/falkcorp/mediacore/storage/index"
 	"slices"
+
+	"github.com/falkcorp/mediacore/storage/index"
 )
 
 const (

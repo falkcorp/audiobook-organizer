@@ -71,7 +71,7 @@ func TestSpecIsValidAndCoversTheDocument(t *testing.T) {
 	if err := spec.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	if spec.Name != "books" || spec.MappingVersion != "4" {
+	if spec.Name != "books" || spec.MappingVersion != searchindex.MappingVersion || searchindex.MappingVersion != "5" {
 		t.Errorf("Name/MappingVersion = %q/%q", spec.Name, spec.MappingVersion)
 	}
 	declared := map[string]bool{}
@@ -93,7 +93,7 @@ func TestSpecIsValidAndCoversTheDocument(t *testing.T) {
 		Series:  map[int]*database.Series{1: {ID: 1, Name: "s"}},
 		Tags:    map[string][]string{"x": {"noir"}},
 	}
-	doc := searchindex.Document(&full, rel)
+	doc := searchindex.Document(&full, rel, 0)
 	for k := range doc {
 		if !declared[k] {
 			t.Errorf("document field %q is not declared in the spec", k)
@@ -114,7 +114,7 @@ func TestSpecIsValidAndCoversTheDocument(t *testing.T) {
 		t.Errorf("date_added = %#v", got)
 	}
 	// Zero values are omitted, so year:<2000 cannot match a book with no year.
-	bare := searchindex.Document(&database.Book{ID: "y", Title: "t"}, nil)
+	bare := searchindex.Document(&database.Book{ID: "y", Title: "t"}, nil, 0)
 	for _, k := range []string{"year", "series_number", "duration_seconds", "date_added", "has_cover", "tags"} {
 		if _, ok := bare[k]; ok {
 			t.Errorf("a bare book indexed %q: %v", k, bare)
