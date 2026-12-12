@@ -828,16 +828,17 @@ func testCompletionSelftest(t *testing.T) {
 		require.NoError(t, err)
 		return raw
 	}
-	// The flip enumerates three level steps (M7's books half, the identity
-	// level ahead of M3, the tasks level ahead of M4): a completed flip leaves a
-	// ledger row for each and the stamp at the highest level.
+	// The flip enumerates four level steps (M7's books half, the identity
+	// level ahead of M3, the tasks level ahead of M4, the integrations level
+	// ahead of M6): a completed flip leaves a ledger row for each and the stamp
+	// at the highest level.
 	var levels []cutoverStep
 	for _, st := range all {
 		if st.Kind == stepLevel {
 			levels = append(levels, st)
 		}
 	}
-	require.Len(t, levels, 3, "the flip's level steps")
+	require.Len(t, levels, 4, "the flip's level steps")
 	ledgerOf := func(st cutoverStep) string { return fmt.Sprintf("preference:migration_%d", st.Version) }
 	first, level := levels[0], levels[len(levels)-1]
 	ledger := ledgerOf(level)
