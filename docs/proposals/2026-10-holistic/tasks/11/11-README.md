@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/11/11-README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9b0f6c52-3a1e-4d7b-8e44-5c2f0a7d1e63 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Task briefs for doc 11 (metrics strategy: OTel and Prometheus)
 

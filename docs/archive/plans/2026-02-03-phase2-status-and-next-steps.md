@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-02-03-phase2-status-and-next-steps.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: e6328c85-0c15-4f59-9bcf-1f8b1cbd558b -->
-<!-- last-edited: 2026-02-04 -->
 
 # Phase 2 Handler Refactoring - Status & Next Steps
 

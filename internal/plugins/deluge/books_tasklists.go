@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/books_tasklists.go
-// version: 0.1.0
 // guid: 5b7e2d94-16c8-4f03-a9e5-d41b80c6372f
-// last-edited: 2026-11-22
 
 package deluge
 

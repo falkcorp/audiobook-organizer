@@ -1,7 +1,5 @@
 // file: internal/server/revert_write_gate_wiring_test.go
-// version: 1.0.1
 // guid: 2a7c5e91-8d36-4b04-9f1a-c60e3b8d7254
-// last-edited: 2026-12-07
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/book_version_delete_purging_test.go
-// version: 1.0.1
 // guid: 9e4a7c20-3d15-4b68-a2f9-6c0d8e1b5a73
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: core/storage/index/dirty.go
-// version: 1.0.0
 // guid: b4876c35-5657-4642-8921-0f2ac23abf8d
-// last-edited: 2026-11-11
 
 package index
 

@@ -1,7 +1,5 @@
 // file: internal/transcribe/gate_probe_cache_test.go
-// version: 1.1.1
 // guid: e4ebe594-0334-4c03-8714-f86dd60340ee
-// last-edited: 2026-11-18
 
 package transcribe
 

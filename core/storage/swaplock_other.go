@@ -1,7 +1,5 @@
 // file: core/storage/swaplock_other.go
-// version: 1.0.1
 // guid: c5f9d64a-f6c3-4e7c-bbda-57e2346da787
-// last-edited: 2026-11-09
 
 //go:build !(linux || darwin || freebsd || netbsd || openbsd || dragonfly)
 

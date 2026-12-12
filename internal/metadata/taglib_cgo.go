@@ -1,6 +1,4 @@
 // file: internal/metadata/taglib_cgo.go
-// version: 1.12.0
-// last-edited: 2026-11-12
 // guid: 7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d
 //
 // Native CGO bindings to TagLib C API for high-performance tag writing.

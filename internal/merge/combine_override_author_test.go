@@ -1,7 +1,5 @@
 // file: internal/merge/combine_override_author_test.go
-// version: 1.1.1
 // guid: 1e933924-4b94-4b6c-9a57-613b0274c40c
-// last-edited: 2026-11-09
 
 package merge
 

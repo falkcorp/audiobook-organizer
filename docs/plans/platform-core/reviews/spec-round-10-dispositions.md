@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-10-dispositions.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f4fbd065-45ab-4150-8316-6213429c3d04 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 10 (final confirmation) — dispositions
 

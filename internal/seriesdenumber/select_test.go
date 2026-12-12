@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/select_test.go
-// version: 1.1.0
 // guid: 5e9b2d64-18c7-4a03-9f5e-a4d176c20b83
-// last-edited: 2026-11-17
 
 package seriesdenumber
 

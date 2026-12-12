@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/kinds_reset.go
-// version: 1.1.1
 // guid: 8a3f6d1e-7c52-4b0e-9d41-2e6f5a7b9c30
-// last-edited: 2026-12-07
 
 package acoustid
 

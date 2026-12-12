@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/ci-tooling/TASK-012-scripts-setup-prometheus-auth-py-does-not-share-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: d93c4b26-6858-435b-b313-cd7ddf9a1e7d -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-012 — scripts/setup-prometheus-auth.py does NOT share the server-side shell script's dead-indentation bug (TODO.md L4312)
 

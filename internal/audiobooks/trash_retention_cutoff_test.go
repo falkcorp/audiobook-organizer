@@ -1,7 +1,5 @@
 // file: internal/audiobooks/trash_retention_cutoff_test.go
-// version: 1.0.1
 // guid: b6c0f78e-322e-4496-9828-229e17d721c4
-// last-edited: 2026-11-01
 
 package audiobooks
 

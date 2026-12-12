@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/stage_outgoing_seq_test.go
-// version: 0.1.0
 // guid: c41f7e02-6d8b-4a35-9e17-0fb3a25d8c69
-// last-edited: 2026-11-21
 
 package restoreswap
 

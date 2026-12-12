@@ -1,7 +1,5 @@
 // file: internal/scanner/name_identifiers_test.go
-// version: 1.0.0
 // guid: 0f6b2d84-5c1e-4a97-8e3b-7d9a2c6e1f45
-// last-edited: 2026-11-30
 
 package scanner
 

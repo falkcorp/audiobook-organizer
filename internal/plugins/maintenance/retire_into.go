@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retire_into.go
-// version: 1.23.2
 // guid: dadb4da5-0f2d-4678-abf3-4ac97f3ecb66
-// last-edited: 2026-11-12
 
 // The shared retire of the Repairs-lane merge fixers: fold one book into
 // another as merge.Service retires an absorbed book, every step journaled

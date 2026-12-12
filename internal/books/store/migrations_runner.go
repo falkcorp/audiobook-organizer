@@ -1,7 +1,5 @@
 // file: internal/books/store/migrations_runner.go
-// version: 2.1.1
 // guid: 6c1acba7-c650-40dc-abf4-87f9cc8d5b35
-// last-edited: 2026-11-09
 
 package store
 

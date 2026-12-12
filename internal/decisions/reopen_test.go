@@ -1,7 +1,5 @@
 // file: internal/decisions/reopen_test.go
-// version: 1.0.1
 // guid: a47e3c19-5d82-4b06-93f1-e2c80d6b7a54
-// last-edited: 2026-10-21
 
 package decisions
 

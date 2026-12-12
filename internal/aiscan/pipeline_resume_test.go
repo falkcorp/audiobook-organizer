@@ -1,7 +1,5 @@
 // file: internal/aiscan/pipeline_resume_test.go
-// version: 1.1.0
 // guid: 2d81b4c7-95fe-4a30-8b16-7c0e4f9a2531
-// last-edited: 2026-09-19
 
 package aiscan
 

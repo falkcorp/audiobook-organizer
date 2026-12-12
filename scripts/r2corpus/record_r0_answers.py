@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/record_r0_answers.py
-# version: 1.3.1
 # guid: 53d96275-057a-4a73-ae6a-625b8f810a3a
-# last-edited: 2026-11-10
 """Record the R0 binary's answers over R2's stage-1 fixture corpus (F2-12).
 
 09 §9.3 item 1: after the corpus is written, the answers every R2 PR compares

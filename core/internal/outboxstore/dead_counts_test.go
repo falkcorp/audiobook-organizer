@@ -1,7 +1,5 @@
 // file: core/internal/outboxstore/dead_counts_test.go
-// version: 1.1.0
 // guid: 3f6d2a9e-5b1c-4e7a-9d84-1c0b7e52a6f3
-// last-edited: 2026-11-15
 
 package outboxstore_test
 

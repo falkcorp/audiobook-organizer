@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-374-itunes-2-way-sync-continuation-p3-redefine-rever.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4a482932-45fb-5aee-9668-e47e79b1d45b -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-374 — iTunes 2-way-sync — continuation (P3 redefine + reverse sync + footgun audit) (TODO.md:17307)
 

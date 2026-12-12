@@ -1,7 +1,5 @@
 // file: core/log/logging.go
-// version: 1.0.7
 // guid: 00563821-7bde-4a0b-a1a7-ec6ede43cdb2
-// last-edited: 2026-12-12
 
 package log
 

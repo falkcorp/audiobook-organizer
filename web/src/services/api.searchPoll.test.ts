@@ -1,7 +1,5 @@
 // file: web/src/services/api.searchPoll.test.ts
-// version: 1.2.0
 // guid: 51875e2c-533f-4b08-beaf-f758cf4d4b54
-// last-edited: 2026-09-25
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {

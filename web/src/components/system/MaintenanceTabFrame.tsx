@@ -1,7 +1,5 @@
 // file: web/src/components/system/MaintenanceTabFrame.tsx
-// version: 0.2.0
 // guid: 6da5739b-20a9-48e1-937f-64ed0c09b569
-// last-edited: 2026-12-06
 
 // F9-04 slice 1: the shell half of the Maintenance tab. It moves to
 // core/web/packages/shell/src/pages/ once the flips and F9-05 land; until then it

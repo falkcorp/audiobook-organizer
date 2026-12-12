@@ -1,7 +1,5 @@
 // file: internal/cfservicetoken/client.go
-// version: 1.0.2
 // guid: 3f8a1d52-7c4e-4b96-a1d0-5e2c9b7f4a38
-// last-edited: 2026-10-23
 
 // Package cfservicetoken mints, reads and revokes Cloudflare Access service
 // tokens for ONE account, one per guest (owner decision 2026-10-22). It backs

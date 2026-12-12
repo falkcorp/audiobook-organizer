@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/booksig_recovery_audit_locks_test.go
-// version: 1.0.0
 // guid: 3f9c1d52-7b68-4a0e-9c47-e1d05a2b7f13
-// last-edited: 2026-11-18
 
 package maintenance
 

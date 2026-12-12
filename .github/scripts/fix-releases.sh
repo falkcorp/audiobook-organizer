@@ -1,6 +1,5 @@
 #!/bin/bash
 # file: .github/scripts/fix-releases.sh
-# version: 1.0.0
 # guid: f1e2d3c4-b5a6-7f8e-9d0c-1a2b3c4d5e6f
 
 set -euo pipefail

@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/plugin.go
-// version: 1.5.4
 // guid: 9c4d1f0a-2b7e-4c61-8a3d-5e9f0b1c2d34
-// last-edited: 2026-12-06
 
 // Package metafetch is the plugin for metadata-fetch maintenance/analysis
 // tasks: calibrate-scoring, asin-backfill and pcache-sweep, run as native

@@ -1,7 +1,5 @@
 // file: core/storage/index/dirty_test.go
-// version: 1.0.0
 // guid: f791d8fa-55b4-41c6-ab73-231f0ae10350
-// last-edited: 2026-11-11
 
 package index_test
 

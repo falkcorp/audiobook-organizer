@@ -1,7 +1,5 @@
 // file: internal/masterlist/parse.go
-// version: 1.3.0
 // guid: 3a1896ea-2d97-4da6-bb85-27abe9094240
-// last-edited: 2026-10-24
 
 package masterlist
 

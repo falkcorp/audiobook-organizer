@@ -1,7 +1,5 @@
 // file: internal/books/store/mock_store_override_test.go
-// version: 1.2.1
 // guid: 1a8e0840-e3e1-4dd5-9e0f-38b2181b5090
-// last-edited: 2026-11-09
 
 package store
 

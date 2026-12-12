@@ -1,7 +1,5 @@
 // file: web/src/utils/searchParser.test.ts
-// version: 1.2.6
 // guid: 3c7e9a15-6d2f-4b84-a0e3-9f1b5c8d2e47
-// last-edited: 2026-10-26
 
 import { describe, it, expect } from 'vitest';
 import { hasBooleanStructure, listFieldFilters, listSearchText, parseSearch } from './searchParser';

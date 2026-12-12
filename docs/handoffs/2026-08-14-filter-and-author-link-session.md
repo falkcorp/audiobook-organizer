@@ -1,7 +1,5 @@
 <!-- file: docs/handoffs/2026-08-14-filter-and-author-link-session.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4f7c2b91-8d35-4e60-a1f9-6b208c53d7ea -->
-<!-- last-edited: 2026-08-14 -->
 
 # Handoff — 2026-08-14 — filter guards, author links, and what is still open
 

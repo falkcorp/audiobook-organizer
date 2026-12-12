@@ -1,7 +1,5 @@
 # file: scripts/tests/test_gen_shared_family_lists.py
-# version: 1.0.1
 # guid: 4fe30ec3-72fe-4a10-866b-0a392a0fdb53
-# last-edited: 2026-12-12
 """Tests for scripts/ci/gen_shared_family_lists.py (F2-15).
 
 The pure parts (registry and claim parsing, entry building, the census rule,

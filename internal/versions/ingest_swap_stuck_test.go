@@ -1,7 +1,5 @@
 // file: internal/versions/ingest_swap_stuck_test.go
-// version: 1.0.1
 // guid: db0d3556-7233-4032-9246-a1b38825670c
-// last-edited: 2026-11-09
 //
 // CreateIngestVersion into a book whose version swap did not finish
 // (TODO-INGEST-ACTIVE-WHILE-SWAP-STUCK): the book has no active version, but

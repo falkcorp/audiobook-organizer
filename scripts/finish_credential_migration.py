@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/finish_credential_migration.py
-# version: 2.0.3
 # guid: 5c8b2e14-9a37-4d06-b8f1-2e74a95c30d8
-# last-edited: 2026-11-18
 
 """Finish the 2026-09-09 credential relocation on a deployed host.
 

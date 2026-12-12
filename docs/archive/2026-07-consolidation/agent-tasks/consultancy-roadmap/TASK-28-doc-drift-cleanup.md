@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-28-doc-drift-cleanup.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 17de70d5-3c21-4056-8d1b-d0143ad494ac -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-28 — Doc-drift cleanup (AI-REFERENCE, pebble-schema duplicate, mockery pins)
 

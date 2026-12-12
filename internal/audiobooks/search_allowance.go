@@ -1,7 +1,5 @@
 // file: internal/audiobooks/search_allowance.go
-// version: 1.1.0
 // guid: 1feebd0f-6ce3-434b-b259-94010968fefa
-// last-edited: 2026-10-10
 
 package audiobooks
 

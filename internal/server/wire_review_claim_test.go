@@ -1,7 +1,5 @@
 // file: internal/server/wire_review_claim_test.go
-// version: 1.2.1
 // guid: 2c06d748-d485-44de-9d5a-2ad16e6fedd7
-// last-edited: 2026-11-09
 
 package server
 

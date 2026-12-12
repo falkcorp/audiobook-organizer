@@ -1,7 +1,5 @@
 // file: internal/metadata/audnexus_test.go
-// version: 2.6.0
 // guid: e5f6a7b8-c9d0-1e2f-3a4b-c5d6e7f8a9b0
-// last-edited: 2026-11-16
 
 package metadata
 

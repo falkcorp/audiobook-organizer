@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_fetch_autofill_test.go
-// version: 1.0.0
 // guid: 03488736-8380-407c-b257-81e360b5dc58
-// last-edited: 2026-11-29
 
 package metafetch
 

@@ -1,5 +1,4 @@
 // file: internal/itunes/service/errors.go
-// version: 1.0.0
 // guid: c34d7365-ba73-4d8f-87a2-9bd2259ba2a0
 
 package itunesservice

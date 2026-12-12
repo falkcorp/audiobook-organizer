@@ -1,7 +1,5 @@
 // file: internal/server/op_run_context.go
-// version: 1.0.0
 // guid: 2a7f4e18-63cb-49d0-9e75-8c31b0d4a6f2
-// last-edited: 2026-08-14
 
 package server
 

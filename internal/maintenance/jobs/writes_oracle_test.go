@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/writes_oracle_test.go
-// version: 3.8.1
 // guid: 40eadd67-76ac-419f-a3fe-7d1ed5e586e2
-// last-edited: 2026-12-07
 
 package jobs_test
 

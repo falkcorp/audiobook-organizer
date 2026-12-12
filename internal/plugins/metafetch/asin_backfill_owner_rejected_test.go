@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/asin_backfill_owner_rejected_test.go
-// version: 1.0.2
 // guid: 8a3e5c17-2f4d-4b90-9e61-7c0d2b4f8a35
-// last-edited: 2026-12-06
 
 package metafetch
 

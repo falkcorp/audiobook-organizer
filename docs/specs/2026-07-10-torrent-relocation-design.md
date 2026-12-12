@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-10-torrent-relocation-design.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 29285d3c-78ba-4e2e-8cc4-8c5b30639150 -->
-<!-- last-edited: 2026-09-12 -->
 
 # Torrent Hardening + Client-Agnostic Relocation — Design Spec
 

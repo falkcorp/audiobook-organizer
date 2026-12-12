@@ -1,5 +1,4 @@
 // file: internal/titleutil/strip_test.go
-// version: 1.1.0
 // guid: 8f3b2c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d
 
 package titleutil_test

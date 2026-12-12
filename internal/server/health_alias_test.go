@@ -1,7 +1,5 @@
 // file: internal/server/health_alias_test.go
-// version: 1.0.0
 // guid: 9161d026-8352-4b3e-ad34-4c91d3912536
-// last-edited: 2026-12-09
 
 package server
 

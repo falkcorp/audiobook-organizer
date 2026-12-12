@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_bookfile_acoustid_repair.go
-// version: 1.0.2
 // guid: 0e5b7a3c-91d4-4f28-b6a0-7c2d9e1f4a85
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: core/kernel/identity_settings.go
-// version: 0.1.0
 // guid: fdb0b9c4-2525-4d3a-8909-2f6a05c28c6e
-// last-edited: 2026-11-20
 
 package kernel
 

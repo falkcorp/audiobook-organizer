@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_lsh.go
-// version: 1.0.3
 // guid: e083305c-0d28-49c9-9f90-40b2c068414f
-// last-edited: 2026-11-09
 
 // Package-level exported API for the LSH (locality-sensitive hashing) secondary
 // index over whole-file AcoustID fingerprints.

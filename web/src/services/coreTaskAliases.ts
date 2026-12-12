@@ -1,7 +1,5 @@
 // file: web/src/services/coreTaskAliases.ts
-// version: 1.0.0
 // guid: 7fe0f80a-f577-4dbe-99b7-dbf4ef9d7f9a
-// last-edited: 2026-12-06
 
 // The rule-3 aliases of internal/books/cutover/kindrename/map_gen.go (05-tasks
 // 5T.8.2), split out of coreTasks.ts so the op-ID alias guard

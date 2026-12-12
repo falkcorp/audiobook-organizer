@@ -1,7 +1,5 @@
 // file: internal/metrics/pebble_collector_test.go
-// version: 1.1.1
 // guid: 8944f3d7-bd99-440c-990c-923b3b696d06
-// last-edited: 2026-10-20
 
 package metrics
 

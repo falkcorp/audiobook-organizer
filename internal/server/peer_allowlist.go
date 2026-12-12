@@ -1,7 +1,5 @@
 // file: internal/server/peer_allowlist.go
-// version: 1.1.2
 // guid: 3f1c1ef0-2117-4b31-88a6-7c7a04767f3b
-// last-edited: 2026-12-12
 
 package server
 

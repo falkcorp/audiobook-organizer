@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-06-13-uos-dependency-scheduling-m1.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6b1e9c34-2f85-4a07-9d61-3c8a5e7f2b40 -->
-<!-- last-edited: 2026-06-13 -->
 
 # UOS Dependency Scheduling — M1 Implementation Plan
 

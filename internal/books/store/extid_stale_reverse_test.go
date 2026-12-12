@@ -1,7 +1,5 @@
 // file: internal/books/store/extid_stale_reverse_test.go
-// version: 1.0.4
 // guid: 4c183811-eda8-4a4f-b762-58bae6229260
-// last-edited: 2026-11-09
 
 package store
 

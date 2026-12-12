@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-02-28-phase4b-manual-metadata-matching.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6b7c8d9e-0f1a-2b3c-4d5e-6f7a8b9c0d1e -->
-<!-- last-edited: 2026-02-28 -->
 
 # Phase 4B: Manual Metadata Matching UI — Implementation Plan
 

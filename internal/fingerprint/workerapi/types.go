@@ -1,7 +1,5 @@
 // file: internal/fingerprint/workerapi/types.go
-// version: 1.5.0
 // guid: d5f6ff4f-9158-43e6-b27a-0ef43f926bfb
-// last-edited: 2026-09-21
 
 // Package workerapi is the wire format of the remote fingerprint worker API
 // (/api/v1/fingerprint/worker/*), shared by the server (the lease manager in

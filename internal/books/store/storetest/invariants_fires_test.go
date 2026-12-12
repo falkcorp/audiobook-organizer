@@ -1,7 +1,5 @@
 // file: internal/books/store/storetest/invariants_fires_test.go
-// version: 1.0.1
 // guid: 8c50f6a2-7b41-4d39-9e28-3a6f1c04b7de
-// last-edited: 2026-11-09
 
 package storetest_test
 

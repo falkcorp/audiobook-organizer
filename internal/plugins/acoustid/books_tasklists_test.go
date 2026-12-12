@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/books_tasklists_test.go
-// version: 0.1.1
 // guid: 91e7c4a2-3b58-4d06-a1f9-60d2e8b53c47
-// last-edited: 2026-12-06
 
 package acoustid
 

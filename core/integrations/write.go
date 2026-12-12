@@ -1,7 +1,5 @@
 // file: core/integrations/write.go
-// version: 1.4.1
 // guid: 29ac02ee-bf78-408e-a1cf-db1779640943
-// last-edited: 2026-11-19
 
 package integrations
 

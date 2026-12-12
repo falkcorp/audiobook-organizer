@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-finish-without-resuming-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e3a8c5d1-7f24-4b96-a1d0-62b9f4e80c37 -->
-<!-- last-edited: 2026-10-30 -->
 
 # A stopped repair job can now be wrapped up without finishing the rest of its work
 

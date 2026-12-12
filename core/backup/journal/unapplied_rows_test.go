@@ -1,7 +1,5 @@
 // file: core/backup/journal/unapplied_rows_test.go
-// version: 0.1.0
 // guid: 5a0c7d93-e1b4-4268-9f3a-7b2d4e8c1a60
-// last-edited: 2026-11-21
 
 package journal
 

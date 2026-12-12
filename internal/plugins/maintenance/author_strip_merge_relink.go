@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_strip_merge_relink.go
-// version: 1.5.0
 // guid: 771dc90a-8f91-40e6-93bc-60611ebe58b5
-// last-edited: 2026-11-18
 
 package maintenance
 

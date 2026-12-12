@@ -1,7 +1,5 @@
 // file: internal/books/tasks_register.go
-// version: 0.3.0
 // guid: 0b6f3d82-47c1-4e95-a2d8-9e5c1a7f4b63
-// last-edited: 2026-12-07
 
 package books
 

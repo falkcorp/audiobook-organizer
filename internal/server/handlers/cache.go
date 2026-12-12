@@ -1,7 +1,5 @@
 // file: internal/server/handlers/cache.go
-// version: 2.8.2
 // guid: c9d0e1f2-a3b4-5678-cdef-678901234567
-// last-edited: 2026-11-09
 
 package handlers
 

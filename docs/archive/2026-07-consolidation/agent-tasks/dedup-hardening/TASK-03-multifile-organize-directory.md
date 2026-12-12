@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-hardening/TASK-03-multifile-organize-directory.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 92c7d4cf-96dd-48a6-a1b6-08f635dd6145 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-03 — Route `BookFiles>1` books to `OrganizeBookDirectory` in `organizeOneBook` (CONS-FRAG-2)
 

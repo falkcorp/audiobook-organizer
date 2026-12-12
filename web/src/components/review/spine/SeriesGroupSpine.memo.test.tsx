@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/SeriesGroupSpine.memo.test.tsx
-// version: 1.0.0
 // guid: 9a4c7e21-b385-4d06-8f1e-52c0d7a93b64
-// last-edited: 2026-10-13
 //
 // Ticking one series-group checkbox must re-render ONE card, not the page -- and
 // the memo that achieves that must not serve a stale card.

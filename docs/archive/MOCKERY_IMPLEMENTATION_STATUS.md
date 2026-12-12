@@ -1,7 +1,5 @@
 <!-- file: MOCKERY_IMPLEMENTATION_STATUS.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: b1c2d3e4-f5a6-7890-bcde-f12345678901 -->
-<!-- last-edited: 2026-01-22 -->
 
 # Mockery Implementation Status
 

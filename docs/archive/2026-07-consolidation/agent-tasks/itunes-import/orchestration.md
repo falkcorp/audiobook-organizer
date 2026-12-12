@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/itunes-import/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 13e10220-b6f2-47c6-826c-1e1cdcb3121d -->
-<!-- last-edited: 2026-07-05 -->
 
 # Orchestration — itunes-import workstream
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/missing-file-lane/TASK-102-typescript-6-0-3-7-0-2-migration-the-one-remaini.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 04afe7f3-4d9a-5d6d-a9f8-9a6218c1b231 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-102 — TypeScript 6.0.3 → 7.0.2 migration (the one remaining piece of the frontend-framework-versions survey) (TODO.md L8273)
 

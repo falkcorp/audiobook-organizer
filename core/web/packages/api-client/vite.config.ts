@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/vite.config.ts
-// version: 1.0.1
 // guid: bbd5ddf1-2167-4df6-bcb6-116f4bea1e1a
-// last-edited: 2026-12-12
 
 import { defineConfig } from 'vitest/config';
 

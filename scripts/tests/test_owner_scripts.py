@@ -1,7 +1,5 @@
 # file: scripts/tests/test_owner_scripts.py
-# version: 0.1.0
 # guid: 4f8b2d17-6a93-4c50-b1e8-d07a5c39e6f2
-# last-edited: 2026-11-22
 
 """Tests for the owner's scripts in deploy/owner/ (R2 runbook: P6 and Step 0).
 

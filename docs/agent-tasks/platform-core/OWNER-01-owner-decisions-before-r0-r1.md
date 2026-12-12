@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/OWNER-01-owner-decisions-before-r0-r1.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 6d318a46-2f16-444d-9bfc-a89bd7547f51 -->
-<!-- last-edited: 2026-11-05 -->
 
 # OWNER-01 — Owner decisions before R0 ships and before R1's first core PR (recorded 2026-11-05, D15): required-check enforcement (Q-I), the R1 freeze, split-readiness thresholds (Q-G), the P14 production read
 

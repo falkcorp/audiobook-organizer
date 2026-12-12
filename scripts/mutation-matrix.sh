@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/mutation-matrix.sh
-# version: 1.5.0
 # guid: 7f3b6d21-4c98-4e07-b153-2a86f0e9c47d
-# last-edited: 2026-09-02
 #
 # Runs a HAND-AUTHORED table of semantic mutations against one package and
 # reports, per mutation, whether the test suite caught it.

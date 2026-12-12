@@ -1,7 +1,5 @@
 // file: internal/scanner/scan_fail_reset_test.go
-// version: 1.1.1
 // guid: 7091c056-0ab5-4755-bcfa-5e5f6c8c8ad9
-// last-edited: 2026-11-09
 
 package scanner
 

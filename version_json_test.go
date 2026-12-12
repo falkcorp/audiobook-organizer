@@ -1,7 +1,5 @@
 // file: version_json_test.go
-// version: 1.0.0
 // guid: bc6dd383-0048-4a8d-9c24-1a0f96894e17
-// last-edited: 2026-11-08
 
 package main
 

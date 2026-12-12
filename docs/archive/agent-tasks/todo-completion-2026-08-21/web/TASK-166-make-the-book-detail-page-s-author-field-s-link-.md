@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-166-make-the-book-detail-page-s-author-field-s-link-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: d787f171-6303-472b-8d4b-99d237ec3846 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-166 — Make the book-detail page's Author field(s) link to a library view filtered by that author (TODO.md L3156)
 

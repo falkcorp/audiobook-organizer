@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-02-moving-to-the-current-go-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7d3e9a41-2b6c-4f58-a1e7-9c0d5b2f8e63 -->
-<!-- last-edited: 2026-09-02 -->
 
 # Moving to the current version of Go
 

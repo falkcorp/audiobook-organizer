@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-itl-bookmarkable.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2d7b9e41-6a3c-4f58-b0e2-91c4a7d85f36 -->
-<!-- last-edited: 2026-10-30 -->
 
 # ITL-sourced tracks no longer assume Bookmarkable
 

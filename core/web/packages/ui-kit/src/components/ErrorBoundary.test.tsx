@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/ErrorBoundary.test.tsx
-// version: 0.1.0
 // guid: 61e08792-7369-493f-9d26-5d97bb7f431e
-// last-edited: 2026-11-21
 
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/react';

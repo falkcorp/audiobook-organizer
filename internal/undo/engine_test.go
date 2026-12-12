@@ -1,7 +1,5 @@
 // file: internal/undo/engine_test.go
-// version: 1.3.3
 // guid: 3f8b0e2d-4c5e-4f9g-b2d6-8e0f3g5c9d4b
-// last-edited: 2026-11-09
 
 package undo
 

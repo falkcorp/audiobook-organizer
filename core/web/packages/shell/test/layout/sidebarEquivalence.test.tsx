@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/sidebarEquivalence.test.tsx
-// version: 0.1.0
 // guid: c80e5a37-1b94-4d26-a7f3-9e2d6b0c8154
-// last-edited: 2026-11-22
 
 // Pins the selection rules the audiobook app's running sidebar relies on, so a
 // later change to SidebarFrame or isSubItemSelected (F9-03 prep adds optional

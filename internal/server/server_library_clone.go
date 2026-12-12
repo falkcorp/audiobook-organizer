@@ -1,7 +1,5 @@
 // file: internal/server/server_library_clone.go
-// version: 1.1.1
 // guid: 3f7c2a91-5d4e-4b8a-9c61-0e2d7f4a8b35
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfilecore.go
-// version: 1.12.4
 // guid: 715f4b68-2d23-4f52-b1dd-1b3d0357a4f6
-// last-edited: 2026-11-17
 
 package store
 

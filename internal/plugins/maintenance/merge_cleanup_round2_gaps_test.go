@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/merge_cleanup_round2_gaps_test.go
-// version: 1.0.0
 // guid: d2a7f64b-0e19-4c83-b5d1-93e6a8c0f472
-// last-edited: 2026-11-18
 
 package maintenance
 

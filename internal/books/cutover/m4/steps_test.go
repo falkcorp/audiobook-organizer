@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/steps_test.go
-// version: 1.1.0
 // guid: 7f1c4a95-d3e8-4206-8b7a-92c05e6d1f34
-// last-edited: 2026-11-18
 
 package m4_test
 

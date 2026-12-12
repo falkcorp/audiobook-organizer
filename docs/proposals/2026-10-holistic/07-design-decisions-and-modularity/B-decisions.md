@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/07-design-decisions-and-modularity/B-decisions.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: b0c07363-6f2d-4bd2-88ce-ee029d22e7b7 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix B: decision register
 

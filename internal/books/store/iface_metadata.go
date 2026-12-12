@@ -1,7 +1,5 @@
 // file: internal/books/store/iface_metadata.go
-// version: 1.13.1
 // guid: 4c6267a6-b5ae-4e10-bce6-94b362c33a3f
-// last-edited: 2026-12-12
 //
 // METADATA-CACHED-MATCHER: storage surface for the per-book
 // metadata-candidate cache. Cache lives under PebbleDB key prefix

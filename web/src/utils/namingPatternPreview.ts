@@ -1,7 +1,5 @@
 // file: web/src/utils/namingPatternPreview.ts
-// version: 1.1.0
 // guid: d5ce6991-63b7-426f-af98-ad1270c6f0c9
-// last-edited: 2026-10-30
 
 // Client-side preview of the folder/file naming patterns shown on the Settings
 // page. It is an approximation for the operator's benefit only -- the real

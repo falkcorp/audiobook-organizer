@@ -1,7 +1,5 @@
 // file: internal/books/store/tag_helpers.go
-// version: 1.3.1
 // guid: 7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d
-// last-edited: 2026-11-09
 
 package store
 

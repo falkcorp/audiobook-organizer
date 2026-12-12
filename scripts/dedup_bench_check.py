@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/dedup_bench_check.py
-# version: 1.0.2
 # guid: 72693f85-ecfb-4c5e-ab92-b5b4879721b2
-# last-edited: 2026-10-20
 
 """Check status of dedup benchmark batch jobs and download results.
 

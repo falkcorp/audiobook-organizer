@@ -1,7 +1,5 @@
 // file: core/integrations/notify/export_test.go
-// version: 1.0.0
 // guid: 6e2b8d41-0c7a-4f93-b5e8-3a91d7c04f26
-// last-edited: 2026-11-13
 
 package notify
 

@@ -1,7 +1,5 @@
 // file: core/coretest/crashmatrix/chunks_test.go
-// version: 1.0.1
 // guid: 4499d593-7cb3-408c-bfa0-5a58852c8320
-// last-edited: 2026-11-10
 
 package crashmatrix
 

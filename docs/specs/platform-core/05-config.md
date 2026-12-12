@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-config.md -->
-<!-- version: 1.14.6 -->
 <!-- guid: fb637cbc-bbfa-4aea-807c-71f02534b3c9 -->
-<!-- last-edited: 2026-11-28 -->
 
 # 05 — Config and secrets (`core/config`, `core/secrets`)
 

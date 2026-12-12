@@ -1,7 +1,5 @@
 // file: internal/arch/principal_class_test.go
-// version: 0.1.0
 // guid: 9a4d1c6e-2f85-4b37-8e09-c3b7a5d61f28
-// last-edited: 2026-11-22
 
 package arch
 

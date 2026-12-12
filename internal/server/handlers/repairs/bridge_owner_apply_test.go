@@ -1,7 +1,5 @@
 // file: internal/server/handlers/repairs/bridge_owner_apply_test.go
-// version: 0.2.0
 // guid: aeb707ef-c59d-4aaa-aea4-bb81a9a182db
-// last-edited: 2026-11-21
 
 package repairs
 

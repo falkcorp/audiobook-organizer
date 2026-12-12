@@ -1,7 +1,5 @@
 // file: core/httpapi/legacy.go
-// version: 1.2.1
 // guid: 8bdc5e36-9eb7-41f3-9bef-2c0c9e0c68c5
-// last-edited: 2026-12-02
 
 package httpapi
 

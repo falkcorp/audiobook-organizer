@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_merge_carry.go
-// version: 1.0.1
 // guid: 3e8f2c4a-6b1d-4f79-a05c-9d2e7b4c1a63
-// last-edited: 2026-12-06
 
 package maintenance
 

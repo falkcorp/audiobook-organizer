@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/03-dedup-page-retirement/B-test-disposition.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 8a1f4d37-c25e-4b90-9e6a-2d7b0c58e913 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix B: what happens to every test that targets the old page
 

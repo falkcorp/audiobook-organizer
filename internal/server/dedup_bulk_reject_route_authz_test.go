@@ -1,7 +1,5 @@
 // file: internal/server/dedup_bulk_reject_route_authz_test.go
-// version: 1.1.0
 // guid: 8d2c5f17-4a90-4e3b-9b6d-0e7f1a3c5b29
-// last-edited: 2026-10-06
 
 // The filter-scoped bulk reject and its revert are registered behind
 // library.edit_metadata, like bulk-link: a view-only session gets 403 and an

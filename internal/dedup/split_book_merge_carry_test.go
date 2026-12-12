@@ -1,7 +1,5 @@
 // file: internal/dedup/split_book_merge_carry_test.go
-// version: 1.2.4
 // guid: e52db43b-d7f1-4be6-947a-639edb4e616c
-// last-edited: 2026-11-18
 
 package dedup
 

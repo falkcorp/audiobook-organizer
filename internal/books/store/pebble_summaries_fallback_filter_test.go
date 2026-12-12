@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_summaries_fallback_filter_test.go
-// version: 1.0.2
 // guid: 4f7c1d92-8b3e-4a56-9d07-2e6b5a1c8f43
-// last-edited: 2026-11-09
 
 package store
 

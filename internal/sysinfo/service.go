@@ -1,7 +1,5 @@
 // file: internal/sysinfo/service.go
-// version: 1.7.2
 // guid: h8i9j0k1-l2m3-n4o5-p6q7-r8s9t0u1v2w3
-// last-edited: 2026-12-07
 
 package sysinfo
 

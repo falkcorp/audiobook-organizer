@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_intro_provenance_test.go
-// version: 1.2.3
 // guid: 3f8a2c6e-91d4-4b7a-a5e0-6d2b4c8f1e73
-// last-edited: 2026-11-17
 
 package store
 

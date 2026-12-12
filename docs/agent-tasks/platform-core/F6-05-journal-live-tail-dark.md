@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F6-05-journal-live-tail-dark.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 84230bcc-5f4f-40b5-81f4-6534033c49b6 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F6-05 — The journal's live tail, dark: `core.log.recorded.v1` delivered through realtime's permission filter with `core:system.manage`, and the event half of `TestJournal_RequiresSystemManage`
 

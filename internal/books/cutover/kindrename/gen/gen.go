@@ -1,7 +1,5 @@
 // file: internal/books/cutover/kindrename/gen/gen.go
-// version: 1.1.0
 // guid: a3f60d12-8b7e-45c9-b0d4-6e21c9f5a873
-// last-edited: 2026-12-06
 
 // Package gen builds the kind-rename map (05-tasks §5T.8.2) from its inputs
 // and renders map_gen.go. kindrename's TestKindRenameMap_UpToDate calls

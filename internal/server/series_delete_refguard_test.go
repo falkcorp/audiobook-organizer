@@ -1,7 +1,5 @@
 // file: internal/server/series_delete_refguard_test.go
-// version: 1.1.2
 // guid: 5b6c1e07-9a34-4d82-bf16-0c72e9a35d84
-// last-edited: 2026-11-09
 
 package server
 

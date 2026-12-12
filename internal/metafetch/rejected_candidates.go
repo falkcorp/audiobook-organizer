@@ -1,7 +1,5 @@
 // file: internal/metafetch/rejected_candidates.go
-// version: 1.5.4
 // guid: 486771bb-091f-46bb-8846-ff740d2e8ab3
-// last-edited: 2026-11-09
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/fence_internal_test.go
-// version: 1.0.1
 // guid: c8fe3c17-3eeb-4b19-b528-3b405e193472
-// last-edited: 2026-10-13
 
 package registry
 

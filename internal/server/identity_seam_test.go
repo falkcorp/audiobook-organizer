@@ -1,7 +1,5 @@
 // file: internal/server/identity_seam_test.go
-// version: 0.1.0
 // guid: 9a2e4c61-5b08-4d37-8f1c-7e3a6d0b2c94
-// last-edited: 2026-11-21
 
 package server
 

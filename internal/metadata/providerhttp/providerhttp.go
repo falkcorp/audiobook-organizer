@@ -1,7 +1,5 @@
 // file: internal/metadata/providerhttp/providerhttp.go
-// version: 1.7.0
 // guid: 5c9e2a71-4b83-4f16-9d40-8e73a1b5c206
-// last-edited: 2026-11-17
 
 // Package providerhttp hands out rate-limited HTTP clients for outbound
 // metadata-provider calls.

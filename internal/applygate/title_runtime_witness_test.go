@@ -1,7 +1,5 @@
 // file: internal/applygate/title_runtime_witness_test.go
-// version: 1.6.0
 // guid: 4d8b2f61-7a3c-4e95-8c10-b2f6a9e35d07
-// last-edited: 2026-11-17
 
 package applygate
 

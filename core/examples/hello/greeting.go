@@ -1,7 +1,5 @@
 // file: core/examples/hello/greeting.go
-// version: 1.0.1
 // guid: 9ab78c0b-863f-464c-b55e-295241014cce
-// last-edited: 2026-11-07
 
 package hello
 

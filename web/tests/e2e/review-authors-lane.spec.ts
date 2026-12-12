@@ -1,7 +1,5 @@
 // file: web/tests/e2e/review-authors-lane.spec.ts
-// version: 1.7.0
 // guid: 3f9a1d68-2c74-4b05-8e13-a7d06c5b9e42
-// last-edited: 2026-12-06
 
 // End-to-end coverage for the Authors & series lane of /review (Authors and Series
 // sub-views).

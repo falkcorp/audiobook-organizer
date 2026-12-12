@@ -1,7 +1,5 @@
 // file: internal/itunes/service/regroup_test.go
-// version: 1.0.0
 // guid: 9b1c2d3e-4f5a-6b7c-8d9e-0a1b2c3d4e5f
-// last-edited: 2026-06-20
 
 package itunesservice
 

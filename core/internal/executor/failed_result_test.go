@@ -1,7 +1,5 @@
 // file: core/internal/executor/failed_result_test.go
-// version: 0.1.0
 // guid: 8cfdec92-35d0-4ce9-987f-0c05fae9dc58
-// last-edited: 2026-11-20
 
 package executor
 

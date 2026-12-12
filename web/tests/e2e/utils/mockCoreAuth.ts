@@ -1,7 +1,5 @@
 // file: web/tests/e2e/utils/mockCoreAuth.ts
-// version: 0.1.0
 // guid: e5a39c71-0d2b-4f68-9b14-7c8e2a6d3f90
-// last-edited: 2026-11-21
 
 // e2e mock for core's native identity routes under /api/core/v1 (F4-08), the
 // post-switch world the invite and temp-login link specs run in. It answers the

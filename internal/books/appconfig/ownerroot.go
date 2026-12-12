@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/ownerroot.go
-// version: 1.0.0
 // guid: 2e7b4c19-8d36-4f50-a1c7-5b9d3e0f6a82
-// last-edited: 2026-11-19
 
 package appconfig
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/userdata_test.go
-// version: 1.4.2
 // guid: 7ac71a7b-e1cb-4416-a393-1fa38af8871f
-// last-edited: 2026-11-09
 
 package abs_test
 

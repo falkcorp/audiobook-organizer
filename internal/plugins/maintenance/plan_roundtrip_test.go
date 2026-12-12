@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/plan_roundtrip_test.go
-// version: 1.0.0
 // guid: 3f0d6c2e-8b41-4a97-9d35-6e1c7a2b4f80
-// last-edited: 2026-10-22
 
 package maintenance
 

@@ -1,7 +1,5 @@
 # file: scripts/tests/test_deploy_env_check.py
-# version: 0.1.0
 # guid: 4e9a7c10-52d3-4b8e-a6f1-3c0d9e7b2a85
-# last-edited: 2026-11-19
 
 """Tests for scripts/deploy_env_check.py (`make deploy-env-check`).
 

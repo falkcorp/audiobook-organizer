@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-gate-probe-cache.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: fe12c2e7-4850-4c0a-ba5a-26e2d2f8defe -->
-<!-- last-edited: 2026-10-30 -->
 
 # Decision log: gate probe cache (TODO-FILE-INTRO-PROBE-PER-BATCH)
 

@@ -1,7 +1,5 @@
 // file: web/src/services/api.dedupExportUrl.test.ts
-// version: 1.2.0
 // guid: 4b7e2d19-8c35-4f60-a1d8-6e92c0b35f47
-// last-edited: 2026-10-12
 
 import { describe, it, expect } from 'vitest';
 import { dedupCandidatesExportUrl } from './api';

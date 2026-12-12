@@ -1,7 +1,5 @@
 // file: internal/server/handlers/fpworker/handler_test.go
-// version: 1.1.4
 // guid: 1cf62cc0-1b49-43dd-a9f1-317ac56e7aa0
-// last-edited: 2026-11-09
 
 package fpworker
 

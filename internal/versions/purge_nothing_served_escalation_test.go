@@ -1,7 +1,5 @@
 // file: internal/versions/purge_nothing_served_escalation_test.go
-// version: 1.1.2
 // guid: 8a34f7fd-614f-42d4-a946-7e16987a4312
-// last-edited: 2026-12-12
 
 package versions
 

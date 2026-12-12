@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/preview_startcheck_test.go
-// version: 1.0.1
 // guid: e9e9892c-f591-4b80-a47d-006e1625177c
-// last-edited: 2026-10-30
 
 package maintenance
 

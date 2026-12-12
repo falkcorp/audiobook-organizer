@@ -1,7 +1,5 @@
 // file: internal/work/service.go
-// version: 1.1.1
 // guid: e9f0g1h2-i3j4-5k6l-7m8n-9o0p1q2r3s4t
-// last-edited: 2026-11-09
 
 package work
 

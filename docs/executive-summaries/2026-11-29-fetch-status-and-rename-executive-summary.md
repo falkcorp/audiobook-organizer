@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-29-fetch-status-and-rename-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: c62a2cfa-c2c1-43d7-8ad7-1cd2c49fdd15 -->
-<!-- last-edited: 2026-11-29 -->
 
 # A fetch now records that it filled a book, and a rename keeps the old matches
 

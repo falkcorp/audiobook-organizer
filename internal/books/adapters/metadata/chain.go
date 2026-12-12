@@ -1,7 +1,5 @@
 // file: internal/books/adapters/metadata/chain.go
-// version: 0.1.0
 // guid: c22563b7-882f-48df-98a4-2b671e440e8c
-// last-edited: 2026-11-20
 
 package metadata
 

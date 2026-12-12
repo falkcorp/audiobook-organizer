@@ -1,7 +1,5 @@
 // file: internal/books/cutover/config_strip.go
-// version: 1.3.4
 // guid: c7391f62-422d-4a79-8fa6-f679c490c72a
-// last-edited: 2026-12-12
 
 package cutover
 

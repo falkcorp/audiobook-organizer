@@ -1,7 +1,5 @@
 // file: core/integrations/ai/openai/generate.go
-// version: 1.0.1
 // guid: c6d1f8a4-3e29-4b57-a0c3-5d8e2b7f9a14
-// last-edited: 2026-12-12
 
 package openai
 

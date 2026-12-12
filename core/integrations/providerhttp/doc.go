@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/doc.go
-// version: 1.1.0
 // guid: 28642cb9-f8ea-461a-99c3-c80be49fb21f
-// last-edited: 2026-11-11
 
 // Package providerhttp is the instance-scoped outbound HTTP layer of
 // 05-metadata M2. Every integration adapter's outbound request passes through

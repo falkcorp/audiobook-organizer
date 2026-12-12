@@ -1,7 +1,5 @@
 // file: internal/operations/opmode/dryrun.go
-// version: 1.2.0
 // guid: ea2e7a99-5038-479b-a7f2-19a6153feecd
-// last-edited: 2026-10-16
 
 // Package opmode resolves the preview/live mode of an operation from its params.
 //

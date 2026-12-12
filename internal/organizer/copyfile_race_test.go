@@ -1,7 +1,5 @@
 // file: internal/organizer/copyfile_race_test.go
-// version: 1.3.1
 // guid: 3f9c2a7e-6b41-4d58-9e02-7c1a5d8f4b36
-// last-edited: 2026-10-20
 
 package organizer
 

@@ -1,7 +1,5 @@
 // file: internal/metadata/source_test.go
-// version: 1.1.0
 // guid: f6a7b8c9-d0e1-2f3a-4b5c-d6e7f8a9b0c1
-// last-edited: 2026-10-12
 
 package metadata
 

@@ -1,7 +1,5 @@
 // file: core/internal/sdnotify/sdnotify_test.go
-// version: 2.3.0
 // guid: 9009cd80-44b0-462e-a2ad-d3e325def504
-// last-edited: 2026-11-13
 
 //go:build !windows
 

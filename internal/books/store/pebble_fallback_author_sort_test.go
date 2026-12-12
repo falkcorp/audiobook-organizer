@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_fallback_author_sort_test.go
-// version: 1.0.1
 // guid: 8e4c1b06-2fd7-45a9-b3e1-70c5a9d248f3
-// last-edited: 2026-11-09
 
 package store
 

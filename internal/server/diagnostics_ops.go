@@ -1,7 +1,5 @@
 // file: internal/server/diagnostics_ops.go
-// version: 2.0.1
 // guid: 7d8e9f0a-1b2c-3d4e-5f6a-7b8c9d0e1f2a
-// last-edited: 2026-12-07
 
 // diagnostics_ops holds the narrowing the diagnostics export applies. HEAD's
 // diagnostics.export OperationDef was deleted at the F5-18 flip (step 4a): the

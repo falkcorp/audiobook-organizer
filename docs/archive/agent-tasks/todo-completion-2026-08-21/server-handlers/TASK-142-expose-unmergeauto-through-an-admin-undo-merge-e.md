@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server-handlers/TASK-142-expose-unmergeauto-through-an-admin-undo-merge-e.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4c0e1fbc-8c39-4a65-a66d-670fc9a7f4c4 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-142 — Expose UnmergeAuto through an admin undo-merge endpoint (list + invoke) (MERGE-UNDO)
 

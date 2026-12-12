@@ -1,7 +1,5 @@
 // file: internal/metafetch/transcription_boost_test.go
-// version: 1.2.1
 // guid: 3c1f9a52-8d47-4e60-b9a2-6f0e5d213c74
-// last-edited: 2026-10-29
 
 package metafetch
 

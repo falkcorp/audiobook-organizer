@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/intro_migrate_single_file_head_test.go
-// version: 1.0.0
 // guid: e37690a3-451d-4b7a-98b0-7ab19224f63e
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/nav/sidebarItems.ts
-// version: 0.1.0
 // guid: dc685404-6112-44d3-be05-8a900bedac09
-// last-edited: 2026-11-22
 
 import CircleIcon from '@mui/icons-material/Circle';
 import type { NavItem } from './navModel';

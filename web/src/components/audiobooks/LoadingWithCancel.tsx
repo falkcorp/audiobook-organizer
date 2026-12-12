@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/LoadingWithCancel.tsx
-// version: 1.0.1
 // guid: 2f8c4a1d-6b3e-4d7a-9c5f-8e1b3a6d2f4c
-// last-edited: 2026-08-19
 
 import { useEffect, useState } from 'react';
 import { Box, CircularProgress, Button, Typography } from '@mui/material';

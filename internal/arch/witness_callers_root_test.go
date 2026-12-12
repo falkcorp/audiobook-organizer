@@ -1,7 +1,5 @@
 // file: internal/arch/witness_callers_root_test.go
-// version: 0.1.0
 // guid: 2e6a9c14-7b30-4d85-9f1c-a3d8b5e07c26
-// last-edited: 2026-11-29
 
 package arch
 

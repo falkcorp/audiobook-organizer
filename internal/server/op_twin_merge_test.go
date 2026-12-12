@@ -1,7 +1,5 @@
 // file: internal/server/op_twin_merge_test.go
-// version: 1.15.4
 // guid: 7e3c9a15-2b84-4d61-9f0a-c5d8e1b36a72
-// last-edited: 2026-12-07
 
 package server
 

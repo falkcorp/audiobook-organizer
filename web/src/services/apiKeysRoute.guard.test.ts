@@ -1,7 +1,5 @@
 // file: web/src/services/apiKeysRoute.guard.test.ts
-// version: 0.1.0
 // guid: d0ca795f-7c23-4324-8e7d-1c8e13daeb36
-// last-edited: 2026-11-22
 
 // Guard (F4-08 B10sk): no file under web/src calls an API-key route of core's native
 // API. A key minted there gets none of the books ambient scopes (core:self,

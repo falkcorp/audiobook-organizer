@@ -1,7 +1,5 @@
 // file: internal/server/handlers/filesystem.go
-// version: 1.8.4
 // guid: c4d5e6f7-a8b9-0123-cdef-012345678901
-// last-edited: 2026-12-12
 
 // Package handlers — FilesystemHandler covers home-directory, filesystem
 // browse, exclusion CRUD, import-path CRUD, and the on-demand single-file

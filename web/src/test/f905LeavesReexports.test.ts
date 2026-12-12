@@ -1,7 +1,5 @@
 // file: web/src/test/f905LeavesReexports.test.ts
-// version: 0.1.0
 // guid: a8c41f07-5e29-4d63-b0a7-3f9d1c6e8b52
-// last-edited: 2026-11-22
 
 // F9-05 leaves: the old web paths of useAppStore, settingLocks, safeReturn,
 // apiKeyExpiry and apiResponse are re-exports of the packages' code, not

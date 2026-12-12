@@ -1,7 +1,5 @@
 // file: internal/arch/tasks_flip_dark_test.go
-// version: 0.3.0
 // guid: 7c41e2a9-3b58-4d06-9f17-5e2a8b0c6d93
-// last-edited: 2026-12-07
 
 package arch
 

@@ -1,7 +1,5 @@
 // file: core/backup/journal/chain_test.go
-// version: 1.0.0
 // guid: 0e0d7a52-76a0-4b2e-9d1b-5b6e3f6a8c14
-// last-edited: 2026-11-11
 
 package journal
 

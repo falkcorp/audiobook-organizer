@@ -1,7 +1,5 @@
 // file: core/outbox/settle_test.go
-// version: 1.0.0
 // guid: 0fb4149f-c7e3-4255-863d-bdd7729edc7a
-// last-edited: 2026-11-12
 
 package outbox_test
 

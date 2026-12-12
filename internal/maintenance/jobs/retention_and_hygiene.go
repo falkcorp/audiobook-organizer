@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/retention_and_hygiene.go
-// version: 1.9.1
 // guid: e7c9d4a2-f1b3-49a8-8c4f-7d2e5a1f3c9e
-// last-edited: 2026-11-09
 
 package jobs
 

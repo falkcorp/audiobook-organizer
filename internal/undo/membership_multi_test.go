@@ -1,7 +1,5 @@
 // file: internal/undo/membership_multi_test.go
-// version: 1.4.1
 // guid: 8d4f2a61-7c35-4b90-a1e8-5f3c9b0d7e42
-// last-edited: 2026-11-09
 
 package undo
 

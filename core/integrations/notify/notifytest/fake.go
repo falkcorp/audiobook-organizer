@@ -1,7 +1,5 @@
 // file: core/integrations/notify/notifytest/fake.go
-// version: 1.0.0
 // guid: 4e82c6b1-7a39-4f05-b2d8-61c9f0e3a755
-// last-edited: 2026-11-13
 
 // Package notifytest is the conformance kit and the fakes of the notify kind
 // (05-notify section 9): RuleStoreSuite runs every case a notify.RuleStore

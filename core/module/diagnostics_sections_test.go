@@ -1,7 +1,5 @@
 // file: core/module/diagnostics_sections_test.go
-// version: 1.0.0
 // guid: 13bd0eff-7c44-473b-9a93-734b2d25fa07
-// last-edited: 2026-12-09
 
 package module
 

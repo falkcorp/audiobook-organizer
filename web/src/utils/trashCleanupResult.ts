@@ -1,7 +1,5 @@
 // file: web/src/utils/trashCleanupResult.ts
-// version: 1.5.0
 // guid: dfb540be-d220-4087-9ed6-56cdd16b0e8c
-// last-edited: 2026-10-29
 
 /** The def id of the nightly trash cleanup operation. */
 export const TRASH_CLEANUP_DEF_ID = 'maintenance.trash-cleanup';

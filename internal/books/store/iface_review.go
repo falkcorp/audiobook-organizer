@@ -1,7 +1,5 @@
 // file: internal/books/store/iface_review.go
-// version: 1.3.1
 // guid: 7a1e4d63-2c9f-48b5-b0a7-6e3d51f8c294
-// last-edited: 2026-11-09
 
 package store
 

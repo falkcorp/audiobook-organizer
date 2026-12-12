@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/metadata-matching/TASK-05-parallelize-bulk-fetch.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5237876f-b93c-4772-87c3-287e78641c49 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-05 — Parallelize the bulk metadata fetch within provider rate limits (INIT-3-T3) ⚠ review-critical
 

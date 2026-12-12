@@ -1,7 +1,5 @@
 // file: core/kernel/restore_followups_test.go
-// version: 0.1.0
 // guid: ac3728d4-e1f0-4d66-aa2d-537c724ca602
-// last-edited: 2026-11-20
 
 package kernel
 

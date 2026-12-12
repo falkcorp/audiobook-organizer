@@ -1,7 +1,5 @@
 // file: internal/books/retired_operator_settings.go
-// version: 1.0.0
 // guid: 8d3a6e15-2f94-4b7c-9c08-4e1b7a5d0f63
-// last-edited: 2026-11-28
 
 package books
 

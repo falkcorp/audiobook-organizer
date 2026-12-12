@@ -1,7 +1,5 @@
 // file: core/kernel/identity_resolver_test.go
-// version: 0.1.0
 // guid: 6a1e8c35-d2f7-4093-9b46-7c0e5f1a8d24
-// last-edited: 2026-11-21
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/transcribe_stats.go
-// version: 1.6.1
 // guid: 7f2a9c14-3b6d-4e81-9a05-2c8e1d4f6b73
-// last-edited: 2026-11-09
 
 package store
 

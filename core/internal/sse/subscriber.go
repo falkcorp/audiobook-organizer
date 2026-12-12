@@ -1,7 +1,5 @@
 // file: core/internal/sse/subscriber.go
-// version: 1.2.1
 // guid: 4e12e66a-6a25-4459-a95e-5a5525a86b94
-// last-edited: 2026-12-12
 
 package sse
 

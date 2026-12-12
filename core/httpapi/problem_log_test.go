@@ -1,7 +1,5 @@
 // file: core/httpapi/problem_log_test.go
-// version: 1.0.0
 // guid: e3a8d5c1-7f20-4b96-a4d8-1c06b92e7f35
-// last-edited: 2026-11-12
 
 package httpapi
 

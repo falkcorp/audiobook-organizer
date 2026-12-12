@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/12-repo-split.md -->
-<!-- version: 1.13.0 -->
 <!-- guid: eb47baa1-640b-4c96-96cc-f6b2bdeaa57e -->
-<!-- last-edited: 2026-11-05 -->
 
 # 12 — Repository split: criteria, versioning, release, cutover, rollback
 

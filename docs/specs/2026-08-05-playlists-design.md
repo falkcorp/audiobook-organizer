@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-08-05-playlists-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 032b075a-0d45-43c2-8955-d306155ca0aa -->
-<!-- last-edited: 2026-08-05 -->
 
 > ⚠️ **UNVERIFIED DRAFT — symbols not grep-checked.** This document was authored by
 > an agent on 2026-08-05 but the adversarial verification pass (which grep-verifies

@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_force_param_test.go
-// version: 1.0.0
 // guid: 3d9e51c7-8a24-4f0b-b6d3-1c47ae90b25f
-// last-edited: 2026-08-29
 
 package server
 

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-26-credits-backfill-executive-summary.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: dba78e10-ba92-4a13-9a4d-25ba3871235a -->
-<!-- last-edited: 2026-10-29 -->
 
 # A repair job that makes every book's author and narrator lists agree with the book
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-28-metadata-operation-coalescing.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 910a0be2-84ce-4711-aadc-b8a13d661ddb -->
-<!-- last-edited: 2026-08-28 -->
 
 # Metadata operation coalescing plan
 

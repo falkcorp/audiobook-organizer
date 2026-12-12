@@ -1,7 +1,5 @@
 // file: internal/tagger/safe_write_backup_test.go
-// version: 1.0.0
 // guid: fbc0620d-3437-4d08-b716-9d12968f8297
-// last-edited: 2026-10-10
 
 package tagger
 

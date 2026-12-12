@@ -1,7 +1,5 @@
 // file: web/src/utils/deleteBookError.ts
-// version: 1.7.1
 // guid: 0050bdd1-b903-4562-8a05-997c48a46fbf
-// last-edited: 2026-10-28
 
 import { ApiError } from '../services/api';
 

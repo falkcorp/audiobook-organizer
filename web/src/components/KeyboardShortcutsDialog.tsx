@@ -1,5 +1,4 @@
 // file: web/src/components/KeyboardShortcutsDialog.tsx
-// version: 1.0.3
 // guid: b2c3d4e5-f6a7-8901-bcde-f12345678901
 
 // Moved to @mediacore/ui-kit (F9-05). The dialog takes its table as a prop; this wrapper

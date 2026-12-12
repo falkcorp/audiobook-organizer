@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_credits_commit_test.go
-// version: 1.1.3
 // guid: 8d2f6a40-1b73-4c95-a6e8-35f0c9b24d71
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_intro_boundcall_test.go
-// version: 1.0.0
 // guid: 275a56a7-63af-4498-bd5e-d8f235c32ef1
-// last-edited: 2026-11-21
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/kernel/stateowned_test.go
-// version: 0.1.0
 // guid: b3c92e5d-6a0f-47d1-9e84-52f7a1d8c03e
-// last-edited: 2026-11-22
 
 package kernel
 

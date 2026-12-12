@@ -1,7 +1,5 @@
 // file: internal/books/store/ident_state.go
-// version: 1.6.2
 // guid: c4038689-1fb5-485d-86f8-f91b20eeac6a
-// last-edited: 2026-11-17
 
 package store
 

@@ -1,7 +1,5 @@
 // file: core/internal/executor/restore_sweep_tally_test.go
-// version: 0.1.0
 // guid: d9c7a85e-6119-41be-8d0a-31daba4a6562
-// last-edited: 2026-11-28
 
 package executor
 

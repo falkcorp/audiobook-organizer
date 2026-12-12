@@ -1,7 +1,5 @@
 // file: core/auth/apikeys.go
-// version: 1.0.3
 // guid: 61144126-f293-45db-8152-bf01124f696a
-// last-edited: 2026-12-12
 
 package auth
 

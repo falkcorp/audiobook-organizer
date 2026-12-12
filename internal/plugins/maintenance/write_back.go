@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/write_back.go
-// version: 1.3.2
 // guid: d0e1f2a3-b4c5-6789-3456-901234567890
-// last-edited: 2026-12-07
 
 package maintenance
 

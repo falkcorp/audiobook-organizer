@@ -1,7 +1,5 @@
 // file: internal/books/store/embedding_candidate_status_sticky_test.go
-// version: 1.0.2
 // guid: 8f61d0b3-45ac-4e29-91d7-6b2f83c0e5a4
-// last-edited: 2026-11-09
 
 package store
 

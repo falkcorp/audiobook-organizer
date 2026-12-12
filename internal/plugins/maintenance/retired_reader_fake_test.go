@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_reader_fake_test.go
-// version: 1.0.1
 // guid: c6a10507-b500-4753-9187-089b0fd6deb3
-// last-edited: 2026-11-09
 
 package maintenance
 

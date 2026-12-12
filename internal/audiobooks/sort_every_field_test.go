@@ -1,7 +1,5 @@
 // file: internal/audiobooks/sort_every_field_test.go
-// version: 1.0.3
 // guid: 3f81c07a-6b24-4de9-9c5b-8a2f14d7e603
-// last-edited: 2026-12-12
 
 package audiobooks
 

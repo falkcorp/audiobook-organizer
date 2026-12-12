@@ -1,7 +1,5 @@
 // file: internal/server/handlers/user_merge_unavailable_test.go
-// version: 0.1.0
 // guid: c2d94a07-5b3e-4e81-9f60-1a8d7b4c2e93
-// last-edited: 2026-11-21
 
 package handlers_test
 

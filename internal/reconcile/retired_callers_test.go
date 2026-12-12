@@ -1,7 +1,5 @@
 // file: internal/reconcile/retired_callers_test.go
-// version: 1.0.2
 // guid: 3a9f6c52-d018-4e47-b2c9-7e15a8d40f36
-// last-edited: 2026-11-14
 
 package reconcile
 

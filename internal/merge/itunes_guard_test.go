@@ -1,7 +1,5 @@
 // file: internal/merge/itunes_guard_test.go
-// version: 1.2.1
 // guid: 8d025d9c-5d1a-4c6a-b6d3-6c88a9739dd6
-// last-edited: 2026-11-09
 
 package merge
 

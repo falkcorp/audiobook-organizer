@@ -1,7 +1,5 @@
 // file: scripts/r2corpus/r0routes/dump_routes_test.go.txt
-// version: 1.0.0
 // guid: 3f0a6c52-9d1e-4b87-a2c4-6e5d8b1f7a39
-// last-edited: 2026-11-13
 
 // Copied into internal/server/ of a checkout of the R0 tag as
 // r0_route_dump_test.go by scripts/r2corpus/dump_r0_routes.py (F4-07). It is a

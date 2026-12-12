@@ -1,7 +1,5 @@
 // file: core/kernel/restore_evidence_test.go
-// version: 0.1.0
 // guid: 5a9d3e71-2c48-4f06-b7d3-1e8c6a40f925
-// last-edited: 2026-11-28
 
 package kernel
 

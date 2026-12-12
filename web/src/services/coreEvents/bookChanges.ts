@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/bookChanges.ts
-// version: 0.1.0
 // guid: a2b46131-c2e2-45fe-9153-3dd6857b7f1a
-// last-edited: 2026-11-20
 
 // Book-change adapter (F6-03 E2). The legacy hub sent one batched `books.changed`
 // `{kind, ids[]}` per 250 ms window (internal/realtime/book_changes.go); the core topic

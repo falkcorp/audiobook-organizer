@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/dataset_backfill.go
-// version: 1.7.3
 // guid: 2d6f8a13-7c40-4e92-8b15-9a3e5c7d2f64
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.dataset-backfill (spec C4 backfill).
 //

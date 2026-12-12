@@ -1,7 +1,5 @@
 // file: internal/itunes/mhoh_encoding_table_test.go
-// version: 1.0.1
 // guid: 3b7e1fa2-9c4d-4e58-b6f0-2a8d5c9f1e3b
-// last-edited: 2026-08-20
 
 package itunes
 

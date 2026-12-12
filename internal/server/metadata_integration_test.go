@@ -1,7 +1,5 @@
 // file: internal/server/metadata_integration_test.go
-// version: 1.2.4
 // guid: a7b8c9d0-e1f2-3456-abcd-789012345ef0
-// last-edited: 2026-11-17
 
 package server
 

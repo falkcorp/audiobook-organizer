@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/missing-file-lane/TASK-201-wire-per-file-intro-classification-into-the-regr.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: bfbbd801-7839-5318-b1a8-e1f14e531fec -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-201 — Wire per-file intro classification into the regroup-shattered-books classifier, outranking runtime (TODO.md L8316)
 

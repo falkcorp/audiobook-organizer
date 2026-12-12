@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/kinds_duration.go
-// version: 1.0.1
 // guid: 5b0a0f4e-2f0e-4a54-9f5b-8f0c0c2f6a11
-// last-edited: 2026-12-07
 
 package acoustid
 

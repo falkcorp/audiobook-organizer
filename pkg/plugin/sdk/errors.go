@@ -1,7 +1,5 @@
 // file: pkg/plugin/sdk/errors.go
-// version: 1.0.0
 // guid: c9d0e1f2-a3b4-5678-2345-6789abcdef01
-// last-edited: 2026-05-06
 
 package sdk
 

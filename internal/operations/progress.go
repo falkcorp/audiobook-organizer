@@ -1,7 +1,5 @@
 // file: internal/operations/progress.go
-// version: 1.2.0
 // guid: c3d4e5f6-a7b8-9012-cdef-012345678901
-// last-edited: 2026-09-12
 
 // Package operations provides shared types for async operation execution.
 // This file holds ProgressReporter, OperationFunc, and LoggerFromReporter —

@@ -1,7 +1,5 @@
 // file: core/auth/merge.go
-// version: 1.2.1
 // guid: 2bd811e8-1e8d-440b-990a-c71b06517f58
-// last-edited: 2026-12-12
 
 package auth
 

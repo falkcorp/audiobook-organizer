@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/schema.go
-// version: 1.1.0
 // guid: ac48b1e9-48d5-4112-ba4c-7fc672487e52
-// last-edited: 2026-10-17
 
 package opsv3
 

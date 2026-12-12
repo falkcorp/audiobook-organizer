@@ -1,7 +1,5 @@
 // file: internal/merge/sibling_journal_test.go
-// version: 1.2.2
 // guid: c4377415-6df2-417a-99f1-a4bdef8080f0
-// last-edited: 2026-12-12
 
 package merge
 

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/booksSetup.ts
-// version: 0.1.0
 // guid: 4f235a67-dc71-4287-8ceb-e2eb31bab15d
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: books' contribution to the shell's first-run setup (07 §7.4.2 SetupContribution):
 // whether setup is still needed, and its steps. When web resolves @mediacore/shell F9-03 types

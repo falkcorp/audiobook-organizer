@@ -1,7 +1,5 @@
 // file: core/config/types.go
-// version: 1.3.0
 // guid: e2e5754c-03e1-42ea-83cb-5ae606cfee3a
-// last-edited: 2026-11-19
 
 package config
 

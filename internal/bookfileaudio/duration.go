@@ -1,7 +1,5 @@
 // file: internal/bookfileaudio/duration.go
-// version: 1.1.1
 // guid: 81298124-2825-49f4-b115-ae8aa117cd68
-// last-edited: 2026-11-09
 
 // Package bookfileaudio fills a book_file row's audio facts (duration, codec)
 // at the moment the row is created, so no writer stores a readable file with

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-167-make-the-book-detail-page-s-series-field-link-to.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4f1b42c4-181d-427b-b83b-01d7f66da643 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-167 — Make the book-detail page's Series field link to a library view filtered by that series, landing at series_index (TODO.md L3161)
 

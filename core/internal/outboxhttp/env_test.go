@@ -1,7 +1,5 @@
 // file: core/internal/outboxhttp/env_test.go
-// version: 1.0.2
 // guid: 8a716b84-f689-41d2-9003-16a075efcb08
-// last-edited: 2026-11-19
 
 package outboxhttp
 

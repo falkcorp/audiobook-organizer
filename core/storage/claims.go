@@ -1,7 +1,5 @@
 // file: core/storage/claims.go
-// version: 1.1.0
 // guid: 8c26edbe-b7d5-48b8-91d5-7abe4ad6f7de
-// last-edited: 2026-11-09
 
 package storage
 

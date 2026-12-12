@@ -1,7 +1,5 @@
 // file: internal/scanner/scan_book_lock.go
-// version: 1.6.2
 // guid: fe71f301-a85e-4dad-98df-b135676ab1a7
-// last-edited: 2026-11-09
 
 package scanner
 

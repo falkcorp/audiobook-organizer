@@ -1,7 +1,5 @@
 // file: internal/metadata/narrator_precedence_test.go
-// version: 1.0.0
 // guid: 2f7b9d41-6c3e-4a58-9e1d-0b5a8c7f3d62
-// last-edited: 2026-09-14
 
 package metadata
 

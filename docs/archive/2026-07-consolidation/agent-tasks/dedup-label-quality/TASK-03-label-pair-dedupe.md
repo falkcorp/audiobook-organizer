@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-label-quality/TASK-03-label-pair-dedupe.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 82c2d17d-6ecd-41af-af5b-903d746076cd -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-03 — Collapse labeled examples to one per book-pair at consumption (INIT-1 T3)
 

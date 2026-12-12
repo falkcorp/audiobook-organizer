@@ -1,7 +1,5 @@
 // file: internal/server/candidate_ladder.go
-// version: 1.1.0
 // guid: 9b2f6e41-7d08-4c3a-b5e2-1a8c4f3d7e60
-// last-edited: 2026-11-29
 //
 // The batch candidate fetch's stand-in ladder (owner ruling 2026-11-29).
 //

@@ -1,7 +1,5 @@
 // file: internal/metadata/asin_test.go
-// version: 1.1.0
 // guid: 2c9e4a17-b5d3-4860-8f1a-d07e3b6c5a94
-// last-edited: 2026-11-16
 
 package metadata
 

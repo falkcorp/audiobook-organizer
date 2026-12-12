@@ -1,7 +1,5 @@
 // file: internal/scanner/process_file_test.go
-// version: 1.2.1
 // guid: b2c3d4e5-f6a7-8901-bcde-f12345678901
-// last-edited: 2026-09-29
 
 package scanner
 

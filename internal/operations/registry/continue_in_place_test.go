@@ -1,7 +1,5 @@
 // file: internal/operations/registry/continue_in_place_test.go
-// version: 1.1.0
 // guid: 4d1c8a5e-6b3f-4e7a-9c20-1f5a8b7d3e64
-// last-edited: 2026-10-26
 
 package registry_test
 

@@ -1,7 +1,5 @@
 // file: internal/remux/transcode.go
-// version: 1.10.3
 // guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
-// last-edited: 2026-12-07
 
 package remux
 

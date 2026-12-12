@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci_remote.py
-# version: 1.2.6
 # guid: 4a04a3b5-d6a8-4802-b193-28b78d787636
-# last-edited: 2026-12-05
 
 """Run `make ci` sharded across a pool of remote runner nodes (`make ci-remote`).
 

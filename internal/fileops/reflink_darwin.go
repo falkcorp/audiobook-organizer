@@ -1,7 +1,5 @@
 // file: internal/fileops/reflink_darwin.go
-// version: 1.0.0
 // guid: 0951abe3-654d-428d-9472-75a803e9a879
-// last-edited: 2026-09-01
 
 //go:build darwin
 

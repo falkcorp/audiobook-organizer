@@ -1,7 +1,5 @@
 // file: internal/server/account_lifecycle.go
-// version: 0.1.0
 // guid: 4b7e2d19-6a03-4f58-b1c6-92d0e5a8f347
-// last-edited: 2026-11-22
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/legacy_op_dedupe_test.go
-// version: 1.0.0
 // guid: c07f4b91-2a63-4d58-8e1c-b5920f7a3d46
-// last-edited: 2026-08-22
 
 package registry
 

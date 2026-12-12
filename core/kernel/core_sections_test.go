@@ -1,7 +1,5 @@
 // file: core/kernel/core_sections_test.go
-// version: 1.2.0
 // guid: 9d2c7a54-61f0-4b8e-a3d5-0c1b7e6f4a92
-// last-edited: 2026-11-18
 
 package kernel
 

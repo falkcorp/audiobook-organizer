@@ -1,5 +1,4 @@
 <!-- file: docs/plans/2026-02-03-phase1-service-refactoring.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5f6a7b8c-9d0e-1f2a-3b4c-5d6e7f8a9b0c -->
 
 # Phase 1 Service Layer Refactoring Implementation Plan

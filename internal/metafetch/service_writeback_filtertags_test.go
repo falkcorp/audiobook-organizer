@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_writeback_filtertags_test.go
-// version: 1.1.1
 // guid: 7c1d9a04-2b6e-4f38-9d51-0a8e3b7c62f4
-// last-edited: 2026-09-02
 
 package metafetch
 

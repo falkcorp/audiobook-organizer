@@ -1,7 +1,5 @@
 // file: internal/metadata/source_config.go
-// version: 1.0.0
 // guid: de8cfa29-f920-44ce-8b68-6bece1e0f32b
-// last-edited: 2026-08-20
 
 package metadata
 

@@ -1,7 +1,5 @@
 // file: web/eslint-rules/permission-literal.mjs
-// version: 0.1.0
 // guid: 3d7a1e52-9c40-4b86-a2f1-6e08c5b97d14
-// last-edited: 2026-11-21
 
 // The permission-literal rule of 07 section 7.18 (FE-11, FE2-17): the UI never
 // hard-codes a permission string. It is an AST rule (no-restricted-syntax),

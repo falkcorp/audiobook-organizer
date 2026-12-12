@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/src/index.ts
-// version: 1.0.1
 // guid: 0b4c3d2a-8587-4e24-971b-f148734742a6
-// last-edited: 2026-12-12
 
 // @mediacore/api-client: the fetch runtime and the client generated from core's
 // OpenAPI document (07 §7.8, §7.5.2). The names below are the contract of 07 §7.5.2.

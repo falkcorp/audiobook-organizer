@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/config/TASK-019-fix-chapterconsolidationthresholdmin-omitted-fro.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4f8d6bfa-88f2-4b46-ac86-5c50d0983cd8 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-019 — Fix ChapterConsolidationThresholdMin omitted from ResetToDefaults (factory reset silently disables consolidation) (CFG-AUDIT)
 

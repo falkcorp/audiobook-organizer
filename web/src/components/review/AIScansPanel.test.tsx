@@ -1,7 +1,5 @@
 // file: web/src/components/review/AIScansPanel.test.tsx
-// version: 1.2.1
 // guid: c4e18d73-9f02-4b6a-a5d1-7e30b82f6c19
-// last-edited: 2026-11-07
 
 /**
  * The AI scans sub-view as a reviewer meets it: the authors hook, the scan hook

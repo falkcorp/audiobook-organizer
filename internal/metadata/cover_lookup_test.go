@@ -1,7 +1,5 @@
 // file: internal/metadata/cover_lookup_test.go
-// version: 1.2.1
 // guid: b080c796-52a1-4a1e-a40d-232a50596515
-// last-edited: 2026-10-12
 
 package metadata
 

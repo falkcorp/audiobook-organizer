@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/theme/contrast.ts
-// version: 0.1.0
 // guid: 0d6b2f94-1e7c-4a35-9b08-c4f3e8a1d572
-// last-edited: 2026-11-20
 
 import type { Theme } from '@mui/material/styles';
 

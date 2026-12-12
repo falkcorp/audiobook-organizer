@@ -1,7 +1,5 @@
 // file: web/src/components/layout/OperationsIndicator.order.test.tsx
-// version: 1.0.2
 // guid: 9e73c1b4-05af-4d28-b6c7-1f3a82d95e40
-// last-edited: 2026-12-12
 
 // The bell must list the NEWEST run first.
 //

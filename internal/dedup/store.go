@@ -1,7 +1,5 @@
 // file: internal/dedup/store.go
-// version: 1.14.0
 // guid: 6c17e2b9-3f48-4d95-8a20-7b5e1c904f36
-// last-edited: 2026-11-17
 
 package dedup
 

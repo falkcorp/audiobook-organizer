@@ -1,7 +1,5 @@
 // file: internal/metadata/cli_fallback_writers_test.go
-// version: 1.0.0
 // guid: 3f6a2d81-7c4e-4b19-a0d5-9e8b1c2f4a67
-// last-edited: 2026-09-14
 
 package metadata
 

@@ -1,7 +1,5 @@
 // file: core/kernel/updater.go
-// version: 0.1.0
 // guid: cb31ce6d-094c-4aa1-b5ce-2b28612ebca6
-// last-edited: 2026-11-22
 
 package kernel
 

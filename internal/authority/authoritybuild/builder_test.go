@@ -1,7 +1,5 @@
 // file: internal/authority/authoritybuild/builder_test.go
-// version: 1.2.0
 // guid: 4b1eb286-eaec-4b35-9e85-3ce90684f4d1
-// last-edited: 2026-10-05
 
 package authoritybuild
 

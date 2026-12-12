@@ -1,5 +1,4 @@
 // file: internal/metadata/extract_test.go
-// version: 1.2.0
 // guid: 3e2f1a6b-7c8d-4e5f-9a0b-1c2d3e4f5a6b
 
 package metadata

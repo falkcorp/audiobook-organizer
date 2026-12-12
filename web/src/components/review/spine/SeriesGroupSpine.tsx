@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/SeriesGroupSpine.tsx
-// version: 1.0.0
 // guid: 8c14e7a2-d935-4b06-a1f8-62b0d5e93c47
-// last-edited: 2026-10-13
 //
 // The Series sub-view's renderer: one card per group of series that share a name.
 //

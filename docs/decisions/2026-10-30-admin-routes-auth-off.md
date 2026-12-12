@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-admin-routes-auth-off.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 7d1e5b94-3a60-4c28-9f7b-e24a8c06d153 -->
-<!-- last-edited: 2026-11-07 -->
 
 # Admin-role routes with authentication off
 

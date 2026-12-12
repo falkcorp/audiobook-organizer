@@ -1,7 +1,5 @@
 // file: core/library/config_roots_test.go
-// version: 1.0.2
 // guid: 0f5290ae-d4ce-4d30-b8bb-ced2d196b07b
-// last-edited: 2026-11-11
 
 package library
 

@@ -1,7 +1,5 @@
 // file: internal/cfaccess/late_resolver_test.go
-// version: 0.1.0
 // guid: 4c9e2b71-0d5a-48f3-a1e6-8b7d3f20c915
-// last-edited: 2026-11-21
 
 package cfaccess
 

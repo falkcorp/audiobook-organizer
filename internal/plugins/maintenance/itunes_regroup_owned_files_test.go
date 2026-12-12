@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_regroup_owned_files_test.go
-// version: 1.1.5
 // guid: c3a58e17-4f20-4b96-8d71-e0b92a6f5c34
-// last-edited: 2026-12-07
 
 package maintenance
 

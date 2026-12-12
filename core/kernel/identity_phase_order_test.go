@@ -1,7 +1,5 @@
 // file: core/kernel/identity_phase_order_test.go
-// version: 0.1.0
 // guid: d7a4e9c2-6b18-4f35-8c0e-39f5a1b6d724
-// last-edited: 2026-11-21
 
 package kernel
 

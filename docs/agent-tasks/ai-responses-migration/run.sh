@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/ai-responses-migration/run.sh
-# version: 1.0.0
 # guid: f8707923-532b-60ea-2276-acd7a825c02a
-# last-edited: 2026-07-01
 #
 # Thin wrapper over ../run-sweep.sh for the ai-responses-migration workstream.
 # See orchestration.md for wave order (some tasks share files and must serialize).

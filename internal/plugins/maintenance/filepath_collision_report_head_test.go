@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/filepath_collision_report_head_test.go
-// version: 1.0.0
 // guid: 2f1d1b49-9ec1-48e1-a091-908daea53695
-// last-edited: 2026-12-07
 
 package maintenance
 

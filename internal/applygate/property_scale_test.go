@@ -1,7 +1,5 @@
 // file: internal/applygate/property_scale_test.go
-// version: 1.1.0
 // guid: 7ff3bd8b-cf0b-4af8-8fe7-0506ee171ae5
-// last-edited: 2026-11-17
 
 package applygate
 

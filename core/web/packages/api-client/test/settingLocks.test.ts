@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/test/settingLocks.test.ts
-// version: 0.1.0
 // guid: dff10a1a-1f04-4c0b-a591-530efadf9b45
-// last-edited: 2026-11-22
 
 import { describe, expect, it } from 'vitest';
 import { describeLock } from '../src/runtime/settingLocks';

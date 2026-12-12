@@ -1,7 +1,5 @@
 // file: internal/arch/enqueue_sites_test.go
-// version: 0.1.1
 // guid: 0f6b3a95-d172-4c84-8e29-b5d70c1e4a38
-// last-edited: 2026-12-06
 
 package arch
 

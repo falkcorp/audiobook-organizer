@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/writes_oracle_fixture_test.go
-// version: 1.9.0
 // guid: 8fbddfb2-91e8-42bd-ab62-8e8e7e8cd794
-// last-edited: 2026-11-19
 
 package jobs_test
 

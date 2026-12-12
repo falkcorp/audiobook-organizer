@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F7-07-storage-index-and-bleveindex.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: be316d76-1be5-4eb1-a49b-5c4e28885509 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F7-07 — storage/index and internal/bleveindex, dark: the full-text index contract, the native dirty set, DerivedIndex generations
 

@@ -1,7 +1,5 @@
 // file: internal/aidispatch/dispatch.go
-// version: 1.6.3
 // guid: 7e784d44-f9f1-4637-919b-c5cf3aa6ac53
-// last-edited: 2026-10-11
 
 package aidispatch
 

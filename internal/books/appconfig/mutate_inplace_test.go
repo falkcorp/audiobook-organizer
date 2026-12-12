@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/mutate_inplace_test.go
-// version: 1.0.0
 // guid: 41b80bd9-ebd2-420a-8dbb-b2a1d517e9cb
-// last-edited: 2026-11-21
 
 package appconfig
 

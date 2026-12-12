@@ -1,7 +1,5 @@
 // file: internal/server/cloudflare_http_client_test.go
-// version: 0.1.0
 // guid: 6a3e91d7-2c48-4b05-9f1a-d07e5b8c3a42
-// last-edited: 2026-11-29
 
 package server
 

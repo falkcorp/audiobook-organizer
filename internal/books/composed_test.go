@@ -1,7 +1,5 @@
 // file: internal/books/composed_test.go
-// version: 1.6.3
 // guid: 4b8f2e61-9a3d-4c75-a0e2-6d1f8b3c5e97
-// last-edited: 2026-12-06
 
 package books
 

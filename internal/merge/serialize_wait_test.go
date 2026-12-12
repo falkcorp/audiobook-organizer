@@ -1,7 +1,5 @@
 // file: internal/merge/serialize_wait_test.go
-// version: 1.0.0
 // guid: 5d0c7e2a-9b41-4f6e-8a37-c1e4b2d90f53
-// last-edited: 2026-10-26
 
 package merge
 

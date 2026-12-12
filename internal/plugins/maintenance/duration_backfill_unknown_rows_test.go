@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/duration_backfill_unknown_rows_test.go
-// version: 1.3.12
 // guid: 7e1c4b9a-52d8-4f36-a0b7-c9d13e6f2a84
-// last-edited: 2026-12-12
 
 package maintenance
 

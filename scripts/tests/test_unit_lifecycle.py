@@ -1,7 +1,5 @@
 # file: scripts/tests/test_unit_lifecycle.py
-# version: 1.1.1
 # guid: 42763f48-1a7c-4d74-8f41-6d9477d4162e
-# last-edited: 2026-11-18
 
 """The unit-lifecycle job's two cells (09 §9.2.1 unit-lifecycle row; 09 §9.4 R1
 Verification; 05-health §5H.4; R1-28).

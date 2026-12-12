@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/api/settingsInterim.ts
-// version: 0.1.0
 // guid: 6d0e41a2-8c37-4b95-a1f4-27b3e9c5d810
-// last-edited: 2026-11-22
 
 // INTERIM, DELETE ME: the hand-typed shapes of the two settings routes, which
 // core.json types too loosely for the settings renderer. Its SettingsView leaves

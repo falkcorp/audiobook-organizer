@@ -1,7 +1,5 @@
 // file: web/src/components/AnnouncementBanner.tsx
-// version: 1.3.2
 // guid: c3d4e5f6-a7b8-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-12-12
 
 // Moved to @mediacore/ui-kit (F9-05). The banner takes its announcements, its
 // storage key and a navigate callback as props; this wrapper does the fetching

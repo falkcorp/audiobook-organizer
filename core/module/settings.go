@@ -1,7 +1,5 @@
 // file: core/module/settings.go
-// version: 1.1.0
 // guid: 5b0f4d8e-2c79-4a6e-9d13-8e7b6f1a0c42
-// last-edited: 2026-11-19
 
 package module
 

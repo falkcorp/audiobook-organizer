@@ -1,7 +1,5 @@
 // file: internal/audiobooks/restrict_to_ids_test.go
-// version: 1.1.1
 // guid: 7d2f5b91-3ac6-4e18-b520-9f4e6c8a1d33
-// last-edited: 2026-11-09
 
 package audiobooks
 

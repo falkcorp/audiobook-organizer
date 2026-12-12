@@ -1,7 +1,5 @@
 // file: internal/books/store/standalone_fs_test.go
-// version: 1.1.1
 // guid: 7a1c03ac-f1b0-4da8-9764-f22f3e7165b1
-// last-edited: 2026-11-09
 
 package store
 

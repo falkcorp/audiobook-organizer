@@ -1,7 +1,5 @@
 // file: internal/metastate/metastate_test.go
-// version: 1.1.0
 // guid: 5d9b2e73-4a18-4c56-9e02-7f3a1c8b6d45
-// last-edited: 2026-09-01
 
 package metastate
 

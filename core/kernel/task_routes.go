@@ -1,7 +1,5 @@
 // file: core/kernel/task_routes.go
-// version: 1.0.0
 // guid: 4f1c8a27-9e3d-4b6a-8c52-7d0e3b9a6f14
-// last-edited: 2026-12-06
 
 package kernel
 

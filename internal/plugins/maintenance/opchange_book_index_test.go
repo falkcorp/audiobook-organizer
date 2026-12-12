@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/opchange_book_index_test.go
-// version: 1.7.0
 // guid: 58b6fa0d-49f4-40bf-b1fe-a55af85a5098
-// last-edited: 2026-11-13
 
 package maintenance
 

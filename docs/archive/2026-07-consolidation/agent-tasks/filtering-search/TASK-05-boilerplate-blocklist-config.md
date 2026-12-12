@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/filtering-search/TASK-05-boilerplate-blocklist-config.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 923bf946-e14c-4457-a398-eed8c2b92dde -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-05 — Move boilerplate title blocklist to a config-extendable module (INIT-4 T5)
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/raw_snapshot.go
-// version: 1.1.1
 // guid: 5e7c1a94-3b28-4d60-8f17-a2d94c60b3e1
-// last-edited: 2026-11-09
 
 package store
 

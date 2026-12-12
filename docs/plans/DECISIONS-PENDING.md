@@ -1,7 +1,5 @@
 <!-- file: docs/plans/DECISIONS-PENDING.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 38115603-5a52-4745-83a5-2c9ca4528a9d -->
-<!-- last-edited: 2026-08-21 -->
 
 # Decisions Pending — the STOP-FOR-HUMAN queue
 

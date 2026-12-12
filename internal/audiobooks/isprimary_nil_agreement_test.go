@@ -1,7 +1,5 @@
 // file: internal/audiobooks/isprimary_nil_agreement_test.go
-// version: 1.3.1
 // guid: 69cb8a54-5f1e-4d77-a32a-38f6fe11cc10
-// last-edited: 2026-11-09
 
 package audiobooks
 

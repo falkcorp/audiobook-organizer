@@ -1,7 +1,5 @@
 // file: internal/books/store/migrations_atomicity_test.go
-// version: 1.1.3
 // guid: f60be44c-31da-4f41-84d4-11c26dcbe1c2
-// last-edited: 2026-11-09
 
 package store
 

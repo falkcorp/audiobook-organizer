@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/types.go
-// version: 1.5.1
 // guid: 0b7f3a52-6c1e-4d0a-9b84-3f2a7e51c9d4
-// last-edited: 2026-12-12
 
 package integrationhttp
 

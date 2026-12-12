@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/dedup/TASK-373-abs-sync-task-12-p1-data-loss-class-close-the-th.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 67aad794-e683-5fa5-8b0f-ef532b56b2c1 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-373 — ABS-SYNC TASK-12 (P1, data-loss class): close the three identity gaps so §4.3's ID-durability claim  (TODO.md:17185)
 

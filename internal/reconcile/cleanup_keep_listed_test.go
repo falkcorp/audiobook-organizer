@@ -1,7 +1,5 @@
 // file: internal/reconcile/cleanup_keep_listed_test.go
-// version: 1.1.1
 // guid: 1dc7f095-72fa-4bc6-ae78-4d04a33e1aac
-// last-edited: 2026-11-09
 
 package reconcile
 

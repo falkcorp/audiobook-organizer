@@ -1,7 +1,5 @@
 # file: scripts/tests/test_rollback_helper.py
-# version: 1.14.0
 # guid: 9609b377-57c2-454a-9130-320303c2815e
-# last-edited: 2026-11-18
 
 """Tests for deploy/rollback-helpers/rollback_helper.py, the root-owned
 helpers the rollback recipes run through sudo (R1-27).

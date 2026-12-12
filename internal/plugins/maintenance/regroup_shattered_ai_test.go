@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/regroup_shattered_ai_test.go
-// version: 1.5.3
 // guid: 3a9f6c04-8e21-4b57-9d0a-6f2e7c1b5a48
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,5 +1,4 @@
 <!-- file: docs/specs/fable5-spec-itunes-writeback-hardening.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7a1c4e9b-2d5f-4a8c-b3e6-0f1a2b3c4d5e -->
 
 # SPEC 2: iTunes Library Writeback Hardening

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-14-mount-legacy-manifest-redirect.md -->
-<!-- version: 1.1.5 -->
 <!-- guid: 48b212d2-c9e7-4980-9fb5-ec04de724c03 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-14 — httpapi.MountLegacy with the same-owner collision rule, books' legacy route manifest (every gin route a mux pattern), and the /api/* redirect with the native-prefix exclusion
 

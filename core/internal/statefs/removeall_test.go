@@ -1,7 +1,5 @@
 // file: core/internal/statefs/removeall_test.go
-// version: 0.1.0
 // guid: 5d0c7f3a-8b64-4e19-a2c7-6f13d9b0e481
-// last-edited: 2026-11-22
 
 package statefs_test
 

@@ -1,7 +1,5 @@
 // file: core/storage/datastep.go
-// version: 1.0.2
 // guid: bce49c80-c743-47cf-91bc-803ce9df2291
-// last-edited: 2026-11-10
 
 package storage
 

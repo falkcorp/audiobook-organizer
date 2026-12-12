@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-9-modules-build.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0983915a-21f6-4103-abc4-c83b75bc7648 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 9: Go modules, dependencies and build (MOD9)
 

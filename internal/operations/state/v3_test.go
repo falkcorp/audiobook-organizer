@@ -1,7 +1,5 @@
 // file: internal/operations/state/v3_test.go
-// version: 1.1.0
 // guid: e23135cd-0f05-456d-b2f0-dbe4bdefb9c1
-// last-edited: 2026-10-30
 
 package state
 

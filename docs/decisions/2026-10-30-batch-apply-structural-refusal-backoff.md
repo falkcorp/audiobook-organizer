@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-batch-apply-structural-refusal-backoff.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: bf0525bb-f508-4e36-8859-ec16a5f76118 -->
-<!-- last-edited: 2026-11-17 -->
 
 # metadata.batch-apply-cached remembers structural refusals
 

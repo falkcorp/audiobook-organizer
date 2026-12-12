@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/dedup_bench_apply.py
-# version: 1.1.1
 # guid: 6f4a2e8c-9d1b-4c7a-8e3f-2b6d5a9c0f14
-# last-edited: 2026-10-20
 """Apply agreed AI dedup suggestions to the audiobook-organizer database.
 
 Reads testdata/dedup-bench/agreed_suggestions.json and applies each suggestion

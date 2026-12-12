@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/fixtures.ts
-// version: 0.1.0
 // guid: 8a2e5c17-4f90-4b63-9d08-b7c1e3f6a420
-// last-edited: 2026-11-20
 
 import { defineModule } from '../src/defineModule';
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/collections_values_test.go
-// version: 1.1.1
 // guid: 5e2b9d84-1c73-4a06-8f95-d0b3a7e61c42
-// last-edited: 2026-11-09
 
 package abs_test
 

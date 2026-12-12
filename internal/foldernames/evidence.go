@@ -1,7 +1,5 @@
 // file: internal/foldernames/evidence.go
-// version: 1.3.1
 // guid: b940fbc0-ee6b-4be2-a4a8-26683848e423
-// last-edited: 2026-11-09
 
 // Package foldernames builds the person and series evidence the folder parse
 // (metadata.ExtractMetadataFromFolderWith) decides an author-or-series folder

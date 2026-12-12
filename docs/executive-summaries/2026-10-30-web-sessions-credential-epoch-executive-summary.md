@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-web-sessions-credential-epoch-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8ccc6e20-674c-4035-a0be-8dd41e78ce78 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Changing or resetting a password now signs the person out everywhere on the web
 

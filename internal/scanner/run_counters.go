@@ -1,7 +1,5 @@
 // file: internal/scanner/run_counters.go
-// version: 1.1.1
 // guid: 9a4e1c7b-2d58-4f63-b8e0-5c1a7d3f9b26
-// last-edited: 2026-12-12
 
 package scanner
 

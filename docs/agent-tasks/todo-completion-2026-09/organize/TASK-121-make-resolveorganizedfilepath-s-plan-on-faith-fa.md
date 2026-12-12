@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/organize/TASK-121-make-resolveorganizedfilepath-s-plan-on-faith-fa.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: da785f5a-93c3-5930-82cb-7b446b784679 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-121 — Make resolveOrganizedFilePath's plan-on-faith fallback loud and verify-before-write (TODO.md L4919)
 

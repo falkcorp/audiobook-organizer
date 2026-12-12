@@ -1,7 +1,5 @@
 // file: internal/searchcache/cache_review_test.go
-// version: 1.1.1
 // guid: 474e41ca-6072-44de-b9c3-da8b78639664
-// last-edited: 2026-10-20
 
 package searchcache
 

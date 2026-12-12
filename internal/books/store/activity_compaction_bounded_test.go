@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_compaction_bounded_test.go
-// version: 1.2.5
 // guid: 5b7e0a34-16cf-4d29-8e71-c30a9d4f2b16
-// last-edited: 2026-11-09
 
 package store
 

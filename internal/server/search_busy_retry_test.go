@@ -1,7 +1,5 @@
 // file: internal/server/search_busy_retry_test.go
-// version: 1.0.1
 // guid: 13af3e69-f0fb-4d12-aaec-7d9d1f01dbf0
-// last-edited: 2026-11-09
 
 package server
 

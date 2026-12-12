@@ -1,7 +1,5 @@
 // file: web/tests/e2e/temp-login-link.spec.ts
-// version: 0.1.0
 // guid: 1f6c8e40-7a93-4d25-b0e7-3a9d5c2b8f61
-// last-edited: 2026-11-21
 
 // TestTempLoginLink_FragmentEndToEnd (07 section 7.18; F4-08's done-check, FE3-5,
 // SEC2-6): an admin's reset or temp-login link is /login/temp#token=...; the

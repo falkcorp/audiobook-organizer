@@ -1,7 +1,5 @@
 // file: internal/telemetry/views.go
-// version: 2.0.1
 // guid: 9154168b-56f2-4d06-bb53-f0b09d8954fa
-// last-edited: 2026-11-08
 
 package telemetry
 

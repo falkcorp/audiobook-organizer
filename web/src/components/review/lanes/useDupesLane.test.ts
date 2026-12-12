@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useDupesLane.test.ts
-// version: 1.14.0
 // guid: 4a71c8e2-53d9-4f06-b18a-9e2c7d4a0f53
-// last-edited: 2026-10-12
 //
 // The behaviour under test is mostly the behaviour that a port loses silently:
 // eight keyboard shortcuts, a suppression guard, a keep-side decision shared

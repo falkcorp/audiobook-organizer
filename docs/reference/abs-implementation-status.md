@@ -1,7 +1,5 @@
 <!-- file: docs/reference/abs-implementation-status.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c2a94e17-5b60-4f83-a1d9-8e35f0b62c74 -->
-<!-- last-edited: 2026-08-14 -->
 
 # ABS implementation status — ground truth as of `12c62625` (2026-08-14)
 

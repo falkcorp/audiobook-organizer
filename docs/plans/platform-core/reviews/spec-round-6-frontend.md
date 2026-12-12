@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-6-frontend.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 06cd209d-0392-4108-9742-5e3d5f816f0a -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 6: FRONTEND SHELL lens (ID prefix FE6)
 

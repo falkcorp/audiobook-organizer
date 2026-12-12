@@ -1,7 +1,5 @@
 // file: core/kernel/metrics_test.go
-// version: 1.0.0
 // guid: 3a6cee84-a972-4f47-b094-89037d629194
-// last-edited: 2026-11-07
 
 package kernel
 

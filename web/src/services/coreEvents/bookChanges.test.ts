@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/bookChanges.test.ts
-// version: 0.1.0
 // guid: ce4010a5-8277-457c-96ca-835e4bc7b5a2
-// last-edited: 2026-11-20
 
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

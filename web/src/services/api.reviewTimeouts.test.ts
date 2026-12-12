@@ -1,7 +1,5 @@
 // file: web/src/services/api.reviewTimeouts.test.ts
-// version: 1.2.0
 // guid: 7b4e1a06-2c53-4f89-b7d1-6a0e5c38f942
-// last-edited: 2026-10-19
 //
 // Every /review data call must have a deadline.
 //

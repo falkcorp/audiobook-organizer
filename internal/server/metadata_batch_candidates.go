@@ -1,7 +1,5 @@
 // file: internal/server/metadata_batch_candidates.go
-// version: 4.35.1
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6
-// last-edited: 2026-12-06
 //
 // HTTP handlers for the metadata candidate batch fetch / apply pipeline.
 // Pure service types and logic live in internal/metabatch.

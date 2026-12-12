@@ -1,7 +1,5 @@
 <!-- file: docs/plans/library-organization-and-transcoding.md -->
-<!-- version: 2.1.0 -->
 <!-- guid: f5a6b7c8-d9e0-1f2a-3b4c-5d6e7f8a9b0c -->
-<!-- last-edited: 2026-02-01 -->
 
 # Library Organization and Transcoding
 

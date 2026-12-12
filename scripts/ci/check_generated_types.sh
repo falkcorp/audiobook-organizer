@@ -1,8 +1,6 @@
 #!/bin/bash
 # file: scripts/ci/check_generated_types.sh
-# version: 3.0.0
 # guid: 2d8f4a60-b3c1-4e97-a15d-7e0c9b6f3a48
-# last-edited: 2026-10-18
 # Fail when web/src/types/generated differs from what tygo emits (07-F1). Generates
 # into a temp dir (the tree is never touched) and diffs: stale, missing and orphan
 # files fail; a correct uncommitted regeneration passes; any error exits non-zero.

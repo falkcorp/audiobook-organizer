@@ -1,6 +1,4 @@
 // file: web/src/components/audiobooks/SearchBar.test.tsx
-// version: 1.4.0
-// last-edited: 2026-10-18
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';

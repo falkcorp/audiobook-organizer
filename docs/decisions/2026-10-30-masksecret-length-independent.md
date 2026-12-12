@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-masksecret-length-independent.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8b4e6d12-0c7a-4e3f-9a15-d2f7c3b60a94 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Length-independent MaskSecret
 

@@ -1,7 +1,5 @@
 // file: core/internal/uihttp/uihttp.go
-// version: 1.0.1
 // guid: 8a4c2f17-6d3b-49e0-b1a5-c7d90e3f6b28
-// last-edited: 2026-11-11
 
 // Package uihttp is the HTTP surface the shell reports back through
 // (05-http-api §5 item 2; 07 §5.2, §7.6.2, §7.16): POST /api/core/v1/ui/

@@ -1,7 +1,5 @@
 // file: core/coretest/tasks.go
-// version: 1.0.1
 // guid: 3e7a1c58-9d04-4b6f-8a2e-5c1f0b9d7e43
-// last-edited: 2026-11-11
 
 package coretest
 

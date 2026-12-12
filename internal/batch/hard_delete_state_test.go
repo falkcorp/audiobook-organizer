@@ -1,7 +1,5 @@
 // file: internal/batch/hard_delete_state_test.go
-// version: 1.1.1
 // guid: 3ef207f6-91b5-4980-9272-904c924edc09
-// last-edited: 2026-11-09
 
 package batch
 

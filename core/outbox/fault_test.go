@@ -1,7 +1,5 @@
 // file: core/outbox/fault_test.go
-// version: 1.0.1
 // guid: 7b2e4c0d-91a3-4f56-8d17-6c0a5e3f2b94
-// last-edited: 2026-11-12
 
 package outbox_test
 

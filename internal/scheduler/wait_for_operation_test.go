@@ -1,7 +1,5 @@
 // file: internal/scheduler/wait_for_operation_test.go
-// version: 1.2.2
 // guid: 8c2e4f61-9a37-4b0d-85e2-1f6a3d7c9b40
-// last-edited: 2026-11-09
 
 package scheduler
 

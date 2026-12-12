@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/validate_other.go
-// version: 1.0.0
 // guid: 97a8ca0a-acb5-48b3-bce4-ff80db0ffb84
-// last-edited: 2026-11-07
 
 //go:build !unix
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/gated_engine_test.go
-// version: 1.0.1
 // guid: 6a2d9f47-1e83-4b5c-a0d7-c84e3f19b250
-// last-edited: 2026-12-06
 
 package dedup
 

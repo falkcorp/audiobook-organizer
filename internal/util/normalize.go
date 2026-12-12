@@ -1,7 +1,5 @@
 // file: internal/util/normalize.go
-// version: 1.2.1
 // guid: a3f7e2d1-9b4c-4e8a-b6f0-2c5d7a1e3f9b
-// last-edited: 2026-11-09
 
 // Package util provides shared string normalization helpers.
 package util

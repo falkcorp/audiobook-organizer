@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/plan-rounds-1-3.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 0318e3b5-801f-49fc-834f-d3365cb54d8f -->
-<!-- last-edited: 2026-11-05 -->
 
 # Plan review, rounds 1–3, and the advisor review
 

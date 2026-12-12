@@ -1,7 +1,5 @@
 // file: core/kernel/journal.go
-// version: 1.0.0
 // guid: 7d2f4b91-3c6e-4a85-b0e7-5f19c8a2d463
-// last-edited: 2026-12-07
 
 package kernel
 

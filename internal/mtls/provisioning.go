@@ -1,6 +1,4 @@
 // file: internal/mtls/provisioning.go
-// version: 1.0.1
-// last-edited: 2026-05-15
 
 package mtls
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/settingsHost.tsx
-// version: 0.1.0
 // guid: 05d3e022-7f6b-4110-a7d4-2cf1f479cf13
-// last-edited: 2026-11-22
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Paper, Stack } from '@mui/material';

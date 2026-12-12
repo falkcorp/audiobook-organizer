@@ -1,7 +1,5 @@
 // file: internal/books/atoms_system_manage_test.go
-// version: 0.1.0
 // guid: 9c1e5a47-2b83-4d60-8f19-a6d37e0b4c52
-// last-edited: 2026-11-28
 
 package books
 

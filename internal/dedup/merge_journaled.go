@@ -1,7 +1,5 @@
 // file: internal/dedup/merge_journaled.go
-// version: 1.15.0
 // guid: 1d7c3e58-4a09-42b6-8f31-5c0e9b247a63
-// last-edited: 2026-12-06
 
 package dedup
 

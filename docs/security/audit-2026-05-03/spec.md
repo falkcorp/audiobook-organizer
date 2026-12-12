@@ -1,7 +1,5 @@
 <!-- file: docs/security/audit-2026-05-03/spec.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 60ffcab8-352a-44e9-8e21-9b07d7143474 -->
-<!-- last-edited: 2026-05-03 -->
 
 # Security Alert Audit Specification — 2026-05-03
 

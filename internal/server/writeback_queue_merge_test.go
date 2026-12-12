@@ -1,7 +1,5 @@
 // file: internal/server/writeback_queue_merge_test.go
-// version: 1.0.0
 // guid: 5e630d3c-5768-4e31-927a-0ab8394c703b
-// last-edited: 2026-08-28
 
 package server
 

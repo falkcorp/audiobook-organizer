@@ -1,7 +1,5 @@
 // file: internal/metadata/googlebooks_subtitle_test.go
-// version: 1.0.0
 // guid: 7b2e4c19-3f5a-4d8e-a061-9c4d2b7e5f13
-// last-edited: 2026-09-13
 
 package metadata
 

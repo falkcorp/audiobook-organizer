@@ -1,7 +1,5 @@
 // file: internal/operations/registry/discard_test.go
-// version: 1.0.0
 // guid: 3b7f1c9e-5d2a-4e8b-9c6f-0a1d2e3f4b5c
-// last-edited: 2026-09-10
 
 package registry_test
 

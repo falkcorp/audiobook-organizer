@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/defineModule.types.test.ts
-// version: 0.1.0
 // guid: 3b7f0d62-9e45-4a18-8c21-f4d6a0e9b375
-// last-edited: 2026-11-20
 
 // 07 §7.18: compile-time descriptor safety. Every slot is keyed by the
 // manifest's literal IDs, so each `@ts-expect-error` below is a compile

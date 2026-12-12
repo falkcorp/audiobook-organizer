@@ -1,7 +1,5 @@
 // file: internal/reconcile/app_dir_guard_test.go
-// version: 1.5.3
 // guid: 9d5c3e78-1b46-4a02-8f95-7c2e60b3d417
-// last-edited: 2026-12-12
 
 package reconcile
 

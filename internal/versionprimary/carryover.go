@@ -1,7 +1,5 @@
 // file: internal/versionprimary/carryover.go
-// version: 1.0.1
 // guid: 5f80b709-4872-485c-875e-59b84753da2e
-// last-edited: 2026-11-09
 
 package versionprimary
 

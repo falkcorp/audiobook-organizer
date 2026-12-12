@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/01-package-inventory.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 51df197b-e882-4c86-a0cb-e038b1fcd650 -->
-<!-- last-edited: 2026-11-03 -->
 
 # 01 - Package inventory
 

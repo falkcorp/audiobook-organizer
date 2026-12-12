@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/clock.ts
-// version: 0.1.0
 // guid: 0f6a3b52-84c1-4d7e-9a25-6c1e7d4b8f30
-// last-edited: 2026-11-20
 
 // The clock the event stream measures its waits on: monotonic, and awake to a sleep.
 //

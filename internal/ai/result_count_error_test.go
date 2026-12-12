@@ -1,7 +1,5 @@
 // file: internal/ai/result_count_error_test.go
-// version: 1.0.0
 // guid: 8e3f1a6c-2b7d-4c95-9a04-6d1e5f2c8b37
-// last-edited: 2026-09-13
 
 package ai
 

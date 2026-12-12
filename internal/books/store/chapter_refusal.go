@@ -1,7 +1,5 @@
 // file: internal/books/store/chapter_refusal.go
-// version: 1.0.0
 // guid: 3b9e0d71-6a42-4c85-b1f7-5d28c4e9a063
-// last-edited: 2026-12-03
 
 package store
 

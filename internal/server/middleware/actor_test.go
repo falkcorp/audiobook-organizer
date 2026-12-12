@@ -1,7 +1,5 @@
 // file: internal/server/middleware/actor_test.go
-// version: 1.1.1
 // guid: 2f6b9d14-7e83-4a05-b1c9-d40e5a8736f2
-// last-edited: 2026-11-09
 
 package middleware
 

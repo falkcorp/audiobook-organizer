@@ -1,7 +1,5 @@
 // file: internal/server/author_relink_trashed_ops_test.go
-// version: 1.4.2
 // guid: 6f2a9c41-7d38-4e05-b1a6-93c8e2d05f17
-// last-edited: 2026-12-12
 
 package server
 

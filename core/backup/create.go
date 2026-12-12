@@ -1,7 +1,5 @@
 // file: core/backup/create.go
-// version: 1.0.4
 // guid: 6e7c41d8-9a30-4d1b-a2c5-17b0f3d9e6a4
-// last-edited: 2026-11-12
 
 package backup
 

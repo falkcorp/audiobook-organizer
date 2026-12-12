@@ -1,7 +1,5 @@
 // file: internal/transcribe/credit_contamination_test.go
-// version: 1.0.0
 // guid: 08b35dd7-71a1-4ced-9bd9-81ce163bb852
-// last-edited: 2026-08-07
 
 package transcribe
 

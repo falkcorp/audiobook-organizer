@@ -1,7 +1,5 @@
 // file: core/archtest/guards/testdata/resume/pass/pass.go
-// version: 1.0.2
 // guid: a7ceb0e0-5b04-43c9-a357-ae4606d85c31
-// last-edited: 2026-11-10
 
 // Package pass holds ResumeContinue Task definitions that each reach a
 // checkpoint by one clause, plus definitions the guard ignores.

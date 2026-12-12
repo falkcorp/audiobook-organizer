@@ -1,7 +1,5 @@
 // file: internal/operations/registry/scan_standdown_marker_test.go
-// version: 1.0.0
 // guid: 9d4a7e21-6c38-4b0f-8e15-3f2b6c90a7d4
-// last-edited: 2026-09-13
 
 package registry_test
 

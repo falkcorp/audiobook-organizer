@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/library-ui/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f6838763-cda0-4f20-b75b-7a7569ca05fa -->
-<!-- last-edited: 2026-07-01 -->
 
 # Orchestration — library-ui workstream
 

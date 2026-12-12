@@ -1,7 +1,5 @@
 // file: internal/server/metadata_state_seed_test.go
-// version: 1.0.2
 // guid: 36b14a56-0231-47fa-8b33-ff883f53c7fb
-// last-edited: 2026-10-20
 
 package server
 

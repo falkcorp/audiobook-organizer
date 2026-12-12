@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/export_writes_test.go
-// version: 3.0.1
 // guid: 1f6e2b94-7c03-4d58-a9e1-5b8d3c70f2a6
-// last-edited: 2026-11-19
 
 package jobs
 

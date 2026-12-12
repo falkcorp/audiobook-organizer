@@ -1,5 +1,4 @@
 // file: internal/books/store/chromem_embedding_store_test.go
-// version: 1.0.1
 // guid: 3e1f2a0b-4c5d-4a70-b8c5-3d7e0f1b9a99
 
 package store

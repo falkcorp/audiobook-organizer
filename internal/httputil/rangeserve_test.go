@@ -1,7 +1,5 @@
 // file: internal/httputil/rangeserve_test.go
-// version: 1.0.0
 // guid: 133e0add-c0e6-4450-93fb-5f36864a36f7
-// last-edited: 2026-07-29
 
 package httputil
 

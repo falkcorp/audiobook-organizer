@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server-handlers/TASK-145-n-6-log-metric-when-listening-stats-read-fails-c.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: a2bfb8df-3f94-436a-b571-65ba56023a5f -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-145 — N-6: log + metric when listening-stats read fails (currently silent 0) (ABS-N6)
 

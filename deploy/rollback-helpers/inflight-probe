@@ -1,8 +1,6 @@
 #!/bin/sh
 # file: deploy/rollback-helpers/inflight-probe
-# version: 1.0.0
 # guid: 5638c4ca-e084-4042-9860-c79704826654
-# last-edited: 2026-11-09
 #
 # The in-flight probe (no arguments), as root.
 # A sudoers-granted stub: it runs one fixed operation of rollback_helper.py,

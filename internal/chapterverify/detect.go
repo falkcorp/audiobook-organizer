@@ -1,7 +1,5 @@
 // file: internal/chapterverify/detect.go
-// version: 1.0.0
 // guid: c8e2b6d4-1f90-4a53-b7c8-3e5d9a0f6b21
-// last-edited: 2026-12-03
 
 package chapterverify
 

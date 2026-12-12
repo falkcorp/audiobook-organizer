@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/tag_backfill_head_test.go
-// version: 1.0.0
 // guid: f0a86d74-96b0-4e2e-81ef-1cbabb8ff7d5
-// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.tag-backfill.
 //

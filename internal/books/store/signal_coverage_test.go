@@ -1,7 +1,5 @@
 // file: internal/books/store/signal_coverage_test.go
-// version: 1.1.2
 // guid: 23717253-07aa-46c2-8759-470f05fa4c74
-// last-edited: 2026-11-09
 
 package store
 

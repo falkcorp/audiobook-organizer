@@ -1,7 +1,5 @@
 // file: internal/config/embedding_request_timeout_test.go
-// version: 1.0.0
 // guid: 5d2b8f3e-6a41-4c9d-b7e0-9f1c3a2d4e58
-// last-edited: 2026-09-11
 
 package config
 

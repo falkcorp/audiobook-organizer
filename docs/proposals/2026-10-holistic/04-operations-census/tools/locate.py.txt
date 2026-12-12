@@ -1,7 +1,5 @@
 # file: docs/proposals/2026-10-holistic/04-operations-census/tools/locate.py.txt
-# version: 1.0.0
 # guid: ae379544-ed26-4e7e-8009-f14b898a3e10
-# last-edited: 2026-10-08
 import json,subprocess,os,re,sys
 W=os.environ.get('REPO', '.')  # repo root
 S=os.path.dirname(os.path.abspath(__file__))

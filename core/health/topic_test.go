@@ -1,7 +1,5 @@
 // file: core/health/topic_test.go
-// version: 1.0.0
 // guid: 5c1d9e3a-7f28-4b64-90a1-e2b8d4f6a370
-// last-edited: 2026-11-13
 
 package health
 

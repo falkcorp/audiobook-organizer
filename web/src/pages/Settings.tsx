@@ -1,7 +1,5 @@
 // file: web/src/pages/Settings.tsx
-// version: 1.68.4
 // guid: 7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d
-// last-edited: 2026-12-12
 
 // ABO's binding for the Settings page: the shell frame fed with the books panels and
 // the shell's own panels, in the tab order the page has always had. F9-03 deletes this

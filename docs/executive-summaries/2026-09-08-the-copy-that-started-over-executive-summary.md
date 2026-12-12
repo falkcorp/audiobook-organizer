@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-08-the-copy-that-started-over-executive-summary.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 8a3983cf-04c3-4969-8383-64e4f57acd8d -->
-<!-- last-edited: 2026-09-08 -->
 
 # The copy that started over every time
 

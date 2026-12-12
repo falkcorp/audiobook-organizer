@@ -1,7 +1,5 @@
 // file: web/src/components/settings/DedupSettingsSection.test.tsx
-// version: 1.4.0
 // guid: b8c7d6e5-f4a3-2109-bcde-fa8765432109
-// last-edited: 2026-11-19
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';

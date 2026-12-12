@@ -1,7 +1,5 @@
 # file: core/integrations/testdata/series.golden
-# version: 1.0.0
 # guid: d012e490-3c3b-483c-ac7f-51dd7eb041e3
-# last-edited: 2026-11-11
 #
 # The mediacore.integrations scope's series (05-metadata M1.8):
 # family<TAB>type<TAB>labels, checked by metricstest.AssertSeries in

@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/parity/parity_test.go
-// version: 1.0.2
 // guid: 5b96825f-95af-4625-bb3f-c9c627503912
-// last-edited: 2026-11-10
 
 package parity
 

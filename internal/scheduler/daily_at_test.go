@@ -1,7 +1,5 @@
 // file: internal/scheduler/daily_at_test.go
-// version: 1.0.0
 // guid: 36e12f90-f876-4348-a89b-ae1438620143
-// last-edited: 2026-09-13
 
 package scheduler
 

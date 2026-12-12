@@ -1,7 +1,5 @@
 # file: .github/workflows/split-readiness.yml
-# version: 1.1.0
 # guid: 9559012a-84a4-45d7-ae93-6a4d60f3f20b
-# last-edited: 2026-12-06
 
 # Nightly split-readiness fold-in (12 §12.3.11, R1-06). Measures the criteria
 # that are reports, not merge gates, and folds the result into

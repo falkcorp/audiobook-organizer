@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/BREAKDOWN-2026-09-10.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: ac5f1055-0be3-482b-afd5-259454657a66 -->
-<!-- last-edited: 2026-09-10 -->
 
 # Agent-Task Breakdown — 2026-09-10 (todo-completion-2026-09)
 

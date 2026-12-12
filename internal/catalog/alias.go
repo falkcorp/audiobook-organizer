@@ -1,7 +1,5 @@
 // file: internal/catalog/alias.go
-// version: 1.0.1
 // guid: 0f6b2d84-9a3c-4e17-8c5d-b1e7a2f40d69
-// last-edited: 2026-11-09
 
 package catalog
 

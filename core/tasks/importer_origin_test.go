@@ -1,7 +1,5 @@
 // file: core/tasks/importer_origin_test.go
-// version: 1.0.0
 // guid: 3b7e1c92-6a45-4d08-9f2e-8c0d5a1b7e63
-// last-edited: 2026-11-28
 
 package tasks_test
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/candidate_feedback_test.go
-// version: 1.0.2
 // guid: 93b2cfa7-7495-466b-a970-4131e54d66e4
-// last-edited: 2026-11-09
 
 package store
 

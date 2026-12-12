@@ -1,7 +1,5 @@
 // file: internal/server/file_io_pool_rename_test.go
-// version: 1.0.0
 // guid: 3c5d7a19-8e24-4b60-a1f7-52c9e0b84d36
-// last-edited: 2026-12-04
 
 package server
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F9-04-s5-setup.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: fd83ce8e-7550-4655-b945-d48661056000 -->
-<!-- last-edited: 2026-11-21 -->
 
 # F9-04 slice 5: first-run wizard and setup gate (seams for F9-03)
 

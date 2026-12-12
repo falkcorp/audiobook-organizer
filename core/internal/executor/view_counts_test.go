@@ -1,7 +1,5 @@
 // file: core/internal/executor/view_counts_test.go
-// version: 1.0.0
 // guid: 8d4f2b61-7a09-4c3e-b5e8-1c6a9d3f7e20
-// last-edited: 2026-11-28
 
 package executor
 

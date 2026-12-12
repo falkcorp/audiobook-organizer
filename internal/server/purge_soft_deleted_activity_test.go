@@ -1,7 +1,5 @@
 // file: internal/server/purge_soft_deleted_activity_test.go
-// version: 1.0.0
 // guid: 3b8f1d27-6c40-4e95-a7d2-0e5c91b84f36
-// last-edited: 2026-11-19
 
 package server
 

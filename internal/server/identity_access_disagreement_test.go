@@ -1,7 +1,5 @@
 // file: internal/server/identity_access_disagreement_test.go
-// version: 1.0.0
 // guid: 20846c75-9758-4cb6-bf97-757c163c315b
-// last-edited: 2026-11-28
 
 package server
 

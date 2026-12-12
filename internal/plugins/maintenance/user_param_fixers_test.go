@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/user_param_fixers_test.go
-// version: 1.0.0
 // guid: 8d4e1b73-2a5c-4f60-b9e8-1c7a3d5f2b94
-// last-edited: 2026-10-25
 
 package maintenance
 

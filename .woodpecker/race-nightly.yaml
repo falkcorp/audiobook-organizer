@@ -1,7 +1,5 @@
 # file: .woodpecker/race-nightly.yaml
-# version: 0.1.1
 # guid: fe40deb1-7645-4373-a236-715cd15b8293
-# last-edited: 2026-12-05
 #
 # The whole race-detector suite, every night, on main (owner decision
 # 2026-11-20). The merge queue no longer runs -race: ci.yml's short shards run

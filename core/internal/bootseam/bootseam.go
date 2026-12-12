@@ -1,7 +1,5 @@
 // file: core/internal/bootseam/bootseam.go
-// version: 1.0.8
 // guid: 9d064296-a488-463e-93e9-38d3b21c9167
-// last-edited: 2026-12-12
 
 // Package bootseam is the per-boot seam of the crash-matrix kit
 // (coretest/crashmatrix, 05-storage §5S.3.16; 06 §6.4.8): a context value

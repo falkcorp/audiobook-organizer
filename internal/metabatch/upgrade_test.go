@@ -1,7 +1,5 @@
 // file: internal/metabatch/upgrade_test.go
-// version: 1.0.2
 // guid: f1a2b3c4-d5e6-7f8a-9b0c-1d2e3f4a5b6c
-// last-edited: 2026-10-13
 
 package metabatch
 

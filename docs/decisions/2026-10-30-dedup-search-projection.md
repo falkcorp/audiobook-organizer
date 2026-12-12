@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-dedup-search-projection.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7c098f54-3102-46ae-bd97-e2fd60673aba -->
-<!-- last-edited: 2026-10-30 -->
 
 # Dedup search: store-side book projection
 

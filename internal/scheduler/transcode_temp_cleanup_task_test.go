@@ -1,7 +1,5 @@
 // file: internal/scheduler/transcode_temp_cleanup_task_test.go
-// version: 1.2.1
 // guid: 8d41c7e2-3a96-4f05-b7d8-2e6f90a1c354
-// last-edited: 2026-11-09
 
 package scheduler
 

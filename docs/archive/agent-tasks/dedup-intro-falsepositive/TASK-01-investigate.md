@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-intro-falsepositive/TASK-01-investigate.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b5c7d9e1-3e5f-4b7c-9d1e-4f6a8b0c2d4e -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-01 — Investigate & quantify the intro/outro false-positive class
 

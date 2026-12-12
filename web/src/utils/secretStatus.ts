@@ -1,7 +1,5 @@
 // file: web/src/utils/secretStatus.ts
-// version: 1.0.0
 // guid: 8d3f5a07-2b64-4e91-a0c7-1f9e6b4d2a53
-// last-edited: 2026-11-19
 
 import type { SecretStatus } from '../services/configView';
 

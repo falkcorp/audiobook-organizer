@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/viewstamp_owner_test.go
-// version: 1.0.0
 // guid: 3b9d6e21-f845-4c0a-9a17-2d7c5e08b4f3
-// last-edited: 2026-11-28
 
 package m4_test
 

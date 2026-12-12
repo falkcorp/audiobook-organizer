@@ -1,7 +1,5 @@
 // file: cmd/root.go
-// version: 1.31.0
 // guid: 6a7b8c9d-0e1f-2a3b-4c5d-6e7f8a9b0c1d
-// last-edited: 2026-11-19
 
 package cmd
 

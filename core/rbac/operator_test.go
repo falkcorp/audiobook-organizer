@@ -1,7 +1,5 @@
 // file: core/rbac/operator_test.go
-// version: 0.1.0
 // guid: 5a90c3e7-d1b2-4f68-8e34-72b6f0a1d9c5
-// last-edited: 2026-11-28
 
 package rbac
 

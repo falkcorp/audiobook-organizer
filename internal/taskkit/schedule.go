@@ -1,7 +1,5 @@
 // file: internal/taskkit/schedule.go
-// version: 1.1.0
 // guid: 4c1f8b7e-3a52-4d96-8e0b-6f2d9a7c1e43
-// last-edited: 2026-12-06
 
 // Package taskkit holds the one helper every books task constructor shares for
 // declaring a schedule: the schedule and the SystemStart reason it needs are

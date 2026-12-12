@@ -1,7 +1,5 @@
 // file: core/config/store_test.go
-// version: 1.0.9
 // guid: 922df5f6-7010-42b3-883c-cc23b3885d55
-// last-edited: 2026-11-19
 
 package config_test
 

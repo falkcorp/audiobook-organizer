@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/audiobooth_decode_prep.py
-# version: 1.0.0
 # guid: 6f2b8d41-93c7-4e0a-b5d2-17a9c3e8f604
-# last-edited: 2026-09-25
 """Fetch the pinned AudioBooth commit and stage its Swift models for the decode proof.
 
 The decode proof (tests/audiobooth-decode) compiles AudioBooth's OWN model sources and

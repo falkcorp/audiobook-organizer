@@ -1,5 +1,4 @@
 <!-- file: docs/plans/2026-03-09-book-versions-dedup-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d4e5f6a7-b8c9-0d1e-2f3a-4b5c6d7e8f90 -->
 
 # Book Versions, Dedup & File Organization Design

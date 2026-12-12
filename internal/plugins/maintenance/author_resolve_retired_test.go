@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_resolve_retired_test.go
-// version: 1.1.1
 // guid: 7a3d91c5-2b84-4e06-a1f7-d5c08e6b3f29
-// last-edited: 2026-11-17
 
 package maintenance
 

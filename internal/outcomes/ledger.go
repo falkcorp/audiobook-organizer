@@ -1,7 +1,5 @@
 // file: internal/outcomes/ledger.go
-// version: 1.0.2
 // guid: 7e2f9a41-6c3d-4b58-a1d0-3f8c5e9b7d12
-// last-edited: 2026-11-29
 
 package outcomes
 

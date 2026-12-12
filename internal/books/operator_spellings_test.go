@@ -1,7 +1,5 @@
 // file: internal/books/operator_spellings_test.go
-// version: 1.0.0
 // guid: 3c9d7e41-8a25-4f06-b1d3-6e0a5c2f9b87
-// last-edited: 2026-11-28
 
 package books
 

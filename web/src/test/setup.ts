@@ -1,7 +1,5 @@
 // file: web/src/test/setup.ts
-// version: 1.3.1
 // guid: 8f9a0b1c-2d3e-4f5a-6b7c-8d9e0f1a2b3c
-// last-edited: 2026-12-06
 
 // The /vitest entry registers the matchers on Vitest's expect and augments
 // Vitest's Assertion type; the bare import only augments the jest globals,

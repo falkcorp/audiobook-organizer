@@ -1,7 +1,5 @@
 // file: core/backup/tasks.go
-// version: 1.0.2
 // guid: 5a8d3f71-0b26-4c94-9e1d-2f7c6b0a4e83
-// last-edited: 2026-12-12
 
 package backup
 

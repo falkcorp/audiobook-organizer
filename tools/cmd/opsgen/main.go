@@ -1,7 +1,5 @@
 // file: tools/cmd/opsgen/main.go
-// version: 1.1.0
 // guid: 6195880d-76b9-48b8-bd1c-802476be4131
-// last-edited: 2026-10-13
 
 // Command opsgen writes web/src/generated/ops.ts from the run-status tables in
 // internal/operations/state (the v2 status table in state.go and the v3 run

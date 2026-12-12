@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_split_locks_test.go
-// version: 1.1.3
 // guid: 5a7e2c19-8d04-4b63-9f1a-c60e3b2d7a85
-// last-edited: 2026-12-07
 
 package maintenance
 

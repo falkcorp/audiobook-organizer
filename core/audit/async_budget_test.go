@@ -1,7 +1,5 @@
 // file: core/audit/async_budget_test.go
-// version: 0.1.0
 // guid: 5d0e7b3a-91c4-4f68-a2b7-3e18c6f4d902
-// last-edited: 2026-11-28
 
 package audit
 

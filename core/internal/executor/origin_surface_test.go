@@ -1,7 +1,5 @@
 // file: core/internal/executor/origin_surface_test.go
-// version: 1.0.0
 // guid: 2f8e5c17-9a43-4b60-8d1e-6c0b7a3f9e54
-// last-edited: 2026-11-28
 
 package executor
 

@@ -1,7 +1,5 @@
 // file: internal/itunes/smart_criteria_reader.go
-// version: 2.0.0
 // guid: 8b6c7d5e-9f0a-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-09-13
 //
 // Reader for the iTunes Smart Criteria binary blob (ITUNES-SMARTCRIT-PARSE).
 //

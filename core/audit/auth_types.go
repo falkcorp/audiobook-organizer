@@ -1,7 +1,5 @@
 // file: core/audit/auth_types.go
-// version: 2.0.0
 // guid: 0e5c72a8-91b3-4f46-8d27-4a08b6e1c937
-// last-edited: 2026-11-10
 
 package audit
 

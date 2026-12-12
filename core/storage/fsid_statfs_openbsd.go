@@ -1,7 +1,5 @@
 // file: core/storage/fsid_statfs_openbsd.go
-// version: 1.0.0
 // guid: f13ef421-9cff-4cd2-b754-4da335eedc12
-// last-edited: 2026-11-08
 
 //go:build openbsd
 

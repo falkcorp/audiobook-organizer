@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/gate-merge-pr.sh
-# version: 1.0.0
 # guid: 0c8f31a6-5d74-42be-9e07-b6a15f230cd8
-# last-edited: 2026-08-09
 #
 # Wait for a PR's CI to finish, then admin-merge it ONLY if every check passed.
 #

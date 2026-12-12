@@ -1,7 +1,5 @@
 // file: internal/server/t7_native_standdown_renew_test.go
-// version: 1.0.0
 // guid: 0c7e2f4a-9b31-4d58-a6e2-5f1b8d03c947
-// last-edited: 2026-12-07
 
 package server
 

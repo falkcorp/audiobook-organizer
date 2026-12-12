@@ -1,7 +1,5 @@
 // file: core/kernel/stateowned.go
-// version: 0.1.0
 // guid: 4f0d2b7a-91c3-4e68-a5d7-c18e63b02f94
-// last-edited: 2026-11-22
 
 package kernel
 

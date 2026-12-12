@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/personalized_shelves_test.go
-// version: 1.1.2
 // guid: bfebef16-8d78-4765-909a-90ec835b61f4
-// last-edited: 2026-11-09
 
 package abs_test
 

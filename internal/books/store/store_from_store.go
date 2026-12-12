@@ -1,7 +1,5 @@
 // file: internal/books/store/store_from_store.go
-// version: 1.0.2
 // guid: 5e9c2a71-4b36-48df-9107-8c3d6f2b1a94
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-06-13-uos-dependency-scheduling-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3f8b1a52-9c47-4e60-bd13-7a2e5c8f4d09 -->
-<!-- last-edited: 2026-06-13 -->
 
 # Unified Operations System — Dependency & Condition Scheduling
 

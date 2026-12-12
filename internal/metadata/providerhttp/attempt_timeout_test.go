@@ -1,7 +1,5 @@
 // file: internal/metadata/providerhttp/attempt_timeout_test.go
-// version: 1.3.0
 // guid: 9b4f7e21-0c58-4d3a-a6e9-3f1d82b7c405
-// last-edited: 2026-11-17
 
 package providerhttp
 

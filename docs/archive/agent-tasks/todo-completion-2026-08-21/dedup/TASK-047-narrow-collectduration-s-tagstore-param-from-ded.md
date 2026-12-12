@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/dedup/TASK-047-narrow-collectduration-s-tagstore-param-from-ded.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: b0482e86-a7f2-48c7-87b1-6aa1808ad589 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-047 — Narrow CollectDuration's tagStore param from dedup.Store to database.BookTagSingletonStore (TODO.md L4719)
 

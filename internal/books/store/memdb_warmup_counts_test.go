@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_warmup_counts_test.go
-// version: 1.0.2
 // guid: 7b1e4c92-5d3a-4f18-9e26-1a0c8b7d4f35
-// last-edited: 2026-11-09
 
 package store
 

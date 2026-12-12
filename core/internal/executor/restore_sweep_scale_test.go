@@ -1,7 +1,5 @@
 // file: core/internal/executor/restore_sweep_scale_test.go
-// version: 0.1.0
 // guid: 854c4ec9-f6a2-410a-a7a1-f92819231e33
-// last-edited: 2026-11-28
 
 package executor
 

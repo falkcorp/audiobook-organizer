@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/ci/fetch_prefreeze_binary.sh
-# version: 1.1.0
 # guid: 9c4e1f27-6b3a-4d85-a0e2-7f5b8c1d3e64
-# last-edited: 2026-11-10
 #
 # F2-15: `fetch_prefreeze_binary.sh <tag>` fetches that release's binary for this
 # host (linux/amd64 in CI) into a cache dir and prints its path (09 §9.2.1: the

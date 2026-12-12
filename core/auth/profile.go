@@ -1,7 +1,5 @@
 // file: core/auth/profile.go
-// version: 0.1.0
 // guid: 9e2d4b60-37fa-4c81-b5a3-6d1c80f47e92
-// last-edited: 2026-11-20
 
 package auth
 

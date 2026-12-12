@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-10-dedup-pipeline-hardening-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6a5b4797-eba3-40c2-a079-7dba596ee462 -->
-<!-- last-edited: 2026-07-10 -->
 
 # Deduplication Pipeline Hardening (INIT-2) — Design Spec
 

@@ -1,7 +1,5 @@
 // file: internal/versions/fingerprint.go
-// version: 1.3.4
 // guid: 8d5e7f4c-9c5a-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-11-09
 //
 // Fingerprint check for incoming files (spec 3.1 task 4).
 //

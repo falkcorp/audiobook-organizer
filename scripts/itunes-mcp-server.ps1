@@ -1,5 +1,4 @@
 # file: scripts/itunes-mcp-server.ps1
-# version: 1.0.0
 # guid: a1b2c3d4-5e6f-7a8b-9c0d-e1f2a3b4c5d6
 #
 # iTunes MCP Server — Model Context Protocol server over stdio (JSON-RPC 2.0).

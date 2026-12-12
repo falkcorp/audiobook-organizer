@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/contracts.ts
-// version: 0.1.0
 // guid: 8e2a5c71-3f09-4d64-a8b7-0c6e1d9f4a25
-// last-edited: 2026-11-20
 
 // The state shapes shared between the shell's providers, its hooks and
 // @mediacore/shell/testing (07 §7.4.2, §7.4.4, §7.9). Kept in one file so the

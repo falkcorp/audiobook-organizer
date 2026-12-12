@@ -1,7 +1,5 @@
 // file: internal/metafetch/apply_authors_fill_only_test.go
-// version: 1.1.1
 // guid: 3f8a1c6e-2b7d-4e95-a0c4-9d6e1b2f7a58
-// last-edited: 2026-11-09
 
 package metafetch
 

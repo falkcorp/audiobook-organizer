@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_merge_lock_test.go
-// version: 1.4.1
 // guid: e44858b2-5180-4f51-9842-e61721722f2f
-// last-edited: 2026-11-09
 
 package audiobooks
 

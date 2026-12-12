@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author.go
-// version: 1.20.2
 // guid: e5f6a7b8-c9d0-1234-ef01-456789012345
-// last-edited: 2026-12-07
 
 package maintenance
 

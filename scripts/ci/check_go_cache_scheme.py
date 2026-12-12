@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/check_go_cache_scheme.py
-# version: 1.0.2
 # guid: 594e1525-38ec-4482-8348-8b1d5922cff3
-# last-edited: 2026-12-03
 """Fail when a Go job in the main workflows leaves the go-build-cache scheme.
 
 The scheme and its flavour table are in .github/workflows/ci.yml's header. The

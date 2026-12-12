@@ -1,7 +1,5 @@
 // file: internal/server/handlers/collections_refresh.go
-// version: 2.0.3
 // guid: 5e2a9c74-1b83-4f06-a7d1-8c4e0b3f6a92
-// last-edited: 2026-11-09
 
 package handlers
 

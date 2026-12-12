@@ -1,7 +1,5 @@
 // file: internal/ai/metadata_llm_review.go
-// version: 3.5.1
 // guid: e4f92b17-3c8a-4d65-a1f3-9b2e07d84c61
-// last-edited: 2026-12-12
 
 package ai
 

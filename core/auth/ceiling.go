@@ -1,7 +1,5 @@
 // file: core/auth/ceiling.go
-// version: 1.1.0
 // guid: a42f3d77-303a-4d7b-93d2-3877302aa52a
-// last-edited: 2026-11-10
 
 package auth
 

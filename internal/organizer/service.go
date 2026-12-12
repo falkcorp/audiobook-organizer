@@ -1,7 +1,5 @@
 // file: internal/organizer/service.go
-// version: 1.66.1
 // guid: c3d4e5f6-a7b8-c9d0-e1f2-a3b4c5d6e7f8
-// last-edited: 2026-11-18
 
 package organizer
 

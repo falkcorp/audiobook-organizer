@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-18-maintenance-jobs-respect-locked-fields-executive-summary.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 5b3c0b30-3329-45c7-8ab5-ff4e0d328316 -->
-<!-- last-edited: 2026-11-19 -->
 
 # Cleanup jobs no longer undo what you locked
 

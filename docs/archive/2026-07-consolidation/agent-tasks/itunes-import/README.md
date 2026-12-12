@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/itunes-import/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9e4c5837-1484-4266-8c1a-15981df6739f -->
-<!-- last-edited: 2026-07-05 -->
 
 # Workstream — itunes import concurrency
 

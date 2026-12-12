@@ -1,7 +1,5 @@
 // file: web/src/services/api.finishOperation.test.ts
-// version: 2.0.0
 // guid: 91c4e7a2-5d38-4f0b-b6a9-3e82d1f75c04
-// last-edited: 2026-12-06
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, finishOperation, retryOperation } from './api';

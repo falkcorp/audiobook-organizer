@@ -1,7 +1,5 @@
 // file: core/backup/journal/reenable_test.go
-// version: 0.1.0
 // guid: 6b1e3f0a-8d24-4c57-b9a1-2f7c5e04d813
-// last-edited: 2026-11-20
 
 package journal
 

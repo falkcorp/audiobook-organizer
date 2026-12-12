@@ -1,7 +1,5 @@
 // file: internal/itunes/service/status.go
-// version: 1.2.0
 // guid: 7a4f1e3c-9b2d-4e8f-a0c1-5d7e9f3b6a2c
-// last-edited: 2026-09-01
 
 package itunesservice
 

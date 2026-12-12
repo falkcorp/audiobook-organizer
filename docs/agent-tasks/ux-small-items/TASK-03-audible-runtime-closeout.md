@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ux-small-items/TASK-03-audible-runtime-closeout.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: ce824e62-5427-4db4-bb83-1099473fc3d4 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-03 — Close out Audible runtime-vs-duration mismatch detection with a fresh read-only prod scan (AUDIBLE-RUNTIME-MISMATCH)
 

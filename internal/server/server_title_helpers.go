@@ -1,7 +1,5 @@
 // file: internal/server/server_title_helpers.go
-// version: 1.2.2
 // guid: b4b0048c-d778-43c9-871e-21f9a9b6705d
-// last-edited: 2026-11-09
 
 package server
 

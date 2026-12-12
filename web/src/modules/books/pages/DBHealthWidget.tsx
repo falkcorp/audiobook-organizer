@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/DBHealthWidget.tsx
-// version: 0.1.0
 // guid: d0cb330c-b9f6-488c-9995-fb7ca1fc0eef
-// last-edited: 2026-11-21
 
 // Books diagnostics widget: the database health card of the old Diagnostics page (F9-04 slice 3).
 

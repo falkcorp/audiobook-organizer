@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/setup-gremlins.sh
-# version: 1.0.0
 # guid: 8d1f6a02-5b74-4e39-a8c1-3f90e27b5d46
-# last-edited: 2026-08-16
 #
 # Installs the pinned gremlins mutation-testing binary.
 #

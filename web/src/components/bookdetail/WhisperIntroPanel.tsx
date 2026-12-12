@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/WhisperIntroPanel.tsx
-// version: 1.1.2
 // guid: b2c3d4e5-f6a7-8901-bcde-f01234567890
-// last-edited: 2026-08-19
 import { useState } from 'react';
 import {
   Accordion,

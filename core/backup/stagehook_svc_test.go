@@ -1,7 +1,5 @@
 // file: core/backup/stagehook_svc_test.go
-// version: 1.0.0
 // guid: 2e7a4c19-6d83-4f05-b9a1-d30c58e7f164
-// last-edited: 2026-11-22
 
 package backup_test
 

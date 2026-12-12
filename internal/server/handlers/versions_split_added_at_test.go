@@ -1,7 +1,5 @@
 // file: internal/server/handlers/versions_split_added_at_test.go
-// version: 1.0.0
 // guid: 3a7e1c95-6d2b-4f84-b0e9-8c5d2f1a7b63
-// last-edited: 2026-12-03
 
 package handlers_test
 

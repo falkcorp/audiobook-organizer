@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F9-04-s2-dashboard.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: e0c500a3-02e5-4b56-8c2a-23d43b0bb179 -->
-<!-- last-edited: 2026-11-21 -->
 
 # F9-04 slice 2: Dashboard (seams for F9-03)
 

@@ -1,7 +1,5 @@
 // file: internal/undo/restorable_preflight_test.go
-// version: 1.3.3
 // guid: e41b8d2a-6c07-4f95-a3e8-1d9c5b7f2a60
-// last-edited: 2026-11-09
 
 package undo
 

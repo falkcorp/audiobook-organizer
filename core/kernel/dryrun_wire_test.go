@@ -1,7 +1,5 @@
 // file: core/kernel/dryrun_wire_test.go
-// version: 1.0.0
 // guid: 9e3a6d14-7b25-4c80-a1f3-5d8b2c6e0a41
-// last-edited: 2026-11-19
 
 package kernel
 

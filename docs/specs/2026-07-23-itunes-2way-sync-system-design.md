@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-23-itunes-2way-sync-system-design.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 7f3a9c2e-8b41-4d6a-9e05-2c1f4a8b7d63 -->
-<!-- last-edited: 2026-07-24 -->
 
 <!-- v1.2.0: §6.5 P0 exit-gate RESOLVED 2026-07-24 — census ran (provable orphans=1,
      SHA-removable=0) → P3 is measure-and-stop, no removal machinery. F4 also

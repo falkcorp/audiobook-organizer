@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/plans/2026-04-17-itl-transfer.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8b9c0d1e-2f3a-4a70-b8c5-3d7e0f1b9a99 -->
-<!-- last-edited: 2026-04-17 -->
 
 # ITL Upload / Download / Partial Export — Implementation Plan
 

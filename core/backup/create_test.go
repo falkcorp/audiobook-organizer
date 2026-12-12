@@ -1,7 +1,5 @@
 // file: core/backup/create_test.go
-// version: 1.0.0
 // guid: 3f9a1d58-c2e4-4b70-95a6-7d8e0b1c2f34
-// last-edited: 2026-11-12
 
 package backup_test
 

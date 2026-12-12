@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repair_transcribe_status_test.go
-// version: 1.0.3
 // guid: cf20a915-6b83-4e47-a0d2-38f1e75c9b60
-// last-edited: 2026-11-09
 
 package maintenance
 

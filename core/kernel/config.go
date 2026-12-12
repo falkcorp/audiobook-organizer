@@ -1,7 +1,5 @@
 // file: core/kernel/config.go
-// version: 1.1.7
 // guid: 1f6c9e2a-7b40-4d85-9a3e-5c2b8d7f0e14
-// last-edited: 2026-11-19
 
 package kernel
 

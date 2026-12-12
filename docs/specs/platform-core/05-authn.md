@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-authn.md -->
-<!-- version: 1.13.13 -->
 <!-- guid: 73c4823d-8269-4c1d-8809-4006a6da6f0d -->
-<!-- last-edited: 2026-12-12 -->
 
 # 05 — Authentication (`core/auth`)
 

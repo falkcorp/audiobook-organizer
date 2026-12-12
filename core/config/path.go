@@ -1,7 +1,5 @@
 // file: core/config/path.go
-// version: 1.0.1
 // guid: 47cb7370-51cc-4bc5-8993-13977e2120c1
-// last-edited: 2026-11-10
 
 package config
 

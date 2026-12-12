@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F5-15-log-journal-and-step-m5.md -->
-<!-- version: 1.1.6 -->
 <!-- guid: 2172729c-4a08-45a0-ad75-8cf11d81ee4d -->
-<!-- last-edited: 2026-11-05 -->
 
 # F5-15 — The log journal, dark: `internal/logjournal`, `log.JournalStore` native over `c/log/`, `log.Importer`, `log/logtest`, and books' step M5 (`syslog:` into `c/log/`)
 

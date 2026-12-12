@@ -1,7 +1,5 @@
 // file: internal/versions/fs_test.go
-// version: 1.1.1
 // guid: 4e2c8a1d-5b9f-4f70-a7c6-2d8e0f1b9a57
-// last-edited: 2026-10-28
 
 package versions
 

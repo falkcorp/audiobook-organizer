@@ -1,7 +1,5 @@
 // file: internal/server/bg_wg.go
-// version: 1.1.1
 // guid: cf86ebb1-cc97-4d0d-8a9b-03d5c4faa7c1
-// last-edited: 2026-09-02
 
 // namedWaitGroup wraps sync.WaitGroup and keeps a concurrent set of
 // goroutine names so that when the 30s shutdown grace period expires we

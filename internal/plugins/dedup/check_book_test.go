@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/check_book_test.go
-// version: 1.0.2
 // guid: 9a8b7c6d-5e4f-3210-fedc-ba9876543210
-// last-edited: 2026-12-06
 
 // Tests for the dedup.check-book op (M4).
 //

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_scan_notes_test.go
-// version: 1.0.1
 // guid: 4cba3ce8-6fd4-42a0-a546-052ba5a369da
-// last-edited: 2026-11-09
 
 package audiobooks
 

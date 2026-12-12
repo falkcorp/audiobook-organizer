@@ -1,7 +1,5 @@
 // file: core/integrations/metrics.go
-// version: 1.1.0
 // guid: 20ea4a87-4f0e-4c8b-9a51-6f0d2c7b3e19
-// last-edited: 2026-11-11
 
 package integrations
 

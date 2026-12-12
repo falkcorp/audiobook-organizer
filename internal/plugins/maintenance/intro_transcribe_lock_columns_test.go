@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/intro_transcribe_lock_columns_test.go
-// version: 1.0.1
 // guid: d4a82f16-7b39-4e05-9c61-3f0e8b2a5d79
-// last-edited: 2026-11-18
 
 package maintenance
 

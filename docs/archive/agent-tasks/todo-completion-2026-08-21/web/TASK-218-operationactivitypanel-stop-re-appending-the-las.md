@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-218-operationactivitypanel-stop-re-appending-the-las.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: d3c35262-ca33-4b37-955a-dd2052b45bd1 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-218 — OperationActivityPanel: stop re-appending the last SSE log line on every progress tick (REV-EMPTY-4)
 

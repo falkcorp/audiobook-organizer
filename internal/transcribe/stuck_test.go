@@ -1,7 +1,5 @@
 // file: internal/transcribe/stuck_test.go
-// version: 1.5.3
 // guid: 0b6f3d94-5a1e-4c78-9d02-7e3a8c5b1f46
-// last-edited: 2026-12-12
 
 package transcribe
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/ci/set_bot_git_identity.sh
-# version: 1.1.0
 # guid: 4e9b7c21-5d38-4a6f-8c14-b2a07e3d9f56
-# last-edited: 2026-11-06
 #
 # Usage: GH_TOKEN=<app token> set_bot_git_identity.sh <app-slug>
 #

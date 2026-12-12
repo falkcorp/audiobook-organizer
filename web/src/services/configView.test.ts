@@ -1,7 +1,5 @@
 // file: web/src/services/configView.test.ts
-// version: 1.1.0
 // guid: 5e9a3c71-2d84-4f06-b7a1-8c0d6e2f4b39
-// last-edited: 2026-11-19
 
 import { describe, expect, it } from 'vitest';
 import {

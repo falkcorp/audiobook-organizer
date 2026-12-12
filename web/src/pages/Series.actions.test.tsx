@@ -1,7 +1,5 @@
 // file: web/src/pages/Series.actions.test.tsx
-// version: 0.1.0
 // guid: 3d9a6b14-7c52-4e08-b1f7-a2c8e5d40f96
-// last-edited: 2026-11-20
 
 // WEB-06 (Vitest half): the Series page's irreversible actions. Merge must send
 // the keeper and the OTHER selected ids (and a custom name only when asked),

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-02-28-phase3-multifile-tab-layout.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9a1b2c3d-4e5f-6789-abcd-ef0123456789 -->
-<!-- last-edited: 2026-02-28 -->
 
 # Phase 3: Multi-file Tab Layout with File Selector
 

@@ -1,7 +1,5 @@
 // file: internal/scheduler/interval_clock_test.go
-// version: 1.2.2
 // guid: c41a7b98-3e26-4d05-9f7a-2b8e6d015c3f
-// last-edited: 2026-11-09
 
 package scheduler
 

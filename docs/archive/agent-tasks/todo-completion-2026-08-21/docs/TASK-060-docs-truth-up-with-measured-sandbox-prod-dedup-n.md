@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/docs/TASK-060-docs-truth-up-with-measured-sandbox-prod-dedup-n.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 883c302c-8719-4fcc-87fd-f0daf3781e37 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-060 — Docs truth-up with measured sandbox/prod dedup numbers (T13)
 

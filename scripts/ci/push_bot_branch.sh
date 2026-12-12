@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/ci/push_bot_branch.sh
-# version: 1.0.0
 # guid: 8c4e1b79-3a52-4d06-9b8f-e2d7a05c6143
-# last-edited: 2026-10-12
 #
 # Usage: push_bot_branch.sh <remote-url-or-name> <branch>
 #

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/check-errcheck-ratchet.sh
-# version: 1.4.0
 # guid: 9c3e7a1d-5b48-4f0a-8e6c-2d1a9f7b3c05
-# last-edited: 2026-10-12
 #
 # Ratchet on the number of `errcheck` findings, exactly as
 # scripts/check-interface-width.sh ratchets `interfacebloat`.

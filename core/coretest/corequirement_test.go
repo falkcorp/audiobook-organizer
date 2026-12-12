@@ -1,7 +1,5 @@
 // file: core/coretest/corequirement_test.go
-// version: 1.0.0
 // guid: 3f8a1c64-7d2b-4e95-b0a3-6c19e5d84f27
-// last-edited: 2026-12-02
 
 package coretest
 

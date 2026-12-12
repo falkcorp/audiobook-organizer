@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bulk-ops-pools/TASK-03-duration-backfill-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 457eeda3-f8c4-4200-ae5b-ce79a0d713e8 -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-03 — Parallelize the duration-backfill per-book GetBookFiles loop (CONC-14)
 

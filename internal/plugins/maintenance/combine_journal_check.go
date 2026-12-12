@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/combine_journal_check.go
-// version: 1.1.3
 // guid: 2b7d4e91-6c35-4a08-9f12-8d0a5e3c7b64
-// last-edited: 2026-12-07
 
 package maintenance
 

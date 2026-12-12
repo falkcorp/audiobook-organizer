@@ -1,7 +1,5 @@
 // file: internal/audiobooks/audiobook_service_unit_test.go
-// version: 1.27.4
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-12-12
 
 package audiobooks
 

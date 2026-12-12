@@ -1,7 +1,5 @@
 // file: core/storage/fsid_statfs_other.go
-// version: 1.0.0
 // guid: 32eeb2d3-c16a-4657-b4b4-71a32795f6bf
-// last-edited: 2026-11-08
 
 //go:build unix && !linux && !darwin && !freebsd && !dragonfly && !openbsd
 

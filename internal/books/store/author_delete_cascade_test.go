@@ -1,7 +1,5 @@
 // file: internal/books/store/author_delete_cascade_test.go
-// version: 1.3.1
 // guid: 5f2b8d14-7c39-4a60-b1e8-0d6a3c9f2e57
-// last-edited: 2026-11-09
 
 package store
 

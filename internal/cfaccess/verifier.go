@@ -1,7 +1,5 @@
 // file: internal/cfaccess/verifier.go
-// version: 1.2.4
 // guid: 3a7e0c92-8b41-4d56-9f08-1c6b2a5d7e39
-// last-edited: 2026-12-12
 
 // Package cfaccess is ABO's Cloudflare Access adapter (04 §2.4, G11: deployment-
 // specific): the Access JWT verifier, the gin binder and the service-token

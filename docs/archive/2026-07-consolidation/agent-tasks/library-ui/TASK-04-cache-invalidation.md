@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/library-ui/TASK-04-cache-invalidation.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 953b5506-8cb5-4468-9e39-32375cebd3ad -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-04 — Clear `useLibraryCache` on all mutation handlers in Library.tsx (library-cache-bug)
 

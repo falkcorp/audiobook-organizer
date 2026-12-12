@@ -1,7 +1,5 @@
 // file: internal/transcode/duration_unify_test.go
-// version: 1.0.1
 // guid: 6a1e4c8b-3f7d-4b9e-a2c6-8d0f5b3e7c19
-// last-edited: 2026-12-12
 
 package transcode
 

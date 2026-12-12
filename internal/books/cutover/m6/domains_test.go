@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/domains_test.go
-// version: 1.0.2
 // guid: 94d1a6f0-3c7e-4b58-a0e9-12f6b8c35d7a
-// last-edited: 2026-11-19
 
 package m6_test
 

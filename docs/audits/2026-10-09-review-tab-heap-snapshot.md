@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-10-09-review-tab-heap-snapshot.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 24732b59-4515-42ce-81ee-e36e54b8ee25 -->
-<!-- last-edited: 2026-10-19 -->
 
 # Review tab heap measurement (2026-10-09)
 

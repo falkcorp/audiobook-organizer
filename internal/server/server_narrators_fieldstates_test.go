@@ -1,7 +1,5 @@
 // file: internal/server/server_narrators_fieldstates_test.go
-// version: 2.1.1
 // guid: a1b2c3d4-e5f6-7890-abcd-narrator0test
-// last-edited: 2026-11-09
 
 // NOTE(fable5 T022): SQLiteStore type assertions replaced with Store interface calls.
 

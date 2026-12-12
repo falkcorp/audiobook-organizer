@@ -1,7 +1,5 @@
 // file: core/internal/executor/end_ladder_rungs_test.go
-// version: 0.1.0
 // guid: 8a3f6d12-4e07-4b95-9c58-1d2e7b0a6f93
-// last-edited: 2026-11-28
 
 package executor
 

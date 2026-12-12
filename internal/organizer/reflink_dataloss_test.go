@@ -1,7 +1,5 @@
 // file: internal/organizer/reflink_dataloss_test.go
-// version: 1.1.0
 // guid: 5c6177ff-1c47-4386-ab1e-8bef9b9faf05
-// last-edited: 2026-09-01
 
 //go:build darwin || linux
 

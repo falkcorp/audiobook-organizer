@@ -1,7 +1,5 @@
 // file: internal/testutil/integration_test.go
-// version: 1.1.1
 // guid: b7c8d9e0-f1a2-4b3c-8d9e-0f1a2b3c4d5e
-// last-edited: 2026-11-09
 
 package testutil
 

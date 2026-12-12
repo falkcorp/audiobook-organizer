@@ -1,7 +1,5 @@
 // file: internal/testutil/legacybackup/progress_abort_test.go
-// version: 1.0.1
 // guid: 5c8e2a17-4f93-4d06-a1b7-9e3d6f0c8b25
-// last-edited: 2026-09-12
 
 package legacybackup
 

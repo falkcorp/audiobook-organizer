@@ -1,7 +1,5 @@
 // file: core/tasks/dedupe_enqueues_test.go
-// version: 1.0.0
 // guid: 3b9e5d72-1a46-4c08-b7f3-6d2a8e01c954
-// last-edited: 2026-11-28
 
 package tasks_test
 

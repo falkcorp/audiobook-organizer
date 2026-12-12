@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/authors_cache_test.go
-// version: 1.0.1
 // guid: 6b90d248-1f37-4c05-a3e8-71d24f9068ba
-// last-edited: 2026-09-02
 
 package abs_test
 

@@ -1,7 +1,5 @@
 // file: internal/repairs/guards.go
-// version: 1.16.0
 // guid: 5a2c9e14-6f3b-4d87-b0e1-9c7d4a8f2e56
-// last-edited: 2026-12-07
 
 package repairs
 

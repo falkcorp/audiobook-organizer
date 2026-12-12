@@ -1,7 +1,5 @@
 // file: internal/metafetch/version_group_siblings_test.go
-// version: 1.0.1
 // guid: 9ab09957-d8ac-43d1-adb7-067273050274
-// last-edited: 2026-11-09
 
 package metafetch
 

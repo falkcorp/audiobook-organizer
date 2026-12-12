@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/consolidation_leftovers_fixer_test.go
-// version: 1.2.3
 // guid: 240c6560-a115-459f-a156-ce41853ac125
-// last-edited: 2026-11-09
 
 package maintenance
 

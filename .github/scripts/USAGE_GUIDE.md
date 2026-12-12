@@ -1,5 +1,4 @@
 # file: .github/scripts/USAGE_GUIDE.md
-# version: 1.0.0
 # guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
 
 # Release Fix Script - Complete Usage Guide

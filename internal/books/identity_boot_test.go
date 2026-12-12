@@ -1,7 +1,5 @@
 // file: internal/books/identity_boot_test.go
-// version: 0.1.0
 // guid: 5d9a2e74-1c83-4b06-a7f2-8e3b6c01d957
-// last-edited: 2026-11-21
 
 package books
 

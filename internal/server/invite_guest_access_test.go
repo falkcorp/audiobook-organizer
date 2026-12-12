@@ -1,7 +1,5 @@
 // file: internal/server/invite_guest_access_test.go
-// version: 1.13.0
 // guid: 7a4c2e91-5d38-4b06-8f1a-c9e3b6d2a457
-// last-edited: 2026-11-19
 
 package server
 

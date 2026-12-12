@@ -1,7 +1,5 @@
 // file: core/auth/invites_legacy_test.go
-// version: 0.1.0
 // guid: b0b01128-79bc-417b-858d-fafb35e12db0
-// last-edited: 2026-11-22
 
 package auth_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/system/pipelines.md -->
-<!-- version: 1.1.2 -->
 <!-- guid: b2c3d4e5-f6a7-8901-bcde-f01234567890 -->
-<!-- last-edited: 2026-11-05 -->
 
 # Data Pipelines
 

@@ -1,7 +1,5 @@
 // file: core/library/guardedopen.go
-// version: 1.1.0
 // guid: e84d1a36-7b52-4c09-9f1e-2a6c05d8b7f3
-// last-edited: 2026-11-11
 
 package library
 

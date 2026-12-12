@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-min-score-slider-findings.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7d3c1a52-0e84-4b6f-9a17-c5e2b8f40d63 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Minimum match score slider: nothing at 150, 40 rows at 200
 

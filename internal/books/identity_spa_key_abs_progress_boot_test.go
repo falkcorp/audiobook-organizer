@@ -1,7 +1,5 @@
 // file: internal/books/identity_spa_key_abs_progress_boot_test.go
-// version: 0.1.0
 // guid: 07c21e66-72b5-4ec2-ae71-46472c298491
-// last-edited: 2026-11-22
 
 package books
 

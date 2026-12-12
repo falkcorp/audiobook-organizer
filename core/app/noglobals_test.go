@@ -1,7 +1,5 @@
 // file: core/app/noglobals_test.go
-// version: 1.3.0
 // guid: 68d64f45-c7be-4bf0-8c21-6be99047ed03
-// last-edited: 2026-11-11
 
 package app
 

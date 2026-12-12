@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_writeback.go
-// version: 1.24.6
 // guid: fad73c11-30c2-4fdc-addd-45afef25d792
-// last-edited: 2026-11-18
 
 package metafetch
 

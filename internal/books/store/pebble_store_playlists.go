@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_playlists.go
-// version: 1.3.2
 // guid: b93ba897-1377-4cf7-9aea-ca57f135893e
-// last-edited: 2026-11-09
 
 package store
 

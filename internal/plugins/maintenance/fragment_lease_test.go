@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_lease_test.go
-// version: 1.8.6
 // guid: 6b1e8d42-3c7f-4a95-b2d6-9f0a4e7c1d38
-// last-edited: 2026-12-12
 
 package maintenance
 

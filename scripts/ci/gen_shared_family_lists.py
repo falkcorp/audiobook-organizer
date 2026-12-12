@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/gen_shared_family_lists.py
-# version: 1.1.1
 # guid: 3f0c8a52-71d4-4b8e-9a26-5c1e7d0b4f93
-# last-edited: 2026-12-12
 """Generate the R2 shared-family lists and check them against the corpus (F2-15).
 
 05-storage §5S.3.13 "The shared families" and 14 E3: ``idx:`` and ``setting:``

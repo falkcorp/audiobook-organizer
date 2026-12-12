@@ -1,7 +1,5 @@
 // file: internal/fileops/validate_user_path_clean_test.go
-// version: 1.0.0
 // guid: 5e69e9d4-03ca-4975-86dc-84c87a0dd5f4
-// last-edited: 2026-12-02
 
 package fileops
 

@@ -1,7 +1,5 @@
 // file: core/internal/executor/options.go
-// version: 1.2.1
 // guid: 0e70fc5b-cdb1-48ee-bd63-a7f133df6d3b
-// last-edited: 2026-12-07
 
 package executor
 

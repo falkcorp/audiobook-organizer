@@ -1,7 +1,5 @@
 // file: internal/metadata/parse_filename_orientation_test.go
-// version: 1.0.0
 // guid: 3b4e16f0-22ea-46a9-a466-5c9ab6cab1ed
-// last-edited: 2026-09-01
 
 package metadata
 

@@ -1,7 +1,5 @@
 // file: core/realtime/hub_extension_test.go
-// version: 1.0.0
 // guid: 7d3f5b1a-2c94-4e86-a0b7-5e19c8d4f362
-// last-edited: 2026-11-28
 
 package realtime_test
 

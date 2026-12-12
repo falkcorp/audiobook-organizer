@@ -1,7 +1,5 @@
 // file: core/metrics/otlp_test.go
-// version: 1.0.1
 // guid: f3c6edc8-8ed7-4463-9a07-89749eda8af6
-// last-edited: 2026-11-07
 
 package metrics
 

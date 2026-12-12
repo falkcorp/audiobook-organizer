@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/backfill_itunes_positions.go
-// version: 1.6.3
 // guid: 19a97553-68fc-4ef6-a326-cc9e694d8698
-// last-edited: 2026-12-07
 
 package jobs
 

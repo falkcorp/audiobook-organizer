@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/collections_bridge_sites_test.go
-// version: 0.1.0
 // guid: 36170c05-abe7-4142-a798-dd93cf3ab687
-// last-edited: 2026-11-21
 
 package abs_test
 

@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/testdata/oraclefix/internal/books/store/store.go
-// version: 1.1.0
 // guid: db2d82b3-5d4e-4b22-b482-844ff5219e2b
-// last-edited: 2026-11-19
 
 // Package store is a stand-in for internal/books/store for the write-set
 // oracle's own tests. Its path contains /internal/books/store, which is how the

@@ -1,7 +1,5 @@
 // file: core/realtime/handler.go
-// version: 1.0.3
 // guid: 92294d19-9b17-417a-ac8b-ebeb60b136f0
-// last-edited: 2026-12-12
 
 package realtime
 

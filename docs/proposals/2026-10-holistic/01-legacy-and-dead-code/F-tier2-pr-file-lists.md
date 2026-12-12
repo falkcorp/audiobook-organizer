@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/01-legacy-and-dead-code/F-tier2-pr-file-lists.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 23309fcd-d3d0-4cd8-b3aa-34aa05fe1388 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix F: Tier-2 file lists (superseded grouping: 11 PRs T1 to T11)
 

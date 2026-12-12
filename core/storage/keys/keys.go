@@ -1,7 +1,5 @@
 // file: core/storage/keys/keys.go
-// version: 1.0.0
 // guid: 4b586f43-bf5a-4ebd-b567-bed548e0c89c
-// last-edited: 2026-11-05
 
 // Package keys is the core key encoding (05-storage §5S.3.3): pure functions
 // that build order-preserving tuple keys from segments.

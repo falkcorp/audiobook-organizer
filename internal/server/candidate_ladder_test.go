@@ -1,7 +1,5 @@
 // file: internal/server/candidate_ladder_test.go
-// version: 1.1.0
 // guid: 3d8a1c52-6e97-4f0b-8a24-9c7e5b1d0f68
-// last-edited: 2026-11-29
 
 package server
 

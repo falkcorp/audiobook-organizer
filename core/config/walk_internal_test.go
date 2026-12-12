@@ -1,7 +1,5 @@
 // file: core/config/walk_internal_test.go
-// version: 1.0.1
 // guid: 9b2c6f14-3e7a-4d58-8c01-a6f4e2b7d935
-// last-edited: 2026-11-10
 
 package config
 

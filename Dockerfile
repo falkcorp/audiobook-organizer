@@ -1,7 +1,5 @@
 # file: Dockerfile
-# version: 2.7.10
 # guid: audiobook-organizer-dockerfile-production
-# last-edited: 2026-12-05
 
 # Multi-stage production Dockerfile for audiobook-organizer
 # Builds React frontend, embeds it into a statically-linked Go binary with

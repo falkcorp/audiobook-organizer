@@ -1,7 +1,5 @@
 // file: tools/cmd/pebbleapi/main.go
-// version: 1.0.0
 // guid: 0b6f3c2e-7a41-4d8e-9c55-2e1f8a6d4b37
-// last-edited: 2026-12-07
 
 // Command pebbleapi writes an interface type holding every exported method of
 // *store.PebbleStore (internal/books/store), for test fakes to embed in place

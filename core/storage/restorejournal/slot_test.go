@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/slot_test.go
-// version: 1.0.0
 // guid: 2e7b9c05-6d1a-4f83-b4c2-8a5e1f0d7b39
-// last-edited: 2026-11-08
 
 package restorejournal
 

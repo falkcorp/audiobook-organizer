@@ -1,7 +1,5 @@
 // file: internal/ai/embedding_batch.go
-// version: 1.1.0
 // guid: a7b8c9d0-e1f2-3456-7890-abcdef012345
-// last-edited: 2026-05-17
 
 package ai
 

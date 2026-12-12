@@ -1,7 +1,5 @@
 // file: internal/books/store/dataloss_bookfile_transcript_test.go
-// version: 1.0.1
 // guid: 6c1e94a7-8f20-4d63-b5a1-9e07c2f8d4b6
-// last-edited: 2026-11-09
 
 package store
 

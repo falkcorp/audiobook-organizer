@@ -1,6 +1,5 @@
 #!/bin/bash
 # file: copilot/validate-setup.sh
-# version: 1.0.0
 # guid: 9e2f5a8b-3c6d-4e9f-5a2b-8e3f5a9e2f5a
 
 # Repository Validation Script

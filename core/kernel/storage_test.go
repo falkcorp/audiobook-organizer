@@ -1,7 +1,5 @@
 // file: core/kernel/storage_test.go
-// version: 1.0.2
 // guid: 36b3a2eb-1f55-4a42-83bc-47c859649615
-// last-edited: 2026-11-18
 
 package kernel
 

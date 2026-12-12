@@ -1,7 +1,5 @@
 // file: internal/server/entity_tag_handlers.go
-// version: 3.1.0
 // guid: 7e5f6a4b-8c9d-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-10-18
 //
 // Retired author and series tag endpoints (01-P81e). The handlers were
 // deleted; the routes stay as 410 Gone stubs for one release.

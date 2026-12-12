@@ -1,7 +1,5 @@
 // file: internal/quarantine/service_test.go
-// version: 1.3.1
 // guid: 7c2e9d41-5a3b-4f86-b0e7-1d9a6c3f8e52
-// last-edited: 2026-11-09
 
 package quarantine
 

@@ -1,7 +1,5 @@
 // file: core/kernel/start_corequirements.go
-// version: 1.1.0
 // guid: 7a3f1c92-5e48-4b6d-a0c1-2d9e8f4b7a63
-// last-edited: 2026-12-06
 
 package kernel
 

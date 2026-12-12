@@ -1,5 +1,4 @@
 // file: web/src/components/audiobooks/FilterSidebar.tsx
-// version: 1.7.2
 // guid: 2e3f4a5b-6c7d-8e9f-0a1b-2c3d4e5f6a7b
 
 import React from 'react';

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/inflight_internal_test.go
-// version: 1.1.0
 // guid: 7e3b9d14-5c2a-4f81-a6e0-2d9c8b4f1a37
-// last-edited: 2026-10-10
 
 package registry
 

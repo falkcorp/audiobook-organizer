@@ -1,7 +1,5 @@
 // file: internal/books/r2corpus_manifest_test.go
-// version: 1.0.1
 // guid: 80905133-ed00-49ea-8d25-a274c56a96b0
-// last-edited: 2026-12-12
 
 package books
 

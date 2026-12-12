@@ -1,7 +1,5 @@
 // file: core/auth/invite_session_ttl_test.go
-// version: 0.1.0
 // guid: 5d0b7e84-39c2-4f6a-8a17-c4e2b96f1d03
-// last-edited: 2026-11-22
 
 package auth_test
 

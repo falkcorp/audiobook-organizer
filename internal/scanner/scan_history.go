@@ -1,7 +1,5 @@
 // file: internal/scanner/scan_history.go
-// version: 1.0.1
 // guid: 6c348220-2f70-479f-a3fc-458c64478032
-// last-edited: 2026-11-09
 //
 // Records the scanner's own book writes in the metadata change history.
 

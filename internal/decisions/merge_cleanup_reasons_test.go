@@ -1,7 +1,5 @@
 // file: internal/decisions/merge_cleanup_reasons_test.go
-// version: 1.0.0
 // guid: 3d8a5e17-9c40-4b62-a1f3-7e0c5b9d2a46
-// last-edited: 2026-11-18
 
 package decisions
 

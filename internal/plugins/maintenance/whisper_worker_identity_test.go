@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/whisper_worker_identity_test.go
-// version: 1.0.0
 // guid: cdd34ffc-54ed-48e9-8f56-670fdd990a49
-// last-edited: 2026-10-26
 
 package maintenance
 

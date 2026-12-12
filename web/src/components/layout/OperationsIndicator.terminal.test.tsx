@@ -1,7 +1,5 @@
 // file: web/src/components/layout/OperationsIndicator.terminal.test.tsx
-// version: 1.0.2
 // guid: 5f2a8d16-9c47-4b03-8e15-6d2b7a4f01c9
-// last-edited: 2026-12-12
 
 // The indicator must classify an op by isTerminal, not by a hardcoded
 // ['completed','failed','canceled'] list.

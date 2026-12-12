@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/settings/keyState.ts
-// version: 0.1.0
 // guid: 84558d3b-7515-4a7f-bc64-4cabaafa109f
-// last-edited: 2026-11-20
 
 // Pure helpers of the schema-driven settings renderer (07 §7.4.5): which widget a
 // key gets, the client-side format and range checks, ordering and comparison.

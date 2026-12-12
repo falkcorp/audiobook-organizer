@@ -1,7 +1,5 @@
 // file: internal/books/store/master_list_store.go
-// version: 1.3.1
 // guid: e49355ec-8cf3-4b4d-b7a4-732d4c7f90e7
-// last-edited: 2026-11-09
 
 package store
 

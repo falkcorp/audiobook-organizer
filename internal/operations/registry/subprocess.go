@@ -1,7 +1,5 @@
 // file: internal/operations/registry/subprocess.go
-// version: 1.6.1
 // guid: 2b3c4d5e-6f7a-8901-bcde-f01234567890
-// last-edited: 2026-11-08
 
 // Package registry — subprocess runner for Isolate=true operations.
 //

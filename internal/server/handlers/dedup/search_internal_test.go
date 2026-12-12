@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/search_internal_test.go
-// version: 1.1.1
 // guid: 8b3d5e17-4a92-4c06-9f38-1d7b2e5a09c4
-// last-edited: 2026-11-09
 
 // In-package tests for resolveBookIDsMatching. The HTTP-level tests in
 // search_test.go cannot reach its empty-needle guard, because the handler

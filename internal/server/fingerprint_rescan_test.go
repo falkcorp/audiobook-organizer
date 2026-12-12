@@ -1,5 +1,4 @@
 // file: internal/server/fingerprint_rescan_test.go
-// version: 1.0.1
 // guid: 3a8c1b59-7e6f-4d12-9b1a-2c4f5d8a9e6b
 
 package server

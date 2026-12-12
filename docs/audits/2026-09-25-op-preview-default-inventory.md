@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-09-25-op-preview-default-inventory.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7b3e9d51-4a2c-4f86-b1d7-6e0a8c2f5d93 -->
-<!-- last-edited: 2026-09-25 -->
 
 # Operation preview-by-default inventory (2026-09-25)
 

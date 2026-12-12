@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ci-flaky-fixes/TASK-01-mockery-pin.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 225e79a8-f304-4648-b595-65bfb87e51d2 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-01 — Resolve mockery v2/v3 pin drift; regenerate + commit scoped mocks (mock-freshness)
 

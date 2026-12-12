@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_legacy_keys.go
-// version: 1.0.0
 // guid: 3d0a6a54-6b8e-4b0c-9d57-2f8e4a1c7b19
-// last-edited: 2026-11-11
 
 // FROZEN COPY of HEAD (748fd787a) legacy per-key settings names; read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 

@@ -1,5 +1,4 @@
 // file: internal/server/server_write_back_test.go
-// version: 1.2.1
 // guid: d2e3f4a5-b6c7-8d9e-0f1a-2b3c4d5e6f7a
 
 package server

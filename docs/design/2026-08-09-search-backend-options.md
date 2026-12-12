@@ -1,7 +1,5 @@
 <!-- file: docs/design/2026-08-09-search-backend-options.md -->
-<!-- version: 4.1.1 -->
 <!-- guid: 4f1c8a72-6d93-4e05-b8a1-9c72e0f45d38 -->
-<!-- last-edited: 2026-08-11 -->
 
 # Search, querying and sorting — the design we are going to build
 

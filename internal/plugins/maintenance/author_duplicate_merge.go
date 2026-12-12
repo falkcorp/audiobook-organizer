@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_duplicate_merge.go
-// version: 1.6.1
 // guid: eb7daa4e-b1e4-4a15-92c5-b89e53cc6be3
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/internal/outboxstore/records.go
-// version: 1.1.1
 // guid: 5f394976-e7d8-4f5e-be83-5afd62ff5595
-// last-edited: 2026-11-15
 
 package outboxstore
 

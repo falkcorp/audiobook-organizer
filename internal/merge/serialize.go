@@ -1,7 +1,5 @@
 // file: internal/merge/serialize.go
-// version: 1.5.0
 // guid: b1e7d4a9-2c63-4f81-9a05-6d3e2f0c7b48
-// last-edited: 2026-10-26
 
 package merge
 

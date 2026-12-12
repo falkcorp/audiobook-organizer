@@ -1,7 +1,5 @@
 // file: internal/ai/openai_batch_find_test.go
-// version: 1.1.0
 // guid: b1f418a4-6d9e-4311-aa14-db3c3a38b350
-// last-edited: 2026-09-19
 
 package ai
 

@@ -1,7 +1,5 @@
 // file: core/internal/libfs/reflink_darwin.go
-// version: 1.0.0
 // guid: ab5b61be-a714-4991-808c-89a3f60b2f9a
-// last-edited: 2026-11-11
 
 //go:build darwin
 

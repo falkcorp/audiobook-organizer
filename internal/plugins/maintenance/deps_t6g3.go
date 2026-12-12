@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps_t6g3.go
-// version: 0.1.0
 // guid: 5a7d3e91-0c48-4f26-b8d1-e2a69f04c357
-// last-edited: 2026-11-20
 
 package maintenance
 

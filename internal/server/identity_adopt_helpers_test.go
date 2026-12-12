@@ -1,7 +1,5 @@
 // file: internal/server/identity_adopt_helpers_test.go
-// version: 0.1.0
 // guid: 0f5c8a21-7d34-4e96-b1a8-3c9e2d6f4b70
-// last-edited: 2026-11-21
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/reconcile.go
-// version: 1.7.4
 // guid: b8c9d0e1-f2a3-4567-1234-789012345678
-// last-edited: 2026-12-07
 
 package maintenance
 

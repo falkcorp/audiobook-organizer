@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_cap_test.go
-// version: 1.0.3
 // guid: 7d3f9a52-6c1e-4b8a-9e07-5a2d8c4f1b63
-// last-edited: 2026-12-12
 
 package server
 

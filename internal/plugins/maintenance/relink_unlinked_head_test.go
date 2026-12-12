@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/relink_unlinked_head_test.go
-// version: 1.0.0
 // guid: ac31a7ed-3be7-4f93-a518-90d06a79030b
-// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.relink-unlinked-books.
 //

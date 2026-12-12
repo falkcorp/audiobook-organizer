@@ -1,7 +1,5 @@
 // file: internal/dedup/split_book_storage.go
-// version: 1.0.2
 // guid: 2a4b6c8e-1f3d-5a7b-9c0e-2d4f6a8b0c1d
-// last-edited: 2026-11-09
 
 // Split-book candidate storage. The detector is purely analytical;
 // these helpers persist its results so the operator-facing CLI and the

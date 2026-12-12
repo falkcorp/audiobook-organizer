@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-097-remove-the-now-redundant-react-is-override-from-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: d02d91ba-10d6-44fc-83e9-862096c3e3f7 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-097 — Remove the now-redundant react-is override from web/package.json (TODO-MUI-3)
 

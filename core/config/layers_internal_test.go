@@ -1,7 +1,5 @@
 // file: core/config/layers_internal_test.go
-// version: 1.0.1
 // guid: 5e1a7c93-2d4b-4f86-b0c7-8a3d6e9f1b24
-// last-edited: 2026-11-10
 
 package config
 

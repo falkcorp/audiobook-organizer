@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_strip_merge_preview_concurrency_test.go
-// version: 1.0.2
 // guid: 6dbf31bb-cfeb-47c8-8fb6-db77013c18cb
-// last-edited: 2026-12-07
 
 package maintenance
 

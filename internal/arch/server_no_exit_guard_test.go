@@ -1,7 +1,5 @@
 // file: internal/arch/server_no_exit_guard_test.go
-// version: 0.1.0
 // guid: 7e3a9c1d-5b28-4f64-a0d7-c91e46b2f853
-// last-edited: 2026-11-22
 
 package arch
 

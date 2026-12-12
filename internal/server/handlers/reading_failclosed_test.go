@@ -1,7 +1,5 @@
 // file: internal/server/handlers/reading_failclosed_test.go
-// version: 1.2.1
 // guid: 0a6d2e4f-8b13-4c7e-95f2-d3b8a1c6e470
-// last-edited: 2026-11-09
 
 package handlers
 

@@ -1,7 +1,5 @@
 // file: internal/server/dedup_link_reject_alias_route_test.go
-// version: 1.3.0
 // guid: 4a7e2c19-6b3d-4f81-9e05-2c6b8a1d7f43
-// last-edited: 2026-10-17
 
 package server
 

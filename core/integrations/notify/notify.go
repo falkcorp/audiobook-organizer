@@ -1,7 +1,5 @@
 // file: core/integrations/notify/notify.go
-// version: 1.0.1
 // guid: 3f7a2c91-6d48-4b0e-a5c3-91e82d70b4f6
-// last-edited: 2026-11-13
 
 // Package notify is core's notification contract (05-notify): the
 // channel-neutral Notification, the Notifier every channel adapter instance

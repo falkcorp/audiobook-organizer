@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/15-evidence-appendix.md -->
-<!-- version: 1.12.1 -->
 <!-- guid: 28e48d7f-7c8d-45af-90cd-14880b2b5988 -->
-<!-- last-edited: 2026-11-04 -->
 
 # 15 — Evidence appendix
 

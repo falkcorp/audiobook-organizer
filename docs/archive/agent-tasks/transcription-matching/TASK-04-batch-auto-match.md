@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/transcription-matching/TASK-04-batch-auto-match.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6182930a-5f70-4293-bc4f-1a2b3c4d5e6f -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-04 — Batch auto-match operation
 

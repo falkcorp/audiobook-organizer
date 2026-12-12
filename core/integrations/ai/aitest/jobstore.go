@@ -1,7 +1,5 @@
 // file: core/integrations/ai/aitest/jobstore.go
-// version: 1.0.0
 // guid: 4f8c1d63-a729-4e05-b1d4-9c6e3a5f7b18
-// last-edited: 2026-11-12
 
 // Package aitest is the test-support package of integrations/ai (03 section
 // 3.3): JobStoreSuite, the commit-time conformance suite of an ai.JobStore, and

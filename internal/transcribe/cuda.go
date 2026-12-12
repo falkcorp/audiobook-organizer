@@ -1,7 +1,5 @@
 // file: internal/transcribe/cuda.go
-// version: 1.0.1
 // guid: e9f0a1b2-c3d4-5e6f-7a8b-9c0d1e2f3a4b
-// last-edited: 2026-09-02
 
 package transcribe
 

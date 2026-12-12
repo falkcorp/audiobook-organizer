@@ -1,7 +1,5 @@
 // file: core/events/subscription.go
-// version: 1.0.0
 // guid: b863b724-1fb2-4fc4-9f70-15990bd2abf2
-// last-edited: 2026-11-10
 
 package events
 

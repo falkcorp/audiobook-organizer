@@ -1,7 +1,5 @@
 // file: internal/fileops/reflink_unsupported.go
-// version: 1.0.0
 // guid: c359398e-55cf-4e90-b07e-335496a37ab9
-// last-edited: 2026-09-01
 
 //go:build !linux && !darwin
 

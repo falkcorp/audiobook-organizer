@@ -1,7 +1,5 @@
 // file: internal/books/store/book_change_log.go
-// version: 2.0.3
 // guid: 1bbf59f8-a14b-4a96-8905-d33cf3329cf4
-// last-edited: 2026-11-09
 
 package store
 

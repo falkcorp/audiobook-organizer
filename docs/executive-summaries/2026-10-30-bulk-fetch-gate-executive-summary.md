@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-bulk-fetch-gate-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 87658ecd-404c-4c8d-95a8-ce8fbc10b40a -->
-<!-- last-edited: 2026-10-30 -->
 
 # An unchecked way to overwrite book details is closed
 

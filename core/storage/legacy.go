@@ -1,7 +1,5 @@
 // file: core/storage/legacy.go
-// version: 1.0.2
 // guid: 3e00c9cb-7614-4b45-814c-a6dac105888e
-// last-edited: 2026-12-12
 
 package storage
 

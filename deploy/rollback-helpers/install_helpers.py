@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: deploy/rollback-helpers/install_helpers.py
-# version: 0.1.0
 # guid: 882cc62f-db07-4203-82a6-2ba8ea108329
-# last-edited: 2026-11-20
 
 """`make install-rollback-helpers`: the owner's one-time install of the rollback
 helper bundle, on the deploy host.

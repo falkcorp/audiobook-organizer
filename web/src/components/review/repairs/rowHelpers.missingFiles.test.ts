@@ -1,7 +1,5 @@
 // file: web/src/components/review/repairs/rowHelpers.missingFiles.test.ts
-// version: 0.1.0
 // guid: 4c8d1e57-2a93-4b6f-9d70-e5a1c3f82b64
-// last-edited: 2026-11-20
 
 /**
  * The Missing files fixer's row class is "no_candidate" for a book the scan

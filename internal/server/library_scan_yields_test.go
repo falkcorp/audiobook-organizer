@@ -1,7 +1,5 @@
 // file: internal/server/library_scan_yields_test.go
-// version: 1.0.0
 // guid: 4c7e1a95-2f6b-4d83-9a10-6e5b8d3c2f47
-// last-edited: 2026-12-07
 
 package server
 

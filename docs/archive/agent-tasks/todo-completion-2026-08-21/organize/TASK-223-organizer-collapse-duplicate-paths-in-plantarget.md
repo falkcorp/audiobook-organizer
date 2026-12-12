@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/organize/TASK-223-organizer-collapse-duplicate-paths-in-plantarget.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 70aa3243-811c-4c94-bb19-ce15b72ab714 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-223 — organizer: collapse duplicate paths in planTargetPaths so totalTracks counts files, not rows (DUPROW-1)
 

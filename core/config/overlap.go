@@ -1,7 +1,5 @@
 // file: core/config/overlap.go
-// version: 1.0.0
 // guid: 3f6a2b9e-7c41-4d58-a0b3-91c5e8d2f7a4
-// last-edited: 2026-11-12
 
 package config
 

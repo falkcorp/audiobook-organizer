@@ -1,7 +1,5 @@
 // file: core/internal/audithttp/types.go
-// version: 1.0.2
 // guid: b9e9bb7e-8645-47b1-a871-1a1305a27406
-// last-edited: 2026-11-11
 
 package audithttp
 

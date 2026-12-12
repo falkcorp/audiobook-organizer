@@ -1,8 +1,6 @@
 #!/bin/bash
 # file: .claude/skills/server-bootstrap/scripts/bootstrap.sh
-# version: 1.2.0
 # guid: b354ac0d-cda1-4b2a-81da-38c5a3f33bd0
-# last-edited: 2026-11-22
 # Restart audiobook-organizer, read the bootstrap token file THIS restart wrote,
 # and exchange it for an API key. Works before and after the F4-08 identity flip:
 #   HEAD mode      journal has "Emergency access token written"

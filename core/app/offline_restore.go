@@ -1,7 +1,5 @@
 // file: core/app/offline_restore.go
-// version: 1.0.4
 // guid: 10f91970-5117-4c65-b504-d2c27759490c
-// last-edited: 2026-11-19
 
 package app
 

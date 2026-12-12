@@ -1,7 +1,5 @@
 // file: internal/fingerprint/wholefile_length_test.go
-// version: 1.1.0
 // guid: c8ba97ba-1386-4b67-a268-646c1f52286d
-// last-edited: 2026-09-25
 
 package fingerprint
 

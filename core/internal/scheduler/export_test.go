@@ -1,7 +1,5 @@
 // file: core/internal/scheduler/export_test.go
-// version: 1.0.0
 // guid: e5523b33-8f1d-47fc-b839-737f6028af6e
-// last-edited: 2026-11-11
 
 package scheduler
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/src/runtime/settingLocks.ts
-// version: 0.1.0
 // guid: 7cdaaf8f-0693-4761-bbb8-8daacecab9f8
-// last-edited: 2026-11-22
 
 /**
  * What GET /api/v1/config reports as a key's `locked_by` (and the page keeps in

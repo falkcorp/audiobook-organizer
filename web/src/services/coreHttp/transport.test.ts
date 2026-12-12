@@ -1,7 +1,5 @@
 // file: web/src/services/coreHttp/transport.test.ts
-// version: 0.1.0
 // guid: 9a4f7c21-6d0e-4b85-a3f1-2c8e5d7b0416
-// last-edited: 2026-11-20
 
 import { ApiAuthRedirectError, ApiTimeoutError, isAuthRedirectError } from '@mediacore/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

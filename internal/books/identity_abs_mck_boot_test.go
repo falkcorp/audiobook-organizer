@@ -1,7 +1,5 @@
 // file: internal/books/identity_abs_mck_boot_test.go
-// version: 0.1.0
 // guid: 4e8b1c7d-92a6-4f30-b5d1-6a3f0e9c28b4
-// last-edited: 2026-11-22
 
 package books
 

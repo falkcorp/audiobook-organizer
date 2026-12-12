@@ -1,7 +1,5 @@
 // file: internal/serverdecode/serverdecode_test.go
-// version: 1.0.0
 // guid: 0b9d6f24-81ce-4a73-b5e0-2f4a7c19d6e5
-// last-edited: 2026-10-09
 
 package serverdecode
 

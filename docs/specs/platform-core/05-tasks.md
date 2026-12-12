@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-tasks.md -->
-<!-- version: 1.20.1 -->
 <!-- guid: 3472a3a5-c492-47aa-9b0b-17411cfb25d3 -->
-<!-- last-edited: 2026-11-18 -->
 
 # 05 — Tasks (`core/tasks`)
 

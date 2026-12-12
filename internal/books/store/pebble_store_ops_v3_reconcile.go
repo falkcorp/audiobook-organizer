@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_ops_v3_reconcile.go
-// version: 1.1.3
 // guid: 65cdda3b-c2ec-4866-88fa-c58559c39f59
-// last-edited: 2026-12-12
 
 // The boot reconcile of opv3: against opv2: (05-PR4 roll-forward safety).
 //

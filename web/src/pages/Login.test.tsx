@@ -1,7 +1,5 @@
 // file: web/src/pages/Login.test.tsx
-// version: 1.2.2
 // guid: 8b2c3d4e-5f60-4718-9a2b-3c4d5e6f7081
-// last-edited: 2026-12-12
 
 // Guards Login.tsx's redirectTo against an attacker-controlled
 // location.state.from. Before this, an already-authenticated visit whose

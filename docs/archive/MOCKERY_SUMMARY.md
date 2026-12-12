@@ -1,5 +1,4 @@
 <!-- file: MOCKERY_SUMMARY.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e5f6a7b8-c9d0-1234-ef01-567890123cde -->
 
 # Mockery Integration Summary

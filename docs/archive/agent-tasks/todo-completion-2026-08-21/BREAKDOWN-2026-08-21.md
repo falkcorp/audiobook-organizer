@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/BREAKDOWN-2026-08-21.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4a66d949-70d2-43b1-8b9a-fee6fa845a21 -->
-<!-- last-edited: 2026-09-02 -->
 
 # Agent-Task Breakdown & Fan-Out Plan — 2026-08-21 (todo-completion)
 

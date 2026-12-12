@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/database/TASK-177-add-a-per-test-deadline-context-withtimeout-to-i.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3994829b-13b0-417d-82c0-e5a1e7c9a036 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-177 — Add a per-test deadline (context.WithTimeout) to internal/database's riskiest unbounded-wait test helpers (TODO.md L235)
 

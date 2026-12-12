@@ -1,7 +1,5 @@
 // file: internal/updater/fetch_asset_test.go
-// version: 1.0.0
 // guid: 9d4b7e21-5a38-4c06-8f13-2e60b1a97c54
-// last-edited: 2026-11-18
 
 //go:build unix
 

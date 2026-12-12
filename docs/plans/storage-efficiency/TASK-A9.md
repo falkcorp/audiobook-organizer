@@ -1,7 +1,5 @@
 <!-- file: docs/plans/storage-efficiency/TASK-A9.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3affcaa2-a70c-44b8-8097-7daeb7da62b2 -->
-<!-- last-edited: 2026-10-03 -->
 
 # TASK-A9: `scripts/deploy-cutover.sh`: save the pre-format binary, install, and wait for serving
 

@@ -1,7 +1,5 @@
 // file: internal/catalog/rules_test.go
-// version: 1.1.2
 // guid: 1f8b3d52-6e9a-4c07-b4d1-8a2c5e7f9b30
-// last-edited: 2026-11-16
 
 package catalog
 

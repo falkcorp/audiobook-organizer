@@ -1,7 +1,5 @@
 // file: internal/aidispatch/health_test.go
-// version: 1.2.0
 // guid: 558451cd-703f-4958-ad79-ef26d43d66e3
-// last-edited: 2026-10-28
 
 package aidispatch
 

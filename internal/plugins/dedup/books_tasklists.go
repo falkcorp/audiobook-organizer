@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/books_tasklists.go
-// version: 0.1.3
 // guid: 0b5e7d42-93c1-4a68-b7f0-e2d14c8a9573
-// last-edited: 2026-12-06
 
 package dedup
 

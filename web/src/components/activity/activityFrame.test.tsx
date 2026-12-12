@@ -1,7 +1,5 @@
 // file: web/src/components/activity/activityFrame.test.tsx
-// version: 0.1.0
 // guid: d19b7c40-3e85-4a62-8f1d-6a5c2e9b0473
-// last-edited: 2026-11-22
 
 // The Activity frame on its own (fake bindings, no books code), the books bindings
 // that fill it in ABO, and the import boundary of the frame's three files. The

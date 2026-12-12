@@ -1,7 +1,5 @@
 // file: internal/books/cutover_coreview_test.go
-// version: 0.1.0
 // guid: 128edfe3-aaf1-49eb-bce8-3c2baf3a2d83
-// last-edited: 2026-11-27
 
 package books
 

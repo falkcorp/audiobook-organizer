@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/identity_single_charge_test.go
-// version: 0.1.0
 // guid: 4b9c7e12-8d35-4a60-b1f7-2e6a0c93d584
-// last-edited: 2026-11-21
 
 package abs_test
 

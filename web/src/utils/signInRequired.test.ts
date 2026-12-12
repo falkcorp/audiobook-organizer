@@ -1,7 +1,5 @@
 // file: web/src/utils/signInRequired.test.ts
-// version: 0.1.0
 // guid: 1dee76d4-9dfc-4a05-996e-4c4d09e2d03a
-// last-edited: 2026-11-22
 
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../services/apiError';

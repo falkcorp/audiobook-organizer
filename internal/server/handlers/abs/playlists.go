@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/playlists.go
-// version: 1.5.3
 // guid: c41e97b2-0d85-4f36-a7e9-1b620c8ad573
-// last-edited: 2026-11-09
 
 package abs
 

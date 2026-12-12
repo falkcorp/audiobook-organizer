@@ -1,7 +1,5 @@
 // file: internal/masterlist/collapse.go
-// version: 1.2.0
 // guid: c98332e8-00a2-48b9-b729-87f0dbd569f2
-// last-edited: 2026-10-24
 
 package masterlist
 

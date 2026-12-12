@@ -1,7 +1,5 @@
 // file: internal/organizer/dataloss_fix_test.go
-// version: 1.4.1
 // guid: ff38c140-155a-4c69-b3ea-b350a8503066
-// last-edited: 2026-10-10
 
 package organizer
 

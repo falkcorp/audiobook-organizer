@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/cleanup_series_refcount_test.go
-// version: 1.8.0
 // guid: 2f871254-fb7f-475b-a668-ec240f1b0ef3
-// last-edited: 2026-11-18
 
 package jobs
 

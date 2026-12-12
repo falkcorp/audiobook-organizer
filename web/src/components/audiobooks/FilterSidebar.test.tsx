@@ -1,5 +1,4 @@
 // file: web/src/components/audiobooks/FilterSidebar.test.tsx
-// version: 1.0.1
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, within } from '@testing-library/react';

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/useBooksRowActions.tsx
-// version: 0.1.0
 // guid: 2f6b0d84-3e19-4a57-9c82-b1d7e5a0c346
-// last-edited: 2026-11-21
 
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router';

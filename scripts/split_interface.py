@@ -1,7 +1,5 @@
 # file: scripts/split_interface.py
-# version: 1.0.2
 # guid: 9c4d2e81-73af-4b06-8d59-1e2f6a80b7c3
-# last-edited: 2026-11-09
 #
 # Splits one wide Go interface into several focused ones, retaining the original
 # name as their composition so the method set is byte-identical and no consumer

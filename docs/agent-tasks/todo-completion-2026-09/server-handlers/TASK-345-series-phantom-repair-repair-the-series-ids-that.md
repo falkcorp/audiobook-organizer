@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server-handlers/TASK-345-series-phantom-repair-repair-the-series-ids-that.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7722ebe8-c985-5133-8d4a-f984bd401dbf -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-345 — SERIES-PHANTOM-REPAIR — Repair the series IDs that are ALREADY phantom (TODO.md:2872)
 

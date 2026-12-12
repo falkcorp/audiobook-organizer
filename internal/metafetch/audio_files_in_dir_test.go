@@ -1,7 +1,5 @@
 // file: internal/metafetch/audio_files_in_dir_test.go
-// version: 1.1.1
 // guid: aead375c-cb1f-492f-893a-1fbd5d6ae32a
-// last-edited: 2026-09-02
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: internal/server/server_isolation_test.go
-// version: 1.0.1
 // guid: 9d2e7b41-3c5a-4f08-ab6e-1c4d70f95a2b
-// last-edited: 2026-12-12
 
 package server
 

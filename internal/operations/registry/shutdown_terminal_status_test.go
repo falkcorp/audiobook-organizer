@@ -1,7 +1,5 @@
 // file: internal/operations/registry/shutdown_terminal_status_test.go
-// version: 1.0.0
 // guid: 9d4b1e07-5c62-4a38-b0f7-2e91a6c3d5b8
-// last-edited: 2026-08-23
 
 package registry_test
 

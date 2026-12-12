@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_path_link_head_test.go
-// version: 1.0.0
 // guid: c6b152b2-ec45-4462-86ed-06f99ca6622e
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/rbac.vectors.test.ts
-// version: 0.1.0
 // guid: 4e8b1d62-9c05-4a37-b1f6-7d3a5c0e8f29
-// last-edited: 2026-11-20
 
 // 05-rbac §4.10 and the "UI hints" row of §4.10's table: the shell's covers()
 // is run against the matching vectors Go's TestChecker_MatchVectors runs

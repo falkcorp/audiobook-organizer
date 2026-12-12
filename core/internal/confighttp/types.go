@@ -1,7 +1,5 @@
 // file: core/internal/confighttp/types.go
-// version: 1.0.0
 // guid: 13d07bdf-ad17-4938-8662-60b0bdcf535e
-// last-edited: 2026-11-10
 
 package confighttp
 

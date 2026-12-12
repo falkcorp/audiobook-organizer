@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/stagedMetadataApply.test.ts
-// version: 1.0.0
 // guid: 7e2d5a90-3c41-4b8f-9a16-d0c4f2b8e731
-// last-edited: 2026-10-06
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { MetadataCandidate, OperationV2 } from '../../services/api';

@@ -1,7 +1,5 @@
 // file: internal/books/store/facets_memdb_parity_test.go
-// version: 1.0.1
 // guid: 6d3f8a1b-2c9e-4b57-a6d0-9e4c1f7b3a82
-// last-edited: 2026-11-09
 
 package store
 

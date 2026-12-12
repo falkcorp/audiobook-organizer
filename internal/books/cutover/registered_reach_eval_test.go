@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_reach_eval_test.go
-// version: 0.4.1
 // guid: 9d4b7e21-5a63-4c18-b0f7-2e8c1a6d3f95
-// last-edited: 2026-12-07
 
 package cutover_test
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/effective_test.go
-// version: 1.0.0
 // guid: 7c1e4a90-3b52-4d68-8f0a-5e92b1c7d304
-// last-edited: 2026-11-19
 
 package m6_test
 

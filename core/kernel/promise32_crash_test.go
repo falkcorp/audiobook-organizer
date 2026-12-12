@@ -1,7 +1,5 @@
 // file: core/kernel/promise32_crash_test.go
-// version: 0.1.0
 // guid: 8e41b7d3-2c06-4a59-b1f8-5d93e7a04c26
-// last-edited: 2026-11-28
 
 package kernel
 

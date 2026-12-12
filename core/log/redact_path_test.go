@@ -1,7 +1,5 @@
 // file: core/log/redact_path_test.go
-// version: 1.6.2
 // guid: 232b593d-cfbd-4e4f-9898-8ff6d47e5768
-// last-edited: 2026-11-07
 
 package log
 

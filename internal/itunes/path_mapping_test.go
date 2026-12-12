@@ -1,5 +1,4 @@
 // file: internal/itunes/path_mapping_test.go
-// version: 1.0.0
 // guid: b3c4d5e6-f7a8-9012-bcde-f34567890abc
 
 package itunes

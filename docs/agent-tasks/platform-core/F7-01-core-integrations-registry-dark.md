@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F7-01-core-integrations-registry-dark.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: bc446db6-50ca-4aa7-a750-2bcc30316a89 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F7-01 — Core integrations registry, dark: the one registry for integration instances, InstanceStore native over c/integrations/instances/, integrations.Importer, integrationstest, origin binding and the operator overlay
 

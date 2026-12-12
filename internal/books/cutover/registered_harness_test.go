@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_harness_test.go
-// version: 0.1.0
 // guid: 21892659-f06e-47a5-be7c-c4352e5a1d93
-// last-edited: 2026-11-22
 
 package cutover_test
 

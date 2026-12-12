@@ -1,7 +1,5 @@
 // file: web/src/test/coreRuns.ts
-// version: 1.0.0
 // guid: 5e2b9c47-1a63-4f8d-8b07-c4d93e6a2f18
-// last-edited: 2026-12-06
 
 // Test helpers for code that reads runs from core's task routes
 // (/api/core/v1/tasks) through services/coreTasks. A test written against the

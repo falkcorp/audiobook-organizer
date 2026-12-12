@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/register.go
-// version: 1.5.5
 // guid: 1a0a0218-f81b-4d79-8713-5286333bbe3f
-// last-edited: 2026-12-06
 
 // Service registry registration for the dedup UOS plugin (W5/W7).
 //

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/malformed_body_test.go
-// version: 1.1.1
 // guid: 8c4f0b62-19ae-4d37-95e1-7f2a6d0c3b84
-// last-edited: 2026-10-11
 
 package deduphandler_test
 

@@ -1,7 +1,5 @@
 // file: core/examples/hello/hello_test.go
-// version: 1.1.0
 // guid: 9824ef03-77bf-470b-bc4d-e48e03ef10d5
-// last-edited: 2026-12-06
 
 package hello_test
 

@@ -1,7 +1,5 @@
 // file: internal/metafetch/rename_decision.go
-// version: 1.0.0
 // guid: 6d1f8a42-3c97-4e05-b2a8-91f40c7de563
-// last-edited: 2026-12-04
 
 package metafetch
 

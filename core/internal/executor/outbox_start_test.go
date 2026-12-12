@@ -1,7 +1,5 @@
 // file: core/internal/executor/outbox_start_test.go
-// version: 1.0.1
 // guid: 7d2c4e19-3a85-4b60-9f1e-c58a0b6d2e73
-// last-edited: 2026-12-07
 
 package executor
 

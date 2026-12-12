@@ -1,7 +1,5 @@
 # file: .github/workflows/go-cache-closed-pr-sweep.yml
-# version: 1.0.0
 # guid: 4b8e2f70-c6d1-4a93-9e5b-1f7a3c2d8e06
-# last-edited: 2026-11-28
 
 # One-time sweep, dispatched by hand: delete every Actions cache on the merge
 # ref of a pull request that is already closed. go-cache-pr-cleanup.yml does

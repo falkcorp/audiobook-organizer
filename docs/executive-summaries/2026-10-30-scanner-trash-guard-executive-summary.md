@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-scanner-trash-guard-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 76c36b08-b7a9-47dd-8192-301de0294df7 -->
-<!-- last-edited: 2026-10-30 -->
 
 # A library scan can no longer pull a deleted book out of the trash
 

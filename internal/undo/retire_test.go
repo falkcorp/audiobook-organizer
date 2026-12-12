@@ -1,7 +1,5 @@
 // file: internal/undo/retire_test.go
-// version: 1.2.5
 // guid: 54f67c90-9235-45fd-b826-66a6f3be19d9
-// last-edited: 2026-11-09
 
 package undo
 

@@ -1,7 +1,5 @@
 // file: internal/metadata/folder_cover.go
-// version: 1.0.0
 // guid: c18e7570-8f96-470e-afc2-20b0dfa98ddf
-// last-edited: 2026-09-26
 
 package metadata
 

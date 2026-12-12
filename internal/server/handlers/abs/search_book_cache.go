@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/search_book_cache.go
-// version: 2.0.1
 // guid: 1aad78ca-65d9-4c69-8875-323ce8dd1196
-// last-edited: 2026-11-09
 
 package abs
 

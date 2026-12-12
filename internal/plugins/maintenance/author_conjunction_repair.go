@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_conjunction_repair.go
-// version: 1.15.2
 // guid: 2f8a41c6-9d73-4e05-b18a-6c4f2e93d70b
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/user_playlist_retry.go
-// version: 1.0.1
 // guid: a111a79d-270a-4d7a-8ef0-2e4778526e05
-// last-edited: 2026-11-09
 
 package store
 

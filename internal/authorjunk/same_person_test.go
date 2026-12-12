@@ -1,7 +1,5 @@
 // file: internal/authorjunk/same_person_test.go
-// version: 1.0.0
 // guid: bef40212-5d83-4e21-9ccb-71aa48d11cec
-// last-edited: 2026-09-29
 
 package authorjunk
 

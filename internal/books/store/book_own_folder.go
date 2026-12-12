@@ -1,7 +1,5 @@
 // file: internal/books/store/book_own_folder.go
-// version: 3.5.2
 // guid: 83d7e159-50f7-47e5-8303-8d8212c3bd8e
-// last-edited: 2026-11-09
 
 package store
 

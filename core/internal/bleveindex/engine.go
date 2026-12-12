@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/engine.go
-// version: 1.0.4
 // guid: 6c4bafa3-bd6e-4dbf-ae86-9a3f5c8eadd4
-// last-edited: 2026-12-12
 
 // Package bleveindex implements storage/index on bleve's scorch backend
 // (05-storage §5S.3.8). One Engine serves every module's indexes: it opens

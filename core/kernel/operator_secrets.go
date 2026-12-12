@@ -1,7 +1,5 @@
 // file: core/kernel/operator_secrets.go
-// version: 1.0.0
 // guid: c4d9a0e7-61b2-4f58-8a3d-5e7f12b09c64
-// last-edited: 2026-11-19
 
 package kernel
 

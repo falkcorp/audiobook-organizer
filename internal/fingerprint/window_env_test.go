@@ -1,7 +1,5 @@
 // file: internal/fingerprint/window_env_test.go
-// version: 1.0.0
 // guid: 3b1f6d0e-2a7c-4e59-8f1d-6c0b9a4e7d21
-// last-edited: 2026-09-19
 
 package fingerprint
 

@@ -1,7 +1,5 @@
 // file: web/src/stores/useLibraryCache.test.ts
-// version: 1.0.0
 // guid: c3d4e5f6-a7b8-49c0-8d1e-2f3a4b5c6d7e
-// last-edited: 2026-07-03
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useLibraryCache } from './useLibraryCache';

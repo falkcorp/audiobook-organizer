@@ -1,7 +1,5 @@
 // file: internal/books/store/review_apply_outcome.go
-// version: 1.0.1
 // guid: 5c1e8b7a-3d92-4f60-a4b8-2e7d90c6f315
-// last-edited: 2026-11-09
 
 package store
 

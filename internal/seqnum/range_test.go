@@ -1,7 +1,5 @@
 // file: internal/seqnum/range_test.go
-// version: 1.4.1
 // guid: 7b2d9e41-5a63-4c08-b1f7-d4e08a36c915
-// last-edited: 2026-11-17
 
 package seqnum
 

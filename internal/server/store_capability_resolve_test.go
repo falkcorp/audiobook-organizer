@@ -1,7 +1,5 @@
 // file: internal/server/store_capability_resolve_test.go
-// version: 2.4.1
 // guid: 2c7f4b18-6e93-4a52-9d81-5f0a3b6c8e27
-// last-edited: 2026-11-09
 
 package server
 

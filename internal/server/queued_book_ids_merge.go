@@ -1,7 +1,5 @@
 // file: internal/server/queued_book_ids_merge.go
-// version: 1.1.0
 // guid: f48d0f0d-f4dd-44ed-b70c-f3c21c2ce63e
-// last-edited: 2026-09-09
 
 package server
 

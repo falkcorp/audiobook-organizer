@@ -1,7 +1,5 @@
 // file: internal/server/file_work_seams.go
-// version: 1.0.1
 // guid: 38879fed-3d78-4eb6-a109-a6d40cb43d9c
-// last-edited: 2026-11-18
 
 package server
 

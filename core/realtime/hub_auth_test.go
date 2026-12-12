@@ -1,7 +1,5 @@
 // file: core/realtime/hub_auth_test.go
-// version: 1.0.2
 // guid: 7f3a1d52-0e84-4c36-b9a7-2d1c5e6f8a40
-// last-edited: 2026-11-12
 
 package realtime_test
 

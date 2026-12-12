@@ -1,7 +1,5 @@
 // file: internal/operations/registry/metrics_otel_test.go
-// version: 1.2.2
 // guid: 4d7c1e92-a3b8-4f06-8c5d-9e2f0b61a7d3
-// last-edited: 2026-11-07
 
 package registry_test
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/path_update_retry_test.go
-// version: 1.0.0
 // guid: c7e2a9d4-3f61-4b08-8d95-6a1b0e4f7c23
-// last-edited: 2026-12-08
 
 package deluge
 

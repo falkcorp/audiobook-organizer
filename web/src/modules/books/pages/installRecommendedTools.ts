@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/installRecommendedTools.ts
-// version: 0.1.0
 // guid: 45dcce3a-0609-4fc7-bc44-6020695e5221
-// last-edited: 2026-11-21
 
 // The first-run wizard's "Install recommended tools" choice: fpcalc (fingerprinting, ~2 MB) and
 // Ollama (local AI, ~5 GB), each through POST /api/v1/tools/:name/install. That route downloads

@@ -1,7 +1,5 @@
 // file: internal/scheduler/cadence_golden_test.go
-// version: 1.0.0
 // guid: 3b6e1d52-8f47-4c09-b2a1-5d7c90e4f813
-// last-edited: 2026-10-17
 
 package scheduler
 

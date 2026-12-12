@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/bridge_sites_helpers_test.go
-// version: 0.1.0
 // guid: 372d4949-1cff-4ae1-b835-899dc1f1928c
-// last-edited: 2026-11-21
 
 package abs_test
 

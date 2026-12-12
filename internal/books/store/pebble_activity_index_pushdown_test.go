@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_index_pushdown_test.go
-// version: 1.2.2
 // guid: 2e9eb1e1-29af-4a5d-8cd9-2be21b5aad0c
-// last-edited: 2026-11-09
 
 // Package database — differential suite for the activity secondary-index limit
 // pushdown.

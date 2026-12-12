@@ -1,7 +1,5 @@
 // file: internal/aidispatch/inflight.go
-// version: 1.1.0
 // guid: 78ddb327-a1f6-4c52-bcce-bd87a4eaf13c
-// last-edited: 2026-09-19
 
 package aidispatch
 

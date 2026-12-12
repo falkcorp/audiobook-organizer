@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/kinds_link_test.go
-// version: 1.0.1
 // guid: 8e41b7c2-d5a9-4f13-b0c7-62a9e3d1f584
-// last-edited: 2026-12-06
 
 package deluge
 

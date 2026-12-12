@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_warmup_close_test.go
-// version: 1.0.3
 // guid: 6b3a1e9c-2f47-4d80-9a15-7c0e8b2d4f63
-// last-edited: 2026-11-09
 
 package store
 

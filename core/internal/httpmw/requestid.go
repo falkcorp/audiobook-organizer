@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/requestid.go
-// version: 1.0.0
 // guid: 35d59a5d-d0ce-4ad4-83ef-dc0cf6d156e1
-// last-edited: 2026-11-08
 
 package httpmw
 

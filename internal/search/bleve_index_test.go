@@ -1,7 +1,5 @@
 // file: internal/search/bleve_index_test.go
-// version: 1.2.1
 // guid: 8e2c4a1d-5b9f-4f70-a7d6-2f8e0c1b9a58
-// last-edited: 2026-10-26
 
 package search
 

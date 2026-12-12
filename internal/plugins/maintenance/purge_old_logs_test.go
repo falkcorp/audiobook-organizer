@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/purge_old_logs_test.go
-// version: 1.1.0
 // guid: 8a4f2c61-3d95-4b07-b6e8-1c9d7e05a3f4
-// last-edited: 2026-10-11
 
 package maintenance
 

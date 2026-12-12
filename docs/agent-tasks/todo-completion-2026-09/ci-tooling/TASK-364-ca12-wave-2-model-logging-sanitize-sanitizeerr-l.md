@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/ci-tooling/TASK-364-ca12-wave-2-model-logging-sanitize-sanitizeerr-l.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: db49a4c1-474d-5299-9098-c72aa1a052a7 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-364 — CA12 wave 2: model `logging.Sanitize`/`SanitizeErr`/`logger.sanitizeLogLine` as CodeQL log-injection (TODO.md:10432)
 

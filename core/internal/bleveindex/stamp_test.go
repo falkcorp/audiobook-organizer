@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/stamp_test.go
-// version: 0.1.0
 // guid: 1a7f3e92-c6d4-4b85-9f20-e8b5a3c71d46
-// last-edited: 2026-11-20
 
 package bleveindex
 

@@ -1,7 +1,5 @@
 // file: core/auth/templogin.go
-// version: 1.2.2
 // guid: 224ca491-2171-423a-bce4-a4654be50c1f
-// last-edited: 2026-12-12
 
 package auth
 

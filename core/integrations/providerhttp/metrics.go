@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/metrics.go
-// version: 1.0.0
 // guid: 9ac78000-2f21-4fac-a376-94653cead7fa
-// last-edited: 2026-11-11
 
 package providerhttp
 

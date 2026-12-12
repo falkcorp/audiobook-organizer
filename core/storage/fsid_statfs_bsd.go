@@ -1,7 +1,5 @@
 // file: core/storage/fsid_statfs_bsd.go
-// version: 1.0.0
 // guid: b5fe76a8-2219-4fce-8b63-cc7f9dd06f9f
-// last-edited: 2026-11-08
 
 //go:build darwin || freebsd || dragonfly
 

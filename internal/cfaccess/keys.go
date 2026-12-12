@@ -1,7 +1,5 @@
 // file: internal/cfaccess/keys.go
-// version: 2.0.0
 // guid: a8ab6f51-1da4-415a-9525-30b4f5565694
-// last-edited: 2026-11-11
 
 package cfaccess
 

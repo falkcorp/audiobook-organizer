@@ -1,7 +1,5 @@
 // file: internal/server/operation_text_redact.go
-// version: 1.0.1
 // guid: 7c2d9e41-0b86-4a35-9f13-e8a5b6d1c704
-// last-edited: 2026-11-09
 
 package server
 

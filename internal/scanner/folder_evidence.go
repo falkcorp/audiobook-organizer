@@ -1,7 +1,5 @@
 // file: internal/scanner/folder_evidence.go
-// version: 1.2.0
 // guid: b4e4e76d-6d71-4a99-91b9-7b9725a1268a
-// last-edited: 2026-10-06
 //
 // Person and series evidence for the folder parse.
 

@@ -1,7 +1,5 @@
 // file: core/kernel/updater_test.go
-// version: 0.1.0
 // guid: 0717c1ca-d3a0-4377-8d98-64f0fe175dd7
-// last-edited: 2026-11-22
 
 package kernel
 

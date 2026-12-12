@@ -1,7 +1,5 @@
 // file: web/src/pages/Settings.factoryReset.test.tsx
-// version: 1.0.0
 // guid: bce8e8e3-e6b5-4fcb-be91-709f898b3372
-// last-edited: 2026-11-08
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';

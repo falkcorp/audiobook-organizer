@@ -1,7 +1,5 @@
 // file: core/archtest/guards/testdata/outboxcalls/fail/fail.go
-// version: 1.0.0
 // guid: c7a2e9b4-1d58-4630-8f4b-6e0d3a9c5b17
-// last-edited: 2026-11-28
 
 // Package fail starts a run from an outbox handler the way a ConsumeIntoTask
 // consumer's own startRun does, from outside it.

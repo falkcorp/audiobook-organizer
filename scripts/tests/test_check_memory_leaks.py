@@ -1,7 +1,5 @@
 # file: scripts/tests/test_check_memory_leaks.py
-# version: 1.0.0
 # guid: 3f7c2a91-6d4e-4b8a-9c15-e2a07b5d4c63
-# last-edited: 2026-10-11
 """Tests for scripts/check-memory-leaks.py's untracked-timer heuristic."""
 
 import importlib.util

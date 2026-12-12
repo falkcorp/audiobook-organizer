@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-109-parse-deluge-torrent-release-names-into-structur.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: f698242b-d514-4731-9c3c-935f52147b3a -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-109 — Parse Deluge torrent release names into structured candidate metadata (author/series/volume/narrator/edition/year) as a scored candidate for the existing matcher (TODO.md L8707)
 

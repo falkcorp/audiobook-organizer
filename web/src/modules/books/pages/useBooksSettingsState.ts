@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/useBooksSettingsState.ts
-// version: 0.1.0
 // guid: c74aed84-d8cc-4d1f-a927-f141f3bc829f
-// last-edited: 2026-11-21
 
 // All of the Settings page's state, loading, saving and handlers, moved verbatim out of
 // pages/Settings.tsx so the shell frame holds none of it. Offered to the panels, the

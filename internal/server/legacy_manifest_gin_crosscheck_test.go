@@ -1,7 +1,5 @@
 // file: internal/server/legacy_manifest_gin_crosscheck_test.go
-// version: 0.1.0
 // guid: 9d4e7a20-3c1b-4a85-b6f2-8e0d5c7a1f34
-// last-edited: 2026-11-22
 
 package server_test
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_fingerprint.go
-// version: 1.2.1
 // guid: d1e2f3g4-h5i6-7890-jkml-no1234567890
-// last-edited: 2026-11-09
 
 package store
 

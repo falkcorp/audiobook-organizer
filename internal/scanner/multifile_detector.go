@@ -1,7 +1,5 @@
 // file: internal/scanner/multifile_detector.go
-// version: 1.3.0
 // guid: 7a3e4c8b-1d2f-4a5b-9c6d-8e0f1a2b3c4d
-// last-edited: 2026-08-24
 
 // Package scanner — multi-file audiobook detection.
 //

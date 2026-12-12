@@ -1,7 +1,5 @@
 // file: internal/books/store/review_pending_delete.go
-// version: 1.1.1
 // guid: a067e38f-ed88-4e38-87ce-5f53cb6a8fdf
-// last-edited: 2026-11-09
 
 package store
 

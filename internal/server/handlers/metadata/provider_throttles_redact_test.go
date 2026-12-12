@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/provider_throttles_redact_test.go
-// version: 1.0.1
 // guid: ee4330fb-fd4d-4ee7-9082-c3192500d1f6
-// last-edited: 2026-10-30
 
 package metadatahandler
 

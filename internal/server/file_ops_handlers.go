@@ -1,5 +1,4 @@
 // file: internal/server/file_ops_handlers.go
-// version: 2.1.0
 // guid: 5a2e0c6b-1d4f-4a9e-9c3b-6f1a2d7e8b01
 //
 // HTTP handlers for in-flight file I/O operations. Exposes the

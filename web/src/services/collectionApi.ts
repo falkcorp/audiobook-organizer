@@ -1,7 +1,5 @@
 // file: web/src/services/collectionApi.ts
-// version: 1.2.1
 // guid: 36e44f0d-8a86-4830-8fd9-c0a4fbabc018
-// last-edited: 2026-10-26
 
 import { apiFetch } from '../utils/apiFetch';
 

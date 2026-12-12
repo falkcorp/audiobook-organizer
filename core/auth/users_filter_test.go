@@ -1,7 +1,5 @@
 // file: core/auth/users_filter_test.go
-// version: 1.0.0
 // guid: 7a3ebb7b-d64b-42ae-9dcc-313ff47c1bf2
-// last-edited: 2026-11-28
 
 package auth_test
 

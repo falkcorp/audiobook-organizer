@@ -1,7 +1,5 @@
 // file: tools/deadcode/surface/main_test.go
-// version: 1.0.0
 // guid: b84d2f61-0a37-4c95-8e1d-6f9c3a7e5120
-// last-edited: 2026-11-07
 
 package main
 

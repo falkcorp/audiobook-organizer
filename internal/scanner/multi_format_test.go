@@ -1,7 +1,5 @@
 // file: internal/scanner/multi_format_test.go
-// version: 1.1.2
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-12-12
 
 package scanner
 

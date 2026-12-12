@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/database/README.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: eb72dde0-73f3-422b-9dfc-562dd6405d0e -->
-<!-- last-edited: 2026-09-10 -->
 
 # Workstream — database (todo-completion-2026-09)
 

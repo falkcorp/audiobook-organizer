@@ -1,7 +1,5 @@
 // file: internal/transcribe/workerid_test.go
-// version: 1.8.4
 // guid: f008da3b-b827-4ee4-b116-679d66568c3c
-// last-edited: 2026-10-28
 
 package transcribe
 

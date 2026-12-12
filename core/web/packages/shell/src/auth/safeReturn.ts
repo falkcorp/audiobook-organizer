@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/auth/safeReturn.ts
-// version: 0.1.0
 // guid: d3a74e47-d146-4933-95a8-0971ee4efb79
-// last-edited: 2026-11-20
 
 /** A return path longer than this is refused, not truncated (core's oidc.SanitizeReturn uses the same bound). */
 const MAX_RETURN_LEN = 512;

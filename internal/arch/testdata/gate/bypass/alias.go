@@ -1,7 +1,5 @@
 // file: internal/arch/testdata/gate/bypass/alias.go
-// version: 1.0.0
 // guid: 91b4d6e2-07a3-4c58-b6f1-2d3e8a5c7b40
-// last-edited: 2026-11-28
 
 package bypass
 

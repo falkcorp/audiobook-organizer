@@ -1,6 +1,4 @@
 // file: internal/importer/register.go
-// version: 1.1.1
-// last-edited: 2026-11-08
 
 package importer
 

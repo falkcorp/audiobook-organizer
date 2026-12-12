@@ -1,7 +1,5 @@
 // file: core/integrations/download/download.go
-// version: 1.0.1
 // guid: 5f1c9b0e-6a42-4d3b-8c71-2e9a4b7d0c15
-// last-edited: 2026-12-12
 
 // Package download is the media-neutral download-client contract
 // (05-download): the normalized item state machine, the Client every adapter

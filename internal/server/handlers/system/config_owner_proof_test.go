@@ -1,7 +1,5 @@
 // file: internal/server/handlers/system/config_owner_proof_test.go
-// version: 1.0.0
 // guid: 4a7c1e95-b028-4d36-9f5a-e1d8c3b60a27
-// last-edited: 2026-11-29
 
 package system_test
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/review/applycap_test.go
-// version: 1.1.1
 // guid: d7a4c1e8-3b6f-4d29-a5e1-8c0f2b7d4a96
-// last-edited: 2026-11-09
 
 package reviewhandler_test
 

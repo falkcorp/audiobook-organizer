@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-10-dedup-label-quality-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 567c170c-43c5-4d3b-8074-e2cf4afedae0 -->
-<!-- last-edited: 2026-07-10 -->
 
 # Dedup Label-Quality & Training/Refinement Loop — Design Spec
 

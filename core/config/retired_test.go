@@ -1,7 +1,5 @@
 // file: core/config/retired_test.go
-// version: 1.0.2
 // guid: c9512284-cfd6-44bd-a433-5161ae2a9d20
-// last-edited: 2026-12-12
 
 package config_test
 

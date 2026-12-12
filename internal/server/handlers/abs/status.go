@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/status.go
-// version: 1.0.0
 // guid: 5d13a840-7f26-4b91-8c05-2e97b6d1fa38
-// last-edited: 2026-07-30
 
 package abs
 

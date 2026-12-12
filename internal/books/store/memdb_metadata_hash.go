@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_metadata_hash.go
-// version: 1.1.2
 // guid: 5b8e0f3a-2c71-4d96-b0e4-7a19c3d52e84
-// last-edited: 2026-11-09
 
 package store
 

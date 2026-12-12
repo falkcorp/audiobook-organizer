@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/find_spurious_stranded_book_rows.py
-# version: 1.2.1
 # guid: 7c90e537-566f-4c72-ae73-033055c31c4a
-# last-edited: 2026-10-20
 """REPORT-ONLY scan for Book rows the .tmp-rename path-construction bug may
 have spuriously created (TODO.md: "Investigate book rows affected as a side
 effect").

@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/client.go
-// version: 1.2.1
 // guid: 435ee04d-8b14-43d6-9462-be6a491eb852
-// last-edited: 2026-11-11
 
 package providerhttp
 

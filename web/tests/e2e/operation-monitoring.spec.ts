@@ -1,7 +1,5 @@
 // file: web/tests/e2e/operation-monitoring.spec.ts
-// version: 3.4.0
 // guid: 9845a5f8-e3e4-472f-ae99-2723b6163aae
-// last-edited: 2026-12-06
 
 // The standalone Operations page this spec was written against was deleted in
 // afe18e8f ("unified Activity page with pinned ops, compound filters, source

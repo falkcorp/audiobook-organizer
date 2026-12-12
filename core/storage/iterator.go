@@ -1,7 +1,5 @@
 // file: core/storage/iterator.go
-// version: 1.0.1
 // guid: c2ad05d0-dbee-4feb-9f79-5b43cf95dcd3
-// last-edited: 2026-11-11
 
 package storage
 

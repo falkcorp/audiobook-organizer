@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/rescore_labeled_examples.go
-// version: 1.3.2
 // guid: 3e9c1a70-5d84-4b62-8f01-6a2d7c0e9b53
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.rescore-labeled-examples.
 //

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/scan_standdown_native_test.go
-// version: 0.1.0
 // guid: c41e7a96-2d58-4b03-9f6e-8a15d7b3e024
-// last-edited: 2026-11-22
 
 package maintenance
 

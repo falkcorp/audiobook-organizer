@@ -1,7 +1,5 @@
 // file: internal/server/pipeline_integration_test.go
-// version: 1.1.4
 // guid: b1c2d3e4-f5a6-7890-abcd-ef1234567890
-// last-edited: 2026-11-17
 
 package server
 

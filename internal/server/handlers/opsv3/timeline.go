@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/timeline.go
-// version: 1.2.1
 // guid: a9a8ff32-bf89-4265-a016-59ee9e75d04e
-// last-edited: 2026-11-09
 
 package opsv3
 

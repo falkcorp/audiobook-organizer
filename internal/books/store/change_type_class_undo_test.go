@@ -1,7 +1,5 @@
 // file: internal/books/store/change_type_class_undo_test.go
-// version: 2.0.2
 // guid: 3f9c2d71-6a4e-4b8f-9e15-0d7a2c6b4e83
-// last-edited: 2026-11-09
 
 package store_test
 

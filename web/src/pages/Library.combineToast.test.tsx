@@ -1,7 +1,5 @@
 // file: web/src/pages/Library.combineToast.test.tsx
-// version: 1.2.2
 // guid: b7c3d543-d1c8-4e7a-8782-7a65d6d29167
-// last-edited: 2026-12-12
 
 /**
  * The Library "Combine into One Book" flow. The combine is a background

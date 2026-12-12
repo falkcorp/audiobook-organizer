@@ -1,7 +1,5 @@
 // file: core/auth/oidc/oidc.go
-// version: 1.0.0
 // guid: 20d8f08a-07b7-4234-9b8f-7fdbfeb0cf53
-// last-edited: 2026-11-11
 
 // Package oidc is core's generic OIDC and OAuth2 sign-in (05-authn §4.7):
 // providers configured as a list (an `oidc` kind discovered from its issuer, a

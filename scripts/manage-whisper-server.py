@@ -1,7 +1,5 @@
 # file: scripts/manage-whisper-server.py
-# version: 3.1.0
 # guid: f7a8b9c0-d1e2-3456-fabc-678901234567
-# last-edited: 2026-11-17
 #
 # /// script
 # requires-python = ">=3.11"

@@ -1,7 +1,5 @@
 // file: internal/metabatch/upgrade_sweep_test.go
-// version: 1.0.1
 // guid: 6b2e9d14-83c5-4a7f-9e01-d4f8a2c5b736
-// last-edited: 2026-09-28
 
 package metabatch
 

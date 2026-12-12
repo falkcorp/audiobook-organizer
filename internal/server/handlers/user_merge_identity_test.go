@@ -1,7 +1,5 @@
 // file: internal/server/handlers/user_merge_identity_test.go
-// version: 0.1.0
 // guid: c4e81a27-5b93-4d60-8f1a-7d2b6e90a3c5
-// last-edited: 2026-11-21
 
 package handlers_test
 

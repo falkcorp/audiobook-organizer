@@ -1,7 +1,5 @@
 // file: internal/operations/registry/continue_in_place.go
-// version: 1.1.0
 // guid: 79eb165b-27ea-402c-9107-49374f5ad3eb
-// last-edited: 2026-10-26
 
 package registry
 

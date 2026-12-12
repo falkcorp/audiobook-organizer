@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_probe_test.go
-// version: 0.1.1
 // guid: 3b8e51c4-7d20-4f69-a1c3-95e0d46b2a78
-// last-edited: 2026-12-02
 
 package cutover_test
 

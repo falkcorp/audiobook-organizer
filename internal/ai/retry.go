@@ -1,7 +1,5 @@
 // file: internal/ai/retry.go
-// version: 1.5.0
 // guid: f6a7b8c9-d0e1-2345-fabc-678901234567
-// last-edited: 2026-09-09
 
 // Package ai — shared retry helper for OpenAI / Ollama API calls.
 package ai

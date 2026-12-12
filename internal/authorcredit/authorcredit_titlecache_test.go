@@ -1,7 +1,5 @@
 // file: internal/authorcredit/authorcredit_titlecache_test.go
-// version: 1.1.0
 // guid: c1d7e4a2-5f83-4b19-8a60-3e92b7d0f154
-// last-edited: 2026-11-19
 
 package authorcredit
 

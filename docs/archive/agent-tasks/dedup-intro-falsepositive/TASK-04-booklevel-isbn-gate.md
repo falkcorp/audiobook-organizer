@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-intro-falsepositive/TASK-04-booklevel-isbn-gate.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e8f0a2b4-6182-4e0f-9a41-7c9d1e3f5071 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-04 — Book-level ISBN/ASIN gate before file match
 

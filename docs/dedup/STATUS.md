@@ -1,7 +1,5 @@
 <!-- file: docs/dedup/STATUS.md -->
-<!-- version: 1.4.1 -->
 <!-- guid: 09dc17af-0c96-4f15-bc27-e5f48edb9e74 -->
-<!-- last-edited: 2026-10-11 -->
 
 # Dedup — Status & Architecture (single source of truth)
 

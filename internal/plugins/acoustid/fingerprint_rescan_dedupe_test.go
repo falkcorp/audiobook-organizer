@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/fingerprint_rescan_dedupe_test.go
-// version: 1.0.1
 // guid: 716787ee-e16c-4fd5-b762-06f6cf8ce256
-// last-edited: 2026-12-06
 
 package acoustid
 

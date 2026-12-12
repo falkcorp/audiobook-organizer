@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-083-fix-or-verify-the-4-still-open-go-path-injection.md -->
-<!-- version: 2.3.0 -->
 <!-- guid: 99f20b4b-4382-5a58-a3e6-632f623edd5b -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-083 — Fix or verify the still-open go/path-injection findings (SEC-CODEQL-BACKLOG)
 

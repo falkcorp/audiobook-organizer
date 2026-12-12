@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/authority_build_test.go
-// version: 1.2.0
 // guid: 9e2d6a51-7c3b-4f18-a0e4-5b8c1d7f2a63
-// last-edited: 2026-11-13
 
 package maintenance
 

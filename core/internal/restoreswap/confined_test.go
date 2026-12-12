@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/confined_test.go
-// version: 1.0.0
 // guid: 3ebca9d2-9bb5-458b-bbb0-de88e94132a8
-// last-edited: 2026-11-08
 
 package restoreswap
 

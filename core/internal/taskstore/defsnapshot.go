@@ -1,7 +1,5 @@
 // file: core/internal/taskstore/defsnapshot.go
-// version: 1.0.0
 // guid: 5f1a9c37-8e24-4d60-b3a7-2c9d6e0f4a81
-// last-edited: 2026-11-28
 
 package taskstore
 

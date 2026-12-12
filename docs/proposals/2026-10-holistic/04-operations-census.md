@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/04-operations-census.md -->
-<!-- version: 1.3.2 -->
 <!-- guid: 3b8e1f52-6c4d-4a97-9e20-7d1c5a4f8b63 -->
-<!-- last-edited: 2026-10-14 -->
 
 # 04: Operations census, prune list and non-op jobs
 

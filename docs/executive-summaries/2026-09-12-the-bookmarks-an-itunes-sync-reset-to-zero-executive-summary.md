@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-12-the-bookmarks-an-itunes-sync-reset-to-zero-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 032eec6c-a1fb-4902-b19a-6bf2807e3e7c -->
-<!-- last-edited: 2026-09-12 -->
 
 # The bookmarks an iTunes sync reset to zero
 

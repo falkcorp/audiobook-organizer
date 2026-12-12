@@ -1,7 +1,5 @@
 // file: internal/merge/sync_follow_concurrent_test.go
-// version: 1.0.2
 // guid: df75ad6b-54e4-4a58-b5dd-4e07ec76fb2f
-// last-edited: 2026-11-09
 
 package merge
 

@@ -1,7 +1,5 @@
 // file: internal/auth/method_credentials_test.go
-// version: 1.0.0
 // guid: 5f1c8b3e-7a24-4d96-8e0b-c4a9d2f6b713
-// last-edited: 2026-10-07
 
 package auth
 

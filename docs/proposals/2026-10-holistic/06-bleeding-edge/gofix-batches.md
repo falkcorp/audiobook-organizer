@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/06-bleeding-edge/gofix-batches.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8b1d2f64-0a7e-4c39-9e55-6d2f0c7a1b38 -->
-<!-- last-edited: 2026-10-08 -->
 
 # go fix batch file lists (appendix to 06)
 

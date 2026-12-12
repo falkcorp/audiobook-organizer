@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/handler_test.go
-// version: 1.16.3
 // guid: 36cf7fbb-8b23-4edb-ad4b-079ab2bd6cf1
-// last-edited: 2026-11-09
 
 // Unit tests for the operations-domain HTTP handlers. Each public method has at
 // least one test; happy paths plus key branches (stale-op clear, pause-state

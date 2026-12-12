@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_prune_ctx_test.go
-// version: 1.0.3
 // guid: 91ca4695-f1b7-4b53-8d7e-8e460d059f2e
-// last-edited: 2026-11-09
 
 package store
 

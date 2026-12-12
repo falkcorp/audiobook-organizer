@@ -1,7 +1,5 @@
 // file: web/src/components/layout/operationsFormat.ts
-// version: 1.2.0
 // guid: 7e2d94a1-6b03-4c58-9f27-1a5e8c40b7d3
-// last-edited: 2026-11-21
 
 import { LEGACY_TYPE_DEFS, OPERATION_DEF_LABELS } from './operationLabels';
 

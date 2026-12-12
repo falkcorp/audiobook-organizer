@@ -1,7 +1,5 @@
 // file: internal/operations/registry/run_state_v3_resolve_test.go
-// version: 1.1.1
 // guid: 36be2604-c7f2-40f7-a227-ed84dcfb1b84
-// last-edited: 2026-11-09
 
 package registry_test
 

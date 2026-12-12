@@ -1,7 +1,5 @@
 // file: internal/books/store/iface_assert.go
-// version: 1.5.1
 // guid: 2b9b0aba-e44f-43f0-a40b-56de5e95ab8e
-// last-edited: 2026-11-09
 
 package store
 

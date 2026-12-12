@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/layout/shellOperations.tsx
-// version: 0.1.0
 // guid: 2a6d9f14-8e37-4c50-b1a3-f7c0e5d82b69
-// last-edited: 2026-11-21
 
 // The operations bell over the shell's own store (useOperationsStore) and core's
 // task-run states. A host mounts <OperationsStoreProvider> above it and supplies

@@ -1,7 +1,5 @@
 // file: core/internal/rbachttp/env_test.go
-// version: 1.0.0
 // guid: 4145811e-837f-44de-a19d-8a62d5929e1c
-// last-edited: 2026-11-10
 
 package rbachttp
 

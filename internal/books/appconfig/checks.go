@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/checks.go
-// version: 1.0.0
 // guid: 0d4f7a3b-5c18-4e92-a6b1-8e3c9f2d7a45
-// last-edited: 2026-11-20
 
 package appconfig
 

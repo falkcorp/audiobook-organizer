@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/F5-18-dropped-fields-decisions.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 2f6b8d41-7c93-4e05-b1a8-d49e3c70f5a2 -->
-<!-- last-edited: 2026-11-21 -->
 
 # F5-18f O20: what happens to each HEAD definition field the native kinds do not carry
 

@@ -1,7 +1,5 @@
 // file: internal/organizer/finalize_exclusive_test.go
-// version: 1.2.4
 // guid: 8b2e4f61-9d3a-4c07-b5e8-2f6a1c9d7e43
-// last-edited: 2026-11-09
 
 package organizer
 

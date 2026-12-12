@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repoint_unrecorded_renames_race_test.go
-// version: 1.0.2
 // guid: e2b7f094-3c61-4a8d-95f2-7d0a4e1c6b38
-// last-edited: 2026-12-12
 
 package maintenance
 

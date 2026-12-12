@@ -1,7 +1,5 @@
 # file: core/audit/testdata/series.golden
-# version: 1.0.0
 # guid: 5d2e8b7f-1c60-4a93-b4e8-7a9f0c3d6e12
-# last-edited: 2026-11-10
 #
 # The mediacore.audit scope's series (05-rbac §11): family<TAB>type<TAB>labels,
 # checked by metricstest.AssertSeries in TestAuditSeries_Golden. The families

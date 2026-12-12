@@ -1,7 +1,5 @@
 // file: core/module/resetplan.go
-// version: 1.0.0
 // guid: 403f7dd9-fea5-4e57-be9a-de05213b4002
-// last-edited: 2026-11-08
 
 package module
 

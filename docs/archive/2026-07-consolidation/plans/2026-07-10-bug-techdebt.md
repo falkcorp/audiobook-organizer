@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-bug-techdebt.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f466970b-8dce-4cd3-8a6b-a2fbcbb0074b -->
-<!-- last-edited: 2026-07-10 -->
 
 # Bug + Tech-Debt Cluster (INIT-9) Implementation Plan
 

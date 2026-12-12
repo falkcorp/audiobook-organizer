@@ -1,7 +1,5 @@
 // file: core/config/redact_test.go
-// version: 1.0.4
 // guid: 0d8e3a51-6b2f-4c97-a1e4-5f7b9c2d8e63
-// last-edited: 2026-11-10
 
 package config_test
 

@@ -1,7 +1,5 @@
 // file: core/auth/unmerge.go
-// version: 0.1.0
 // guid: c41e7d28-9b05-4f63-a8d2-6e13b7f09a54
-// last-edited: 2026-11-22
 
 package auth
 

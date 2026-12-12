@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-opchange-verify-resumable.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c2726287-669c-4366-bd24-957e0a05e5aa -->
-<!-- last-edited: 2026-10-30 -->
 
 # opchange_by_book ensure: a resumable, incremental verify (04-P7)
 

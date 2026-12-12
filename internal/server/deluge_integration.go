@@ -1,7 +1,5 @@
 // file: internal/server/deluge_integration.go
-// version: 2.3.2
 // guid: 1c9d0e8f-2a3b-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-12-12
 //
 // Deluge integration — HTTP handlers and thin shims.
 //

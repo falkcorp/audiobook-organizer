@@ -1,7 +1,5 @@
 // file: internal/books/store/user_directory_test.go
-// version: 1.0.0
 // guid: 02c85efc-420e-4fb5-a8de-161c1923a4c1
-// last-edited: 2026-11-28
 
 package store
 

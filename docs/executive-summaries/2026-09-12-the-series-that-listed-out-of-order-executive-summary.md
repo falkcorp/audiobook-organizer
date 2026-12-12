@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-12-the-series-that-listed-out-of-order-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 9e2d4c71-5a38-4b0f-8c16-d7a3e5f20b94 -->
-<!-- last-edited: 2026-09-12 -->
 
 # The series that listed out of order
 

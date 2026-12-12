@@ -1,7 +1,5 @@
 // file: internal/books/store/modify_book_credits_respecting_locks_test.go
-// version: 1.1.1
 // guid: a2b9f5f0-670e-43c5-97ac-93a397d042f6
-// last-edited: 2026-11-19
 
 package store
 

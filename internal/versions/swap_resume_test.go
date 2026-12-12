@@ -1,7 +1,5 @@
 // file: internal/versions/swap_resume_test.go
-// version: 1.1.1
 // guid: 3b7f0c5e-9a14-4d82-8e63-5c2a1f6d9b70
-// last-edited: 2026-11-09
 
 package versions
 

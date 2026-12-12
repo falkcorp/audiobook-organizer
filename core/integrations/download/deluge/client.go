@@ -1,7 +1,5 @@
 // file: core/integrations/download/deluge/client.go
-// version: 1.2.0
 // guid: c1a8d4f7-2e69-4b03-9d5a-7f3e6b0a1c82
-// last-edited: 2026-11-11
 
 package deluge
 

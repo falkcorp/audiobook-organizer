@@ -1,7 +1,5 @@
 // file: core/library/transfer.go
-// version: 1.4.0
 // guid: 534f60c5-c088-4e70-962c-8bcddbfafc71
-// last-edited: 2026-11-12
 
 package library
 

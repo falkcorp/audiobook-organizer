@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/manager.test.ts
-// version: 0.1.0
 // guid: 8a5d279a-05ae-4745-9d86-aeabb2aadaff
-// last-edited: 2026-11-19
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

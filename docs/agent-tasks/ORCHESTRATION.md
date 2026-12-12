@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ORCHESTRATION.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1c9d8e7f-3a2b-4c50-9e81-6f7a8b9c0d12 -->
-<!-- last-edited: 2026-06-28 -->
 
 # Orchestration — running many task-agents in parallel
 

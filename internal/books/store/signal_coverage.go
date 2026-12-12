@@ -1,7 +1,5 @@
 // file: internal/books/store/signal_coverage.go
-// version: 1.4.3
 // guid: 3933e507-6dbe-4a9c-be3f-fc3512d67d44
-// last-edited: 2026-11-09
 
 package store
 

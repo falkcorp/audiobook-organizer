@@ -1,7 +1,5 @@
 // file: core/internal/executor/progress_throttle_test.go
-// version: 0.1.0
 // guid: 5e2c7b1a-93d4-4f60-8a1b-c47d90e2f6b3
-// last-edited: 2026-11-22
 
 package executor
 

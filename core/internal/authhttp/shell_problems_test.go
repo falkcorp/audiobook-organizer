@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/shell_problems_test.go
-// version: 0.1.1
 // guid: b3c43ce1-9299-42ec-a519-8dee59c69613
-// last-edited: 2026-12-05
 
 package authhttp
 

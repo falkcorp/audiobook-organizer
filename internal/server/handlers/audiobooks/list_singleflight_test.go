@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/list_singleflight_test.go
-// version: 1.1.0
 // guid: c27e9a40-5b13-4d8f-9f61-0e4b7d2a3c86
-// last-edited: 2026-10-06
 
 package audiobookshandler_test
 

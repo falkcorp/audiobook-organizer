@@ -1,7 +1,5 @@
 // file: internal/arch/schedparity_tag_test.go
-// version: 0.1.1
 // guid: a3d70e5c-8f29-4b16-9c04-e1b6f2a8d537
-// last-edited: 2026-12-07
 
 package arch
 

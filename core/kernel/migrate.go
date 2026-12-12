@@ -1,7 +1,5 @@
 // file: core/kernel/migrate.go
-// version: 1.0.4
 // guid: 065a3401-6518-4976-9508-a0b36d3bcb96
-// last-edited: 2026-12-12
 
 package kernel
 

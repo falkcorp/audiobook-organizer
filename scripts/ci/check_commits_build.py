@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/check_commits_build.py
-# version: 1.2.0
 # guid: 7d26abe4-c5f0-4c24-b79b-29c26b8ed14f
-# last-edited: 2026-11-08
 """Every commit of a move PR builds, and every move is detectable (09 §9.2.1; MOD9-5).
 
 The repository merges by rebase, so each commit of a PR lands on ``main`` and is

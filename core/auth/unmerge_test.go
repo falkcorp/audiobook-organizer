@@ -1,7 +1,5 @@
 // file: core/auth/unmerge_test.go
-// version: 0.1.0
 // guid: 5a27c9e4-0d3b-4f81-b6a2-e18d7c4f3b90
-// last-edited: 2026-11-22
 
 package auth_test
 

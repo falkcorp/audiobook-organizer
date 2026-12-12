@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/src/operationInfo.ts
-// version: 1.0.0
 // guid: e0f83b90-329a-4501-b205-5e615e298f79
-// last-edited: 2026-11-08
 
 /**
  * One operation of an OpenAPI document, as the generator records it in

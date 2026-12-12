@@ -1,7 +1,5 @@
 // file: internal/arch/journal_direct_writers_test.go
-// version: 1.0.3
 // guid: 5b2f9a6e-1d84-4c37-a0e3-7c91d2f4b685
-// last-edited: 2026-11-19
 
 package arch
 

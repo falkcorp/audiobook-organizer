@@ -1,7 +1,5 @@
 // file: core/config/importer.go
-// version: 1.0.4
 // guid: 2c9586e1-b071-417e-a1e0-e58dc0945411
-// last-edited: 2026-11-11
 
 package config
 

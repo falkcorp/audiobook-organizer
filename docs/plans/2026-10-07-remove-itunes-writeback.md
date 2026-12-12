@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-07-remove-itunes-writeback.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: 7372ebf8-5194-48d4-af7b-3f85421f435f -->
-<!-- last-edited: 2026-10-07 -->
 
 # Remove iTunes write-back
 

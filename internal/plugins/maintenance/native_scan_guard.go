@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/native_scan_guard.go
-// version: 0.1.0
 // guid: 6c0e8b3a-d417-4e92-b5f8-3a1d9e72c604
-// last-edited: 2026-11-22
 
 package maintenance
 

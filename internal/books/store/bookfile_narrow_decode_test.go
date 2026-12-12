@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_narrow_decode_test.go
-// version: 1.0.2
 // guid: 9d3e5b71-6c42-4f08-b1a7-2e8c0f4d6a93
-// last-edited: 2026-11-09
 
 package store
 

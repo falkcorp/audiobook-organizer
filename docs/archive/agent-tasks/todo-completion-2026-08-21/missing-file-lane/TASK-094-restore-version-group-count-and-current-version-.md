@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-094-restore-version-group-count-and-current-version-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 31630b9f-033f-40a5-8577-1ff345774d79 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-094 — Restore version-group count and current-version marker on Book Detail (TODO.md L6252)
 

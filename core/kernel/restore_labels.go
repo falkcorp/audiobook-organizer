@@ -1,7 +1,5 @@
 // file: core/kernel/restore_labels.go
-// version: 0.1.0
 // guid: 2494f969-89ba-4b53-853e-11b195808649
-// last-edited: 2026-11-20
 
 package kernel
 

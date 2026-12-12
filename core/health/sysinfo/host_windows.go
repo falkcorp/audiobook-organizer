@@ -1,7 +1,5 @@
 // file: core/health/sysinfo/host_windows.go
-// version: 1.0.0
 // guid: b894eeaf-7bbd-4aa4-8cf1-b7109229cab1
-// last-edited: 2026-11-13
 
 //go:build windows
 

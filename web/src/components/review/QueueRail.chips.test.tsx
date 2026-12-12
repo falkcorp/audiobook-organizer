@@ -1,7 +1,5 @@
 // file: web/src/components/review/QueueRail.chips.test.tsx
-// version: 1.0.0
 // guid: 5e1c7a93-2b48-4d06-9f3a-c8d1e0a47b62
-// last-edited: 2026-11-29
 
 import type { ComponentProps } from 'react';
 import { render, screen } from '@testing-library/react';

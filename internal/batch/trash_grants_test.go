@@ -1,7 +1,5 @@
 // file: internal/batch/trash_grants_test.go
-// version: 1.3.2
 // guid: 22c685fe-e807-4213-a039-f8dece0f9456
-// last-edited: 2026-11-09
 
 package batch
 

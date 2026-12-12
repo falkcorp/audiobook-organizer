@@ -1,7 +1,5 @@
 // file: web/src/theme.contrast.test.ts
-// version: 2.1.0
 // guid: 7e3d1a95-4c62-4b08-9f71-6a2d5c0e8b34
-// last-edited: 2026-10-11
 
 import { describe, expect, it } from 'vitest';
 import { palettes } from './theme';

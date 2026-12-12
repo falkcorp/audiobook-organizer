@@ -1,7 +1,5 @@
 // file: web/src/lib/reviewKinds.ts
-// version: 1.0.0
 // guid: 7f3a1c9e-2d84-4b16-9a5f-6c0e8d2b4a71
-// last-edited: 2026-07-13
 
 // Human-readable labels for review-queue item Kinds. Single source of truth so
 // the queue page, banners, and any future producer UI stay in sync. Kinds not

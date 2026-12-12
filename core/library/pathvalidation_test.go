@@ -1,7 +1,5 @@
 // file: core/library/pathvalidation_test.go
-// version: 1.1.4
 // guid: 7b3d9f1e-2a6c-4f8d-8e0b-5c4a3b2d1e0f
-// last-edited: 2026-11-07
 
 package library_test
 

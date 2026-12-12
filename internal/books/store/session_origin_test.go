@@ -1,7 +1,5 @@
 // file: internal/books/store/session_origin_test.go
-// version: 1.0.2
 // guid: 3c8e1a57-4b92-4d06-a7f3-6e2b9d0c5f18
-// last-edited: 2026-11-09
 
 package store
 

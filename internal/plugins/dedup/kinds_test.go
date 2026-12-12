@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/kinds_test.go
-// version: 1.3.1
 // guid: 74d898af-e4c2-4b28-9fc7-5a2b749513d4
-// last-edited: 2026-12-06
 
 package dedup
 

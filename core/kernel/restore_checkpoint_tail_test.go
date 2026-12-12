@@ -1,7 +1,5 @@
 // file: core/kernel/restore_checkpoint_tail_test.go
-// version: 0.1.0
 // guid: 8d3a6f15-2e47-4b90-b1c8-5a07e9d4f263
-// last-edited: 2026-11-21
 
 package kernel
 

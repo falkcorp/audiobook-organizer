@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-162-reformat-metadata-tags-in-browse-by-tag-strip-pr.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 5aee0740-4a70-454a-84b6-297332154079 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-162 — Reformat metadata:* tags in Browse by Tag: strip prefix, 'key: value' spacing (TODO.md L1350)
 

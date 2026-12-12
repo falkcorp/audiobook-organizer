@@ -1,7 +1,5 @@
 // file: internal/server/wire_metadata_gone_test.go
-// version: 1.0.3
 // guid: 7e2c94d1-5b0a-4f38-9c6d-1a83f4e07b52
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_concurrency_test.go
-// version: 1.6.1
 // guid: 14d07753-3a82-4678-8982-e488eef8a7e3
-// last-edited: 2026-11-09
 
 package server
 

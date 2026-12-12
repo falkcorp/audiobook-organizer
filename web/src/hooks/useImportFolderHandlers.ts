@@ -1,7 +1,5 @@
 // file: web/src/hooks/useImportFolderHandlers.ts
-// version: 1.2.1
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-12-06
 
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import * as api from '../services/api';

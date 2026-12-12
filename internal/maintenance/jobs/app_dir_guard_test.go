@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/app_dir_guard_test.go
-// version: 1.3.3
 // guid: 5b0e47c9-a2d3-4816-9f74-0c63e8b1a5de
-// last-edited: 2026-12-12
 
 // Shared test helpers (noopReporter, blank jobs import) live in testhelpers_test.go.
 package jobs_test

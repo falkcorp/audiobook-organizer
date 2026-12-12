@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/UserMergeIdentity.test.tsx
-// version: 0.1.0
 // guid: 32ba3e51-3823-4e84-92e9-d98094bec2db
-// last-edited: 2026-11-22
 
 // F4-08 B10l-ui: the merge preview under core identity. Core owns sign-ins and
 // API keys, so books' two identity lists are empty; the page must say what core

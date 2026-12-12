@@ -1,7 +1,5 @@
 // file: web/tests/e2e/benchmark-review-lanes.spec.ts
-// version: 1.6.1
 // guid: e0d8440c-7578-4a92-9f69-4d05bae4b33e
-// last-edited: 2026-12-12
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { setupPhase2Interactive } from './utils/test-helpers';

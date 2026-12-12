@@ -1,7 +1,5 @@
 // file: core/web/eslint.config.mjs
-// version: 1.0.1
 // guid: 06dc7cb9-ae19-45b2-a0ec-f5b60f4c0727
-// last-edited: 2026-12-12
 
 import js from '@eslint/js';
 import globals from 'globals';

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_inmemory_serving_test.go
-// version: 1.0.0
 // guid: 3e8c51a7-9d24-4b6f-a0e3-72c1f4d58b96
-// last-edited: 2026-12-04
 
 package store
 

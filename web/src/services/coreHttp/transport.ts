@@ -1,7 +1,5 @@
 // file: web/src/services/coreHttp/transport.ts
-// version: 0.1.0
 // guid: 3b0d6a52-7a1e-4d64-9c0b-5f2c8a9e41d7
-// last-edited: 2026-11-20
 
 // The raw transport shared by the core clients that cannot use createCoreClient
 // (coreUpdater, coreBackups): one request over a raw fetch with the rules every one of

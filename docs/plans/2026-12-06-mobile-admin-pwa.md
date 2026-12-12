@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-12-06-mobile-admin-pwa.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 26c72852-ccf8-44d1-a8ea-1fb2a6615579 -->
-<!-- last-edited: 2026-12-06 -->
 
 # Mobile admin app (installable PWA), plan
 

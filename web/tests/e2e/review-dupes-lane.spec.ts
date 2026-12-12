@@ -1,7 +1,5 @@
 // file: web/tests/e2e/review-dupes-lane.spec.ts
-// version: 2.6.2
 // guid: 47849aa3-3814-42c5-81aa-299a39fb5384
-// last-edited: 2026-12-12
 
 // End-to-end coverage for the dupes lane of /review.
 //

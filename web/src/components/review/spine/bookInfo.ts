@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/bookInfo.ts
-// version: 1.0.1
 // guid: 17b02240-0976-461f-8bd7-30b77b14dd0a
-// last-edited: 2026-10-07
 //
 // Text helpers for the review cards' book-info block (BookInfoPanel), kept
 // out of the component file so it exports components only (fast refresh).

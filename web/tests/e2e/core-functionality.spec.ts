@@ -1,7 +1,5 @@
 // file: web/tests/e2e/core-functionality.spec.ts
-// version: 1.0.1
 // guid: c0d1e2f3-4a5b-6c7d-8e9f-0a1b2c3d4e5f
-// last-edited: 2026-12-12
 
 import { test, expect } from '@playwright/test';
 import { setupPhase2Interactive } from './utils/test-helpers';

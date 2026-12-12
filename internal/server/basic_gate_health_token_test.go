@@ -1,7 +1,5 @@
 // file: internal/server/basic_gate_health_token_test.go
-// version: 1.1.3
 // guid: e4e0550a-a189-4939-ac92-8e07e8a78ac9
-// last-edited: 2026-11-19
 
 package server
 

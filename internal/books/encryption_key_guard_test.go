@@ -1,7 +1,5 @@
 // file: internal/books/encryption_key_guard_test.go
-// version: 1.3.2
 // guid: 2f58c3a9-6e41-4b07-90d8-7a13e5b2f846
-// last-edited: 2026-12-12
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_tag_facets_bench_test.go
-// version: 1.0.1
 // guid: 9b1c5e7a-3f2d-4a68-8c94-e0d6b2f8a417
-// last-edited: 2026-11-09
 
 package audiobooks
 

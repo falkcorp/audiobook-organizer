@@ -1,7 +1,5 @@
 # file: .github/workflows/test-action-integration.yml
-# version: 1.6.0
 # guid: test-action-integration-001
-# last-edited: 2026-09-22
 
 name: Test Frontend Config Action Integration
 

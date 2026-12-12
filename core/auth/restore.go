@@ -1,7 +1,5 @@
 // file: core/auth/restore.go
-// version: 1.3.1
 // guid: 2b7d94e1-6a30-4c58-b9f2-e41c8d05a763
-// last-edited: 2026-11-12
 
 package auth
 

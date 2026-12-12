@@ -1,7 +1,5 @@
 <!-- file: ITUNES_INTEGRATION_PROGRESS.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f1e2d3c4-b5a6-7890-cdef-1234567890ab -->
-<!-- last-edited: 2026-01-27 -->
 
 # iTunes Integration - Implementation Progress
 

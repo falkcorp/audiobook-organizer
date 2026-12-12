@@ -1,7 +1,5 @@
 // file: internal/books/boot_schedules_test.go
-// version: 0.1.0
 // guid: 0b7e5d2a-91c4-4f63-8a1e-6d2c9f4b7e15
-// last-edited: 2026-12-06
 
 package books
 

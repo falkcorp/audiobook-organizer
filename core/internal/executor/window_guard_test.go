@@ -1,7 +1,5 @@
 // file: core/internal/executor/window_guard_test.go
-// version: 1.0.1
 // guid: a9f75ef9-99a0-4970-a150-0407885c4bc3
-// last-edited: 2026-12-07
 
 package executor
 

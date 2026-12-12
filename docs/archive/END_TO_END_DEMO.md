@@ -1,7 +1,5 @@
 <!-- file: docs/END_TO_END_DEMO.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5c6d7e8f-9a0b-1c2d-3e4f-5a6b7c8d9e0f -->
-<!-- last-edited: 2026-02-04 -->
 
 # End-to-End Workflow Demo
 

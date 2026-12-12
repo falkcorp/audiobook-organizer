@@ -1,7 +1,5 @@
 // file: internal/nameident/nameident_test.go
-// version: 1.0.0
 // guid: 8e2d4f71-3a6c-4b59-b0d7-6c1a9e5f2b38
-// last-edited: 2026-11-30
 
 package nameident
 

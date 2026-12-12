@@ -1,7 +1,5 @@
 // file: core/outbox/fold_test.go
-// version: 1.0.0
 // guid: c4099b21-894a-4934-ba3b-b83bfa20d2b1
-// last-edited: 2026-11-12
 
 package outbox_test
 

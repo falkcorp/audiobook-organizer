@@ -1,7 +1,5 @@
 // file: internal/config/dedup_thresholds_test.go
-// version: 1.0.0
 // guid: 4e2b7c91-8d3a-4f60-9b21-6c5e0a1f7d84
-// last-edited: 2026-07-03
 
 package config
 

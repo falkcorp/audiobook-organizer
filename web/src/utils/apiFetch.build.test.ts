@@ -1,7 +1,5 @@
 // file: web/src/utils/apiFetch.build.test.ts
-// version: 1.0.2
 // guid: f04c676e-4fc8-4f74-a30d-3c938ec0e878
-// last-edited: 2026-12-12
 
 // apiFetch and the stale-build rule (07 §7.5.2). The rule itself, its three cases
 // and its subscription, is @mediacore/api-client's and is tested there

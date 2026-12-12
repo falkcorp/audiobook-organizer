@@ -1,7 +1,5 @@
 // file: core/integrations/download/deluge/helpers_test.go
-// version: 1.0.0
 // guid: 08620ad3-90d4-4ce9-864b-dc007eb0c3f3
-// last-edited: 2026-11-11
 
 package deluge
 

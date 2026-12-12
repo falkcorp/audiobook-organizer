@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_refusal_test.go
-// version: 1.0.0
 // guid: 2a274c27-e701-4cb7-b323-40c3f32966b7
-// last-edited: 2026-11-12
 
 package cutover
 

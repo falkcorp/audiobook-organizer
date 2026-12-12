@@ -1,7 +1,5 @@
 // file: internal/server/legacyauth/user_record.go
-// version: 1.0.0
 // guid: a171c7c0-b4c4-4e60-bbf2-3da97b4c89d5
-// last-edited: 2026-11-28
 
 package legacyauth
 

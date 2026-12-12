@@ -1,7 +1,5 @@
 // file: internal/testutil/legacybackup/codec_writer_test.go
-// version: 1.0.0
 // guid: b84c66c3-0f9e-488d-9985-92cab5de2d65
-// last-edited: 2026-12-08
 
 package legacybackup
 

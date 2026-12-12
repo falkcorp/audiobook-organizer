@@ -1,7 +1,5 @@
 // file: internal/undo/journal_order.go
-// version: 1.0.1
 // guid: 3b8f1d56-9e24-4c70-a5d1-72e6c0f4b983
-// last-edited: 2026-11-09
 
 package undo
 

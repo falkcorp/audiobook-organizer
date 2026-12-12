@@ -1,7 +1,5 @@
 # file: deploy/prometheus/alert-rules.yml
-# version: 1.6.0
 # guid: d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f6a
-# last-edited: 2026-10-14
 #
 # TEMPLATE / SNIPPET — Prometheus alerting rules for audiobook-organizer
 # (OPS-4/OPS-5). This is NOT installed or evaluated by this repo; it must be

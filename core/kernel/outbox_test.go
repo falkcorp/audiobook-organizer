@@ -1,7 +1,5 @@
 // file: core/kernel/outbox_test.go
-// version: 1.0.1
 // guid: d0b27e65-8a13-4c4f-b6e9-5f1c3a7d2e80
-// last-edited: 2026-11-15
 
 package kernel
 

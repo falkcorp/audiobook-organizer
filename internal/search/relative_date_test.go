@@ -1,7 +1,5 @@
 // file: internal/search/relative_date_test.go
-// version: 1.0.0
 // guid: 17be40d9-6a35-4c8e-9d02-5f31a8c7e064
-// last-edited: 2026-10-18
 
 package search
 

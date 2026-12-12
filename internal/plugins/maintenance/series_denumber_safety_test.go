@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/series_denumber_safety_test.go
-// version: 2.0.0
 // guid: 8d3b6e52-9a14-4c70-b2f8-5e1a07c493d6
-// last-edited: 2026-11-17
 
 package maintenance
 

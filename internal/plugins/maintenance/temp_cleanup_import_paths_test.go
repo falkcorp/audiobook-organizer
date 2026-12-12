@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/temp_cleanup_import_paths_test.go
-// version: 2.1.3
 // guid: 5b8e2f4a-7c19-4d63-a0e5-91f3c6d28b47
-// last-edited: 2026-11-09
 
 package maintenance
 

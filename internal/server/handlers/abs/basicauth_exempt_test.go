@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/basicauth_exempt_test.go
-// version: 1.1.0
 // guid: 1a51d292-2d49-43bb-b5d1-afc53fd96f5b
-// last-edited: 2026-11-19
 
 package abs_test
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/guest_tokens_test.go
-// version: 1.1.1
 // guid: 7a1f4d92-3c68-4b05-8e27-f9b0c5d2a841
-// last-edited: 2026-11-09
 
 package store
 

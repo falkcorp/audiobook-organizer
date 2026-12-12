@@ -1,7 +1,5 @@
 // file: internal/books/no_default_transport_swap_test.go
-// version: 0.1.0
 // guid: d41b8c6e-7a25-4f93-b0e8-3c92a5f61d07
-// last-edited: 2026-11-29
 
 package books
 

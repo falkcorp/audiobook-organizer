@@ -1,7 +1,5 @@
 <!-- file: docs/handoffs/2026-08-13-web-search-returns-unrelated-books.md -->
-<!-- version: 3.0.0 -->
 <!-- guid: b2f4a7c1-53de-4e08-9a16-7cc0e5d1f3b8 -->
-<!-- last-edited: 2026-08-13 -->
 
 # Handoff: web-UI search returns unrelated books
 

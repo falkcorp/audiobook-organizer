@@ -1,7 +1,5 @@
 // file: internal/itunes/itl_safety_contract_error_bound_test.go
-// version: 1.0.0
 // guid: 28d11da4-9f82-4023-b217-64a569932ad7
-// last-edited: 2026-09-08
 //
 // ContractVerdict.Error() used to format every violation into one string. A
 // systematically bad write-back produces one violation per mhoh block, and on

@@ -1,7 +1,5 @@
 // file: internal/metadata/series_position.go
-// version: 1.1.1
 // guid: 5c1d0a4e-9b73-4f26-8a51-6d2e4c9f7b30
-// last-edited: 2026-11-17
 
 package metadata
 

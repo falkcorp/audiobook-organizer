@@ -1,7 +1,5 @@
 // file: internal/books/store/ai_scan_store_apply_claim_test.go
-// version: 1.1.1
 // guid: 5b0e7c2a-91d4-4f68-a3c5-e8172d4b9a60
-// last-edited: 2026-11-09
 
 package store
 

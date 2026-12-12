@@ -1,7 +1,5 @@
 // file: internal/books/store/chapter_generation_gaps_test.go
-// version: 1.0.0
 // guid: 3b7f0d19-6a4e-4c82-9d51-e08a2c64f7b3
-// last-edited: 2026-12-04
 
 package store
 

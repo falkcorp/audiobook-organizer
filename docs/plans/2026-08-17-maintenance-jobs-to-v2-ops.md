@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-17-maintenance-jobs-to-v2-ops.md -->
-<!-- version: 1.4.0 -->
 <!-- guid: 4a71e8c3-92d6-4f15-b03a-7e8d5c1946fb -->
-<!-- last-edited: 2026-08-17 -->
 
 # Promote the 37 maintenance jobs to v2 OperationDefs
 

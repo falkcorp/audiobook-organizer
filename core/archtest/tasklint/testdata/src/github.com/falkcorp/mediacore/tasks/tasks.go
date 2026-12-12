@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/tasks/tasks.go
-// version: 2.0.0
 // guid: 58dce002-9f63-42ed-8cdc-46602a9b7216
-// last-edited: 2026-11-10
 
 // Package tasks is a minimal stub of core/tasks for the tasklint
 // analysistest fixtures: the same import path and the same names the

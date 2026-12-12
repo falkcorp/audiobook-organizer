@@ -1,7 +1,5 @@
 // file: internal/books/store/fingerprint_window.go
-// version: 1.4.2
 // guid: c23e6967-5192-4584-a48c-2b5d89c2e887
-// last-edited: 2026-11-09
 
 package store
 

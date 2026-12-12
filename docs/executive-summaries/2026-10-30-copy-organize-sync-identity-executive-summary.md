@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-copy-organize-sync-identity-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 30f80eea-6fe1-4f60-9778-e0a71a2b4faf -->
-<!-- last-edited: 2026-10-30 -->
 
 # Re-organizing a book no longer loses the listener's place
 

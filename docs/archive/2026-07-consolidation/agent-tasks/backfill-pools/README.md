@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/backfill-pools/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a7ec7f2e-4374-4507-877a-24710f63f093 -->
-<!-- last-edited: 2026-07-05 -->
 
 # Workstream — backfill worker pools
 

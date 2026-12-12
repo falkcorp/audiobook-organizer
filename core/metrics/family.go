@@ -1,7 +1,5 @@
 // file: core/metrics/family.go
-// version: 1.0.2
 // guid: 750823bb-4a76-4075-95b0-2dc2bc337766
-// last-edited: 2026-11-07
 
 package metrics
 

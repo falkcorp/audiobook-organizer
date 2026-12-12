@@ -1,7 +1,5 @@
 <!-- file: docs/architecture/identification-pipeline.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 7c3e9a15-42bd-4f68-b0d1-5e8a97c3f204 -->
-<!-- last-edited: 2026-09-21 -->
 
 # The identification pipeline — stages and decision trees
 

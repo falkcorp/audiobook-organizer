@@ -1,7 +1,5 @@
 <!-- file: docs/plans/storage-efficiency/TASK-A7.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: cb342533-a38a-4e11-a78c-49b2f54cecaf -->
-<!-- last-edited: 2026-10-03 -->
 
 # TASK-A7: Pebble store-open settings from the environment; shared block cache
 

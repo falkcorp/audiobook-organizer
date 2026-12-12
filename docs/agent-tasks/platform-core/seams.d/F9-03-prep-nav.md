@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F9-03-prep-nav.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 2a6c9e41-d085-4b37-8f12-7e3b5a1c9d60 -->
-<!-- last-edited: 2026-11-22 -->
 
 # F9-03 prep: nav and layout (seams for F9-03)
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/window_tally_defer_reasons_test.go
-// version: 1.0.2
 // guid: 9b3f27d4-61ac-4e08-ae53-1c6f0a4d72be
-// last-edited: 2026-10-20
 
 package acoustid
 

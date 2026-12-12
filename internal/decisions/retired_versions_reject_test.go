@@ -1,7 +1,5 @@
 // file: internal/decisions/retired_versions_reject_test.go
-// version: 1.0.0
 // guid: 7fa2a966-3957-4be5-91a0-e1f4c7cd90b6
-// last-edited: 2026-10-30
 
 package decisions
 

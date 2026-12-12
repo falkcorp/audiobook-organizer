@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-engine/TASK-01-booksigscan-shard.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 41860daf-fd12-4ec8-8f6d-f7039e85f967 -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-01 — Shard BookSignatureScan's O(n²) pairwise loop across a bounded worker pool (CONC-1)
 

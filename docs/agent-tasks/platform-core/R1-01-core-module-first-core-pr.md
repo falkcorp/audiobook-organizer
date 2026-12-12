@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-01-core-module-first-core-pr.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: c9068651-3412-486f-b5f9-ac087f228837 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-01 — Nested module and the first core PR: core/go.mod with the genproto exclude, empty core/go.sum, core/Makefile pin, the L0 leaves buildid and storage/keys, the archtest engine with TestCoreImportsOnlyCore and TestCoreHoldsNoAppKeyNames, module guards
 

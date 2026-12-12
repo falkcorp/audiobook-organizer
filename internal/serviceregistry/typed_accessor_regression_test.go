@@ -1,7 +1,5 @@
 // file: internal/serviceregistry/typed_accessor_regression_test.go
-// version: 1.0.1
 // guid: 77383469-1c73-49a2-898a-076cd8201792
-// last-edited: 2026-09-29
 
 package serviceregistry_test
 

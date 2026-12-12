@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-19-role-guard-executive-summary.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 4867f7a3-90d2-48ed-881b-a49a520e46d7 -->
-<!-- last-edited: 2026-11-19 -->
 
 # Editing roles and users at the same moment can no longer leave the system with no administrator
 

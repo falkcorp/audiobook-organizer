@@ -1,7 +1,5 @@
 // file: web/src/components/library/LibraryDialogs.organize.test.tsx
-// version: 1.0.0
 // guid: 5c9e2d84-1b7a-4f36-a0d5-72e8b4c1f9a3
-// last-edited: 2026-12-04
 
 // Renaming files after a write needs library.organize on top of
 // library.edit_metadata, and the server refuses the request without it. The two

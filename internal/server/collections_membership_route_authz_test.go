@@ -1,7 +1,5 @@
 // file: internal/server/collections_membership_route_authz_test.go
-// version: 1.0.0
 // guid: c4e7a912-3d58-4b0f-a6c1-95e2f08b7d13
-// last-edited: 2026-10-18
 
 // The add-books and remove-book routes on /api/v1/collections are registered
 // behind collections.manage, like the other collection writes: a viewer session

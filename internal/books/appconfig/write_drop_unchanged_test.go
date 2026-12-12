@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/write_drop_unchanged_test.go
-// version: 1.0.0
 // guid: 8c1e5a47-2f93-4b60-a7d8-3e9b0c4f6d12
-// last-edited: 2026-11-29
 
 package appconfig
 

@@ -1,7 +1,5 @@
 // file: internal/httputil/parse_test.go
-// version: 1.0.0
 // guid: 5e2a7c91-8b04-4d6f-a1c3-9f0e2d4b6a18
-// last-edited: 2026-06-28
 
 package httputil
 

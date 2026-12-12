@@ -1,7 +1,5 @@
 // file: core/httpapi/page_test.go
-// version: 1.0.0
 // guid: 3ad5265f-f483-41f8-87b7-ba6456e4ad26
-// last-edited: 2026-11-07
 
 package httpapi
 

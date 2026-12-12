@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_round11_test.go
-// version: 1.0.2
 // guid: 9d4f7a52-3c1e-4b86-a0d5-6e21b8c7f390
-// last-edited: 2026-12-12
 
 package audiobooks
 

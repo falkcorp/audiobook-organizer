@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_regroup_test.go
-// version: 1.8.6
 // guid: 6f7a8b9c-0d1e-2f3a-4b5c-6d7e8f9a0b1c
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/chapter_sequence.go
-// version: 1.1.0
 // guid: 6b0e2d47-93c1-4f8a-b5e6-1d7a4c9f2e38
-// last-edited: 2026-09-19
 
 package scanner
 

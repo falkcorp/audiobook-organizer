@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/owner_route_sweep_test.go
-// version: 0.1.0
 // guid: a1cfd66b-071e-421a-ba17-ac05c0a47867
-// last-edited: 2026-11-28
 
 package taskhttp
 

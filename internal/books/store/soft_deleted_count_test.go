@@ -1,7 +1,5 @@
 // file: internal/books/store/soft_deleted_count_test.go
-// version: 1.0.2
 // guid: 6d1c8b47-2e95-4a3f-8c06-b5e9a7f2d413
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/pages/users.test.tsx
-// version: 0.1.0
 // guid: 5c1e8a30-9b47-4d62-a3f8-0e6d2b7c4a91
-// last-edited: 2026-11-22
 
 // F9-03 prep: UserPageExtensions carries rowActions that get {user, users,
 // onDone(message?)} and panels that get {users, refreshKey, onNotice}; the

@@ -1,7 +1,5 @@
 // file: core/library/watch_linux.go
-// version: 1.0.0
 // guid: 4a66c625-2c16-49ed-a059-9379abf3392e
-// last-edited: 2026-11-11
 
 package library
 

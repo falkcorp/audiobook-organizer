@@ -1,7 +1,5 @@
 // file: internal/metabatch/usable_candidate.go
-// version: 1.4.4
 // guid: 6a925443-e10e-4dc5-af83-0dcf909b6256
-// last-edited: 2026-12-12
 
 package metabatch
 

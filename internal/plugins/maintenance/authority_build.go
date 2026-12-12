@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/authority_build.go
-// version: 1.3.5
 // guid: 7b057b54-4781-486b-b075-fe627504dcf1
-// last-edited: 2026-12-07
 
 package maintenance
 

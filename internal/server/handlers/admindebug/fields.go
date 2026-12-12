@@ -1,7 +1,5 @@
 // file: internal/server/handlers/admindebug/fields.go
-// version: 1.0.2
 // guid: 61820a5b-9226-486c-b5cd-efc491764ce4
-// last-edited: 2026-11-04
 
 package admindebug
 

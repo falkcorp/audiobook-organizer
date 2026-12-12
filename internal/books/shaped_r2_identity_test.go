@@ -1,7 +1,5 @@
 // file: internal/books/shaped_r2_identity_test.go
-// version: 0.1.0
 // guid: 91c7d3e8-5b2a-4f60-8d14-a3e90b6c7f25
-// last-edited: 2026-11-28
 
 package books
 

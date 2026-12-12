@@ -1,7 +1,5 @@
 // file: core/storage/keyspace_test.go
-// version: 1.1.3
 // guid: 33d270b9-deec-461f-a288-8e9c004fa4a1
-// last-edited: 2026-11-09
 
 package storage
 

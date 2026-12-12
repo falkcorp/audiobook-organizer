@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/cover_ops_test.go
-// version: 1.0.3
 // guid: 1c8f4a27-9e3b-4d60-b5a2-7d0e6f3c9b18
-// last-edited: 2026-11-09
 
 package maintenance
 

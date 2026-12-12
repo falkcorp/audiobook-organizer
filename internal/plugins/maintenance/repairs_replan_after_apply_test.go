@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repairs_replan_after_apply_test.go
-// version: 1.2.5
 // guid: 5e2a7c91-3b48-4d06-9f1e-84c0a6d2b735
-// last-edited: 2026-12-07
 
 package maintenance
 

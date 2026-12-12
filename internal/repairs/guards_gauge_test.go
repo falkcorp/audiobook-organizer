@@ -1,7 +1,5 @@
 // file: internal/repairs/guards_gauge_test.go
-// version: 1.1.2
 // guid: 3e7a91c4-5b28-4d06-a1f3-9c84d2e07b15
-// last-edited: 2026-12-07
 
 package repairs
 

@@ -1,7 +1,5 @@
 // file: internal/util/title_sort.go
-// version: 1.3.1
 // guid: 2f6c8a14-5d3b-4e97-b0a2-9e4d1c7f6b58
-// last-edited: 2026-11-05
 
 package util
 

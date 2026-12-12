@@ -1,7 +1,5 @@
 // file: core/internal/storagehttp/routes_test.go
-// version: 1.0.1
 // guid: bb49cbb2-e178-4f4e-bdfe-c55385b0d521
-// last-edited: 2026-12-12
 
 package storagehttp
 

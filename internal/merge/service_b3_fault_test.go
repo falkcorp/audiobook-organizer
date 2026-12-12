@@ -1,7 +1,5 @@
 // file: internal/merge/service_b3_fault_test.go
-// version: 1.11.1
 // guid: 9c1d3e7a-4b6f-4a2d-8c5e-1f0a3b7d9e42
-// last-edited: 2026-11-09
 
 package merge
 

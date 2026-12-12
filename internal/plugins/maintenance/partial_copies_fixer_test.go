@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/partial_copies_fixer_test.go
-// version: 1.0.0
 // guid: 7b3d9e15-2c46-4a80-9f1e-d5a08c3b6e72
-// last-edited: 2026-12-03
 
 package maintenance
 

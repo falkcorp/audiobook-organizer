@@ -1,7 +1,5 @@
 // file: core/auth/external_test.go
-// version: 1.0.0
 // guid: a8a169fa-937d-4022-9867-330ea67cb655
-// last-edited: 2026-11-11
 
 package auth_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-16-manual-mock-inventory.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 4e91b7c2-8d35-4a6f-b012-7c5ea93d16f8 -->
-<!-- last-edited: 2026-08-17 -->
 
 # Manual-mock inventory and remediation backlog
 

@@ -1,7 +1,5 @@
 // file: core/backup/journal/journaled.go
-// version: 0.1.0
 // guid: 26b93f66-5734-4f16-b683-9985ba3754df
-// last-edited: 2026-11-21
 
 package journal
 

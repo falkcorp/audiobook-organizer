@@ -1,7 +1,5 @@
 // file: internal/server/server_more_test.go
-// version: 1.17.0
 // guid: 18a6b0a3-7e78-4e0f-8b8e-0e4c1dbde6de
-// last-edited: 2026-11-19
 
 //go:build !windows
 

@@ -1,7 +1,5 @@
 // file: web/src/components/layout/TopBar.tsx
-// version: 1.8.3
 // guid: 5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-12-12
 
 import { useNavigate } from 'react-router';
 import { IconButton, Tooltip } from '@mui/material';

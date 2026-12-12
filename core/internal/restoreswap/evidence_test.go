@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/evidence_test.go
-// version: 0.1.0
 // guid: 0e6b9d52-4a17-4c83-b2f9-7d1e53a08c64
-// last-edited: 2026-11-28
 
 package restoreswap
 

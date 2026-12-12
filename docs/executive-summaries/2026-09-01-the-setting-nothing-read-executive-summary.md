@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-01-the-setting-nothing-read-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4c2f81ad-6e3b-4d90-9a17-2b8e05f7c341 -->
-<!-- last-edited: 2026-09-01 -->
 
 # The setting almost nothing read
 

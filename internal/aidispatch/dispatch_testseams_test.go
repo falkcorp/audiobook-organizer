@@ -1,7 +1,5 @@
 // file: internal/aidispatch/dispatch_testseams_test.go
-// version: 1.0.0
 // guid: 984597f9-28dc-470c-8bd3-e84b42a5a713
-// last-edited: 2026-10-11
 
 package aidispatch
 

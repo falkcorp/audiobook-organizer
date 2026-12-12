@@ -1,7 +1,5 @@
 // file: internal/server/handlers/entities/interfaces.go
-// version: 1.6.1
 // guid: 43710377-fdb3-490c-872e-fd03309163be
-// last-edited: 2026-11-09
 
 // Narrow dependency interfaces for the entities domain handlers (authors,
 // series, narrators, works). Each interface lists only the methods the

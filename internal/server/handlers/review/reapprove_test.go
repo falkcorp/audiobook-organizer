@@ -1,7 +1,5 @@
 // file: internal/server/handlers/review/reapprove_test.go
-// version: 1.5.1
 // guid: d2e4e573-9060-4296-b021-6de20390337a
-// last-edited: 2026-11-09
 
 package reviewhandler_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-community-fingerprint-index.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d9103cf7-bfb1-44b8-a61a-d1e641797ff0 -->
-<!-- last-edited: 2026-07-10 -->
 
 # Community Audiobook Acoustic-Fingerprint Index — Plan (STOP-FOR-HUMAN stub)
 

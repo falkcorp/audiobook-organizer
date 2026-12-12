@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_copy_hashproof_test.go
-// version: 1.3.0
 // guid: 9a4e7c13-5b2d-4f86-a0c1-7e3d9b6f2a58
-// last-edited: 2026-10-08
 
 package maintenance
 

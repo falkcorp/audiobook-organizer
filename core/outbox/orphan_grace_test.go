@@ -1,7 +1,5 @@
 // file: core/outbox/orphan_grace_test.go
-// version: 1.0.0
 // guid: 19edff98-8d09-411b-a3f8-bfd20c69dc37
-// last-edited: 2026-11-12
 
 package outbox_test
 

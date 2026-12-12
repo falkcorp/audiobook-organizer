@@ -1,7 +1,5 @@
 // file: internal/operations/registry/terminal_events_test.go
-// version: 1.2.0
 // guid: 7e3d9c1a-2b46-4f80-9c5e-1a7f2b3c4d5e
-// last-edited: 2026-10-11
 
 package registry_test
 

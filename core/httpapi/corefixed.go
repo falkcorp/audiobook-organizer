@@ -1,7 +1,5 @@
 // file: core/httpapi/corefixed.go
-// version: 1.0.1
 // guid: 92e0747b-5722-4eae-b386-250870d1015f
-// last-edited: 2026-11-10
 
 package httpapi
 

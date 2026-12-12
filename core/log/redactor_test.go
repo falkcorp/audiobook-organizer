@@ -1,7 +1,5 @@
 // file: core/log/redactor_test.go
-// version: 1.4.0
 // guid: bd738719-8f12-4c45-b718-d225f6302c0e
-// last-edited: 2026-11-07
 
 package log
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_resume_test.go
-// version: 1.0.1
 // guid: b181040b-01e9-4d4d-9a27-4a9464b816a4
-// last-edited: 2026-12-12
 
 package cutover
 

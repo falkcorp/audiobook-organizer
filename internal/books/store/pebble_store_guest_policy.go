@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_guest_policy.go
-// version: 0.1.0
 // guid: 7b793cce-d537-4778-9ade-51e32f43c18b
-// last-edited: 2026-11-22
 
 package store
 

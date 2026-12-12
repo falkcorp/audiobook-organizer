@@ -1,7 +1,5 @@
 // file: internal/merge/link_preflight.go
-// version: 1.0.1
 // guid: 5d2e7a14-8c3b-4f90-a6e1-9b0c4d7f2a35
-// last-edited: 2026-11-09
 
 package merge
 

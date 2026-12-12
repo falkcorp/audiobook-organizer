@@ -1,7 +1,5 @@
 // file: core/internal/jsonschemax/jsonschemax_test.go
-// version: 1.0.0
 // guid: 5016fd2a-6569-4222-bb3d-fb1c7b6a6639
-// last-edited: 2026-11-06
 
 package jsonschemax
 

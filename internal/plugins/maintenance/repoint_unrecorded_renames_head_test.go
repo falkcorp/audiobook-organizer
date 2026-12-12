@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repoint_unrecorded_renames_head_test.go
-// version: 1.0.0
 // guid: 194ee318-853e-415c-a614-3375e0d0c422
-// last-edited: 2026-12-07
 
 // Repoints rows whose file a rename MOVED ON DISK but whose new path the
 // rename could not write to the database, even after retrying.

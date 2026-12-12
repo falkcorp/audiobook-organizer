@@ -1,7 +1,5 @@
 // file: internal/reconcile/cleanup_owns_files_test.go
-// version: 1.3.1
 // guid: 0e41a60d-a159-4c2a-9e4d-ff27e052715f
-// last-edited: 2026-11-09
 
 package reconcile
 

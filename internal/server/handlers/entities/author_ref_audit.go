@@ -1,7 +1,5 @@
 // file: internal/server/handlers/entities/author_ref_audit.go
-// version: 1.0.0
 // guid: 7c3e1a58-9d24-4f6b-8e05-2b71c9d4a3f8
-// last-edited: 2026-08-24
 
 package entities
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/itunes/stub.go
-// version: 1.0.0
 // guid: 3d81f0a7-6c94-4e2b-b5d3-9f7a1c60e482
-// last-edited: 2026-08-16
 
 package itunes
 

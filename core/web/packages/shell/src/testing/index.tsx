@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/testing/index.tsx
-// version: 0.1.0
 // guid: 1d6b9e40-3a72-4c58-8f13-e5c0a7d2b964
-// last-edited: 2026-11-20
 
 // @mediacore/shell/testing (07 §7.4.4): render a component inside the
 // shell's providers on a memory data router, with fake auth, a fake

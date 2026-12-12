@@ -1,7 +1,5 @@
 // file: internal/foldernames/evidence_test.go
-// version: 1.2.4
 // guid: 6cbae67b-604d-4b23-be02-29ef9669f74f
-// last-edited: 2026-11-09
 
 package foldernames
 

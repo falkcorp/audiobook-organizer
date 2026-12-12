@@ -1,7 +1,5 @@
 // file: internal/operations/registry/tasks_on_core_test.go
-// version: 0.2.1
 // guid: 7c1e4b9a-2d58-4f03-a6b7-3e9d0c5f8a21
-// last-edited: 2026-12-06
 
 package registry_test
 

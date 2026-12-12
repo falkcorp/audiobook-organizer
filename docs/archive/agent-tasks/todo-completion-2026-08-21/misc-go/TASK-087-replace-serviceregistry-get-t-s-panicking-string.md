@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/misc-go/TASK-087-replace-serviceregistry-get-t-s-panicking-string.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: a67ec56a-7ac0-4086-87a2-a1094e133fc5 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-087 — Replace serviceregistry.Get[T]'s panicking string-key lookups with typed accessors (ARCH-8)
 

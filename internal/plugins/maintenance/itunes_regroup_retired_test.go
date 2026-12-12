@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_regroup_retired_test.go
-// version: 1.0.2
 // guid: 2b6e90c4-7d15-4a83-9c2f-61e8f3b5a047
-// last-edited: 2026-11-13
 
 package maintenance
 

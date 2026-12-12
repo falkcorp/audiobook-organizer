@@ -1,7 +1,5 @@
 // file: internal/scanner/chapter_folder_rules.go
-// version: 1.0.0
 // guid: fc793789-1642-40a2-acc1-82b4c76a007f
-// last-edited: 2026-12-02
 
 package scanner
 

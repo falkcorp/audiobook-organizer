@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_fpidx_owner_test.go
-// version: 1.0.1
 // guid: 04be65b2-d123-45b9-80f7-1d25279847ab
-// last-edited: 2026-11-09
 
 package store
 

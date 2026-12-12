@@ -1,7 +1,5 @@
 // file: core/storage/dryrun.go
-// version: 1.0.2
 // guid: 40d09635-1676-462e-9a88-3dd03428e5a5
-// last-edited: 2026-12-12
 
 package storage
 

@@ -1,7 +1,5 @@
 // file: internal/books/aicaps/aicaps_test.go
-// version: 0.1.0
 // guid: 82efc133-46bb-4fca-847a-9a797e179608
-// last-edited: 2026-11-20
 
 package aicaps_test
 

@@ -1,7 +1,5 @@
 // file: internal/search/document_added_at_test.go
-// version: 1.0.0
 // guid: 8d4b2f61-3c7a-4e95-a1d8-6f0c9e3b5a27
-// last-edited: 2026-12-03
 
 package search
 

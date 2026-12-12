@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/validate_hold_test.go
-// version: 1.0.0
 // guid: 91c3f6b8-2e07-4a15-8d4c-b7e5a09f3c26
-// last-edited: 2026-11-19
 
 package integrationhttp
 

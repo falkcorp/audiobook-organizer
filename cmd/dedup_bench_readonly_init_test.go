@@ -1,7 +1,5 @@
 // file: cmd/dedup_bench_readonly_init_test.go
-// version: 1.0.0
 // guid: 9e4b27d1-5c80-4a36-b7f2-0d1a6c3e8f59
-// last-edited: 2026-11-29
 
 //go:build bench
 

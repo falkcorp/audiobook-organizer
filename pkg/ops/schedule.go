@@ -1,7 +1,5 @@
 // file: pkg/ops/schedule.go
-// version: 1.2.1
 // guid: 569e684d-fb56-46ee-bd07-ce7a4ac835bb
-// last-edited: 2026-12-12
 
 package ops
 

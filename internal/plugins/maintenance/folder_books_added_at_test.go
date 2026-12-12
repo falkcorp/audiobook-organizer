@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/folder_books_added_at_test.go
-// version: 1.0.0
 // guid: 7c2e9a54-1b8d-4f63-a0e7-5d3b9c6f2e18
-// last-edited: 2026-12-03
 
 package maintenance
 

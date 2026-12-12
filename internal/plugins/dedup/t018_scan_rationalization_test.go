@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/t018_scan_rationalization_test.go
-// version: 1.0.3
 // guid: f4a7b2c1-d3e5-4f89-a0b2-c1d3e5f7a9b0
-// last-edited: 2026-12-06
 
 // T018 acceptance tests for scan op rationalization.
 //

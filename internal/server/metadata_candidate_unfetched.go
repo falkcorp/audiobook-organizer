@@ -1,7 +1,5 @@
 // file: internal/server/metadata_candidate_unfetched.go
-// version: 1.7.0
 // guid: 6bf34beb-7e2f-40a9-b7a7-c5755a52c7fb
-// last-edited: 2026-11-17
 //
 // Selects the books the scheduled candidate fetch asks the providers about:
 // books never fetched, books whose candidates were invalidated, and books

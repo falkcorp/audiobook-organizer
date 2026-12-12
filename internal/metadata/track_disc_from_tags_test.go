@@ -1,7 +1,5 @@
 // file: internal/metadata/track_disc_from_tags_test.go
-// version: 1.0.0
 // guid: d6dd3529-3290-4f06-ab8d-e764f074d54b
-// last-edited: 2026-09-12
 
 package metadata
 

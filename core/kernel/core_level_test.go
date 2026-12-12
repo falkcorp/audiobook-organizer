@@ -1,7 +1,5 @@
 // file: core/kernel/core_level_test.go
-// version: 1.0.0
 // guid: c41e7a08-5b93-4d2f-8e60-17fa92b3d5c4
-// last-edited: 2026-11-19
 
 package kernel
 

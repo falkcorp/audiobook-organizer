@@ -1,7 +1,5 @@
 // file: pkg/ops/runtime.go
-// version: 1.0.0
 // guid: 10c35003-dc39-4f70-8984-f571765b5a1f
-// last-edited: 2026-10-13
 
 package ops
 

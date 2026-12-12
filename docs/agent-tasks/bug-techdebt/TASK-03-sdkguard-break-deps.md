@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bug-techdebt/TASK-03-sdkguard-break-deps.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 260c0e89-cc5a-43a2-ae06-590d25304e97 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-03 — Break the two sdkguard dependency violations (SDKGUARD-VIOLATION, #1795) [⚠ review-critical]
 

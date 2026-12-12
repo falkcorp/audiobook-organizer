@@ -1,7 +1,5 @@
 // file: internal/metafetch/source_chain_walk.go
-// version: 1.12.1
 // guid: b71e4d20-8f36-4c95-a1d7-52e0c6b93f84
-// last-edited: 2026-11-09
 
 package metafetch
 

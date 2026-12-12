@@ -1,7 +1,5 @@
 // file: web/src/utils/revertResult.test.ts
-// version: 1.5.0
 // guid: 9b1f4c2e-6d3a-4e8b-a7f0-2c5d8e1b4a63
-// last-edited: 2026-10-26
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { describeRevertResult, describeUndoPreflight, isUndoRefused } from './revertResult';

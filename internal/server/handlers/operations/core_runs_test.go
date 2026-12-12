@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/core_runs_test.go
-// version: 1.0.1
 // guid: 3c9e7a14-6b20-4f58-a1d3-8e5f2b7c0d96
-// last-edited: 2026-12-07
 
 package operations_test
 

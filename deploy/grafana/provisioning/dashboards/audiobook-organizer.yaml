@@ -1,7 +1,5 @@
 # file: deploy/grafana/provisioning/dashboards/audiobook-organizer.yaml
-# version: 1.0.0
 # guid: 6c6eac32-0672-4b9a-9481-5e0a9fc36772
-# last-edited: 2026-10-03
 #
 # Grafana file-provider for the dashboards in deploy/grafana/dashboards/.
 # Install at /etc/grafana/provisioning/dashboards/audiobook-organizer.yaml on a

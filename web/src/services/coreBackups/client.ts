@@ -1,7 +1,5 @@
 // file: web/src/services/coreBackups/client.ts
-// version: 0.1.0
 // guid: 7c9e97d7-7013-4623-8d8c-53616ee18dda
-// last-edited: 2026-11-20
 
 // The core backups client: list, create, download URL, delete, import and the staged
 // restore (restore, revert, pending, cancel) over /api/core/v1/backups* and

@@ -1,7 +1,5 @@
 // file: internal/server/changelog_service_test.go
-// version: 1.0.3
 // guid: 3dcbb4a3-7fa5-425f-8247-5f96f81f2f22
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/server/middleware/log_redact_test.go
-// version: 1.5.2
 // guid: 67c415d9-c181-4b1c-9481-527366cb1090
-// last-edited: 2026-11-08
 
 package middleware
 

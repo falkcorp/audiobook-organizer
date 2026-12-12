@@ -1,7 +1,5 @@
 // file: internal/books/store/metadata_cache_keep_on_identifier_test.go
-// version: 1.0.3
 // guid: 247c268d-d5c6-4e27-b079-6b3a43dcd85d
-// last-edited: 2026-11-09
 
 package store
 

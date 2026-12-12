@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_series_denumber_test.go
-// version: 1.2.0
 // guid: e1a47c92-5b08-4d36-a7f3-9c60d2b84e15
-// last-edited: 2026-11-16
 
 package audiobooks
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/itunes/kinds.go
-// version: 1.1.0
 // guid: 25691fdf-6436-4a9a-a129-12a7cd7c0179
-// last-edited: 2026-12-06
 
 package itunes
 

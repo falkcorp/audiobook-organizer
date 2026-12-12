@@ -1,7 +1,5 @@
 // file: internal/activity/user_text_literals_test.go
-// version: 1.0.0
 // guid: a1a779af-21f8-49a7-add9-6682be747d6a
-// last-edited: 2026-11-30
 
 package activity
 

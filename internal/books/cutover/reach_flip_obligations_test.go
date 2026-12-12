@@ -1,7 +1,5 @@
 // file: internal/books/cutover/reach_flip_obligations_test.go
-// version: 2.3.1
 // guid: 0b7d4e92-6a35-4c18-9f40-d82c1a5e7b36
-// last-edited: 2026-12-12
 
 package cutover
 

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/LibrarySearch.tsx
-// version: 0.1.0
 // guid: 1e8b4c63-7a95-4d20-9f3e-b5a6c0d2e817
-// last-edited: 2026-11-21
 
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';

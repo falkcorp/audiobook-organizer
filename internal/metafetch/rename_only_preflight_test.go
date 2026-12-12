@@ -1,7 +1,5 @@
 // file: internal/metafetch/rename_only_preflight_test.go
-// version: 1.0.2
 // guid: 1e3a5c7d-9f0b-4d2e-8a6c-3b5d7f9a1c42
-// last-edited: 2026-12-12
 
 package metafetch
 

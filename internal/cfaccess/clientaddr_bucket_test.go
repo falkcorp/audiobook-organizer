@@ -1,7 +1,5 @@
 // file: internal/cfaccess/clientaddr_bucket_test.go
-// version: 0.1.0
 // guid: 4b9e7d12-8a3c-4f50-b6e1-2c7a5d9f3e86
-// last-edited: 2026-11-21
 
 package cfaccess
 

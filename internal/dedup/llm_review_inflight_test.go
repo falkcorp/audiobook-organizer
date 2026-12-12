@@ -1,7 +1,5 @@
 // file: internal/dedup/llm_review_inflight_test.go
-// version: 1.0.0
 // guid: d85839b2-bdbb-46dc-96f3-7dbb0d0c7c51
-// last-edited: 2026-12-08
 
 package dedup
 

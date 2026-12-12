@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-maint-test-budget.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7c1e5d52-3b0a-4f6e-9a47-2d8b6e0c4a19 -->
-<!-- last-edited: 2026-10-31 -->
 
 # MAINT-TEST-BUDGET: maintenance package test time
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_book_files_test.go
-// version: 1.5.3
 // guid: 7e41c2b9-3d58-4f06-a1b7-9c20d6e85f13
-// last-edited: 2026-11-09
 
 package store
 

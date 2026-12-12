@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/layout/MainLayoutFrame.tsx
-// version: 0.1.0
 // guid: 7b4e1d93-2a58-4f06-8c1b-a0d9e3f5c672
-// last-edited: 2026-11-21
 
 // The audiobook-free page layout (F9-02): a top bar, the sidebar, and the
 // scrolling main column, with the collapse and mobile-drawer state. MainLayout.tsx

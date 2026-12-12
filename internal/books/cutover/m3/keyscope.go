@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/keyscope.go
-// version: 0.1.0
 // guid: 8f2c6e41-d3a9-4b57-9e10-74b5a2c8d6f3
-// last-edited: 2026-11-22
 
 package m3
 

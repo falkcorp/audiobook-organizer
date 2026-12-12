@@ -1,7 +1,5 @@
 // file: web/src/mobile/screens/MobileDedup.tsx
-// version: 1.0.0
 // guid: 54839963-34ef-43dd-b8fa-270b1922db12
-// last-edited: 2026-12-06
 //
 // Pending book dedup pairs, one card per pair with both books side by side
 // (stacked on a phone). "Keep A" / "Keep B" link the pair into one version

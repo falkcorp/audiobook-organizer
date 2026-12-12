@@ -1,7 +1,5 @@
 // file: web/src/hooks/useCanOrganizeLibrary.ts
-// version: 1.0.1
 // guid: 8e2c4b17-5a39-4d60-b1f8-3c70d9a2e564
-// last-edited: 2026-12-12
 
 import { useOptionalAuth } from '../contexts/AuthContext';
 import { BOOKS_PERMISSIONS } from '../generated/permissions';

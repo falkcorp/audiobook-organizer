@@ -1,7 +1,5 @@
 // file: internal/plugins/itunes/plugin.go
-// version: 2.0.0
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-12-06
 
 // Package itunes holds the iTunes plugin's native task kind (kinds.go). Its v2
 // operation shells (itunes.position-sync's OperationDef, the never-registered

@@ -1,7 +1,5 @@
 // file: internal/server/new_server_refusal_test.go
-// version: 0.1.0
 // guid: c4b7e1a9-2d56-4e83-b0f1-8a39d7c5e264
-// last-edited: 2026-11-22
 
 package server
 

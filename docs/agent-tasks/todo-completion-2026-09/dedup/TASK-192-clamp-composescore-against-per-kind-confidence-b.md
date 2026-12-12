@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/dedup/TASK-192-clamp-composescore-against-per-kind-confidence-b.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 5aa09c2e-006a-5727-8b30-4c34c97c9c21 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-192 — Clamp ComposeScore against per-kind confidence bounds; route calibrate-composite Round 2 through a new apply_confidence param (INIT-1 T05)
 

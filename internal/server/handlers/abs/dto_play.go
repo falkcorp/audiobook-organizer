@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/dto_play.go
-// version: 1.0.0
 // guid: 4f7d20b8-6c19-4a53-8e72-9b0af35d61c7
-// last-edited: 2026-07-30
 
 package abs
 

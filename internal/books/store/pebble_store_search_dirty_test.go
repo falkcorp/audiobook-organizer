@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_search_dirty_test.go
-// version: 1.0.4
 // guid: b3960a75-0209-4970-a35e-e139faf95d0b
-// last-edited: 2026-11-09
 //
 // Tests for the search-index reconciliation dirty set.
 //

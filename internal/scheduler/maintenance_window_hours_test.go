@@ -1,7 +1,5 @@
 // file: internal/scheduler/maintenance_window_hours_test.go
-// version: 1.0.0
 // guid: 7e0c2a56-3f1d-4b9a-8d64-5a1f0c9e2b73
-// last-edited: 2026-11-28
 
 package scheduler
 

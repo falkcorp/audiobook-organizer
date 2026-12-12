@@ -1,7 +1,5 @@
 // file: internal/books/journal_prune_parity_test.go
-// version: 0.1.0
 // guid: b94aa726-dc07-42ec-b8f6-3b354843e730
-// last-edited: 2026-11-21
 
 package books
 

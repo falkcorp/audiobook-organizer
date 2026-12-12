@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-11-abs-coverage-gap-audit.md -->
-<!-- version: 2.2.0 -->
 <!-- guid: 8c4f2b19-5d73-46ea-b1c0-3f8a92d6e457 -->
-<!-- last-edited: 2026-08-12 -->
 
 # ABS implementation coverage — gap audit, 2026-08-11
 

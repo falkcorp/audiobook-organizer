@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-07-scanner-chapter-hook.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 16ae5477-eb1f-4029-af23-3d1ff2b73a91 -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-07 — Extract + persist chapters at scan time (abs-sync Phase 4)
 

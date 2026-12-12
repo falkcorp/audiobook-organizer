@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-18-decouple-database-layer.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3f7c1d92-8a4b-4e15-9d63-2c8f0b7a4e61 -->
-<!-- last-edited: 2026-08-18 -->
 
 # Decouple the database layer: narrow consumers, then split PebbleStore
 

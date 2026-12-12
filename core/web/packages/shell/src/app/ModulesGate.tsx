@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/ModulesGate.tsx
-// version: 0.1.0
 // guid: 8b3f6e21-5d97-4c40-a1e8-2c7d0f9b4a56
-// last-edited: 2026-11-20
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Alert, Button, Typography } from '@mui/material';

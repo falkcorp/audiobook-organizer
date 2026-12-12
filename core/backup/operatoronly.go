@@ -1,7 +1,5 @@
 // file: core/backup/operatoronly.go
-// version: 1.0.0
 // guid: 6be202df-d102-4634-b4a6-f3c77ac141b2
-// last-edited: 2026-11-29
 
 package backup
 

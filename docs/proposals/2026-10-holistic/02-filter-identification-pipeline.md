@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/02-filter-identification-pipeline.md -->
-<!-- version: 1.3.1 -->
 <!-- guid: 7244e5a7-f9c2-4d5a-9260-ecfcc99e7585 -->
-<!-- last-edited: 2026-10-11 -->
 
 # 02 — Filtering, search and the identification pipeline
 

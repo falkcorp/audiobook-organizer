@@ -1,5 +1,4 @@
 <!-- file: docs/plans/fable5-implementation-plan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1e4a7c2b-8f5d-4b9e-a6c3-9d2f5b8e1a4c -->
 
 # Fable 5 Implementation Plan

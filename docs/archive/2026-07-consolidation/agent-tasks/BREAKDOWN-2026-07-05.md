@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/BREAKDOWN-2026-07-05.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: acf0805f-ce46-43e0-a822-0155831aab4f -->
-<!-- last-edited: 2026-07-05 -->
 
 # Agent-Task Breakdown & Fan-Out Plan — 2026-07-05
 

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/SetupBrowserDialogs.tsx
-// version: 0.1.0
 // guid: 25f4b9e7-3e42-4275-a8a5-bf53acb4f87e
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: the folder and file browser dialogs of books' first-run setup steps, moved verbatim from the WelcomeWizard.
 

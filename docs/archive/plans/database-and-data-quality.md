@@ -1,7 +1,5 @@
 <!-- file: docs/plans/database-and-data-quality.md -->
-<!-- version: 2.1.0 -->
 <!-- guid: f1a2b3c4-d5e6-7f8a-9b0c-1d2e3f4a5b6c -->
-<!-- last-edited: 2026-02-01 -->
 
 # Database and Data Quality
 

@@ -1,7 +1,5 @@
 // file: internal/testutil/legacybackup/writer_test.go
-// version: 1.0.0
 // guid: f630b72b-daa8-4b8f-aca5-68fc194d4cbd
-// last-edited: 2026-12-08
 
 package legacybackup
 

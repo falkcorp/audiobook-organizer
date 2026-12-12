@@ -1,7 +1,5 @@
 // file: internal/server/diagnostics_sections_test.go
-// version: 1.0.0
 // guid: 1d9b6f42-8e35-4a07-b2c1-5f7a03e9d684
-// last-edited: 2026-12-09
 
 // Books' sections of core's diagnostics bundle (F8-04a), built through core's
 // own exporter over the real server: each permission row HEAD's export applied

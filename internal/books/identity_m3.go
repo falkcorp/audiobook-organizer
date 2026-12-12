@@ -1,7 +1,5 @@
 // file: internal/books/identity_m3.go
-// version: 0.1.0
 // guid: 9d2e5b84-7a13-4c60-8f9e-31b6c7a0d452
-// last-edited: 2026-11-21
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/organizer/organizer_hash_holders_test.go
-// version: 1.0.1
 // guid: 5b2e8d94-1c37-4a60-9e8f-d03a7c61b425
-// last-edited: 2026-11-09
 
 package organizer
 

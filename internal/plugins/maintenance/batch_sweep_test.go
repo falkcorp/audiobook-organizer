@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/batch_sweep_test.go
-// version: 0.1.1
 // guid: 5a3f0c52-9b1e-4d7a-8c26-0e4d71b6a9f3
-// last-edited: 2026-11-23
 
 package maintenance
 

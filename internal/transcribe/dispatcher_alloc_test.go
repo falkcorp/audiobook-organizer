@@ -1,7 +1,5 @@
 // file: internal/transcribe/dispatcher_alloc_test.go
-// version: 1.0.3
 // guid: 7d2e9a41-5b3c-4f68-a1d7-3c8e0b6f9254
-// last-edited: 2026-10-26
 
 package transcribe
 

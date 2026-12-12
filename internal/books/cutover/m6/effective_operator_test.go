@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/effective_operator_test.go
-// version: 1.0.0
 // guid: c58a2e14-70b3-4f96-8d1e-2a9b4c6f1d03
-// last-edited: 2026-11-28
 
 package m6_test
 

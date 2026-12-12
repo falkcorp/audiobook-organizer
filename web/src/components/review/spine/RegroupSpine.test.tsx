@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/RegroupSpine.test.tsx
-// version: 1.7.0
 // guid: 3f7c9e21-5a4b-4d8e-9c1f-2b6a7d0e4c53
-// last-edited: 2026-10-25
 
 /**
  * Task 6 fix round: RegroupSpine wired PathLinks into MemberRow (commit

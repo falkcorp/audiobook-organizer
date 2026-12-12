@@ -1,7 +1,5 @@
 // file: core/internal/executor/floor_test.go
-// version: 1.0.1
 // guid: 1c7e4a93-8d25-4b6f-9e30-5a2f8c1d7b46
-// last-edited: 2026-12-07
 
 package executor
 

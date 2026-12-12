@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_master_list_elsewhere_test.go
-// version: 1.0.1
 // guid: 4d19b7e2-a603-4c58-9f72-e8b0d1c35a96
-// last-edited: 2026-11-09
 
 package audiobooks_test
 

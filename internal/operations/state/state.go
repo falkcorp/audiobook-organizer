@@ -1,7 +1,5 @@
 // file: internal/operations/state/state.go
-// version: 1.0.3
 // guid: 713db576-1d8b-4ede-a52b-63e91ee2ed85
-// last-edited: 2026-12-12
 
 // Package state is the single definition of operation run statuses and what
 // each one means. Go helpers and the generated web/src/generated/ops.ts both

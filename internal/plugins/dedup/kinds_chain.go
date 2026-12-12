@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/kinds_chain.go
-// version: 1.2.4
 // guid: ca58ea3e-cc42-4a27-b1be-b532eb5a7b6e
-// last-edited: 2026-12-07
 
 package dedup
 

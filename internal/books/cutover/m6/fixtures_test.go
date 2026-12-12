@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/fixtures_test.go
-// version: 1.0.1
 // guid: c4d1e7a9-3b52-4f08-9e61-5a2c8d0b7f13
-// last-edited: 2026-11-19
 
 package m6_test
 

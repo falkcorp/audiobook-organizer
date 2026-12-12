@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/gate_test.go
-// version: 1.1.0
 // guid: ed269bb8-8872-4b1a-8da7-6673ea480c40
-// last-edited: 2026-11-11
 
 package providerhttp_test
 

@@ -1,7 +1,5 @@
 // file: internal/server/dedup_engine_prop_test.go
-// version: 2.1.3
 // guid: e6425d8b-3ab4-4e0c-86fd-71ece563085e
-// last-edited: 2026-11-09
 
 package server
 

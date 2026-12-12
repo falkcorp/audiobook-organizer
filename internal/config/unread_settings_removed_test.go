@@ -1,7 +1,5 @@
 // file: internal/config/unread_settings_removed_test.go
-// version: 1.1.2
 // guid: 5d0f7a3e-2b84-4c19-9e6a-71c3b8d4f052
-// last-edited: 2026-12-12
 
 package config
 

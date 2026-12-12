@@ -1,7 +1,5 @@
 // file: core/rbac/role.go
-// version: 1.0.0
 // guid: 5a59c65f-1c88-42ca-b076-92e4a471ed9a
-// last-edited: 2026-11-06
 
 package rbac
 

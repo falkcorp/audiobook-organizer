@@ -1,7 +1,5 @@
 // file: web/src/mobile/useLoad.ts
-// version: 1.0.0
 // guid: c6bb77b9-b284-489b-8d0b-ae77144ccb1f
-// last-edited: 2026-12-06
 //
 // A small load/reload hook for the mobile screens. Each screen reads one or two
 // endpoints and re-reads after an action, so a store would be overkill. A stale

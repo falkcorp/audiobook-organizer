@@ -1,7 +1,5 @@
 // file: internal/server/bootstrap_rate_key_test.go
-// version: 2.0.1
 // guid: 5d0e8a47-6b3c-4f19-9a52-c7e1b4d30f68
-// last-edited: 2026-11-11
 
 package server
 

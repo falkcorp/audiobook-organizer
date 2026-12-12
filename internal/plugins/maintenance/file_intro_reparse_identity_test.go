@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_intro_reparse_identity_test.go
-// version: 1.1.0
 // guid: 5b8e2f14-93a6-4c70-8d1e-6a4f0b7c9d23
-// last-edited: 2026-11-17
 
 package maintenance
 

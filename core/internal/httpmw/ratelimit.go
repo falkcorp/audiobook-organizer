@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/ratelimit.go
-// version: 1.0.1
 // guid: ea223112-e08c-4eb4-9223-9beba44d045a
-// last-edited: 2026-11-08
 
 package httpmw
 

@@ -1,7 +1,5 @@
 // file: web/src/test/eventStreamFake.ts
-// version: 0.1.0
 // guid: d9d4c32c-5e73-4270-b1b8-2fd0e9f6102a
-// last-edited: 2026-11-19
 
 // Test double for the core event stream's server: a fetch whose answers the test
 // scripts, and an SSE body the test feeds frame by frame. Fixtures name Batman books

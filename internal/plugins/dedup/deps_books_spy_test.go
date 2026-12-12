@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/deps_books_spy_test.go
-// version: 0.1.0
 // guid: 9c4f2a71-3d85-4b06-a1e9-5f7b0d3c8e62
-// last-edited: 2026-11-28
 
 package dedup
 

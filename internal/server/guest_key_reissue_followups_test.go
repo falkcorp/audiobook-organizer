@@ -1,7 +1,5 @@
 // file: internal/server/guest_key_reissue_followups_test.go
-// version: 1.0.1
 // guid: 5d0c9b3e-8a41-4f62-9c17-2b6e0f4a7d83
-// last-edited: 2026-11-09
 
 package server
 

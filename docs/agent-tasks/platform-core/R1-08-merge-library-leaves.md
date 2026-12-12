@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-08-merge-library-leaves.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: d3c5d254-34a3-4d4e-94c4-d6566a7c0634 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-08 — Merge the library leaves into core/library: safepath, pathvalidation, libroot, boundedcall, diskstats, util/path.go and util/perms.go
 

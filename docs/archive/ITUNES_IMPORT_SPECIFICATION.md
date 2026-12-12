@@ -1,7 +1,5 @@
 <!-- file: ITUNES_IMPORT_SPECIFICATION.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c1d2e3f4-a5b6-7890-cdef-1a2b3c4d5e6f -->
-<!-- last-edited: 2026-01-25 -->
 
 # iTunes Library Import - Complete Specification
 

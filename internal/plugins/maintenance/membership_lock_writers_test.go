@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/membership_lock_writers_test.go
-// version: 1.1.2
 // guid: 4b9e1c73-8d2a-4f60-a5e1-3c7f9b2d0e84
-// last-edited: 2026-12-07
 
 package maintenance
 

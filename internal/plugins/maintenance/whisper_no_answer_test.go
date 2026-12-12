@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/whisper_no_answer_test.go
-// version: 1.4.2
 // guid: a97db0f2-8212-49bc-b646-6b4c39e34a80
-// last-edited: 2026-12-12
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/server/bulk_apply_preview_head_test.go
-// version: 1.0.0
 // guid: 03ab3001-5acd-4a6f-8fee-015fd306202b
-// last-edited: 2026-12-07
 //
 // The bulk-apply DRY RUN: "metadata.bulk-apply-preview".
 //

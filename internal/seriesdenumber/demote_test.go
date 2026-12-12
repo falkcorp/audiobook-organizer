@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/demote_test.go
-// version: 3.0.0
 // guid: c2a81e47-5f30-4d96-b7a3-19e60d8f4b25
-// last-edited: 2026-11-17
 
 package seriesdenumber
 

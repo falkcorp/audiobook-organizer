@@ -1,7 +1,5 @@
 // file: web/src/components/review/repairs/rowHelpers.flagLabels.test.ts
-// version: 1.0.1
 // guid: 9d2b6f41-8e07-4c35-b1a8-3f5e0c7a4d62
-// last-edited: 2026-11-04
 
 /**
  * A fixer's row flags (Row.flags) show as a chip with words, not the flag id.

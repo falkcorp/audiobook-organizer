@@ -1,7 +1,5 @@
 // file: internal/books/store/census.go
-// version: 1.8.1
 // guid: be43e3c6-39e4-4a3e-a43c-cd5651ff141c
-// last-edited: 2026-11-09
 
 package store
 

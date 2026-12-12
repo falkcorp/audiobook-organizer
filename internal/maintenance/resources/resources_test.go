@@ -1,7 +1,5 @@
 // file: internal/maintenance/resources/resources_test.go
-// version: 1.0.10
 // guid: 7b3c9e52-1d84-4a6f-9c07-e5a2f81d3b46
-// last-edited: 2026-12-06
 
 package resources
 

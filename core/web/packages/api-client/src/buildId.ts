@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/src/buildId.ts
-// version: 1.0.0
 // guid: 6542cffb-01e6-48e7-a6e6-15293ec29bee
-// last-edited: 2026-11-08
 
 // The stale-build rule (07 §7.5.2; 03 §3.6 "Build identity"): one rule in one
 // place. The server stamps every response with X-App-Build, the UI build ID of

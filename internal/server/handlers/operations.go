@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations.go
-// version: 1.1.0
 // guid: e5f6a7b8-c9d0-1234-efab-234567890123
-// last-edited: 2026-10-30
 
 package handlers
 

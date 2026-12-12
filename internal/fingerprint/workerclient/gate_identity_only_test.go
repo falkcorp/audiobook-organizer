@@ -1,7 +1,5 @@
 // file: internal/fingerprint/workerclient/gate_identity_only_test.go
-// version: 1.0.0
 // guid: 7c81f0a2-4e3d-4a19-9b62-5d0c8ab7e341
-// last-edited: 2026-09-21
 
 package workerclient
 

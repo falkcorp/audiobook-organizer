@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/misc-go/TASK-085-add-search-index-metrics-docs-total-dirty-backlo.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 0abf3e85-4ff3-484d-9905-86f14c78ea15 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-085 — Add search-index metrics (docs total, dirty backlog) to /metrics — the search index has zero metrics today (TODO.md L3433)
 

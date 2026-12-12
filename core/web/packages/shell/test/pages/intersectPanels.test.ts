@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/pages/intersectPanels.test.ts
-// version: 0.1.0
 // guid: 7d0c4b92-3e15-4a68-9f27-b1a8e5c0d364
-// last-edited: 2026-11-22
 
 // A user-page panel is a user_page item like a row action or a tab: the
 // intersection drops one the server does not declare (07 §7.5.2, G3).

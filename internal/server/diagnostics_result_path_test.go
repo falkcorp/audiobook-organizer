@@ -1,7 +1,5 @@
 // file: internal/server/diagnostics_result_path_test.go
-// version: 1.0.1
 // guid: d27a5e90-1b64-4c83-9e0f-6a3b8d5c4e21
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_numbered_gaps_test.go
-// version: 1.0.0
 // guid: f82f63f8-a147-4e5f-bd24-ffb045ffc40e
-// last-edited: 2026-12-03
 
 package maintenance
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-089-log-a-warning-when-getallseriesbookcounts-itself.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 49971e67-a90d-4d9e-87d2-50c1285e3df2 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-089 — Log a warning when GetAllSeriesBookCounts() itself errors in LibrarySeries (TODO.md L5494)
 

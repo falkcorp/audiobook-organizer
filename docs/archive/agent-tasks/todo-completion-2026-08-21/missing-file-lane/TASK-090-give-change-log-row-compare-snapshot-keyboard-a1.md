@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-090-give-change-log-row-compare-snapshot-keyboard-a1.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: f601ccdd-1a8b-4c1e-8201-fe980a38a983 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-090 — Give Change Log row 'Compare snapshot' keyboard/a11y affordance (TODO.md L5722)
 

@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/newid_test.go
-// version: 0.1.0
 // guid: 41bbf341-86b6-4399-b9c7-3260f36a0cab
-// last-edited: 2026-11-28
 
 package restorejournal
 

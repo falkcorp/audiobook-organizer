@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/plans/2026-04-23-envelope-migration-parallel.md -->
-<!-- version: 3.0.0 -->
 <!-- guid: 3c9d4e5f-6a7b-8c9d-0e1f-2a3b4c5d6e7f -->
-<!-- last-edited: 2026-04-24 -->
 
 # Parallel Envelope Migration Plan (TODO 4.15)
 

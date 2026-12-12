@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/version_group_primary_report.go
-// version: 1.1.2
 // guid: 3f8b1d64-9c2e-4a57-b0d3-6e41a9c8f215
-// last-edited: 2026-12-07
 
 package maintenance
 

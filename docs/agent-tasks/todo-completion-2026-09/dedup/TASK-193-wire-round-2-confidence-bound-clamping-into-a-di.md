@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/dedup/TASK-193-wire-round-2-confidence-bound-clamping-into-a-di.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 397faff8-e793-56dd-9f15-1a47ce737f96 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-193 — Wire Round-2 confidence-bound clamping into a distinct apply_confidence path; keep the live display score raw (DEC-10)
 

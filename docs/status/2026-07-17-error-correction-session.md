@@ -1,7 +1,5 @@
 <!-- file: docs/status/2026-07-17-error-correction-session.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3f8a1c62-9b4e-4d17-a2c5-7e0d94f6b813 -->
-<!-- last-edited: 2026-07-18 -->
 
 # 2026-07-17 error-correction session — status record
 

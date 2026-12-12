@@ -1,7 +1,5 @@
 // file: internal/server/otel_redaction_test.go
-// version: 1.2.1
 // guid: c57d8b27-c4fa-4a32-8074-be746f84c425
-// last-edited: 2026-11-08
 
 package server
 

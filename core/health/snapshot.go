@@ -1,7 +1,5 @@
 // file: core/health/snapshot.go
-// version: 1.0.0
 // guid: 5b0e1d6c-7a41-4d3b-9a52-6c1f0e8d3b27
-// last-edited: 2026-11-13
 
 package health
 

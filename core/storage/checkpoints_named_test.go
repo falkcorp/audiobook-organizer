@@ -1,7 +1,5 @@
 // file: core/storage/checkpoints_named_test.go
-// version: 0.1.0
 // guid: 5a2f9c61-3e84-4b07-a1d5-c8706e2b94f3
-// last-edited: 2026-11-21
 
 package storage
 

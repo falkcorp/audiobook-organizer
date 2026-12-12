@@ -1,7 +1,5 @@
 // file: web/src/test/mockCoreEvents.test.ts
-// version: 0.1.0
 // guid: e1987d47-6ee4-4ac0-a3da-f6738607ceba
-// last-edited: 2026-11-20
 
 // Unit test for the e2e event-stream mock (web/tests/e2e/utils/mockCoreEvents.ts). It
 // lives under src/ because vitest excludes tests/e2e and tsc only includes src. The shim

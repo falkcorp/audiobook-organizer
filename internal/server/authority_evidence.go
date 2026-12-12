@@ -1,7 +1,5 @@
 // file: internal/server/authority_evidence.go
-// version: 1.4.0
 // guid: 3c15fa27-276b-44c2-a6e0-a9c9604af632
-// last-edited: 2026-10-13
 
 package server
 

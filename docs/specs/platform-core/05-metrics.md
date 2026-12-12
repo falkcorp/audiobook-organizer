@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-metrics.md -->
-<!-- version: 1.12.3 -->
 <!-- guid: 5cdf765d-aec1-4ed7-981a-e2e698afde61 -->
-<!-- last-edited: 2026-11-05 -->
 
 # 05 — Metrics and tracing (`core/metrics`)
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/createShell.meta.test.tsx
-// version: 0.1.0
 // guid: 2d9e4b70-6f13-4c85-a8e2-1b7c0f5d9e36
-// last-edited: 2026-11-20
 
 // 07 §7.18 (FE7-8, FE8-7): one app-ID source, the preset's mediacore-app meta.
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-17-split-scan-ai-phase.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 3f0c9a71-6d24-4e18-b5aa-71c2e0d4f9b3 -->
-<!-- last-edited: 2026-08-17 -->
 
 # Split the scan's AI-parsing phase out of the metadata pass
 

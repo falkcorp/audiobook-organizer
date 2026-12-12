@@ -1,7 +1,5 @@
 // file: internal/metadata/googlebooks.go
-// version: 1.10.2
 // guid: b2c3d4e5-f6a7-8b9c-0d1e-f2a3b4c5d6e7
-// last-edited: 2026-10-30
 
 package metadata
 

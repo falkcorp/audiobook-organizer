@@ -1,6 +1,4 @@
 <!-- file: docs/archive/2026-08-consolidation-wave2/architecture/server-plugin-registry-handoff.md -->
-<!-- version: 1.2.1 -->
-<!-- last-edited: 2026-08-12 -->
 
 # SERVER-PLUGIN-REG — Handoff Brief
 

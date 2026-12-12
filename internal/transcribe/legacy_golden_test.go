@@ -1,7 +1,5 @@
 // file: internal/transcribe/legacy_golden_test.go
-// version: 1.2.0
 // guid: 8e2c5a70-1f93-4b64-a0d7-3c6e9b1f5842
-// last-edited: 2026-11-17
 
 package transcribe
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/sidebarSelection.test.ts
-// version: 1.0.0
 // guid: 5c1d9e42-7f38-4a61-9b0e-2d84c6f1a705
-// last-edited: 2026-08-08
 
 import { describe, expect, it } from 'vitest';
 

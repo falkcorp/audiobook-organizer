@@ -1,7 +1,5 @@
 // file: internal/books/r0download_test.go
-// version: 1.0.0
 // guid: 7c3e9a52-4d1b-4f68-b0a7-2e5d8c6f1a93
-// last-edited: 2026-11-09
 
 package books
 

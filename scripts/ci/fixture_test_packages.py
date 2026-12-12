@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/fixture_test_packages.py
-# version: 1.6.1
 # guid: 92f31101-2399-4ce9-9b83-0af332666123
-# last-edited: 2026-12-12
 """Select, partition and run the Go packages whose tests skip under -short, for
 `make test-fixtures`.
 

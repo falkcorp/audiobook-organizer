@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/cache_refresh.go
-// version: 1.1.2
 // guid: 7c2e4a91-5b3d-4f08-9e6a-2d1b8c7f4e30
-// last-edited: 2026-10-20
 
 package abs
 

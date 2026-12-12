@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/maintenance/TASK-338-fix-or-unregister-fix-library-states.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5d3cfb42-fa97-527a-844a-6951da4399c6 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-338 — Fix or unregister `fix-library-states` (TODO.md:1294)
 

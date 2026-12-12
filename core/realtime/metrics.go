@@ -1,7 +1,5 @@
 // file: core/realtime/metrics.go
-// version: 1.0.1
 // guid: c360e829-39c4-440b-a689-5de1ca6ce8f9
-// last-edited: 2026-11-12
 
 package realtime
 

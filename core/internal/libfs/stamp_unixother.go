@@ -1,7 +1,5 @@
 // file: core/internal/libfs/stamp_unixother.go
-// version: 1.0.0
 // guid: 0e071a4a-5ba5-4c5b-a47e-d3b2c9946025
-// last-edited: 2026-11-12
 
 //go:build unix && !linux && !darwin
 

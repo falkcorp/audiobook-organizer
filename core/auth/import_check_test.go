@@ -1,7 +1,5 @@
 // file: core/auth/import_check_test.go
-// version: 1.0.1
 // guid: de299bdf-a199-4b5b-ac6e-82dde03f52b2
-// last-edited: 2026-12-12
 
 package auth_test
 

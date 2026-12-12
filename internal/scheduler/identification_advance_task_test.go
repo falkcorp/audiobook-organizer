@@ -1,7 +1,5 @@
 // file: internal/scheduler/identification_advance_task_test.go
-// version: 1.0.3
 // guid: 98c67be8-967c-4bf7-a02a-5fbf94fbf6ed
-// last-edited: 2026-12-12
 
 package scheduler
 

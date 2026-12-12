@@ -1,7 +1,5 @@
 // file: internal/repairs/writer_retire_test.go
-// version: 1.2.3
 // guid: d4146810-528b-4b28-ab80-cf4d4aa0bdf1
-// last-edited: 2026-11-09
 
 package repairs
 

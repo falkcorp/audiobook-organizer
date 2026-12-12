@@ -1,7 +1,5 @@
 // file: internal/repairs/rcreporter.go
-// version: 1.0.1
 // guid: c5cf37f0-6079-49e8-b167-39fb7cbaf6d9
-// last-edited: 2026-12-07
 
 package repairs
 

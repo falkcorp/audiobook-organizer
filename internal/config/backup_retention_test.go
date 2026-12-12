@@ -1,7 +1,5 @@
 // file: internal/config/backup_retention_test.go
-// version: 1.0.0
 // guid: c2a94f17-6b3d-4e80-9d15-7a0e8b3f6c42
-// last-edited: 2026-10-09
 
 package config
 

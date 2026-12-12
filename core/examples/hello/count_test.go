@@ -1,7 +1,5 @@
 // file: core/examples/hello/count_test.go
-// version: 1.0.1
 // guid: 1c150f6f-fc06-470d-acdd-2defe708fd72
-// last-edited: 2026-12-12
 
 package hello
 

@@ -1,7 +1,5 @@
 // file: core/backup/stage_bind_test.go
-// version: 0.1.0
 // guid: 4d9a1f62-7c3e-4b85-a0e6-2f8b5d1c7a93
-// last-edited: 2026-11-20
 
 package backup_test
 

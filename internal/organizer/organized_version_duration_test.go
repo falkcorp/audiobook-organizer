@@ -1,7 +1,5 @@
 // file: internal/organizer/organized_version_duration_test.go
-// version: 1.0.3
 // guid: 0d6c3b7e-94a2-4f1e-8c5d-7b2a1e9f4c36
-// last-edited: 2026-12-12
 
 package organizer
 

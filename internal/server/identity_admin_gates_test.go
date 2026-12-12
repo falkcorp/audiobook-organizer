@@ -1,7 +1,5 @@
 // file: internal/server/identity_admin_gates_test.go
-// version: 0.1.0
 // guid: 3b7e1d58-94c2-4a06-8f1d-c5a2e9b60741
-// last-edited: 2026-11-21
 
 package server
 

@@ -1,7 +1,5 @@
 // file: web/src/services/collectionApi.test.ts
-// version: 1.0.0
 // guid: f04e7178-b734-4103-8673-0fda84e37bb8
-// last-edited: 2026-10-18
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {

@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/viewMode.ts
-// version: 1.0.0
 // guid: e06ae98b-88e0-4b7d-8bd5-33b47bdeb9fc
-// last-edited: 2026-10-07
 
 /**
  * `compact` and `two-column` are the reviewer's explicit choice, carried over

@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/ctxkeys.go
-// version: 1.1.0
 // guid: 9eabb08f-35bd-449d-b552-aeabd31b2469
-// last-edited: 2026-11-11
 
 package providerhttp
 

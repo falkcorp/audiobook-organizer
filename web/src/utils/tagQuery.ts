@@ -1,7 +1,5 @@
 // file: web/src/utils/tagQuery.ts
-// version: 2.0.2
 // guid: 1c8e4a6f-9b3d-4f27-a5e0-7d2b9c6f1e58
-// last-edited: 2026-10-26
 
 /**
  * Editing `tag:` terms in the Library search text, for the Browse-by-Tag

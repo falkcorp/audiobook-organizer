@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/noglobals_test.go
-// version: 1.0.0
 // guid: 03cadb63-54c2-42a4-95f8-cd1c314ed83f
-// last-edited: 2026-11-11
 
 package providerhttp_test
 

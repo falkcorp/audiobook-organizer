@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/secret_values_test.go
-// version: 0.1.0
 // guid: 5c2e8b94-1d6a-4f37-9a05-b8e3d7c1f462
-// last-edited: 2026-11-28
 
 package appconfig
 

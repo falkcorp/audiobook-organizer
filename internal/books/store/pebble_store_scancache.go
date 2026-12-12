@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_scancache.go
-// version: 3.9.0
 // guid: 5737e19f-0c4c-4762-a8ea-928619a02862
-// last-edited: 2026-12-03
 
 package store
 

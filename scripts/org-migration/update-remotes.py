@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/org-migration/update-remotes.py
-# version: 1.0.2
 # guid: f361303b-7845-48b0-96d4-1348d770c811
-# last-edited: 2026-10-20
 
 """Phase 8: Update local git remotes to point to falkcorp."""
 

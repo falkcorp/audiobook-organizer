@@ -1,7 +1,5 @@
 // file: internal/playlist/evaluator_ctx_test.go
-// version: 1.1.1
 // guid: 4f9a1d36-8c52-4e70-b3a9-6d0e8c2f7b14
-// last-edited: 2026-11-09
 
 package playlist
 

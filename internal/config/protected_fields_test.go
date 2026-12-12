@@ -1,7 +1,5 @@
 // file: internal/config/protected_fields_test.go
-// version: 1.2.6
 // guid: 4f2a8c61-d93e-4b07-a5c8-1e6b3d9f7a20
-// last-edited: 2026-12-12
 
 package config
 

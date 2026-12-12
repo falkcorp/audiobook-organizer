@@ -1,7 +1,5 @@
 // file: core/app/fastexit.go
-// version: 1.1.3
 // guid: b77f70ae-262e-4c32-83d0-514fc4d5b9be
-// last-edited: 2026-11-19
 
 package app
 

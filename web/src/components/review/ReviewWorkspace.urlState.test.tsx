@@ -1,7 +1,5 @@
 // file: web/src/components/review/ReviewWorkspace.urlState.test.tsx
-// version: 1.2.3
 // guid: c7a05e2b-19d4-4f83-a6b0-3e8d51f9c274
-// last-edited: 2026-12-12
 
 /**
  * The Review workspace's deep links: the URL seeds the screen, what you click is

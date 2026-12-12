@@ -1,5 +1,4 @@
 // file: internal/metadata/taglib_reader_test.go
-// version: 1.0.0
 // guid: b1a2c3d4-e5f6-7890-1234-567890abcdef
 
 package metadata

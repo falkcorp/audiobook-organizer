@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/apply_narrowing.py
-# version: 1.0.1
 # guid: 7cf45b0f-299a-4f02-aa66-3e500d676cd0
-# last-edited: 2026-10-20
 
 """Replace `database.Store` with narrow composites in the 18 small struct-
 based services identified by narrow_struct_services.py. Each file gets a

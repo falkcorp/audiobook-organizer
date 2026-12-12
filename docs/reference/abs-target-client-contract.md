@@ -1,7 +1,5 @@
 <!-- file: docs/reference/abs-target-client-contract.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: e7f16330-0b27-42fe-a669-fa3bc539748a -->
-<!-- last-edited: 2026-08-28 -->
 
 # ABS Target-Client Contract — what our server MUST do today
 

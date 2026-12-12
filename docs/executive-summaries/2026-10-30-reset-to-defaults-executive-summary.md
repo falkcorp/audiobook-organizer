@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-reset-to-defaults-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9e907faf-c6a6-4481-a43b-bac70a816483 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Factory reset now restores every setting, not most of them
 

@@ -1,7 +1,5 @@
 // file: core/coretest/provider_test.go
-// version: 1.0.0
 // guid: 49748174-3a39-474b-9142-1c213b94db56
-// last-edited: 2026-11-11
 
 package coretest_test
 

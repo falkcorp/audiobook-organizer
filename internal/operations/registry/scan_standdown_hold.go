@@ -1,7 +1,5 @@
 // file: internal/operations/registry/scan_standdown_hold.go
-// version: 1.7.0
 // guid: 3b7e91d4-0c52-4f6a-a8e3-6d2f1c9b5a07
-// last-edited: 2026-10-10
 
 package registry
 

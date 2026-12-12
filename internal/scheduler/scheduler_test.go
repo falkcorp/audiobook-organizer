@@ -1,7 +1,5 @@
 // file: internal/scheduler/scheduler_test.go
-// version: 1.1.2
 // guid: 4e8b2f1c-9a3d-4c07-b5e8-6f2a0d7c3b94
-// last-edited: 2026-12-12
 
 package scheduler
 

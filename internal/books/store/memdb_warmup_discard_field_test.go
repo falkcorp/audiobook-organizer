@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_warmup_discard_field_test.go
-// version: 1.1.3
 // guid: c4e08b52-71a9-4d36-9f2b-6a30df518e7c
-// last-edited: 2026-11-09
 
 package store
 

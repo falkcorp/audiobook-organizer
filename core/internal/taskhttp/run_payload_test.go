@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/run_payload_test.go
-// version: 0.2.0
 // guid: 91c4e6a8-2b57-4d03-b6f1-3a8e0d7c5429
-// last-edited: 2026-12-06
 
 package taskhttp
 

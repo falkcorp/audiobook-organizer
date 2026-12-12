@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/maintenance/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4525bc82-4fca-4cc8-a8f9-f3a9bc385e04 -->
-<!-- last-edited: 2026-08-21 -->
 
 # Orchestration — maintenance workstream (todo-completion)
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_versions_apply.go
-// version: 1.6.4
 // guid: 5e8a2c71-3b94-4d06-a1f7-92c06d3e8b15
-// last-edited: 2026-11-12
 
 package maintenance
 

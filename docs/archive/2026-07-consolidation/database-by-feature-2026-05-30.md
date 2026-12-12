@@ -1,7 +1,5 @@
 <!-- file: docs/database-by-feature-2026-05-30.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b1e8f3d2-7c4a-4b58-a91d-9e2a5c6d8b14 -->
-<!-- last-edited: 2026-05-30 -->
 
 # Best-in-Class Database Per Feature
 

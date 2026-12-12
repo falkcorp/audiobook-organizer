@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations_v2_organize_bridged_test.go
-// version: 1.0.0
 // guid: c3a96e1b-52d7-4f08-8b6a-9d41e7f20a35
-// last-edited: 2026-12-04
 
 package handlers_test
 

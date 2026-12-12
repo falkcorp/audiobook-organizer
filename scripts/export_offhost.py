@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/export_offhost.py
-# version: 0.1.0
 # guid: 4b8d2f6e-9c31-4a57-b0e4-6f1a7d3c8e92
-# last-edited: 2026-11-22
 
 """`make export-keyring` and `make export-install-secrets`: bring files that only
 the service user can read off the deploy host, through the root-owned rollback

@@ -1,7 +1,5 @@
 // file: internal/books/account_lifecycle_boot_test.go
-// version: 0.1.0
 // guid: b5e91c40-3d76-4a28-8f0e-61a7d4c92b13
-// last-edited: 2026-11-22
 
 package books
 

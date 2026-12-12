@@ -1,7 +1,5 @@
 // file: internal/merge/sync_follow.go
-// version: 1.10.1
 // guid: 50421381-9def-4b19-bd23-6fa1a03c24d3
-// last-edited: 2026-11-09
 
 // Package merge: sync-identity follow hooks.
 //

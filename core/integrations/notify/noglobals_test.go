@@ -1,7 +1,5 @@
 // file: core/integrations/notify/noglobals_test.go
-// version: 1.0.0
 // guid: c5e18a47-3f92-4d60-b7a1-0e9d82f46c13
-// last-edited: 2026-11-13
 
 package notify_test
 

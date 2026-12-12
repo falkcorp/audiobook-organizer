@@ -1,7 +1,5 @@
 // file: core/library/libroot.go
-// version: 1.10.0
 // guid: 4d8b2f61-a3c7-4e90-b512-9e6f0c1d7a38
-// last-edited: 2026-11-19
 
 // This file holds the two checks every library-wide maintenance op makes
 // against the library root before it trusts what it finds there: that the root

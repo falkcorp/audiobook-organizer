@@ -1,7 +1,5 @@
 // file: internal/server/collection_peruser_purge_test.go
-// version: 1.2.1
 // guid: 7c2a9e54-1b38-4d60-8f17-a5e3b9d0c682
-// last-edited: 2026-11-09
 
 package server
 

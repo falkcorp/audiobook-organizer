@@ -1,7 +1,5 @@
 // file: internal/authority/authoritybuild/snapshot_mem_test.go
-// version: 1.0.0
 // guid: 0d3f7b29-84c1-4e6a-9b52-c7e18a4d6f03
-// last-edited: 2026-10-05
 
 package authoritybuild
 

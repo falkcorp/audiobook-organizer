@@ -1,7 +1,5 @@
 // file: internal/scheduler/periodic_library_scan_test.go
-// version: 1.0.4
 // guid: 8c5b1e74-2d06-4f39-a7b8-0e93c5d18a42
-// last-edited: 2026-12-12
 
 package scheduler
 

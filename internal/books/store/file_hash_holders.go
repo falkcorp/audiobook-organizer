@@ -1,7 +1,5 @@
 // file: internal/books/store/file_hash_holders.go
-// version: 1.0.1
 // guid: 3d7c91a4-6e28-4b05-a1f3-82c4e0b9d756
-// last-edited: 2026-11-09
 
 package store
 

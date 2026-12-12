@@ -1,7 +1,5 @@
 // file: web/src/components/layout/operationLabels.core.test.ts
-// version: 1.0.0
 // guid: b2d86f13-7e40-4a9c-91d5-c3f08a64e2b7
-// last-edited: 2026-11-21
 
 // The def-id label table against the kind-rename table. The Go source is the oracle,
 // as taskKinds.core.test.ts does for the books task kinds: this parses

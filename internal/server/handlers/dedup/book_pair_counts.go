@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/book_pair_counts.go
-// version: 1.2.0
 // guid: 5b2e9c47-1d83-4a06-b7f5-8c3d0e6a1f92
-// last-edited: 2026-10-12
 
 package deduphandler
 

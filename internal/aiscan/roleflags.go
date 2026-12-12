@@ -1,7 +1,5 @@
 // file: internal/aiscan/roleflags.go
-// version: 1.1.1
 // guid: 91c4e7b2-6d38-4a05-b8f1-3e2a7d5c9046
-// last-edited: 2026-11-09
 
 package aiscan
 

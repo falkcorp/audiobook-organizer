@@ -1,7 +1,5 @@
 // file: internal/util/title_sort_test.go
-// version: 1.4.1
 // guid: 6a3d9e52-1c8f-4b70-a4e6-3f2b8d0c5e19
-// last-edited: 2026-11-05
 
 package util
 

@@ -1,7 +1,5 @@
 // file: web/src/components/settings/ITunesImport.test.tsx
-// version: 1.0.0
 // guid: 4e2c0de9-8e92-4e17-a8ce-298797579937
-// last-edited: 2026-10-08
 
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

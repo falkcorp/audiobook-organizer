@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/scan.go
-// version: 1.1.1
 // guid: e5f6a7b8-c9d0-1234-def0-123456789abc
-// last-edited: 2026-12-06
 
 package acoustid
 

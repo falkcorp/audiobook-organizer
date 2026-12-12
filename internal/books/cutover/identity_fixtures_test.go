@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_fixtures_test.go
-// version: 1.0.0
 // guid: a05fe568-4b4a-4127-916c-00be775fce56
-// last-edited: 2026-11-12
 
 package cutover
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-05-one-web-build-entry-point.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: ab971b1f-8614-4ccb-b9ba-e106ed75c3e3 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-05 — One web build entry point: scripts/ci/build_web.sh behind make web-deps at every npm ci site, the reusable-workflow frontend halves moved into ABO-local jobs, the release pre-build scripts
 

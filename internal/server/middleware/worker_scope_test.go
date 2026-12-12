@@ -1,7 +1,5 @@
 // file: internal/server/middleware/worker_scope_test.go
-// version: 1.1.2
 // guid: 3491bedd-1c6e-45b4-afe0-973ac28648ba
-// last-edited: 2026-11-09
 
 package middleware
 

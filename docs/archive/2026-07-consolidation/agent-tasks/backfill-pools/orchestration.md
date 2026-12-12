@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/backfill-pools/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 20d17acb-06f5-471b-b41c-9c8786ad1766 -->
-<!-- last-edited: 2026-07-05 -->
 
 # Orchestration — backfill-pools workstream
 

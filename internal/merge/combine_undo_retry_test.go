@@ -1,7 +1,5 @@
 // file: internal/merge/combine_undo_retry_test.go
-// version: 1.3.2
 // guid: 9d2f4b61-8a3e-4c07-b5d1-6e9a0c7f2b48
-// last-edited: 2026-11-09
 
 package merge
 

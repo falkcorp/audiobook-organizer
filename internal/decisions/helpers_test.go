@@ -1,7 +1,5 @@
 // file: internal/decisions/helpers_test.go
-// version: 1.1.1
 // guid: b5e03c18-7a64-4d29-8f10-c94a6e27d3b8
-// last-edited: 2026-11-09
 
 package decisions
 

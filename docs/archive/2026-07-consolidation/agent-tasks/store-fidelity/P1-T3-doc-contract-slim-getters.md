@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/store-fidelity/P1-T3-doc-contract-slim-getters.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4c1417d3-bb83-4af6-964d-41f06ffd2345 -->
-<!-- last-edited: 2026-07-05 -->
 
 # P1-T3 — Doc-contract the 9 slim (memdb-projection) getters
 

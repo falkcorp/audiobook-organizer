@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_playback_replace_test.go
-// version: 1.0.1
 // guid: 1f9490d4-811f-4a9c-a1a1-24fde3fbc539
-// last-edited: 2026-11-09
 
 package store
 

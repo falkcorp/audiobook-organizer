@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/11-integrations.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3c77ab87-cee3-4691-8d1d-b3629df429c6 -->
-<!-- last-edited: 2026-11-03 -->
 
 # 11 - External integrations inventory
 

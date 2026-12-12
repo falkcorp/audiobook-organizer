@@ -1,7 +1,5 @@
 // file: internal/server/wire_catalog_review_gone_test.go
-// version: 1.0.3
 // guid: 2f249ef1-e42a-4424-9b7a-b8d1c8e263c2
-// last-edited: 2026-11-09
 
 package server
 

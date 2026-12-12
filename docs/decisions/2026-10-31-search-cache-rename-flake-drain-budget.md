@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-31-search-cache-rename-flake-drain-budget.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8f0c1d5e-3a47-4b62-9e1b-6c2d7a9f4e30 -->
-<!-- last-edited: 2026-10-31 -->
 
 # Decision log: TestSearchResultCache_RenamesAreReflected drain flake
 

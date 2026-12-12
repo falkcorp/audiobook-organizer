@@ -1,7 +1,5 @@
 // file: internal/chapterreview/index.go
-// version: 1.1.0
 // guid: 5c0e8b17-3a42-4d96-b1f7-e9a2d4706c85
-// last-edited: 2026-12-06
 
 package chapterreview
 

@@ -1,7 +1,5 @@
 // file: core/kernel/identity_events_test.go
-// version: 0.1.0
 // guid: 0b9d4e27-58a3-4c61-9f0e-d2a7c816b5f3
-// last-edited: 2026-11-21
 
 package kernel
 

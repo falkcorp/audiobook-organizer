@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/failclosed_unix_test.go
-// version: 1.0.1
 // guid: ee200a1f-b05c-472e-bac6-f461798b596c
-// last-edited: 2026-11-08
 
 //go:build unix
 

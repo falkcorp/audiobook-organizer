@@ -1,7 +1,5 @@
 // file: internal/server/removed_itunes_routes_test.go
-// version: 1.2.0
 // guid: 3f8c2a6e-91d4-4b57-a0e3-7c5d1b9f4e28
-// last-edited: 2026-10-18
 
 package server
 

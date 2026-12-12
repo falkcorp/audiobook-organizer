@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: deploy/owner/r2-p6-reinstall.sh
-# version: 0.1.0
 # guid: 6b2f0c1e-7d43-4f8a-9a51-2e8c4b7d90a3
-# last-edited: 2026-11-22
 #
 # R2 precondition P6: reinstall the rollback helper bundle so that
 #   - offline_env names the state directory as ABO_CORE_PATHS_STATE_DIR (the

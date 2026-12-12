@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/ITunesStep.tsx
-// version: 0.1.0
 // guid: e3299d4f-51ea-402c-8af0-379aac91a745
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: books' first-run setup step "iTunes Library" (07 §7.11 SetupContribution.steps), moved verbatim from the WelcomeWizard.
 

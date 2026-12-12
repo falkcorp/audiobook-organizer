@@ -1,7 +1,5 @@
 // file: core/storage/db.go
-// version: 1.7.0
 // guid: 30500128-a267-4af7-ba39-fae150d4e708
-// last-edited: 2026-11-19
 
 package storage
 

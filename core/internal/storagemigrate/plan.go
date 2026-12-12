@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/plan.go
-// version: 1.0.2
 // guid: 6f314421-b57d-40b7-9a6c-89e8008985ef
-// last-edited: 2026-12-12
 
 package storagemigrate
 

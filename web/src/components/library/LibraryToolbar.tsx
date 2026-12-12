@@ -1,7 +1,5 @@
 // file: web/src/components/library/LibraryToolbar.tsx
-// version: 1.9.1
 // guid: b2c3d4e5-f6a7-8901-bcde-f12345678901
-// last-edited: 2026-12-06
 
 import { useState } from 'react';
 import {

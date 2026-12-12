@@ -1,7 +1,5 @@
 // file: core/kernel/module_taskrows_test.go
-// version: 0.1.2
 // guid: 9e3c5a17-2f84-4b60-a1d9-7c0b4e82f635
-// last-edited: 2026-12-06
 
 package kernel
 

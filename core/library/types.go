@@ -1,7 +1,5 @@
 // file: core/library/types.go
-// version: 1.1.1
 // guid: a5bb8543-563b-49d6-a0ce-f53cebd0d920
-// last-edited: 2026-11-11
 
 package library
 

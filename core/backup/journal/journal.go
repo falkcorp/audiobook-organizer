@@ -1,7 +1,5 @@
 // file: core/backup/journal/journal.go
-// version: 1.1.1
 // guid: 2a78173c-7f1b-4b86-8611-64a3be499999
-// last-edited: 2026-12-12
 
 // Package journal is the leaf of backup that auth and rbac import (COR2-9):
 // github.com/falkcorp/mediacore/backup/journal, L4, imports entity and storage

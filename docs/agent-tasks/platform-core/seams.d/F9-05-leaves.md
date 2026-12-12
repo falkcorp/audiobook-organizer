@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F9-05-leaves.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 56d2cf3f-f643-4d3f-bb0f-9fb8d571104b -->
-<!-- last-edited: 2026-11-22 -->
 
 # F9-05 leaves: what moved, what did not, and where the shell twins differ
 

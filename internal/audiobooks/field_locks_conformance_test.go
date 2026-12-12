@@ -1,7 +1,5 @@
 // file: internal/audiobooks/field_locks_conformance_test.go
-// version: 1.1.1
 // guid: 8517d74f-37bb-483a-8f1a-ac589f71c89f
-// last-edited: 2026-11-09
 
 package audiobooks
 

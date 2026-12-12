@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/nav.permissions.test.tsx
-// version: 0.1.0
 // guid: 0c5d8e31-7a64-4b29-9f80-d3e6b1a7c254
-// last-edited: 2026-11-20
 
 // 07 §7.18: a nav entry is hidden without its permission (and a module
 // without its permissionsHints.view), and useBadge runs inside the sidebar frame's per-entry badge component.

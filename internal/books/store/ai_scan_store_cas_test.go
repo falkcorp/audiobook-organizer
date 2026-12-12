@@ -1,7 +1,5 @@
 // file: internal/books/store/ai_scan_store_cas_test.go
-// version: 1.0.1
 // guid: 426ca6ae-254d-41d8-8305-b8e6d5779aaf
-// last-edited: 2026-11-09
 
 package store
 

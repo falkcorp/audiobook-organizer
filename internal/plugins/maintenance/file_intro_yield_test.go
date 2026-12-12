@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_intro_yield_test.go
-// version: 1.0.6
 // guid: 79b2a942-e84c-447f-a8c4-433000d6fd16
-// last-edited: 2026-12-12
 
 package maintenance
 

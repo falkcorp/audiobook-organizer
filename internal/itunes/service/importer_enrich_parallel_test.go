@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer_enrich_parallel_test.go
-// version: 1.3.3
 // guid: 8d3a5b1e-6f2c-4a97-9e1d-3c7b8f4a2d6e
-// last-edited: 2026-11-17
 
 package itunesservice
 

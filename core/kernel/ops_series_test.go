@@ -1,7 +1,5 @@
 // file: core/kernel/ops_series_test.go
-// version: 1.0.1
 // guid: d3a7e591-4f08-4c26-8b1e-7a5c02f9d614
-// last-edited: 2026-12-06
 
 package kernel
 

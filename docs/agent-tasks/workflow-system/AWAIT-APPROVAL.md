@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/workflow-system/AWAIT-APPROVAL.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d1f3260d-9970-4dad-a30b-1781ac01afd6 -->
-<!-- last-edited: 2026-07-10 -->
 
 # AWAIT-APPROVAL — Pluggable Workflow System (WF-2..WF-6)
 

@@ -1,7 +1,5 @@
 // file: internal/cfaccess/extension_test.go
-// version: 1.0.2
 // guid: b29f8914-e3a0-4c02-8652-2f64d5cf6c4b
-// last-edited: 2026-12-12
 
 package cfaccess
 

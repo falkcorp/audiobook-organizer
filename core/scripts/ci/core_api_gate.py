@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/core_api_gate.py
-# version: 1.0.0
 # guid: eeb68bd0-5560-4049-abeb-c352785ec7cc
-# last-edited: 2026-11-08
 """SC1: core's public API is stable across 3 consecutive checkpoints (12 §12.3 SC1; make -C core apidiff-gate).
 
 A readiness measurement, never a merge gate. The SDK is every core package

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-07-review-candidates-view.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 670533c3-77d8-45f5-ac86-f116f136e60f -->
-<!-- last-edited: 2026-10-07 -->
 
 # Plan: Review → Metadata "Candidates" view, full book info on every card, real no-candidate labels
 

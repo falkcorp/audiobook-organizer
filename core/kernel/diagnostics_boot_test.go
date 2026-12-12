@@ -1,7 +1,5 @@
 // file: core/kernel/diagnostics_boot_test.go
-// version: 1.0.0
 // guid: 45d369a2-34c7-44a1-ba0d-fd8e68431d4e
-// last-edited: 2026-12-09
 
 package kernel
 

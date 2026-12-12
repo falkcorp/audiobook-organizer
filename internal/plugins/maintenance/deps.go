@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps.go
-// version: 1.104.1
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567891
-// last-edited: 2026-11-17
 
 // Package maintenance is the UOS plugin for all maintenance/janitor operations.
 // It holds 26 OperationDefs migrated from the legacy scheduler_tasks.go.

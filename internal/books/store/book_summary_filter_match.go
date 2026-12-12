@@ -1,7 +1,5 @@
 // file: internal/books/store/book_summary_filter_match.go
-// version: 1.0.1
 // guid: 9f26c031-89cd-43cf-893a-9631397d83da
-// last-edited: 2026-11-09
 
 package store
 

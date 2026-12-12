@@ -1,7 +1,5 @@
 // file: core/config/config_test.go
-// version: 1.0.0
 // guid: b8632661-ffc1-4067-a649-c9e47142f9e8
-// last-edited: 2026-11-10
 
 package config
 

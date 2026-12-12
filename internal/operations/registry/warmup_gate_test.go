@@ -1,7 +1,5 @@
 // file: internal/operations/registry/warmup_gate_test.go
-// version: 2.0.4
 // guid: 3e8c1a74-5b92-4f06-a1d7-0c6b9e2f4a53
-// last-edited: 2026-11-09
 
 package registry_test
 

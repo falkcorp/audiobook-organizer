@@ -1,7 +1,5 @@
 // file: core/internal/modulehttp/metrics_test.go
-// version: 1.0.0
 // guid: d1dd6f4c-abe6-410f-a9ee-488f34afed69
-// last-edited: 2026-11-10
 
 package modulehttp
 

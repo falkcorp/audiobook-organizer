@@ -1,7 +1,5 @@
 // file: internal/operations/selection.go
-// version: 1.0.0
 // guid: a2b3c4d5-e6f7-8901-bcde-f12345678901
-// last-edited: 2026-05-11
 //
 // ResolveBookIDs resolves a SelectionSpec to a concrete list of book IDs.
 // When the spec carries a FilterSpec the caller-provided resolve func is

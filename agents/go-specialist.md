@@ -4,9 +4,7 @@ description: Go code reviewer and advisor for the audiobook-organizer codebase. 
 ---
 
 <!-- file: agents/go-specialist.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 9f2b6d4e-1a37-4c85-b0e9-6d3f8c2a7e51 -->
-<!-- last-edited: 2026-12-05 -->
 
 # Go Specialist
 

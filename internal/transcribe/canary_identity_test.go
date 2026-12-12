@@ -1,7 +1,5 @@
 // file: internal/transcribe/canary_identity_test.go
-// version: 1.1.3
 // guid: 3e7a9c52-81d4-4f6b-b0a3-6d2c15e8f947
-// last-edited: 2026-10-28
 
 package transcribe
 

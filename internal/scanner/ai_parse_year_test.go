@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_parse_year_test.go
-// version: 1.0.2
 // guid: 8e2b4f61-3c7a-4d95-b0e8-5a1f9c6d2e47
-// last-edited: 2026-11-09
 
 package scanner
 

@@ -1,7 +1,5 @@
 // file: internal/server/identity_bootstrap_writer_test.go
-// version: 0.1.0
 // guid: d2f7a1c8-3b64-4e95-a0d7-81c5e9f3b246
-// last-edited: 2026-11-21
 
 package server
 

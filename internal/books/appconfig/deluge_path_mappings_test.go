@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/deluge_path_mappings_test.go
-// version: 1.0.0
 // guid: 2e7c5a19-8b4d-4f36-9a01-6d3f8e2b7c54
-// last-edited: 2026-12-01
 
 package appconfig
 

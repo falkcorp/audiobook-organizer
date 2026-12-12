@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/metadata/TASK-221-metafetch-collapse-duplicate-book-file-rows-by-c.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: e6f42012-6429-48cf-976b-3a7c64c2c121 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-221 — metafetch: collapse duplicate book_file rows by cleaned path before write/rename (DUPROW-1)
 

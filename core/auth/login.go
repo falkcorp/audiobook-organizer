@@ -1,7 +1,5 @@
 // file: core/auth/login.go
-// version: 1.2.1
 // guid: ee7aa4e7-d5e2-4977-8b7e-49faa860a120
-// last-edited: 2026-12-12
 
 package auth
 

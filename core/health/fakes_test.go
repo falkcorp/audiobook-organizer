@@ -1,7 +1,5 @@
 // file: core/health/fakes_test.go
-// version: 1.0.0
 // guid: c2e5a8f1-6b93-4d07-8a4e-5d1f9b3c7e62
-// last-edited: 2026-11-13
 
 package health
 

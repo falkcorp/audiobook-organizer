@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_gate_bench_test.go
-// version: 1.0.1
 // guid: e4a96c15-7d20-4b83-a1f5-83c0d9b27e64
-// last-edited: 2026-11-09
 
 package store
 

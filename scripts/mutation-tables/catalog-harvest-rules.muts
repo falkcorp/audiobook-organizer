@@ -1,7 +1,5 @@
 # file: scripts/mutation-tables/catalog-harvest-rules.muts
-# version: 1.7.1
 # guid: 4c1e7a93-8b2d-4f60-a5e9-2d6b0f8c3a71
-# last-edited: 2026-11-09
 #
 # Mutation table for the author-catalog P1 rules: edition grouping, sequence
 # parsing, author disambiguation, and the stale/cap/resume decisions of the

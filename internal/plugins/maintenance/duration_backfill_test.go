@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/duration_backfill_test.go
-// version: 1.8.5
 // guid: 4a7d1e92-8c63-4f50-a1b8-3e6c9d2f5a04
-// last-edited: 2026-11-09
 
 package maintenance
 

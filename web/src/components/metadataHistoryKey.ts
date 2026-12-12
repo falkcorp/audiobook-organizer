@@ -1,7 +1,5 @@
 // file: web/src/components/metadataHistoryKey.ts
-// version: 1.0.0
 // guid: 6fc49ca0-425d-42a1-8e86-61b8092f93f2
-// last-edited: 2026-10-03
 
 import type { MetadataChangeRecord } from '../services/api';
 

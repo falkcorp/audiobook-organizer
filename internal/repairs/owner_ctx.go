@@ -1,7 +1,5 @@
 // file: internal/repairs/owner_ctx.go
-// version: 1.0.0
 // guid: abcb13e8-3c0e-45e1-87bc-da22e119a876
-// last-edited: 2026-11-03
 
 package repairs
 

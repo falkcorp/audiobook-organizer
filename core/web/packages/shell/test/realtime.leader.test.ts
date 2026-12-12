@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/realtime.leader.test.ts
-// version: 0.1.0
 // guid: eb63a30b-4927-4c78-aa5d-3b1a7da17bc1
-// last-edited: 2026-11-20
 
 // 07 §7.9.2 / 05-realtime §4.8 item 7: one stream per browser per app. Tabs
 // elect a leader (Web Locks, else a BroadcastChannel heartbeat), the leader

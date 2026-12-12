@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/cleanup_series.go
-// version: 2.17.0
 // guid: a1000002-0000-0000-0000-000000000002
-// last-edited: 2026-11-18
 
 package jobs
 

@@ -1,7 +1,5 @@
 // file: web/src/components/TagComparison.test.tsx
-// version: 1.0.1
 // guid: 8c4e2f5a-7b1e-4d2f-a8c9-3f2e1b4c5d6a
-// last-edited: 2026-08-22
 
 import { describe, it, expect, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-23-transcription-apply-toctou.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: fc1d8998-b00b-45c1-a8a2-f4a5bbfa4016 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-23 — TOCTOU fix in `ApplyTranscriptionCandidate` (consultancy-roadmap)
 

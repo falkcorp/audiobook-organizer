@@ -1,7 +1,5 @@
 // file: internal/transcribe/clip_fuzz_test.go
-// version: 1.0.0
 // guid: 3e7b1c58-9d24-4a60-8f13-b5c2a0e96d47
-// last-edited: 2026-11-17
 
 package transcribe
 

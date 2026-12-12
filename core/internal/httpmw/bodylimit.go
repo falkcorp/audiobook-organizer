@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/bodylimit.go
-// version: 1.0.0
 // guid: 35498cef-13e7-462b-aaee-f8fbb440b1f3
-// last-edited: 2026-11-08
 
 package httpmw
 

@@ -1,7 +1,5 @@
 # file: scripts/tests/test_manage_whisper_server.py
-# version: 1.2.0
 # guid: 5b0c7a52-3d0e-4c1c-9a6e-0e0a4f3b7d21
-# last-edited: 2026-11-17
 
 """The PowerShell that manage-whisper-server.py --restart sends over WinRM.
 

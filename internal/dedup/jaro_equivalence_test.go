@@ -1,7 +1,5 @@
 // file: internal/dedup/jaro_equivalence_test.go
-// version: 1.0.1
 // guid: af915e77-caa9-4339-a23e-6a9405a0e485
-// last-edited: 2026-12-12
 
 package dedup
 

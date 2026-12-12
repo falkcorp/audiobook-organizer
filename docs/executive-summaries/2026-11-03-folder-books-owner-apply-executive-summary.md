@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-03-folder-books-owner-apply-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 92eaa05b-00eb-46a7-8f2f-ca5b673a14f6 -->
-<!-- last-edited: 2026-11-03 -->
 
 # The folder-books repair can now finish the files it used to leave behind
 

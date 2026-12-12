@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/LibrarySettingsPanel.tsx
-// version: 0.1.0
 // guid: e758961d-fcde-4265-b7e0-ba691edc4fc7
-// last-edited: 2026-11-21
 
 // The Library tab: the form fields plus the backup list.
 

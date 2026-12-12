@@ -1,7 +1,5 @@
 // file: internal/books/store/dedup_label.go
-// version: 1.5.5
 // guid: 5a0319bd-8bc4-4135-91e6-dfd43628dcc5
-// last-edited: 2026-12-12
 
 package store
 

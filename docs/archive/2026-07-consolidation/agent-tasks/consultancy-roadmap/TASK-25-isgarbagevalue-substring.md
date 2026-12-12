@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-25-isgarbagevalue-substring.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f5ac3df8-9d37-4ff2-954c-599e0839b139 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-25 — `IsGarbageValue` "error" substring false positives (consultancy MATCH-3)
 

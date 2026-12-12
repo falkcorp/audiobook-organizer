@@ -1,7 +1,5 @@
 // file: web/src/components/users/UserFootprintDrawer.tsx
-// version: 0.1.0
 // guid: c3baed69-a6a8-473d-8218-54e9cce70daa
-// last-edited: 2026-11-21
 
 // Shell half of the Users page (F9-04 slice 4): one account's linked sign-ins and how much data it holds, opened by ?footprint=<userId>.
 

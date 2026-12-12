@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: cff40549-0d69-49fd-a527-ae69ed645bbf -->
-<!-- last-edited: 2026-08-21 -->
 
 # Workstream — missing-file-lane (todo-completion)
 

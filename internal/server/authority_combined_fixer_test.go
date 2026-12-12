@@ -1,7 +1,5 @@
 // file: internal/server/authority_combined_fixer_test.go
-// version: 1.0.1
 // guid: 0b7e3f52-9c1d-4a8e-b6f4-2d5c8a1e7f93
-// last-edited: 2026-11-09
 
 package server
 

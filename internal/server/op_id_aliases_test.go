@@ -1,7 +1,5 @@
 // file: internal/server/op_id_aliases_test.go
-// version: 1.21.1
 // guid: 2a7c5e93-1d4b-4f60-8e2a-b9c3d7f15e48
-// last-edited: 2026-12-07
 
 // Guard tests for operation-ID renames.
 //

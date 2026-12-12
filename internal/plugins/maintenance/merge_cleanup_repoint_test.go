@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/merge_cleanup_repoint_test.go
-// version: 1.1.0
 // guid: b4e1c7d2-9a35-4f08-8c6e-d3a05f1b72e9
-// last-edited: 2026-11-19
 
 package maintenance
 

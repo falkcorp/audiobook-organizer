@@ -1,7 +1,5 @@
 // file: internal/books/invite_accept_row_boot_test.go
-// version: 0.1.0
 // guid: 61c9a4e2-7d38-4b05-a8f3-2e90c1d74b56
-// last-edited: 2026-11-22
 
 package books
 

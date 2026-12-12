@@ -1,5 +1,4 @@
 // file: internal/activity/api_test.go
-// version: 1.1.1
 // guid: b2e7f4a1-6c9d-4e3b-8f0a-1d5c7e2b9f4a
 
 package activity

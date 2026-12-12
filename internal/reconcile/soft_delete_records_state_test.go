@@ -1,7 +1,5 @@
 // file: internal/reconcile/soft_delete_records_state_test.go
-// version: 1.0.1
 // guid: c484bb18-2691-4395-ac04-9a531e0d13c4
-// last-edited: 2026-11-09
 
 package reconcile
 

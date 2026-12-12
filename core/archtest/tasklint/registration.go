@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/registration.go
-// version: 1.3.0
 // guid: 5baf56b2-c55e-4af1-af93-7a5c497dbcef
-// last-edited: 2026-11-11
 
 package tasklint
 

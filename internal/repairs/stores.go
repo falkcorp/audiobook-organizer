@@ -1,7 +1,5 @@
 // file: internal/repairs/stores.go
-// version: 1.0.0
 // guid: 5384bbeb-3b73-4c5d-a69c-7c06059bde7e
-// last-edited: 2026-11-12
 
 package repairs
 

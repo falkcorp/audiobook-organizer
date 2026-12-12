@@ -1,7 +1,5 @@
 // file: web/src/services/invitesRoute.guard.test.ts
-// version: 0.1.0
 // guid: 26f1d66f-3bf7-4de7-8b6c-97bbc8bf93ef
-// last-edited: 2026-11-22
 
 // Guard (F4-08 B10sq): no file under web/src lists or revokes pending invites on core's NATIVE
 // route. With authentication off core's list and delete answer 401 authentication_required

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/head.go
-// version: 1.5.1
 // guid: 3b7e1c94-d2a6-4f08-95b1-6c0e8a47d213
-// last-edited: 2026-12-07
 
 package m4
 

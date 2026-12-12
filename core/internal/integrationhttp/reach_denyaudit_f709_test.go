@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/reach_denyaudit_f709_test.go
-// version: 1.0.0
 // guid: 5d0e7a41-92c3-4f68-b1a7-3c8e0d96f254
-// last-edited: 2026-11-28
 
 package integrationhttp
 

@@ -1,7 +1,5 @@
 // file: core/internal/executor/origin.go
-// version: 1.1.1
 // guid: b2e6c9f4-1d37-4a85-9c0e-7f3a5d8b6e12
-// last-edited: 2026-12-07
 
 package executor
 

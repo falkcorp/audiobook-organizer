@@ -1,7 +1,5 @@
 // file: internal/server/metadata_bulk_fetch_log.go
-// version: 1.4.0
 // guid: c6c22a1e-80d9-4499-b80a-4a4d4112fa4d
-// last-edited: 2026-11-17
 //
 // Per-book outcome lines and count wording for the bulk metadata fetch
 // (runBulkMetadataFetchAll / runBulkMetadataFetchForBookIDs) op log.

@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/redact_internal_test.go
-// version: 1.4.1
 // guid: 6f1fdc2e-3b2b-4a8b-a3a5-2d8f9e0b7d11
-// last-edited: 2026-12-06
 
 package providerhttp
 

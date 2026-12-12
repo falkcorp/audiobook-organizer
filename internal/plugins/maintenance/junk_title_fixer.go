@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/junk_title_fixer.go
-// version: 1.25.1
 // guid: 7c3e9a15-2b6d-4f48-a9e1-5d0b8c4f7a26
-// last-edited: 2026-12-07
 
 package maintenance
 

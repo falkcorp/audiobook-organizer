@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_file_identity_unix.go
-// version: 1.0.0
 // guid: 2a9c5e74-1d36-4f80-b7e3-6c0a8d4f2b19
-// last-edited: 2026-10-26
 
 //go:build !windows
 

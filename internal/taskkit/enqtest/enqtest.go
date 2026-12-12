@@ -1,7 +1,5 @@
 // file: internal/taskkit/enqtest/enqtest.go
-// version: 0.1.0
 // guid: 7d3e9a42-5b18-4c60-a1f7-0e4c82b6d953
-// last-edited: 2026-11-28
 
 // Package enqtest is the kit cell behind tasks.Common.Enqueues: it runs the body
 // of each Task definition it is handed under a recording host and asserts that

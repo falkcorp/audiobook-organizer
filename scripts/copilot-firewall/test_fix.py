@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 # file: scripts/copilot-firewall/test_fix.py
-# version: 1.0.1
 # guid: c61b82da-7f71-4c41-a3f6-2b4a5a5fd5a1
 
 import logging

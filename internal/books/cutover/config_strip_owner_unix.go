@@ -1,7 +1,5 @@
 // file: internal/books/cutover/config_strip_owner_unix.go
-// version: 1.0.0
 // guid: 5b8f0c1e-7a42-4d93-9c60-1e2a3f4b5c6d
-// last-edited: 2026-11-11
 
 //go:build unix
 

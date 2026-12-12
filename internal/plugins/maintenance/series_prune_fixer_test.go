@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/series_prune_fixer_test.go
-// version: 1.1.5
 // guid: 30beca88-5314-4b9d-92de-0c91dc9f4151
-// last-edited: 2026-11-18
 
 package maintenance
 

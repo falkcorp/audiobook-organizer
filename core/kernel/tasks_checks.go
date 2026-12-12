@@ -1,7 +1,5 @@
 // file: core/kernel/tasks_checks.go
-// version: 1.2.0
 // guid: 8d3a6f17-2c94-4b5e-a1d0-7f6e9c2b5a38
-// last-edited: 2026-12-06
 
 package kernel
 

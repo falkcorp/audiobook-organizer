@@ -1,7 +1,5 @@
 // file: core/httpapi/legacy_stage13_test.go
-// version: 0.1.0
 // guid: 8b2625a6-44f3-466e-9227-d26fc861e0f0
-// last-edited: 2026-11-21
 
 package httpapi
 

@@ -1,7 +1,5 @@
 // file: internal/aidispatch/capabilities.go
-// version: 1.0.1
 // guid: 0db30d05-394d-4291-bc11-e466dd168c73
-// last-edited: 2026-10-11
 
 // Package aidispatch routes every kind of AI work to the endpoints that are
 // explicitly allowed to do it.

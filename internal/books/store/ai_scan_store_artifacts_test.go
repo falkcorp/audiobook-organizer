@@ -1,7 +1,5 @@
 // file: internal/books/store/ai_scan_store_artifacts_test.go
-// version: 1.0.1
 // guid: ce18be7e-ff47-499b-a710-905aa2a76b43
-// last-edited: 2026-11-09
 
 package store
 

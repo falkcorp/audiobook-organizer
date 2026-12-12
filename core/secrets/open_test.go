@@ -1,7 +1,5 @@
 // file: core/secrets/open_test.go
-// version: 1.0.5
 // guid: 5543ef2e-3564-4e6b-a213-df11eb05e442
-// last-edited: 2026-11-19
 
 package secrets
 

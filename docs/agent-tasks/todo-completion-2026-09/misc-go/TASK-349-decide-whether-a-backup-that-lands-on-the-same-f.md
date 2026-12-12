@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-349-decide-whether-a-backup-that-lands-on-the-same-f.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5b6397c7-d072-5763-9509-9f2b686ac8cc -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-349 — Decide whether a backup that lands on the same filesystem should warn at startup (TODO.md:3395)
 

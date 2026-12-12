@@ -1,7 +1,5 @@
 // file: web/src/components/settings/EmbeddingSettingsSection.test.tsx
-// version: 1.2.0
 // guid: a9b8c7d6-e5f4-3210-abcd-ef9876543210
-// last-edited: 2026-09-11
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';

@@ -1,7 +1,5 @@
 // file: web/src/components/common/PathLinks.tsx
-// version: 1.2.0
 // guid: 57b9a402-8f25-433d-926e-9f65d70a364b
-// last-edited: 2026-09-01
 
 // Renders a book's file location as the several forms a remote client can act
 // on: a clickable smb:// link where the client OS registers a handler, a

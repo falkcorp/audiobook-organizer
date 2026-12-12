@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_review_snapshot_pin_test.go
-// version: 1.4.1
 // guid: 2b7d4e91-6c05-4a38-9f1e-7d3a8c52e0b4
-// last-edited: 2026-11-09
 
 package server
 

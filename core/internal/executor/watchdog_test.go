@@ -1,7 +1,5 @@
 // file: core/internal/executor/watchdog_test.go
-// version: 1.0.0
 // guid: 03cef091-01c2-4e5b-9642-19f877fa8c15
-// last-edited: 2026-11-10
 
 package executor
 

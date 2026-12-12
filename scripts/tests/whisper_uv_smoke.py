@@ -1,7 +1,5 @@
 # file: scripts/tests/whisper_uv_smoke.py
-# version: 1.3.0
 # guid: 8e2a6d40-1c53-4f9b-a7d8-3b5c0e9f1a64
-# last-edited: 2026-12-04
 
 # /// script
 # requires-python = ">=3.14,<3.15"

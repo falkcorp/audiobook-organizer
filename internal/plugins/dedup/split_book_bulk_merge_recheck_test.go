@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/split_book_bulk_merge_recheck_test.go
-// version: 1.0.3
 // guid: 4b9e7c13-a5d2-4e68-9f40-c1d8e3a72b56
-// last-edited: 2026-11-09
 
 package dedup
 

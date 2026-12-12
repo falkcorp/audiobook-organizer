@@ -1,7 +1,5 @@
 <!-- file: docs/handoffs/2026-08-15-unify-path-builders.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 8c41f7d2-3a95-4e60-b8d1-05f2e9a37c46 -->
-<!-- last-edited: 2026-08-15 -->
 
 # HANDOFF — unify the two target-path builders
 

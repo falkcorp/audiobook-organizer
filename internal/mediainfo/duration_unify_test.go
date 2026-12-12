@@ -1,7 +1,5 @@
 // file: internal/mediainfo/duration_unify_test.go
-// version: 1.0.2
 // guid: 8c7d1a2e-4f9b-4d6a-9e2c-1a5b7d3e9f04
-// last-edited: 2026-12-12
 
 package mediainfo
 

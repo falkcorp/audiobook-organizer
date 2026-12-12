@@ -1,7 +1,5 @@
 # file: scripts/setup-openssh-windows.ps1
-# version: 1.1.0
 # guid: b3c4d5e6-f7a8-9012-bcde-234567890123
-# last-edited: 2026-07-18
 #
 # Run ONCE as Administrator on the Windows GPU machine (<windows-gpu-host>).
 # Enables OpenSSH Server so you can SSH/SCP in from Mac or Linux.

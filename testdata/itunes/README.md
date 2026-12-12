@@ -1,7 +1,5 @@
 <!-- file: testdata/itunes/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a1b2c3d4-e5f6-7890-test-data123456 -->
-<!-- last-edited: 2026-01-27 -->
 
 # iTunes Test Data
 

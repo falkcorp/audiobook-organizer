@@ -1,7 +1,5 @@
 // file: main_test.go
-// version: 1.4.1
 // guid: 9c3cc5d7-3d49-4e97-a0c1-9b2e38a9986f
-// last-edited: 2026-11-18
 
 package main
 

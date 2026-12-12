@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/scanner/TASK-309-inline-ai-parse-phase-result-is-discarded-by-the.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 024835ae-bcc2-4d7e-985f-282ae502b980 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-309 — Inline AI-parse phase result is discarded by the scan, so a fully-aborted LLM phase (revoked key, quota exhausted, 3+ batch failures) still lets library.scan report success (SF-02)
 

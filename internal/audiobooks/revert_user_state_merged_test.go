@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_user_state_merged_test.go
-// version: 1.0.1
 // guid: 6e0b3f58-1c92-4a7d-b385-d7f4a9e21c06
-// last-edited: 2026-11-09
 
 package audiobooks
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ai-responses-migration/TASK-05-cleanup-chatcompletions.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 10f64d67-d1d0-4259-a21e-91934967f04a -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-05 — Delete remaining Chat Completions call sites in internal/ai/ (AI-RESP-F)
 

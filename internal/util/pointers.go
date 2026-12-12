@@ -1,7 +1,5 @@
 // file: internal/util/pointers.go
-// version: 1.0.3
 // guid: f1a2b3c4-d5e6-7f89-0a1b-2c3d4e5f6a7b
-// last-edited: 2026-10-18
 
 package util
 

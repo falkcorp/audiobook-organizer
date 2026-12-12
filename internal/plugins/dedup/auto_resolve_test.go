@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/auto_resolve_test.go
-// version: 1.1.1
 // guid: 7e0a5c93-2b18-4f64-9d07-1a6c8f3b0e52
-// last-edited: 2026-12-06
 
 // Tests for the dedup.auto-resolve op wrapper (TASK-17). The engine-level
 // eligibility, merge, journal, and unmerge behaviour is covered in

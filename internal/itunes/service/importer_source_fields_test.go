@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer_source_fields_test.go
-// version: 1.1.1
 // guid: 0dfe3afe-fcd9-49ee-a139-7a5fd7ad56c9
-// last-edited: 2026-11-09
 
 package itunesservice
 

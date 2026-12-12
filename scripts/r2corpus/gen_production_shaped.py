@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/gen_production_shaped.py
-# version: 1.0.0
 # guid: 8a6cf01e-e125-4f5e-b9bc-bb354a2a73ee
-# last-edited: 2026-11-10
 """Generate R2's production-shaped store from F2-12's stage-1 corpus (F2-14).
 
 09 §9.3 item 1: the third leg of the R2 corpus is a store grown to the owner's

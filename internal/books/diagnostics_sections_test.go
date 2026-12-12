@@ -1,7 +1,5 @@
 // file: internal/books/diagnostics_sections_test.go
-// version: 1.0.0
 // guid: 5b8e2d17-9c46-4f3a-a0d5-e71c94b36f28
-// last-edited: 2026-12-09
 
 package books
 

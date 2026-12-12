@@ -1,7 +1,5 @@
 // file: core/backup/disk_unix.go
-// version: 1.0.0
 // guid: 6c1e84a2-3b97-4d5f-a028-9e7d41c5b630
-// last-edited: 2026-11-12
 
 //go:build unix
 

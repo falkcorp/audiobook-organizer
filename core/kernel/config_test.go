@@ -1,7 +1,5 @@
 // file: core/kernel/config_test.go
-// version: 1.0.3
 // guid: 8b2e5f7c-3a19-4d06-b8e4-2f9c6a1d7e53
-// last-edited: 2026-11-19
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/transcribe/workerid.go
-// version: 1.3.0
 // guid: 41850903-354a-4f35-819b-d4acdeea1adb
-// last-edited: 2026-11-17
 
 package transcribe
 

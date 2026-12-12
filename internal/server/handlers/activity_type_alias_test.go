@@ -1,7 +1,5 @@
 // file: internal/server/handlers/activity_type_alias_test.go
-// version: 1.2.2
 // guid: 2c7e9b53-8a14-4f6d-b3e0-5d91a7c4e826
-// last-edited: 2026-11-09
 
 package handlers_test
 

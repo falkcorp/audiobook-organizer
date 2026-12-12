@@ -1,5 +1,4 @@
 // file: internal/itunes/location_pair_test.go
-// version: 1.0.0
 // guid: 9c1f6b2e-7d40-4a83-b5e9-1c2a8f0d63b7
 
 // Tests for the LocationPair single-source-of-truth type (fable5 TASK-006,

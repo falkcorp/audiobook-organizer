@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/mark_missing_files_test.go
-// version: 1.6.5
 // guid: 8b2e4f61-9c73-45a0-8d1e-2f6a7c904b3d
-// last-edited: 2026-11-18
 
 package maintenance
 

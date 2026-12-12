@@ -1,7 +1,5 @@
 // file: core/internal/storagetasks/kinds_test.go
-// version: 1.0.3
 // guid: 2a99dbbf-d3e7-4586-b768-b26eb0d5d60c
-// last-edited: 2026-11-18
 
 package storagetasks
 

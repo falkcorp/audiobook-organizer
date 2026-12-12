@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-12-dedup-clean-remeasurement-runbook.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9a4d1c76-2e83-4f51-b0a7-6c3e8d29f1b5 -->
-<!-- last-edited: 2026-07-12 -->
 
 # Dedup clean re-measurement runbook (INIT-1 T7 close-out) — 2026-07-12
 

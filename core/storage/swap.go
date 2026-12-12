@@ -1,7 +1,5 @@
 // file: core/storage/swap.go
-// version: 1.0.3
 // guid: 965b855f-5738-408a-b043-7d62a94a43d8
-// last-edited: 2026-11-10
 
 package storage
 

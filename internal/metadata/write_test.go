@@ -1,5 +1,4 @@
 // file: internal/metadata/write_test.go
-// version: 1.2.0
 // guid: 9a8b7c6d-5e4f-3a2b-1c0d-9a8b7c6d5e4f
 
 package metadata

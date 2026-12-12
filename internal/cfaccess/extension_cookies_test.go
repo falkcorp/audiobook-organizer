@@ -1,7 +1,5 @@
 // file: internal/cfaccess/extension_cookies_test.go
-// version: 1.1.0
 // guid: 2d602357-27af-4e22-8796-d9ffa438b82f
-// last-edited: 2026-11-11
 
 package cfaccess
 

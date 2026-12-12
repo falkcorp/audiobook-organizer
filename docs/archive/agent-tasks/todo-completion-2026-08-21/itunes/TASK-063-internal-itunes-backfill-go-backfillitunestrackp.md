@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/itunes/TASK-063-internal-itunes-backfill-go-backfillitunestrackp.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: fb267446-4c90-4f0b-8eb7-2ae760bc686e -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-063 — internal/itunes/backfill.go BackfillITunesTrackPIDs: same offset-pagination bug, not named in the TODO but identical pattern in the same file (PERF-5)
 

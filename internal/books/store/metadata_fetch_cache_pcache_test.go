@@ -1,7 +1,5 @@
 // file: internal/books/store/metadata_fetch_cache_pcache_test.go
-// version: 1.2.2
 // guid: 2c8f6a17-9d43-4e0b-b71a-5e3d90c4a2f8
-// last-edited: 2026-11-09
 
 package store
 

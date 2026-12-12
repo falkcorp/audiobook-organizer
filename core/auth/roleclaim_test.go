@@ -1,7 +1,5 @@
 // file: core/auth/roleclaim_test.go
-// version: 1.8.0
 // guid: 0c5d7e21-93b4-4a68-8f1e-2d6a4b9c7e53
-// last-edited: 2026-11-19
 
 package auth_test
 

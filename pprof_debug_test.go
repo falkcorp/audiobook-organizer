@@ -1,7 +1,5 @@
 // file: pprof_debug_test.go
-// version: 1.2.0
 // guid: 5b0c7e1a-3d42-4f86-9a17-c2e8d6f4b913
-// last-edited: 2026-10-21
 
 //go:build pprof
 

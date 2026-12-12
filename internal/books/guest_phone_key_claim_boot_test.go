@@ -1,7 +1,5 @@
 // file: internal/books/guest_phone_key_claim_boot_test.go
-// version: 0.1.0
 // guid: 5d2f7c84-1b96-4e30-a8d7-6c0e93b1f245
-// last-edited: 2026-11-22
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/server/wire_operations_routes.go
-// version: 1.10.0
 // guid: f6a7b8c9-d0e1-2345-fabc-678901234567
-// last-edited: 2026-12-06
 
 package server
 

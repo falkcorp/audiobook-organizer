@@ -1,7 +1,5 @@
 // file: internal/dedup/lifecycle_test.go
-// version: 1.0.1
 // guid: cf16e52e-6506-4cf5-bd34-b279263e0d58
-// last-edited: 2026-08-30
 
 // Tests for Engine lifecycle: PostInit/Stop shutdown join, double-Stop
 // safety, and bounded-timeout behaviour. All tests run with -race.

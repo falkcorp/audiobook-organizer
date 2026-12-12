@@ -1,7 +1,5 @@
 // file: internal/books/store/book_credit_index_test.go
-// version: 1.1.1
 // guid: 0c7a4e92-6d15-4b83-b2f9-3a8e1d5c9074
-// last-edited: 2026-11-09
 
 package store
 

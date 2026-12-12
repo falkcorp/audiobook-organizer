@@ -1,7 +1,5 @@
 // file: web/src/components/review/repairs/RepairsCompactView.tsx
-// version: 1.0.0
 // guid: a13c754a-0d7e-470b-8895-93a5b0ad4224
-// last-edited: 2026-10-08
 
 /**
  * Compact rows: one line per repairs row (checkbox, title and author, a

@@ -1,7 +1,5 @@
 // file: web/src/components/library/libraryContentState.test.ts
-// version: 1.1.1
 // guid: 2b6f14ad-8c07-4d9e-9f31-5a70c8e2d4b6
-// last-edited: 2026-10-26
 
 import { describe, expect, it } from 'vitest';
 

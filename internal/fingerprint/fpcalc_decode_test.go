@@ -1,7 +1,5 @@
 // file: internal/fingerprint/fpcalc_decode_test.go
-// version: 1.3.0
 // guid: e2c4a6b8-9d0e-4f1a-8b2c-3d4e5f6a7b8c
-// last-edited: 2026-09-19
 
 package fingerprint
 

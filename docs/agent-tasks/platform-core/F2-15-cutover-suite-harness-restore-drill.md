@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-15-cutover-suite-harness-restore-drill.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: d41c117c-6cdf-49d0-b491-b6dd9fd211bf -->
-<!-- last-edited: 2026-11-10 -->
 
 # F2-15 — R2 cutover-suite harness in `extraction-gates`: per-family count, ID and reference checks, the byte-identity check outside generated sub-prefix lists, and the restore drill with the pre-freeze release's binary
 

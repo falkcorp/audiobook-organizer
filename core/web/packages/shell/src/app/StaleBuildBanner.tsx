@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/StaleBuildBanner.tsx
-// version: 0.1.0
 // guid: 4d8a2f65-1c39-4e70-a5b3-7f0e9c6d2b18
-// last-edited: 2026-11-20
 
 import { useEffect, useState } from 'react';
 import { Alert, Button } from '@mui/material';

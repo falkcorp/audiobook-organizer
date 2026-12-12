@@ -1,7 +1,5 @@
 // file: core/integrations/notify/rules_test.go
-// version: 1.0.1
 // guid: 2e95c0b7-6a41-4d83-9f27-c18a5d3e7b04
-// last-edited: 2026-11-13
 
 package notify_test
 

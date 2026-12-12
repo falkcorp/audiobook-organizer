@@ -1,7 +1,5 @@
 // file: core/internal/executor/decide_authority_test.go
-// version: 1.0.2
 // guid: c41e7a96-2d58-4b30-8e1f-a79d03b5c264
-// last-edited: 2026-12-07
 
 package executor
 

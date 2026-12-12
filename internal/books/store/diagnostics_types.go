@@ -1,7 +1,5 @@
 // file: internal/books/store/diagnostics_types.go
-// version: 1.0.1
 // guid: 7f8a9b0c-1d2e-3f4a-5b6c-7d8e9f0a1b2d
-// last-edited: 2026-11-09
 
 // Package database — types previously defined in sqlite_store_util.go that
 // are referenced by the diagnostics handler. Kept here for API compatibility

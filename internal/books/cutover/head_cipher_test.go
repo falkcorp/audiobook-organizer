@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_cipher_test.go
-// version: 1.0.0
 // guid: 1c211f7b-8f9b-48bb-b51e-9b20ab1e64e3
-// last-edited: 2026-11-11
 
 package cutover
 

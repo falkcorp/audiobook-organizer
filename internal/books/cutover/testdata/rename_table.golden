@@ -1,7 +1,5 @@
 # file: internal/books/cutover/testdata/rename_table.golden
-# version: 1.3.0
 # guid: 7024f723-334e-4210-95d6-bcd11fc9cd7d
-# last-edited: 2026-11-18
 #
 # Rename table (05-config §1.12.3), generated from the frozen HEAD Config by rename_table.go.
 # Regenerate: go test ./internal/books/cutover -run TestRenameTable_Golden -update

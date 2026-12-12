@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/routes.tsx
-// version: 0.1.0
 // guid: 3c7a0e58-9b26-4f41-a6d3-8e2f5b1c0d79
-// last-edited: 2026-11-20
 
 import { useEffect, useMemo, type ComponentType, type ReactNode } from 'react';
 import { Outlet, useNavigate, type RouteObject } from 'react-router';

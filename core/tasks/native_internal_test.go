@@ -1,7 +1,5 @@
 // file: core/tasks/native_internal_test.go
-// version: 1.1.2
 // guid: 077fc32b-be7d-4ba9-9c02-c2ee627bcf57
-// last-edited: 2026-12-12
 
 package tasks
 

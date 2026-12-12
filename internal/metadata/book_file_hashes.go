@@ -1,7 +1,5 @@
 // file: internal/metadata/book_file_hashes.go
-// version: 1.2.1
 // guid: 5a9c3e71-2d48-4b06-9f15-c7e0b8d4a2f6
-// last-edited: 2026-11-12
 
 package metadata
 

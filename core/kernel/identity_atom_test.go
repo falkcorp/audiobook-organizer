@@ -1,7 +1,5 @@
 // file: core/kernel/identity_atom_test.go
-// version: 0.1.0
 // guid: 7e2a9c15-4d36-4b80-a1f7-c85b30d6e942
-// last-edited: 2026-11-21
 
 package kernel
 

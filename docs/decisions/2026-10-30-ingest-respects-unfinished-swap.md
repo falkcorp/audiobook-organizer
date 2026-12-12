@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-ingest-respects-unfinished-swap.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 96218f5b-bf3b-450e-8bdc-4ee0f8c8e7f4 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Ingest into a book with an unfinished version swap
 

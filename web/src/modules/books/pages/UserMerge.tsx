@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/UserMerge.tsx
-// version: 1.0.2
 // guid: 0b6d2f48-7a31-4c95-9e84-c3a1d58f7e20
-// last-edited: 2026-10-23
 
 // F9-04 slice 4: books' account-merge extension of the Users page (07 §7.11 userPageExtensions):
 // the merge dialog and the merge journals panel. The footprint drawer stayed with the shell page.

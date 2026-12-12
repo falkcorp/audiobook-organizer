@@ -1,7 +1,5 @@
 // file: internal/arch/typedload_copy_test.go
-// version: 1.0.0
 // guid: 3b9d6e14-7a52-4c08-8f31-e5a0c2d47b69
-// last-edited: 2026-11-21
 
 package arch
 

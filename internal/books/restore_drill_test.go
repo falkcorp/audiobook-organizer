@@ -1,7 +1,5 @@
 // file: internal/books/restore_drill_test.go
-// version: 1.1.2
 // guid: 2c7e9a41-5f08-4d3b-b916-8e4a0d6c1f75
-// last-edited: 2026-12-06
 
 package books
 

@@ -1,7 +1,5 @@
 # file: scripts/tests/test_install_helpers.py
-# version: 0.1.0
 # guid: 41b6ab2f-6293-451a-89e1-86b8c2c9da4b
-# last-edited: 2026-11-20
 
 """Tests for deploy/rollback-helpers/install_helpers.py (`make install-rollback-helpers`).
 

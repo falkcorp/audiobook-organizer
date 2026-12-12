@@ -1,7 +1,5 @@
 // file: core/auth/middleware.go
-// version: 1.4.2
 // guid: 9206232a-c4a5-4cca-be1f-569a0020e2c1
-// last-edited: 2026-12-12
 
 package auth
 

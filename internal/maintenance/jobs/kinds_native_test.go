@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/kinds_native_test.go
-// version: 1.0.3
 // guid: e2745473-88af-4f8a-a81d-54e5e9a3b2d2
-// last-edited: 2026-12-07
 
 package jobs_test
 

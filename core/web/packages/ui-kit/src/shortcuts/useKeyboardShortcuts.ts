@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/shortcuts/useKeyboardShortcuts.ts
-// version: 0.1.0
 // guid: 6a4d8c31-7f2e-4b59-9e16-d0b3a5f7c842
-// last-edited: 2026-11-20
 
 import { useEffect, useRef } from 'react';
 

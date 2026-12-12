@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/02-filter-identification-pipeline/B-complexity-and-measurements.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5d2a9c74-1e8b-4f36-b0c5-7a4e2d9f6b13 -->
-<!-- last-edited: 2026-10-08 -->
 
 # Appendix B: measurements and derivations
 

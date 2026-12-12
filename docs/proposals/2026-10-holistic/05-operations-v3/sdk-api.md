@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/05-operations-v3/sdk-api.md -->
-<!-- version: 1.6.0 -->
 <!-- guid: b4575f26-f7c3-4fb6-a442-b74a31581e88 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Operations v3 — SDK API sketch (`pkg/ops`)
 

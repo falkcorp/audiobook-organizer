@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/apphandoff_test.go
-// version: 0.1.0
 // guid: e41b7c08-3a95-4d2e-b6f1-0a8d52c97e34
-// last-edited: 2026-11-20
 
 package abs_test
 

@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_resume_test.go
-// version: 1.1.2
 // guid: 2f6b81c4-7d05-4e39-b1a8-93c05e7d264f
-// last-edited: 2026-12-04
 
 package server
 

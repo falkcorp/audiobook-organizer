@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opaccess/file_moves_test.go
-// version: 1.3.0
 // guid: 7d20b6e1-4c93-4f58-b2a9-e51c0d83f764
-// last-edited: 2026-12-04
 
 package opaccess
 

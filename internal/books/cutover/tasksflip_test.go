@@ -1,7 +1,5 @@
 // file: internal/books/cutover/tasksflip_test.go
-// version: 0.1.1
 // guid: 7c1d4e92-a5b3-4068-9e27-d3f8b0a61c45
-// last-edited: 2026-12-07
 
 package cutover
 

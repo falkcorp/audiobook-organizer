@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-04-author-narrator-credit-lists-audit.md -->
-<!-- version: 1.2.8 -->
 <!-- guid: 04983320-f7be-4c13-a8f7-5f8d35e67516 -->
-<!-- last-edited: 2026-10-28 -->
 
 # Author and narrator credit lists: read-only audit and draft migration plan
 

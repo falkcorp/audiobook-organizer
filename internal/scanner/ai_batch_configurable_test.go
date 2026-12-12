@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_batch_configurable_test.go
-// version: 1.1.2
 // guid: 6f3c1a94-2d58-4b07-9e61-8c05d7f2ab13
-// last-edited: 2026-12-12
 
 package scanner
 

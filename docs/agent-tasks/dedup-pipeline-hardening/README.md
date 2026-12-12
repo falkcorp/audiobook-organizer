@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-pipeline-hardening/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 689ea92f-ac45-440a-bef8-75b4bf08228d -->
-<!-- last-edited: 2026-07-10 -->
 
 # Workstream — Deduplication Pipeline Hardening (INIT-2)
 

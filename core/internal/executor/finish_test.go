@@ -1,7 +1,5 @@
 // file: core/internal/executor/finish_test.go
-// version: 0.1.1
 // guid: c41f8d27-6a0b-4e93-b5d8-0f3a7e92c614
-// last-edited: 2026-12-07
 
 package executor
 

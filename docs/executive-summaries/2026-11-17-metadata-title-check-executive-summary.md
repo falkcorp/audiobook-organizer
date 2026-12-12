@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-17-metadata-title-check-executive-summary.md -->
-<!-- version: 2.5.0 -->
 <!-- guid: 3b9d6e21-8c47-4f05-a1d2-6e0f7a4c9b83 -->
-<!-- last-edited: 2026-11-18 -->
 
 # Two parts of one story can no longer be mistaken for each other
 

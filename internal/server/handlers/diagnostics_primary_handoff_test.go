@@ -1,7 +1,5 @@
 // file: internal/server/handlers/diagnostics_primary_handoff_test.go
-// version: 1.2.2
 // guid: 6f2a8c35-9d41-4e7b-a0c6-3b5e7d1f9a24
-// last-edited: 2026-12-12
 
 package handlers_test
 

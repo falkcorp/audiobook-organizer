@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/export_cutshort_test.go
-// version: 1.0.0
 // guid: 3d8a6f21-7b94-4c05-a1e2-9f0c5d7b3e48
-// last-edited: 2026-11-28
 
 package m4_test
 

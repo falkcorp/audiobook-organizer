@@ -1,7 +1,5 @@
 // file: internal/updater/hotfix_test.go
-// version: 2.1.0
 // guid: 55cb52f7-49f0-4844-881d-0df9ba6269f3
-// last-edited: 2026-11-18
 
 package updater
 

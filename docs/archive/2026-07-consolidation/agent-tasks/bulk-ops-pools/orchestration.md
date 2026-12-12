@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bulk-ops-pools/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 48db0c96-31e8-4a56-b184-cef5adee3ae8 -->
-<!-- last-edited: 2026-07-05 -->
 
 # Orchestration — bulk-ops-pools workstream
 

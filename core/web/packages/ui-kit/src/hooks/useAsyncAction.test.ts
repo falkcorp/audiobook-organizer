@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/hooks/useAsyncAction.test.ts
-// version: 0.1.0
 // guid: 5c1e7a94-3b60-4d2f-8e17-0a9d4c6b2f31
-// last-edited: 2026-11-21
 
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

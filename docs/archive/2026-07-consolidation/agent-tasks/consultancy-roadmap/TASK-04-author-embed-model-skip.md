@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-04-author-embed-model-skip.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: db161153-79d0-4a29-bd0d-9a5dab066737 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-04 — Model-aware re-embed skip in `EmbedAuthor` + `EmbedBooksAsync` (consultancy-roadmap: DEDUPC-1 / TOGGLE-2)
 

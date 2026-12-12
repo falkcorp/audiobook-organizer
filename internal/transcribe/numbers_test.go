@@ -1,7 +1,5 @@
 // file: internal/transcribe/numbers_test.go
-// version: 1.0.1
 // guid: 41d8c6b2-0a97-4e53-9f1c-8b25e7a0d364
-// last-edited: 2026-11-17
 
 package transcribe
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/book_edit_history.go
-// version: 1.3.1
 // guid: 5b8e2f71-0c4d-4a96-b3e7-9d1a6c2f8e40
-// last-edited: 2026-11-09
 
 package store
 

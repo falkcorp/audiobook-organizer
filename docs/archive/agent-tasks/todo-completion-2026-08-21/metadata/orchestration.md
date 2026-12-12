@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/metadata/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5c26e365-61b0-4062-bb38-fbc486114c5e -->
-<!-- last-edited: 2026-08-21 -->
 
 # Orchestration — metadata workstream (todo-completion)
 

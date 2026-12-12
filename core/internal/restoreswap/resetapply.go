@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/resetapply.go
-// version: 1.0.5
 // guid: dca1f7d5-4bfe-4d11-a0dc-0941c34a8ebd
-// last-edited: 2026-11-08
 
 package restoreswap
 

@@ -1,7 +1,5 @@
 // file: internal/metafetch/batch_verdict_test.go
-// version: 1.5.0
 // guid: fcb57db8-150d-40b2-a501-0934fa3be00b
-// last-edited: 2026-11-17
 
 // Tests for the batch candidate fetch's durable verdicts (CachedBatchVerdict):
 // when a book may be answered from the candidate cache without a provider

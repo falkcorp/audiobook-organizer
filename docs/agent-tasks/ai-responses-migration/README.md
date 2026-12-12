@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ai-responses-migration/README.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: a3b5a794-03cb-41a8-b038-1d8e6e5447ab -->
-<!-- last-edited: 2026-08-11 -->
 
 # Workstream — OpenAI Responses API migration (DEFERRED/optional)
 

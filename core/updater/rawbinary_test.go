@@ -1,7 +1,5 @@
 // file: core/updater/rawbinary_test.go
-// version: 1.0.0
 // guid: a7d26e94-1f58-4c03-9b8e-5c40d3f7a216
-// last-edited: 2026-11-18
 
 package updater
 

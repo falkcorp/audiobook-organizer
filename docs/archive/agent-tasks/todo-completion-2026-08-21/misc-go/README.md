@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/misc-go/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 60c74d47-b92e-4e72-9ded-69f70fa229a2 -->
-<!-- last-edited: 2026-08-21 -->
 
 # Workstream — misc-go (todo-completion)
 

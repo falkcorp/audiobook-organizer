@@ -1,7 +1,5 @@
 // file: internal/server/app_dir_guard_test.go
-// version: 1.2.3
 // guid: 1f6a92d4-3b58-4e07-ac21-5d8b04e3719f
-// last-edited: 2026-12-12
 
 package server
 

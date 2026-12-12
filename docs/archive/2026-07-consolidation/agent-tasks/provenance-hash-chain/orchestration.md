@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/provenance-hash-chain/ORCHESTRATION.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c362af66-2ee8-4998-9a52-f7264dc989be -->
-<!-- last-edited: 2026-07-01 -->
 
 # Orchestration — provenance-hash-chain
 

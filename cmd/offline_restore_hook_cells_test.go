@@ -1,7 +1,5 @@
 // file: cmd/offline_restore_hook_cells_test.go
-// version: 0.1.0
 // guid: 5d2a9e17-3b84-4c60-a1f7-9e0c6b4d8a35
-// last-edited: 2026-11-28
 
 package cmd
 

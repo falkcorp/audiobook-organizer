@@ -1,7 +1,5 @@
 // file: internal/search/per_user_mixed.go
-// version: 1.1.1
 // guid: 6c0d40cc-1952-436b-8cb3-57af681bbbff
-// last-edited: 2026-11-09
 
 package search
 

@@ -1,7 +1,5 @@
 // file: core/auth/invite_displace.go
-// version: 0.1.0
 // guid: d41e7a63-0b95-4c2f-8e17-5a6f3b92c0d8
-// last-edited: 2026-11-22
 
 package auth
 

@@ -1,7 +1,5 @@
 // file: internal/books/options_updater_test.go
-// version: 1.0.0
 // guid: 4e7a1c93-b605-4d28-9f4e-83a02d6c17b9
-// last-edited: 2026-11-18
 
 package books
 

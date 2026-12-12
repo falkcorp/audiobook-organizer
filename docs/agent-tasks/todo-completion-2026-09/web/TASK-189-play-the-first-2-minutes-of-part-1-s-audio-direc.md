@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/web/TASK-189-play-the-first-2-minutes-of-part-1-s-audio-direc.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: e2df318b-d34f-587d-9b23-d2b20d7f1390 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-189 — Play the first ~2 minutes of part 1's audio directly from the review metadata panel, reusing the existing bounded audio-sample endpoint (REVIEW-PREVIEW)
 

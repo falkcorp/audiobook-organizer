@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/CompareSpine.test.tsx
-// version: 1.8.1
 // guid: f30a6c85-2b47-4e19-93d0-8a5c1e7b402f
-// last-edited: 2026-10-29
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';

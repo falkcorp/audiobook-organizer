@@ -1,7 +1,5 @@
 // file: core/internal/executor/writer_stamps_test.go
-// version: 1.0.0
 // guid: 4c0e7f2a-6d13-4b9e-8a55-1f7b3c9d2e60
-// last-edited: 2026-11-19
 
 package executor
 

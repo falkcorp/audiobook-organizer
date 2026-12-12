@@ -1,7 +1,5 @@
 // file: internal/pathutil/itunes.go
-// version: 1.1.1
 // guid: e78a7a41-4cb6-4a20-a070-9bfce89450a6
-// last-edited: 2026-11-09
 
 package pathutil
 
