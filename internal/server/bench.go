@@ -399,7 +399,7 @@ func benchOpenAIClient() (*openai.Client, error) {
 		return nil, fmt.Errorf("OPENAI_API_KEY not set")
 	}
 	opts := []option.RequestOption{option.WithAPIKey(apiKey)}
-	if baseURL := config.AppConfig.OpenAIBaseURL; baseURL != "" {
+	if baseURL := ai.OpenAIBaseURL(); baseURL != "" {
 		opts = append(opts, option.WithBaseURL(baseURL))
 	}
 	client := openai.NewClient(opts...)

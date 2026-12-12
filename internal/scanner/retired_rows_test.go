@@ -39,7 +39,7 @@ func newRetiredScanFixture(t *testing.T) *retiredScanFixture {
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.SupportedExtensions = []string{".mp3"}
 	})
 

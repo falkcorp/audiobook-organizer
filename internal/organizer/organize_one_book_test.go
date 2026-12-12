@@ -40,7 +40,7 @@ func directoryBookFixture(t *testing.T) *database.Book {
 
 	rootDir := t.TempDir()
 	srcParent := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
@@ -155,7 +155,7 @@ func TestOrganizeOneBook_DirectoryBook_OrganizesSegments(t *testing.T) {
 func TestOrganizeOneBook_SingleFileBook_TakesSingleFilePath(t *testing.T) {
 	rootDir := t.TempDir()
 	srcParent := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",

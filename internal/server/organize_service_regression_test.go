@@ -39,7 +39,7 @@ func TestOrganizeDirectoryBook_AllSourceFilesMissing(t *testing.T) {
 		},
 	}
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
@@ -78,7 +78,7 @@ func TestOrganizeDirectoryBook_NoBookFiles(t *testing.T) {
 		},
 	}
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
@@ -112,7 +112,7 @@ func TestOrganizeDirectoryBook_AllBookFilesMarkedMissing(t *testing.T) {
 		},
 	}
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
@@ -152,7 +152,7 @@ func TestOrganizeDirectoryBook_SuccessWithRealFiles(t *testing.T) {
 		},
 	}
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
@@ -202,7 +202,7 @@ func TestOrganizeDirectoryBook_PartialMissing(t *testing.T) {
 		},
 	}
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",

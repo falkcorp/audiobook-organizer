@@ -105,7 +105,7 @@ func setupTestServer(t *testing.T) (*Server, func()) {
 	require.NoError(t, err)
 
 	// Initialize test configuration
-	libroot.SetDirForTest(tempDir)
+	libroot.SetForTest(t, tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),

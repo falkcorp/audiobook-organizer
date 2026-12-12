@@ -369,7 +369,7 @@ func TestChar_DirectoryOrganizeAgreesWithApply(t *testing.T) {
 			}
 
 			org := charOrganizer("{author}/{series}/{title} ({print_year})", tc.filePat)
-			libroot.SetDirForTest(rootDir)
+			libroot.SetForTest(t, rootDir)
 			org.config.OrganizationStrategy = "copy"
 
 			// What the metadata-apply path plans.
@@ -439,7 +439,7 @@ func TestChar_PlanIgnoresPathlessRows(t *testing.T) {
 		Author:   &database.Author{Name: "Isaac Asimov"},
 	}
 	org := charOrganizer("{author}/{title}", "{title} - {track:02d}")
-	libroot.SetDirForTest(t.TempDir())
+	libroot.SetForTest(t, t.TempDir())
 
 	plan := func(files []database.BookFile) map[string]string {
 		t.Helper()

@@ -76,7 +76,7 @@ func TestOrganizeService_PerformOrganize_WithBooks(t *testing.T) {
 	origCfg := config.Snapshot()
 	rootDir := t.TempDir()
 	srcDir := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",

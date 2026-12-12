@@ -465,7 +465,7 @@ func TestFsRegroupLayout_DetectedAndApplyRefuses(t *testing.T) {
 // every category, before any read of their files.
 func TestFsRegroupProtectedPath_Refused(t *testing.T) {
 	old := libroot.ProtectedPathList()
-	libroot.SetProtectedPathListForTest([]string{"/lib/protected"})
+	libroot.SetProtectedPathsForTest(t, []string{"/lib/protected"}...)
 	t.Cleanup(func() { libroot.SetProtectedPathListForTest(old) })
 
 	s := regroupStore(t)
@@ -954,7 +954,7 @@ func TestFsRegroupApply_ProtectedAfterPlanSkipsGroup(t *testing.T) {
 		t.Fatalf("fragments groups = %d (plan %s)", n, plan.summary())
 	}
 	old := libroot.ProtectedPathList()
-	libroot.SetProtectedPathListForTest([]string{filepath.Dir(base)})
+	libroot.SetProtectedPathsForTest(t, []string{filepath.Dir(base)}...)
 	t.Cleanup(func() { libroot.SetProtectedPathListForTest(old) })
 	res, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-prot-late"})
 	if err != nil || res.Skipped != 1 {

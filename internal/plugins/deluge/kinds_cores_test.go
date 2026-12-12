@@ -153,8 +153,8 @@ func runCentralizeNative(t *testing.T, f *cenFixture, protected []string, mode t
 	st := newCenStore(f)
 	m := st.mock()
 	w := &recWriter{modify: m.ModifyBookFileFunc, update: m.UpdateBookFileFunc}
-	libroot.SetDirForTest(f.root)
-	libroot.SetProtectedPathListForTest(protected)
+	libroot.SetForTest(t, f.root)
+	libroot.SetProtectedPathsForTest(t, protected...)
 	deps := KindDeps{Store: guardedStoreOf(t, m), NewWriter: w.factory, Config: &config.Config{}}
 	def := byKind(t, (&Plugin{}).Kinds(deps, nil), centralizeKind)
 	h, _, err := runKindResult(t, def, mode, &sentinelWriter{}, "")
@@ -264,7 +264,7 @@ func TestDelugeCores_CentralizeListError(t *testing.T) {
 	require.EqualError(t, headErr, "load deluge-pending book files: scan failed")
 
 	poisonGlobals(t)
-	libroot.SetDirForTest(t.TempDir())
+	libroot.SetForTest(t, t.TempDir())
 	deps := KindDeps{Store: guardedStoreOf(t, m), NewWriter: (&recWriter{}).factory, Config: &config.Config{}}
 	def := byKind(t, (&Plugin{}).Kinds(deps, nil), centralizeKind)
 	_, err := runKind(t, def, tasks.ModeLive, &sentinelWriter{}, "")
@@ -310,7 +310,7 @@ func TestDelugeCores_CentralizeCanceledContext(t *testing.T) {
 	st := newCenStore(f)
 	m := st.mock()
 	w := &recWriter{modify: m.ModifyBookFileFunc, update: m.UpdateBookFileFunc}
-	libroot.SetDirForTest(f.root)
+	libroot.SetForTest(t, f.root)
 	deps := KindDeps{Store: guardedStoreOf(t, m), NewWriter: w.factory, Config: &config.Config{}}
 	def := byKind(t, (&Plugin{}).Kinds(deps, nil), centralizeKind)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -395,7 +395,7 @@ func TestDelugeCores_CentralizeGroupsRunConcurrently(t *testing.T) {
 		if native {
 			poisonGlobals(t)
 			w := &recWriter{modify: m.ModifyBookFileFunc, update: m.UpdateBookFileFunc}
-			libroot.SetDirForTest(f.root)
+			libroot.SetForTest(t, f.root)
 			deps := KindDeps{Store: guardedStoreOf(t, m), NewWriter: w.factory, Config: &config.Config{}}
 			def := byKind(t, (&Plugin{}).Kinds(deps, nil), centralizeKind)
 			_, err := runKind(t, def, tasks.ModeLive, &sentinelWriter{}, "")
@@ -424,7 +424,7 @@ func TestDelugeCores_CentralizeNativeCacheAndClient(t *testing.T) {
 	m := st.mock()
 	w := &recWriter{modify: m.ModifyBookFileFunc, update: m.UpdateBookFileFunc}
 	cache := &fakeCache{protected: map[string]bool{dst: true}}
-	libroot.SetDirForTest(f.root)
+	libroot.SetForTest(t, f.root)
 	deps := KindDeps{Store: guardedStoreOf(t, m), NewWriter: w.factory, Cache: cache, Config: &config.Config{}}
 	def := byKind(t, (&Plugin{}).Kinds(deps, nil), centralizeKind)
 	h, err := runKind(t, def, tasks.ModeLive, &sentinelWriter{}, "")
@@ -438,7 +438,7 @@ func TestDelugeCores_CentralizeNativeCacheAndClient(t *testing.T) {
 	m2 := st2.mock()
 	fc := &fakeClient{}
 	w2 := &recWriter{modify: m2.ModifyBookFileFunc, update: m2.UpdateBookFileFunc}
-	libroot.SetDirForTest(f2.root)
+	libroot.SetForTest(t, f2.root)
 	deps2 := KindDeps{Store: guardedStoreOf(t, m2), NewWriter: w2.factory, Client: fc, Config: &config.Config{}}
 	def2 := byKind(t, (&Plugin{}).Kinds(deps2, nil), centralizeKind)
 	_, err = runKind(t, def2, tasks.ModeLive, &sentinelWriter{}, "")
@@ -472,7 +472,7 @@ func TestDelugeCores_CentralizeImporterContract(t *testing.T) {
 	}}
 	cache := &fakeCache{}
 	w := &recWriter{modify: m.ModifyBookFileFunc, update: m.UpdateBookFileFunc}
-	libroot.SetDirForTest(f.root)
+	libroot.SetForTest(t, f.root)
 	deps := KindDeps{Store: guardedStoreOf(t, m), NewWriter: w.factory, Cache: cache, Client: fc, Config: &config.Config{}}
 	def := byKind(t, (&Plugin{}).Kinds(deps, nil), centralizeKind)
 	_, out, err := runKindResult(t, def, tasks.ModeLive, &sentinelWriter{}, "")
@@ -525,7 +525,7 @@ func TestDelugeCores_CentralizeCancelMidRun(t *testing.T) {
 		if native {
 			poisonGlobals(t)
 			w := &recWriter{modify: m.ModifyBookFileFunc, update: m.UpdateBookFileFunc}
-			libroot.SetDirForTest(f.root)
+			libroot.SetForTest(t, f.root)
 			deps := KindDeps{Store: guardedStoreOf(t, m), NewWriter: w.factory, Config: &config.Config{}}
 			def := byKind(t, (&Plugin{}).Kinds(deps, nil), centralizeKind)
 			_, _, err = runKindCtx(t, ctx, def, tasks.ModeLive, &sentinelWriter{}, "")
@@ -578,7 +578,7 @@ func TestDelugeCores_CentralizeLogsReachTheRun(t *testing.T) {
 	poisonGlobals(t)
 	m := newCenStore(f2).mock()
 	w := &recWriter{modify: m.ModifyBookFileFunc, update: m.UpdateBookFileFunc}
-	libroot.SetDirForTest(f2.root)
+	libroot.SetForTest(t, f2.root)
 	deps := KindDeps{Store: guardedStoreOf(t, m), NewWriter: w.factory, Config: &config.Config{}}
 	def := byKind(t, (&Plugin{}).Kinds(deps, nil), centralizeKind)
 	h, err := runKind(t, def, tasks.ModeLive, &sentinelWriter{}, "")

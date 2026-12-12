@@ -173,7 +173,7 @@ func TestUnfinishedGuardRoots_CollectsLibraryImportAndITunesRoots(t *testing.T) 
 	old := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest("/lib/audiobooks")
+		libroot.SetForTest(t, "/lib/audiobooks")
 		c.ITunes.MediaRoot = "/it/Media"
 		c.ITunes.LibraryITLPath = "/it/ao/iTunes Library.itl"
 		c.ITunes.Libraries.Original.XMLPath = "/it/orig/iTunes Music Library.xml"

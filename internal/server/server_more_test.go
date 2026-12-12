@@ -367,7 +367,7 @@ func TestAddImportPathFallbackScan(t *testing.T) {
 	config.SetForTest(func(c *config.Config) {
 		c.SupportedExtensions = []string{".m4b"}
 		c.AutoOrganize = true
-		libroot.SetDirForTest("")
+		libroot.SetForTest(t, "")
 	})
 
 	payload := map[string]any{
@@ -776,7 +776,7 @@ func TestStartScanOperation(t *testing.T) {
 	rootDir := t.TempDir()
 	importDir := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(rootDir)
+		libroot.SetForTest(t, rootDir)
 		c.SupportedExtensions = []string{".m4b"}
 		c.ConcurrentScans = 1
 		c.AutoOrganize = false
@@ -822,7 +822,7 @@ func TestStartOrganizeOperation(t *testing.T) {
 	rootDir := t.TempDir()
 	sourceDir := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(rootDir)
+		libroot.SetForTest(t, rootDir)
 		c.OrganizationStrategy = "copy"
 		c.FolderNamingPattern = "{title}"
 		c.FileNamingPattern = "{title}"

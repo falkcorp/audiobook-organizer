@@ -63,7 +63,7 @@ func TestAutoOrganizeResolvesScannedBooksToIDs(t *testing.T) {
 	})
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = true
-		libroot.SetDirForTest("")
+		libroot.SetForTest(t, "")
 	})
 
 	srv := &Server{store: store}
@@ -138,7 +138,7 @@ func TestAutoOrganizeHandsWorkToTheRealPipeline(t *testing.T) {
 	})
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = true
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 	})
 	// Explicit "copy" rather than the "auto" default: auto tries reflink then
 	// hardlink first, and which one succeeds depends on the filesystem the
@@ -201,7 +201,7 @@ func TestAutoOrganizeHoldsBackABookWhoseAudioIsNotKnownToRead(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(oldCfg) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = true
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.OrganizationStrategy = "copy"
 	})
 
@@ -253,7 +253,7 @@ func TestScanOrganizesAMultiFileBookWithReadableAudio(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoOrganize = true
 		c.OrganizationStrategy = "copy"
 		c.SupportedExtensions = []string{".mp3"}
@@ -305,7 +305,7 @@ func TestHeldBackBookIsConsideredAgainByTheNextScan(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoOrganize = false // first scan only creates the book
 		c.SupportedExtensions = []string{".mp3"}
 		// Pinned, not inherited: with a rescan-age window a file written seconds
@@ -449,7 +449,7 @@ func TestHeldBackBookWithATransientProbeFailureIsReleasedByTheHook(t *testing.T)
 	t.Cleanup(func() { config.ReplaceForTest(oldCfg) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = true
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.OrganizationStrategy = "copy"
 	})
 

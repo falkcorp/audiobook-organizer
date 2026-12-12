@@ -87,7 +87,7 @@ func TestQuarantineKnownBadFiles_QuarantinesAMarkedBook(t *testing.T) {
 			}
 		}
 	}
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	srv := &Server{store: store, quarantineSvc: quarantine.NewQuarantineService(store, &config.Config{}, plugin.NewEventBus())}
 
 	n, done, err := srv.quarantineKnownBadFiles(context.Background())

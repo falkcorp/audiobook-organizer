@@ -276,7 +276,7 @@ func TestBuildReconcilePreview_ParallelBrokenOrder(t *testing.T) {
 	prevRoot := libroot.Dir()
 	prevITunes := config.Get().ITunes.LibraryReadPath
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest("")
+		libroot.SetForTest(t, "")
 		c.ITunes.LibraryReadPath = ""
 	})
 	defer func() {

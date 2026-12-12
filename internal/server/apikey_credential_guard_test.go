@@ -70,7 +70,7 @@ func setupCredGuardServerOpts(t *testing.T, cfg func(*config.Config), startRegis
 	gin.SetMode(gin.TestMode)
 	origCfg := config.Snapshot()
 	tempDir := t.TempDir()
-	libroot.SetDirForTest(tempDir)
+	libroot.SetForTest(t, tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),

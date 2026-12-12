@@ -230,7 +230,7 @@ func TestMergeDirtyFolders_FilesystemRootAdmitsNothing(t *testing.T) {
 			return []database.ImportPath{{ID: 1, Path: string(filepath.Separator), Enabled: true}}, nil
 		},
 	})
-	libroot.SetDirForTest(f.libraryRoot)
+	libroot.SetForTest(t, f.libraryRoot)
 	ss.cfg = config.Fixed(&config.Config{})
 	inLibrary := mkdir(t, f.libraryRoot, "Hush")
 	inDownloads := mkdir(t, f.downloads, "Bane")
@@ -412,7 +412,7 @@ func TestScanRoots_WarnsWhenITunesMediaRootIsNotAnAbsoluteLocalPath(t *testing.T
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ss := f.apply(t)
-			libroot.SetDirForTest(f.libraryRoot)
+			libroot.SetForTest(t, f.libraryRoot)
 			ss.cfg = config.Fixed(&config.Config{ITunes: config.ITunesConfig{MediaRoot: tc.mediaRoot}})
 			rec := newInfoRecorder()
 			ss.mergeDirtyFolders(nil, nil, rec)

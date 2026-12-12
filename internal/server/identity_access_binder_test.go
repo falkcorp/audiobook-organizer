@@ -150,7 +150,7 @@ func newAccessBinderFixtureOpts(t *testing.T, o accessBinderOpts) *accessBinderF
 	t.Cleanup(func() { cfAccessVerifierOverride = nil })
 	orig := config.AppConfig
 	t.Cleanup(func() { config.AppConfig = orig })
-	libroot.SetDirForTest(t.TempDir())
+	libroot.SetForTest(t, t.TempDir())
 	config.AppConfig = config.Config{
 		DatabaseType:       "pebble",
 		EnableAuth:         true,

@@ -141,7 +141,7 @@ func TestLiveRestoreStagesAndExits75(t *testing.T) {
 func liveRestoreChild(t *testing.T, a liveRestoreArgs) {
 	edit := func(c *config.Config) {
 		c.DatabasePath = a.Path
-		libroot.SetDirForTest(a.Root)
+		libroot.SetForTest(t, a.Root)
 		c.EnableAuth = true
 	}
 	disk := func(o *app.Options) { o.StorageFS = storage.FS{} }

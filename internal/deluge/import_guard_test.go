@@ -24,9 +24,9 @@ func TestImportToLibrary_StaticProtectedSourceRefused(t *testing.T) {
 	writeFile(t, src)
 	root := t.TempDir()
 
-	libroot.SetDirForTest(root)
-	libroot.SetDirForTest(root)
-	libroot.SetProtectedPathListForTest([]string{itunes})
+	libroot.SetForTest(t, root)
+	libroot.SetForTest(t, root)
+	libroot.SetProtectedPathsForTest(t, []string{itunes}...)
 	cases := map[string]*config.Config{
 		"config.ProtectedPaths": {},
 		"iTunes library":        {ITunes: config.ITunesConfig{LibraryReadPath: filepath.Join(itunes, "iTunes Library.xml")}},
@@ -54,7 +54,7 @@ func TestImportToLibrary_CacheStaticPathRefused(t *testing.T) {
 	src := filepath.Join(keep, "book.m4b")
 	writeFile(t, src)
 	cache := NewProtectedPathCache(nil, []string{keep})
-	libroot.SetDirForTest(t.TempDir())
+	libroot.SetForTest(t, t.TempDir())
 	_, err := ImportToLibrary(&config.Config{}, nil, &fakeDelugStore{}, &database.BookFile{ID: "x", FilePath: src}, cache)
 	if !errors.Is(err, tagger.ErrProtectedPathWrite) {
 		t.Fatalf("err = %v, want ErrProtectedPathWrite", err)
@@ -69,7 +69,7 @@ func TestImportToLibrary_RowAtSourceIsAnotherRow_Refused(t *testing.T) {
 	src := filepath.Join(seeding, "book.m4b")
 	writeFile(t, src)
 	store := &fakeDelugStore{owners: map[string]*database.BookFile{src: {ID: "other", BookID: "b2", FilePath: src}}}
-	libroot.SetDirForTest(t.TempDir())
+	libroot.SetForTest(t, t.TempDir())
 	_, err := ImportToLibrary(&config.Config{}, nil, store, &database.BookFile{ID: "mine", BookID: "b1", FilePath: src}, dirProtected{dir: seeding})
 	if err == nil || store.updated != nil {
 		t.Fatalf("err=%v updated=%+v, want a refusal and no row update", err, store.updated)
@@ -82,7 +82,7 @@ func TestImportToLibraryWith_ExpectedRowMismatch_Refused(t *testing.T) {
 	src := filepath.Join(seeding, "book.m4b")
 	writeFile(t, src)
 	store := &fakeDelugStore{}
-	libroot.SetDirForTest(t.TempDir())
+	libroot.SetForTest(t, t.TempDir())
 	_, err := ImportToLibraryWith(&config.Config{}, nil, store, &database.BookFile{ID: "mine", FilePath: src},
 		ImportOptions{Protected: dirProtected{dir: seeding}, ExpectedBookFileID: "caller"})
 	if err == nil || store.updated != nil {
@@ -98,7 +98,7 @@ func TestLibraryImporterAdapter_CallerRowMismatch_Refused(t *testing.T) {
 	writeFile(t, src)
 	root := t.TempDir()
 	store := &fakeDelugStore{owners: map[string]*database.BookFile{src: {ID: "indexed", FilePath: src}}}
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	a := NewLibraryImporterAdapter(store, nil, &config.Config{}, dirProtected{dir: seeding})
 	if _, err := a.ImportPath(context.Background(), src, "caller-row"); err == nil {
 		t.Fatal("want a refusal: the row at the path is not the caller's")

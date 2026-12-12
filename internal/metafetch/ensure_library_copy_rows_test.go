@@ -39,7 +39,7 @@ func libraryCopyFixture(t *testing.T) (*database.PebbleStore, *database.Book, st
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(libRoot)
+		libroot.SetForTest(t, libRoot)
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"
 		c.OrganizationStrategy = "copy"

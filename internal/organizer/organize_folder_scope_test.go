@@ -68,7 +68,7 @@ func buildFolderScopeFixture(t *testing.T, underRoot bool, labels ...string) *fo
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	tmp := t.TempDir()
 	rootDir := filepath.Join(tmp, "library")
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",

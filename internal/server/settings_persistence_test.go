@@ -193,7 +193,7 @@ func TestOLDumpDirAutoDerive(t *testing.T) {
 	// Clear the dump dir, set root dir
 	config.SetForTest(func(c *config.Config) {
 		c.OpenLibraryDumpDir = ""
-		libroot.SetDirForTest("/tmp/test-audiobooks")
+		libroot.SetForTest(t, "/tmp/test-audiobooks")
 	})
 
 	dir := metafetch.GetOLDumpDir()

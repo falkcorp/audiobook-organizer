@@ -451,8 +451,8 @@ func TestStaticProtection_FollowsSymlinks(t *testing.T) {
 	toFile := st.link(real, filepath.Join(st.free, "book-link.m4b"))
 	free := st.write(filepath.Join(st.free, "plain.m4b"))
 
-	libroot.SetProtectedPathListForTest([]string{alias})
-	libroot.SetProtectedPathListForTest([]string{st.vault})
+	libroot.SetProtectedPathsForTest(t, []string{alias}...)
+	libroot.SetProtectedPathsForTest(t, []string{st.vault}...)
 	cfgs := map[string]*config.Config{
 		"configured protected path, folder given through a link": {},
 		"configured protected path, file reached through a link": {},

@@ -49,7 +49,7 @@ func newPreflightFixture(t *testing.T, store *database.MockStore, fileNamingPatt
 	// All config is set before the handler runs and not touched again: the
 	// handler's workers read it concurrently.
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = true
 		c.AutoWriteTagsOnApply = false
 		c.FolderNamingPattern = "{author}/{title}"

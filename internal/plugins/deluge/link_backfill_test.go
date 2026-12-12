@@ -143,7 +143,7 @@ func newLinkFixture(t *testing.T) *linkFixture {
 	}
 	origRoot, origLabel := libroot.Dir(), config.Get().DelugeDiscoveryLabel
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(f.root)
+		libroot.SetForTest(t, f.root)
 		c.DelugeDiscoveryLabel = linkTestLabel
 	})
 	t.Cleanup(func() {

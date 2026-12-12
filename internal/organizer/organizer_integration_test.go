@@ -19,7 +19,7 @@ func TestOrganizer_CopyStrategy(t *testing.T) {
 	rootDir := t.TempDir()
 	importDir := t.TempDir()
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
@@ -62,7 +62,7 @@ func TestOrganizer_HardlinkStrategy(t *testing.T) {
 	rootDir := t.TempDir()
 	importDir := t.TempDir()
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		OrganizationStrategy: "hardlink",
 		FolderNamingPattern:  "{author}",
@@ -134,7 +134,7 @@ func TestOrganizer_ComplexPatterns(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			require.NoError(t, os.WriteFile(tt.book.FilePath, []byte("test"), 0644))
 
-			libroot.SetDirForTest(rootDir)
+			libroot.SetForTest(t, rootDir)
 			cfg := &config.Config{
 				OrganizationStrategy: "copy",
 				FolderNamingPattern:  tt.folderPattern,

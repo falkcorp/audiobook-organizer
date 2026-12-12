@@ -53,7 +53,7 @@ func cloneFixture(t *testing.T, nFiles int) (*Server, *database.PebbleStore, *da
 	old := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.OrganizationStrategy = "copy"
 	})
 

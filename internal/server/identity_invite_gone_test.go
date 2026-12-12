@@ -27,7 +27,7 @@ func inviteRouteServer(t *testing.T, opts ...ServerOption) *Server {
 	// runs with auth on (the full-package run saw 401 where tests expected 200).
 	prev := config.AppConfig
 	t.Cleanup(func() { config.AppConfig = prev })
-	libroot.SetDirForTest(t.TempDir())
+	libroot.SetForTest(t, t.TempDir())
 	config.AppConfig = config.Config{DatabaseType: "pebble", EnableAuth: true}
 	store, err := database.NewPebbleStoreInMemory(t.TempDir() + "/invite-gone.pebble")
 	require.NoError(t, err)

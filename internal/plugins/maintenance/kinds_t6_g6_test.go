@@ -799,7 +799,7 @@ func t6g6HealLibrary(t *testing.T, p *t6g6Probe, folders ...string) {
 	t.Cleanup(func() { config.AppConfig.ITunes = oldITunes; libroot.SetDirForTest(oldRoot) })
 	config.AppConfig.ITunes.LibraryReadPath = xml
 	config.SetITunesPathMappingsForTest([]config.ITunesPathMap{{From: "W:/Gotham", To: healDir}})
-	libroot.SetDirForTest(p.root)
+	libroot.SetForTest(t, p.root)
 }
 
 // The heal's duplicate collapse runs a full book merge, and only a native test

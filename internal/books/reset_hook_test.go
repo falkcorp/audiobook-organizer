@@ -178,7 +178,7 @@ func TestResetPlanRefusals(t *testing.T) {
 	wipe := factory
 	wipe.DeleteLibraryFiles, wipe.LibraryRoot, wipe.LibraryFileCount = true, root, 3
 
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	withConfig(t, config.Config{})
 	m := &booksModule{}
 	_, err := m.planReset(t.Context(), wipe)
@@ -193,7 +193,7 @@ func TestResetPlanRefusals(t *testing.T) {
 	assert.Empty(t, plan.LibraryRoot)
 
 	for name, d := range map[string]string{"protected": "/", "holds the root": filepath.Dir(root), "is the root": root} {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		withConfig(t, config.Config{OpenLibraryDumpDir: d})
 		_, err := m.planReset(t.Context(), factory)
 		assert.ErrorIs(t, err, storage.ErrResetRefused, "dump directory %s (%s)", d, name)

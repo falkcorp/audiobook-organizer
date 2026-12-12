@@ -37,7 +37,7 @@ func newListenerFixture(t *testing.T) *listenerFixture {
 	store := newLandingTestStore(t)
 	rootDir := t.TempDir()
 	prev := config.Snapshot()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{})
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 

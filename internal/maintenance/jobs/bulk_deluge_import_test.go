@@ -426,8 +426,8 @@ func TestBulkDelugeImportJob_InPlaceProtectedLeftPending(t *testing.T) {
 			})
 			config.SetForTest(func(c *config.Config) {
 				c.DelugeMoveEnabled = false
-				libroot.SetProtectedPathListForTest(nil)
-				libroot.SetDirForTest(root)
+				libroot.SetProtectedPathsForTest(t)
+				libroot.SetForTest(t, root)
 				deluge.SetWebURLForTest("")
 			})
 			if tc.unloaded {
@@ -497,8 +497,8 @@ func bdiPebbleWorld(t *testing.T) (root string, ps *database.PebbleStore, store 
 	})
 	config.SetForTest(func(c *config.Config) {
 		c.DelugeMoveEnabled = false
-		libroot.SetProtectedPathListForTest(nil)
-		libroot.SetDirForTest(root)
+		libroot.SetProtectedPathsForTest(t)
+		libroot.SetForTest(t, root)
 		deluge.SetWebURLForTest("")
 	})
 

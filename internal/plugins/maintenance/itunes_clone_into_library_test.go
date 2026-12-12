@@ -89,7 +89,7 @@ func newICFixture(t *testing.T) *icFixture {
 	root := filepath.Join(base, "books", "audiobook-organizer")
 	require.NoError(t, os.MkdirAll(root, 0o755))
 	prev := libroot.Dir()
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	t.Cleanup(func() { libroot.SetDirForTest(prev) })
 	// In-memory store: the on-disk one fsyncs every write, and the rollback
 	// matrix (20 subtests, serialised by the RootDir swap above) spent its
