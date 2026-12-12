@@ -133,6 +133,10 @@ type Engine struct {
 	bgMu     sync.RWMutex
 	bgWg     sync.WaitGroup
 
+	// ann is the vector store's load state for books' derived hnsw and
+	// chromem builds (ann_build.go).
+	ann annLoad
+
 	// stopTimeout overrides the default join timeout in Stop.  Zero means use
 	// defaultHydrationStopTimeout.  Only set in tests.
 	stopTimeout_ time.Duration

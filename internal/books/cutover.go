@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m5"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	coreconfig "github.com/falkcorp/mediacore/config"
@@ -102,6 +103,11 @@ func (m *booksModule) storageSpec() storage.Spec {
 	spec := database.BooksSpec(m.beforeMigration)
 	if m.declaresFlip() {
 		spec = cutover.NewFlipShape(flipShapeOptions()).Spec(spec)
+	}
+	if derivedIndexesOn() {
+		// Books' derived indexes (derived_flip.go): the full-text index, the
+		// memdb and the two vector backends.
+		spec.Derived = searchindex.DerivedIndexes()
 	}
 	return spec
 }
