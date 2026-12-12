@@ -69,8 +69,10 @@ type indexInputs struct {
 }
 
 // indexOptions is the engine's configuration for in: the c/index/ keyspace, the
-// store's generation handles, and core.index.reconcile.{workers,interval} read
-// live through the section handle (the engine reads both on every pass or wait).
+// store's generation handles, core.index.reconcile.{workers,interval} read
+// live through the section handle (the engine reads both on every pass or
+// wait), and core.index.max_term_searchers read once here (a restart key: the
+// engine holds it for its life).
 func indexOptions(in indexInputs) (bleveindex.Options, error) {
 	if in.DB == nil {
 		return bleveindex.Options{}, errors.New("kernel: index engine: no storage handle (build it after P4a)")
@@ -92,6 +94,7 @@ func indexOptions(in indexInputs) (bleveindex.Options, error) {
 	if src := in.Settings; src != nil {
 		o.Workers = func() int { return src.Get().Reconcile.Workers }
 		o.Interval = func() time.Duration { return src.Get().Reconcile.Interval.Std() }
+		o.MaxTermSearchers = src.Get().MaxTermSearchers
 	}
 	return o, nil
 }
