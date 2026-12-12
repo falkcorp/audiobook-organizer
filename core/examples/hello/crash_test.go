@@ -168,6 +168,9 @@ func unreachedLabels() map[string]string {
 		// F7-09: only a cutover catalog's Repair hook writes under it, at the
 		// end of P4b with the integrations switch on.
 		kernel.LabelCutoverRepair: "hello declares no cutover catalog with a Repair hook and boots without the integrations switch",
+		// F7-09: the executor's run writes are boot writes only when a fire
+		// lands before the readiness record (an OnStart schedule).
+		kernel.LabelTaskRunWrite: "hello schedules no kind OnStart and declares no events switch, so no core.outbox.relay run either: no run is written before the readiness record",
 		// statefs.MkdirAll performs no operation on a directory that exists,
 		// as os.MkdirAll stats first and never calls mkdir(2) on one, and
 		// the kit creates every fixture's state directory before the boot

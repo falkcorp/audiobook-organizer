@@ -114,6 +114,9 @@ func Rows() []Row {
 		{Phase: "P7 (tasks start rule held: a module registered a kind)", Writer: "the kernel: a definition snapshot c/tasks/def/<kind> for each registered definition, one batch per registration, written only when the stored snapshot differs (05-tasks 5T.4 step 1, 5T.3.11)", Labels: []string{
 			"tasks.def.upsert",
 		}},
+		{Phase: "Run (5) to the readiness record (tasks switch)", Writer: "the task executor: each WriteRuns commit (a run's insert, its claim, its moves and its finish, with the run events staged in the same batch), which an OnStart schedule's fire (core.outbox.relay's, with the events switch) can make before the readiness record, the executor and the scheduler having started at Run step (5) (05-tasks 5T.4 step 3, 5T.7; executor.Options.CommitRegion). Whether a fire lands before the record differs between boots: its operations are Pebble WAL writes and syncs, kill points only, so no error injection asks a later boot to reach one again", Labels: []string{
+			kernel.LabelTaskRunWrite,
+		}},
 		{Phase: "P4d 1 (reset boot; R1: after P4b)", Writer: "the kernel: the delete entries, hook_done, inflight.json removed (COR8-4)", Labels: []string{
 			"swap.delete.remove", "swap.journal.hook_done", "swap.slot.remove",
 		}},

@@ -128,7 +128,35 @@ func load(f Fixture) (*vfs.MemFS, error) {
 // points; every run then starts from its own copy of the crash clone.
 func KillAt(tb testing.TB, f Fixture, build func(testing.TB, *Injector) error, label string, nth int) func(*vfs.MemFS) (*vfs.MemFS, error) {
 	tb.Helper()
+	return KillAtWithin(tb, f, build, label, nth, 1)
+}
+
+// KillAtWithin is KillAt for a writer that races the readiness record (the
+// task executor's run writes, kernel.LabelTaskRunWrite: an OnStart fire may
+// commit before the record or after it, so one boot reaches the label and the
+// next does not). It boots f afresh up to boots times and keeps the first boot
+// that reaches the nth kill point labelled label, failing tb when none of them
+// does.
+func KillAtWithin(tb testing.TB, f Fixture, build func(testing.TB, *Injector) error, label string, nth, boots int) func(*vfs.MemFS) (*vfs.MemFS, error) {
+	tb.Helper()
 	f.Mutate = nil
+	var reached []int
+	var errs []error
+	for range max(boots, 1) {
+		killed, n, err := killAtOnce(tb, f, build, label, nth)
+		if killed != nil {
+			return func(*vfs.MemFS) (*vfs.MemFS, error) { return killed.CrashClone(vfs.CrashCloneCfg{}), nil }
+		}
+		reached, errs = append(reached, n), append(errs, err)
+	}
+	tb.Fatalf("crashmatrix: KillAt %s: in %d boots the boot reached %v kill points labelled %s, not %d (boots: %v)", f.Name, max(boots, 1), reached, label, nth+1, errors.Join(errs...))
+	return nil
+}
+
+// killAtOnce boots f once over a fresh copy and returns the clone taken before
+// the nth kill point labelled label, or nil and how many it reached.
+func killAtOnce(tb testing.TB, f Fixture, build func(testing.TB, *Injector) error, label string, nth int) (*vfs.MemFS, int, error) {
+	tb.Helper()
 	mem, err := load(f)
 	if err != nil {
 		tb.Fatal(err)
@@ -137,22 +165,17 @@ func KillAt(tb testing.TB, f Fixture, build func(testing.TB, *Injector) error, l
 	inj := newInjector(f, rec, nil, nil)
 	berr := build(tb, inj)
 	ferr := inj.finish(context.Background())
-	var killed *vfs.MemFS
 	n := 0
 	for _, c := range rec.Clones() {
 		if c.Event.Label != label {
 			continue
 		}
 		if n == nth {
-			killed = c.FS
-			break
+			return c.FS, n, nil
 		}
 		n++
 	}
-	if killed == nil {
-		tb.Fatalf("crashmatrix: KillAt %s: the boot reached %d kill points labelled %s, not %d (boot: %v)", f.Name, n, label, nth+1, errors.Join(berr, ferr))
-	}
-	return func(*vfs.MemFS) (*vfs.MemFS, error) { return killed.CrashClone(vfs.CrashCloneCfg{}), nil }
+	return nil, n, errors.Join(berr, ferr)
 }
 
 // syncTree syncs every file and directory under root, root included.

@@ -314,6 +314,9 @@ func aboUnreachedLabels() map[string]string {
 		// credential reference; the R1 boot runs no integrations switch and
 		// the flip fixture's M6 writes the reference itself.
 		kernel.LabelCutoverRepair: "the cutover Repair hook commits only over an instance an earlier M6 build left without its credential reference, a store no fixture builds; m6's RepairMetadataCredentials tests and the kernel's TestIntegrationsBoot_CutoverRepairRuns cover it",
+		// F7-09: the R1 storage boot runs no tasks switch; the flip matrix
+		// (TestBootCrashMatrix_ABOFlipCells, tasks-run-write) breaks it.
+		kernel.LabelTaskRunWrite: "the R1 storage boot starts no task executor (no tasks switch); the flip matrix's tasks-run-write cell breaks the run writes core.outbox.relay's OnStart fire makes before readiness",
 		// The kit's clock is fixed (crashmatrix.Now) and a fixture's files
 		// are copied into memory with the host's current time as their
 		// mtime, so no scratch entry is 7 days old at a kit boot. Storage's
@@ -960,6 +963,18 @@ type aboFlipCell struct {
 	at          func(st *aboFlipState, keyring bool) error
 }
 
+// aboFlipRacingBoots is how many boots a cell of a racing writer (racing)
+// tries before it finds one that reaches its kill point: the executor's
+// OnStart fire lands before the readiness record in about a third of the flip
+// boots measured, so 40 boots miss it with odds under 1e-6.
+const aboFlipRacingBoots = 40
+
+// racing: the cell's writer races the readiness record (the task executor's
+// run writes, kernel.LabelTaskRunWrite: the scheduler fires core.outbox.relay
+// OnStart at Run step (6), and whether that run's insert commits before the
+// record differs between boots), so the cell boots until one reaches it.
+func (c aboFlipCell) racing() bool { return c.label == kernel.LabelTaskRunWrite }
+
 // keyed: the cell's starting state already holds the keyring
 // (aboFlipKeyedFixture). Only the load-sync cell needs that: a boot that finds
 // a keyring is the only one that syncs its directory before trusting it, and
@@ -1079,6 +1094,16 @@ func aboFlipCells() []aboFlipCell {
 		aboFlipCell{"m6-state-0", "storage.dm.state", 8, before("M6's chunk applied, its record not", m6Applied)},
 		aboFlipCell{"m6-state-1", "storage.dm.state", 9, before("M6's chunk applied, its record not", m6Applied)},
 	)
+	// The task executor's first run write (F7-09: the tasks and events switches
+	// the flip boot sets start the executor and the scheduler at Run step (5),
+	// and core.outbox.relay's OnStart fire can commit before the readiness
+	// record): a kill there finds every step of the flip done. A racing cell.
+	cells = append(cells, aboFlipCell{"tasks-run-write", kernel.LabelTaskRunWrite, 0,
+		before("the flip's steps all done, the run write not yet durable", func(st *aboFlipState, _ bool) bool {
+			_, root := st.kv[aboFlipM6Root]
+			_, ip := st.kv["import_path:1"]
+			return root && !ip && !legacyRows(st) && st.stamps["books"] == cutover.BooksIntegrationsLevel
+		})})
 	// M8: the rewrite's record, compaction, copy and swap, and phase 4's
 	// deletion of the set-aside. After M2, so the secrets are already sealed.
 	for _, c := range []struct {
@@ -1147,7 +1172,11 @@ func TestBootCrashMatrix_ABOFlipCells(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, base)
 			full := aboFlipModule{m: flipOnAt(f.StateDir, f.DBDir)}
-			clone, err := crashmatrix.KillAt(t, f, aboFlipBuild(f, full), c.label, c.nth)(nil)
+			boots := 1
+			if c.racing() {
+				boots = aboFlipRacingBoots
+			}
+			clone, err := crashmatrix.KillAtWithin(t, f, aboFlipBuild(f, full), c.label, c.nth, boots)(nil)
 			require.NoError(t, err)
 
 			killed, err := readAboFlipState(clone, f)
@@ -1202,6 +1231,7 @@ func aboFlipWriterLabels() []string {
 		"storage.rewrite.state", "storage.rewrite.compact", "storage.rewrite.copy",
 		"storage.rewrite.reopen", "storage.rewrite.checkpoint",
 		"swap.rewrite.stage", "swap.rewrite.delete",
+		kernel.LabelTaskRunWrite,
 	}
 }
 
@@ -1221,6 +1251,20 @@ func TestBootCrashMatrix_ABOFlipCoversEveryWriter(t *testing.T) {
 			Fixtures: []crashmatrix.Fixture{f},
 		}) {
 			observed[l] = true
+		}
+	}
+	// A racing writer (aboFlipCell.racing) reaches the readiness record's side
+	// of the race in only some boots: the census is rerun until one does.
+	cov := aboFlipFixture(t, "flip-coverage-racing")
+	for _, c := range aboFlipCells() {
+		for try := 0; c.racing() && !observed[c.label] && try < aboFlipRacingBoots; try++ {
+			var n atomic.Int64
+			for l := range crashmatrix.Observed(t, crashmatrix.Scenario{
+				Build:    aboFlipBuild(cov, aboFlipModule{m: flipOnAt(cov.StateDir, cov.DBDir), probe: aboFlipProbe(&n)}),
+				Fixtures: []crashmatrix.Fixture{cov},
+			}) {
+				observed[l] = true
+			}
 		}
 	}
 	covered := map[string]bool{}
