@@ -39,6 +39,9 @@ type scanRunCounters struct {
 	// stateHeldForTrash: trashed books whose LibraryState the scan left alone
 	// although it derived a different one (scannerMayChangeLibraryState).
 	stateHeldForTrash atomic.Int64
+	// chapterFailures: chapter-extraction failures (probe and store errors),
+	// summarized once at the end of the run instead of one warning per book.
+	chapterFailures chapterProbeFailures
 }
 
 type scanRunCountersKey struct{}
