@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/logjournal"
+	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/tasks"
@@ -248,8 +249,8 @@ func coreSectionsWith(d CoreDefaults) []any {
 
 		// 05-library §5L.7 (also the one declaration of core.library.mappings, 05-download §7)
 		config.Define("core.library", librarySettings{
-			Roots:          []json.RawMessage{},
-			Mappings:       []json.RawMessage{},
+			Roots:          []library.RootSpec{},
+			Mappings:       []library.Mapping{},
 			ProtectedPaths: []string{},
 			Transfer:       libraryTransfer{Workers: 4},
 			Hash: libraryHash{
@@ -769,19 +770,21 @@ type httpOpenAPI struct {
 
 // ---- core.library (05-library §5L.7) ----
 
-// librarySettings carries the DB-backed lists as raw JSON because their
-// element types (root specs and path mappings, 05-library §5L.3) are not
-// declared in core/library yet.
+// librarySettings is core.library. Roots and Mappings are the DB-backed lists
+// of library's own element types (05-library §5L.3.1, §5L.7): their JSON form
+// is the stored one, and library's Reload reads them back through
+// librarySource. Validate refuses an entry library could never register before
+// it is saved.
 type librarySettings struct {
-	Roots          []json.RawMessage `json:"roots" protect:"admin"`
-	Mappings       []json.RawMessage `json:"mappings" protect:"interactive"`
-	ProtectedPaths []string          `json:"protected_paths" protect:"admin"` // absolute paths
-	Transfer       libraryTransfer   `json:"transfer"`
-	Hash           libraryHash       `json:"hash"`
-	Watch          libraryWatch      `json:"watch"`
-	FreeSpace      libraryFreeSpace  `json:"free_space"`
-	Quarantine     libraryQuarantine `json:"quarantine"`
-	Schedules      librarySchedules  `json:"schedules"`
+	Roots          []library.RootSpec `json:"roots" protect:"admin"`
+	Mappings       []library.Mapping  `json:"mappings" protect:"interactive"`
+	ProtectedPaths []string           `json:"protected_paths" protect:"admin"` // absolute paths
+	Transfer       libraryTransfer    `json:"transfer"`
+	Hash           libraryHash        `json:"hash"`
+	Watch          libraryWatch       `json:"watch"`
+	FreeSpace      libraryFreeSpace   `json:"free_space"`
+	Quarantine     libraryQuarantine  `json:"quarantine"`
+	Schedules      librarySchedules   `json:"schedules"`
 }
 
 // librarySchedules is core.library.schedules (05-library §5L.7).

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -67,9 +68,31 @@ func (s diagnosticsSettings) Validate() error {
 	return validateSchedules("core.diagnostics.schedules", s.Schedules)
 }
 
-// Validate implements config.Validator (core.library.schedules).
+// Validate implements config.Validator (core.library): the schedules, and every
+// roots and mappings entry's own fields (library.RootSpec.Validate,
+// library.Mapping.Validate) with no two roots of one ID. It reads nothing on
+// disk: a root whose path does not resolve or overlaps another still saves and
+// is registered disabled at Reload (05-library §5L.4), as before.
 func (s librarySettings) Validate() error {
-	return validateSchedules("core.library.schedules", s.Schedules)
+	errs := []error{validateSchedules("core.library.schedules", s.Schedules)}
+	seen := make(map[library.RootID]int, len(s.Roots))
+	for i, r := range s.Roots {
+		if err := r.Validate(); err != nil {
+			errs = append(errs, &config.FieldError{Path: "core.library.roots", Err: fmt.Errorf("entry %d: %w", i, err)})
+			continue
+		}
+		if j, dup := seen[r.ID]; dup {
+			errs = append(errs, &config.FieldError{Path: "core.library.roots", Err: fmt.Errorf("entry %d: root id %q is also entry %d's", i, r.ID, j)})
+			continue
+		}
+		seen[r.ID] = i
+	}
+	for i, m := range s.Mappings {
+		if err := m.Validate(); err != nil {
+			errs = append(errs, &config.FieldError{Path: "core.library.mappings", Err: fmt.Errorf("entry %d: %w", i, err)})
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // core.log.schedules is a section of its own whose type, logjournal.Schedules,

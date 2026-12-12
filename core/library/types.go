@@ -7,6 +7,7 @@ package library
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -175,6 +176,32 @@ type Mapping struct {
 	Remote string `json:"remote"`
 	Local  Path   `json:"local"`          // root + rel prefix it corresponds to
 	Fold   bool   `json:"fold,omitempty"` // case-insensitive match (Windows remotes only)
+}
+
+// ErrBadMapping is returned for a Mapping that no PathMapper can use.
+var ErrBadMapping = errors.New("library: invalid path mapping")
+
+// Validate checks what a core.library.mappings entry must satisfy before it is
+// saved (the kernel's core.library Validator): a Source, a Remote that is an
+// absolute path in one of the forms ToLocal parses (POSIX, Windows drive, UNC
+// or a file URL of either; the mapper silently ignores any other), and a valid
+// Local. It does not check that Local's root is registered: a mapping may be
+// saved before its root, and resolves once the root is.
+func (m Mapping) Validate() error {
+	if m.Source == "" {
+		return fmt.Errorf("%w: source is empty", ErrBadMapping)
+	}
+	r, err := parseRemote(m.Remote)
+	if err != nil {
+		return fmt.Errorf("%w: source %q: remote %q: %v", ErrBadMapping, m.Source, m.Remote, err)
+	}
+	if r.kind == kindRelative {
+		return fmt.Errorf("%w: source %q: remote %q is not an absolute path or a file URL", ErrBadMapping, m.Source, m.Remote)
+	}
+	if err := m.Local.Validate(); err != nil {
+		return fmt.Errorf("%w: source %q: local: %v", ErrBadMapping, m.Source, err)
+	}
+	return nil
 }
 
 // PathMapper translates between a remote system's paths and library Paths.

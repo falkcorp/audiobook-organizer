@@ -195,10 +195,10 @@ type RootSpec struct {
 	Owner      storage.Owner `json:"owner"` // module ID or "core"
 	Watch      WatchMode     `json:"watch,omitempty"`
 	Sentinel   SentinelMode  `json:"sentinel,omitempty"`
-	MinFree    int64         `json:"min_free"`             // bytes a transfer into this root must leave free; MinFreeDefault = core.library.free_space.default_min_bytes
-	Quarantine string        `json:"quarantine,omitempty"` // rel dir; default DefaultQuarantine; books keeps ".failed"
-	AppDir     string        `json:"app_dir,omitempty"`    // rel dir for app state; default DefaultAppDir
-	Aliases    []Alias       `json:"aliases,omitempty"`    // display renderings for remote clients; never used for I/O
+	MinFree    int64         `json:"min_free" schema:"required=false"` // bytes a transfer into this root must leave free; MinFreeDefault = core.library.free_space.default_min_bytes; omitted in the stored form = MinFreeDefault
+	Quarantine string        `json:"quarantine,omitempty"`             // rel dir; default DefaultQuarantine; books keeps ".failed"
+	AppDir     string        `json:"app_dir,omitempty"`                // rel dir for app state; default DefaultAppDir
+	Aliases    []Alias       `json:"aliases,omitempty"`                // display renderings for remote clients; never used for I/O
 }
 
 // MinFreeDefault is the MinFree that takes core.library.free_space.default_min_bytes
@@ -251,6 +251,14 @@ func (s RootSpec) normalized() RootSpec {
 	s.Aliases = append([]Alias(nil), s.Aliases...)
 	return s
 }
+
+// Validate checks the spec's own fields with the registration defaults applied
+// (an empty Watch, Sentinel, AppDir or Quarantine takes its default): what a
+// core.library.roots entry must satisfy before it is saved (the kernel's
+// core.library Validator). It never touches the disk, so a path that does not
+// resolve, or that overlaps another root, still passes and is registered
+// disabled at Reload (05-library §5L.4).
+func (s RootSpec) Validate() error { return s.normalized().validate() }
 
 // validate checks a normalized spec's own fields (not its path on disk).
 func (s RootSpec) validate() error {
