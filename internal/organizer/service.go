@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -826,7 +827,7 @@ type filterOptions struct {
 func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, log logger.Logger, opts filterOptions) ([]database.Book, []database.Book, filterHeldBack) {
 	// One read of the library root for the whole filter: every book is judged against
 	// the same RootDir, and the read is not repeated per book.
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 	alreadyCorrect := make([]database.Book, 0)
 	skippedMissingFiles := 0
 	skippedDeleted := 0
@@ -1409,7 +1410,7 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 	}
 
 	// Try to remove the now-empty parent directory tree
-	orgSvc.cleanupEmptyParents(filepath.Dir(oldPath), config.AppConfig.RootDir, log)
+	orgSvc.cleanupEmptyParents(filepath.Dir(oldPath), libroot.Dir(), log)
 
 	log.Info("Re-organized: %s → %s", oldPath, targetPath)
 	return targetPath, res, nil
@@ -2267,7 +2268,7 @@ func (orgSvc *Service) OrganizeOneBook(org *Organizer, book *database.Book, log 
 		return nil, fmt.Errorf("cannot organize: book is nil")
 	}
 	oldPath := book.FilePath
-	if config.AppConfig.RootDir != "" && pathutil.IsWithin(oldPath, config.AppConfig.RootDir) {
+	if libroot.Dir() != "" && pathutil.IsWithin(oldPath, libroot.Dir()) {
 		return orgSvc.inPlaceLanding(book, log)
 	}
 	bookFiles, err := orgSvc.db.GetBookFiles(book.ID)
@@ -2518,7 +2519,7 @@ func RemoveCreated(landing *Landing, owner string, log logger.Logger) {
 	if landing == nil || len(landing.Created) == 0 {
 		return
 	}
-	root := config.AppConfig.RootDir
+	root := libroot.Dir()
 	if root == "" {
 		// Without a root there is no containment guard, and a rollback that
 		// cannot prove a path is ours must not remove it. That leaves files on
@@ -3001,7 +3002,7 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 	// not returned: the organize itself has committed.
 	if joinedExistingGroup {
 		res, herr := versionprimary.EnsureSinglePrimary(context.Background(), orgSvc.db, versionGroupID,
-			versionprimary.Env{RootDir: config.AppConfig.RootDir})
+			versionprimary.Env{RootDir: libroot.Dir()})
 		switch {
 		case herr != nil:
 			log.Warn("organize: primary hand-off for version group %s failed: %v", versionGroupID, herr)
@@ -3015,7 +3016,7 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 
 // TriggerAutomaticRescan triggers a background rescan of the library via the v2 registry.
 func (orgSvc *Service) TriggerAutomaticRescan(ctx context.Context, log logger.Logger) {
-	if config.AppConfig.RootDir == "" {
+	if libroot.Dir() == "" {
 		return
 	}
 	if orgSvc.ScanEnqueuer == nil {

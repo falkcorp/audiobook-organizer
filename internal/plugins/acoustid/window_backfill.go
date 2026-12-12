@@ -25,6 +25,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -587,7 +588,7 @@ func (p *Plugin) windowHooks(d WindowKindDeps) windowHooks {
 		}
 	}
 	if h.Roots == nil {
-		h.Roots = func() []pathutil.PathVar { return pathutil.PathVars(config.AppConfig.RootDir) }
+		h.Roots = func() []pathutil.PathVar { return pathutil.PathVars(libroot.Dir()) }
 	}
 	if h.ProbeDuration == nil {
 		// Read the package variable at call time: tests replace it.

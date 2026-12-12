@@ -15,7 +15,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -92,7 +92,7 @@ func (j *fixVersionGroupsJob) Run(ctx context.Context, store maintenance.JobStor
 		}
 
 		if !dryRun {
-			if applyErr := vgUnlinkOutliers(ctx, store, groupID, outliers, config.AppConfig.RootDir); applyErr != nil {
+			if applyErr := vgUnlinkOutliers(ctx, store, groupID, outliers, libroot.Dir()); applyErr != nil {
 				vgLog.Error("unlink outliers group=%s: %s", logger.SanitizeLogValue(groupID), logger.SanitizeLogValue(applyErr.Error()))
 				mismatchErrors++
 			} else {

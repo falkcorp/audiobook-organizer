@@ -16,6 +16,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
@@ -117,7 +118,7 @@ func (orgSvc *Service) reOrganizeMultiFileInPlace(book *database.Book, present [
 		return "", nil, &DestinationConflictError{Category: OutcomeFrozenITunes, Source: src, Target: targetDir,
 			Reason: "the target is in the iTunes-managed tree (" + pathutil.FrozenITunesSegment + "); nothing is moved there"}
 	}
-	root := config.AppConfig.RootDir
+	root := libroot.Dir()
 
 	// Plan one move per distinct path. Duplicate rows at one path share it:
 	// the file moves once and every row naming it is repointed.

@@ -24,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint/workerapi"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -366,7 +367,7 @@ func (h *WorkerHub) attachVia(ctx context.Context, env hubRunDeps, wt fingerprin
 		tally:      tally,
 		server:     wt.Versions,
 		allowed:    allowedToolVersions(wt.Versions),
-		roots:      pathutil.PathVars(config.AppConfig.RootDir),
+		roots:      pathutil.PathVars(libroot.Dir()),
 		calib:      calib,
 		remoteOnly: mode.remoteOnly,
 		identity:   mode.identity,

@@ -11,7 +11,7 @@ import (
 	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
@@ -402,7 +402,7 @@ func (g *servedGuard) other(bookID string) (*otherBook, error) {
 // by a book whose FilePath is X.
 func pathAndAncestors(p string) []string {
 	libRoot := ""
-	if root := config.Snapshot().RootDir; root != "" {
+	if root := libroot.Dir(); root != "" {
 		libRoot = canonPath(root)
 	}
 	out := []string{p}

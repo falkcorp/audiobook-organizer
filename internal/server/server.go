@@ -38,6 +38,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/flight"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	_ "github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -1189,7 +1190,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	}
 
 	// Propagate rootDir into the store so LibraryStats can split organized vs unorganized.
-	store.SetRootDir(config.AppConfig.RootDir)
+	store.SetRootDir(libroot.Dir())
 
 	// server.eventBus and server.quarantineSvc are now populated by
 	// wireServerFromContainer above (W2). Only the global plugin registry
@@ -1717,7 +1718,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	if len(books) == 0 {
 		return
 	}
-	if !config.AppConfig.AutoOrganize || config.AppConfig.RootDir == "" {
+	if !config.AppConfig.AutoOrganize || libroot.Dir() == "" {
 		if config.AppConfig.AutoOrganize {
 			l.Warn("Auto-organize enabled but root_dir not set")
 		}
@@ -1911,7 +1912,7 @@ func registerAll(s *Server, reg *opsregistry.Registry) []error {
 // library root whose text must never be stored or served. internal/outcomes
 // reads no config itself.
 func outcomeLedgerOptions() []outcomes.Option {
-	settings := config.Snapshot // the one read of the façade; both options go through it
+	settings := config.Snapshot // the one read of the façade; the root comes from libroot
 	return []outcomes.Option{
 		outcomes.WithRetentionFunc(func() outcomes.Retention {
 			c := settings()
@@ -1924,6 +1925,6 @@ func outcomeLedgerOptions() []outcomes.Option {
 			}
 			return r
 		}),
-		outcomes.WithRedactRoots(func() []string { return []string{settings().RootDir} }),
+		outcomes.WithRedactRoots(func() []string { return []string{libroot.Dir()} }),
 	}
 }

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // ReplayPendingFileRemovalsOnBoot carries out the file removals an earlier
@@ -49,7 +49,7 @@ func (svc *AudiobookService) ReplayPendingFileRemovalsOnBoot(ctx context.Context
 		if pending == 0 {
 			return 0, nil, nil
 		}
-		lastRootErr = svc.libraryRootReady(config.Snapshot().RootDir)
+		lastRootErr = svc.libraryRootReady(libroot.Dir())
 		if lastRootErr == nil {
 			removed, errs = svc.replayPendingFileRemovals(ctx)
 			return removed, errs, nil

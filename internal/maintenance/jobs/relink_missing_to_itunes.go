@@ -16,6 +16,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/mediacore/library"
@@ -40,7 +41,7 @@ func (j *relinkMissingToITunesJob) CanResume() bool { return false }
 
 func (j *relinkMissingToITunesJob) Run(ctx context.Context, store maintenance.JobStore, reporter maintenance.ProgressReporter, dryRun bool) error {
 	iTunesRoot := config.AppConfig.ITunes.MediaRoot
-	organizerRoot := config.AppConfig.RootDir
+	organizerRoot := libroot.Dir()
 
 	if iTunesRoot == "" {
 		return fmt.Errorf("itunes_media_root not configured; set itunes_media_root in settings")

@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -1113,7 +1114,7 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 	// since before this change but was never set or read by anything — the idea
 	// predates the measurement; only the wiring was missing.
 	pendingCover := ""
-	if meta.CoverURL != "" && config.AppConfig.RootDir != "" {
+	if meta.CoverURL != "" && libroot.Dir() != "" {
 		pendingCover = meta.CoverURL
 	}
 
@@ -1183,13 +1184,13 @@ func (mfs *Service) downloadAutoFetchCover(bookID, coverURL string) {
 // saveCover is the body of DownloadPendingCover (replace) and
 // downloadAutoFetchCover (!replace, which keeps an existing cover file).
 func (mfs *Service) saveCover(bookID, coverURL string, replace bool) {
-	if bookID == "" || coverURL == "" || config.AppConfig.RootDir == "" {
+	if bookID == "" || coverURL == "" || libroot.Dir() == "" {
 		return
 	}
 
 	coverPath := ""
 	if !replace {
-		coverPath = metadata.CoverPathForBook(config.AppConfig.RootDir, bookID)
+		coverPath = metadata.CoverPathForBook(libroot.Dir(), bookID)
 	}
 	if coverPath != "" {
 		slog.Info("auto-fetch: book already has a local cover; kept it", "path", logger.SanitizeLogValue(coverPath), "id", logger.SanitizeLogValue(bookID))
@@ -1205,7 +1206,7 @@ func (mfs *Service) saveCover(bookID, coverURL string, replace bool) {
 			download = mfs.coverDownload
 		}
 		var err error
-		coverPath, err = download(coverURL, config.AppConfig.RootDir, bookID)
+		coverPath, err = download(coverURL, libroot.Dir(), bookID)
 		if err != nil {
 			slog.Warn("background cover art download failed", "id", logger.SanitizeLogValue(bookID), "error", logger.SanitizeLogValue(err.Error()))
 			return
@@ -1357,7 +1358,7 @@ func (mfs *Service) checkMetadataSourceHashDuplicates(bookID, hash string) error
 	// book that legitimately has zero files. The chapter probe is not run
 	// here (this is the metadata-apply path); a single m4b's chapter count
 	// comes from the chapter table.
-	loader := versionprimary.Loader{Files: mfs.db, Chapters: mfs.db, RootDir: config.AppConfig.RootDir}
+	loader := versionprimary.Loader{Files: mfs.db, Chapters: mfs.db, RootDir: libroot.Dir()}
 	cands := make([]match4Candidate, 0, len(allMap))
 	units := map[string]bool{}
 	anyEligible := false
@@ -1505,7 +1506,7 @@ func (mfs *Service) existingLibraryCopyMatching(book *database.Book, accept func
 // existingLibraryCopyMatchingIn is existingLibraryCopyMatching with every
 // protected-path decision made from the import-path read r.
 func (mfs *Service) existingLibraryCopyMatchingIn(r *importRootsRead, book *database.Book, accept func(*database.Book) bool) (*database.Book, bool) {
-	root := config.AppConfig.RootDir
+	root := libroot.Dir()
 	if root == "" {
 		return book, true // no library configured
 	}
@@ -1582,7 +1583,7 @@ func (mfs *Service) qualifyingLibrarySiblingIn(r *importRootsRead, book *databas
 	}
 	for i := range siblings {
 		sib := &siblings[i]
-		if sib.ID == book.ID || !pathUnderRoot(sib.FilePath, config.AppConfig.RootDir) {
+		if sib.ID == book.ID || !pathUnderRoot(sib.FilePath, libroot.Dir()) {
 			continue
 		}
 		if sib.IsRetired() != wantRetired {
@@ -1650,7 +1651,7 @@ func (mfs *Service) firstProtectedFileRowIn(r *importRootsRead, bookID string) s
 // creates a library copy (owner decision, 2026-09-12): the iTunes importer and
 // the organize pass reach it for books nobody asked to copy.
 func (mfs *Service) autoFetchHasLibraryCopy(book *database.Book) bool {
-	root := config.AppConfig.RootDir
+	root := libroot.Dir()
 	if root == "" {
 		return false
 	}

@@ -12,7 +12,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
@@ -45,7 +45,7 @@ func (s *Server) warmLibrarySizes() {
 		slog.Info("library size warm-up skipped", "err", err)
 		return
 	}
-	rootDir := strings.TrimSpace(config.AppConfig.RootDir)
+	rootDir := strings.TrimSpace(libroot.Dir())
 	started := time.Now()
 	slog.Info("library size warm-up starting",
 		"root_dir", rootDir,
