@@ -1,7 +1,5 @@
 // file: internal/importer/service.go
-// version: 1.21.9
 // guid: d0e1f2a3-b4c5-6d7e-8f9a-0b1c2d3e4f5b
-// last-edited: 2026-12-02
 
 package importer
 

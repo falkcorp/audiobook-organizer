@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/preflight_access_test.go
-// version: 1.0.2
 // guid: 9aeb6546-3b73-4a06-860d-1971f3a0c029
-// last-edited: 2026-11-09
 
 package operations_test
 

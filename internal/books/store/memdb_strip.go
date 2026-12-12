@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_strip.go
-// version: 1.7.3
 // guid: a1b2c3d4-mema-aaaa-aaaa-stripbook0001
-// last-edited: 2026-11-17
 
 package store
 

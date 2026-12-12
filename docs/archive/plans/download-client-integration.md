@@ -1,7 +1,5 @@
 <!-- file: docs/plans/download-client-integration.md -->
-<!-- version: 1.4.0 -->
 <!-- guid: e4f5a6b7-c8d9-0e1f-2a3b-4c5d6e7f8a9b -->
-<!-- last-edited: 2026-02-01 -->
 
 # Download Client Integration
 

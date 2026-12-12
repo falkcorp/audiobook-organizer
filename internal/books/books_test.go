@@ -1,7 +1,5 @@
 // file: internal/books/books_test.go
-// version: 1.0.7
 // guid: 7d3e9b14-2c6a-4f80-b5d1-8e0a4c97f2b3
-// last-edited: 2026-12-08
 
 package books
 

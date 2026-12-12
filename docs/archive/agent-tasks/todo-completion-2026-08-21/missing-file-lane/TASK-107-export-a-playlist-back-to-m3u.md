@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-107-export-a-playlist-back-to-m3u.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 0f643f68-50af-459a-81b4-1d7143698055 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-107 — Export a playlist back to .m3u (TODO.md L8646)
 

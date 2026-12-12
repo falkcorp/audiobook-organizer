@@ -1,7 +1,5 @@
 // file: internal/dedup/comma_split_corpus_test.go
-// version: 1.1.0
 // guid: 4e7a2c95-8d10-4f68-b3c7-1a5e9d2f6b84
-// last-edited: 2026-08-19
 
 package dedup
 

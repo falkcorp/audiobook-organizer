@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F8-02-updater-move-into-core.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: dd9d9131-a311-46ff-ac6c-d78aac9f8d12 -->
-<!-- last-edited: 2026-11-18 -->
 
 # F8-02 — The R0 updater moved into core/updater and core/updater/github, parameterised by release source, with `updater fetch-release` and `make rollback-restore RELEASE=<pre-freeze tag>`
 

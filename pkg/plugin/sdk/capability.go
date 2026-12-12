@@ -1,7 +1,5 @@
 // file: pkg/plugin/sdk/capability.go
-// version: 1.0.0
 // guid: d4e5f6a7-b8c9-0123-def0-123456789abc
-// last-edited: 2026-05-06
 
 package sdk
 

@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/dir_test.go
-// version: 1.0.0
 // guid: 0c7e2b8f-5d1a-4f63-9a0e-3b6d8c2f71a4
-// last-edited: 2026-12-09
 
 package diagnostics_test
 

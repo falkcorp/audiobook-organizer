@@ -1,7 +1,5 @@
 // file: internal/books/offline_state_dir_agree_test.go
-// version: 0.1.0
 // guid: 8e3b6d14-7c20-4a95-b1f8-5d9a02c47e36
-// last-edited: 2026-11-28
 
 package books
 

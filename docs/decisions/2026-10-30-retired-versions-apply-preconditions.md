@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-retired-versions-apply-preconditions.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 4d1c7a9e-2b53-4f86-a0e7-6c9b13d58f24 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Retired-versions Apply: Writer journaling, combine link, version-delete guard
 

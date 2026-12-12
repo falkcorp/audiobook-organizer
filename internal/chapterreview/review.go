@@ -1,7 +1,5 @@
 // file: internal/chapterreview/review.go
-// version: 1.0.1
 // guid: b47e2c90-1d6a-4f83-9e5b-72a0c8d1f354
-// last-edited: 2026-12-06
 
 // Package chapterreview builds the list of books whose chapters need a human's
 // eye: the ones that only have the per-file fallback, the ones whose stored

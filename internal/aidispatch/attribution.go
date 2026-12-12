@@ -1,7 +1,5 @@
 // file: internal/aidispatch/attribution.go
-// version: 1.0.0
 // guid: 57fa401e-8fd5-43ef-bca8-1401eaaaa424
-// last-edited: 2026-09-19
 
 package aidispatch
 

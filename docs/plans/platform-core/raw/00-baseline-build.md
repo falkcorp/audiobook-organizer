@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/00-baseline-build.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4ee88860-62b7-475d-9e76-5dcf92eb5c1d -->
-<!-- last-edited: 2026-11-04 -->
 
 # 00 — Baseline build and module-layout experiments
 

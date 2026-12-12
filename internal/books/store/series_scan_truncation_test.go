@@ -1,7 +1,5 @@
 // file: internal/books/store/series_scan_truncation_test.go
-// version: 1.0.4
 // guid: 6c1f9a72-3d84-4b05-9e27-8a5d61b3f9c4
-// last-edited: 2026-11-18
 
 package store
 

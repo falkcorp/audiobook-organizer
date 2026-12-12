@@ -1,7 +1,5 @@
 // file: core/kernel/integrations_flip_test.go
-// version: 0.1.1
 // guid: bd40b50e-b099-4020-90f0-b1a037830ff4
-// last-edited: 2026-12-05
 
 package kernel
 

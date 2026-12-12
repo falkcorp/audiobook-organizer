@@ -1,7 +1,5 @@
 // file: internal/server/identification_advance_op_head_test.go
-// version: 1.0.0
 // guid: 34580d25-f331-42cb-82b3-ba8682cee6e1
-// last-edited: 2026-12-07
 //
 // Registers identification.advance (spec 02 PR 14): the v2 ADAPTER around
 // the v3-shaped driver body in internal/identification.

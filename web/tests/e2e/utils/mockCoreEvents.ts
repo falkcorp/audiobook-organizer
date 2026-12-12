@@ -1,7 +1,5 @@
 // file: web/tests/e2e/utils/mockCoreEvents.ts
-// version: 0.1.0
 // guid: 7ef3da72-c79c-447f-b470-81f6be13eb98
-// last-edited: 2026-11-20
 
 // e2e mock for the core event stream, GET /api/core/v1/events (F6-03 E3).
 //

@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/full_scan.go
-// version: 2.3.1
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-12-06
 
 // T018: full_scan.go enforces phase ordering for the full dedup scan:
 //

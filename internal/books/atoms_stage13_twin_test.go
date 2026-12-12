@@ -1,7 +1,5 @@
 // file: internal/books/atoms_stage13_twin_test.go
-// version: 0.1.0
 // guid: 4d0f7c3a-6a1e-4b52-9c88-3e2b5f10a7d4
-// last-edited: 2026-11-21
 
 package books
 

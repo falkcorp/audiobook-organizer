@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_upsert_keep_paths_test.go
-// version: 1.0.1
 // guid: 1f8d3c6b-7a2e-4b9d-a5c0-8e4f2b6d9a31
-// last-edited: 2026-11-09
 
 package store
 

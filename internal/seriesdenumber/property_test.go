@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/property_test.go
-// version: 1.0.1
 // guid: e41a8c07-5b92-4d3f-a6c8-12f7d09b3e55
-// last-edited: 2026-11-17
 
 package seriesdenumber
 

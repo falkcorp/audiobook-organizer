@@ -1,7 +1,5 @@
 // file: web/src/utils/fragmentToken.ts
-// version: 0.1.0
 // guid: 845c0f64-7fb4-466b-871e-d0f1dc2d96e8
-// last-edited: 2026-11-22
 
 import { useEffect, useState } from 'react';
 

@@ -1,7 +1,5 @@
 // file: internal/ai/author_dedup_job.go
-// version: 1.1.1
 // guid: 41243eb9-5540-41ac-8494-d0b58348a093
-// last-edited: 2026-11-09
 
 package ai
 

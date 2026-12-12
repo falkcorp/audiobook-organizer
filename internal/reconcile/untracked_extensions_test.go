@@ -1,7 +1,5 @@
 // file: internal/reconcile/untracked_extensions_test.go
-// version: 1.1.0
 // guid: d5dc58db-5747-4bec-a312-7673efd9e2a3
-// last-edited: 2026-10-14
 
 package reconcile
 

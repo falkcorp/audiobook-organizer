@@ -1,7 +1,5 @@
 // file: web/src/components/settings/AutoUpdateSection.tsx
-// version: 1.2.0
 // guid: f8e2d4c6-b3a1-4f7e-9c2d-5a8b6e3f1d90
-// last-edited: 2026-11-19
 
 import { useState, useEffect } from 'react';
 import {

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-07-itunes-writeback-requeue.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 4187f421-1b4d-445f-a098-917d3feef234 -->
-<!-- last-edited: 2026-10-07 -->
 
 # Plan: re-enqueue the dropped iTunes write-back updates
 

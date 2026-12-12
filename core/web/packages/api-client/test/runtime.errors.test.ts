@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/test/runtime.errors.test.ts
-// version: 1.0.0
 // guid: f6a2af79-c752-4ffb-bdf4-8bc8b1bbb61a
-// last-edited: 2026-11-08
 
 // The runtime's error handling (07 §7.18): envelope decoding, the request
 // deadline, login-page bounce detection, and `skipAuthRedirect` taken from

@@ -1,7 +1,5 @@
 // file: internal/metadata/chapter_title.go
-// version: 1.11.1
 // guid: c962e504-746a-454a-996f-1020803a8cab
-// last-edited: 2026-12-12
 
 package metadata
 

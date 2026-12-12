@@ -1,7 +1,5 @@
 <!-- file: docs/archive/superpowers/fleet-done/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2b6654c1-44fb-4ebd-b5eb-87af83b9f8de -->
-<!-- last-edited: 2026-08-11 -->
 
 # Fleet tasks — completed (archived 2026-08-11)
 

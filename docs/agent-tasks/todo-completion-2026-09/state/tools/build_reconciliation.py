@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: docs/agent-tasks/todo-completion-2026-09/state/tools/build_reconciliation.py
-# version: 1.0.0
 # guid: a6e3d9c4-2b8f-4f17-9c50-6d1e4a7b2f98
-# last-edited: 2026-09-10
 """Build RECONCILIATION-2026-09-10.md (DONE/STALE/REAL ledger with evidence).
 
 Usage: build_reconciliation.py <state-dir> <out-md>

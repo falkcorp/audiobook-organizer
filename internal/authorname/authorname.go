@@ -1,7 +1,5 @@
 // file: internal/authorname/authorname.go
-// version: 1.5.0
 // guid: 5e2b7c14-9a36-4f81-b0d7-2c93e845af60
-// last-edited: 2026-09-28
 
 // Package authorname holds the one author name the system writes to mean "we
 // could not resolve an author".

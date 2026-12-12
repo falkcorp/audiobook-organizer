@@ -1,7 +1,5 @@
 // file: core/integrations/notify/mail/email_egress_test.go
-// version: 1.1.0
 // guid: 2f6a9b13-d570-4c8e-8a41-b93e0c7d5a26
-// last-edited: 2026-11-19
 
 package mail
 

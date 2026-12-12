@@ -1,7 +1,5 @@
 // file: internal/tools/registry_test.go
-// version: 1.1.0
 // guid: a7b8c9d0-e1f2-3456-abcd-456789012345
-// last-edited: 2026-09-19
 
 package tools_test
 

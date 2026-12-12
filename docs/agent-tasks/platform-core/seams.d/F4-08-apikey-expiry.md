@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F4-08-apikey-expiry.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: ec380bc4-5b16-41de-868e-e628dc9f1b62 -->
-<!-- last-edited: 2026-11-20 -->
 
 # F4-08: API key custom expiry and the three-year cap
 

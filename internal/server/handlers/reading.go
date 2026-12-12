@@ -1,7 +1,5 @@
 // file: internal/server/handlers/reading.go
-// version: 1.7.2
 // guid: b8c9d0e1-f2a3-4567-bcde-567890123456
-// last-edited: 2026-11-09
 
 package handlers
 

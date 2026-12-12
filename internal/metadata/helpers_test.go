@@ -1,7 +1,5 @@
 // file: internal/metadata/helpers_test.go
-// version: 1.1.1
 // guid: 1f2e3d4c-5b6a-7c8d-9e0f-1a2b3c4d5e6f
-// last-edited: 2026-10-12
 
 package metadata
 

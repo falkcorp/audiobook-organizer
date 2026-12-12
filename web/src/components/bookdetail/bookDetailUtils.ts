@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/bookDetailUtils.ts
-// version: 1.1.0
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-10-06
 
 export const formatDateTime = (value?: string) => {
   if (!value) return '—';

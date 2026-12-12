@@ -1,7 +1,5 @@
 // file: internal/audioutil/duration_errors_test.go
-// version: 1.0.1
 // guid: 8cfc53ba-ccca-4bb2-b36f-3dc11cecc94b
-// last-edited: 2026-12-12
 
 package audioutil
 

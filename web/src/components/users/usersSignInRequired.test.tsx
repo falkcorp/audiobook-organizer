@@ -1,7 +1,5 @@
 // file: web/src/components/users/usersSignInRequired.test.tsx
-// version: 0.1.0
 // guid: 9c03ed22-367e-4674-aed7-cfb166fb7d2d
-// last-edited: 2026-11-22
 
 // SEC5-8: with authentication off core refuses invites, deactivate, reactivate and reset-password
 // for the auth-disabled principal. The page says "Turn on sign-in to do this" with a link, HIDES

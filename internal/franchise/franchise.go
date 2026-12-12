@@ -1,7 +1,5 @@
 // file: internal/franchise/franchise.go
-// version: 1.3.0
 // guid: ddd241fe-c7e3-4ff5-b3df-7e2908d49f7b
-// last-edited: 2026-10-30
 
 // Package franchise is the one matcher for the libraries the owner curates by
 // hand: Doctor Who, Big Finish and Torchwood. Every owner-manual guard

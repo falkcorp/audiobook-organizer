@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_version_join_test.go
-// version: 1.0.1
 // guid: 7d3f9a15-4b8c-4e62-a0d7-c52e18b6f904
-// last-edited: 2026-11-09
 
 package audiobooks
 

@@ -1,5 +1,4 @@
 // file: internal/server/server_config_test.go
-// version: 1.0.0
 // guid: 6c4b2a1d-8e9f-4b7c-9d0e-1f2a3b4c5d6e
 
 package server

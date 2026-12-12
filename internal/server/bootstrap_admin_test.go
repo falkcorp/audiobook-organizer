@@ -1,7 +1,5 @@
 // file: internal/server/bootstrap_admin_test.go
-// version: 1.3.1
 // guid: 7b2a193f-fbf5-4b5e-8135-6f8d8fc03b4b
-// last-edited: 2026-11-09
 
 package server
 

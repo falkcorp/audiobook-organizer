@@ -1,7 +1,5 @@
 // file: internal/books/store/chromem_embedding_store.go
-// version: 1.1.2
 // guid: 2d0e1f9a-3b4c-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-11-09
 //
 // chromem-go backed embedding vector store (DES-2).
 //

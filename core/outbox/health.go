@@ -1,7 +1,5 @@
 // file: core/outbox/health.go
-// version: 1.1.1
 // guid: 5f6a4c2c-9f56-4a53-8c5f-0f3c6c1a6a40
-// last-edited: 2026-12-12
 
 package outbox
 

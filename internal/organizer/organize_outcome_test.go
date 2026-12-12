@@ -1,7 +1,5 @@
 // file: internal/organizer/organize_outcome_test.go
-// version: 1.0.0
 // guid: 5a9e2c71-4d38-4b6f-90ac-1e7f3b28d605
-// last-edited: 2026-08-12
 
 // Regression tests for how a finished organize run reports itself.
 //

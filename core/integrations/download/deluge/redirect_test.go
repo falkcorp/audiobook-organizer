@@ -1,7 +1,5 @@
 // file: core/integrations/download/deluge/redirect_test.go
-// version: 1.0.1
 // guid: 6b0f3d1e-8c52-4a97-b3e4-d2a71f5c9e08
-// last-edited: 2026-11-11
 
 package deluge
 

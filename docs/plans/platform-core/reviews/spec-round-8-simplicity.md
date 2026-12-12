@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-8-simplicity.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6e259b3b-87e4-4580-a22b-7f7d3b31a85f -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 8: simplicity and scope (SIMP8)
 

@@ -1,9 +1,7 @@
 //go:build unix
 
 // file: core/library/owner_unix.go
-// version: 1.1.1
 // guid: 2b6ff7ad-1d85-4bb6-b0cb-641f33e1a418
-// last-edited: 2026-11-07
 
 package library
 

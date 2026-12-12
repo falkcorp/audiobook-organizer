@@ -1,7 +1,5 @@
 // file: internal/applygate/title_e3_delta_gate_test.go
-// version: 1.1.0
 // guid: 8b3d5f27-6a14-4c90-b2e8-1f7a9c04d653
-// last-edited: 2026-11-18
 
 package applygate
 

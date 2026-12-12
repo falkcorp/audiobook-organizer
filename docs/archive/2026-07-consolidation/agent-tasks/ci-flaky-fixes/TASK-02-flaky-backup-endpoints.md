@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ci-flaky-fixes/TASK-02-flaky-backup-endpoints.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1e32cdd4-17b2-4a57-890d-e61a49baea79 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-02 — Root-cause + fix TestBackupEndpointsErrors (flaky-backup)
 

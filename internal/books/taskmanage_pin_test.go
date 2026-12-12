@@ -1,7 +1,5 @@
 // file: internal/books/taskmanage_pin_test.go
-// version: 0.1.0
 // guid: 1b6e9d03-4a7c-4f58-9e21-d8c05a3f7b62
-// last-edited: 2026-11-22
 
 package books
 

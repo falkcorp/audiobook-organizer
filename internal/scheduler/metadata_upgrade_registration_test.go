@@ -1,7 +1,5 @@
 // file: internal/scheduler/metadata_upgrade_registration_test.go
-// version: 1.0.2
 // guid: 3c8f0a61-9e27-4d5b-b4c3-6f1a7e2d9b08
-// last-edited: 2026-11-09
 
 package scheduler
 

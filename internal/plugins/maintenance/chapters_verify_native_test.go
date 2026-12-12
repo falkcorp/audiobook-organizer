@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/chapters_verify_native_test.go
-// version: 1.0.0
 // guid: 0b6f3d2e-8a41-4c57-9e1d-5f2a7c94b318
-// last-edited: 2026-12-07
 
 package maintenance
 

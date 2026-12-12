@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_metrics_store_test.go
-// version: 1.0.4
 // guid: d0e1f2a3-b4c5-0011-4567-000000000011
-// last-edited: 2026-11-09
 
 package store
 

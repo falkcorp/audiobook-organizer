@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/kinds_test.go
-// version: 1.2.2
 // guid: 95f5ec58-0c87-4403-b2aa-b306523e06bd
-// last-edited: 2026-12-07
 
 package jobs
 

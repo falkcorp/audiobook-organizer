@@ -1,7 +1,5 @@
 // file: core/integrations/notify/mail/email_test.go
-// version: 1.3.0
 // guid: 5d17e2c9-83a4-4b60-9e1f-c7a02b6d4f38
-// last-edited: 2026-11-19
 
 package mail
 

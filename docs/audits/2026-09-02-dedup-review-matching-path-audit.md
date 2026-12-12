@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-09-02-dedup-review-matching-path-audit.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3f8a2c19-6d4e-4b7a-9e12-c5d08f1a7b36 -->
-<!-- last-edited: 2026-09-02 -->
 
 # Dedup and review surfaces: matching-path and "why" audit
 

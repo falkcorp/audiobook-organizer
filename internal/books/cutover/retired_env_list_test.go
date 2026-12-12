@@ -1,7 +1,5 @@
 // file: internal/books/cutover/retired_env_list_test.go
-// version: 0.1.0
 // guid: 226a7043-afdf-49b8-bded-e05a1b7acefd
-// last-edited: 2026-11-19
 
 package cutover
 

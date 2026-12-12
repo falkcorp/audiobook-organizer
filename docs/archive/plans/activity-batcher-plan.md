@@ -1,5 +1,4 @@
 # Activity Batcher Implementation Plan
-<!-- version: 1.0.0 | 2026-04-27 -->
 
 ## Problem
 

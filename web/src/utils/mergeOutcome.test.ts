@@ -1,7 +1,5 @@
 // file: web/src/utils/mergeOutcome.test.ts
-// version: 1.0.0
 // guid: 0c7d3a58-4e91-4b26-8f05-2a9e6d1b3c70
-// last-edited: 2026-10-26
 
 import { describe, expect, it } from 'vitest';
 import { describeMergeOutcome } from './mergeOutcome';

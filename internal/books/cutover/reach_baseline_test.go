@@ -1,7 +1,5 @@
 // file: internal/books/cutover/reach_baseline_test.go
-// version: 1.3.3
 // guid: 3b8f1c64-d702-4e95-a6c3-0e47b9d1f258
-// last-edited: 2026-12-07
 
 package cutover
 

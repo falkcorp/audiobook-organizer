@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-05-metadata-results-cold-start-plan.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: e4638536-a13f-431b-84f1-3120fb4f4995 -->
-<!-- last-edited: 2026-08-05 -->
 
 > ⚠️ **UNVERIFIED DRAFT — symbols not grep-checked.** Authored by an agent on
 > 2026-08-05; the adversarial verification pass did not run (the workflow was

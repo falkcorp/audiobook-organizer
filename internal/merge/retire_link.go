@@ -1,7 +1,5 @@
 // file: internal/merge/retire_link.go
-// version: 1.3.0
 // guid: b3ee74d4-1ccc-4309-8939-7fe3a7b5f62f
-// last-edited: 2026-10-24
 
 package merge
 

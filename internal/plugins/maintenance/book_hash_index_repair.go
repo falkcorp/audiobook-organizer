@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/book_hash_index_repair.go
-// version: 1.1.3
 // guid: 6f2a8c15-4d93-4e70-b1a6-3c9e0d7b5a28
-// last-edited: 2026-12-07
 
 package maintenance
 

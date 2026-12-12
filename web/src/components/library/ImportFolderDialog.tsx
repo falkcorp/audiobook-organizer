@@ -1,7 +1,5 @@
 // file: web/src/components/library/ImportFolderDialog.tsx
-// version: 1.0.0
 // guid: 6b1e2f84-3c57-4d9a-a0e6-7f25c8d1b934
-// last-edited: 2026-12-06
 
 import { useState } from 'react';
 import {

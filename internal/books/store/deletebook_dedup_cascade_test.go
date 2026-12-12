@@ -1,7 +1,5 @@
 // file: internal/books/store/deletebook_dedup_cascade_test.go
-// version: 1.0.3
 // guid: 7c2a9e14-6b83-4f51-9d27-3ea5c8b04f16
-// last-edited: 2026-11-09
 
 package store
 

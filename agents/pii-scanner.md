@@ -4,9 +4,7 @@ description: Deep scan for PII (personally identifiable information) before publ
 ---
 
 <!-- file: agents/pii-scanner.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 6e3a9c27-8b1d-4f52-a7c4-0d5e2b8f9a63 -->
-<!-- last-edited: 2026-10-03 -->
 
 # PII Scanner
 

@@ -1,7 +1,5 @@
 // file: internal/testutil/tooltest/tooltest.go
-// version: 0.1.0
 // guid: 8e3b1f27-4c60-4a95-b7d1-92f0a5c6e413
-// last-edited: 2026-11-21
 
 // Package tooltest gates tests on external media tools (ffmpeg, ffprobe,
 // fpcalc). exec.LookPath only proves a file with that name is on PATH. A

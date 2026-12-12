@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/specs/2026-08-28-bulk-split-book-merge-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9efde9cd-915c-460f-9eb6-a75f1290a13f -->
-<!-- last-edited: 2026-08-28 -->
 
 # Durable bulk split-book merge
 

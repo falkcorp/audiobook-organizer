@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-07-itunes-writeback-drops.md -->
-<!-- version: 1.4.0 -->
 <!-- guid: 0e2814b6-f75b-4376-803f-8aa1903a0f21 -->
-<!-- last-edited: 2026-10-07 -->
 
 # Plan: the iTunes write-back drops every batch
 

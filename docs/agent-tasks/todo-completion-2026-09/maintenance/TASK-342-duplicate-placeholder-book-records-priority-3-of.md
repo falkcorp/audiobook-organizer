@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/maintenance/TASK-342-duplicate-placeholder-book-records-priority-3-of.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5a84437f-b797-5e89-b89e-0806efd5bea8 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-342 — Duplicate & placeholder book records — PRIORITY 3 of the 2026-09-05 audit cleanup (TODO.md:2088)
 

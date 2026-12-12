@@ -1,7 +1,5 @@
 // file: internal/server/identity_access_marker_test.go
-// version: 1.0.0
 // guid: 07c2345f-2bf2-4c06-94a8-b14832be29db
-// last-edited: 2026-11-28
 
 package server
 

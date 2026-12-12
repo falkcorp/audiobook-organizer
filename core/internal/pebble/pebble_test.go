@@ -1,7 +1,5 @@
 // file: core/internal/pebble/pebble_test.go
-// version: 1.0.0
 // guid: 81185b91-9ab7-450b-a642-3ca390d9545c
-// last-edited: 2026-11-07
 
 package pebble
 

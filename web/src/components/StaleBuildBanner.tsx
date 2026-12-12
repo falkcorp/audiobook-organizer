@@ -1,7 +1,5 @@
 // file: web/src/components/StaleBuildBanner.tsx
-// version: 1.0.1
 // guid: d406b9f4-517f-42bd-a224-bff3843a1eeb
-// last-edited: 2026-11-08
 
 import { useEffect, useState } from 'react';
 import { Alert, Button, Snackbar } from '@mui/material';

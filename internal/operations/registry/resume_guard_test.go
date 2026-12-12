@@ -1,7 +1,5 @@
 // file: internal/operations/registry/resume_guard_test.go
-// version: 1.0.0
 // guid: 0b6d3f84-a1e7-4c52-9d08-7e25c3b941fa
-// last-edited: 2026-12-04
 
 package registry_test
 

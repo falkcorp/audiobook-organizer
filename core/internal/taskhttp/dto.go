@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/dto.go
-// version: 1.1.0
 // guid: d00aab43-8e26-4627-a86e-420e13e05e71
-// last-edited: 2026-12-06
 
 package taskhttp
 

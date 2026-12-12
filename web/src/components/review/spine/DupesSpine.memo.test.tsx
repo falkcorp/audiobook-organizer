@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/DupesSpine.memo.test.tsx
-// version: 1.3.1
 // guid: 5a2e9c71-3b84-4d06-9e17-8c40b2f6a35d
-// last-edited: 2026-11-07
 //
 // Ticking one dupes checkbox must re-render ONE row, not the whole page --
 // and the memo that achieves that must not serve stale rows.

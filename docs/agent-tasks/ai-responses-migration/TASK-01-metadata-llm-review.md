@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ai-responses-migration/TASK-01-metadata-llm-review.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d495d0f5-aaba-450b-bf3c-85cf563e436d -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-01 — Migrate metadata_llm_review.go single call to /v1/responses (AI-RESP-A)
 

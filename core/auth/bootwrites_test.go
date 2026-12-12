@@ -1,7 +1,5 @@
 // file: core/auth/bootwrites_test.go
-// version: 1.1.1
 // guid: 2d9b6f84-a317-4c5e-b0e2-8f61c3a7d905
-// last-edited: 2026-11-11
 
 package auth_test
 

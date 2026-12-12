@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_integrity_test.go
-// version: 1.3.1
 // guid: 2b8f61d4-9c07-4e3a-a154-8d29f0b7e3c6
-// last-edited: 2026-11-09
 
 package store
 

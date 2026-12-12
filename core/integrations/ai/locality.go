@@ -1,7 +1,5 @@
 // file: core/integrations/ai/locality.go
-// version: 1.0.0
 // guid: d18f3a52-6e07-4b94-a2c5-8b9e1f4d7c60
-// last-edited: 2026-11-12
 
 package ai
 

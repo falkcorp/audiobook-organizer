@@ -1,7 +1,5 @@
 // file: internal/server/gone_session_helpers_test.go
-// version: 1.0.2
 // guid: 4f7a2c19-6d83-4e50-b1a7-9c0e5d3f8a62
-// last-edited: 2026-11-09
 
 package server
 

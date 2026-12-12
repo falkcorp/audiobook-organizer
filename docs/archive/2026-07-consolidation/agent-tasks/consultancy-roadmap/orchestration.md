@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2d551ac6-ccfb-433e-aa65-3777b23f8d02 -->
-<!-- last-edited: 2026-07-03 -->
 
 # Orchestration — consultancy-roadmap workstream
 

@@ -1,7 +1,5 @@
 // file: internal/catalog/disambig.go
-// version: 1.1.0
 // guid: 9a1c6e38-2f4b-4d7a-8c05-6b3e1d9f2a87
-// last-edited: 2026-10-01
 
 package catalog
 

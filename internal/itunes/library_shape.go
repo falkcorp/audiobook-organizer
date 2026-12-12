@@ -1,7 +1,5 @@
 // file: internal/itunes/library_shape.go
-// version: 2.0.0
 // guid: 2b7e9c14-6a05-4d38-9f27-8c1b3a0e5d62
-// last-edited: 2026-10-07
 //
 // isAudiobookITL classifies a binary .itl track as an audiobook. The cross-type
 // PID census uses it. The target-shape guard that also lived here protected

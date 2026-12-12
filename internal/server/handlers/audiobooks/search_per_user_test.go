@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/search_per_user_test.go
-// version: 1.1.0
 // guid: 0d6f3a92-b814-4e57-9c20-a5e18d7b3f64
-// last-edited: 2026-10-30
 
 package audiobookshandler_test
 

@@ -1,7 +1,5 @@
 // file: internal/scheduler/tasks_dedup_llm_review_gate_test.go
-// version: 1.0.0
 // guid: 6f1c2a9e-3d4b-4e8a-9c71-2b5e8d0f4a13
-// last-edited: 2026-10-15
 
 package scheduler
 

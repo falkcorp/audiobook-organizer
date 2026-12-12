@@ -1,7 +1,5 @@
 // file: web/src/hooks/__tests__/signInRequiredActions.test.tsx
-// version: 0.1.0
 // guid: 52bdfd67-0ffa-4288-9105-30f5f5d4bcc4
-// last-edited: 2026-11-22
 
 // SEC5-8 on the non-Users actions: temp-login, tool install, update apply, plugin settings,
 // import-path add (file browser, settings handlers), backup restore (settings handlers) and the

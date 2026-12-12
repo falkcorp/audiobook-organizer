@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-18-interface-decomposition-options.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 8b4e1f72-5d93-41a6-b0c8-3e7a92d5f416 -->
-<!-- last-edited: 2026-08-18 -->
 
 # Splitting the store up — options, and how to stop it repeating
 

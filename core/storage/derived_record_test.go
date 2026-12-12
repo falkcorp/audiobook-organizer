@@ -1,7 +1,5 @@
 // file: core/storage/derived_record_test.go
-// version: 0.1.0
 // guid: 0c6f3a18-d94b-4e57-b2a1-7f8e5d3c6b40
-// last-edited: 2026-11-28
 
 package storage
 

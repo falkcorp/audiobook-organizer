@@ -1,7 +1,5 @@
 // file: internal/scheduler/silent_task_skip_test.go
-// version: 1.0.0
 // guid: 7c4e1b93-2a86-4d0f-9e57-3b1a8f6c204d
-// last-edited: 2026-08-12
 
 // Regression test for a scheduler that dropped tasks without saying so.
 //

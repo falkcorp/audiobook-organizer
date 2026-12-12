@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps_jobs_capscan_test.go
-// version: 0.1.0
 // guid: 7d3e1b94-2c58-4a07-b6f1-e0a95c3d8712
-// last-edited: 2026-11-20
 
 package maintenance
 

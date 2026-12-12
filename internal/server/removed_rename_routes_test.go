@@ -1,7 +1,5 @@
 // file: internal/server/removed_rename_routes_test.go
-// version: 1.0.0
 // guid: 7c1e9a42-5d3b-4f86-8a0d-2b6e4c9f1a73
-// last-edited: 2026-10-10
 
 package server
 

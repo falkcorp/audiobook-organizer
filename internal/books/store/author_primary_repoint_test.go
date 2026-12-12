@@ -1,7 +1,5 @@
 // file: internal/books/store/author_primary_repoint_test.go
-// version: 1.1.1
 // guid: 9a4d27e3-1c85-4b6f-8e02-5f3b7c9d1a46
-// last-edited: 2026-11-09
 
 package store
 

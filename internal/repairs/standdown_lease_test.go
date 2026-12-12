@@ -1,7 +1,5 @@
 // file: internal/repairs/standdown_lease_test.go
-// version: 1.0.3
 // guid: 0cc1976b-de55-4933-9769-7d7d9ae3ff38
-// last-edited: 2026-12-07
 
 package repairs
 

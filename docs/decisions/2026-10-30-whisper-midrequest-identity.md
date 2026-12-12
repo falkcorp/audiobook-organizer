@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-whisper-midrequest-identity.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 2a27d1d3-6e7a-475e-8ae1-383463e0789c -->
-<!-- last-edited: 2026-10-30 -->
 
 # Whisper worker swapped for another machine mid-request
 

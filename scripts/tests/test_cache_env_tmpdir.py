@@ -1,7 +1,5 @@
 # file: scripts/tests/test_cache_env_tmpdir.py
-# version: 1.0.0
 # guid: 3c8e1f5a-7b24-4d96-a0e3-92d1c6b4f875
-# last-edited: 2026-11-21
 """scripts/ci/cache_env.sh puts GOTMPDIR and TMPDIR on disk under the CI cache root.
 
 Pipeline 4897 (test-native-taglib on the u0-local agent) died at the link of

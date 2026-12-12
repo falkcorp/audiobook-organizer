@@ -1,7 +1,5 @@
 <!-- file: docs/system/components.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: f6a7b8c9-d0e1-2345-f012-345678901234 -->
-<!-- last-edited: 2026-12-12 -->
 
 # Component Inventory
 

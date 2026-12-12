@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/torrent-relocation/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b1c5be05-8f18-49db-8c83-5fc3d70e45fe -->
-<!-- last-edited: 2026-07-10 -->
 
 # Workstream — Torrent Hardening + Client-Agnostic Relocation (INIT-5)
 

@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-09-20-unified-dedup-signal-store-design.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 2f7a4c19-6b3d-4e82-9c05-1d8e7a6b3f40 -->
-<!-- last-edited: 2026-09-20 -->
 
 # Unified dedup signal store — design (goal item 2)
 

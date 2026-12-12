@@ -1,7 +1,5 @@
 // file: web/src/components/TagComparison.tsx
-// version: 1.5.3
 // guid: cfed2692-76f6-47b0-bc84-cc2a4075e554
-// last-edited: 2026-08-22
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {

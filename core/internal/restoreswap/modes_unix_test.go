@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/modes_unix_test.go
-// version: 1.0.2
 // guid: 9fc3abb8-4b6f-4fba-ac15-81185f297514
-// last-edited: 2026-11-08
 
 //go:build unix
 

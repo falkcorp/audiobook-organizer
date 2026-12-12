@@ -1,7 +1,5 @@
 // file: internal/server/dedup_on_import_test.go
-// version: 1.0.2
 // guid: 4a8d1e6c-7b25-4f93-a0c2-5e9b3d7f1c48
-// last-edited: 2026-12-12
 
 package server
 

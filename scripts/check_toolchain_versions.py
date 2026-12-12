@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/check_toolchain_versions.py
-# version: 1.4.0
 # guid: 983ded55-56c4-4f7e-b15e-a2f724b54016
-# last-edited: 2026-11-05
 """Fail when any Go or Node toolchain copy drifts from its pin (CI-04, CI-03).
 
 Run by ``.github/workflows/test-action-integration.yml`` ("Check version

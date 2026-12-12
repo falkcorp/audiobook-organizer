@@ -1,7 +1,5 @@
 <!-- file: docs/security/audit-2026-05-03/reviews/SYNTHESIS.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8b4f2d3a-9e1c-4f6b-8a7d-5e2c1b9f4a6d -->
-<!-- last-edited: 2026-05-03 -->
 
 # Security Audit — Independent Review Synthesis
 

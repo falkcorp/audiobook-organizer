@@ -1,7 +1,5 @@
 // file: core/auth/restore_window_test.go
-// version: 1.0.0
 // guid: 5d2c8e17-93a4-4f60-b1d8-7e0a64c9f283
-// last-edited: 2026-11-29
 
 package auth_test
 

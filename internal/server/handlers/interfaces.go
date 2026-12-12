@@ -1,7 +1,5 @@
 // file: internal/server/handlers/interfaces.go
-// version: 1.3.1
 // guid: e5f6a7b8-c9d0-1234-5678-90abcdef0123
-// last-edited: 2026-11-18
 
 package handlers
 

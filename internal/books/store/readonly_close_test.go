@@ -1,7 +1,5 @@
 // file: internal/books/store/readonly_close_test.go
-// version: 1.0.3
 // guid: 0d7c4e19-6a2b-4f83-9e51-b8a3c62f1d47
-// last-edited: 2026-12-12
 
 package store
 

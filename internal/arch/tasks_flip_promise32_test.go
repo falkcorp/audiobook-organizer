@@ -1,7 +1,5 @@
 // file: internal/arch/tasks_flip_promise32_test.go
-// version: 0.1.1
 // guid: e9a3c705-1d48-4b62-a7f0-3c58b2d6e914
-// last-edited: 2026-12-07
 
 package arch
 

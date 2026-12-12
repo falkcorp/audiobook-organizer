@@ -1,7 +1,5 @@
 // file: core/httpapi/stage13_realauth_test.go
-// version: 0.1.0
 // guid: 8d26f8e3-8ed8-4be8-9207-21b00c2c225e
-// last-edited: 2026-11-20
 
 package httpapi
 

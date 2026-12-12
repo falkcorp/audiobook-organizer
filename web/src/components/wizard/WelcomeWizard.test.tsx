@@ -1,7 +1,5 @@
 // file: web/src/components/wizard/WelcomeWizard.test.tsx
-// version: 1.2.0
 // guid: 3f1a7d20-6c4e-4c8a-9a1b-2e5d7c0f9b34
-// last-edited: 2026-11-19
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

@@ -1,7 +1,5 @@
 // file: web/src/theme.ts
-// version: 2.3.0
 // guid: 2b3c4d5e-6f7a-8b9c-0d1e-2f3a4b5c6d7e
-// last-edited: 2026-10-11
 
 import { createTheme } from '@mui/material/styles';
 

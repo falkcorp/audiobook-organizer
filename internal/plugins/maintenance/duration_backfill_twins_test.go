@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/duration_backfill_twins_test.go
-// version: 1.1.0
 // guid: 36950f6e-d6c6-4bf3-83ce-fe1499ee512d
-// last-edited: 2026-12-07
 
 package maintenance
 

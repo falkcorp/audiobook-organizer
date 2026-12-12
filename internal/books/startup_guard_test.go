@@ -1,7 +1,5 @@
 // file: internal/books/startup_guard_test.go
-// version: 1.0.0
 // guid: 5fd8675d-ea13-48d7-901f-dc0125087744
-// last-edited: 2026-12-08
 
 package books
 

@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/01-legacy-and-dead-code/C-routes-without-in-repo-caller.md -->
-<!-- version: 1.4.1 -->
 <!-- guid: cf3c3044-cbe2-474c-a6b1-851a99f8650f -->
-<!-- last-edited: 2026-10-13 -->
 
 # Appendix C: API routes with no in-repo caller
 

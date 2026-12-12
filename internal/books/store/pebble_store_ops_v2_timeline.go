@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_ops_v2_timeline.go
-// version: 1.6.1
 // guid: f45601a9-ba63-4626-ad91-75720525f1be
-// last-edited: 2026-11-09
 
 // Timeline indexes for opv2 operation rows.
 //

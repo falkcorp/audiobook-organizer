@@ -1,7 +1,5 @@
 // file: core/integrations/download/deluge/conformance_test.go
-// version: 1.0.0
 // guid: da9f469b-35a1-4bb0-8724-98b2555cd1de
-// last-edited: 2026-11-11
 
 package deluge
 

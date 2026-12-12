@@ -1,7 +1,5 @@
 // file: internal/server/handlers/admindebug/handler_test.go
-// version: 1.3.3
 // guid: 553f618b-e6c3-4b54-ad05-30f3d39136b9
-// last-edited: 2026-12-12
 
 package admindebug
 

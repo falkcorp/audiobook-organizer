@@ -1,7 +1,5 @@
 // file: core/internal/executor/budget.go
-// version: 1.0.0
 // guid: fb03fd2e-e7ba-44c0-bdf6-eb8ecbecbff7
-// last-edited: 2026-11-10
 
 package executor
 

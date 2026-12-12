@@ -1,7 +1,5 @@
 // file: core/auth/merge_plan_test.go
-// version: 0.1.0
 // guid: 3c1f6a52-8d0e-4b7a-9a41-5e2b7c90d4f1
-// last-edited: 2026-11-21
 
 package auth_test
 

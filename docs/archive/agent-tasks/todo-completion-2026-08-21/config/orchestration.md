@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/config/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4d766779-e6df-4645-8a47-dc103b27eb8d -->
-<!-- last-edited: 2026-08-21 -->
 
 # Orchestration — config workstream (todo-completion)
 

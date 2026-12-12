@@ -1,7 +1,5 @@
 // file: internal/audiobooks/undo_hold.go
-// version: 1.0.2
 // guid: 7b3e1c94-5a28-4d60-9f17-c2d84e60a3b5
-// last-edited: 2026-11-17
 
 package audiobooks
 

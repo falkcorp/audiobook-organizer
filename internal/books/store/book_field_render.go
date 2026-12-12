@@ -1,7 +1,5 @@
 // file: internal/books/store/book_field_render.go
-// version: 1.2.3
 // guid: 7c1e4b2a-93d5-4f60-8a1b-5e2d9c0f7a34
-// last-edited: 2026-11-09
 
 package store
 

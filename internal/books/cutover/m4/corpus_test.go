@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/corpus_test.go
-// version: 1.0.0
 // guid: 6d2e8b05-a4c1-4739-9f60-e83b15d7c4a2
-// last-edited: 2026-11-18
 
 package m4_test
 

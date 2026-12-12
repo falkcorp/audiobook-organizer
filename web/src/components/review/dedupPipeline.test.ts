@@ -1,7 +1,5 @@
 // file: web/src/components/review/dedupPipeline.test.ts
-// version: 2.2.1
 // guid: 6d1a8f35-2c94-4e7b-b3f0-9a5e4c2d7b18
-// last-edited: 2026-10-16
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as api from '../../services/api';

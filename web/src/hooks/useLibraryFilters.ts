@@ -1,7 +1,5 @@
 // file: web/src/hooks/useLibraryFilters.ts
-// version: 1.8.0
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-09-12
 
 import { useState, useEffect, useCallback } from 'react';
 import { SortField, type FilterOptions } from '../types';

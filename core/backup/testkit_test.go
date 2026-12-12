@@ -1,7 +1,5 @@
 // file: core/backup/testkit_test.go
-// version: 1.0.0
 // guid: 0b4e9f0a-9d6f-4f7e-8d52-0e0c6fd0a3b1
-// last-edited: 2026-11-12
 
 package backup_test
 

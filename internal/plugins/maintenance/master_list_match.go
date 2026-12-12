@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/master_list_match.go
-// version: 1.4.1
 // guid: bc498082-c7d9-434e-82a6-37e0eb55dd61
-// last-edited: 2026-11-09
 
 package maintenance
 

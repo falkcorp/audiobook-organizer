@@ -1,7 +1,5 @@
 // file: internal/scanner/single_file_book_file_test.go
-// version: 1.4.4
 // guid: 4d81b0f2-6ce7-4a39-91b5-2f0a7c63d5e8
-// last-edited: 2026-12-12
 
 package scanner
 

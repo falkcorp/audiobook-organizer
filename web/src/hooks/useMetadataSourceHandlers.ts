@@ -1,7 +1,5 @@
 // file: web/src/hooks/useMetadataSourceHandlers.ts
-// version: 1.1.0
 // guid: c3d4e5f6-a7b8-9012-cdef-123456789012
-// last-edited: 2026-11-19
 
 import type { Dispatch, SetStateAction } from 'react';
 import * as api from '../services/api';

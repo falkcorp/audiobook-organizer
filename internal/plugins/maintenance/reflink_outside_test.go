@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/reflink_outside_test.go
-// version: 1.1.2
 // guid: 9d2c4a71-6e08-4b3f-8c1a-2f7b0e5d9a34
-// last-edited: 2026-11-14
 
 package maintenance
 

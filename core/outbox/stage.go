@@ -1,7 +1,5 @@
 // file: core/outbox/stage.go
-// version: 1.0.0
 // guid: 0f0d8f9d-4cb3-4a52-a00d-7f7fb8f0c1c6
-// last-edited: 2026-11-12
 
 package outbox
 

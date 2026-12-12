@@ -1,7 +1,5 @@
 // file: internal/metadata/googlebooks_apikey_header_test.go
-// version: 1.0.0
 // guid: ba8660df-fc36-41ee-b9d4-45791c58a66b
-// last-edited: 2026-10-30
 
 package metadata
 

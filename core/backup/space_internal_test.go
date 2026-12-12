@@ -1,7 +1,5 @@
 // file: core/backup/space_internal_test.go
-// version: 1.0.1
 // guid: ff438145-7358-41b2-a0e6-168f2d12a0af
-// last-edited: 2026-11-12
 
 package backup
 

@@ -1,7 +1,5 @@
 // file: core/kernel/config_boot_test.go
-// version: 1.4.0
 // guid: d2618bbb-991d-4090-bcf6-a00ef3f98c75
-// last-edited: 2026-11-19
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/books/writer/gate.go
-// version: 1.0.1
 // guid: 5b7d2e91-3c46-4f08-a1d9-80e6f2b43c17
-// last-edited: 2026-11-19
 
 // Package writer is the books module's gated write path (F5-18b): one call to
 // the module's store becomes ONE tasks.Writer.Do carrying every resource the

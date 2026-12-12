@@ -1,7 +1,5 @@
 // file: core/internal/journalfs/journalfs.go
-// version: 1.0.1
 // guid: 9c78ddbb-cfba-47f5-a91a-8282b5264fac
-// last-edited: 2026-11-19
 
 // Package journalfs is the labelled filesystem of the revocation journal's
 // file writers (05-backup §5B.3.6; 05-storage §5S.3.16): the journal file,

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-02-updatebook-memdb-preserve-guard.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d2bd6191-8300-4366-9c1a-15f8bb516655 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-02 — memdb preserve guard on `UpdateBook` (mirror PERF-7 BookFile guard) (STOR-1 / QUAL-2 / CTR-1 / CTR-2)
 

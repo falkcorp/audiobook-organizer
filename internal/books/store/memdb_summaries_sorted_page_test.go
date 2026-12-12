@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_summaries_sorted_page_test.go
-// version: 1.0.1
 // guid: 7c2e59b1-30da-4f68-b4e7-9a51c6d820fe
-// last-edited: 2026-11-09
 
 package store
 

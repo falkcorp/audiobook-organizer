@@ -1,7 +1,5 @@
 // file: web/src/services/api.reviewSelection.test.ts
-// version: 1.1.0
 // guid: 7c0e2d5b-3a91-4f68-b4d2-91e6a8c05f17
-// last-edited: 2026-10-19
 //
 // The selection check and the chunked apply, asserted on the request that
 // reaches fetch: the check POSTs the selected ids with the page's filter in the

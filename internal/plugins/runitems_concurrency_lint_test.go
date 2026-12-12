@@ -1,7 +1,5 @@
 // file: internal/plugins/runitems_concurrency_lint_test.go
-// version: 2.2.0
 // guid: 6b0f7a3e-2c9d-4d58-8e41-a7c5d9f1b2e3
-// last-edited: 2026-12-07
 
 package plugins
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/UserMenuFrame.test.tsx
-// version: 0.1.0
 // guid: 3c8f1e52-7a96-4d04-b2e8-a5d0c9f7b146
-// last-edited: 2026-11-21
 
 // UserMenuFrame reads the shell's auth shape and takes its two server calls as
 // props, so this test drives it with a Gotham AuthState of its own and no

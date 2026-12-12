@@ -1,7 +1,5 @@
 // file: core/internal/backuphttp/routes.go
-// version: 1.0.4
 // guid: 0a0db04f-4bc6-4082-bcec-81463f47c6bb
-// last-edited: 2026-12-12
 
 // Package backuphttp is the HTTP surface of core's backup and restore
 // (05-backup §5B.3.8): the catalogue (list, get, verify, import, download,

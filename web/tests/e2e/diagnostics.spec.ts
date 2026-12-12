@@ -1,7 +1,5 @@
 // file: web/tests/e2e/diagnostics.spec.ts
-// version: 1.3.0
 // guid: f61968fd-c902-4c58-ac4d-9b9a3511fa92
-// last-edited: 2026-12-06
 
 import { test, expect, type Page } from '@playwright/test';
 import { coreRunBody, coreTaskGlob } from './utils/coreTasks';

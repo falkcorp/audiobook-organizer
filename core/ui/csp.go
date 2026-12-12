@@ -1,7 +1,5 @@
 // file: core/ui/csp.go
-// version: 0.1.0
 // guid: 9d41c6e7-2b0a-4f83-a5d6-7e3c1b9f8a24
-// last-edited: 2026-11-20
 
 package ui
 

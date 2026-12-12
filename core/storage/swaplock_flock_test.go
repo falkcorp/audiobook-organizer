@@ -1,7 +1,5 @@
 // file: core/storage/swaplock_flock_test.go
-// version: 1.0.0
 // guid: b56b4d22-5fc9-4a3d-af98-c417fb77ce17
-// last-edited: 2026-11-09
 
 //go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly
 

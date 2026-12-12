@@ -1,7 +1,5 @@
 // file: core/examples/hello/held_runs_test.go
-// version: 1.0.2
 // guid: 4f8b2d61-7a39-4c05-b1e7-9d3a6c0e5f28
-// last-edited: 2026-11-11
 
 package hello_test
 

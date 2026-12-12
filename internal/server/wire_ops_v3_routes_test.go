@@ -1,7 +1,5 @@
 // file: internal/server/wire_ops_v3_routes_test.go
-// version: 1.8.9
 // guid: f0aca62d-8230-49ce-ab21-61cbd082ce99
-// last-edited: 2026-12-07
 
 package server
 

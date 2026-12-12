@@ -1,7 +1,5 @@
 // file: internal/applygate/partial.go
-// version: 1.9.0
 // guid: b1e7d4a0-3c58-4f26-9a8d-0f6c2e5b7d19
-// last-edited: 2026-11-18
 
 package applygate
 

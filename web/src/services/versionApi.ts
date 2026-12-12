@@ -1,7 +1,5 @@
 // file: web/src/services/versionApi.ts
-// version: 1.12.0
 // guid: 9e7f8a3b-0c1d-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-10-29
 
 import type { RevertOperationResult } from './api';
 import { apiFetch } from '../utils/apiFetch';

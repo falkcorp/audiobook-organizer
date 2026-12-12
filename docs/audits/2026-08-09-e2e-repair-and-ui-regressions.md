@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-09-e2e-repair-and-ui-regressions.md -->
-<!-- version: 1.4.0 -->
 <!-- guid: 7a2f9d41-3e05-4b8c-9160-c4d8b7e35291 -->
-<!-- last-edited: 2026-08-09 -->
 
 # E2E repair and the UI regressions it uncovered (2026-08-09)
 

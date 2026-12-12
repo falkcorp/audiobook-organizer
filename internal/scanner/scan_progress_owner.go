@@ -1,7 +1,5 @@
 // file: internal/scanner/scan_progress_owner.go
-// version: 1.0.0
 // guid: 2c532b07-20c8-4a91-8cbb-2a2cced4a0d8
-// last-edited: 2026-09-12
 
 package scanner
 

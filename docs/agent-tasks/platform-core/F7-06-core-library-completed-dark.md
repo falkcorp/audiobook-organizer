@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F7-06-core-library-completed-dark.md -->
-<!-- version: 1.1.6 -->
 <!-- guid: 3c40ae0e-a05f-40b2-b19d-4fc0f2dca4b2 -->
-<!-- last-edited: 2026-11-17 -->
 
 # F7-06 — Core library completed, dark: Manager, Root, RootFS, Transfer, Watch, Quarantine, PathMapper, the browse route under core:library.browse, core/internal/libfs
 

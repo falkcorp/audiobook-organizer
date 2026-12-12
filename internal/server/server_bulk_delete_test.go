@@ -1,7 +1,5 @@
 // file: internal/server/server_bulk_delete_test.go
-// version: 1.5.2
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-09
 
 package server
 

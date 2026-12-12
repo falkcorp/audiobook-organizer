@@ -1,7 +1,5 @@
 // file: internal/books/store/embedding_candidates_test.go
-// version: 2.1.3
 // guid: f3e2d1c0-b9a8-4765-8e7d-6f5c4b3a2190
-// last-edited: 2026-11-09
 
 package store
 

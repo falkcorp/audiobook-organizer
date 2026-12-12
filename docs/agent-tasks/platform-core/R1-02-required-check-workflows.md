@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-02-required-check-workflows.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 08146005-8663-4d6f-ab5e-f7cc388f67e9 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-02 — Required-check workflows: extraction-gates as parallel jobs, vet-darwin and vet-integration over both modules, the changes classifier, check_commits_build.py
 

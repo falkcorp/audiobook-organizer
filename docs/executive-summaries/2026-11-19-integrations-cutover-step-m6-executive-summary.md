@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-19-integrations-cutover-step-m6-executive-summary.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 7c0e5a39-b4d2-4f86-a1e3-92d57b6c08f4 -->
-<!-- last-edited: 2026-11-19 -->
 
 # The step that moves your connections, jobs and folders to the new storage is built, and switched off
 

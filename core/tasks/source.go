@@ -1,7 +1,5 @@
 // file: core/tasks/source.go
-// version: 1.0.1
 // guid: 215ba8a1-85e2-40f5-bb7f-72017190f611
-// last-edited: 2026-11-10
 
 package tasks
 

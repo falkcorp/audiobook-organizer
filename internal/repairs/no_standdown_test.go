@@ -1,7 +1,5 @@
 // file: internal/repairs/no_standdown_test.go
-// version: 1.0.0
 // guid: 8e1c4a7d-2f95-4b30-a6d8-5c9e0b3f7a12
-// last-edited: 2026-10-05
 
 package repairs
 

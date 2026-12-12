@@ -1,7 +1,5 @@
 // file: core/rbac/seeds_labels_test.go
-// version: 0.1.0
 // guid: 17873c1b-d901-4619-a2c4-7205bc52e11d
-// last-edited: 2026-11-20
 
 package rbac_test
 

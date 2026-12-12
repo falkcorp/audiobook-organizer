@@ -1,7 +1,5 @@
 // file: internal/searchcache/changelog.go
-// version: 1.2.0
 // guid: dafe39f3-657a-4ae6-9e2a-0f9a18a774b5
-// last-edited: 2026-09-26
 
 // Package searchcache holds the shared search result cache: the full ranked
 // list of matching book IDs per (query, filter set), served as page slices,

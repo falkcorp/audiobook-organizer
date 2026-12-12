@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-16-share-safe-diagnostics-bundle-executive-summary.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 83fb8459-963c-4432-b2f8-ffd4fd4bd16d -->
-<!-- last-edited: 2026-11-16 -->
 
 # The support bundle no longer names the folders and people on your computer
 

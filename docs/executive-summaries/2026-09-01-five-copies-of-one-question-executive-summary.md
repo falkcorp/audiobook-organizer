@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-01-five-copies-of-one-question-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 1fba1a32-146b-46e2-abcd-19f79b8c1b2e -->
-<!-- last-edited: 2026-09-01 -->
 
 # Five copies of one question, and none of them right
 

@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/CoverTextPanel.test.tsx
-// version: 1.0.1
 // guid: 1e7a4c29-6b3f-4d85-a0c2-9f5d3b8e1a47
-// last-edited: 2026-12-12
 
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

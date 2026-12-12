@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/acoustid-consolidation/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 19cfbd09-ff52-4e17-a607-d9fa1fc14c61 -->
-<!-- last-edited: 2026-07-05 -->
 
 # Workstream — acoustid backfill consolidation
 

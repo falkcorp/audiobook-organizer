@@ -1,7 +1,5 @@
 // file: internal/server/oauth_app_code_epoch_integration_test.go
-// version: 1.0.2
 // guid: 73e84ab1-70b7-4eb5-b510-17c02d35d030
-// last-edited: 2026-11-11
 
 package server
 

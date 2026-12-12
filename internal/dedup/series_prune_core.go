@@ -1,7 +1,5 @@
 // file: internal/dedup/series_prune_core.go
-// version: 1.1.2
 // guid: 92abb0d6-3922-4a56-a82d-50c26ed23424
-// last-edited: 2026-11-09
 
 package dedup
 

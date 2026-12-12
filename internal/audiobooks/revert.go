@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert.go
-// version: 1.102.0
 // guid: d4e5f6a7-b8c9-d0e1-f2a3-b4c5d6e7f8a9
-// last-edited: 2026-11-18
 
 package audiobooks
 

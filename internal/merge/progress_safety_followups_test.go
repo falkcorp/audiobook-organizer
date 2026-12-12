@@ -1,7 +1,5 @@
 // file: internal/merge/progress_safety_followups_test.go
-// version: 1.4.1
 // guid: 9e82a272-8905-49f4-b073-a818dfc67963
-// last-edited: 2026-11-09
 
 package merge
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/worker_hub.go
-// version: 1.15.1
 // guid: b2279415-b876-42b0-97f0-bea586ad4923
-// last-edited: 2026-11-19
 
 package acoustid
 

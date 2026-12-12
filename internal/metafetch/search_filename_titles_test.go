@@ -1,7 +1,5 @@
 // file: internal/metafetch/search_filename_titles_test.go
-// version: 1.0.1
 // guid: c97eea70-d007-4405-bff2-d7f992c312a3
-// last-edited: 2026-11-09
 
 package metafetch
 

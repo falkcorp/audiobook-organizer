@@ -1,7 +1,5 @@
 // file: core/internal/sse/sse_test.go
-// version: 1.2.2
 // guid: 7c1e4b93-5d28-4a6f-9b07-e2a3c8d41f56
-// last-edited: 2026-11-15
 
 package sse_test
 

@@ -1,7 +1,5 @@
 // file: web/src/utils/setupErrorMessage.ts
-// version: 0.1.0
 // guid: d1f2387e-cfa3-4aa2-9adb-424c80a08f63
-// last-edited: 2026-11-22
 
 // What the first-run setup forms (pages/Login.tsx setup mode, pages/Setup.tsx) say when core's
 // POST /api/core/v1/auth/setup refuses (core/internal/authhttp/errors.go). Two refusals are told

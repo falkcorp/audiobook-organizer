@@ -1,7 +1,5 @@
 // file: core/internal/bootseam/bootseamtest/recorder.go
-// version: 1.1.0
 // guid: 6473c7ec-c6f5-4957-863f-62991f66eaa2
-// last-edited: 2026-11-19
 
 // Package bootseamtest is the fault-injecting, labelling filesystem behind
 // the crash-matrix kit (coretest/crashmatrix) and the swap's own crash

@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/window_index_build.go
-// version: 1.2.3
 // guid: 7e2b9d51-0c46-4f83-a1d7-5b8e3c9f6a20
-// last-edited: 2026-12-07
 
 package dedup
 

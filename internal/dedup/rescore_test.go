@@ -1,7 +1,5 @@
 // file: internal/dedup/rescore_test.go
-// version: 1.2.3
 // guid: c4a70f81-92db-4e35-8a16-0d5f7c2e9b41
-// last-edited: 2026-11-09
 
 package dedup
 

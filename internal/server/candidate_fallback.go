@@ -1,7 +1,5 @@
 // file: internal/server/candidate_fallback.go
-// version: 2.2.1
 // guid: 487502d2-faea-4677-8c9d-171a796ad643
-// last-edited: 2026-12-12
 //
 // The batch candidate fetch's provider fallback: Open Library, then Google
 // Books, asked only for books the rest of the chain left without a usable

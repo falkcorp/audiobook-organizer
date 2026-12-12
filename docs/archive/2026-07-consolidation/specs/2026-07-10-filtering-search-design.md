@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-10-filtering-search-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: ca9c28ea-dcfb-4d69-855e-0c1c8ddf9465 -->
-<!-- last-edited: 2026-07-10 -->
 
 # Filtering & Search Pipeline (INIT-4) — Design Spec
 

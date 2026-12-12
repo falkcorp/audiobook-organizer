@@ -1,7 +1,5 @@
 // file: web/src/services/coreUpdater/client.test.ts
-// version: 0.1.0
 // guid: a16b8c6d-7b08-4a59-a02f-6dfa3fbdb997
-// last-edited: 2026-11-20
 
 import { ApiAuthRedirectError, ApiTimeoutError, isAuthRedirectError } from '@mediacore/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

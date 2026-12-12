@@ -1,7 +1,5 @@
 // file: web/src/modules/books/activity/eventTypes.ts
-// version: 0.1.0
 // guid: 7d2a9e5c-6b18-4f43-8a01-c9e4b3d7f265
-// last-edited: 2026-11-22
 
 /**
  * The event types of the audiobook activity feed: what the Activity page's Type

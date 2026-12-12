@@ -1,7 +1,5 @@
 # file: scripts/tests/test_setup_mac_ai_worker.py
-# version: 1.2.0
 # guid: 8d4f2a6c-1e9b-4b7d-a3c5-6f0e2d9b4a18
-# last-edited: 2026-10-22
 """Tests for scripts/setup_mac_ai_worker.py (pure functions only, no side effects).
 
 stdlib unittest only: the Repo Guards job runs these without pytest installed.

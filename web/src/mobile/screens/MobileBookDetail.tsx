@@ -1,7 +1,5 @@
 // file: web/src/mobile/screens/MobileBookDetail.tsx
-// version: 1.0.0
 // guid: e04d39e6-4290-4117-b292-25f49f4fd85e
-// last-edited: 2026-12-06
 //
 // One book: its current metadata, a metadata search, and Apply on a result.
 // Apply sends the whole candidate (fields: [] means every field, as the desktop

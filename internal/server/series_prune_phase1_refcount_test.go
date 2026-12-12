@@ -1,7 +1,5 @@
 // file: internal/server/series_prune_phase1_refcount_test.go
-// version: 1.5.2
 // guid: 3f8c1d64-7a52-4be0-9c31-64d0f2a8ab17
-// last-edited: 2026-12-12
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_combine_override_coauthor_test.go
-// version: 1.1.2
 // guid: 81557a7d-bf1f-4979-a259-566cb53ce578
-// last-edited: 2026-11-09
 
 package audiobooks
 

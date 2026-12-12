@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-28-metal-whisper-worker.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 67ec911b-7d88-4c32-8b76-95eaf8e4ea60 -->
-<!-- last-edited: 2026-08-28 -->
 
 # Metal Whisper worker
 

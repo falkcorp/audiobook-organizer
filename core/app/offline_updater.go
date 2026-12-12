@@ -1,7 +1,5 @@
 // file: core/app/offline_updater.go
-// version: 1.0.0
 // guid: c5d7e9f1-2b4a-4c68-8d03-1f2a3b4c5d6e
-// last-edited: 2026-11-18
 
 package app
 

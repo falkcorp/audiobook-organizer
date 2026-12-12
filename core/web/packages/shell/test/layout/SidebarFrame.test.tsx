@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/SidebarFrame.test.tsx
-// version: 0.1.0
 // guid: 0c9e4b72-6a15-4d38-8f21-b7d3a5e1c964
-// last-edited: 2026-11-21
 
 // SidebarFrame renders whatever items it is handed and names no audiobook
 // route, store or icon, so this test feeds it Gotham entries of its own.

@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/02-filter-identification-pipeline/C-goal-bucket-map.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 8f4c2b61-9a3d-4e07-b5d8-2c6e1a7f9d42 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix C: missing-metadata buckets mapped to pipeline stages
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-repo-size-history-rewrite-plan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 61a1e087-cf18-4a18-b716-202d027a5530 -->
-<!-- last-edited: 2026-07-11 -->
 
 # REPO-SIZE-1 — Repository-size history-rewrite migration plan (#1650)
 

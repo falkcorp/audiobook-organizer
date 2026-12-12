@@ -1,7 +1,5 @@
 // file: internal/metafetch/pcache_followup_test.go
-// version: 1.5.2
 // guid: e971d44a-1aa0-4ff3-8223-e9a5a43c932b
-// last-edited: 2026-11-09
 
 package metafetch
 

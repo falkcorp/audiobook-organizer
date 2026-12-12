@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/contributor_filters_test.go
-// version: 1.5.1
 // guid: 3f8c1d54-9a20-4e7b-b6d1-8c4a2f01e9b7
-// last-edited: 2026-09-19
 
 package abs_test
 

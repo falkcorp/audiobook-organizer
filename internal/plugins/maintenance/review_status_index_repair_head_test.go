@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/review_status_index_repair_head_test.go
-// version: 1.0.0
 // guid: 7e53979b-a3fc-4311-9e68-e3286a20db34
-// last-edited: 2026-12-07
 
 package maintenance
 

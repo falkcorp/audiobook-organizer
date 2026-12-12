@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_playlist_import.go
-// version: 1.6.4
 // guid: 7c4e91a3-58bd-42f6-9e0a-1d6b3f8c25e4
-// last-edited: 2026-12-07
 
 package maintenance
 

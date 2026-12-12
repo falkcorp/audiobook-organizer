@@ -1,7 +1,5 @@
 // file: internal/fileops/validate_user_path_test.go
-// version: 1.0.0
 // guid: 6891d810-38de-4b8b-80f5-f3d4e6ff3d05
-// last-edited: 2026-11-29
 
 package fileops
 

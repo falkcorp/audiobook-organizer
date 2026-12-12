@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/run.go
-// version: 1.0.0
 // guid: 4a71c9e2-0d35-4b87-9c16-e2f8a05d3b71
-// last-edited: 2026-11-17
 
 package seriesdenumber
 

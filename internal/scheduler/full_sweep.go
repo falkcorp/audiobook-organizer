@@ -1,7 +1,5 @@
 // file: internal/scheduler/full_sweep.go
-// version: 1.2.1
 // guid: a0bad6dd-4723-4b3b-8a78-9072a26b4bcd
-// last-edited: 2026-11-09
 
 package scheduler
 

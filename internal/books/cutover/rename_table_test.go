@@ -1,7 +1,5 @@
 // file: internal/books/cutover/rename_table_test.go
-// version: 1.0.3
 // guid: 3b8c8f9e-e2d4-4c55-8d7b-6a0f0e1f8a52
-// last-edited: 2026-11-18
 
 package cutover
 

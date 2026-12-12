@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_split_lost_update_test.go
-// version: 1.1.3
 // guid: ce15c0ee-2b3c-4527-89e3-b2998eb307a7
-// last-edited: 2026-12-07
 
 package maintenance
 

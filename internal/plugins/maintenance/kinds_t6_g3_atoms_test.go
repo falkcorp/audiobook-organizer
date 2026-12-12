@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g3_atoms_test.go
-// version: 1.1.0
 // guid: 7c3d9a18-5e2b-4f60-8b94-1a6e0d4f2c85
-// last-edited: 2026-11-13
 
 package maintenance_test
 

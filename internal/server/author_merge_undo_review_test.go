@@ -1,7 +1,5 @@
 // file: internal/server/author_merge_undo_review_test.go
-// version: 1.8.3
 // guid: 4f448d89-469a-44ec-b6b4-5fd001758a18
-// last-edited: 2026-11-09
 
 package server
 

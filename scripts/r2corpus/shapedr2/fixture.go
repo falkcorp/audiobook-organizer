@@ -1,7 +1,5 @@
 // file: scripts/r2corpus/shapedr2/fixture.go
-// version: 0.2.0
 // guid: 6e2a9d45-18b7-4c03-b5f1-d94a73c80e26
-// last-edited: 2026-12-07
 
 //go:build r2corpus_shaped_r2
 

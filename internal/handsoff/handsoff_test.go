@@ -1,7 +1,5 @@
 // file: internal/handsoff/handsoff_test.go
-// version: 1.0.0
 // guid: 3a9d6b15-c8e2-4f70-b1a4-6d0e92c7f358
-// last-edited: 2026-12-04
 
 package handsoff
 

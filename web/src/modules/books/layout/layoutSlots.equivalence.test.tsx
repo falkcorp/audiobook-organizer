@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/layoutSlots.equivalence.test.tsx
-// version: 0.1.0
 // guid: 8b2d6f14-3c97-4e50-a1d8-6f0c9e4b2a73
-// last-edited: 2026-11-21
 
 // F9-02: the SPA's layout renders the same before and after its audiobook
 // imports are cut into slots. The expected lists below are written out by hand

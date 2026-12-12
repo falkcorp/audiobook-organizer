@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_effects_pinned_test.go
-// version: 1.1.16
 // guid: bbc0869b-3caf-4c34-96f7-b5383fa30423
-// last-edited: 2026-12-07
 
 package maintenance
 

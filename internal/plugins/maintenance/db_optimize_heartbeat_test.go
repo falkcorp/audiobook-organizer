@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/db_optimize_heartbeat_test.go
-// version: 1.1.3
 // guid: 6b27f0a4-91c3-4de8-8a05-3c7e1b94d260
-// last-edited: 2026-11-09
 
 // maintenance.db-optimize could not finish on a real database.
 //

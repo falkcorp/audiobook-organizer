@@ -1,7 +1,5 @@
 // file: core/internal/loghttp/routes.go
-// version: 1.3.0
 // guid: 2b8e41d6-7c05-4f93-a1e8-5d3f09c6b7a4
-// last-edited: 2026-11-19
 
 // Package loghttp serves the system-log journal's query route (05-logging §5):
 // GET /api/core/v1/system/logs over log.JournalStore.Query, registered on

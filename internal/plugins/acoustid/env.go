@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/env.go
-// version: 1.0.2
 // guid: 12973561-d1ec-48c5-a942-90c2e29ae2de
-// last-edited: 2026-12-06
 
 package acoustid
 

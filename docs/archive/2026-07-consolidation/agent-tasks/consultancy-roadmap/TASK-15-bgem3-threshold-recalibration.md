@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-15-bgem3-threshold-recalibration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 90b16f4c-0985-40c7-9893-63ba0b98f2b5 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-15 — bge-m3 embedding-threshold recalibration + candidate regeneration (consultancy-roadmap)
 

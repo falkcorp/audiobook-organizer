@@ -1,7 +1,5 @@
 // file: web/src/components/settings/APIKeysTab.description.test.tsx
-// version: 0.1.0
 // guid: ed8673df-ac13-4246-a059-ed7d04d2307c
-// last-edited: 2026-11-22
 
 // The create dialog's one-line description box and the tooltip that shows it on the key's name.
 

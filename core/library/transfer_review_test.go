@@ -1,7 +1,5 @@
 // file: core/library/transfer_review_test.go
-// version: 1.0.2
 // guid: af173944-fc53-437c-9cc7-c9e516a3410d
-// last-edited: 2026-11-12
 
 package library
 

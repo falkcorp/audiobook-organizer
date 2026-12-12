@@ -1,7 +1,5 @@
 // file: core/internal/scheduler/interval_gate_test.go
-// version: 0.1.0
 // guid: 1ddbde09-3781-4346-ab5e-1bcb38bdbb73
-// last-edited: 2026-11-21
 
 package scheduler
 

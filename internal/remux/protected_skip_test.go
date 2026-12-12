@@ -1,7 +1,5 @@
 // file: internal/remux/protected_skip_test.go
-// version: 1.1.1
 // guid: 6c1f0a93-2d7e-4b58-9e14-a83b5d27c0f6
-// last-edited: 2026-12-12
 
 package remux
 

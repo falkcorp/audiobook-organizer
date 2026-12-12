@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_core_test.go
-// version: 1.0.0
 // guid: e8c54d4d-e19d-4e7f-9c58-2017c7edfe5c
-// last-edited: 2026-11-18
 
 package server
 

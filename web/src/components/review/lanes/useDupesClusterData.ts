@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useDupesClusterData.ts
-// version: 1.5.0
 // guid: d47a1c85-2e60-4b93-8f1d-6a9c3e5b0a72
-// last-edited: 2026-10-12
 //
 // The two fetches only the Clusters view needs, split out of useDupesLane so
 // that file does not grow a third concern. Both are called from useDupesLane

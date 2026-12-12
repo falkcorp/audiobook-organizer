@@ -1,7 +1,5 @@
 // file: web/src/utils/trackedOperations.ts
-// version: 1.0.0
 // guid: 7e3b9a41-5c06-4d28-b1f7-2a8d0c6e4f95
-// last-edited: 2026-10-26
 
 /**
  * The background operations (merge, combine, purge) the page is following, in a

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/batch_runner.go
-// version: 1.8.2
 // guid: d5558a83-b2da-485c-bb5c-dba9bddea8eb
-// last-edited: 2026-11-09
 
 package registry
 

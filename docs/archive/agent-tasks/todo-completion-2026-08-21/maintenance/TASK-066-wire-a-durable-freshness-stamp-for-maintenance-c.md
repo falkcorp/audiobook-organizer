@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/maintenance/TASK-066-wire-a-durable-freshness-stamp-for-maintenance-c.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 96b8a671-429f-4bcb-8f74-e26a2d0a5eae -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-066 — Wire a durable freshness stamp for maintenance.chapters-backfill before it is ever scheduled (TODO.md L606)
 

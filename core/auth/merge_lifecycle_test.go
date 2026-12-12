@@ -1,7 +1,5 @@
 // file: core/auth/merge_lifecycle_test.go
-// version: 0.1.0
 // guid: f726ecd9-6a8e-4d64-8f4b-801e19bfefbc
-// last-edited: 2026-11-22
 
 package auth_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/PRIORITY-MATRIX.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 8e2c4f7a-1d5b-4b39-9a6e-3c8f0d2b7e41 -->
-<!-- last-edited: 2026-09-12 -->
 
 # Priority matrix — burndown 2026-09-10
 

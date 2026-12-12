@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/version/types.ts
-// version: 0.1.0
 // guid: 20f807b0-6352-4a80-9d00-4fced001a9b9
-// last-edited: 2026-11-20
 
 // The /api/core/v1/modules body (07 §7.5.1; Go internal/modulehttp) and the
 // intersection result (07 §7.5.2).

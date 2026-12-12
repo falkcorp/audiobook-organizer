@@ -1,7 +1,5 @@
 // file: internal/arch/descriptor_callers_test.go
-// version: 0.1.0
 // guid: 5d1e7a38-92c4-4f06-b8a1-3c70e4d95b62
-// last-edited: 2026-11-22
 
 package arch
 

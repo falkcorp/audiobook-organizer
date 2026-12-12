@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/delete_test.go
-// version: 1.0.1
 // guid: 4a7feb16-7fa9-4e12-811f-691eb15b5b55
-// last-edited: 2026-11-09
 
 package restorejournal
 

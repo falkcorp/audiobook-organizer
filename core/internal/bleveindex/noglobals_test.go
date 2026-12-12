@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/noglobals_test.go
-// version: 1.0.0
 // guid: e42d27cb-35e6-4f35-a6b2-b217d0a02a5c
-// last-edited: 2026-11-11
 
 package bleveindex
 

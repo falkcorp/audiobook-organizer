@@ -1,11 +1,9 @@
 // file: internal/search/query_parser_prop_test.go
-// version: 1.0.3
 // guid: 9d169409-96cb-44ea-b915-ccd285d45168
 //
 // Property-based tests for the DSL query parser (plan 4.5 task 3).
 // Uses pgregory.net/rapid to generate random and well-formed inputs
 // and verify invariants that must always hold.
-// last-edited: 2026-11-08
 
 package search
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_series_rename_if_test.go
-// version: 1.0.4
 // guid: 7c3e9b14-52d8-4a6f-9e01-b8d4f2a6c935
-// last-edited: 2026-11-09
 
 package store
 

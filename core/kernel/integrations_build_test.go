@@ -1,7 +1,5 @@
 // file: core/kernel/integrations_build_test.go
-// version: 0.1.0
 // guid: d02de0fd-acb0-4b6c-b011-f6f2c6cc8dbc
-// last-edited: 2026-11-22
 
 package kernel
 

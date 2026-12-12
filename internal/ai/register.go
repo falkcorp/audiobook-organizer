@@ -1,7 +1,5 @@
 // file: internal/ai/register.go
-// version: 1.8.2
 // guid: 3f6c1e2a-8b4d-4c7e-9a1f-2d5b6e7c8f90
-// last-edited: 2026-11-09
 
 // Service registry registrations for the AI cluster (W4).
 //

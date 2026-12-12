@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_hash_concurrency_test.go
-// version: 1.1.3
 // guid: 2f7a9d14-6b3e-4c85-a0d9-8e1c5b7f3a26
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/cleanup_activity_log_test.go
-// version: 1.4.3
 // guid: 5c8b1f37-92ad-4e60-b3d1-8a4f26c0e7b9
-// last-edited: 2026-11-09
 
 package maintenance
 

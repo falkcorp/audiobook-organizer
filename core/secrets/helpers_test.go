@@ -1,7 +1,5 @@
 // file: core/secrets/helpers_test.go
-// version: 1.0.1
 // guid: b12ecc65-7f52-400c-bdf2-3a5b4947b278
-// last-edited: 2026-11-19
 
 package secrets
 

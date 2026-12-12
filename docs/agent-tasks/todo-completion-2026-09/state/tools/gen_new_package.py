@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: docs/agent-tasks/todo-completion-2026-09/state/tools/gen_new_package.py
-# version: 1.2.0
 # guid: 7f0a3c6e-5d2b-4e81-a9c4-1b8d6f2e0a57
-# last-edited: 2026-09-10
 """Generate the 2026-09 todo-completion package from state/merged.json.
 
 Usage: gen_new_package.py <state-dir> <old-package-dir> <new-package-dir> <repo-root>

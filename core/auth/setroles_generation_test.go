@@ -1,7 +1,5 @@
 // file: core/auth/setroles_generation_test.go
-// version: 0.1.0
 // guid: 8b3e6d10-c27f-4a95-9e41-0f7d2a5c8b36
-// last-edited: 2026-11-21
 
 package auth_test
 

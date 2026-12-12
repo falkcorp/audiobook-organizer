@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g6_headdefs_test.go
-// version: 1.0.0
 // guid: 5c4bb44c-e541-49af-903e-684ae614c3ef
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/trackseq/corpus.go
-// version: 1.0.0
 // guid: c40f8b12-7e93-4d6a-a15c-93b7e2d80c41
-// last-edited: 2026-08-24
 
 package trackseq
 

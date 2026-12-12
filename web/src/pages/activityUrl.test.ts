@@ -1,7 +1,5 @@
 // file: web/src/pages/activityUrl.test.ts
-// version: 1.1.0
 // guid: 2b7e90c4-5f13-4d68-b8a2-71e4c0d93a5f
-// last-edited: 2026-11-05
 
 import { describe, expect, it } from 'vitest';
 import { activityFiltersDiffer, activityUrlOwned, readActivityUrl } from './activityUrl';

@@ -1,7 +1,5 @@
 // file: core/internal/libfs/stamp_darwin.go
-// version: 1.0.0
 // guid: 12eb70eb-2fe0-4877-9db7-3ec94c2c878c
-// last-edited: 2026-11-12
 
 package libfs
 

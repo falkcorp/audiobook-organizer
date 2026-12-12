@@ -1,7 +1,5 @@
 // file: internal/dedup/unified/window_kind_test.go
-// version: 1.0.1
 // guid: 4a8d2e61-07b3-4c9f-8e15-6f2b9c7d0a34
-// last-edited: 2026-12-12
 
 package unified
 

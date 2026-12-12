@@ -1,7 +1,5 @@
 // file: core/internal/libfs/fdwalk_unix_test.go
-// version: 1.0.0
 // guid: b2e19c47-3d85-4f06-a1c8-7e5d0a94f3b6
-// last-edited: 2026-11-11
 
 //go:build unix
 

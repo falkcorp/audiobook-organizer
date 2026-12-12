@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/10-deluge-cleanup-after-organize.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: fb992bbf-5e74-4bf5-8d1b-b5d5ee93670a -->
-<!-- last-edited: 2026-10-09 -->
 
 # 10: Deluge cleanup after organize (decision D52)
 

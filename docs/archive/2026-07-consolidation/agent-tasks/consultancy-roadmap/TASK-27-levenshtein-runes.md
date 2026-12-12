@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-27-levenshtein-runes.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8843eb55-093b-4afa-85bc-f4e2bd909924 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-27 — Rune-based Levenshtein for non-ASCII titles (consultancy MATCH-9)
 

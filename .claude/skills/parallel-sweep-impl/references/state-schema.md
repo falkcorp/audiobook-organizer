@@ -1,7 +1,5 @@
 <!-- file: .claude/skills/parallel-sweep-impl/references/state-schema.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3f4e5d6c-7b8a-9c0d-1e2f-3a4b5c6d7e8f -->
-<!-- last-edited: 2026-04-24 -->
 
 # parallel-sweep state file schema
 

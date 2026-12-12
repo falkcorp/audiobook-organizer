@@ -1,7 +1,5 @@
 // file: internal/server/handlers/duplicates/journal_user_data_test.go
-// version: 1.2.1
 // guid: 41be6667-4e23-4fde-9bef-f3782b221fbe
-// last-edited: 2026-11-09
 
 package duplicates_test
 

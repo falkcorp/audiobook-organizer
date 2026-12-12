@@ -1,7 +1,5 @@
 // file: internal/server/handlers/tools/tools.go
-// version: 1.0.0
 // guid: d6e7f8a9-b0c1-2345-defa-345678901234
-// last-edited: 2026-06-15
 
 // Package toolshandler provides HTTP handlers for managed external-tool lifecycle.
 package toolshandler

@@ -1,7 +1,5 @@
 // file: core/internal/scheduler/math_test.go
-// version: 1.0.1
 // guid: d0feac80-13ca-4ad9-8d21-62931949112f
-// last-edited: 2026-11-11
 
 package scheduler
 

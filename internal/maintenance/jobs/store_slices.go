@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/store_slices.go
-// version: 1.13.0
 // guid: 3a142df0-9e5d-4ead-9db6-bb75dbed428f
-// last-edited: 2026-11-18
 
 package jobs
 

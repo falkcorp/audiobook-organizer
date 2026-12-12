@@ -1,7 +1,5 @@
 // file: internal/chaptershape/folderrule/folderrule_test.go
-// version: 1.0.0
 // guid: 8d3a5c17-6e2b-4f90-b4a1-0c7e92d5f386
-// last-edited: 2026-12-03
 
 package folderrule
 

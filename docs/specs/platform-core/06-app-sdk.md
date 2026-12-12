@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/06-app-sdk.md -->
-<!-- version: 1.14.6 -->
 <!-- guid: d581911c-8f90-48bb-a307-5cd6288a9695 -->
-<!-- last-edited: 2026-11-19 -->
 
 # 06 — App SDK: `module`, `kernel`, `app`, `coretest`
 

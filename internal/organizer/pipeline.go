@@ -1,7 +1,5 @@
 // file: internal/organizer/pipeline.go
-// version: 1.9.4
 // guid: b2c3d4e5-f6a7-8901-bcde-f01234567890
-// last-edited: 2026-11-09
 
 package organizer
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/env.go
-// version: 1.1.2
 // guid: 64bede01-c260-409b-9b20-f7e73920ae55
-// last-edited: 2026-12-06
 
 package dedup
 

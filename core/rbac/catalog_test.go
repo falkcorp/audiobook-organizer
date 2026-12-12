@@ -1,7 +1,5 @@
 // file: core/rbac/catalog_test.go
-// version: 1.0.0
 // guid: fc5a6c12-85ef-4e30-9f86-f40703839634
-// last-edited: 2026-11-10
 
 package rbac
 

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-07-the-work-that-kept-running-after-shutdown-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5c8e2a17-3b94-4f60-8d21-7a6f0e94b3c5 -->
-<!-- last-edited: 2026-09-07 -->
 
 # The work that kept running after the lights went out
 

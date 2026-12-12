@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-05-the-dashboard-that-said-nothing-was-broken-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7e1c9a34-2f68-4d05-b9a7-3c6e05f1d824 -->
-<!-- last-edited: 2026-09-05 -->
 
 # The dashboard that said nothing was broken
 

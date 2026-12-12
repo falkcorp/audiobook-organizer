@@ -1,7 +1,5 @@
 // file: internal/scanner/combined_author_credit_test.go
-// version: 1.1.3
 // guid: 3f2cc271-d7d5-4284-9075-9184112447ee
-// last-edited: 2026-12-12
 
 package scanner
 

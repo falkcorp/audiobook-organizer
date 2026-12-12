@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opaccess/repairs.go
-// version: 1.14.2
 // guid: 5d0e8a47-2b9c-4f63-a1d5-7c4e9b3f2a86
-// last-edited: 2026-11-09
 
 // Package opaccess holds the read-access checks the generic operations routes
 // apply to operations whose data is scoped to something narrower than

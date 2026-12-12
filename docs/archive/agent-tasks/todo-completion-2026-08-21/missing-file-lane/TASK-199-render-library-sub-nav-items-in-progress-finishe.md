@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-199-render-library-sub-nav-items-in-progress-finishe.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 6b44cbb3-6aa4-4e0a-8ad3-049a594a1939 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-199 — Render Library sub-nav items (In Progress/Finished) in collapsed-sidebar mode (TODO.md L7819)
 

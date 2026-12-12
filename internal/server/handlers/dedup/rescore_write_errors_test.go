@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/rescore_write_errors_test.go
-// version: 1.0.0
 // guid: 3f1a86c4-92de-4b70-a5e3-c07f4d29b118
-// last-edited: 2026-09-02
 
 package deduphandler_test
 

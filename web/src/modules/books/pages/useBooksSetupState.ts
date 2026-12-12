@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/useBooksSetupState.ts
-// version: 0.1.0
 // guid: c3cc45c0-8208-4239-adf7-525f5ea2a555
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: books' first-run setup state (07 §7.11 "setup"): moved verbatim from the WelcomeWizard.
 

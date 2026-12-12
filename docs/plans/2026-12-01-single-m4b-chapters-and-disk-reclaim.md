@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md -->
-<!-- version: 1.5.0 -->
 <!-- guid: 6c1f0b52-7d3a-4e8b-9a14-3f5e2b8d7c60 -->
-<!-- last-edited: 2026-12-03 -->
 
 # Real chapters, one clean m4b per book, and opt-in disk reclaim
 

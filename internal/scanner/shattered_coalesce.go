@@ -1,7 +1,5 @@
 // file: internal/scanner/shattered_coalesce.go
-// version: 1.2.2
 // guid: 9b4e2a17-6c08-4d35-8f91-3a7d05c2e6b4
-// last-edited: 2026-11-07
 
 // Package scanner — scan-time prevention of the "shattered book" defect.
 //

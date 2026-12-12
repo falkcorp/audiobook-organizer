@@ -1,7 +1,5 @@
 // file: internal/books/store/ops_v2_recent_test.go
-// version: 1.0.2
 // guid: 7f2d9c41-6a85-4b3e-9d17-2e8c5f0a6b94
-// last-edited: 2026-11-09
 
 package store
 

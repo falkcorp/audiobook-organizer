@@ -1,7 +1,5 @@
 // file: internal/scanner/scan_lock_order_test.go
-// version: 1.0.1
 // guid: 5f2c8e71-0a4d-4b36-8d9e-c3a17b6f2e05
-// last-edited: 2026-10-20
 
 package scanner
 

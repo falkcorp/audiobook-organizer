@@ -1,7 +1,5 @@
 // file: internal/books/store/iface_catalog.go
-// version: 1.9.1
 // guid: 76cf7dcf-546c-424d-8d2b-26c8a4354506
-// last-edited: 2026-11-09
 
 package store
 

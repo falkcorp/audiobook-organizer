@@ -1,7 +1,5 @@
 // file: internal/tools/registry.go
-// version: 1.1.0
 // guid: b8c9d0e1-f2a3-4567-bcde-567890123456
-// last-edited: 2026-09-19
 
 package tools
 

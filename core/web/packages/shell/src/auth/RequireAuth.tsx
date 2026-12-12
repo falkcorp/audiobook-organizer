@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/auth/RequireAuth.tsx
-// version: 0.1.0
 // guid: 52783deb-7722-41b2-a8e8-e4b6b2fe5ad8
-// last-edited: 2026-11-20
 
 import { DataState } from '@mediacore/ui-kit';
 import { Alert, Button } from '@mui/material';

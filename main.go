@@ -1,7 +1,5 @@
 // file: main.go
-// version: 1.12.2
 // guid: 5f6a7b8c-9d0e-1f2a-3b4c-5d6e7f8a9b0c
-// last-edited: 2026-11-18
 
 package main
 

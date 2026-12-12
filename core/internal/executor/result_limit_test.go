@@ -1,7 +1,5 @@
 // file: core/internal/executor/result_limit_test.go
-// version: 0.1.0
 // guid: 91c5e7a3-2d48-4b06-8f17-c3a09b5d6e41
-// last-edited: 2026-11-28
 
 package executor
 

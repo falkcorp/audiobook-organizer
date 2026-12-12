@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server-handlers/TASK-366-sec-4-residue-no-csp-header-yet-middleware-comme.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2395bbf5-95f7-5780-a3a4-001e3eabcd6f -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-366 — SEC-4 residue — no CSP header yet (middleware comment defers until a nonce/hash strate (TODO.md:10908)
 

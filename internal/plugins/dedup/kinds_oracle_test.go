@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/kinds_oracle_test.go
-// version: 1.0.1
 // guid: 1000e5e8-d012-4005-8c6e-bbe124464ed6
-// last-edited: 2026-12-06
 
 package dedup
 

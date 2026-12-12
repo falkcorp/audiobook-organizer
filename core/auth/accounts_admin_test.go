@@ -1,7 +1,5 @@
 // file: core/auth/accounts_admin_test.go
-// version: 0.1.0
 // guid: 60f73e2e-4fac-4412-ac7c-4b0d78ea421e
-// last-edited: 2026-11-22
 
 package auth_test
 

@@ -1,7 +1,5 @@
 // file: internal/merge/state_follow_followups_test.go
-// version: 1.4.2
 // guid: 1056ccb5-89ca-4487-9ff7-533be24d6942
-// last-edited: 2026-11-09
 
 package merge
 

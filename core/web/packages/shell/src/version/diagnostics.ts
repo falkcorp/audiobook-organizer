@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/version/diagnostics.ts
-// version: 0.1.0
 // guid: c06b2690-5e0c-4525-bef4-6a2fc829826a
-// last-edited: 2026-11-20
 
 // Reporting of intersection diagnostics (07 §7.5.2): once per kind per page
 // load to POST /api/core/v1/ui/diagnostics (body <= 4 KiB).

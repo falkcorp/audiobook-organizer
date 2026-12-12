@@ -1,7 +1,5 @@
 // file: internal/server/middleware/absauth_keyprefix_test.go
-// version: 0.1.0
 // guid: 9a3d5f21-6c84-4e7b-b0a2-1f7e8c4d35b9
-// last-edited: 2026-11-22
 
 package middleware
 

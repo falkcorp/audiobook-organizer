@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/applied_filters_test.go
-// version: 1.1.0
 // guid: 9c906f15-83b7-485f-ab8c-42b4336a6bdf
-// last-edited: 2026-09-12
 
 package audiobookshandler_test
 

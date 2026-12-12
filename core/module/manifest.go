@@ -1,7 +1,5 @@
 // file: core/module/manifest.go
-// version: 1.4.0
 // guid: f5448853-c265-4559-bf8c-4cb61f16fa24
-// last-edited: 2026-11-19
 
 package module
 

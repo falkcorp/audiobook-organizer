@@ -1,5 +1,4 @@
 // file: internal/server/bench_nobench.go
-// version: 1.0.0
 // guid: 4d5e6f7a-8b9c-0123-def0-444444444444
 
 //go:build !bench

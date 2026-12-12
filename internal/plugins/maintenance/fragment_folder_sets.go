@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_folder_sets.go
-// version: 1.9.2
 // guid: 9f01b698-b911-4ecc-818e-6d10f415e768
-// last-edited: 2026-12-12
 
 // Folder chapter sets: the fragment-consolidation fixer's rule for a folder
 // of numbered chapter files that share one name, that no parent book owns,

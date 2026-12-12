@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/BookOutcomesSection.test.tsx
-// version: 1.0.0
 // guid: 0c6e2b84-9a17-4f53-8d20-b7a1e5c3f946
-// last-edited: 2026-11-29
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

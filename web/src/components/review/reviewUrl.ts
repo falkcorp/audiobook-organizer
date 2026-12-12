@@ -1,7 +1,5 @@
 // file: web/src/components/review/reviewUrl.ts
-// version: 1.2.1
 // guid: 4e1a7c93-b205-4d68-9f3e-a8d02c6b5174
-// last-edited: 2026-12-12
 //
 // The Review workspace's address bar, as pure functions: reading what a URL says
 // (`readReviewUrl`) and the vocabulary the workspace writes back. Every supported

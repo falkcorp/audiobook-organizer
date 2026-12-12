@@ -1,7 +1,5 @@
 // file: core/kernel/dryrun.go
-// version: 1.2.0
 // guid: f63ab3a5-e55e-4498-a2d2-ffd73ac392be
-// last-edited: 2026-12-07
 
 package kernel
 

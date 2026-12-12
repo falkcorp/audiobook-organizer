@@ -1,7 +1,5 @@
 // file: core/updater/download_bounds_test.go
-// version: 1.0.0
 // guid: 3c8e5a17-9d24-4b60-a1f7-6e0d2b94c385
-// last-edited: 2026-11-18
 
 //go:build unix
 

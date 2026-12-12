@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/filtering-search/TASK-04-bleve-facets.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 26630397-94ab-4f77-bfc3-0828bfdbf10c -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-04 — Bleve facet counts with DB-distinct fallback (INIT-4 T4)
 

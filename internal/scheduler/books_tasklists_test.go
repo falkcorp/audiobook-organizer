@@ -1,7 +1,5 @@
 // file: internal/scheduler/books_tasklists_test.go
-// version: 0.1.0
 // guid: 17b3f6c9-5e82-4a04-b9d1-c40e7a62f385
-// last-edited: 2026-11-22
 
 package scheduler
 

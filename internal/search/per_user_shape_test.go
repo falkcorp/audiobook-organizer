@@ -1,7 +1,5 @@
 // file: internal/search/per_user_shape_test.go
-// version: 2.1.0
 // guid: c7a2e5f8-31d6-4b94-8e07-6f1b3a9d5c42
-// last-edited: 2026-10-30
 
 package search
 

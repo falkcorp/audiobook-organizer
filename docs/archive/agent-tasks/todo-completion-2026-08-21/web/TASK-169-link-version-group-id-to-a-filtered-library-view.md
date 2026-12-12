@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-169-link-version-group-id-to-a-filtered-library-view.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: e47f0731-85fb-4358-afe8-feca52adb894 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-169 — Link version_group_id to a filtered library view (now unblocked — the filter works as of commit b0ebccb0) (TODO.md L3168)
 

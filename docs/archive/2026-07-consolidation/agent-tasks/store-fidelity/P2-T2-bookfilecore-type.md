@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/store-fidelity/P2-T2-bookfilecore-type.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 46664a8a-bcf4-423f-8e2e-f3a508081350 -->
-<!-- last-edited: 2026-07-05 -->
 
 # P2-T2 — Introduce `BookFileCore` + `BookFile.Core()` (additive)
 

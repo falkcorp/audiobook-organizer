@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bulk-ops-pools/TASK-04-path-reconcile-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3d83db9d-3db9-4fc7-9fd5-f789a32d02a8 -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-04 — Parallelize the itunes path-reconcile per-book GetBookFiles loop (CONC-15)
 

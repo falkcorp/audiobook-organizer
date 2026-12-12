@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_version_probe.go
-// version: 1.0.2
 // guid: 3b8e51c4-7a0d-4f62-9c15-e2d74a6b0f83
-// last-edited: 2026-11-09
 
 package store
 

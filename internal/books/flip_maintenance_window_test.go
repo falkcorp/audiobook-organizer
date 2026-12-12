@@ -1,7 +1,5 @@
 // file: internal/books/flip_maintenance_window_test.go
-// version: 1.0.0
 // guid: 3a7f9c25-6e14-4d80-b2a9-d41c58e07b36
-// last-edited: 2026-11-20
 
 package books
 

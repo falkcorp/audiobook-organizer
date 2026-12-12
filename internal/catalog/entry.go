@@ -1,7 +1,5 @@
 // file: internal/catalog/entry.go
-// version: 1.1.1
 // guid: 4e7a2c91-6b5d-4f08-a3e1-9c2d8f6b1a74
-// last-edited: 2026-11-09
 
 package catalog
 

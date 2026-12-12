@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/pins_test.go
-// version: 1.0.2
 // guid: 21b7d4e8-0c95-4a36-8f1d-7e5a39c0b264
-// last-edited: 2026-11-19
 
 package m6
 

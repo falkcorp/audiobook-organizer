@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/04-database-store.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 04584bc2-544e-4946-8150-f02169e3e93f -->
-<!-- last-edited: 2026-11-03 -->
 
 # 04 - `database.Store` interface (raw scout data)
 

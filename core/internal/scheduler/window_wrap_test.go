@@ -1,7 +1,5 @@
 // file: core/internal/scheduler/window_wrap_test.go
-// version: 1.0.0
 // guid: 804363d4-fcc3-4319-b89b-3a9011d6843a
-// last-edited: 2026-11-11
 
 package scheduler
 

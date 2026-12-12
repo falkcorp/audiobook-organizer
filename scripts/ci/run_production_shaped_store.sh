@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/ci/run_production_shaped_store.sh
-# version: 1.1.1
 # guid: 3b1e7d52-6c4a-4f98-8e0d-5a9c2f7b1d64
-# last-edited: 2026-12-12
 #
 # The body of the `production-shaped-store` job (F2-14; 09 §9.3 item 1, "Boot
 # time"), shared by extraction-gates.yml (on unit-lifecycle's triggers) and

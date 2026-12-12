@@ -1,7 +1,5 @@
 // file: internal/playlist/evaluator_prop_test.go
-// version: 1.3.4
 // guid: bcc094f5-1645-44d3-be21-3087888fdaea
-// last-edited: 2026-11-09
 
 // Property-based tests for the smart-playlist evaluator.
 //
@@ -16,7 +14,6 @@
 // PerUserFilterIsolation is the exception — it asserts len(aliceGot)==n for
 // THIS iteration's books only, which breaks when alice state from prior
 // iterations lingers. That test uses per-iteration fixtures with rt.Cleanup.
-// last-edited: 2026-10-26
 
 package playlist
 

@@ -1,7 +1,5 @@
 // file: internal/sweep/app_dir_guard_test.go
-// version: 1.0.0
 // guid: 6c1d9a35-4e28-4b70-8f13-9a5e2d7c04b8
-// last-edited: 2026-08-30
 
 package sweep
 

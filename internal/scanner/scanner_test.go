@@ -1,7 +1,5 @@
 // file: internal/scanner/scanner_test.go
-// version: 1.6.3
 // guid: 5c1a2b3c-4d5e-6f7a-8b9c-0d1e2f3a4b5c
-// last-edited: 2026-12-12
 
 package scanner
 

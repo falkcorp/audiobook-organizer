@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/classify.go
-// version: 1.0.1
 // guid: c73c6078-09b3-4cb0-943f-440eb98114f5
-// last-edited: 2026-11-12
 
 package providerhttp
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_defaults_test.go
-// version: 1.3.0
 // guid: b04c7e19-6a25-4d83-9f10-3c58e2a7d614
-// last-edited: 2026-11-12
 
 package cutover
 

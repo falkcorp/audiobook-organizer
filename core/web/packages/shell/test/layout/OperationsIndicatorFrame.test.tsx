@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/OperationsIndicatorFrame.test.tsx
-// version: 0.1.0
 // guid: 6e2a8c40-1d95-4b73-a0f6-c9b3d5e7f182
-// last-edited: 2026-11-21
 
 // OperationsIndicatorFrame renders the feed, status model and slots it is
 // handed and names no audiobook store, service or route, so this test drives it

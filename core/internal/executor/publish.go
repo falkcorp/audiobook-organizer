@@ -1,7 +1,5 @@
 // file: core/internal/executor/publish.go
-// version: 1.0.0
 // guid: 0e933079-3bc4-4f76-856a-6f98f96ed99a
-// last-edited: 2026-11-21
 
 package executor
 

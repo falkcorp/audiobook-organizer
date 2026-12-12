@@ -1,7 +1,5 @@
 // file: internal/scanner/scan_failures.go
-// version: 1.0.0
 // guid: 77ddee5a-7784-422a-85fd-9948ecd881e3
-// last-edited: 2026-09-12
 
 package scanner
 

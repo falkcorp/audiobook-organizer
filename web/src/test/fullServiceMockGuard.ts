@@ -1,7 +1,5 @@
 // file: web/src/test/fullServiceMockGuard.ts
-// version: 0.1.0
 // guid: 43654188-6014-473a-9d40-c861dc114028
-// last-edited: 2026-11-21
 
 // Finds tests that replace a big service module (`services/api`, `services/versionApi`, ...) with a
 // hand-written object and no hold on the real module. Such a mock lists the exports the test thought

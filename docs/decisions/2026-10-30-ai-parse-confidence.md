@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-ai-parse-confidence.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5ed93222-ecb8-4602-8894-5f95e412e689 -->
-<!-- last-edited: 2026-10-30 -->
 
 # AI parse: read the model's confidence, do not gate on it
 

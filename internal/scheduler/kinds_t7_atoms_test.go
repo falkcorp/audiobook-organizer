@@ -1,7 +1,5 @@
 // file: internal/scheduler/kinds_t7_atoms_test.go
-// version: 1.0.0
 // guid: 315af39b-7fd4-4f0e-92c1-e5b756494c71
-// last-edited: 2026-11-18
 
 package scheduler_test
 

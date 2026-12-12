@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/blockers_test.go
-// version: 1.0.0
 // guid: d1915583-6095-4a27-b052-af70657b0a42
-// last-edited: 2026-11-12
 
 package m3
 

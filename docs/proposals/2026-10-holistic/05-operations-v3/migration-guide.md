@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/05-operations-v3/migration-guide.md -->
-<!-- version: 1.3.1 -->
 <!-- guid: e8493f08-8cd4-4429-83ec-d6b6fd01e206 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Operations v3 — migration guide
 

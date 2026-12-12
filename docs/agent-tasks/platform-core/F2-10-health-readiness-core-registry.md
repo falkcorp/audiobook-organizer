@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-10-health-readiness-core-registry.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 4019705c-90f7-4596-b9ca-155678fda298 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-10 — The health readiness core (`ComponentID`, `Result`, `Reporter`, `Registry` with `Register`/`Ready`/`Wait`), its token route, and the kernel's own components `core.storage` and `core.secrets`
 

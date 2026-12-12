@@ -1,7 +1,5 @@
 // file: internal/batch/hard_delete_handoff_test.go
-// version: 1.0.1
 // guid: 8d2f6a41-b7c3-4e90-95a1-3c0e7f4d1b82
-// last-edited: 2026-12-12
 
 package batch
 

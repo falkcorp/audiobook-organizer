@@ -1,7 +1,5 @@
 // file: core/config/store.go
-// version: 1.2.0
 // guid: 7ba3bd5f-b378-4795-8036-a466a5e1c750
-// last-edited: 2026-11-19
 
 package config
 

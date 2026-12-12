@@ -1,7 +1,5 @@
 // file: internal/operations/registry/start_precondition.go
-// version: 1.0.0
 // guid: 5b0d8e47-2c91-4f36-a7d4-9e13c6f08b52
-// last-edited: 2026-11-28
 
 package registry
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_ops_v2_closed_test.go
-// version: 2.2.1
 // guid: 9e4b2c17-5a6d-4f38-8c01-7d2e9f4a6b53
-// last-edited: 2026-11-09
 
 // pebble_ops_v2_closed_test.go covers the PEBBLE-CLOSED-SWEEPTICK-RESIDUAL
 // defense-in-depth guard: every opv2 read/write on a closed PebbleStore must

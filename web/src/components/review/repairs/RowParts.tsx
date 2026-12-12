@@ -1,7 +1,5 @@
 // file: web/src/components/review/repairs/RowParts.tsx
-// version: 1.4.1
 // guid: 09def8d7-b23c-49be-80d7-cfdb4a959792
-// last-edited: 2026-11-07
 
 /**
  * Pieces of a repairs row that every view renders the same way: its title

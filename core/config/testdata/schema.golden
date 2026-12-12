@@ -1,7 +1,5 @@
 # file: core/config/testdata/schema.golden
-# version: 1.0.0
 # guid: 2b6e8d41-9a3c-4f17-b5e2-6c0d9f4a1e38
-# last-edited: 2026-11-10
 #
 # Store.Schema over the configtest fixture sections (05-config §1.3.4),
 # checked by TestSchema_Golden; regenerate with go test -run TestSchema_Golden -update.

@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_sync_bench_test.go
-// version: 1.0.3
 // guid: 0e7c4a92-6d15-4b83-a9f0-2c58e1d76b34
-// last-edited: 2026-11-09
 
 package store
 

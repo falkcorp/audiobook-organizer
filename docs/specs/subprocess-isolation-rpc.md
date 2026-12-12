@@ -1,7 +1,5 @@
 <!-- file: docs/specs/subprocess-isolation-rpc.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6a1e2c1d-7b9f-4a3c-9b14-3d5b7e0f1a44 -->
-<!-- last-edited: 2026-05-29 -->
 
 # Subprocess Operation Isolation — Parent-Mediated Store RPC
 

@@ -1,7 +1,5 @@
 // file: core/archtest/outbox_consumers.go
-// version: 1.0.1
 // guid: e8c615dd-3909-454c-9478-279f8e12a079
-// last-edited: 2026-12-12
 
 package archtest
 

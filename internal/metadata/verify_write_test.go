@@ -1,7 +1,5 @@
 // file: internal/metadata/verify_write_test.go
-// version: 1.3.2
 // guid: 2f6a8d13-4c79-4b05-8e1a-96d0b3f7c524
-// last-edited: 2026-11-12
 
 package metadata
 

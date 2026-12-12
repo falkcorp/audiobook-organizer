@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/auto_match_transcribed_retired_test.go
-// version: 1.0.0
 // guid: 3c5e7a91-4b2d-4f68-8a1c-9d0e2b4f6a73
-// last-edited: 2026-11-17
 
 package maintenance
 

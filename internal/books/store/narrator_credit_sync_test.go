@@ -1,7 +1,5 @@
 // file: internal/books/store/narrator_credit_sync_test.go
-// version: 1.2.4
 // guid: 3345795a-09fa-4889-a511-4bb98ed412d5
-// last-edited: 2026-11-09
 
 package store
 

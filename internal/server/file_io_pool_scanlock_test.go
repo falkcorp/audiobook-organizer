@@ -1,7 +1,5 @@
 // file: internal/server/file_io_pool_scanlock_test.go
-// version: 1.0.1
 // guid: 101aeb15-8f4a-4d7a-8573-0a0671cde076
-// last-edited: 2026-11-18
 
 package server
 

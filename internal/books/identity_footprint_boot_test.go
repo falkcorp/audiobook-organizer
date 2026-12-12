@@ -1,7 +1,5 @@
 // file: internal/books/identity_footprint_boot_test.go
-// version: 0.1.0
 // guid: c41d8e6a-52b7-4f93-8a06-7e2d9b1f35c8
-// last-edited: 2026-11-22
 
 package books
 

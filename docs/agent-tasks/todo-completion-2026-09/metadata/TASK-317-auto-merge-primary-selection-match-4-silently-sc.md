@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/metadata/TASK-317-auto-merge-primary-selection-match-4-silently-sc.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 730ccffe-ac3f-4791-a5f4-d47d66e6d769 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-317 — Auto-merge primary-selection (MATCH-4) silently scores a book as having zero files when GetBookFiles errors, which can pick the wrong book as merge primary (SF-04)
 

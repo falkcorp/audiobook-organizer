@@ -1,7 +1,5 @@
 // file: internal/pathutil/hidden_test.go
-// version: 2.0.0
 // guid: 9d4b1f38-6c02-4a75-8e3d-2f905c7ab146
-// last-edited: 2026-08-29
 
 package pathutil
 

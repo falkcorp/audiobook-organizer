@@ -1,7 +1,5 @@
 // file: internal/merge/combine_pending_order_test.go
-// version: 1.0.1
 // guid: 40362a91-201c-4c22-bc85-28be669fd4ae
-// last-edited: 2026-11-09
 
 package merge
 

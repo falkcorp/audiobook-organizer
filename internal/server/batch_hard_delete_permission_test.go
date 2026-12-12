@@ -1,7 +1,5 @@
 // file: internal/server/batch_hard_delete_permission_test.go
-// version: 1.4.2
 // guid: e0a974ef-0780-48c3-921a-e32b2e124b6c
-// last-edited: 2026-11-09
 
 package server
 

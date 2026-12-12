@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_playback.go
-// version: 1.9.2
 // guid: 7559a9db-cb41-4281-b8d2-2e644796eeb7
-// last-edited: 2026-11-09
 
 package store
 

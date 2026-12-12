@@ -1,7 +1,5 @@
 // file: internal/metadata/write_protected_no_import_test.go
-// version: 1.0.1
 // guid: 5d8b2e41-9c7a-4f63-a0e5-1b3f6c9d2a78
-// last-edited: 2026-11-12
 
 package metadata
 

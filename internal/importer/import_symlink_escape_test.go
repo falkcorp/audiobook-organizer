@@ -1,7 +1,5 @@
 // file: internal/importer/import_symlink_escape_test.go
-// version: 1.0.0
 // guid: 2cd8fc51-8aa1-4687-9e11-6d664fd6b2c2
-// last-edited: 2026-11-29
 
 package importer
 

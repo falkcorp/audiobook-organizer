@@ -1,7 +1,5 @@
 // file: internal/books/store/embedding_store_chaos_test.go
-// version: 2.1.5
 // guid: 6f7a8b9c-0d1e-2f3a-4b5c-6d7e8f9a0b1c
-// last-edited: 2026-11-09
 //
 // Chaos tests for the EmbeddingStore under shutdown conditions.
 // Validates graceful behavior when the store is closed during or

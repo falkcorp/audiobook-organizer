@@ -1,7 +1,5 @@
 // file: web/src/components/review/dedupPipeline.ts
-// version: 2.2.0
 // guid: 3f6b1d82-7a4e-4c90-b5d1-2e8f0a9c6d47
-// last-edited: 2026-10-03
 //
 // The Dedup menu's two whole-library runs, both SERVER-SIDE operations that the
 // browser only starts and follows:

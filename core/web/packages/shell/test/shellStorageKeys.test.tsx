@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/shellStorageKeys.test.tsx
-// version: 0.1.0
 // guid: 5b0f3e86-1c47-4d92-9a65-e8d2c7b4a019
-// last-edited: 2026-11-20
 
 // 07 §7.18 (D13, FE6-2): every key the shell and ui-kit read or write is a
 // storageKey() name under the app ID, or the preset's theme key; no

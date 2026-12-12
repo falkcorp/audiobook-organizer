@@ -1,7 +1,5 @@
 // file: internal/dedup/dataset/pair_dedupe.go
-// version: 1.0.1
 // guid: 3f8b1a90-2c47-4d1e-9a6b-7e0c5d84f2a1
-// last-edited: 2026-11-09
 
 // Package dataset — pair-level dedupe of labeled examples (INIT-1 T3).
 //

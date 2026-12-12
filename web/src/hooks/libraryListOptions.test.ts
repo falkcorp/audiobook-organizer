@@ -1,7 +1,5 @@
 // file: web/src/hooks/libraryListOptions.test.ts
-// version: 1.0.6
 // guid: 8b3e6d12-5f47-4a90-9c1d-2e7a0b4f6c35
-// last-edited: 2026-10-26
 
 import { describe, it, expect } from 'vitest';
 import { buildLibraryListOptions, libraryTagsParam } from './useLibraryQuery';

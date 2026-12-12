@@ -1,7 +1,5 @@
 // file: internal/authorjunk/authorjunk.go
-// version: 1.16.2
 // guid: 66089e88-ec3d-459f-8aa3-dd39a204a1e1
-// last-edited: 2026-11-09
 
 // Package authorjunk answers "is this AUTHOR ROW a person, or something the
 // importer filed in the author field that is not a person?" -- a series name

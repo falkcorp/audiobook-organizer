@@ -1,7 +1,5 @@
 // file: pkg/ops/contract.go
-// version: 1.0.0
 // guid: 687d6219-d1d8-4682-a7e2-7070d16d48be
-// last-edited: 2026-10-13
 
 package ops
 

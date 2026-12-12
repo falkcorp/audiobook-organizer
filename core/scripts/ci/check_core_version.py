@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/check_core_version.py
-# version: 1.0.0
 # guid: dc7979e1-0185-4f56-950e-e2411b36e198
-# last-edited: 2026-11-08
 """Keep core's version constant honest (12 §12.4.3; make -C core version-check).
 
 Three checks, over what core itself holds:

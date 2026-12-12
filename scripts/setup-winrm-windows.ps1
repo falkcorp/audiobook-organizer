@@ -1,7 +1,5 @@
 # file: scripts/setup-winrm-windows.ps1
-# version: 1.1.0
 # guid: d5e6f7a8-b9c0-1234-defa-456789012345
-# last-edited: 2026-07-17
 #
 # Run ONCE as Administrator on the Windows GPU machine (<windows-gpu-host>).
 # Enables PowerShell Remoting (WinRM) so the Mac and Linux server can

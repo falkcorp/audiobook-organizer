@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_harness_authon_test.go
-// version: 0.1.0
 // guid: ea238866-f649-457a-9381-c93f83cc54d5
-// last-edited: 2026-11-22
 
 package cutover_test
 

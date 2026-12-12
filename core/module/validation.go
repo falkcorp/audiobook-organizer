@@ -1,7 +1,5 @@
 // file: core/module/validation.go
-// version: 1.1.0
 // guid: bd6fcb40-45ea-4d20-b0a1-cb2fe9ec8105
-// last-edited: 2026-12-06
 
 package module
 

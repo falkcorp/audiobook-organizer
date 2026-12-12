@@ -1,7 +1,5 @@
 // file: core/outbox/fault.go
-// version: 1.0.3
 // guid: 41666c62-b0eb-40fc-ab35-17a0619edae8
-// last-edited: 2026-12-12
 
 package outbox
 

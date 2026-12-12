@@ -1,7 +1,5 @@
 // file: internal/server/metadata_bulk_fetch_retired_test.go
-// version: 1.0.0
 // guid: 5e2c8a14-9b73-4d06-a3f1-6c0d7b9e2a48
-// last-edited: 2026-11-17
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/backup/journal/file_test.go
-// version: 2.0.1
 // guid: b7a073e7-211a-4d06-8bf4-6befeb60e0d3
-// last-edited: 2026-12-12
 
 package journal
 

@@ -1,7 +1,5 @@
 <!-- file: docs/architecture/layering.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 988432fb-4249-462f-8415-5b8a97e914bf -->
-<!-- last-edited: 2026-10-11 -->
 
 # Package layering
 

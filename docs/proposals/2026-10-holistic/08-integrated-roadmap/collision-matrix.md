@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/08-integrated-roadmap/collision-matrix.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 2567948e-7cde-4795-ac5a-7fdb09c8aa0a -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix to 08: cross-workstream file-collision matrix
 

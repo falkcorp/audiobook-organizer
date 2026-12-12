@@ -1,7 +1,5 @@
 // file: core/kernel/restore_staging_sweep_unix_test.go
-// version: 0.1.0
 // guid: 2f8b6d39-7c14-4a5e-b9d3-81e0c46a72fb
-// last-edited: 2026-11-21
 
 //go:build unix
 

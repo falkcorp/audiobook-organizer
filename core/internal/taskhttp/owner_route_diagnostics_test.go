@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/owner_route_diagnostics_test.go
-// version: 0.1.0
 // guid: 187d1106-d9f6-4d28-81f3-7434ef36a878
-// last-edited: 2026-11-28
 
 package taskhttp
 

@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/refetch_missing_authors_locks_test.go
-// version: 1.0.0
 // guid: 6cb2084f-a61a-4cf9-8257-af314fbf0ebb
-// last-edited: 2026-11-18
 
 package jobs
 

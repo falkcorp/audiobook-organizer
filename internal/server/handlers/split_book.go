@@ -1,7 +1,5 @@
 // file: internal/server/handlers/split_book.go
-// version: 1.5.0
 // guid: c3d4e5f6-a7b8-9012-cdef-012345678901
-// last-edited: 2026-10-21
 
 // Package handlers contains extracted HTTP handler types for the audiobook
 // organizer server. SplitBookHandler covers the split-book deduplication

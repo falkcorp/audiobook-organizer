@@ -1,7 +1,5 @@
 // file: internal/sysinfo/memory_windows.go
-// version: 1.0.1
 // guid: 0d1e2f3a-4b5c-6d7e-8f9a-0b1c2d3e4f5a
-// last-edited: 2026-10-18
 
 //go:build windows
 

@@ -1,7 +1,5 @@
 // file: internal/metafetch/provider_limits_test.go
-// version: 1.1.0
 // guid: 2b6f9a34-c07e-4d81-95a2-e34b7c018df6
-// last-edited: 2026-09-02
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/chunk_ledger.go
-// version: 1.3.1
 // guid: 1d4e18b1-a85c-41de-bd02-4a39b90f180a
-// last-edited: 2026-11-09
 
 package registry
 

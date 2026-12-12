@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-ui/TASK-05-keyboard-shortcuts.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 60718293-4950-4687-9c29-547586970849 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-05 — Keyboard shortcuts for the dedup page (DEDUP-KB-1)
 

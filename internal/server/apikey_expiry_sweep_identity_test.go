@@ -1,7 +1,5 @@
 // file: internal/server/apikey_expiry_sweep_identity_test.go
-// version: 1.0.0
 // guid: da737141-20fa-49f6-9944-d5e30f0d761b
-// last-edited: 2026-11-28
 
 package server
 

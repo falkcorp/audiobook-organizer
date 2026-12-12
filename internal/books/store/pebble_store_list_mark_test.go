@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_list_mark_test.go
-// version: 1.1.1
 // guid: 2e7b9d41-6a85-4c30-b1f7-9d03e5a8c264
-// last-edited: 2026-11-09
 
 package store
 

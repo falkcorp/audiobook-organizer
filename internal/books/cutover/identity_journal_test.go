@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_journal_test.go
-// version: 1.0.0
 // guid: 678a0edd-6e0d-4c9a-bc80-1c9d641da9ee
-// last-edited: 2026-11-12
 
 package cutover
 

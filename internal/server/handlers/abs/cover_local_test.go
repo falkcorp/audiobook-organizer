@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/cover_local_test.go
-// version: 1.0.0
 // guid: 3f6c2a91-8d4e-4b7a-9e15-c0a7d42b8e63
-// last-edited: 2026-09-25
 
 package abs_test
 

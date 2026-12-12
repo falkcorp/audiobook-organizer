@@ -1,7 +1,5 @@
 // file: internal/metafetch/series_position_writeback_test.go
-// version: 1.0.0
 // guid: 4f9a1c62-3d85-4b07-9e21-8c60d4f7a5b3
-// last-edited: 2026-09-02
 
 package metafetch
 

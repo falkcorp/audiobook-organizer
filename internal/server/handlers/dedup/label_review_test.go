@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/label_review_test.go
-// version: 1.3.2
 // guid: 8a3e1c46-9b20-4d75-8f31-2a6e0c9d5b39
-// last-edited: 2026-11-09
 
 package deduphandler_test
 

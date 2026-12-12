@@ -1,7 +1,5 @@
 // file: core/internal/eventhttp/eventhttp.go
-// version: 1.0.0
 // guid: d6d9880c-108c-4fb8-9936-39c18c441761
-// last-edited: 2026-11-11
 
 // Package eventhttp registers GET /api/core/v1/events, the one realtime
 // stream (05-realtime §3, §4.1; 05-http-api §5 item 4), on core's group. The

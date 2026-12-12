@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_opresult_already_applied_test.go
-// version: 1.0.0
 // guid: 7c3e9a15-2b84-4d60-9f1a-d5e8b4c06a72
-// last-edited: 2026-11-17
 
 package server
 

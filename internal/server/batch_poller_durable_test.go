@@ -1,7 +1,5 @@
 // file: internal/server/batch_poller_durable_test.go
-// version: 1.3.1
 // guid: fe113f87-b567-440e-8ec1-63022b2e72db
-// last-edited: 2026-11-09
 
 package server
 

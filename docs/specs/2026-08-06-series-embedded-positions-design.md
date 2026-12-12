@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-08-06-series-embedded-positions-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3b7e0a94-52d1-4c68-91af-7d0c48e35b26 -->
-<!-- last-edited: 2026-08-06 -->
 
 # Series names that carry a book position — embedded shapes (design)
 

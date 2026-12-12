@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-label-quality/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 71d5865c-8ead-45f7-b5fa-c8a15e94e30b -->
-<!-- last-edited: 2026-07-10 -->
 
 # Workstream — Dedup Label-Quality & Training/Refinement Loop (INIT-1)
 

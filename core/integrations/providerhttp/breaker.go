@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/breaker.go
-// version: 1.0.0
 // guid: 731b6fc1-8ef0-48f4-97b3-dd5cd564eb40
-// last-edited: 2026-11-11
 
 package providerhttp
 

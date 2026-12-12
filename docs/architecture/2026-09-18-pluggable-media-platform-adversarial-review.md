@@ -1,7 +1,5 @@
 <!-- file: docs/architecture/2026-09-18-pluggable-media-platform-adversarial-review.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5ae1b683-9a58-43f9-b96c-870a89e01926 -->
-<!-- last-edited: 2026-09-18 -->
 
 # Pluggable Media Platform Adversarial Review
 

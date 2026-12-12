@@ -1,7 +1,5 @@
 // file: core/integrations/forget_test.go
-// version: 1.0.0
 // guid: 6bf66469-b95c-4548-ae49-98d7fd69dc13
-// last-edited: 2026-11-11
 
 package integrations_test
 

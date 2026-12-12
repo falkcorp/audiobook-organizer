@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/missing_file_repair.go
-// version: 2.2.3
 // guid: 50b5022c-9d86-467d-991e-2be9cddf4847
-// last-edited: 2026-12-07
 
 package maintenance
 

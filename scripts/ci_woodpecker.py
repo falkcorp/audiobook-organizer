@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci_woodpecker.py
-# version: 1.1.0
 # guid: 7d41c2e8-5a93-4f16-b0e7-2c8a9f3d6b51
-# last-edited: 2026-10-15
 """Run the current commit through Woodpecker CI and wait for the verdict.
 
 This is how `make ci` work is offloaded from the developer Mac onto the CI

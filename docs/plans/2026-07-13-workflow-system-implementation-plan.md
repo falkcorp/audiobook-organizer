@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-13-workflow-system-implementation-plan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: eb86ca88-9159-4e1e-b133-df7f67c28389 -->
-<!-- last-edited: 2026-07-13 -->
 
 # INIT-6 Pluggable Workflow System (WF-2..6) — Implementation Plan (for owner sign-off)
 

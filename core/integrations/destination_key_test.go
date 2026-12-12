@@ -1,7 +1,5 @@
 // file: core/integrations/destination_key_test.go
-// version: 1.1.0
 // guid: 13da395a-9492-4e4a-abd8-21a1eb00e67e
-// last-edited: 2026-11-28
 
 package integrations_test
 

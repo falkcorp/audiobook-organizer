@@ -1,7 +1,5 @@
 # file: scripts/tests/fake_whisper_backend.py
-# version: 1.1.1
 # guid: 5d2e8b17-93a4-4c60-b1f8-7a3c0e94d256
-# last-edited: 2026-12-12
 #
 # A stand-in inference backend for the contract tests of
 # scripts/whisper_mlx_server.py. The worker's inference child loads whatever

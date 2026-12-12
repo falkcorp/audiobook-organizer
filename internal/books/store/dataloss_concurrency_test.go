@@ -1,7 +1,5 @@
 // file: internal/books/store/dataloss_concurrency_test.go
-// version: 1.0.4
 // guid: a6b7c8d9-0e1f-2a3b-4c5d-concurrency001
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_cipher.go
-// version: 1.0.0
 // guid: 0e37e84c-653e-4581-bfaf-468c7dfaf77e
-// last-edited: 2026-11-11
 
 // FROZEN COPY of HEAD (748fd787a) settings row cipher (decrypt half and key search); read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 

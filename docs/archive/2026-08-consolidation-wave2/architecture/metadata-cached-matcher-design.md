@@ -1,6 +1,4 @@
 <!-- file: docs/archive/2026-08-consolidation-wave2/architecture/metadata-cached-matcher-design.md -->
-<!-- version: 1.0.1 -->
-<!-- last-edited: 2026-08-12 -->
 
 # METADATA-CACHED-MATCHER — Design
 

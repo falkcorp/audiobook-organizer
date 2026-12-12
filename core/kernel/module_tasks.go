@@ -1,7 +1,5 @@
 // file: core/kernel/module_tasks.go
-// version: 1.1.1
 // guid: c41e7a02-93d5-4b86-a1f0-6e2d8b7c5934
-// last-edited: 2026-12-06
 
 package kernel
 

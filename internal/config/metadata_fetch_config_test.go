@@ -1,7 +1,5 @@
 // file: internal/config/metadata_fetch_config_test.go
-// version: 1.2.2
 // guid: 14574916-bcbe-4887-ba11-5520e206bed2
-// last-edited: 2026-12-12
 
 package config
 

@@ -1,7 +1,5 @@
 // file: core/kernel/rename_contract_test.go
-// version: 1.0.0
 // guid: 8b3e71d0-4a59-4f2c-9d86-1c07e5a2b934
-// last-edited: 2026-11-18
 
 package kernel
 

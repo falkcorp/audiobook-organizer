@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/crossorigin.go
-// version: 1.0.1
 // guid: 03f287e3-84eb-434a-81b9-03db6734d39c
-// last-edited: 2026-11-08
 
 package httpmw
 

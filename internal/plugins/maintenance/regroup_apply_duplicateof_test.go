@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/regroup_apply_duplicateof_test.go
-// version: 1.4.1
 // guid: 3d81b47a-52e9-4c6f-9a13-8be07f2c65d1
-// last-edited: 2026-11-09
 
 package maintenance
 

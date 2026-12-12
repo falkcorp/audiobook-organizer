@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F9-05-activity.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 0e5c8b13-72a4-4d96-b318-a4f7d90c2e65 -->
-<!-- last-edited: 2026-11-22 -->
 
 # F9-05 Activity cut: seams, deviations and what F9-03 must know
 

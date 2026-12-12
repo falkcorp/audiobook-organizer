@@ -1,7 +1,5 @@
 // file: internal/operations/registry/shutdown_drain_test.go
-// version: 1.0.1
 // guid: 4c1f8a52-7d63-4e90-9b21-6f0a2c5d8e74
-// last-edited: 2026-09-02
 
 package registry_test
 

@@ -1,7 +1,5 @@
 // file: core/httpapi/stage13_methodspec_test.go
-// version: 0.1.0
 // guid: 5d2c8f17-a64e-4b09-93c1-e7b0a2f5d684
-// last-edited: 2026-11-22
 
 package httpapi
 

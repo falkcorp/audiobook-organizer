@@ -1,7 +1,5 @@
 // file: internal/server/author_reclassify_op.go
-// version: 1.1.2
 // guid: 40643c5c-2000-4271-813a-297ab2aa23e1
-// last-edited: 2026-12-07
 
 // author_reclassify_op registers entities.author-reclassify: the op behind the
 // Authors view's "reclassify as narrator" button (POST

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps_t6g5_typednil_test.go
-// version: 0.1.0
 // guid: b2d7a4f8-1c93-4e65-9a0b-6f3e8d5c7a21
-// last-edited: 2026-11-28
 
 package maintenance
 

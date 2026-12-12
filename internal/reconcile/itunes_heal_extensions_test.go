@@ -1,7 +1,5 @@
 // file: internal/reconcile/itunes_heal_extensions_test.go
-// version: 1.0.0
 // guid: 7bb15541-4dab-42aa-b32e-64edefef0aab
-// last-edited: 2026-09-01
 
 package reconcile
 

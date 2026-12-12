@@ -1,7 +1,5 @@
 // file: internal/scanner/chapter_grouping_corpus_test.go
-// version: 1.0.0
 // guid: 7da3971e-318d-4e1a-a933-57763dd09b9e
-// last-edited: 2026-12-02
 
 package scanner
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/book_file_known_duration_test.go
-// version: 1.0.2
 // guid: 2e9b6f40-7a15-4c83-b0d2-4f1a8e5c3d69
-// last-edited: 2026-11-09
 
 package store
 

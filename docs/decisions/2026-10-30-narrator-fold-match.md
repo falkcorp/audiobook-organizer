@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-narrator-fold-match.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 92bfe06a-0fa3-461c-be3d-cd38cd6e1432 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Narrator sync fold-matches existing records (NARRATOR-SYNC-FOLD-MATCH)
 

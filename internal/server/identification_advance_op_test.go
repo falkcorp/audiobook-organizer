@@ -1,7 +1,5 @@
 // file: internal/server/identification_advance_op_test.go
-// version: 1.0.6
 // guid: e7a545a5-fab9-47d7-9f05-5851bcf6cdb8
-// last-edited: 2026-12-06
 
 package server
 

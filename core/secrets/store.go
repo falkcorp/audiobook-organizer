@@ -1,7 +1,5 @@
 // file: core/secrets/store.go
-// version: 1.2.1
 // guid: be9e243c-f9df-4ff7-930d-10a5b90f2f49
-// last-edited: 2026-11-19
 
 package secrets
 

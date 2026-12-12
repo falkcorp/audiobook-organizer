@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/scan_standdown_apply_test.go
-// version: 1.1.4
 // guid: 5c8e1a94-2d76-4f03-9b6e-1a4c7e0d258f
-// last-edited: 2026-11-14
 
 package maintenance
 

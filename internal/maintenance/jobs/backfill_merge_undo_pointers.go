@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/backfill_merge_undo_pointers.go
-// version: 1.3.2
 // guid: 844f88c2-fda0-43f4-bf8d-e4e35ca38b0c
-// last-edited: 2026-11-09
 
 package jobs
 

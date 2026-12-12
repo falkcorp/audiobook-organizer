@@ -1,7 +1,5 @@
 // file: internal/dedup/merge_journaled_participants_test.go
-// version: 1.1.0
 // guid: 7d1e5b93-0c42-4a8f-9e36-b2f40a6d8c15
-// last-edited: 2026-11-17
 
 package dedup
 

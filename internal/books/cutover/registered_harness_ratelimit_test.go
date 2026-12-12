@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_harness_ratelimit_test.go
-// version: 0.1.0
 // guid: 6f203fdb-689e-4e61-9b1f-16cc9f988b62
-// last-edited: 2026-11-22
 
 package cutover_test
 

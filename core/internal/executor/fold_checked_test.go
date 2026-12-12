@@ -1,7 +1,5 @@
 // file: core/internal/executor/fold_checked_test.go
-// version: 1.0.2
 // guid: 8f2d6b41-0c7e-4a35-9d18-5e3b7a1c42f6
-// last-edited: 2026-12-07
 
 package executor
 

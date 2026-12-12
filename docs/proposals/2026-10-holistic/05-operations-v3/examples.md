@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/05-operations-v3/examples.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: ead1652c-f4a7-4477-b22f-271c27847356 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Operations v3 — three worked examples, compared with v2
 

@@ -1,7 +1,5 @@
 // file: internal/itunes/itl_fixtures_test.go
-// version: 1.0.0
 // guid: 8b1e4c7d-2f95-4a36-b0d8-6c3e9f1a5d27
-// last-edited: 2026-10-07
 //
 // Synthetic ITL fixture builders for the read-side tests. They lived in the
 // removed writer files (iTunes is import-only since 2026-10-07); the parser,

@@ -1,7 +1,5 @@
 // file: core/integrations/secret_write_test.go
-// version: 0.1.0
 // guid: c8128d08-6fa5-4421-8cb0-5de241b45cf5
-// last-edited: 2026-11-28
 
 package integrations_test
 

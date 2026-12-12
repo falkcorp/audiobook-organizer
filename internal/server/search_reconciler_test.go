@@ -1,7 +1,5 @@
 // file: internal/server/search_reconciler_test.go
-// version: 1.4.1
 // guid: 9a1e7c40-2b83-4f16-90ad-6c4b1f2e8d55
-// last-edited: 2026-11-09
 //
 // Tests for search-index reconciliation after a dropped index event.
 //

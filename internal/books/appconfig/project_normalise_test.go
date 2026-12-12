@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/project_normalise_test.go
-// version: 1.0.0
 // guid: 1f0b0bbc-843e-4e89-bb4f-e28a4a1c6086
-// last-edited: 2026-11-21
 
 package appconfig
 

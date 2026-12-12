@@ -1,7 +1,5 @@
 # file: .github/workflows/core-ci.yml
-# version: 1.4.0
 # guid: 86d3ec85-7629-46f7-9682-c011fb888337
-# last-edited: 2026-12-06
 
 # core's merge gate (09 §9.2.1 core-ci row; 12 SC4). `./...` from the root
 # never reaches the nested core/ module, so core's own gates run here

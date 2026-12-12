@@ -1,7 +1,5 @@
 // file: internal/dedup/author_split_numbering_test.go
-// version: 1.0.0
 // guid: 02e50424-99ee-46c0-8575-c944c7a33941
-// last-edited: 2026-09-03
 
 package dedup
 

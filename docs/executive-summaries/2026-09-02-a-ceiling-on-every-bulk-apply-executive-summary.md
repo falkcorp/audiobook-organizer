@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-02-a-ceiling-on-every-bulk-apply-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 9e3b7a20-4c15-4f8d-b6e2-71d0a8c3f5b4 -->
-<!-- last-edited: 2026-09-02 -->
 
 # A ceiling on every bulk apply
 

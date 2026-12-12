@@ -1,7 +1,5 @@
 // file: internal/usermerge/permanent.go
-// version: 0.1.1
 // guid: 5fc732a5-a3ab-4a17-81ec-4fe29bf985fe
-// last-edited: 2026-11-21
 
 package usermerge
 

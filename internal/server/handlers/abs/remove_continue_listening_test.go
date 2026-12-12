@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/remove_continue_listening_test.go
-// version: 1.0.1
 // guid: 6c07d13a-b284-4e59-90f7-1a53e2c8b046
-// last-edited: 2026-09-25
 
 package abs_test
 

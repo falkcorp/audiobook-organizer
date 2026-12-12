@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/check_module_skew.py
-# version: 1.1.0
 # guid: 2ca4a2e7-5f0f-49c6-a5de-0c94f8160845
-# last-edited: 2026-11-07
 """Fail when core and the root resolve a module to different versions (03 §3.2 item 6; make module-skew).
 
 The root build takes the MVS maximum over the root's and core/go.mod's

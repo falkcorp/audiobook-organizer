@@ -1,7 +1,5 @@
 // file: internal/config/config_unit_test.go
-// version: 1.21.3
 // guid: c50805f7-8e88-4a02-a03a-2e48863e2619
-// last-edited: 2026-12-12
 
 package config
 

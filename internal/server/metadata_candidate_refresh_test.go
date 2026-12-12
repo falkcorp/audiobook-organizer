@@ -1,7 +1,5 @@
 // file: internal/server/metadata_candidate_refresh_test.go
-// version: 1.3.0
 // guid: 0d7c3e59-a418-4b62-93f7-5e2b8c1d6a04
-// last-edited: 2026-11-17
 
 package server
 

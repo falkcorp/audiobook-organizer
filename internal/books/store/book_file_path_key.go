@@ -1,7 +1,5 @@
 // file: internal/books/store/book_file_path_key.go
-// version: 1.6.0
 // guid: 8a41d0c6-2f7e-4b39-95d8-c6e1f3a07b24
-// last-edited: 2026-11-19
 
 package store
 

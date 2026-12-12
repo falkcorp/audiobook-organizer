@@ -1,7 +1,5 @@
 // file: internal/books/store/aggregate_count_conformance_test.go
-// version: 1.0.1
 // guid: 6f2a83d5-14c7-4e91-a06b-5d38e7b2f94c
-// last-edited: 2026-11-09
 
 package store
 

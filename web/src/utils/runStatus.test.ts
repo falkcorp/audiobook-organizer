@@ -1,7 +1,5 @@
 // file: web/src/utils/runStatus.test.ts
-// version: 1.0.0
 // guid: 8d4a1f63-2e95-47c0-b1d8-6f3c9e2a7b54
-// last-edited: 2026-12-06
 
 // The SPA's status table against core's run states: every core state maps
 // (coreTasks.legacyStatusOf) to a status this table lists, and what the table

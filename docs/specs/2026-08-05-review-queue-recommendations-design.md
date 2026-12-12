@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-08-05-review-queue-recommendations-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0a7c4f19-52d6-4b83-9e10-c6b7a3f8d245 -->
-<!-- last-edited: 2026-08-05 -->
 
 > ⚠️ **UNVERIFIED DRAFT — symbols not grep-checked.** This document was authored by
 > an agent on 2026-08-05 but the adversarial verification pass (which grep-verifies

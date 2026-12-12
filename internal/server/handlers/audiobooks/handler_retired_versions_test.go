@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/handler_retired_versions_test.go
-// version: 1.1.3
 // guid: 3f0b9d52-6c1e-4a87-b2d4-9e5a17c80f36
-// last-edited: 2026-12-12
 
 // Tests for the retired-versions read endpoint and the restore stub (501). The store is the
 // generated AudiobooksStore mock wrapped in an in-memory fake that adds the

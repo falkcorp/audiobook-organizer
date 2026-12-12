@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-03-create-book-author-credits-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: c2f6a9d4-81b3-4e57-a0d9-3b7e5f1c8a62 -->
-<!-- last-edited: 2026-12-03 -->
 
 # New books now get their author recorded
 

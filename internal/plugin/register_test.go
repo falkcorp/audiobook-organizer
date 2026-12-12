@@ -1,7 +1,5 @@
 // file: internal/plugin/register_test.go
-// version: 1.0.2
 // guid: 8f4a2c17-3e6b-4d5a-9c1f-2b7e4a5d6f8a
-// last-edited: 2026-11-08
 
 package plugin_test
 

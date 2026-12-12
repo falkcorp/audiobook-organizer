@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/op_result_v2_policy_test.go
-// version: 1.0.1
 // guid: 6b3f1e07-9c42-4a58-b0d1-72e845f3c916
-// last-edited: 2026-12-07
 
 package maintenance
 

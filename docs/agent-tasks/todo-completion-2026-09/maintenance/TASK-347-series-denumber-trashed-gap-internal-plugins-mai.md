@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/maintenance/TASK-347-series-denumber-trashed-gap-internal-plugins-mai.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 61a95d4f-8852-54b6-829c-c15d8d89b0d9 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-347 — SERIES-DENUMBER-TRASHED-GAP — `internal/plugins/maintenance/series_denumber_op.go` (~L328, op `maint (TODO.md:2901)
 

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/finish_without_resuming_test.go
-// version: 1.0.1
 // guid: 4e9a2d17-6b3c-48f5-9a1e-c5d70b82f364
-// last-edited: 2026-11-09
 
 package registry
 

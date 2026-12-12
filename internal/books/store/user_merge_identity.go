@@ -1,7 +1,5 @@
 // file: internal/books/store/user_merge_identity.go
-// version: 0.1.0
 // guid: 8e3b6d14-7a92-4c05-b1f8-2d9c4a7e5b63
-// last-edited: 2026-11-21
 
 package store
 

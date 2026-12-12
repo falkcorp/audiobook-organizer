@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/clean/clean.go
-// version: 2.0.0
 // guid: af42c461-77e6-43a6-99c0-db11c31b5361
-// last-edited: 2026-11-10
 
 // Package clean is a well-formed module package: tasklint reports nothing.
 package clean

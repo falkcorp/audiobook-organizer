@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/series_denumber_review3_test.go
-// version: 1.0.1
 // guid: 3c8e1f72-5a09-4d46-b7e3-9d12a60c4f85
-// last-edited: 2026-11-18
 
 package maintenance
 

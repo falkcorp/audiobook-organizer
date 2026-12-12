@@ -1,7 +1,5 @@
 // file: internal/server/candidate_feedback_test.go
-// version: 1.0.1
 // guid: 2f919198-8b0e-41f4-886a-3bc7515e7ddb
-// last-edited: 2026-11-09
 
 package server
 

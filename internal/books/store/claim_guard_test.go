@@ -1,7 +1,5 @@
 // file: internal/books/store/claim_guard_test.go
-// version: 1.0.4
 // guid: ecd879ea-72b8-4adc-a3a5-5b0bfd525c33
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/dedup/engine_test.go
-// version: 2.12.3
 // guid: 2a7e4d91-c538-4f06-b1d3-9e8c5a6f0d72
-// last-edited: 2026-12-06
 
 package dedup
 

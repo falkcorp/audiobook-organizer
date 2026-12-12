@@ -1,7 +1,5 @@
 <!-- file: CI_INTEGRATION_COMPLETE.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8f7e6d5c-4b3a-2918-7e6f-5d4c3b2a1908 -->
-<!-- last-edited: 2026-01-26 -->
 
 # ✅ CI/CD E2E Integration Complete
 

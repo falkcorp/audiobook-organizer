@@ -1,7 +1,5 @@
 // file: internal/operations/registry/preview.go
-// version: 2.2.2
 // guid: 1d72f677-0951-40e4-9b15-cb9211c3e50a
-// last-edited: 2026-10-19
 
 package registry
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-3-ops-rollback.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a97b25e8-5056-4ae0-9420-e1eb4b58ceb5 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 3: ops, rollback and incremental delivery (lens OPS3)
 

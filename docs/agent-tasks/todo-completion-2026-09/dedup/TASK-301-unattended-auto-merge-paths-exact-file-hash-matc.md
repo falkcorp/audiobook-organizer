@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/dedup/TASK-301-unattended-auto-merge-paths-exact-file-hash-matc.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: c87b0753-6bb1-45c0-a73c-e02034d8c02a -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-301 — Unattended auto-merge paths (exact file-hash match, LLM high-confidence verdict) and several bulk/manual HTTP merge endpoints bypass MergeJournaled, so they write no reversal journal -- broader than the tracked MERGE-UNDO scope (DA-02)
 

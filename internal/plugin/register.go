@@ -1,6 +1,4 @@
 // file: internal/plugin/register.go
-// version: 1.1.2
-// last-edited: 2026-11-08
 
 package plugin
 

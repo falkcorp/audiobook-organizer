@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_bookfile_seg_test.go
-// version: 1.0.1
 // guid: 2e4f6a8c-b0d2-4e6f-8a0c-b2d4f6a8c0e2
-// last-edited: 2026-11-09
 
 // Tests for T020: AcoustIDSeg0..6 drop from Pebble book_file: stored values.
 //

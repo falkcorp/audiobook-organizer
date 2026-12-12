@@ -1,7 +1,5 @@
 // file: internal/books/store/dataloss_preserve_invariant_test.go
-// version: 1.1.2
 // guid: d3f4a5b6-7c8d-9e0f-1a2b-preserveinv001
-// last-edited: 2026-11-18
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g6_renew_test.go
-// version: 0.1.0
 // guid: b3a9e6d4-5c18-4f72-9d0b-27e8c41a6f35
-// last-edited: 2026-11-22
 
 package maintenance
 

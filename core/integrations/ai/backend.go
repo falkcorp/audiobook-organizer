@@ -1,7 +1,5 @@
 // file: core/integrations/ai/backend.go
-// version: 1.0.1
 // guid: 0c7d3f52-8e1b-4b9a-a6d4-2f5e9c1b7a08
-// last-edited: 2026-12-12
 
 package ai
 

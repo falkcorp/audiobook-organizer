@@ -1,7 +1,5 @@
 // file: internal/catalog/harvest.go
-// version: 1.9.1
 // guid: 7c2e4a90-1d6f-4b38-8e57-3a9b5c1f0d26
-// last-edited: 2026-11-09
 
 package catalog
 

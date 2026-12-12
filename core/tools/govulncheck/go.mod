@@ -1,7 +1,5 @@
 // file: core/tools/govulncheck/go.mod
-// version: 1.0.0
 // guid: c69f146a-c83d-4676-8fdb-2bd5485a5a81
-// last-edited: 2026-11-08
 
 // SC9's govulncheck (12 §12.3), pinned here and never run as @latest.
 // golang.org/x/vuln v1.9.0 was published 2026-10-11, past 13 §13.6's 14-day

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/activity_cancel_test.go
-// version: 1.1.2
 // guid: 5c48f1a9-2d76-4b03-8e91-6a3fd027b8ce
-// last-edited: 2026-11-09
 
 // Package handlers_test — the activity handlers' behaviour when the client
 // disconnects mid-scan.

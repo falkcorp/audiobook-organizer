@@ -1,7 +1,5 @@
 // file: internal/server/handlers/user_merge_permanent_test.go
-// version: 0.1.0
 // guid: 5e3d7e09-0bae-47d9-95a2-1397e6a42a7e
-// last-edited: 2026-11-21
 
 package handlers_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/perf-cleanup/TASK-05-retire-flatkey-shim.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1d5c8a3f-7e2b-49a1-bc06-8f3e2d1a9c47 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-05 — Retire flat-to-nested config compat shim (CONS-13/CFG-2-D)
 

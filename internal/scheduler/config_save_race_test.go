@@ -1,7 +1,5 @@
 // file: internal/scheduler/config_save_race_test.go
-// version: 1.0.0
 // guid: 9d3a6e48-1b27-4c85-b0f6-7a2e5c9d1f43
-// last-edited: 2026-11-21
 
 package scheduler
 

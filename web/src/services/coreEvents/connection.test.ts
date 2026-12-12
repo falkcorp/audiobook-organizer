@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/connection.test.ts
-// version: 0.1.0
 // guid: abfaab0a-1d57-4d7c-a9d7-87bb7322b276
-// last-edited: 2026-11-19
 
 import { ApiAuthRedirectError, isAuthRedirectError } from '@mediacore/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

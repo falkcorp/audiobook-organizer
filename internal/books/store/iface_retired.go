@@ -1,7 +1,5 @@
 // file: internal/books/store/iface_retired.go
-// version: 1.4.4
 // guid: 4d6b0c1e-8f3a-4b57-9e21-6a7c52d9f0b3
-// last-edited: 2026-11-09
 
 package store
 

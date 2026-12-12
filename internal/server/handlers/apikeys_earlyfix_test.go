@@ -1,7 +1,5 @@
 // file: internal/server/handlers/apikeys_earlyfix_test.go
-// version: 1.0.1
 // guid: 36700d48-c983-4568-a301-abd5f8a675a7
-// last-edited: 2026-11-09
 
 package handlers_test
 

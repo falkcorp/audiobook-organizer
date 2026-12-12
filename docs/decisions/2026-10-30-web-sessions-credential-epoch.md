@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-web-sessions-credential-epoch.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3803caa0-febe-4a7b-8dfa-dfb33f917ddc -->
-<!-- last-edited: 2026-10-30 -->
 
 # Web sessions end on a credential change (CredentialEpoch)
 

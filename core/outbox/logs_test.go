@@ -1,7 +1,5 @@
 // file: core/outbox/logs_test.go
-// version: 1.0.6
 // guid: 7f507577-1d8d-4031-8266-e190b04b52d9
-// last-edited: 2026-12-12
 
 package outbox_test
 

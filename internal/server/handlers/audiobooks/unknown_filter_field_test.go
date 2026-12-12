@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/unknown_filter_field_test.go
-// version: 1.1.0
 // guid: 13ea27a2-ccad-49a7-a164-0bc1ca711898
-// last-edited: 2026-08-14
 
 package audiobookshandler_test
 

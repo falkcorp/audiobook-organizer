@@ -1,7 +1,5 @@
 // file: internal/server/library_list_allowance_test.go
-// version: 1.0.0
 // guid: 6c0f6b0e-2f4b-4a53-9d0e-5a3f1c7d8e21
-// last-edited: 2026-10-10
 
 package server
 

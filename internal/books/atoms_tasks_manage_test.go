@@ -1,7 +1,5 @@
 // file: internal/books/atoms_tasks_manage_test.go
-// version: 1.0.0
 // guid: 5b1e84a2-9d37-4c60-8f12-3a7c0e6d9b45
-// last-edited: 2026-11-28
 
 package books
 

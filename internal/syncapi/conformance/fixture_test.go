@@ -1,7 +1,5 @@
 // file: internal/syncapi/conformance/fixture_test.go
-// version: 1.0.0
 // guid: 87d50c9b-de02-4056-a02f-bca4ac398e19
-// last-edited: 2026-07-29
 
 package conformance
 

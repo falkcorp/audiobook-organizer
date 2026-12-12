@@ -1,7 +1,5 @@
 // file: core/integrations/notify/notifytest/suite.go
-// version: 1.0.1
 // guid: b18d3f64-9e27-4a50-8c71-d4a6e0f2b936
-// last-edited: 2026-11-13
 
 package notifytest
 

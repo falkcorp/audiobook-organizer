@@ -1,7 +1,5 @@
 // file: web/src/utils/formatPath.ts
-// version: 1.0.1
 // guid: 5d9a2c84-7e61-4f30-b8a2-0c6f1e9d4a72
-// last-edited: 2026-08-22
 
 // Path abbreviation for the UI: replace known library roots with literal
 // $(var) tokens so paths render short. Mirrors the backend rules in

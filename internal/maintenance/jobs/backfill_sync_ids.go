@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/backfill_sync_ids.go
-// version: 1.3.2
 // guid: 85ae5c94-d001-49d9-9f65-97f73f32522b
-// last-edited: 2026-12-07
 
 package jobs
 

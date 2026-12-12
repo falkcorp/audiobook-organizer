@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-12-dispositions.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 33fd8ca6-7660-46e8-9dce-58e8d85e7599 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Final verification (round 12) — dispositions
 

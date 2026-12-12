@@ -1,7 +1,5 @@
 <!-- file: docs/CODING_STANDARDS.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: c1d2e3f4-a5b6-7c8d-9e0f-1a2b3c4d5e6f -->
-<!-- last-edited: 2026-08-11 -->
 
 # Coding Standards for Refactoring Task
 
@@ -19,9 +17,7 @@ used in this project.
 ---
 
 <!-- file: .github/instructions/go.instructions.md -->
-<!-- version: 1.6.1 -->
 <!-- guid: 4f5a6b7c-8d9e-0f1a-2b3c-4d5e6f7a8b9c -->
-<!-- last-edited: 2026-01-19 -->
 <!-- DO NOT EDIT: This file is managed centrally in ghcommon repository -->
 <!-- To update: Create an issue/PR in jdfalk/ghcommon -->
 

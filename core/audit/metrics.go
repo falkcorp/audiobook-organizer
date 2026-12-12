@@ -1,7 +1,5 @@
 // file: core/audit/metrics.go
-// version: 1.0.1
 // guid: ffb1852e-0096-4611-a141-42810be96120
-// last-edited: 2026-12-12
 
 package audit
 

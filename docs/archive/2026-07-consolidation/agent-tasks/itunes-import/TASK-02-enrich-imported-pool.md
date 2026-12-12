@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/itunes-import/TASK-02-enrich-imported-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c9c4e7fd-2e8c-41fc-b0c0-c1416c732d56 -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-02 — Parallelize enrichImportedBooks metadata fetch with a bounded pool preserving the rate-limit circuit-breaker (CONC-11)
 

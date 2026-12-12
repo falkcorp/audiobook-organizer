@@ -1,7 +1,5 @@
 // file: internal/server/activity_handlers_test.go
-// version: 5.3.4
 // guid: d4e5f6a7-b8c9-0123-defa-234567890123
-// last-edited: 2026-11-09
 
 // Updated for Phase 2 handler extraction: tests now use handlers.ActivityHandler
 // directly instead of *Server methods.

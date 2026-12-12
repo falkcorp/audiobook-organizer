@@ -1,7 +1,5 @@
 // file: internal/repairs/after_apply_test.go
-// version: 1.0.0
 // guid: c0f93abf-8fab-422f-955f-91be26e92bba
-// last-edited: 2026-10-06
 
 package repairs
 

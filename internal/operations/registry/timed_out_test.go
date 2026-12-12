@@ -1,7 +1,5 @@
 // file: internal/operations/registry/timed_out_test.go
-// version: 1.2.4
 // guid: 8e03d337-8646-492e-96f0-499394e74e8a
-// last-edited: 2026-11-09
 
 package registry_test
 

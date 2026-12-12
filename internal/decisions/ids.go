@@ -1,7 +1,5 @@
 // file: internal/decisions/ids.go
-// version: 1.0.0
 // guid: 2d94b7e0-6c1a-4f38-95a3-e80b17d4c652
-// last-edited: 2026-10-21
 
 package decisions
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/credits_backfill_native.go
-// version: 0.1.0
 // guid: 4a859adc-3ab0-424a-9df6-f786768b55bb
-// last-edited: 2026-11-20
 
 package maintenance
 

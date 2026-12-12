@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/bucket.go
-// version: 1.1.0
 // guid: 9a558073-47dd-4119-bd3a-734824d03325
-// last-edited: 2026-11-11
 
 package providerhttp
 

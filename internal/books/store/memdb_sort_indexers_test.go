@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_sort_indexers_test.go
-// version: 1.3.1
 // guid: 2c8a6f31-9b07-4de5-a142-70e3d95cb864
-// last-edited: 2026-11-09
 //
 // Tests for the sorted secondary indexes.
 //

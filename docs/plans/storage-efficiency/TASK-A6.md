@@ -1,7 +1,5 @@
 <!-- file: docs/plans/storage-efficiency/TASK-A6.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: e6e114c8-759a-4c70-ba14-a4a5628796af -->
-<!-- last-edited: 2026-10-03 -->
 
 # TASK-A6: Progress-log throttle
 

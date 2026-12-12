@@ -1,7 +1,5 @@
 // file: core/kernel/identity_holders.go
-// version: 0.1.0
 // guid: ee757dc5-1cd5-4baa-a38e-064911732c4a
-// last-edited: 2026-11-20
 
 package kernel
 

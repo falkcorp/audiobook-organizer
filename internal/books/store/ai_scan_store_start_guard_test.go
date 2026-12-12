@@ -1,7 +1,5 @@
 // file: internal/books/store/ai_scan_store_start_guard_test.go
-// version: 1.0.2
 // guid: 7d2a9e41-3b85-4c60-bf17-9e4a1c6d8f23
-// last-edited: 2026-11-09
 
 package store
 

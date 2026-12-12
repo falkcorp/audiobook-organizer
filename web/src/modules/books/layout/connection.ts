@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/connection.ts
-// version: 0.1.0
 // guid: 5c2f8a47-1d63-4e90-b7a4-e9d1c3f60b28
-// last-edited: 2026-11-21
 
 import type { ConnectionFeed, ConnectionState } from '../../../components/layout/TopBarFrame';
 import { getEventStream, type StreamStatus } from '../../../services/coreEvents';

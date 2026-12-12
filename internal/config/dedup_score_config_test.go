@@ -1,7 +1,5 @@
 // file: internal/config/dedup_score_config_test.go
-// version: 1.0.0
 // guid: 3f8b2c71-9d4e-4a56-b1c0-7e2d5f6a8b9c
-// last-edited: 2026-09-02
 
 package config
 

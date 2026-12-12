@@ -1,7 +1,5 @@
 // file: internal/books/store/abs_library_filter.go
-// version: 1.1.1
 // guid: b7e8dfea-f143-4f43-86c6-b41fa3542dec
-// last-edited: 2026-11-09
 
 package store
 

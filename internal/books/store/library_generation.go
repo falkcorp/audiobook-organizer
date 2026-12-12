@@ -1,7 +1,5 @@
 // file: internal/books/store/library_generation.go
-// version: 1.1.1
 // guid: 9696c574-1445-4078-a549-20dc2b5f8095
-// last-edited: 2026-11-09
 
 package store
 

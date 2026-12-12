@@ -1,7 +1,5 @@
 // file: core/internal/executor/planrow.go
-// version: 0.1.0
 // guid: 4d9a2e61-0b73-4c58-9f1e-8a3c6d2b7e05
-// last-edited: 2026-11-28
 
 package executor
 

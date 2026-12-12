@@ -1,7 +1,5 @@
 // file: core/kernel/promise32_boot_test.go
-// version: 0.1.2
 // guid: c3a85e17-4b9d-4f20-8e61-72d0b9f4a5c8
-// last-edited: 2026-12-07
 
 package kernel
 

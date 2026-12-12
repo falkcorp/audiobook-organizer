@@ -1,7 +1,5 @@
 // file: web/src/components/system/ManualFixesCard.test.tsx
-// version: 1.0.0
 // guid: 43037c93-762f-4d99-9ae8-f7373f5c49fe
-// last-edited: 2026-09-19
 
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

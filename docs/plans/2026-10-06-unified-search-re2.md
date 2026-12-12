@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-06-unified-search-re2.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 3f6c2a9e-7d41-4b8a-9e05-c1d8f2b7a64e -->
-<!-- last-edited: 2026-10-06 -->
 
 # Unified search grammar (RE2) — Library search bar + Review Title filter
 

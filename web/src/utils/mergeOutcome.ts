@@ -1,7 +1,5 @@
 // file: web/src/utils/mergeOutcome.ts
-// version: 1.0.0
 // guid: 1e6b4d92-8a37-4c05-b9f1-3d7a2c5e0f84
-// last-edited: 2026-10-26
 
 /** A loser the merge left alone, and why (BookMergeOpResult.skipped). */
 export interface SkippedMergeLoser {

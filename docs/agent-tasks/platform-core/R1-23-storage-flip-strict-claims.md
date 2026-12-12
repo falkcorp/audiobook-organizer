@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-23-storage-flip-strict-claims.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 74651b7f-033f-42d7-b873-4ecf3f078896 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-23 — Storage flip: core opens the one Pebble store, books reaches its families only through strict claims on storage.LegacyRange, the storage files re-home into core, the first-boot checkpoint, LegacyCap fixed, books.Module()
 

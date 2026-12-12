@@ -1,7 +1,5 @@
 // file: core/config/schema_test.go
-// version: 1.0.0
 // guid: 98e8ff97-c46c-401e-9ff4-256bdd4ca770
-// last-edited: 2026-11-10
 
 package config_test
 

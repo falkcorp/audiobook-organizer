@@ -1,7 +1,5 @@
 // file: core/internal/statefs/statefs.go
-// version: 1.0.1
 // guid: 1089300d-225c-4ffd-861d-6d728bb11303
-// last-edited: 2026-11-19
 
 // Package statefs is the labelled state-directory filesystem (05-storage
 // §5S.3.16, COR10-7): the way core's boot writers that are not Pebble's and

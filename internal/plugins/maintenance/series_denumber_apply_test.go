@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/series_denumber_apply_test.go
-// version: 4.2.2
 // guid: 4c93e07a-1d62-4b8e-a5f3-90b7c1de2846
-// last-edited: 2026-11-18
 
 package maintenance
 

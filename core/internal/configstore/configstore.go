@@ -1,7 +1,5 @@
 // file: core/internal/configstore/configstore.go
-// version: 1.0.0
 // guid: 3ecdf108-c136-4a1d-aaff-deaea66fcd45
-// last-edited: 2026-11-10
 
 // Package configstore is core's one config.OverrideStore, over the keyspace
 // c/config/, and the kernel's config.Committer (05-config §1.3.3, R4-1): one

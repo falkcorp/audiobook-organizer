@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_id_repair_head_test.go
-// version: 1.0.0
 // guid: ee0776e6-8509-4f85-b17d-1a96de04801c
-// last-edited: 2026-12-07
 
 package maintenance
 

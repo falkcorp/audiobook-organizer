@@ -1,7 +1,5 @@
 // file: internal/server/metadata_candidate_retitle_keeps_test.go
-// version: 1.0.0
 // guid: 0b7e4d92-6a13-4c58-9f20-3d1a8e5c7b64
-// last-edited: 2026-11-29
 
 package server
 

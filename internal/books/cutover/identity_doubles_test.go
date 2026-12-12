@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_doubles_test.go
-// version: 1.0.0
 // guid: 17a3e05d-266c-4355-930b-9b2f6f7f28c8
-// last-edited: 2026-11-12
 
 package cutover
 

@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/routes.go
-// version: 1.2.0
 // guid: 09a80470-a31f-483b-b8b4-790a460cd0cb
-// last-edited: 2026-12-06
 
 // Package taskhttp is the native HTTP surface of core's tasks subsystem:
 // the routes of 05-tasks 5T.3.10 under /api/core/v1/tasks, a re-implementation

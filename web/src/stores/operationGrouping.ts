@@ -1,7 +1,5 @@
 // file: web/src/stores/operationGrouping.ts
-// version: 1.3.2
 // guid: 8c4a1f37-2b95-4e60-9d13-6a7fb2e08c54
-// last-edited: 2026-12-12
 
 // Moved to @mediacore/shell (F9-05), typed over a structural row so ActiveOperation still fits;
 // this path re-exports it until F9-03 repoints the importers.

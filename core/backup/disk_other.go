@@ -1,7 +1,5 @@
 // file: core/backup/disk_other.go
-// version: 1.0.0
 // guid: 0f3d9b57-8a64-4e12-b7c1-5d2a6e08f9a4
-// last-edited: 2026-11-12
 
 //go:build !unix
 

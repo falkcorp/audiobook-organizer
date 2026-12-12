@@ -1,7 +1,5 @@
 <!-- file: docs/diagnostics/2026-08-24-scan-adds-no-new-books-root-cause.md -->
-<!-- version: 4.0.0 -->
 <!-- guid: 60ab5a31-b0bf-4055-985b-a4b16604e8a6 -->
-<!-- last-edited: 2026-08-24 -->
 
 # Why your new books never appear
 

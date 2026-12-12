@@ -1,7 +1,5 @@
 // file: core/health/sysinfo/host_linux.go
-// version: 1.0.0
 // guid: 97227563-872a-4c9c-998e-28af2e5248e4
-// last-edited: 2026-11-13
 
 //go:build linux
 

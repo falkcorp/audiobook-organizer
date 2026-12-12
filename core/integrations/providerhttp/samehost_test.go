@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/samehost_test.go
-// version: 1.0.0
 // guid: 47864b19-e16f-4031-861c-4e119e643363
-// last-edited: 2026-11-11
 
 package providerhttp_test
 

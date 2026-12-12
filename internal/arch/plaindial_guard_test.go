@@ -1,7 +1,5 @@
 // file: internal/arch/plaindial_guard_test.go
-// version: 1.0.0
 // guid: 5b1e7c83-2d49-4f60-9a1c-e8d3b07f4a26
-// last-edited: 2026-11-19
 
 package arch
 

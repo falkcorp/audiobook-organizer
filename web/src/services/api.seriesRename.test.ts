@@ -1,7 +1,5 @@
 // file: web/src/services/api.seriesRename.test.ts
-// version: 1.3.0
 // guid: 3c8f1e2a-7b54-4d19-9a6e-5f0c2d8b1a47
-// last-edited: 2026-12-06
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renameSeries, SERIES_RENAME_WAIT_MS, undoSeriesRename, updateSeriesName } from './api';

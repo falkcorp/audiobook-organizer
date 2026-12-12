@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_window_containment_test.go
-// version: 1.0.2
 // guid: 8f3c6a20-5d1e-4b97-a2c4-0e9b7d1f5a63
-// last-edited: 2026-11-09
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/auth/invalidation_test.go
-// version: 0.1.0
 // guid: 1c7f5a28-94e3-4b06-a2d9-e58b03c6f714
-// last-edited: 2026-11-21
 
 package auth_test
 

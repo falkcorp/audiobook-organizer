@@ -1,7 +1,5 @@
 // file: internal/deluge/protected_paths_symlink_test.go
-// version: 1.1.0
 // guid: 3b7e9d41-5c28-4f60-a1d3-8e4f2b6c9a05
-// last-edited: 2026-10-30
 
 package deluge
 

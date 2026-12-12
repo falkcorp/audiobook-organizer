@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/library-ui/TASK-01-ollama-download-link.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: db42ee14-f56c-4b9f-94ed-ee8bcad97a38 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-01 — "Download latest Ollama" deep-link on Settings embeddings section (EMB-UI-1)
 

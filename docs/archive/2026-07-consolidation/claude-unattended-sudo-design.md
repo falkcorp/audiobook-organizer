@@ -1,5 +1,4 @@
 <!-- file: docs/claude-unattended-sudo-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4a8c2d10-7e1f-4b2a-9c8d-1f3e5a6b7c8d -->
 
 # Running Claude Code Unattended on Linux with Gated Sudo

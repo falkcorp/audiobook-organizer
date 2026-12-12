@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_ops_v2_wait.go
-// version: 1.0.1
 // guid: f896f9fc-6ce7-4739-91a5-c1a750a0b265
-// last-edited: 2026-11-09
 
 // The waiting-deps status index for opv2 operation rows.
 //

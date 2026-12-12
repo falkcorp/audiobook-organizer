@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_hash_copy_alias_test.go
-// version: 1.0.0
 // guid: 8d1f3a56-2e97-4c04-b6a8-f09e5d7c1b32
-// last-edited: 2026-10-21
 
 //go:build linux || darwin
 

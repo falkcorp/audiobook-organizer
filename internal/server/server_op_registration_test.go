@@ -1,7 +1,5 @@
 // file: internal/server/server_op_registration_test.go
-// version: 1.1.2
 // guid: 7f2a4c81-9d63-4e05-b8a7-1c30e95d6f24
-// last-edited: 2026-12-07
 
 // Regression test for the RootDir op-registration gate.
 //

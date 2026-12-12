@@ -1,7 +1,5 @@
 // file: core/auth/offline_reset.go
-// version: 0.1.0
 // guid: c4a81e07-2d5b-4f93-9a6e-0b7d3c5e1f28
-// last-edited: 2026-11-21
 
 package auth
 

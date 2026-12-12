@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-06-books-identity-cutover-m3-preflight.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: f0c9fb51-61bc-4527-b59b-90c09a73f0ed -->
-<!-- last-edited: 2026-11-05 -->
 
 # F4-06 — Books' identity step M3, built dark: users, OAuth identities, the invite allow-list, keys and roles through the importers with every ID kept, the atom mapping and the ambient rule, the read-only cutover preflight, `storage cutover-blockers list|fix|delete`, merge journals rewritten
 

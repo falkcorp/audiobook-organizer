@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-3-modules-build.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 197f3024-0047-4d39-b1ab-8a3442c33cb2 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 3: Go modules, dependencies and build (MOD3)
 

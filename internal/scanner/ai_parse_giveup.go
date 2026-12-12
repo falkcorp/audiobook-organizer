@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_parse_giveup.go
-// version: 1.0.0
 // guid: 3c7e9a51-4d2b-4f86-b1a0-8e5d2c6f7a14
-// last-edited: 2026-09-13
 
 package scanner
 

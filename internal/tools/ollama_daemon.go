@@ -1,7 +1,5 @@
 // file: internal/tools/ollama_daemon.go
-// version: 1.0.2
 // guid: f2a3b4c5-d6e7-8901-fabc-901234567890
-// last-edited: 2026-09-02
 
 package tools
 

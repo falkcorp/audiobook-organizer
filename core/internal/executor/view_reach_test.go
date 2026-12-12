@@ -1,7 +1,5 @@
 // file: core/internal/executor/view_reach_test.go
-// version: 1.0.0
 // guid: 2e8b6f14-93a7-4d5c-8c01-7f4a1d9e6b82
-// last-edited: 2026-11-28
 
 package executor
 

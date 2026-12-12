@@ -1,7 +1,5 @@
 // file: core/kernel/identity_p5_test.go
-// version: 0.1.0
 // guid: c2e9a7d4-5b18-4f03-9a6e-71d4b08e3c25
-// last-edited: 2026-11-21
 
 package kernel
 

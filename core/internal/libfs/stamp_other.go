@@ -1,7 +1,5 @@
 // file: core/internal/libfs/stamp_other.go
-// version: 1.0.0
 // guid: 1ca313ca-6f1e-42ed-81a1-9046d035cfd5
-// last-edited: 2026-11-12
 
 //go:build !unix
 

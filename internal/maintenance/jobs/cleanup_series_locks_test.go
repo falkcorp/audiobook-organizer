@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/cleanup_series_locks_test.go
-// version: 1.0.0
 // guid: 8a52882a-d496-49d1-867a-f2eccb43d436
-// last-edited: 2026-11-18
 
 package jobs
 

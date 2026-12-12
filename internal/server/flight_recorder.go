@@ -1,7 +1,5 @@
 // file: internal/server/flight_recorder.go
-// version: 1.0.7
 // guid: c64f779e-5ec5-46b3-8883-8d6f1b56bec9
-// last-edited: 2026-11-08
 
 package server
 

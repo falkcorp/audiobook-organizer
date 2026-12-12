@@ -1,7 +1,5 @@
 // file: core/internal/executor/fold_view.go
-// version: 0.1.0
 // guid: 7c0d2f4e-5b1a-4e8d-9a63-2f1b8c47d905
-// last-edited: 2026-11-22
 
 package executor
 

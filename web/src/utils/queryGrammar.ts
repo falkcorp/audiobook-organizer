@@ -1,7 +1,5 @@
 // file: web/src/utils/queryGrammar.ts
-// version: 1.1.0
 // guid: 8e5b2d17-4c9a-4f36-b1e8-0d7a3c6f9e24
-// last-edited: 2026-10-18
 
 /**
  * The ONE search value grammar shared by the Library search bar and the

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repair_merged_user_state_head_test.go
-// version: 1.0.0
 // guid: 8e40a41f-4ae4-4004-9228-dbb7f2cee8c4
-// last-edited: 2026-12-07
 
 // Moves user state stranded under merged-away books onto their survivors.
 //

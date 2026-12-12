@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F9-03-prep-pages.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 6b3f8d12-a094-4c75-8e21-5d7c0a9e3f48 -->
-<!-- last-edited: 2026-11-22 -->
 
 # F9-03 prep: Users, Setup and Settings slots (seams for F9-03)
 

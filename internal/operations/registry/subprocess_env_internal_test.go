@@ -1,7 +1,5 @@
 // file: internal/operations/registry/subprocess_env_internal_test.go
-// version: 1.1.1
 // guid: 7c1d9e42-5a3b-4f68-b0e7-2d4a6c8e1f35
-// last-edited: 2026-11-08
 
 package registry
 

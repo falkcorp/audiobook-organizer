@@ -1,7 +1,5 @@
 // file: internal/audioutil/mediainfo_test.go
-// version: 1.0.1
 // guid: 98daa3c4-1532-4a6d-870b-49e528645a14
-// last-edited: 2026-10-12
 
 package audioutil
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/series_getter_conformance_test.go
-// version: 1.1.1
 // guid: 9a4c72e1-3f68-4d20-8b95-6c07e3d1a4f8
-// last-edited: 2026-11-09
 
 package store
 

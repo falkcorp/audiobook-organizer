@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R0-04-sessions-list-without-token.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 648e9591-d8d7-4347-a426-28fd4281ad1e -->
-<!-- last-edited: 2026-11-05 -->
 
 # R0-04 — Early fix 1: the sessions list returns a view without the bearer token and revokes by a derived handle
 

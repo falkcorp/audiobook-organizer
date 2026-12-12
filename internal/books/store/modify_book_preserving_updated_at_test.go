@@ -1,7 +1,5 @@
 // file: internal/books/store/modify_book_preserving_updated_at_test.go
-// version: 1.0.0
 // guid: c3a96f02-71d8-4b5e-8e40-5f1b2d7a9c68
-// last-edited: 2026-12-02
 
 package store
 

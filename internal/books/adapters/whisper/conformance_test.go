@@ -1,7 +1,5 @@
 // file: internal/books/adapters/whisper/conformance_test.go
-// version: 0.1.0
 // guid: 0b6b06b0-6a5f-4a57-9d2c-3f1c2f6c0d3e
-// last-edited: 2026-11-21
 
 package whisper
 

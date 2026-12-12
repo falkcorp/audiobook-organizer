@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/reconcile_head_test.go
-// version: 1.0.0
 // guid: 18102a15-3a2e-4090-8ba5-572c102cb446
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-29-transcription-needs-runtime-match-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 8e2b4d71-6c0a-4f93-b5d8-1a7c3e9f2046 -->
-<!-- last-edited: 2026-10-29 -->
 
 # A short piece of a long book can no longer pass as the whole book
 

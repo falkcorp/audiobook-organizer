@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_harness_keyexpiry_test.go
-// version: 0.1.0
 // guid: 5d0e7b34-9a62-4f1c-8c57-2b6f3a91e4d8
-// last-edited: 2026-11-22
 
 package cutover_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F3-06-books-config-cutover-m2-rename-table.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: a42617df-0a4d-49ef-a19d-48538878932a -->
-<!-- last-edited: 2026-11-11 -->
 
 # F3-06 — Books' config-and-secrets step M2, built dark in `internal/books/cutover`: the generated rename table and its golden, HEAD's frozen `Config`, codec and cipher, M2a and M2b, HEAD's key guard; the M7 and M8 books step definitions
 

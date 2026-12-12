@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: .github/scripts/check-rc-ordinal.sh
-# version: 2.0.0
 # guid: 49d5c680-8da1-44d4-907f-f3394d52c900
-# last-edited: 2026-08-29
 #
 # Counts how many -rc.N prerelease tags exist for a given base version in a
 # `gh release list --json tagName,isPrerelease` JSON payload and REPORTS

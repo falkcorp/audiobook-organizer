@@ -1,7 +1,5 @@
 // file: web/src/services/api.cachedReviewResults.test.ts
-// version: 1.2.0
 // guid: c3b7a114-67a4-4458-9425-4f872c5160a4
-// last-edited: 2026-10-19
 //
 // getCachedReviewResults is the lane's detail fetch: it sends the ids of the
 // books it wants and nothing else. The listing's paging (all, limit, offset)

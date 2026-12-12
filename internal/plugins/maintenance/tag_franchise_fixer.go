@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/tag_franchise_fixer.go
-// version: 1.3.1
 // guid: 8c8a3b12-5d98-45d2-9751-c25bf96df34e
-// last-edited: 2026-12-07
 
 package maintenance
 

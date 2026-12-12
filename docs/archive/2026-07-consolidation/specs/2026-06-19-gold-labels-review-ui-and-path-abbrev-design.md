@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-06-19-gold-labels-review-ui-and-path-abbrev-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3c8e1d57-9a42-4b6f-bd03-7e15a9c2f640 -->
-<!-- last-edited: 2026-06-19 -->
 
 # Gold Labels Review UI + Path Abbreviation — Design
 

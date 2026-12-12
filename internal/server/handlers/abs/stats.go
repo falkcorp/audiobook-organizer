@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/stats.go
-// version: 1.0.1
 // guid: a71e5c04-3d68-4b29-85f0-c26d914b7e38
-// last-edited: 2026-08-22
 
 package abs
 

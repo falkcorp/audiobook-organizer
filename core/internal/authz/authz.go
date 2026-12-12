@@ -1,7 +1,5 @@
 // file: core/internal/authz/authz.go
-// version: 1.0.2
 // guid: 9ab14091-8ae1-439c-ad61-28782f1e547d
-// last-edited: 2026-11-10
 
 // Package authz is the implementation of rbac's Checker (05-rbac §3, layer
 // L4): the compiled checker the kernel injects as rbac.Deps.Compile, and the

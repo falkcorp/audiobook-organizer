@@ -1,7 +1,5 @@
 // file: web/src/utils/followOperation.ts
-// version: 1.0.0
 // guid: 5d2a8f94-1c36-4e70-b8a5-7f0e3c9d6b12
-// last-edited: 2026-10-26
 
 import { isAbortError } from './apiFetch';
 

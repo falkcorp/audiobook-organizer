@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-02-core-auth-store-service-middleware.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 17675dfd-c1d9-454e-bb6e-545401beffad -->
-<!-- last-edited: 2026-11-05 -->
 
 # F4-02 — Core auth, dark: `auth.Store` native over `c/auth/`, `auth.Importer`, `authtest`, `Service.Middleware` (stage 12), hashed sessions and one-time tokens, `mck_` keys with `abk_` verification, throttle, bootstrap, `AuthCompat`, `auth/password`; the five ported early-fix property tests
 

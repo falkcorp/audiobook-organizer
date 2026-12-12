@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/search/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0ddc804f-3066-44ec-a3c4-639bef79a61a -->
-<!-- last-edited: 2026-08-21 -->
 
 # Orchestration — search workstream (todo-completion)
 

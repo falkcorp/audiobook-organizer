@@ -1,7 +1,5 @@
 // file: internal/server/handlers/repairs/handler_test.go
-// version: 1.10.4
 // guid: 8e3f6b21-7c94-4a0d-9b52-2d1a8e5c7f36
-// last-edited: 2026-12-07
 
 package repairs
 

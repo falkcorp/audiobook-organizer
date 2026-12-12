@@ -1,7 +1,5 @@
 // file: internal/server/candidate_refetch.go
-// version: 1.3.2
 // guid: 09c23622-3fae-4104-8edc-2fe8860f40fd
-// last-edited: 2026-12-06
 
 package server
 

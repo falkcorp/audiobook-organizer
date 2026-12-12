@@ -1,7 +1,5 @@
 // file: internal/server/identity_invite_gone_test.go
-// version: 0.1.0
 // guid: 8a4e6c13-2f95-4d70-b3e1-6c0d9a7f5b28
-// last-edited: 2026-11-22
 
 package server
 

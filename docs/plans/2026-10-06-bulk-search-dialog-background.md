@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-06-bulk-search-dialog-background.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 4b3781e3-29aa-4ada-bf28-1e12e9bdfdaf -->
-<!-- last-edited: 2026-10-06 -->
 
 # Bulk Search Metadata dialog: stage picks per book, apply all on close, in the background
 

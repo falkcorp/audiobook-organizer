@@ -1,7 +1,5 @@
 // file: core/integrations/dial_test.go
-// version: 1.1.0
 // guid: 8c41d7e3-02fa-4b69-b5d1-6a9e307c4f18
-// last-edited: 2026-11-19
 
 package integrations_test
 

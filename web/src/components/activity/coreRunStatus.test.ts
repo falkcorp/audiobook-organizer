@@ -1,7 +1,5 @@
 // file: web/src/components/activity/coreRunStatus.test.ts
-// version: 0.1.0
 // guid: a82e9d7f-bc4d-483d-b3b7-8d32147f2898
-// last-edited: 2026-11-22
 
 import { describe, expect, it } from 'vitest';
 import { TASK_RUN_STATES, type TaskRunWire } from '@mediacore/shell';

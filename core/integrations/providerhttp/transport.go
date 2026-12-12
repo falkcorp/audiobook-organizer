@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/transport.go
-// version: 1.4.0
 // guid: 251805ba-baff-4a97-b673-26771486637d
-// last-edited: 2026-11-19
 
 package providerhttp
 

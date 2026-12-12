@@ -1,7 +1,5 @@
 // file: core/outbox/purge_committed_test.go
-// version: 1.0.1
 // guid: 0d6a4f0e-2b67-4a35-9f3e-6c1f8b7a42d1
-// last-edited: 2026-11-19
 
 package outbox_test
 

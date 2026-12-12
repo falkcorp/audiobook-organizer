@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_versions_manual_test.go
-// version: 1.0.0
 // guid: 0b7e4d92-5a13-4f68-8c20-d94e1a6b3f57
-// last-edited: 2026-10-22
 
 package maintenance
 

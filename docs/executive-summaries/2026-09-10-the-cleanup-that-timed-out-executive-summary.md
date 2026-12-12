@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-10-the-cleanup-that-timed-out-executive-summary.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 5e7d1c2a-9b48-4f03-8a6e-2c1f7d9b4e60 -->
-<!-- last-edited: 2026-09-10 -->
 
 # The cleanup that timed out, and the database it never cleaned
 

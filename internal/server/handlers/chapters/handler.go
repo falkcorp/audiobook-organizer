@@ -1,7 +1,5 @@
 // file: internal/server/handlers/chapters/handler.go
-// version: 1.0.0
 // guid: c92d4f08-7a31-4e5b-b6d0-3e18a5f7c249
-// last-edited: 2026-12-03
 
 // Package chaptershandler serves the chapter review queue: books whose chapters
 // are only the per-file fallback, whose embedded markers are not chapters, or

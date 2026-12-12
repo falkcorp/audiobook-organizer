@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/ms_duration_test.go
-// version: 1.0.0
 // guid: 5e2c8a91-3b47-4d06-8f1a-9c73e4b28d50
-// last-edited: 2026-09-21
 
 package maintenance
 

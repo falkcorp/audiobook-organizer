@@ -1,7 +1,5 @@
 // file: internal/books/logging_test.go
-// version: 1.5.0
 // guid: 5d21b7e8-3f64-4a09-9c1e-7b02e4a86d35
-// last-edited: 2026-12-06
 
 package books
 

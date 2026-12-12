@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/docs/TASK-059-close-out-the-2026-05-01-re-audit-block-test-2-d.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 67832852-7ae9-4a9b-ab9c-5babacc72c57 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-059 — Close out the 2026-05-01 re-audit block (TEST-2/DEP-1/DEAD-1/CTX-4/LOG-5/R-9/R-10) (TODO.md L10706)
 

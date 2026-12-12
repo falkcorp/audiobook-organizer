@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-15-composition-root-books-module.md -->
-<!-- version: 1.1.7 -->
 <!-- guid: 3f22576e-6cf0-4db5-afca-5c9f763dca9c -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-15 — Composition root: ABO's main becomes app.New(ctx, opts, books.Module(store)) with internal/books, the atom table, MountLegacy(LegacyAuthGin), lifecycle and listeners, the 25 s shutdown budget, app.InstallProcessDefaults and the App's private registry, R1Values
 

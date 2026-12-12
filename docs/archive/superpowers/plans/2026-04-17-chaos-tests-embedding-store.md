@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/plans/2026-04-17-chaos-tests-embedding-store.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 844cc2fc-bbb9-4361-829e-3d828649ab9b -->
-<!-- last-edited: 2026-04-16 -->
 
 # 4.6: Chaos Tests for Embedding Store Under Shutdown — Implementation Plan
 

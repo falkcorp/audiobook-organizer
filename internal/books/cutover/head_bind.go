@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_bind.go
-// version: 1.0.0
 // guid: eb852def-4850-4a03-bc91-f4d78e6e85f8
-// last-edited: 2026-11-11
 
 // FROZEN COPY of HEAD (748fd787a) env binding list; read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 

@@ -1,7 +1,5 @@
 // file: core/internal/sse/broker.go
-// version: 1.2.1
 // guid: 9889a9af-4387-41da-9d7a-db513446cc95
-// last-edited: 2026-12-12
 
 // Package sse is the engine under core's realtime hub (05-realtime §3, §4.2,
 // §4.3, §4.5, §7): a numbered ring for Last-Event-ID resume, one bounded queue

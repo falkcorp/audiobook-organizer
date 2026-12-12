@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-copy-organize-sync-identity.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d0b199d2-7f37-4783-a6be-d621cae563c4 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Copy-organize carries the listener's sync identity and progress
 

@@ -1,7 +1,5 @@
 <!-- file: docs/ci/woodpecker.md -->
-<!-- version: 2.2.0 -->
 <!-- guid: 2c8e5a14-9b3d-4f07-8e61-a4d0c7b2f913 -->
-<!-- last-edited: 2026-12-05 -->
 
 # Woodpecker CI: install runbook
 

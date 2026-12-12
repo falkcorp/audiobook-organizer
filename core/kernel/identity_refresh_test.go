@@ -1,7 +1,5 @@
 // file: core/kernel/identity_refresh_test.go
-// version: 0.1.0
 // guid: 5c0d7a39-e214-4f68-b3a1-9d86f2e50c47
-// last-edited: 2026-11-21
 
 package kernel
 

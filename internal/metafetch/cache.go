@@ -1,7 +1,5 @@
 // file: internal/metafetch/cache.go
-// version: 1.43.1
 // guid: a4f33a2e-3b4d-4306-bdce-476758e39120
-// last-edited: 2026-12-12
 //
 // Cache-layer on top of metafetch.Service. The persisted record type
 // lives in internal/books/store (MetadataCandidateCache) — re-exported

@@ -1,7 +1,5 @@
 // file: internal/transcribe/workerswap.go
-// version: 1.2.0
 // guid: f3815e00-3772-41f5-b825-2a63377081fc
-// last-edited: 2026-10-30
 
 package transcribe
 

@@ -1,7 +1,5 @@
 // file: web/src/components/library/MergeKeeperPicker.tsx
-// version: 1.0.0
 // guid: 3a8f5c60-1b94-4e72-a6d3-7c0e9b2d4f18
-// last-edited: 2026-10-26
 
 import { useEffect, useState } from 'react';
 import { Alert, Box, Chip, FormControlLabel, Radio, RadioGroup, Typography } from '@mui/material';

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bug-techdebt/TASK-05-warmers-bgwg.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c5c39395-06d2-4f5f-85ee-c414080a1bdb -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-05 — Enroll the four fire-and-forget cache warmers in bgWG (WARMERS-NOT-IN-BGWG, #1794)
 

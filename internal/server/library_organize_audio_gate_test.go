@@ -1,7 +1,5 @@
 // file: internal/server/library_organize_audio_gate_test.go
-// version: 1.0.0
 // guid: 4e9b7a12-c05d-4f83-b6a1-2d8f90e3c714
-// last-edited: 2026-12-03
 
 package server
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server/README.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 6e97012c-d076-4cc0-8cf9-8f006e063622 -->
-<!-- last-edited: 2026-09-10 -->
 
 # Workstream — server (todo-completion-2026-09)
 

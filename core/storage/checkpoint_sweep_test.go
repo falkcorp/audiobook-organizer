@@ -1,7 +1,5 @@
 // file: core/storage/checkpoint_sweep_test.go
-// version: 1.0.2
 // guid: 9c1e6f47-2b80-4d3a-a5f1-7e04b9d2c816
-// last-edited: 2026-11-08
 
 package storage
 

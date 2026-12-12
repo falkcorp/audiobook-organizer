@@ -1,7 +1,5 @@
 // file: internal/maintenance/result.go
-// version: 1.0.0
 // guid: 016e4969-dfb6-49b0-88b8-c2c9683ff71a
-// last-edited: 2026-09-19
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/settings/SchemaForm.tsx
-// version: 0.1.0
 // guid: 7176ae0c-99d0-4176-bfc1-2ecc9bacf623
-// last-edited: 2026-11-20
 
 import { DataState } from '@mediacore/ui-kit';
 import {

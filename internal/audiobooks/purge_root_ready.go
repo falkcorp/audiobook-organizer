@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_root_ready.go
-// version: 1.0.1
 // guid: 0e7b3d52-9a14-4c68-b2f7-5d1c8a4e6b93
-// last-edited: 2026-11-09
 
 package audiobooks
 

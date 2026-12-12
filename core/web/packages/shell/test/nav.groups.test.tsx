@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/nav.groups.test.tsx
-// version: 0.1.0
 // guid: 4e8a1c27-b5d3-4f90-a6e2-7c1d9b3f0a58
-// last-edited: 2026-11-22
 
 // F9-03 prep: NavContribution carries groups, matchPath, matchSearch and
 // useBadge (07 §7.4.2 plus matchPath/matchSearch, see seams.d/F9-03-prep-nav.md),

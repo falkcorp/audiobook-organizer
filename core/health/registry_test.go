@@ -1,7 +1,5 @@
 // file: core/health/registry_test.go
-// version: 1.1.1
 // guid: e0849cfa-c877-4bf8-98f6-53c0658eea4c
-// last-edited: 2026-11-13
 
 package health
 

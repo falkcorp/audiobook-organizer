@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/src/problem.ts
-// version: 1.0.0
 // guid: d1c837e6-e2bd-4705-9d5f-7d0192a25b91
-// last-edited: 2026-11-08
 
 // Error-envelope decoding (07 §7.8; 05-http-api §3.3). A native route answers an
 // error as an RFC 9457 `application/problem+json` `Problem`; a route still on the

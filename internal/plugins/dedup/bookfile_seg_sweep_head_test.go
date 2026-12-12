@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/bookfile_seg_sweep_head_test.go
-// version: 1.0.0
 // guid: eee280fa-c32d-4346-a151-56313fa96839
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.bookfile-seg-drop (T020, SPEC 3 §6 item 2).
 //

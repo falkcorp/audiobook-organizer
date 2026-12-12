@@ -1,7 +1,5 @@
 // file: web/src/hooks/useCanOrganizeLibrary.test.ts
-// version: 1.0.1
 // guid: 4b9d7e30-6c21-4f58-a3e1-9d05c8b2f716
-// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';

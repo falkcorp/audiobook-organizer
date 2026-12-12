@@ -1,7 +1,5 @@
 // file: internal/server/guest_key_users.go
-// version: 0.1.0
 // guid: 5f27b3d9-6c80-4e14-a92d-d0e8b41c7a36
-// last-edited: 2026-11-22
 
 package server
 

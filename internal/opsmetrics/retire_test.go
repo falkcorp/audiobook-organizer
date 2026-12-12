@@ -1,7 +1,5 @@
 // file: internal/opsmetrics/retire_test.go
-// version: 0.1.0
 // guid: b3e8c1d4-6a27-4f95-9d0e-7c52a1f8e639
-// last-edited: 2026-11-22
 
 package opsmetrics
 

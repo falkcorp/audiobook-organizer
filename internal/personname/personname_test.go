@@ -1,7 +1,5 @@
 // file: internal/personname/personname_test.go
-// version: 1.1.0
 // guid: 4b8d1f36-7c05-4e29-a930-2f9c3a7e5d61
-// last-edited: 2026-09-01
 
 package personname
 

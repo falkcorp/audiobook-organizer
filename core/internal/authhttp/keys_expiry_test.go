@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/keys_expiry_test.go
-// version: 0.1.0
 // guid: 5b8e2a17-9c04-4f63-a1d7-3e6f90c4b258
-// last-edited: 2026-11-20
 
 package authhttp
 

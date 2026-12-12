@@ -1,11 +1,9 @@
 // file: internal/books/store/pebble_store_prop_test.go
-// version: 1.2.4
 // guid: 15afe4d2-3a00-4326-be15-1e3f0b11a10e
 
 // Black-box test package: internal/testutil/rapidgen imports the database
 // package, so these property tests live in database_test (not database) to
 // avoid an import cycle.
-// last-edited: 2026-11-09
 
 package store_test
 

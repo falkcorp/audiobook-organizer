@@ -1,7 +1,5 @@
 // file: web/src/mobile/ops.ts
-// version: 1.0.0
 // guid: 0b6f3c2a-7d41-4e8a-9c15-2f8e6a4d7b90
-// last-edited: 2026-12-06
 //
 // Pure helpers for the mobile Tasks screen.
 

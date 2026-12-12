@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_intro_reparse_store_test.go
-// version: 1.4.0
 // guid: 9a4f2c68-3e17-4d85-b0c6-5e8d1f7a2b94
-// last-edited: 2026-11-17
 
 package store
 

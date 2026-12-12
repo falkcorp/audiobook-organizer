@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-05-concurrency-parallelization.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 06b6cc79-6ae5-47c0-8dc6-ae0ffd787b6a -->
-<!-- last-edited: 2026-07-05 -->
 
 # Concurrency Parallelization Implementation Plan
 

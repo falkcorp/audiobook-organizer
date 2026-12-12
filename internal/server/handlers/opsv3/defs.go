@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/defs.go
-// version: 1.4.0
 // guid: a701dc58-da75-41f2-b165-03a957c6e540
-// last-edited: 2026-10-25
 
 package opsv3
 

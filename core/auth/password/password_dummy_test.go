@@ -1,7 +1,5 @@
 // file: core/auth/password/password_dummy_test.go
-// version: 2.1.1
 // guid: 5cd17e42-c363-4a36-b03d-c2556ce8cef7
-// last-edited: 2026-12-12
 
 package password
 

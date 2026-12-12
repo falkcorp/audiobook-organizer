@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-throttle-reset-op.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: ab938e48-3c70-4c05-9fc8-5d67bba3db14 -->
-<!-- last-edited: 2026-10-30 -->
 
 # maintenance.throttle-reset
 

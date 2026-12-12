@@ -1,7 +1,5 @@
 // file: web/src/services/api.operationPolling.test.ts
-// version: 2.0.0
 // guid: de964edc-92bd-4672-8951-7f90a4a5a250
-// last-edited: 2026-12-06
 
 // Both API pollers against a stubbed fetch, driven by every core run state
 // (TASK_RUN_STATES, which @mediacore/shell checks against core/tasks/client.go).

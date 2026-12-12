@@ -1,7 +1,5 @@
 // file: internal/server/handlers/review/claim_test.go
-// version: 1.3.1
 // guid: 4ac78f22-e4e5-46e6-963d-64243d9d758f
-// last-edited: 2026-11-09
 
 package reviewhandler_test
 

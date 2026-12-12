@@ -1,7 +1,5 @@
 // file: internal/server/legacyauth/adopt.go
-// version: 0.1.0
 // guid: b4c71e93-2d58-4a60-9e1f-6a3b8d0c5e27
-// last-edited: 2026-11-21
 
 package legacyauth
 

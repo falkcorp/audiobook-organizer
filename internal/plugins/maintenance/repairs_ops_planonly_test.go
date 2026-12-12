@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repairs_ops_planonly_test.go
-// version: 1.0.4
 // guid: c4e1a97b-3d62-4b08-a5f9-7e20d8b61c43
-// last-edited: 2026-12-07
 
 package maintenance
 

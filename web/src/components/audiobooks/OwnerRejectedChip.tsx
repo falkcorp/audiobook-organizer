@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/OwnerRejectedChip.tsx
-// version: 1.0.1
 // guid: 6e1b3f72-0c5d-4a98-b2e7-3d9f8a1c5b04
-// last-edited: 2026-12-12
 
 import { useState } from 'react';
 import { Button, Chip, Stack, Tooltip } from '@mui/material';

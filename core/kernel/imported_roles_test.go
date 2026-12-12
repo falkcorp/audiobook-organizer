@@ -1,7 +1,5 @@
 // file: core/kernel/imported_roles_test.go
-// version: 0.1.0
 // guid: 4dd5f8a6-94cf-4e5d-b32f-e080233ea648
-// last-edited: 2026-11-21
 
 package kernel
 

@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/01-legacy-and-dead-code/E-config-fields.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: be66a781-5edd-495e-bb5f-04f7cbb79705 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix E: Config fields with no read outside internal/config
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/bookfile_batch_write_test.go
-// version: 1.5.1
 // guid: 6c1d80fe-4a52-47b3-9d8e-0b2f5a9c7314
-// last-edited: 2026-11-15
 
 package maintenance
 

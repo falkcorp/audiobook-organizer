@@ -1,7 +1,5 @@
 // file: internal/books/store/book_relocated_outbox.go
-// version: 0.1.0
 // guid: 52c91bc1-ba16-47fa-8ce6-641d38b61233
-// last-edited: 2026-11-20
 
 package store
 

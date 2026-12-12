@@ -1,5 +1,4 @@
 // file: internal/itunes/service/strip_chapter_prefix.go
-// version: 2.1.0
 // guid: 4d9e2f1a-7b6c-4e5f-8a3b-2c1d4e5f6a7b
 
 package itunesservice

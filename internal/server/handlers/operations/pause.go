@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/pause.go
-// version: 1.4.4
 // guid: 3f6b0c28-5a17-4e93-b2d4-91e7c05a8b63
-// last-edited: 2026-11-09
 
 package operations
 

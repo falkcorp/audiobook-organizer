@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/BookInfoPanel.tsx
-// version: 1.0.0
 // guid: 818c90ac-fac4-4fa5-a419-83bfae2d6889
-// last-edited: 2026-10-07
 //
 // The book-info block every metadata review card shows on its LEFT: what the
 // book is now (title, author, narrator, series, ASIN/ISBN), what it is made of

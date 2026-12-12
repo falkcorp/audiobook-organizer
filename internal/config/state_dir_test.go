@@ -1,7 +1,5 @@
 // file: internal/config/state_dir_test.go
-// version: 1.1.0
 // guid: 9e27b1f4-5a83-4d60-b2c7-18f4a0e96d35
-// last-edited: 2026-11-10
 
 package config
 

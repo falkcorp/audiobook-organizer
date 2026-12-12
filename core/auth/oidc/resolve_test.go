@@ -1,7 +1,5 @@
 // file: core/auth/oidc/resolve_test.go
-// version: 1.0.0
 // guid: d8b8f2e1-d3a8-40f1-a464-c5df45cc1c33
-// last-edited: 2026-11-11
 
 package oidc
 

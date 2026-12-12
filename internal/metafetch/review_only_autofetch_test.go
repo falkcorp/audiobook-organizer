@@ -1,7 +1,5 @@
 // file: internal/metafetch/review_only_autofetch_test.go
-// version: 1.1.3
 // guid: b881bf7b-f075-494b-b50e-cdc671118002
-// last-edited: 2026-11-17
 
 package metafetch
 

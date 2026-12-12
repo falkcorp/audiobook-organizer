@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/rewrite_path_prefix_head_test.go
-// version: 1.0.0
 // guid: 12632c2f-306e-4026-aafd-4164907770fa
-// last-edited: 2026-12-07
 
 // Package maintenance — REWRITE a stored path PREFIX across every row that
 // records a location under it, after a directory was renamed or moved on disk.

@@ -1,7 +1,5 @@
 // file: web/src/components/settings/OpenLibraryDumps.tsx
-// version: 2.4.0
 // guid: e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-12-06
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {

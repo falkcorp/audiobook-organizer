@@ -1,7 +1,5 @@
 // file: internal/server/handlers/web_session_revoke.go
-// version: 1.0.1
 // guid: b8480eb9-b418-4455-afde-6d50f7911f04
-// last-edited: 2026-11-09
 
 package handlers
 

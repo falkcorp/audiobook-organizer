@@ -1,7 +1,5 @@
 // file: internal/server/middleware/absauth_identity_test.go
-// version: 0.1.0
 // guid: c7e2a490-1b6d-4f38-9a05-d4b8e3c1f927
-// last-edited: 2026-11-21
 
 package middleware
 

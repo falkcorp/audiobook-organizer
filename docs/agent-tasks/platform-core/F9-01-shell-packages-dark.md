@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F9-01-shell-packages-dark.md -->
-<!-- version: 1.1.6 -->
 <!-- guid: 1cd3e2f0-6d5d-4edb-b717-11340b83d272 -->
-<!-- last-edited: 2026-11-17 -->
 
 # F9-01 — Shell packages, dark: @mediacore/ui-kit and @mediacore/shell (with /vite and /testing), hello's web package, the rest of core ui (Handler, FromFS, the policy builder, UIBundle), hello's ui_embed.go
 

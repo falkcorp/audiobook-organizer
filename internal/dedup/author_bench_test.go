@@ -1,7 +1,5 @@
 // file: internal/dedup/author_bench_test.go
-// version: 1.1.2
 // guid: c0d4e918-6b57-42fa-8e13-9a72b5f04c8d
-// last-edited: 2026-11-09
 
 package dedup
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/boot_backfill_params_test.go
-// version: 1.4.2
 // guid: 8c1e4d27-5b3a-4f69-9e02-7a6d3b8f1c45
-// last-edited: 2026-12-07
 
 package maintenance
 

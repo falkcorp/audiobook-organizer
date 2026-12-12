@@ -1,7 +1,5 @@
 // file: internal/repairs/retry_later_test.go
-// version: 1.1.2
 // guid: 5c1d8e27-9a43-4b6f-8e12-7f0a3c9d4b61
-// last-edited: 2026-12-07
 
 package repairs
 

@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-dedup-cpu-parallel-buckets.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 6b0e2d54-6f3a-4c1e-9d7b-2a8f5c1e3b97 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Dedup CPU: parallel buckets, score once, allocation-free fuzzy distances
 

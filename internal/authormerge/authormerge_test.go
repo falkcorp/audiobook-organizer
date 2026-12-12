@@ -1,7 +1,5 @@
 // file: internal/authormerge/authormerge_test.go
-// version: 1.6.0
 // guid: 8a1e4c62-9d37-4b05-b6f8-2e7a5c0d9f13
-// last-edited: 2026-11-18
 
 package authormerge
 

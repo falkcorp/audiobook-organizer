@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_sources_exclude_test.go
-// version: 1.0.1
 // guid: 3c6f1d92-8a47-4e05-b9d1-7f20a5e84c13
-// last-edited: 2026-11-09
 
 package store
 

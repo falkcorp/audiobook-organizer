@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_clean_stop_discard_test.go
-// version: 1.0.1
 // guid: 96bcd074-61a0-4b72-a157-959dc6e608c3
-// last-edited: 2026-11-09
 
 package store
 

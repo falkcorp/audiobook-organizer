@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_custom_params_test.go
-// version: 1.0.1
 // guid: 4e1b7d38-92a5-4c06-8f31-6a0d5b3ce271
-// last-edited: 2026-11-12
 
 package server
 

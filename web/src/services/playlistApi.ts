@@ -1,7 +1,5 @@
 // file: web/src/services/playlistApi.ts
-// version: 2.2.0
 // guid: 8d6e7f2a-9b0c-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-10-26
 
 import { apiFetch } from '../utils/apiFetch';
 

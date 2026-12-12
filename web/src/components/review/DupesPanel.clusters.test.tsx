@@ -1,7 +1,5 @@
 // file: web/src/components/review/DupesPanel.clusters.test.tsx
-// version: 1.5.1
 // guid: a3d8f167-92c4-4e0b-b5a1-6f2e8c0d4b79
-// last-edited: 2026-11-07
 //
 // The Clusters view through the rendered DupesPanel: the cluster spine in place
 // of the pair rows, the By-series toggle with its confirmation, and the

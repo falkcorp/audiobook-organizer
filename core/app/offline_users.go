@@ -1,7 +1,5 @@
 // file: core/app/offline_users.go
-// version: 0.1.0
 // guid: 3f9a1c62-7e0b-4d85-b6a4-1c8e5d2f0a97
-// last-edited: 2026-11-21
 
 package app
 

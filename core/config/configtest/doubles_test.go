@@ -1,7 +1,5 @@
 // file: core/config/configtest/doubles_test.go
-// version: 1.0.0
 // guid: a2e7efed-6d01-4bcb-8a45-538c9ab03913
-// last-edited: 2026-11-10
 
 package configtest_test
 

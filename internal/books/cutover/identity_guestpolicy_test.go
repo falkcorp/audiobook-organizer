@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_guestpolicy_test.go
-// version: 0.1.0
 // guid: 5e8b1d37-0a4c-4f62-b9d1-7c3a2f68e015
-// last-edited: 2026-11-22
 
 package cutover
 

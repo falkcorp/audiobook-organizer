@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/alias_helper_test.go
-// version: 1.1.1
 // guid: 4e2d8b61-7a93-4c05-b1f8-2d6e9c47a3b5
-// last-edited: 2026-11-09
 
 package abs_test
 

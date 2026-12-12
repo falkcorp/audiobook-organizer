@@ -1,7 +1,5 @@
 // file: core/tasks/kind.go
-// version: 1.0.0
 // guid: b4521189-003b-4b3b-9172-d383b2c8b214
-// last-edited: 2026-11-10
 
 package tasks
 

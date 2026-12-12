@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-03-held-books-recheck-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 3e8f1a64-92c7-4b05-8d1e-5a7c0b2d6f93 -->
-<!-- last-edited: 2026-12-03 -->
 
 # Books held back for an unreadable file are tried again, and a Deluge outage no longer lets half-finished downloads in
 

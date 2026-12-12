@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/score_hook_test.go
-// version: 0.1.1
 // guid: 961e993d-4ea6-4eb6-b84a-6011897b3b27
-// last-edited: 2026-12-06
 
 package dedup
 

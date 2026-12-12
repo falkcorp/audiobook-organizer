@@ -1,7 +1,5 @@
 // file: internal/server/ai_merge_apply_undo_test.go
-// version: 1.2.3
 // guid: 9c4a7e21-3b58-4f06-8d1e-6a2f0b7c5e93
-// last-edited: 2026-12-12
 
 package server
 

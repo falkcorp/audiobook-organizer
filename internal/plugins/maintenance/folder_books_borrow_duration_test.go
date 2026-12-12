@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/folder_books_borrow_duration_test.go
-// version: 1.2.1
 // guid: 7d3f9a2e-4b18-4c65-8e07-1a5b6c9d2f48
-// last-edited: 2026-11-09
 
 package maintenance
 

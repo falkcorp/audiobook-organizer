@@ -1,7 +1,5 @@
 // file: core/kernel/integrations_routes.go
-// version: 0.1.0
 // guid: 43c9385c-3162-45ae-843e-51328f17ca6d
-// last-edited: 2026-11-22
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/books/searchindex/native_test.go
-// version: 0.1.0
 // guid: 9d3b6f20-7a14-4c58-b2e9-1f5c8a0d4e63
-// last-edited: 2026-11-28
 
 package searchindex_test
 

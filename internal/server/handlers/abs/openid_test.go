@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/openid_test.go
-// version: 2.6.1
 // guid: 7e2b98d5-4a13-4c07-b6f9-08d5137ac642
-// last-edited: 2026-11-09
 
 package abs
 

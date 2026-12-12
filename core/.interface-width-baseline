@@ -1,7 +1,5 @@
 # file: core/.interface-width-baseline
-# version: 1.0.0
 # guid: 01404a81-2749-4148-ae1e-d60e213bee5f
-# last-edited: 2026-11-06
 
 # The number of `interfacebloat` findings tolerated in the core module (declared
 # entries over 8, unsuppressed). A ONE-WAY RATCHET like the root's

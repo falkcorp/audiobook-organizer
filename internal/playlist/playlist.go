@@ -1,7 +1,5 @@
 // file: internal/playlist/playlist.go
-// version: 3.0.0
 // guid: 2a3b4c5d-6e7f-8a9b-0c1d-2e3f4a5b6c7d
-// last-edited: 2026-08-14
 
 package playlist
 

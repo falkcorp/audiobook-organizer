@@ -1,7 +1,5 @@
 // file: internal/covers/covers_test.go
-// version: 1.0.0
 // guid: e5f6a7b8-9012-cdef-0123-456789abcdef
-// last-edited: 2026-05-11
 
 package covers
 

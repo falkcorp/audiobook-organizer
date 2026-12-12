@@ -1,7 +1,5 @@
 // file: internal/audiobooks/restore_library_state_test.go
-// version: 1.1.1
 // guid: ddf71ad3-a1e7-432e-a422-41aa7f87a782
-// last-edited: 2026-11-09
 
 package audiobooks
 

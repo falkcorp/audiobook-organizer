@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/ci-tooling/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9c1b6ded-cda2-4ecf-938d-165fb3893af2 -->
-<!-- last-edited: 2026-08-21 -->
 
 # Orchestration — ci-tooling workstream (todo-completion)
 

@@ -1,7 +1,5 @@
 // file: internal/books/schedule_parity_nostarter_test.go
-// version: 0.1.0
 // guid: 1f9c3e60-7d24-4b85-a0c9-5e2b8d4f7a13
-// last-edited: 2026-11-28
 
 //go:build !schedparity
 

@@ -1,7 +1,5 @@
 // file: internal/books/identity_wire_test.go
-// version: 0.1.0
 // guid: 7b3e9d15-4a60-4c28-9f71-d5e0a26c8b43
-// last-edited: 2026-11-21
 
 package books
 

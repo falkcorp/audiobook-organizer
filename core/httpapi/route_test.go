@@ -1,7 +1,5 @@
 // file: core/httpapi/route_test.go
-// version: 1.0.3
 // guid: cb942937-3f29-482d-8361-0af61a978c2c
-// last-edited: 2026-11-07
 
 package httpapi
 

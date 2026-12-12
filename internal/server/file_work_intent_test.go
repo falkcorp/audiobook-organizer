@@ -1,7 +1,5 @@
 // file: internal/server/file_work_intent_test.go
-// version: 1.0.4
 // guid: 0d7b3c52-9e41-4a68-b1f5-7c2e8a4d6f93
-// last-edited: 2026-11-18
 
 // M1, server side. A retired book's files are written by an attended job (the
 // single-book dialog and write-back, the Fetch button) and by no unattended

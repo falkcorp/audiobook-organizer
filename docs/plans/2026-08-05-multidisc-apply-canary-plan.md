@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-05-multidisc-apply-canary-plan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: fa550401-5c6d-4334-a07b-09849b3026fe -->
-<!-- last-edited: 2026-08-05 -->
 
 > ⚠️ **UNVERIFIED DRAFT — symbols not grep-checked.** Authored by an agent on
 > 2026-08-05; the adversarial verification pass did not run (the workflow was

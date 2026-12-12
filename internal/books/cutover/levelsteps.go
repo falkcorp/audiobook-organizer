@@ -1,7 +1,5 @@
 // file: internal/books/cutover/levelsteps.go
-// version: 1.0.0
 // guid: 28c83ba3-7f5e-47ec-a11d-cb43589d1f81
-// last-edited: 2026-11-11
 
 package cutover
 

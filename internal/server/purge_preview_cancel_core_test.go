@@ -1,7 +1,5 @@
 // file: internal/server/purge_preview_cancel_core_test.go
-// version: 1.0.0
 // guid: 5d2b8e94-7c16-4a3f-b0e9-1f6c4a8d2e75
-// last-edited: 2026-12-07
 
 package server
 

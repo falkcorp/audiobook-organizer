@@ -1,7 +1,5 @@
 // file: core/internal/executor/end_refused_test.go
-// version: 0.1.2
 // guid: 3b7d1e52-8c64-4f0a-9d21-6a5e0c4b7f18
-// last-edited: 2026-11-28
 
 package executor
 

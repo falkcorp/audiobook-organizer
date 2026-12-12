@@ -1,7 +1,5 @@
 // file: internal/books/guest_policy_boot_test.go
-// version: 0.1.0
 // guid: 4f2a9c71-5d03-4b86-a1e7-9b60d83c2e45
-// last-edited: 2026-11-22
 
 package books
 

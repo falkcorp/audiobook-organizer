@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/unknown_author_audit_head_test.go
-// version: 1.0.0
 // guid: ed9f1b33-f26b-4273-846a-0cb99eb27061
-// last-edited: 2026-12-07
 
 package maintenance
 

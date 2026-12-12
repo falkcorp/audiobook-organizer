@@ -1,7 +1,5 @@
 // file: internal/books/searchindex/cutover_test.go
-// version: 0.1.0
 // guid: 6c2b7ad6-e743-438c-809c-9337f8e43ff4
-// last-edited: 2026-11-20
 
 package searchindex_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-29-coverage-gate-strengthen.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e5aaaade-6f38-4b18-91a7-5567dcbdce77 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-29 — Strengthen the 30% coverage gate (consultancy-roadmap, PROC-4)
 

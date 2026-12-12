@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/collections_viewer_test.go
-// version: 2.0.2
 // guid: 6d3f9b28-4e71-4a05-b8c2-1f7a0e5d9c43
-// last-edited: 2026-11-09
 
 package abs_test
 

@@ -1,7 +1,5 @@
 // file: internal/server/middleware/auth.go
-// version: 1.17.3
 // guid: 83c42ecb-1df2-4baf-9890-3f91ab4db6fe
-// last-edited: 2026-12-12
 
 package middleware
 

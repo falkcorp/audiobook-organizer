@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/calibrate_embedding_thresholds.go
-// version: 1.4.2
 // guid: 6f1d2e3a-4b5c-4d6e-8f90-1a2b3c4d5e6f
-// last-edited: 2026-12-06
 
 // Package dedup — op dedup.calibrate-embedding-thresholds (DEDUP-2/3).
 //

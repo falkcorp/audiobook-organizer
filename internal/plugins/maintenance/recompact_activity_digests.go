@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/recompact_activity_digests.go
-// version: 1.1.3
 // guid: 8b4f2e61-3d7a-4c95-a0e8-5f1c9d6b2a73
-// last-edited: 2026-12-07
 
 package maintenance
 

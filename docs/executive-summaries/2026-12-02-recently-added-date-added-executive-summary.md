@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-02-recently-added-date-added-executive-summary.md -->
-<!-- version: 0.2.0 -->
 <!-- guid: 5e3b9c07-2d84-4a61-b7f0-8c1e6a49d235 -->
-<!-- last-edited: 2026-12-03 -->
 
 # Organized books no longer flood "Recently Added"
 

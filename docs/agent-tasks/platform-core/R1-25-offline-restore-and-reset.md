@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-25-offline-restore-and-reset.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 5c692ae4-468d-4905-b950-4341dd0ae790 -->
-<!-- last-edited: 2026-11-08 -->
 
 # R1-25 — Offline restore and reset: app.OpenOffline and OfflineCommands (storage restore-offline --checkpoint/--archive/--into, storage reset as KindReset), ABO's restore staged through the swap with exit 75, HEAD's two gin reset routes deleted and the SPA's reset control hidden, the updater refusing while a swap is in flight
 

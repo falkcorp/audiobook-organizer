@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/backoff.ts
-// version: 0.1.0
 // guid: 5a17afef-e995-43c3-8caa-daed457c7b31
-// last-edited: 2026-11-19
 
 // Reconnect timing (05-realtime 4.8 item 3): 3 s doubling to 60 s, jittered, never
 // sooner than a Retry-After, and no attempt limit. The previous manager gave up after

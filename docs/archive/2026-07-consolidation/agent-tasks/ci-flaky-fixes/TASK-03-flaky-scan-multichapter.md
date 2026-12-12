@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ci-flaky-fixes/TASK-03-flaky-scan-multichapter.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 46d8d5df-576d-48c9-a9a2-86160f17b2a8 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-03 — Root-cause + fix TestScanService_MultiChapterAudiobook (flaky-scan)
 

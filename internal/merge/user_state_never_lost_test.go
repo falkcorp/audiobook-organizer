@@ -1,7 +1,5 @@
 // file: internal/merge/user_state_never_lost_test.go
-// version: 1.1.1
 // guid: 5e9a3c17-2b8d-4f60-a4e7-1c6d8b0f3a92
-// last-edited: 2026-11-09
 
 package merge
 

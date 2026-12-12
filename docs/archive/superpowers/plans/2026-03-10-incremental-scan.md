@@ -1,5 +1,4 @@
 <!-- file: docs/superpowers/plans/2026-03-10-incremental-scan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c4d5e6f7-a8b9-0c1d-2e3f-4a5b6c7d8e9f -->
 
 # Incremental Scan & Single-Pass I/O Implementation Plan

@@ -1,7 +1,5 @@
 // file: core/storage/fault_test.go
-// version: 0.1.0
 // guid: 0e8b3a61-5d27-4c9f-b1a4-9f6d2e7c3a80
-// last-edited: 2026-11-28
 
 package storage
 

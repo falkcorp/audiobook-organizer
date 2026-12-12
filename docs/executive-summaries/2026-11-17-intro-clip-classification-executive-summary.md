@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-17-intro-clip-classification-executive-summary.md -->
-<!-- version: 2.2.0 -->
 <!-- guid: 2ea20baf-f7c7-4c6f-99bf-ec253571136b -->
-<!-- last-edited: 2026-11-17 -->
 
 # The stored audio intros now say what they are, and nothing anyone relies on changed
 

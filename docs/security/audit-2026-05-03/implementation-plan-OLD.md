@@ -1,7 +1,5 @@
 <!-- file: docs/security/audit-2026-05-03/implementation-plan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4619be08-72ad-4a9d-b15c-7d6d88e228a9 -->
-<!-- last-edited: 2026-05-03 -->
 
 # Security Alert Remediation — Implementation Plan
 

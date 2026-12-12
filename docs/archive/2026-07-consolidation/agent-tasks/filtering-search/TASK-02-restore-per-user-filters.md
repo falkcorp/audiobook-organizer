@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/filtering-search/TASK-02-restore-per-user-filters.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b41bb050-c247-4cf7-a0ce-d8e04e337efb -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-02 — Restore per-user filter application in searchWithBleve (INIT-4 T2) [⚠ review-critical]
 

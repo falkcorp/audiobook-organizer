@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_close_drain_test.go
-// version: 1.3.4
 // guid: 7c2e9b14-5d3a-4f8e-9a61-2b0c4d8e7f35
-// last-edited: 2026-11-09
 
 package store
 

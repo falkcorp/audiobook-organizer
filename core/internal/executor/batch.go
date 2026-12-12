@@ -1,7 +1,5 @@
 // file: core/internal/executor/batch.go
-// version: 1.1.2
 // guid: 9a863231-8741-4cda-83be-b9eddcb8c094
-// last-edited: 2026-12-12
 
 package executor
 

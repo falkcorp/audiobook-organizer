@@ -1,7 +1,5 @@
 <!-- file: docs/consultancy/10-V2-REEVALUATION.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4b8e2f6a-9c1d-4e73-b5a2-7f0d3c8e1a95 -->
-<!-- last-edited: 2026-07-03 -->
 
 # Consultancy v2 — Re-evaluation After the 31-Task Roadmap (2026-07-03)
 

@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/specs/2026-06-16-config-struct-nesting-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a3f8b2c1-7e4d-4a9f-b6c3-8d2e1f5a0c7b -->
-<!-- last-edited: 2026-06-16 -->
 
 # Config Struct Nesting — Design Spec
 

@@ -1,7 +1,5 @@
 // file: core/internal/executor/manage_test.go
-// version: 0.1.1
 // guid: 5c0b6f7e-2d41-4c8a-9e53-7a1f0d9b4e26
-// last-edited: 2026-12-07
 
 package executor
 

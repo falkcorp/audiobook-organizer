@@ -1,7 +1,5 @@
 // file: internal/dedup/field_locks_test.go
-// version: 1.1.6
 // guid: 1e6b8d2c-5f93-4a07-b7c4-9d3e2a8f0b61
-// last-edited: 2026-11-09
 
 package dedup
 

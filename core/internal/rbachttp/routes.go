@@ -1,7 +1,5 @@
 // file: core/internal/rbachttp/routes.go
-// version: 1.0.1
 // guid: 37af6151-4a38-40cb-a9b2-cba6bf81da4d
-// last-edited: 2026-12-12
 
 // Package rbachttp is the HTTP surface of core's roles (05-rbac §4.7, §4.8,
 // F4-05): the roles list and read, create, patch and delete of a custom role,

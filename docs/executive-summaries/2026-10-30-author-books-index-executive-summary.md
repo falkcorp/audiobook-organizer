@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-author-books-index-executive-summary.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: e3cb2b0d-5ff6-4154-895e-5ac5a42f8d24 -->
-<!-- last-edited: 2026-10-30 -->
 
 # An author's book list no longer reads the whole library right after a restart
 

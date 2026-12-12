@@ -1,7 +1,5 @@
 // file: web/src/components/review/repairs/rowHelpers.ts
-// version: 1.6.0
 // guid: 21e5fc7d-cd22-4c0a-9773-b83015403a68
-// last-edited: 2026-11-18
 
 /**
  * Pure helpers shared by the three repairs row views (Compact, Details,

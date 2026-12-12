@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_config.go
-// version: 1.0.1
 // guid: b63ba9c0-3c3d-4916-9e05-9bede14d5e3a
-// last-edited: 2026-12-12
 
 // FROZEN COPY of HEAD (748fd787a) config.Config and every type it references; read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 

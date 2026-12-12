@@ -1,7 +1,5 @@
 // file: core/archtest/guards/corescopes.go
-// version: 2.0.0
 // guid: 108df91a-c621-4d4a-abfe-0f22f6ea0909
-// last-edited: 2026-12-02
 
 package guards
 

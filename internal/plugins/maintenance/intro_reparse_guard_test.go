@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/intro_reparse_guard_test.go
-// version: 1.2.1
 // guid: 8f2b6d41-7e05-4c39-b8a7-1d94e30c5f26
-// last-edited: 2026-11-09
 
 package maintenance
 

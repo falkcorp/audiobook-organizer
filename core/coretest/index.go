@@ -1,7 +1,5 @@
 // file: core/coretest/index.go
-// version: 0.1.0
 // guid: 8d2e4b61-0f3a-4c97-b5e8-6a1f9c3d7e24
-// last-edited: 2026-11-20
 
 package coretest
 

@@ -1,7 +1,5 @@
 # file: .github/dependency-review-config.yml
-# version: 1.7.1
 # guid: dep-review-cfg-2025-12-07
-# last-edited: 2026-11-08
 
 # Dependency Review Configuration
 # This file configures the dependency-review-action for automated security scanning

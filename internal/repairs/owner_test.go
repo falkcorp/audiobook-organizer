@@ -1,7 +1,5 @@
 // file: internal/repairs/owner_test.go
-// version: 1.4.3
 // guid: 9d4e2b71-6c38-4a05-8f1e-3b7a5c0d2e96
-// last-edited: 2026-12-07
 
 package repairs
 

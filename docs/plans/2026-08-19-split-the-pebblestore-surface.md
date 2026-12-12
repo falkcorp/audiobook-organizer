@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-19-split-the-pebblestore-surface.md -->
-<!-- version: 1.5.0 -->
 <!-- guid: 7a2e4d19-6c83-4b15-9f07-2d81e5a3c6b4 -->
-<!-- last-edited: 2026-08-19 -->
 
 # Splitting the PebbleStore surface
 

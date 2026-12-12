@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_book_file_errors_test.go
-// version: 1.0.1
 // guid: d4e5f6a7-b8c9-0123-defa-123456789012
-// last-edited: 2026-11-09
 
 package store
 

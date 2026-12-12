@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/kinds.go
-// version: 1.2.0
 // guid: cc290cd0-ca86-4aec-8775-d6b3559a975a
-// last-edited: 2026-11-19
 
 package acoustid
 

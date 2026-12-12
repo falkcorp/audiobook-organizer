@@ -1,7 +1,5 @@
 // file: internal/merge/plan_virtual_cold_test.go
-// version: 1.1.1
 // guid: 6f1b7c2e-3d54-4a8e-9b0c-2e7d5a4f1c83
-// last-edited: 2026-11-09
 
 package merge
 

@@ -1,7 +1,5 @@
 // file: web/tests/e2e/invite-link.spec.ts
-// version: 0.1.0
 // guid: 6d0b4f93-2c7e-4a18-8e55-9b1a3d7c4e02
-// last-edited: 2026-11-21
 
 // TestInviteLink_FragmentEndToEnd (07 section 7.18; F4-08's done-check, FE4-2,
 // FE5-4, SEC2-6): an invite minted on the build in which core auth decides

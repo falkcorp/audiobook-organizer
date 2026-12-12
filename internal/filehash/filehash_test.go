@@ -1,7 +1,5 @@
 // file: internal/filehash/filehash_test.go
-// version: 1.1.0
 // guid: 9d2e7f04-1a63-4b58-8e70-c3f5a916d84b
-// last-edited: 2026-09-01
 
 package filehash
 

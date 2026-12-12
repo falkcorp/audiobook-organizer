@@ -1,7 +1,5 @@
 // file: core/rbac/restore_hook_test.go
-// version: 1.1.0
 // guid: 1ac0d500-ed52-4d8e-8183-8705fc2a5199
-// last-edited: 2026-11-12
 
 package rbac_test
 

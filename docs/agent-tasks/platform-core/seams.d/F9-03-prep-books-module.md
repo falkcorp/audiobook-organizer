@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F9-03-prep-books-module.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: a8b574f8-8f19-4323-9853-62ded27df908 -->
-<!-- last-edited: 2026-11-22 -->
 
 # F9-03 prep: booksModule (A3), seams for F9-03
 

@@ -1,7 +1,5 @@
 // file: web/src/components/layout/Sidebar.test.tsx
-// version: 1.1.1
 // guid: edade879-0563-463d-bc62-bd740239b04b
-// last-edited: 2026-11-07
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';

@@ -1,7 +1,5 @@
 // file: core/outbox/deliver.go
-// version: 1.1.6
 // guid: 2a6ad2a4-6bc1-4f3b-b7f1-0ee9e2bb7d3f
-// last-edited: 2026-11-15
 
 package outbox
 

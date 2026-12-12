@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/test/apiKeyExpiry.test.ts
-// version: 0.1.0
 // guid: 35a7d37d-7b2d-4e28-855b-f47af727de53
-// last-edited: 2026-11-22
 
 import { describe, it, expect } from 'vitest';
 import {

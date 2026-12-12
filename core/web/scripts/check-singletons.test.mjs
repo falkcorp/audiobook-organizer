@@ -1,7 +1,5 @@
 // file: core/web/scripts/check-singletons.test.mjs
-// version: 0.1.0
 // guid: 1c8d4a62-5e07-4b93-9f2a-6d0e3b7c8f15
-// last-edited: 2026-11-20
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

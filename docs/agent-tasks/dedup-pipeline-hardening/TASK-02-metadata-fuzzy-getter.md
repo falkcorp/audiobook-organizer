@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-pipeline-hardening/TASK-02-metadata-fuzzy-getter.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1efae52d-2030-448f-aab6-d2f9a8eaedb1 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-02 — Implement GetDuplicateBooksByMetadataCore on both backends; revive dedup tier 3 (INIT-2 T2) [⚠ review-critical]
 

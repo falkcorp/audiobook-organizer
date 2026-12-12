@@ -1,7 +1,5 @@
 # file: internal/server/testdata/basic_gate_exempt.golden
-# version: 1.0.0
 # guid: 5d0f7a3c-81b6-4e29-a4c5-9e2b7f1d6038
-# last-edited: 2026-11-20
 # abs_off
 GET /api/health basic-exempt
 GET /api/v1/health basic-exempt

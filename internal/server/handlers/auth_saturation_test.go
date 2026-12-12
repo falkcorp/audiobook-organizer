@@ -1,7 +1,5 @@
 // file: internal/server/handlers/auth_saturation_test.go
-// version: 2.0.5
 // guid: 145af753-2faf-4792-8784-654bedb37b46
-// last-edited: 2026-12-12
 
 package handlers_test
 

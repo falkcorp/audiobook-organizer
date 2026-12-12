@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/with-ramdisk-tmpdir.sh
-# version: 1.0.0
 # guid: 5b9d2e70-8f41-4c6a-b3d5-1e07a9c48f26
-# last-edited: 2026-08-14
 #
 # Run a command with TMPDIR on a RAM disk (H111 / TODO-SRVTIMEOUT).
 #

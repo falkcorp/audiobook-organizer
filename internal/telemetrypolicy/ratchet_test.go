@@ -1,7 +1,5 @@
 // file: internal/telemetrypolicy/ratchet_test.go
-// version: 1.2.2
 // guid: 2b8e6f10-3c4d-4a7e-9f15-a0b1c2d3e4f5
-// last-edited: 2026-12-12
 
 package telemetrypolicy
 

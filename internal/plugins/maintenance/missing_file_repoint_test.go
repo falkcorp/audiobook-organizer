@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/missing_file_repoint_test.go
-// version: 1.8.4
 // guid: b6d0f39c-4a17-4e82-95c1-70fe2a8b31d4
-// last-edited: 2026-11-18
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/dedup_label_prior.go
-// version: 2.0.1
 // guid: 5a1c7e93-0b2d-4f64-8e35-9c7d2b1f4a08
-// last-edited: 2026-11-09
 
 package store
 

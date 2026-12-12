@@ -1,7 +1,5 @@
 // file: core/internal/executor/service_items_origin_test.go
-// version: 0.1.1
 // guid: 3b8e51d7-9c40-4a62-b1f5-0d27e6a94c83
-// last-edited: 2026-12-07
 
 package executor
 

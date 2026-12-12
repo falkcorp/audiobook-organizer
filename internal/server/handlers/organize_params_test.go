@@ -1,7 +1,5 @@
 // file: internal/server/handlers/organize_params_test.go
-// version: 1.0.0
 // guid: ce160b36-66aa-4d7b-aff2-76ada15206a8
-// last-edited: 2026-10-10
 
 package handlers
 

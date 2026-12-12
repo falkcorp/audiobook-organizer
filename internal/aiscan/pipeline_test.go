@@ -1,7 +1,5 @@
 // file: internal/aiscan/pipeline_test.go
-// version: 1.1.0
 // guid: c9d5e1f3-6a7b-8c9d-0e1f-2a3b4c5d6e7f
-// last-edited: 2026-09-19
 
 package aiscan
 

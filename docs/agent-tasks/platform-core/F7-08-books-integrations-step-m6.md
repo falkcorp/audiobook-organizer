@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F7-08-books-integrations-step-m6.md -->
-<!-- version: 1.1.5 -->
 <!-- guid: 32e12309-4e58-4518-9d85-0a690231a661 -->
-<!-- last-edited: 2026-11-19 -->
 
 # F7-08 — Books' integrations step M6 built dark: instances with secret refs, the config blob deleted, aijob rows, the webhook instances and rule, import roots into core.library.roots with IDs kept, dirty set and holds deleted
 

@@ -1,7 +1,5 @@
 // file: internal/sysinfo/memory_test.go
-// version: 1.0.4
 // guid: 7b8c9d0e-1f2a-3b4c-5d6e-7f8a9b0c1d2e
-// last-edited: 2026-10-18
 
 package sysinfo
 

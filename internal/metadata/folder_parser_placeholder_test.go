@@ -1,7 +1,5 @@
 // file: internal/metadata/folder_parser_placeholder_test.go
-// version: 1.0.1
 // guid: 6d9c4a13-72e8-4b05-8f61-2a37e0b95cd4
-// last-edited: 2026-10-12
 
 package metadata
 

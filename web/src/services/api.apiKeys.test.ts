@@ -1,7 +1,5 @@
 // file: web/src/services/api.apiKeys.test.ts
-// version: 0.1.0
 // guid: b0d5e2f5-31d5-42b9-bba8-8f6073c00180
-// last-edited: 2026-11-22
 
 // Every API-key call goes to the books route, /api/v1/auth/api-keys, with HEAD's
 // body and HEAD's answer shapes (F4-08 B10sk). A key made there carries the books

@@ -1,7 +1,5 @@
 // file: internal/books/store/book_sort_numbered_test.go
-// version: 1.0.1
 // guid: 1c7f4a83-6e2d-4b95-a0c8-9d3e5b7f2a61
-// last-edited: 2026-11-09
 
 package store
 

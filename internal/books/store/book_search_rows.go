@@ -1,7 +1,5 @@
 // file: internal/books/store/book_search_rows.go
-// version: 1.0.1
 // guid: 23bed6ea-c068-403e-a3f9-7039f8876d38
-// last-edited: 2026-11-09
 
 package store
 

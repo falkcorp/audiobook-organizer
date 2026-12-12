@@ -1,7 +1,5 @@
 // file: core/internal/bootseam/bootseam_test.go
-// version: 1.0.0
 // guid: 88c14678-7561-45af-821d-4628fced91d1
-// last-edited: 2026-11-07
 
 package bootseam
 

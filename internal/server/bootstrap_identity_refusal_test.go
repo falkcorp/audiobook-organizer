@@ -1,7 +1,5 @@
 // file: internal/server/bootstrap_identity_refusal_test.go
-// version: 0.1.0
 // guid: 3d9a4c71-5b08-4e62-8f1d-a2c6e0b97d35
-// last-edited: 2026-11-22
 
 package server
 

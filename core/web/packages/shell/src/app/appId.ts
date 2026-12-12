@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/appId.ts
-// version: 0.1.0
 // guid: 1f6c8a93-4d27-4b50-9e1a-7b3d5c0f2e84
-// last-edited: 2026-11-20
 
 // The one app-ID source of a page (07 §7.10, FE7-8): the preset's
 // <meta name="mediacore-app">, set once by createShell (or renderInShell in

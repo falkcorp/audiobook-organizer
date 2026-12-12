@@ -1,7 +1,5 @@
 // file: core/kernel/restore_hooked_key_test.go
-// version: 0.1.0
 // guid: 4d8a2c71-6e35-4f90-b1a7-93c5e0d2f648
-// last-edited: 2026-11-28
 
 package kernel
 

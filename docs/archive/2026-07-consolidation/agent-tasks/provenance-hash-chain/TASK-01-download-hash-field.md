@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/provenance-hash-chain/TASK-01-download-hash-field.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d4f6eded-d1c8-4f55-8752-eceb4915e587 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-01 — Add DownloadHash field to book_files, populate from Deluge, manual-set API (HASH-CHAIN-1)
 

@@ -1,7 +1,5 @@
 // file: web/src/hooks/useUnsavedChangesBlocker.ts
-// version: 1.2.1
 // guid: e3f4a5b6-c7d8-9e0f-1a2b-3c4d5e6f7a8b
-// last-edited: 2026-11-07
 
 import { useEffect, useCallback, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';

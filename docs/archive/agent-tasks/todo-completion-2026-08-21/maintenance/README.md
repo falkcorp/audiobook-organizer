@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/maintenance/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 93aff14d-cda0-4f94-9e92-c375e234f792 -->
-<!-- last-edited: 2026-08-21 -->
 
 # Workstream — maintenance (todo-completion)
 

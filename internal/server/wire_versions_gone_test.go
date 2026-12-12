@@ -1,7 +1,5 @@
 // file: internal/server/wire_versions_gone_test.go
-// version: 1.0.2
 // guid: 9b1e4d27-3c60-4a85-8f12-d7a5c0e63b49
-// last-edited: 2026-11-09
 
 package server
 

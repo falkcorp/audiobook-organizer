@@ -1,7 +1,5 @@
 // file: internal/operations/progress_attrs_test.go
-// version: 1.0.0
 // guid: 2b8a9374-5359-44ec-8ad4-3f7462e9a53c
-// last-edited: 2026-09-12
 
 package operations
 

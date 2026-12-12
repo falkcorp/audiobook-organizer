@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: ea170f9d-eef1-4f60-91ec-01a58292b8b1 -->
-<!-- last-edited: 2026-08-21 -->
 
 # Workstream — web (todo-completion)
 

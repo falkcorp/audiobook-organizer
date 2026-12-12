@@ -1,7 +1,5 @@
 // file: internal/server/auto_filled_status_consumers_test.go
-// version: 1.0.0
 // guid: 5d2a9c47-8e13-4b60-a7f2-1c4e6b0d9a38
-// last-edited: 2026-11-29
 
 package server
 

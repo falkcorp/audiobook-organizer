@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-06-keyless-local-registration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a6ea4580-aeb8-4e62-84c5-dd36cde278b2 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-06 — Keyless local-backend registration (drop `OpenAIAPIKey` requirement)
 

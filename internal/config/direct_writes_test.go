@@ -1,7 +1,5 @@
 // file: internal/config/direct_writes_test.go
-// version: 1.0.0
 // guid: 6dad283b-5efd-4187-9db7-2c4f10fa51ce
-// last-edited: 2026-11-06
 
 package config_test
 

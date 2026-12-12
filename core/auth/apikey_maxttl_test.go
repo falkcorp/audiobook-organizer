@@ -1,7 +1,5 @@
 // file: core/auth/apikey_maxttl_test.go
-// version: 0.1.0
 // guid: 04ab9c7e-efa2-4aef-89d5-10b858cb98c3
-// last-edited: 2026-11-20
 
 package auth_test
 

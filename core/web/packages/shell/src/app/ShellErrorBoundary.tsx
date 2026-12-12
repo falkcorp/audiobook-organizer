@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/ShellErrorBoundary.tsx
-// version: 0.1.0
 // guid: 0f5b3d82-7e14-4a69-b8c0-9d2a6e1f4c37
-// last-edited: 2026-11-20
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Alert, Button } from '@mui/material';

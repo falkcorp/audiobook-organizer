@@ -1,7 +1,5 @@
 // file: core/backup/journal/fsys.go
-// version: 1.0.1
 // guid: 780df8a6-dd11-4800-9f3d-b61a2a164b5b
-// last-edited: 2026-11-19
 
 package journal
 

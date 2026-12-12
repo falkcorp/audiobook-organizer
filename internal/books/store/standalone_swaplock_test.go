@@ -1,7 +1,5 @@
 // file: internal/books/store/standalone_swaplock_test.go
-// version: 1.0.1
 // guid: 42d42a6c-04c8-4629-9252-a76f0b42270f
-// last-edited: 2026-11-09
 
 package store
 

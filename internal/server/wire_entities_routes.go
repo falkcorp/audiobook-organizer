@@ -1,7 +1,5 @@
 // file: internal/server/wire_entities_routes.go
-// version: 1.1.4
 // guid: e5f6a7b8-c9d0-1234-efab-567890123456
-// last-edited: 2026-10-18
 
 package server
 

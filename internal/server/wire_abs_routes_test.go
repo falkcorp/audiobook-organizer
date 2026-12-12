@@ -1,7 +1,5 @@
 // file: internal/server/wire_abs_routes_test.go
-// version: 1.16.2
 // guid: 3ea1d764-95c8-4b02-8f31-6d70a5be2c49
-// last-edited: 2026-12-12
 
 package server
 

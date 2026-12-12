@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-09-the-cleanup-that-counted-twice-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9c41e7b2-3d68-4f05-a7de-16b90c2fa834 -->
-<!-- last-edited: 2026-09-09 -->
 
 # The cleanup that counted twice
 

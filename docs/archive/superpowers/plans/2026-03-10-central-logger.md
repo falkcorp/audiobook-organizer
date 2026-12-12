@@ -1,5 +1,4 @@
 <!-- file: docs/superpowers/plans/2026-03-10-central-logger.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c4d5e6f7-a8b9-0123-4567-89abcdef0123 -->
 
 # Central Logger Package Implementation Plan

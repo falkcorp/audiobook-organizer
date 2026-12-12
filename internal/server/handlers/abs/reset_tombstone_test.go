@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/reset_tombstone_test.go
-// version: 1.0.0
 // guid: 5b0e7c2a-93d1-4f6e-8a27-c4d19e3f6b58
-// last-edited: 2026-09-19
 
 package abs_test
 

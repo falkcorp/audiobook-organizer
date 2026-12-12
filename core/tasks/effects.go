@@ -1,7 +1,5 @@
 // file: core/tasks/effects.go
-// version: 1.0.2
 // guid: 850e3379-fae5-47cf-87e7-5de835a26db5
-// last-edited: 2026-11-10
 
 package tasks
 

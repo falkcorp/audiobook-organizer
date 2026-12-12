@@ -1,5 +1,4 @@
 <!-- file: docs/audits/2026-02-15-project-audit.md -->
-<!-- version: 2.1.0 -->
 <!-- guid: d4e5f6a7-b8c9-0123-4567-890abcdef012 -->
 
 # Project Audit — February 15, 2026 (Updated)

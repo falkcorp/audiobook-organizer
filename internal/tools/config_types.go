@@ -1,7 +1,5 @@
 // file: internal/tools/config_types.go
-// version: 1.0.0
 // guid: e5f6a7b8-c9d0-1234-efab-234567890123
-// last-edited: 2026-06-15
 
 // Package tools manages the lifecycle of external binaries (Ollama daemon,
 // fpcalc CLI) used by the audiobook organizer pipeline.

@@ -1,7 +1,5 @@
 // file: internal/books/store/upsert_no_resurrect_test.go
-// version: 1.1.1
 // guid: d2edb83b-f462-4f1e-86d2-36acb3f92f29
-// last-edited: 2026-11-09
 
 package store
 

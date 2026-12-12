@@ -1,7 +1,5 @@
 // file: internal/repairs/writer_locks_test.go
-// version: 1.2.1
 // guid: 89ff8b34-1ba1-405c-bf6b-cfe54095629c
-// last-edited: 2026-11-09
 
 package repairs
 

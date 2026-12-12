@@ -1,7 +1,5 @@
 // file: internal/books/store/identity_cutover_census_test.go
-// version: 1.0.0
 // guid: c9748fa5-c374-4f6a-a5cf-82e6c68b0b17
-// last-edited: 2026-11-12
 
 package store
 

@@ -1,7 +1,5 @@
 <!-- file: docs/architecture/2026-09-18-pluggable-media-platform-evaluation.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 0fbbd3bc-b6bf-4d6f-beb1-6a09cb00ec68 -->
-<!-- last-edited: 2026-09-18 -->
 
 # Pluggable Media Platform Evaluation
 

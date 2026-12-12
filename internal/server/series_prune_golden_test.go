@@ -1,7 +1,5 @@
 // file: internal/server/series_prune_golden_test.go
-// version: 1.1.1
 // guid: f0e3653a-d221-478a-89b2-2d7da58ed8af
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/bigrun.go
-// version: 0.2.0
 // guid: 5c8e2a17-4d93-4b60-9f1e-73a6d0b2c845
-// last-edited: 2026-12-07
 
 package m4
 

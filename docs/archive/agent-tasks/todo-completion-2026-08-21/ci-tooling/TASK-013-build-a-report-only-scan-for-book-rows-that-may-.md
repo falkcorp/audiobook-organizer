@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/ci-tooling/TASK-013-build-a-report-only-scan-for-book-rows-that-may-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 59068f2c-ee61-4138-be18-de90714732be -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-013 — Build a report-only scan for book rows that may have been spuriously created by the .tmp-rename bug (TODO.md L4844)
 

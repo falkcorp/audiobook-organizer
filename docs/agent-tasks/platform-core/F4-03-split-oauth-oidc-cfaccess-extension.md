@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-03-split-oauth-oidc-cfaccess-extension.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 6d906762-e7f8-4bbc-b7e3-b7cbceb0b389 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F4-03 — Split `internal/oauth`: OIDC/OAuth into `core/auth/oidc`, and Cloudflare Access into the new ABO package `internal/cfaccess` as an `auth.Extension`
 

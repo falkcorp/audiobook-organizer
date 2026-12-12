@@ -1,7 +1,5 @@
 // file: web/src/components/review/ReviewWorkspace.authors.test.tsx
-// version: 1.4.1
 // guid: 0b6d94c3-f7a2-4e18-9d05-62c8e1a7b350
-// last-edited: 2026-11-07
 
 /**
  * The Authors & series lane inside the workspace: how it is reached, what the

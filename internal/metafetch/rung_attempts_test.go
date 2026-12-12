@@ -1,7 +1,5 @@
 // file: internal/metafetch/rung_attempts_test.go
-// version: 1.0.0
 // guid: 8e3c5a17-2f94-4b60-b1d8-7a0c9e46d235
-// last-edited: 2026-11-29
 
 package metafetch
 

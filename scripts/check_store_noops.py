@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/check_store_noops.py
-# version: 1.0.2
 # guid: d8be29f8-1681-4bfd-b6a0-9637cc3e03d6
-# last-edited: 2026-10-20
 
 """For each candidate noop file, identify the struct field(s) of type
 `database.Store` and check whether the file actually calls any methods on

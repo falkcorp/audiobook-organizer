@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/api/client.ts
-// version: 0.1.0
 // guid: e3a94c17-5f80-4d62-b91a-0c7d2e8f4a53
-// last-edited: 2026-11-22
 
 // The shell's client: core's generated client, so the auth and profile routes
 // are typed by core.json (api-client's `paths` and `coreOperations`) and `public`

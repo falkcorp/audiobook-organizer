@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-05-books-that-would-not-download-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4d2a9e17-8c53-4b60-9f21-6e0a7c3d51b8 -->
-<!-- last-edited: 2026-09-05 -->
 
 # Books that would not download, mostly ones you'd edited
 

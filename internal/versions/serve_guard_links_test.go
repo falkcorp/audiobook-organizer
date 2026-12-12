@@ -1,7 +1,5 @@
 // file: internal/versions/serve_guard_links_test.go
-// version: 1.0.2
 // guid: 7a3e8ca0-20ed-4c8d-9eb4-b8bf2efde8c4
-// last-edited: 2026-12-12
 
 package versions
 

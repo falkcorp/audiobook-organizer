@@ -1,7 +1,5 @@
 // file: internal/auth/user_active_test.go
-// version: 2.0.1
 // guid: 8d41f0a7-3c26-4e19-b5a8-7f20c6d913e4
-// last-edited: 2026-11-09
 
 package auth
 

@@ -1,7 +1,5 @@
 // file: internal/server/admin_routes_test.go
-// version: 1.0.4
 // guid: 77227bb9-356c-49c7-bb9b-98245ccb7bed
-// last-edited: 2026-11-09
 
 package server
 

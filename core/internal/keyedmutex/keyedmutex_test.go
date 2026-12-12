@@ -1,7 +1,5 @@
 // file: core/internal/keyedmutex/keyedmutex_test.go
-// version: 1.0.0
 // guid: e1a4bd16-a05e-4c2a-9800-f34ee2e6fbfc
-// last-edited: 2026-11-10
 
 package keyedmutex
 

@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/secrets.go
-// version: 1.0.0
 // guid: 3f9a1c5e-6b27-4d84-9e0a-c2d7b8f45a13
-// last-edited: 2026-11-19
 
 package appconfig
 

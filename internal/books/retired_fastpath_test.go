@@ -1,7 +1,5 @@
 // file: internal/books/retired_fastpath_test.go
-// version: 0.1.0
 // guid: 95180d13-c42c-4799-8862-4c42a172a1aa
-// last-edited: 2026-11-22
 
 package books
 

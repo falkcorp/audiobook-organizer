@@ -1,7 +1,5 @@
 // file: web/build-id.ts
-// version: 1.0.0
 // guid: 055a6ad9-dfe3-41b6-9aab-b74694012213
-// last-edited: 2026-11-08
 
 // The UI build ID rule (07 §7.6.3, 03 §3.6 "Build identity") and the Vite
 // plugin that writes it into index.html. It lives beside vite.config.ts, not

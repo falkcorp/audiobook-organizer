@@ -1,7 +1,5 @@
 <!-- file: docs/consultancy/04-code-quality.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e35c64b1-5c2f-408e-8b86-1e480f05c015 -->
-<!-- last-edited: 2026-07-02 -->
 
 # Consultancy Evaluation — Code Quality & Bugs (2026-07-02)
 

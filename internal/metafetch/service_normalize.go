@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_normalize.go
-// version: 1.2.2
 // guid: eceba49a-b99f-476f-9d43-fd6fd39a8e24
-// last-edited: 2026-10-13
 
 package metafetch
 

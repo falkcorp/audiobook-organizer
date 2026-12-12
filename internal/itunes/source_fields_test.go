@@ -1,7 +1,5 @@
 // file: internal/itunes/source_fields_test.go
-// version: 1.1.0
 // guid: 6962328d-38b0-4622-ad29-190879f0ac5e
-// last-edited: 2026-10-30
 
 package itunes
 

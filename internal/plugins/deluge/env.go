@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/env.go
-// version: 1.0.3
 // guid: ef303b12-eeca-4ad8-bd87-b34265d15f21
-// last-edited: 2026-12-06
 
 package deluge
 

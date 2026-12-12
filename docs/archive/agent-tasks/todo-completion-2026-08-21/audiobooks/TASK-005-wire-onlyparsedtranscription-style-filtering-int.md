@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/audiobooks/TASK-005-wire-onlyparsedtranscription-style-filtering-int.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 28ce1958-845e-4685-a484-e02aef35c02c -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-005 — Wire OnlyParsedTranscription-style filtering into the interactive audiobooks list endpoint (TODO.md L10728)
 

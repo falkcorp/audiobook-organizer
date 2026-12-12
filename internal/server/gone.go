@@ -1,7 +1,5 @@
 // file: internal/server/gone.go
-// version: 1.0.1
 // guid: 5c8e1a37-d2f4-4b69-8a05-3e7b9c0d6f21
-// last-edited: 2026-12-12
 
 package server
 

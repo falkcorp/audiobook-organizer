@@ -1,7 +1,5 @@
 // file: core/internal/executor/debounce_parse_test.go
-// version: 0.1.0
 // guid: 14697222-018e-4ae0-be70-10085ca1ddf3
-// last-edited: 2026-11-28
 
 package executor
 

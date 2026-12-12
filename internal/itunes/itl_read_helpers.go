@@ -1,7 +1,5 @@
 // file: internal/itunes/itl_read_helpers.go
-// version: 1.0.0
 // guid: 2d6f9a41-8c3e-4b7d-a5f2-91e0c4b8d763
-// last-edited: 2026-10-07
 //
 // Read-side ITL helpers that lived in the removed writer files (iTunes is
 // import-only since 2026-10-07). The safety-contract audit, the identity

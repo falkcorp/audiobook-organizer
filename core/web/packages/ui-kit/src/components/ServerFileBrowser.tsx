@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/ServerFileBrowser.tsx
-// version: 0.1.0
 // guid: f821d18a-3195-4a94-8e05-ffe97869703d
-// last-edited: 2026-11-21
 
 import { useState, useEffect, useCallback, useRef, type MouseEvent } from 'react';
 import {

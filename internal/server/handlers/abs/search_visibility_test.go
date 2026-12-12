@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/search_visibility_test.go
-// version: 1.0.2
 // guid: 18fe3a64-0852-45a6-a04b-e847d0ab2d21
-// last-edited: 2026-11-09
 
 package abs_test
 

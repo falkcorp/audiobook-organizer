@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/ci/apt_cached_install.sh
-# version: 1.1.0
 # guid: 7c4e2a91-5d38-4b06-9f1a-e3b8d6c20f57
-# last-edited: 2026-11-18
 #
 # Install apt packages WITHOUT a live mirror on a warm cache.
 # Usage: scripts/ci/apt_cached_install.sh <cache-dir> <package>...

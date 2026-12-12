@@ -1,7 +1,5 @@
 // file: internal/search/per_user_match.go
-// version: 1.3.2
 // guid: a82911d7-d9dc-4f47-9863-1a7638e47194
-// last-edited: 2026-11-09
 
 // Per-user DSL filter evaluation (INIT-4 T2). Moved here — verbatim —
 // from internal/playlist/evaluator.go so internal/search is the single

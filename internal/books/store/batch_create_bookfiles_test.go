@@ -1,7 +1,5 @@
 // file: internal/books/store/batch_create_bookfiles_test.go
-// version: 1.1.3
 // guid: 5c81f0a3-6b47-4d29-9e15-7a3f82c6b04d
-// last-edited: 2026-11-09
 
 package store
 

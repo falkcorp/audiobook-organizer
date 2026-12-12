@@ -1,7 +1,5 @@
 // file: core/auth/reapply.go
-// version: 1.0.1
 // guid: 7d4e2a91-c5b8-4f03-a6d1-3e9f8b20c4a7
-// last-edited: 2026-12-12
 
 package auth
 

@@ -1,7 +1,5 @@
 // file: web/src/services/api.combineBooks.test.ts
-// version: 1.0.0
 // guid: d6f20a83-9c15-4e7b-a834-5b1e9c7d0f26
-// last-edited: 2026-10-26
 
 // combineBooks against a stubbed fetch: POST /audiobooks/combine answers 202
 // with the queued operation, not the finished result, and the refusals made

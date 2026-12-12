@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/fsops.go
-// version: 1.0.6
 // guid: 441df42a-91a3-4c8c-ad83-3f4a17489cdf
-// last-edited: 2026-11-08
 
 package restoreswap
 

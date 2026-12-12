@@ -1,7 +1,5 @@
 // file: internal/metabatch/upgrade_outcome_log_test.go
-// version: 1.0.0
 // guid: 2c61318b-44fd-4559-8aa0-1575b32d9217
-// last-edited: 2026-09-28
 
 package metabatch
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata_cache_owed_test.go
-// version: 1.0.0
 // guid: 6c1d8e47-2f93-4b0a-a5e8-7d3b9f10c264
-// last-edited: 2026-11-17
 
 package handlers
 

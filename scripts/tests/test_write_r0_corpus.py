@@ -1,7 +1,5 @@
 # file: scripts/tests/test_write_r0_corpus.py
-# version: 1.1.2
 # guid: e61bb4fe-2238-459c-be02-94efbf991c39
-# last-edited: 2026-12-12
 """Tests for scripts/r2corpus/write_r0_corpus.py (F2-12).
 
 No R0 binary is needed: the case list is checked statically against the

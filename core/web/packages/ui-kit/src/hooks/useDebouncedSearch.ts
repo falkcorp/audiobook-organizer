@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/hooks/useDebouncedSearch.ts
-// version: 0.1.0
 // guid: b8655ce0-180f-49e5-b33d-97abbdadfe31
-// last-edited: 2026-11-21
 
 import { useCallback, useEffect, useState } from 'react';
 

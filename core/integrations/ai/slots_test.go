@@ -1,7 +1,5 @@
 // file: core/integrations/ai/slots_test.go
-// version: 1.0.0
 // guid: 04e02755-7db6-4e62-b225-4a9f0e9dd1d8
-// last-edited: 2026-11-12
 
 package ai
 

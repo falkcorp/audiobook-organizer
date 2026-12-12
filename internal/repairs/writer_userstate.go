@@ -1,7 +1,5 @@
 // file: internal/repairs/writer_userstate.go
-// version: 1.4.1
 // guid: 7c7635eb-815c-443d-830a-34ca2ca14c4a
-// last-edited: 2026-11-09
 
 package repairs
 

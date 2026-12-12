@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/itunes/TASK-375-itunes-2-way-sync-writeback-edit-in-place-preser.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e837c804-8df7-5f05-8a55-811e6d1c5f73 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-375 — iTunes 2-way sync writeback (edit-in-place, preserve play-state) (TODO.md:17329)
 

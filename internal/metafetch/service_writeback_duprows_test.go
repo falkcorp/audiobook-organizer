@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_writeback_duprows_test.go
-// version: 1.0.3
 // guid: 2c65b832-5fea-41f4-9b1e-551dd05d7eb8
-// last-edited: 2026-11-09
 
 package metafetch
 

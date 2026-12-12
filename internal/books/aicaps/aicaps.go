@@ -1,7 +1,5 @@
 // file: internal/books/aicaps/aicaps.go
-// version: 0.1.0
 // guid: e1b9e234-d07c-448f-ac15-07315b1db634
-// last-edited: 2026-11-20
 
 // Package aicaps is books' AI capability catalog for the integrations flip
 // (F7-09): the 13 capabilities books declares through Registrar.AICapability,

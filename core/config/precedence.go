@@ -1,7 +1,5 @@
 // file: core/config/precedence.go
-// version: 1.0.0
 // guid: 8ae4f77d-1d09-4950-94d0-22ad7cb0ec0e
-// last-edited: 2026-11-10
 
 package config
 

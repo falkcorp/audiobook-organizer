@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useAuthorsLane.ts
-// version: 1.9.0
 // guid: c9e4a1d7-5b83-4f26-a0d9-3e7b61f48a25
-// last-edited: 2026-11-05
 
 /**
  * The Authors & series lane's data layer: the Authors sub-view and the Series

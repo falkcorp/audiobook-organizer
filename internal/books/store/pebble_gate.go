@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_gate.go
-// version: 1.4.6
 // guid: 3f8a1c62-9e4b-4d7a-b5c0-6e2d1f9a8b47
-// last-edited: 2026-11-09
 
 package store
 

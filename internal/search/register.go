@@ -1,6 +1,4 @@
 // file: internal/search/register.go
-// version: 3.3.2
-// last-edited: 2026-12-12
 // guid: 7b4e2c1a-9f3d-4a82-b6e5-1d0c8f5a3e72
 //
 // Registers the BleveIndex as the "searchindex" service. IndexService

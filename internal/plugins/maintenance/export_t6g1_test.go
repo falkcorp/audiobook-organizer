@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/export_t6g1_test.go
-// version: 1.0.0
 // guid: c41d7e0a-52b9-4f36-8a1e-9d6b0f3c7a25
-// last-edited: 2026-11-13
 
 package maintenance
 

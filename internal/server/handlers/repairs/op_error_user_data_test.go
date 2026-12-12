@@ -1,7 +1,5 @@
 // file: internal/server/handlers/repairs/op_error_user_data_test.go
-// version: 1.0.1
 // guid: d41a7c93-6e02-4b58-a9f7-1c85e3b0d26f
-// last-edited: 2026-11-09
 
 package repairs
 

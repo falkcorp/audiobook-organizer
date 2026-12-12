@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/test_readiness.py
-# version: 1.0.0
 # guid: 0ff54696-e19a-41e0-9b8c-0eacda720ab3
-# last-edited: 2026-11-08
 """Tests for readiness_report.py, coredoc_check.py and core_vulncheck.py (12 §12.3.11).
 
 Run: python3 -m unittest discover -s core/scripts/ci -p 'test_*.py'.

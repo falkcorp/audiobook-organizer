@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-storage.md -->
-<!-- version: 1.14.7 -->
 <!-- guid: 940ce8be-6f86-4450-b43a-77bf78827b12 -->
-<!-- last-edited: 2026-12-12 -->
 
 # 05 — Storage (`storage`, `storage/index`, `storage/datamigrate`)
 

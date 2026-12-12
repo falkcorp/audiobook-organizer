@@ -1,7 +1,5 @@
 // file: core/internal/updaterhttp/routes_test.go
-// version: 1.1.0
 // guid: 9a4f6b12-5c3e-4d70-8b21-e6f0a1c2d3b4
-// last-edited: 2026-11-18
 
 package updaterhttp
 

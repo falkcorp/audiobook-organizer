@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F5-01-maintenance-jobs-become-task-kinds.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 4851e004-a6e4-42d7-97a5-b7407fc8b8a3 -->
-<!-- last-edited: 2026-11-17 -->
 
 # F5-01 — Conversion group T2: the 34 `MaintenanceJob`s of `internal/maintenance/jobs` become books Task kinds, dark
 

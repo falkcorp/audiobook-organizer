@@ -1,7 +1,5 @@
 // file: internal/dedup/merge_journaled_row_identity_test.go
-// version: 1.0.0
 // guid: b4e8d1a7-3c92-4f05-8a6b-1d7c0e9f2a58
-// last-edited: 2026-11-17
 
 package dedup
 

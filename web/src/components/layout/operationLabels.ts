@@ -1,7 +1,5 @@
 // file: web/src/components/layout/operationLabels.ts
-// version: 1.0.2
 // guid: e41b7c08-5a2d-4f93-8c16-0d9e3a72b5f4
-// last-edited: 2026-12-05
 
 // The label the bell and the Activity page fall back to for an operation whose
 // server display_name is missing or just echoes the def id. KEYED ON THE FULL DEF

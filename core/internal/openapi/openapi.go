@@ -1,7 +1,5 @@
 // file: core/internal/openapi/openapi.go
-// version: 1.0.1
 // guid: a2f1e261-1fe2-4b99-8096-2d1ff8cd1f88
-// last-edited: 2026-12-02
 
 // Package openapi builds core's OpenAPI 3.1 documents (05-http-api §7) from
 // its own leaf operation description, Operation. httpapi imports it and fills

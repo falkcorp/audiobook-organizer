@@ -1,7 +1,5 @@
 // file: web/src/pages/libraryCombineToast.ts
-// version: 1.5.0
 // guid: 153032e4-1d3e-45a8-9827-f498afe24850
-// last-edited: 2026-10-26
 
 /**
  * Pure wording/decision helpers for the Library "Combine into One Book" toasts.

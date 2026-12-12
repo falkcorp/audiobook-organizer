@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_book_files_guards_test.go
-// version: 1.1.2
 // guid: 4b8d2e60-7a13-4c95-b0e8-2d6f91a3c570
-// last-edited: 2026-12-12
 
 package store
 

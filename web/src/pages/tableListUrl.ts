@@ -1,7 +1,5 @@
 // file: web/src/pages/tableListUrl.ts
-// version: 1.0.0
 // guid: 6f2a8c15-3e90-4b74-a1d8-0c95e7b24f36
-// last-edited: 2026-11-05
 //
 // The address-bar contract shared by the paged, server-searched list pages
 // (Series, Authors): which query parameter carries which piece of the table's

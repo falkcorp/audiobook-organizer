@@ -1,7 +1,5 @@
 // file: core/rbac/denied.go
-// version: 0.1.0
 // guid: 0b6f2d8e-4c71-4a39-b5e2-9d3a7f1c6e58
-// last-edited: 2026-11-20
 
 package rbac
 

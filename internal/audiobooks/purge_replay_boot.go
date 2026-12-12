@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_replay_boot.go
-// version: 1.0.0
 // guid: 8d4a6f13-2b95-4e07-a1c8-3f6e9b0d5c72
-// last-edited: 2026-10-26
 
 package audiobooks
 

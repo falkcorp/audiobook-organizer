@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/00-index.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3a74e877-60c2-4a55-9ee3-79e53d373c0c -->
-<!-- last-edited: 2026-11-03 -->
 
 # Platform-core raw data — index
 

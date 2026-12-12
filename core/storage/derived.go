@@ -1,7 +1,5 @@
 // file: core/storage/derived.go
-// version: 1.0.3
 // guid: 6162657c-5114-44d6-a4bc-75bc350008ed
-// last-edited: 2026-11-12
 
 package storage
 

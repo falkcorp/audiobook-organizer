@@ -1,7 +1,5 @@
 // file: internal/undo/retire.go
-// version: 1.3.2
 // guid: 78716d7c-a378-4584-9b30-edcdab627347
-// last-edited: 2026-11-09
 
 package undo
 

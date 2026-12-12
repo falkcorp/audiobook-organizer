@@ -1,7 +1,5 @@
 // file: core/internal/executor/acceptance_test.go
-// version: 1.0.2
 // guid: 0d06a72a-c352-44d0-b19d-3122c4700486
-// last-edited: 2026-11-11
 
 package executor
 

@@ -1,7 +1,5 @@
 // file: internal/itunes/service/remap_windows_boundary_test.go
-// version: 1.0.0
 // guid: ae380d06-a6ac-4652-a64a-4dd50c302ff0
-// last-edited: 2026-09-12
 
 package itunesservice
 

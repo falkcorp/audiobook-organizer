@@ -1,7 +1,5 @@
 // file: internal/merge/user_state_merge.go
-// version: 1.3.1
 // guid: 9b1f6c2e-4d7a-4e83-a5c9-2f8e0d3b7a61
-// last-edited: 2026-11-09
 
 package merge
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/community-fingerprint-index/AWAIT-APPROVAL.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e4103a3b-002b-4c66-b2c8-93d747615a8e -->
-<!-- last-edited: 2026-07-10 -->
 
 # AWAIT-APPROVAL — Community Audiobook Acoustic-Fingerprint Index (INIT-8)
 

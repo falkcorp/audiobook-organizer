@@ -1,7 +1,5 @@
 // file: core/realtime/hub_synctest_test.go
-// version: 1.2.0
 // guid: b3e81d54-2f67-4c09-a1d8-6e5f0c7a9b32
-// last-edited: 2026-11-12
 
 package realtime_test
 

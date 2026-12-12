@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps_t6g1_fetch_test.go
-// version: 0.1.0
 // guid: 9c4f2e71-6a3d-4b85-8e10-d5a7b3c9f264
-// last-edited: 2026-11-28
 
 package maintenance
 

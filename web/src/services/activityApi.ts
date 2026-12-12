@@ -1,6 +1,4 @@
 // file: web/src/services/activityApi.ts
-// version: 2.8.0
-// last-edited: 2026-09-19
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
 
 import { apiFetch } from '../utils/apiFetch';

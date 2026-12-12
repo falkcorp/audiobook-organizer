@@ -1,7 +1,5 @@
 // file: internal/metafetch/fetch_intent_test.go
-// version: 1.0.0
 // guid: 5e0b7c1a-83d4-4f26-9a7e-c2d6b1f48a93
-// last-edited: 2026-11-17
 
 package metafetch
 

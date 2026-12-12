@@ -1,7 +1,5 @@
 // file: internal/importer/import_links_version_test.go
-// version: 1.1.1
 // guid: 2b7d4e91-6c3a-4f08-9a5e-81d0c7f3b264
-// last-edited: 2026-11-09
 
 package importer
 

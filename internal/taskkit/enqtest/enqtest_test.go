@@ -1,7 +1,5 @@
 // file: internal/taskkit/enqtest/enqtest_test.go
-// version: 0.1.0
 // guid: c5e18d72-0a49-4b36-9f8d-27b4e6a1d350
-// last-edited: 2026-11-28
 
 package enqtest
 

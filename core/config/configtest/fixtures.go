@@ -1,7 +1,5 @@
 // file: core/config/configtest/fixtures.go
-// version: 1.0.0
 // guid: 3747199d-9cae-4c7f-a7a3-623dbc1385fe
-// last-edited: 2026-11-10
 
 // Package configtest is the conformance kit of core config (05-config
 // §1.11): OverrideStoreSuite, the contract every config.OverrideStore meets;

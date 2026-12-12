@@ -1,7 +1,5 @@
 // file: core/backup/artifact_check.go
-// version: 1.0.0
 // guid: d30b3a46-8fa2-4be7-9f8d-22ff5b4cfd1a
-// last-edited: 2026-12-08
 
 package backup
 

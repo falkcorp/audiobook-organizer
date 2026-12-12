@@ -1,7 +1,5 @@
 <!-- file: docs/system/storage.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: c3d4e5f6-a7b8-9012-cdef-012345678901 -->
-<!-- last-edited: 2026-12-12 -->
 
 # Storage Architecture
 

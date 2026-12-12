@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/dedup_ops_head_test.go
-// version: 1.0.0
 // guid: 118bede6-7968-40bc-942b-01a4390c4155
-// last-edited: 2026-12-07
 
 package maintenance
 

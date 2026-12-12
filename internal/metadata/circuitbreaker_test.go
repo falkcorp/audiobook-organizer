@@ -1,7 +1,5 @@
 // file: internal/metadata/circuitbreaker_test.go
-// version: 1.0.1
 // guid: f3a4b5c6-d7e8-9012-fa34-567890abcdef
-// last-edited: 2026-10-27
 
 package metadata
 

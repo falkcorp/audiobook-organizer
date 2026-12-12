@@ -1,7 +1,5 @@
 // file: web/tests/e2e/utils/paths.ts
-// version: 0.1.0
 // guid: 2f91cdd9-a45d-4e62-b0e4-9fef67c93920
-// last-edited: 2026-11-22
 
 // The ONE place the e2e specs name an SPA page URL. `page.goto`, `toHaveURL`,
 // `waitForURL` and the final-URL helpers take their paths from here, so moving

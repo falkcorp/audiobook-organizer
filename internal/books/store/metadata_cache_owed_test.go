@@ -1,7 +1,5 @@
 // file: internal/books/store/metadata_cache_owed_test.go
-// version: 1.1.0
 // guid: 0b6c3f82-9e47-4d15-b8a3-5f2d7e91c604
-// last-edited: 2026-11-17
 
 package store
 

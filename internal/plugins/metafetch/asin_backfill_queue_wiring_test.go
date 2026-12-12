@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/asin_backfill_queue_wiring_test.go
-// version: 1.0.2
 // guid: 5b1e8c37-2f04-4d9a-8e6b-c03a71f2d945
-// last-edited: 2026-12-06
 
 package metafetch
 

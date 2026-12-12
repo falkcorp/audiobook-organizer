@@ -1,7 +1,5 @@
 // file: internal/server/absauth/token.go
-// version: 1.2.0
 // guid: 9a3d5f70-4c81-42be-b0d6-7e15c8a2b943
-// last-edited: 2026-10-19
 
 package absauth
 

@@ -1,7 +1,5 @@
 // file: internal/dedup/unified/provenance.go
-// version: 0.1.0
 // guid: c41b7e90-2d58-4a6f-9e03-b8f5a1d72c46
-// last-edited: 2026-11-21
 
 package unified
 

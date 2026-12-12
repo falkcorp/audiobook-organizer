@@ -1,7 +1,5 @@
 // file: core/kernel/module_settings.go
-// version: 1.0.0
 // guid: 4d7a92e1-0c85-4b3f-a6d9-e18f50b3c724
-// last-edited: 2026-11-18
 
 package kernel
 

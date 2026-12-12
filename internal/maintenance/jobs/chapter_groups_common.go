@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/chapter_groups_common.go
-// version: 1.11.1
 // guid: c619d4b3-ba60-4e76-b0ea-a5ff309d39f7
-// last-edited: 2026-11-09
 
 package jobs
 

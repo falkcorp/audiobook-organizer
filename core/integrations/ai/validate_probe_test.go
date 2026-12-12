@@ -1,7 +1,5 @@
 // file: core/integrations/ai/validate_probe_test.go
-// version: 1.0.1
 // guid: d4b7e20a-8f13-4c59-b6a2-91e5c3f07d48
-// last-edited: 2026-11-19
 
 package ai_test
 

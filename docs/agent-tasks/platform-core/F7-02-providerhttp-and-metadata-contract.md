@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F7-02-providerhttp-and-metadata-contract.md -->
-<!-- version: 1.1.2 -->
 <!-- guid: 691c2fbf-fba4-4b6d-b8ca-dad283253f2b -->
-<!-- last-edited: 2026-11-05 -->
 
 # F7-02 — providerhttp completed and the metadata contract, dark: GateStore native over c/providerhttp/, quotas and throttle overrides, providerhttptest, integrations/metadata; internal/security/safehttp moved
 

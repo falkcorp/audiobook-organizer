@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_version_unmounted_test.go
-// version: 1.2.3
 // guid: 7d2c9e41-0b58-4a3f-9c6e-1f8a5b3d7e20
-// last-edited: 2026-12-12
 
 package audiobooks
 

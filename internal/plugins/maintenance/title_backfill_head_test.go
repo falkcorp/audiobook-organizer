@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/title_backfill_head_test.go
-// version: 1.0.0
 // guid: b442928e-c299-4e56-9cb4-0877aa92a4a7
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/coretest/crashmatrix/doc.go
-// version: 1.0.3
 // guid: 144093b3-6f51-4e66-92f8-51a3933e7804
-// last-edited: 2026-11-08
 
 // Package crashmatrix is the boot crash-matrix kit (05-storage §5S.3.16; 06
 // §6.4.8, §6.5.1 "Boot writers and the crash matrix"): it breaks an

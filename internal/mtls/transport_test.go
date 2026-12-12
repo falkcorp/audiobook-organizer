@@ -1,5 +1,4 @@
 // file: internal/mtls/transport_test.go
-// version: 1.0.0
 
 package mtls
 

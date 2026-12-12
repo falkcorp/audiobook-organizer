@@ -1,7 +1,5 @@
 // file: internal/abandonedcalls/abandonedcalls_test.go
-// version: 1.0.0
 // guid: c7891ab5-4c69-4e80-a758-cd71c62a4b66
-// last-edited: 2026-12-07
 
 package abandonedcalls
 

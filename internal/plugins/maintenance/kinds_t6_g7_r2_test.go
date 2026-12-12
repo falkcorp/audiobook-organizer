@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g7_r2_test.go
-// version: 1.0.0
 // guid: c7d04b0b-4cbb-43f7-91a3-3d91c9912788
-// last-edited: 2026-11-19
 
 package maintenance
 

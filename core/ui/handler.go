@@ -1,7 +1,5 @@
 // file: core/ui/handler.go
-// version: 0.1.0
 // guid: 5e27a9c1-84f6-4d3b-9c0e-2a6f1d8b7e45
-// last-edited: 2026-11-20
 
 package ui
 

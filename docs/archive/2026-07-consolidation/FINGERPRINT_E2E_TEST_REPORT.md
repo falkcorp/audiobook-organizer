@@ -1,7 +1,5 @@
 <!-- file: docs/FINGERPRINT_E2E_TEST_REPORT.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: f1e2d3c4-b5a6-7890-abcd-ef0123456789 -->
-<!-- last-edited: 2026-06-22 -->
 
 # Task 9: Integration Test and E2E Verification Report
 **Date:** 2026-05-19  

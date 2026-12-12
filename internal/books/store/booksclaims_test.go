@@ -1,7 +1,5 @@
 // file: internal/books/store/booksclaims_test.go
-// version: 1.0.1
 // guid: 2f8c4d61-9e0a-4b37-a6d5-3c1e7b9f0a24
-// last-edited: 2026-11-09
 
 package store
 

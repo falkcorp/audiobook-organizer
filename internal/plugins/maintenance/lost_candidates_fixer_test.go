@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/lost_candidates_fixer_test.go
-// version: 1.1.9
 // guid: cde35f5b-18f6-420d-bbdf-ba221050c4b8
-// last-edited: 2026-11-17
 
 package maintenance
 

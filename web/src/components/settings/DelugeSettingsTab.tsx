@@ -1,7 +1,5 @@
 // file: web/src/components/settings/DelugeSettingsTab.tsx
-// version: 1.5.0
 // guid: 4f2a3b1c-5d6e-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-10-11
 
 import { useCallback, useEffect, useState } from 'react';
 import {

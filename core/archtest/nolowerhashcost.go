@@ -1,7 +1,5 @@
 // file: core/archtest/nolowerhashcost.go
-// version: 1.0.1
 // guid: 9435cb81-2185-46de-a156-be772126bf0f
-// last-edited: 2026-12-12
 
 package archtest
 

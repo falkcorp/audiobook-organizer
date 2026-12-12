@@ -1,7 +1,5 @@
 // file: internal/metafetch/cache_asin_replaced_test.go
-// version: 1.0.2
 // guid: 3e7a9d14-6b2c-4f58-a0d1-8c5e2b7f9a36
-// last-edited: 2026-11-09
 
 // A book's cached candidates survive an ASIN change (database
 // candidateSearchIdentityChanged). The row records the ASIN its candidates

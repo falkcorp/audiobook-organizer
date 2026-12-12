@@ -1,7 +1,5 @@
 // file: internal/books/store/author_books_legacy_retired_test.go
-// version: 0.1.0
 // guid: 5c1e7a9d-3b24-4f86-9d0a-6e2b8c4f17a3
-// last-edited: 2026-11-19
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/server/backup_optout_test.go
-// version: 1.2.2
 // guid: e1296d8d-87ce-482e-a80c-45c24c802435
-// last-edited: 2026-11-18
 
 package server
 

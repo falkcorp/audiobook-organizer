@@ -1,7 +1,5 @@
 # file: scripts/tests/test_web_build_against_tarballs.py
-# version: 1.0.0
 # guid: 46d0781f-8d44-4b83-8ae6-5c94c67e5bec
-# last-edited: 2026-11-08
 """Tests for scripts/ci/web_build_against_tarballs.py (12 §12.3 SC8).
 
 Tarballs are real (built with tarfile); npm is a fake runner. The real run is

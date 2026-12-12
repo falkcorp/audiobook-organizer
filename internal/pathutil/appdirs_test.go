@@ -1,7 +1,5 @@
 // file: internal/pathutil/appdirs_test.go
-// version: 1.1.0
 // guid: 7c1e4a90-58fd-42b7-9e06-1a3d8b5f0c24
-// last-edited: 2026-08-29
 
 package pathutil
 

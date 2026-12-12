@@ -1,7 +1,5 @@
 // file: core/backup/stage_outgoing_seq_test.go
-// version: 0.1.0
 // guid: 0b8e4a97-3c52-4d1f-a6e0-71d9c2f58b34
-// last-edited: 2026-11-21
 
 package backup_test
 

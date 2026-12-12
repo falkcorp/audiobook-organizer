@@ -1,7 +1,5 @@
 // file: internal/dedup/levenshtein_units_test.go
-// version: 1.0.1
 // guid: 7c4e1a92-3d68-4b05-9f27-8a1c6e0d5b34
-// last-edited: 2026-09-02
 
 package dedup
 

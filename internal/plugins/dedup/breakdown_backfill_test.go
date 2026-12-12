@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/breakdown_backfill_test.go
-// version: 1.2.2
 // guid: db53792e-6046-4acd-ba6c-1857084924cc
-// last-edited: 2026-12-12
 
 // Tests for dedup.breakdown-backfill. A fake pairScorer (shared with the
 // rescore-labeled-examples tests) stands in for the real Engine so the op's

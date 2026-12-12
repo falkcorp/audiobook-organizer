@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/regroup_apply_test.go
-// version: 1.5.1
 // guid: a9d3f1c7-6b40-4e28-8f95-2c1e7b0a4d63
-// last-edited: 2026-11-09
 
 package maintenance
 

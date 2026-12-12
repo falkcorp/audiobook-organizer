@@ -1,7 +1,5 @@
 // file: internal/server/deluge_stranded_test.go
-// version: 1.0.0
 // guid: 3c8a1f72-6e4b-4d09-b5a3-9f2e7c1d8b64
-// last-edited: 2026-12-01
 
 package server
 

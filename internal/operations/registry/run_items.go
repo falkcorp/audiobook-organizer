@@ -1,7 +1,5 @@
 // file: internal/operations/registry/run_items.go
-// version: 2.0.0
 // guid: a2b3c4d5-e6f7-8901-abcd-ef2345678901
-// last-edited: 2026-12-07
 
 package registry
 

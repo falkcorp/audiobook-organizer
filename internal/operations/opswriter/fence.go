@@ -1,7 +1,5 @@
 // file: internal/operations/opswriter/fence.go
-// version: 2.0.0
 // guid: 284e13c1-70dc-4bab-909c-687f3fe04646
-// last-edited: 2026-10-13
 
 // Package opswriter is the fenced, journaling Writer of operations v3
 // (sdk-api.md §3): every write checks the run's fence, writes an intent

@@ -1,7 +1,5 @@
 // file: web/src/components/layout/UserMenu.errors.test.tsx
-// version: 0.1.0
 // guid: a422e151-52e7-4057-9fe5-eebe53de7c60
-// last-edited: 2026-11-22
 
 // The user menu shows what core said when a profile save or a password change is refused (F4-08
 // B10sq, G2): a 422's field message, with no "ApiError:" prefix. The shell frame shows the

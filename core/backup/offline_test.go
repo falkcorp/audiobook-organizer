@@ -1,7 +1,5 @@
 // file: core/backup/offline_test.go
-// version: 1.0.0
 // guid: 0b7d2c9e-41a8-4d65-8f13-6e5a9c2d7b40
-// last-edited: 2026-11-12
 
 package backup_test
 

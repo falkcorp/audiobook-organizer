@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-label-quality/TASK-08-engine-ratio-align.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 07652e67-4f66-4087-89d6-29e3aadea900 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-08 — Align engine part-vs-whole ratio with the dataset rule: 0.6 → 0.5 (INIT-1 T8, deferred wave)
 

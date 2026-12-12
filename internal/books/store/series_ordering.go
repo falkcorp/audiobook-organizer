@@ -1,7 +1,5 @@
 // file: internal/books/store/series_ordering.go
-// version: 1.0.1
 // guid: 3e8b1d47-9c25-4a60-b7f8-2d04e916c5a3
-// last-edited: 2026-11-09
 
 package store
 

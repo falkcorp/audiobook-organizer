@@ -1,7 +1,5 @@
 // file: core/internal/modulehttp/modulehttp.go
-// version: 1.0.1
 // guid: bff56a15-dc5f-476c-8aea-4d0f3836947f
-// last-edited: 2026-11-11
 
 // Package modulehttp is the HTTP surface of the module catalog and of the
 // served OpenAPI documents (05-http-api §5 item 2 and §7; 07 §7.5.1; FE3-16):

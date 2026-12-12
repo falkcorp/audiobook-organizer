@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/move_book_file_rows_test.go
-// version: 1.1.0
 // guid: ec59dece-f7b5-45f6-83e1-f69b95f45340
-// last-edited: 2026-11-13
 
 package maintenance
 

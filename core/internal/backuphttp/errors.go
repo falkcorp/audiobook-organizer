@@ -1,7 +1,5 @@
 // file: core/internal/backuphttp/errors.go
-// version: 1.0.5
 // guid: 6608474f-18e9-44e0-a1fe-7233ad5bc90b
-// last-edited: 2026-11-12
 
 package backuphttp
 

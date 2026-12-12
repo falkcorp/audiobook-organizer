@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/providers/taskRuns.ts
-// version: 0.2.0
 // guid: e51fa8db-303a-4f49-b0fa-f53fbbb9e5a6
-// last-edited: 2026-12-06
 
 // The wire shape of a task run and the state helpers over it (07 §7.11, FE5-6:
 // the shell's Activity page, operations indicator and tracker get their own

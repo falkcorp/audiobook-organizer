@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/sequential_empty_reason/seq.go
-// version: 2.0.0
 // guid: 350ee82a-b42b-42e1-a4ee-e6b7b00d305d
-// last-edited: 2026-11-10
 
 // Package sequential_empty_reason declares Sequential with no reason.
 package sequential_empty_reason

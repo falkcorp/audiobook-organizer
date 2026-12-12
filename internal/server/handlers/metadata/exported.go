@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/exported.go
-// version: 1.2.2
 // guid: 34fcf0d9-304d-4ce1-8020-bb03430c90a7
-// last-edited: 2026-12-12
 
 // Exported HTTP entry points for the metadata-domain Handler. Each delegates to
 // the unexported *Impl method that holds the original handler body verbatim, so

@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_apply_signal_fields_test.go
-// version: 1.0.4
 // guid: 8f2a6d13-4c9b-4e07-a1d5-6b3e9c2f70a8
-// last-edited: 2026-11-09
 
 package metafetch
 

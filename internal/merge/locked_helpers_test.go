@@ -1,7 +1,5 @@
 // file: internal/merge/locked_helpers_test.go
-// version: 1.0.1
 // guid: 5c0e8a47-2d16-4b93-9a7f-31e6d4b8c205
-// last-edited: 2026-11-09
 
 package merge
 

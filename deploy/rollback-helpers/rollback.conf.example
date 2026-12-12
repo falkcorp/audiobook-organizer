@@ -1,7 +1,5 @@
 # file: deploy/rollback-helpers/rollback.conf.example
-# version: 1.4.0
 # guid: 8bafb640-d659-4122-8365-282864483ab6
-# last-edited: 2026-11-18
 #
 # /etc/audiobook-organizer/rollback.conf: the fixed paths the rollback helpers
 # use, make deploy's included. Root-owned, mode 0644, in a root-owned

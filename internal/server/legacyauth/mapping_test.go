@@ -1,7 +1,5 @@
 // file: internal/server/legacyauth/mapping_test.go
-// version: 0.1.0
 // guid: 2f8d6b41-0c5a-4e93-b7d2-9a1e4c3f6d70
-// last-edited: 2026-11-21
 
 package legacyauth
 

@@ -1,7 +1,5 @@
 // file: internal/organizer/organize_scan_lock_test.go
-// version: 1.3.4
 // guid: 7c3a9e15-2f84-4d6b-a0c1-58e2b94d7f36
-// last-edited: 2026-11-18
 
 package organizer
 

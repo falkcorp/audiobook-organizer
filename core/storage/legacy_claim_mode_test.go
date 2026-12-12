@@ -1,7 +1,5 @@
 // file: core/storage/legacy_claim_mode_test.go
-// version: 1.0.0
 // guid: 9a5677ce-4c00-4fa1-82a6-b401d5226521
-// last-edited: 2026-11-28
 
 package storage
 

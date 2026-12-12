@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/start_identity_test.go
-// version: 0.1.0
 // guid: 9e4b1d73-6c28-4a05-b1f9-d3a7058e2c46
-// last-edited: 2026-11-28
 
 package taskhttp
 

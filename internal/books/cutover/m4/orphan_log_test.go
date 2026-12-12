@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/orphan_log_test.go
-// version: 0.2.0
 // guid: 6b0e2f4a-91c3-4d7e-8a52-3f17c9e0d4b8
-// last-edited: 2026-12-07
 
 package m4_test
 

@@ -1,7 +1,5 @@
 // file: internal/outcomes/pebble_backend_test.go
-// version: 1.0.0
 // guid: 5c8d2e70-1f94-4b3a-a6e1-0d7b9c4f3a25
-// last-edited: 2026-11-29
 
 package outcomes
 

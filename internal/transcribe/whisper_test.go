@@ -1,7 +1,5 @@
 // file: internal/transcribe/whisper_test.go
-// version: 1.0.0
 // guid: 0b7e2d9c-3f41-4a8e-9c55-7d1e6a2f8b30
-// last-edited: 2026-11-03
 
 package transcribe
 

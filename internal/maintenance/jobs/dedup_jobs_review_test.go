@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/dedup_jobs_review_test.go
-// version: 1.5.2
 // guid: 3c9e7a15-6b2d-4f80-9a41-d5e8f2b6c073
-// last-edited: 2026-12-12
 
 package jobs
 

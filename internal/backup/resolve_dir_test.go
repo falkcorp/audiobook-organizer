@@ -1,7 +1,5 @@
 // file: internal/backup/resolve_dir_test.go
-// version: 1.0.0
 // guid: 7a81ba46-f56a-4d07-b7b1-2ec343b3e36c
-// last-edited: 2026-12-08
 
 package backup
 

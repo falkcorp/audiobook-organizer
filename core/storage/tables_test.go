@@ -1,7 +1,5 @@
 // file: core/storage/tables_test.go
-// version: 1.0.0
 // guid: 3d8b6f20-7a41-4c95-b2e8-6f1c0a9d5e37
-// last-edited: 2026-11-08
 
 package storage
 

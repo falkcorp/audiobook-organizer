@@ -1,7 +1,5 @@
 // file: internal/reconcile/elect_primaries_test.go
-// version: 1.6.1
 // guid: aa557927-956b-41a5-a90b-6ef0093fdcbc
-// last-edited: 2026-11-09
 
 package reconcile
 

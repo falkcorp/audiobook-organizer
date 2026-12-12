@@ -1,7 +1,5 @@
 // file: internal/transcribe/gate_unreachable_test.go
-// version: 1.0.0
 // guid: 30adab37-a67c-4906-90cb-278f46f4a751
-// last-edited: 2026-10-26
 
 package transcribe
 

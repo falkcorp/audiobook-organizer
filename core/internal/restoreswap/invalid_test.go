@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/invalid_test.go
-// version: 1.0.0
 // guid: 157b49e8-b962-49c8-b5e3-a5c74ce2c8b0
-// last-edited: 2026-11-08
 
 package restoreswap
 

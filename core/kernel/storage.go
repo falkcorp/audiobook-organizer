@@ -1,7 +1,5 @@
 // file: core/kernel/storage.go
-// version: 1.1.9
 // guid: 129333ce-8ab8-40ac-a70a-ae2c593dfd6c
-// last-edited: 2026-11-19
 
 package kernel
 

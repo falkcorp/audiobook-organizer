@@ -1,7 +1,5 @@
 // file: core/rbac/store.go
-// version: 1.4.0
 // guid: 0b8f4d2e-61c7-4a95-8e3b-7d2c5a19f640
-// last-edited: 2026-11-19
 
 package rbac
 

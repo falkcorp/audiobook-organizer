@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-opv2-waiting-deps-index.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d5712067-374a-4338-a5cd-ec78abe70a11 -->
-<!-- last-edited: 2026-10-30 -->
 
 # opv2:wait: waiting-deps index (STARTUP-GC-WAIT-INDEX)
 

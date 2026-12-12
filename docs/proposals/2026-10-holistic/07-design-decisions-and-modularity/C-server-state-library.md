@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/07-design-decisions-and-modularity/C-server-state-library.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: f099b451-33cd-4639-b9c7-cba9562fdd34 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix C: server-state library for the Review lanes (D48)
 

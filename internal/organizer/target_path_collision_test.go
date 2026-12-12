@@ -1,7 +1,5 @@
 // file: internal/organizer/target_path_collision_test.go
-// version: 1.1.4
 // guid: 7c1a9e4f-2b3d-4c5e-8f6a-1d2e3f4a5b6c
-// last-edited: 2026-12-12
 
 package organizer
 

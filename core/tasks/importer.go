@@ -1,7 +1,5 @@
 // file: core/tasks/importer.go
-// version: 1.2.0
 // guid: f56c7a6a-86cb-4b03-9df0-0366ab0a8b04
-// last-edited: 2026-12-07
 
 package tasks
 

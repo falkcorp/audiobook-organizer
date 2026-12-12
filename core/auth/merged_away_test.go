@@ -1,7 +1,5 @@
 // file: core/auth/merged_away_test.go
-// version: 0.1.0
 // guid: 37b4e21b-cd50-4f9f-bc89-b6dd6eb4fdc8
-// last-edited: 2026-11-21
 
 package auth_test
 

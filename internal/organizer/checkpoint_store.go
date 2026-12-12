@@ -1,7 +1,5 @@
 // file: internal/organizer/checkpoint_store.go
-// version: 1.0.1
 // guid: 8b3d5f17-4c92-4e60-a781-2d0f96c4e5a3
-// last-edited: 2026-11-09
 
 package organizer
 

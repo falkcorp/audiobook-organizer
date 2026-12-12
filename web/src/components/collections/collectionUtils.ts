@@ -1,7 +1,5 @@
 // file: web/src/components/collections/collectionUtils.ts
-// version: 1.1.1
 // guid: 50d8f7c0-4413-4d03-9af5-d2602068a754
-// last-edited: 2026-10-26
 
 import type { Collection } from '../../services/collectionApi';
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_mock_store.go
-// version: 1.3.1
 // guid: 2e8b4d90-6f13-4c75-a9d2-b05c71e3f482
-// last-edited: 2026-11-09
 
 package store
 

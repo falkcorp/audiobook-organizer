@@ -1,7 +1,5 @@
 // file: internal/server/handlers/playlists_test.go
-// version: 1.3.3
 // guid: f1e2d3c4-b5a6-7890-cdef-1234567890ab
-// last-edited: 2026-11-09
 
 package handlers_test
 

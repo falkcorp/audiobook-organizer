@@ -1,7 +1,5 @@
 // file: internal/metadata/google_quota.go
-// version: 1.1.1
 // guid: 78340ad6-8298-474b-84fe-a0dd8510ccef
-// last-edited: 2026-10-12
 
 package metadata
 

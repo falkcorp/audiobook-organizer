@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/api/problems.ts
-// version: 0.1.0
 // guid: bd3bcbac-8047-4c54-a919-0c94e9345979
-// last-edited: 2026-11-20
 
 // Turning an openapi-fetch result into a value or a thrown ApiCallError, and an
 // error of any kind into the message a view renders. No failure is swallowed:

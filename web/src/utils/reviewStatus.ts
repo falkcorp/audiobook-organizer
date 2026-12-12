@@ -1,7 +1,5 @@
 // file: web/src/utils/reviewStatus.ts
-// version: 1.0.0
 // guid: 3e9b5a17-6d24-4c80-b1f7-2a8d0c4e6b93
-// last-edited: 2026-11-29
 
 /**
  * Review statuses that mean "metadata applied, stop asking": the owner's

@@ -1,7 +1,5 @@
 // file: internal/organizer/resolve_organized_file_path_test.go
-// version: 1.1.0
 // guid: 6a1f0c8d-4b52-4f7e-9d31-2c8ea45b7f60
-// last-edited: 2026-09-02
 
 package organizer
 

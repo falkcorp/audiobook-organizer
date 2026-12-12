@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-369-todo-sso-edge-neither-native-app-auth-mode-is-ac.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e1822c5c-9e7e-5f67-8ce7-439e0cb62f42 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-369 — TODO-SSO-EDGE — Neither native-app auth mode is actually configured at the Cloudflare  (TODO.md:16927)
 

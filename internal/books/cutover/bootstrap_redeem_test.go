@@ -1,7 +1,5 @@
 // file: internal/books/cutover/bootstrap_redeem_test.go
-// version: 0.1.0
 // guid: 7e3b5a18-4c2d-4f90-a6b1-d85e0c9f2a47
-// last-edited: 2026-11-22
 
 package cutover_test
 

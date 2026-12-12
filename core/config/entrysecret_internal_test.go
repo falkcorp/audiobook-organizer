@@ -1,7 +1,5 @@
 // file: core/config/entrysecret_internal_test.go
-// version: 1.0.0
 // guid: cc0dc185-4d79-4e87-a128-e03a22a5e8aa
-// last-edited: 2026-11-10
 
 package config
 

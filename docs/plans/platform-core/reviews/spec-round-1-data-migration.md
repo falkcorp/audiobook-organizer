@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-1-data-migration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: dd199274-ace3-417d-8ece-646bc0f44f79 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 1 — lens DATA, STORAGE AND MIGRATION (`DATA-*`)
 

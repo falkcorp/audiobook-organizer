@@ -1,7 +1,5 @@
 // file: core/storage/close_bound_test.go
-// version: 1.0.0
 // guid: 55bb5de9-b8d2-4307-b2f7-d7480539a914
-// last-edited: 2026-12-08
 
 package storage
 

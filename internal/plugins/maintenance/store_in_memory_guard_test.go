@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/store_in_memory_guard_test.go
-// version: 1.0.0
 // guid: 5d0b7c3e-91a4-4e6f-8b25-c4a17e903d68
-// last-edited: 2026-11-06
 
 package maintenance
 

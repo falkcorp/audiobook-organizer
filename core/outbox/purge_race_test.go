@@ -1,7 +1,5 @@
 // file: core/outbox/purge_race_test.go
-// version: 1.0.0
 // guid: 5ca8af97-df52-4a34-b857-ecb849a32bc1
-// last-edited: 2026-11-12
 
 package outbox_test
 

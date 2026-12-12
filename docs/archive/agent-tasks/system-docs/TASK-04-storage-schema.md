@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/system-docs/TASK-04-storage-schema.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d7485960-1627-4d5e-9396-2142536071bc -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-04 — Storage & schema doc
 

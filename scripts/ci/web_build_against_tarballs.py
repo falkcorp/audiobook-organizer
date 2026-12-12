@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/web_build_against_tarballs.py
-# version: 1.0.0
 # guid: 2f8759bd-3b1f-4b57-a730-0ec3fad10051
-# last-edited: 2026-11-08
 """SC8: ABO's web/ builds against the packed @mediacore/* tarballs (12 §12.3 SC8).
 
 The npm packages are packed on their own (``npm pack`` of each core/web

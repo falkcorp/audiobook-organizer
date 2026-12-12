@@ -1,7 +1,5 @@
 // file: internal/books/store/user_directory.go
-// version: 1.0.0
 // guid: 7091ed32-f617-48f0-811f-8b0953730d36
-// last-edited: 2026-11-28
 
 package store
 

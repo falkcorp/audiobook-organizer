@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: docs/plans/platform-core/tools/test_check_waves.py
-# version: 1.1.1
 # guid: 2f7b9d41-8c36-4e05-a1d8-6b3e0c5f9a72
-# last-edited: 2026-12-12
 """Tests for check_waves.py's row-id pattern and for the checker over the real inventory.
 
 check_waves.py runs its checks at import, so the pattern is read from the source and the

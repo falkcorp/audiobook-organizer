@@ -1,7 +1,5 @@
 // file: core/integrations/metadata/concurrency.go
-// version: 0.1.0
 // guid: e4a1c7d2-3b58-4096-8f7a-1d92b5c60e43
-// last-edited: 2026-11-22
 
 package metadata
 

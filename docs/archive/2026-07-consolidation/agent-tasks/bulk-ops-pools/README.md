@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bulk-ops-pools/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7a10dca8-e134-4976-88d1-2a1d1ab7cf69 -->
-<!-- last-edited: 2026-07-05 -->
 
 # Workstream — bulk + request-driven op pools
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/config_cutover_member_test.go
-// version: 1.0.0
 // guid: 8c1e6a40-3d97-4b52-a6f8-0b2d9e7c4a13
-// last-edited: 2026-11-20
 
 package cutover
 

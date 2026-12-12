@@ -1,7 +1,5 @@
 // file: pkg/ops/opstest/conformance.go
-// version: 1.2.1
 // guid: 2d8e4b17-5f3a-4c69-a1b8-6e9d2c7f4a35
-// last-edited: 2026-11-09
 
 package opstest
 

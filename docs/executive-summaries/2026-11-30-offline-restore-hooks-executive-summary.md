@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-30-offline-restore-hooks-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 09282dd6-9ef4-4735-8584-eadf3e7f0340 -->
-<!-- last-edited: 2026-11-30 -->
 
 # A restore done while the program is stopped now gets its clean-up steps
 

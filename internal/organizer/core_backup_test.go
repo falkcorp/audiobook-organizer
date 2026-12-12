@@ -1,7 +1,5 @@
 // file: internal/organizer/core_backup_test.go
-// version: 1.0.0
 // guid: fa2fcbbc-d0b6-4e6e-8f74-8a2849eb801a
-// last-edited: 2026-12-08
 
 package organizer
 

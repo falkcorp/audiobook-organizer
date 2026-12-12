@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_sort_indexers.go
-// version: 1.2.2
 // guid: 5e7d1b94-08c6-4a32-bf51-9d2e6c0a374b
-// last-edited: 2026-12-12
 //
 // Sorted secondary indexes for the library list.
 //

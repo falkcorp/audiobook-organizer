@@ -1,7 +1,5 @@
 // file: internal/merge/undo_pointer_test.go
-// version: 1.0.1
 // guid: 5e8c2b47-9d16-4a30-b7f4-1c6a3e09d852
-// last-edited: 2026-11-09
 
 package merge
 

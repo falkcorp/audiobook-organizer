@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/cleanup_organize_mess.go
-// version: 2.4.0
 // guid: a1000007-0000-0000-0000-000000000007
-// last-edited: 2026-08-30
 
 package jobs
 

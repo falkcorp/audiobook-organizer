@@ -1,7 +1,5 @@
 # file: testdata/abs-oracle/docker-compose.yml
-# version: 1.0.0
 # guid: 9d4b7f01-2c6a-4e38-b5d9-1f8a06c47e3b
-# last-edited: 2026-07-29
 #
 # Reference-oracle Audiobookshelf server. This is the ONLY trustworthy spec for
 # the ABS API (the published docs at api.audiobookshelf.org are stale), so the

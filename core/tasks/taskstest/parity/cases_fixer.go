@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/parity/cases_fixer.go
-// version: 1.0.2
 // guid: 10ba4b66-7bc7-4bd3-941e-d63df81b5a44
-// last-edited: 2026-12-12
 
 package parity
 

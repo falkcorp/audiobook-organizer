@@ -1,7 +1,5 @@
 // file: internal/books/store/live_series_ref_test.go
-// version: 1.0.1
 // guid: 7a1c5e93-2d84-4f60-b8a7-0e39d1c62b45
-// last-edited: 2026-11-09
 
 package store
 

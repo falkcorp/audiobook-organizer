@@ -1,7 +1,5 @@
 // file: internal/activity/writer_batch_test.go
-// version: 1.0.4
 // guid: 2c7e5f10-9a63-4d84-8b21-4e0d7c395a6f
-// last-edited: 2026-11-09
 
 // Package activity — regression suite for the batched write path in
 // Writer.writeBatch.

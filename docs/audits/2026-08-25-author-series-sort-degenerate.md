@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-25-author-series-sort-degenerate.md -->
-<!-- version: 4.0.0 -->
 <!-- guid: 9d3f6b28-4c17-4e85-a0b9-7f2e5c1d8a64 -->
-<!-- last-edited: 2026-08-25 -->
 
 # 13 of 23 `sort_by` keys order nothing
 

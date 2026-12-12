@@ -1,7 +1,5 @@
 <!-- file: docs/design/2026-08-20-dual-path-display.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: d87b37ef-85ee-4494-b629-6ef01de479af -->
-<!-- last-edited: 2026-08-21 -->
 
 # Dual-Path Display on the Review Page
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/override_guard_test.go
-// version: 2.1.2
 // guid: 70a71534-36fa-4d6c-9c4a-acf8dc2de6e8
-// last-edited: 2026-12-12
 
 package scanner
 

@@ -1,7 +1,5 @@
 // file: core/kernel/core_kinds_start_test.go
-// version: 0.1.1
 // guid: 3d84b7e1-6a29-4c05-9be8-5f1c7a20d946
-// last-edited: 2026-12-07
 
 package kernel
 

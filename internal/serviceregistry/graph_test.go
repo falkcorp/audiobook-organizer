@@ -1,6 +1,4 @@
 // file: internal/serviceregistry/graph_test.go
-// version: 1.1.0
-// last-edited: 2026-11-08
 
 package serviceregistry
 

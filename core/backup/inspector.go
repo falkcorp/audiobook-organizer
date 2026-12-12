@@ -1,7 +1,5 @@
 // file: core/backup/inspector.go
-// version: 1.0.2
 // guid: 94d2b6e1-0a7c-4f35-8e19-6b3a1c5d7f08
-// last-edited: 2026-11-12
 
 package backup
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/ci/apt_install.sh
-# version: 2.1.0
 # guid: 3b7e9d52-6a14-4c8f-b0e1-5d2a7f9c4e68
-# last-edited: 2026-11-18
 #
 # Retrying, time-bounded apt-get update + install for CI runners. A mirror
 # hang once held a job for 34 minutes; every apt call is capped here.

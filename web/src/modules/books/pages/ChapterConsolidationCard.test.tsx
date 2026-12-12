@@ -1,7 +1,5 @@
 // file: web/src/components/system/ChapterConsolidationCard.test.tsx
-// version: 1.3.0
 // guid: dad38fac-1352-4ced-9735-5811865fa668
-// last-edited: 2026-09-19
 
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

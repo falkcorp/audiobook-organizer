@@ -1,7 +1,5 @@
 // file: core/auth/password_lineage_test.go
-// version: 1.2.0
 // guid: 3b0d6e1a-5c47-4f82-9a1e-70c2d84b6f15
-// last-edited: 2026-11-29
 
 package auth_test
 

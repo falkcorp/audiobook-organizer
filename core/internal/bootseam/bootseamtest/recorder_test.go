@@ -1,7 +1,5 @@
 // file: core/internal/bootseam/bootseamtest/recorder_test.go
-// version: 1.2.0
 // guid: 7088e36e-83e4-4533-b4d0-a40f7503e603
-// last-edited: 2026-11-19
 
 package bootseamtest
 

@@ -1,7 +1,5 @@
 // file: web/src/components/review/evidence/types.test.ts
-// version: 1.2.0
 // guid: 1d7c4b28-93ef-4a05-b6c1-8e2f0a5d9c34
-// last-edited: 2026-08-20
 
 import { describe, expect, it } from 'vitest';
 import {

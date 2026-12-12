@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/env.go
-// version: 1.0.1
 // guid: c4bd21d4-6171-4d06-9fe8-6701e962a591
-// last-edited: 2026-12-06
 
 package metafetch
 

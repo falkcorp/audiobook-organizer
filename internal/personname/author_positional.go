@@ -1,7 +1,5 @@
 // file: internal/personname/author_positional.go
-// version: 1.3.1
 // guid: 1b54b5ba-45b5-4f3a-8674-43ad240b4c53
-// last-edited: 2026-10-20
 
 package personname
 

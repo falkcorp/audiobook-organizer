@@ -1,7 +1,5 @@
 // file: core/storage/engine_sample_test.go
-// version: 1.4.0
 // guid: 8e2f4a71-3c6b-4d90-a5e1-7b0d9c2f4a68
-// last-edited: 2026-11-09
 
 package storage
 

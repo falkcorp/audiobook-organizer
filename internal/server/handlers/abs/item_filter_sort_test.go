@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/item_filter_sort_test.go
-// version: 1.0.0
 // guid: 6f2b9d41-3a58-4c07-8e13-5b9a2c6f0d87
-// last-edited: 2026-08-25
 //
 // ── sorting inside a ?filter= drill-down ────────────────────────────────────
 //

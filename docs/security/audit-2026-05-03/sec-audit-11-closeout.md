@@ -1,7 +1,5 @@
 <!-- file: docs/security/audit-2026-05-03/sec-audit-11-closeout.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 8cfdd5b6-92a3-4a9a-8b64-2d5c9f3abf03 -->
-<!-- last-edited: 2026-06-01 -->
 
 # SEC-AUDIT-11 Closeout — Final verification (2026-05-18)
 

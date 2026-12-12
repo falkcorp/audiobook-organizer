@@ -1,7 +1,5 @@
 # file: scripts/tests/test_assemble_r2_notes.py
-# version: 0.1.0
 # guid: c4aaf0b4-2e78-4ae2-9f0d-a6cde97d13c9
-# last-edited: 2026-11-20
 """Tests for scripts/release/assemble_r2_notes.py (platform-core R2-01a).
 
 Every fixture is a small fake repository built in a temporary directory from the

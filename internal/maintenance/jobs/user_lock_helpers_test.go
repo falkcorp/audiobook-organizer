@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/user_lock_helpers_test.go
-// version: 1.0.0
 // guid: 064b9a47-a175-4f9a-a2ff-0e1310ea7184
-// last-edited: 2026-11-18
 
 package jobs_test
 

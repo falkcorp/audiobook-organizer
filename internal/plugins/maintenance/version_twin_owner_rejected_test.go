@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/version_twin_owner_rejected_test.go
-// version: 1.0.1
 // guid: 5a7d2c18-9e4b-4f03-b6a1-2c8e0d9f4a67
-// last-edited: 2026-12-07
 
 package maintenance
 

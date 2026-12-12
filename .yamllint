@@ -1,5 +1,4 @@
 # file: .yamllint
-# version: 2.0.0
 # guid: a2b3c4d5-e6f7-89ab-cdef-0123456789ab
 
 # Consolidated 2026-08-18. This repo had TWO yamllint configs that disagreed:

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-10-core-metrics-provider-construction.md -->
-<!-- version: 1.1.6 -->
 <!-- guid: 1308b2a6-0800-4e0a-99b8-026da89fd137 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-10 — core/metrics provider construction (namespace and scope options), internal/telemetry/contract renamed internal/telemetrypolicy, and the dashboard-reference test with promtool
 

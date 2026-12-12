@@ -1,7 +1,5 @@
 // file: internal/books/store/provider_throttle_test.go
-// version: 1.1.5
 // guid: b66678de-73cb-4f2b-8d84-94bea576add7
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/syncapi/progress/policy_test.go
-// version: 1.0.1
 // guid: 74b0ad2a-9045-4293-b79b-886bf28d0428
-// last-edited: 2026-10-19
 
 package progress
 

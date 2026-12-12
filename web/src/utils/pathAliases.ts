@@ -1,7 +1,5 @@
 // file: web/src/utils/pathAliases.ts
-// version: 1.1.0
 // guid: 7b3e5c02-91af-4d68-a15c-3f8092d6b4e1
-// last-edited: 2026-08-21
 
 // Renders one server-side POSIX path as the several forms a remote client can
 // act on. Presentation only -- see docs/design/2026-08-20-dual-path-display.md.

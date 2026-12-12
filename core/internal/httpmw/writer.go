@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/writer.go
-// version: 1.0.1
 // guid: 1ea9c2e4-9eb0-4d35-b6e3-3e1f2eab0555
-// last-edited: 2026-11-08
 
 package httpmw
 

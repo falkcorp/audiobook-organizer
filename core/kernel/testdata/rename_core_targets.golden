@@ -1,7 +1,5 @@
 # file: core/kernel/testdata/rename_core_targets.golden
-# version: 1.0.0
 # guid: 5d2f8a14-0c97-4b63-b1e5-7a40d93c6e28
-# last-edited: 2026-11-18
 #
 # The rename table's projection onto core (05-config section 1.12.3): the core canonical
 # paths its rows target, the ones it coins, and the verdict it gives a retired name of

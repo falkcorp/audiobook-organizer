@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/merge_limits_test.go
-// version: 0.1.0
 // guid: 7b3e9c14-5a60-4d82-9f1b-c2d84e06a375
-// last-edited: 2026-11-22
 
 package providerhttp_test
 

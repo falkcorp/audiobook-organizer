@@ -1,7 +1,5 @@
 // file: internal/covers/covers_ssrf_test.go
-// version: 1.0.1
 // guid: 2da127b7-65dc-4e3a-9bcd-a25e71c11fd0
-// last-edited: 2026-09-10
 
 package covers
 

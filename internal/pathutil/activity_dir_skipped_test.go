@@ -1,7 +1,5 @@
 // file: internal/pathutil/activity_dir_skipped_test.go
-// version: 1.1.0
 // guid: e17b4a90-3c62-4d85-b0f1-9a5e6c283d47
-// last-edited: 2026-10-19
 
 // External test package: config imports database, and database imports
 // pathutil for its containment checks, so an in-package test importing config

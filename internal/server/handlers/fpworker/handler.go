@@ -1,7 +1,5 @@
 // file: internal/server/handlers/fpworker/handler.go
-// version: 1.2.1
 // guid: 561e8ac1-7cd0-46f4-8b06-e0461af0be94
-// last-edited: 2026-09-19
 
 // Package fpworker serves the remote fingerprint worker API
 // (/api/v1/fingerprint/worker/*): fp-worker processes on other hosts lease

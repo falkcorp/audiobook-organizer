@@ -1,7 +1,5 @@
 // file: internal/server/operation_revert_on_core.go
-// version: 1.0.0
 // guid: 6b129bf6-2f93-4425-aa70-5d29cd88436a
-// last-edited: 2026-12-07
 
 package server
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-01-embedding-scorer-model-guard.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 91e70f13-83e9-4097-a24b-086e9d0fa911 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-01 — EmbeddingScorer model/dim guard + F1 fallback on degenerate scores (consultancy-roadmap)
 

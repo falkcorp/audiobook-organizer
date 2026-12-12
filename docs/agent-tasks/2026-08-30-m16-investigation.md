@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/2026-08-30-m16-investigation.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3a7c1f92-6d84-4b1e-9f05-72c8ae4d1b60 -->
-<!-- last-edited: 2026-08-30 -->
 
 # M16 "SURVIVED" on PR #2987 — the harness was lying
 

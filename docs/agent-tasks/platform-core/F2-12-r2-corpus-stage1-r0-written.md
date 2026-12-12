@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-12-r2-corpus-stage1-r0-written.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: dd68df55-0fe6-4120-9078-f5f927fbe5b4 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-12 — R2 fixture corpus, stage 1: a committed script drives the R0 release binary through its API over a seeded store, and the R0 binary records the answers (effective config, schedules, search, ABS responses; reach is F4-07's)
 

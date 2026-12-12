@@ -1,7 +1,5 @@
 // file: core/config/permissions_test.go
-// version: 0.1.0
 // guid: 5e8b2d94-0c3a-4f17-b6a1-9d47e30c8f25
-// last-edited: 2026-11-21
 
 package config_test
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/dedup-intro-falsepositive/run.sh
-# version: 1.0.0
 # guid: 0a1b2c3d-8304-4021-9c63-9e1f30417293
-# last-edited: 2026-06-28
 #
 # Thin wrapper over ../run-sweep.sh for the dedup-intro-falsepositive workstream.
 #   ./run.sh         # show waves, set up wave 1 (TASK-01 investigation)

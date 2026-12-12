@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/user_lock_fakes_test.go
-// version: 1.0.0
 // guid: 7277579a-80b5-43fe-b808-4c485421f309
-// last-edited: 2026-11-18
 
 package jobs
 

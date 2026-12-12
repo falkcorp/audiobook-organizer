@@ -1,7 +1,5 @@
 // file: internal/server/handlers/organize_library_copy_test.go
-// version: 1.3.2
 // guid: 68af52f3-742d-4b0c-99ba-e3a73e2e0443
-// last-edited: 2026-11-18
 
 package handlers_test
 

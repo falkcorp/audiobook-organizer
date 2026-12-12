@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/duration_backfill_head_test.go
-// version: 1.0.0
 // guid: 817ba6bf-da61-4684-b243-d5255f90f3cc
-// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.duration-reextract.
 //

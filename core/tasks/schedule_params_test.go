@@ -1,7 +1,5 @@
 // file: core/tasks/schedule_params_test.go
-// version: 0.1.0
 // guid: 8d1f4c62-3b7e-4a95-b0d8-5e2c9a17f364
-// last-edited: 2026-11-21
 
 package tasks_test
 

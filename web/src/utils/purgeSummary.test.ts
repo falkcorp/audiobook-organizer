@@ -1,7 +1,5 @@
 // file: web/src/utils/purgeSummary.test.ts
-// version: 1.1.1
 // guid: 5b2e8f13-9c47-4d60-a3e1-8f0d6b4a7c25
-// last-edited: 2026-10-28
 
 import { describe, expect, it } from 'vitest';
 import type { PurgeResult } from '../services/api';

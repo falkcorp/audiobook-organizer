@@ -1,7 +1,5 @@
 // file: core/internal/libfs/reflink_other.go
-// version: 1.0.0
 // guid: da8dd18b-d0ba-4ad9-afd1-96a6211b89c5
-// last-edited: 2026-11-11
 
 //go:build !linux && !darwin
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-07-reach-oracle-r0-baseline.md -->
-<!-- version: 1.1.2 -->
 <!-- guid: 67c2453a-bb34-4e9d-aa7d-456a7e6a8d60 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F4-07 — The reach oracle: allow and deny for every gin route, every seed and custom role, scoped keys and auth-off, computed by the R0 binary on the corpus and by R2 on the migrated corpus
 

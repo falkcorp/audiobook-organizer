@@ -1,7 +1,5 @@
 // file: core/app/wants_store_test.go
-// version: 0.1.0
 // guid: d8ac972a-d8e5-4160-9aed-d9a60b3ceccb
-// last-edited: 2026-11-21
 
 package app
 

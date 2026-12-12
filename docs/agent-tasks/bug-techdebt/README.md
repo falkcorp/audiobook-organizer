@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bug-techdebt/README.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 5da65c60-ea12-46fa-9dce-5c2d896b431e -->
-<!-- last-edited: 2026-07-17 -->
 
 # Workstream — Bug + Tech-Debt Cluster (INIT-9)
 

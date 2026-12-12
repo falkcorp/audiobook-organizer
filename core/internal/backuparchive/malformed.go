@@ -1,7 +1,5 @@
 // file: core/internal/backuparchive/malformed.go
-// version: 1.0.0
 // guid: 7e7366af-5be4-4100-b16a-f16365faf7f8
-// last-edited: 2026-11-12
 
 package backuparchive
 

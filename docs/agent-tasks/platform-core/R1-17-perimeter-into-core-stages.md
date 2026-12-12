@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-17-perimeter-into-core-stages.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 8b504d86-5e95-4fb7-a1c8-ff2de68cf3a7 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-17 — The perimeter moves into core stages 0-11 and leaves gin in the same PR (except the Basic gate), otelgin removed, X-App-Build at stage 5, the HTTP metric changes with their dashboards and rules
 

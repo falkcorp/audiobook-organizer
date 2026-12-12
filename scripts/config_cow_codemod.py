@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/config_cow_codemod.py
-# version: 0.1.0
 # guid: 2b7d9e41-6c03-4f58-9a1e-d4c8f0b3a726
-# last-edited: 2026-11-22
 """Rewrite reads of the package-global config.AppConfig to the copy-on-write API.
 
 Design: docs/plans/platform-core/config-cow.md. The syntax analysis is a go/ast

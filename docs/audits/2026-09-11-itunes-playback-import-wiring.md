@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-09-11-itunes-playback-import-wiring.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3486c78b-3023-4cc2-806f-6e0ef5a2cf88 -->
-<!-- last-edited: 2026-09-11 -->
 
 # iTunes playback import wiring audit (PLAYBACK-IMPORT, TASK-185)
 

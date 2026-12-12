@@ -1,7 +1,5 @@
 // file: core/auth/metrics_test.go
-// version: 1.0.1
 // guid: 9c4e7a21-b6d3-4f85-a1e0-3d8f5b2c7e96
-// last-edited: 2026-12-12
 
 package auth_test
 

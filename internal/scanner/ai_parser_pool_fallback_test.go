@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_parser_pool_fallback_test.go
-// version: 1.0.0
 // guid: e82f0ef3-fe59-4184-8d82-d6c5cfdd5b9e
-// last-edited: 2026-09-19
 
 package scanner
 

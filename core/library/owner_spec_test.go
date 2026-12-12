@@ -1,7 +1,5 @@
 // file: core/library/owner_spec_test.go
-// version: 0.1.0
 // guid: 3b0c4f60-7a52-4a0e-9f2b-0d54b1c7e2a8
-// last-edited: 2026-11-22
 
 package library
 

@@ -1,7 +1,5 @@
 // file: internal/server/preflight_helper_test.go
-// version: 1.0.0
 // guid: dccc9171-4cf3-4fa0-a72c-dc654b94059c
-// last-edited: 2026-10-25
 
 package server
 

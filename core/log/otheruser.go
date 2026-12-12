@@ -1,7 +1,5 @@
 // file: core/log/otheruser.go
-// version: 1.1.0
 // guid: 6ab16966-3ac0-453d-9880-dcebd76d0903
-// last-edited: 2026-11-19
 
 package log
 

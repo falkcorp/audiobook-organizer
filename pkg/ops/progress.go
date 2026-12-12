@@ -1,7 +1,5 @@
 // file: pkg/ops/progress.go
-// version: 1.1.0
 // guid: 9d5f77ea-78d1-4e75-bdef-9e92f10feb81
-// last-edited: 2026-10-13
 
 package ops
 

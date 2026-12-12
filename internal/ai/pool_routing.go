@@ -1,7 +1,5 @@
 // file: internal/ai/pool_routing.go
-// version: 1.3.2
 // guid: 146b51bb-eb0a-45ab-953b-1cc0c095646e
-// last-edited: 2026-12-12
 
 package ai
 

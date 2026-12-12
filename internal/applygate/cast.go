@@ -1,7 +1,5 @@
 // file: internal/applygate/cast.go
-// version: 1.2.0
 // guid: 7c3e1a95-2b6d-4f08-9e47-a1d5c8f20b63
-// last-edited: 2026-09-13
 
 package applygate
 

@@ -1,7 +1,5 @@
 // file: internal/itunes/service/hash_link_lock_test.go
-// version: 1.0.0
 // guid: 3a7d1e95-6c2f-4b48-9e03-b8f4a2c7d561
-// last-edited: 2026-10-02
 
 package itunesservice
 

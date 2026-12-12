@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: deploy/owner/service-start.sh
-# version: 0.1.0
 # guid: 4e903b37-53cd-4e55-a78c-f3ab286400be
-# last-edited: 2026-11-28
 #
 # R2 runbook, Step 0: start ONLY the audiobook-organizer service, and wait until
 # it is active.

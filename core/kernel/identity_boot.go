@@ -1,7 +1,5 @@
 // file: core/kernel/identity_boot.go
-// version: 0.1.0
 // guid: 6c15ce56-019c-47fc-85c6-5e76877470a6
-// last-edited: 2026-11-21
 
 package kernel
 

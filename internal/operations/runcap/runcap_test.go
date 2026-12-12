@@ -1,7 +1,5 @@
 // file: internal/operations/runcap/runcap_test.go
-// version: 1.0.0
 // guid: acd73478-7450-4a12-8075-8680911a9efc
-// last-edited: 2026-12-08
 
 package runcap
 

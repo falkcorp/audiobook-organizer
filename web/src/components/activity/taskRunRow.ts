@@ -1,7 +1,5 @@
 // file: web/src/components/activity/taskRunRow.ts
-// version: 0.1.0
 // guid: 4ede900e-79fa-4e8b-bd55-9dfeba6019e1
-// last-edited: 2026-11-22
 
 // Not yet bound (F9-03 prep). One core task run (the wire shape
 // GET /api/core/v1/tasks/runs returns) as the row the Activity frame renders.

@@ -1,7 +1,5 @@
 // file: core/internal/logjournal/ulid_internal_test.go
-// version: 1.0.0
 // guid: 2f8d6a40-b3e9-4c17-95a2-7d04e1c8b653
-// last-edited: 2026-11-13
 
 package logjournal
 

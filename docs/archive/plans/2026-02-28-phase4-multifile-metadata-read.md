@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-02-28-phase4-multifile-metadata-read.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4a5b6c7d-8e9f-0a1b-2c3d-4e5f6a7b8c9d -->
-<!-- last-edited: 2026-02-28 -->
 
 # Phase 4: Multi-file Metadata Read Strategy
 

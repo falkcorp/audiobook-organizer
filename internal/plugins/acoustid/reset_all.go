@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/reset_all.go
-// version: 1.13.1
 // guid: f3b1e8c4-2d7a-4d62-aabb-1f1d6e2c4a01
-// last-edited: 2026-12-06
 
 package acoustid
 

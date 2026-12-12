@@ -1,7 +1,5 @@
 // file: core/health/reporter.go
-// version: 1.0.1
 // guid: 20a5ee3e-4349-4ef1-a6de-3b6eeacc4b92
-// last-edited: 2026-11-13
 
 package health
 

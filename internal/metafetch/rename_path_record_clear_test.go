@@ -1,7 +1,5 @@
 // file: internal/metafetch/rename_path_record_clear_test.go
-// version: 1.0.2
 // guid: 7f3c1a58-e926-4b04-8d7e-2a5b9c0e1f64
-// last-edited: 2026-11-18
 
 package metafetch
 

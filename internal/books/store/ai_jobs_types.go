@@ -1,7 +1,5 @@
 // file: internal/books/store/ai_jobs_types.go
-// version: 1.2.2
 // guid: eb57745a-4c4f-4545-be8f-8d78b1e318f3
-// last-edited: 2026-12-12
 
 package store
 

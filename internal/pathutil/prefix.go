@@ -1,7 +1,5 @@
 // file: internal/pathutil/prefix.go
-// version: 1.0.1
 // guid: 2f81aaa2-4529-41f2-9f2c-6649fc5b1ee9
-// last-edited: 2026-09-12
 
 package pathutil
 

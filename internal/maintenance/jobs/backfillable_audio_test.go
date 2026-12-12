@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/backfillable_audio_test.go
-// version: 1.0.0
 // guid: d1055064-d894-46cb-85fe-8b7af9e5e5b2
-// last-edited: 2026-09-01
 
 package jobs
 

@@ -1,7 +1,5 @@
 // file: web/src/services/api.forgetWaiting.test.ts
-// version: 1.0.0
 // guid: 3b8e5d17-9c42-4a60-8f1d-7e2a0c6b4d93
-// last-edited: 2026-10-26
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {

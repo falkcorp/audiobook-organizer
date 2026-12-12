@@ -1,7 +1,5 @@
 // file: core/config/bootrecord.go
-// version: 1.1.0
 // guid: 56fd5d59-8302-4fc6-8fb4-699e2671afa9
-// last-edited: 2026-11-19
 
 package config
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/layout/SidebarFrame.tsx
-// version: 0.1.0
 // guid: 2f6a9d83-1c47-4b05-8e72-d5a0b3c9f164
-// last-edited: 2026-11-21
 
 // The audiobook-free sidebar (F9-02): the drawer, the collapse toggle, the
 // selection rule and the Library-style groups, over a list of items it is

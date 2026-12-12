@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-28-restore-hook-record-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 70b43c53-6ac7-46c1-84c6-479ad8592640 -->
-<!-- last-edited: 2026-11-28 -->
 
 # A restore now reliably runs its clean-up steps
 

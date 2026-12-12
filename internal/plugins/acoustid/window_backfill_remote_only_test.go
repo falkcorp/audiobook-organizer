@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/window_backfill_remote_only_test.go
-// version: 1.4.3
 // guid: 609372fb-2803-46d8-a413-c4263e5f71be
-// last-edited: 2026-12-12
 
 package acoustid
 

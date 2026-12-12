@@ -1,7 +1,5 @@
 // file: core/auth/bootstrap_test.go
-// version: 1.3.1
 // guid: 5a0d8c64-2f1b-4e7a-9b35-6c8e1d4f7a20
-// last-edited: 2026-12-12
 
 package auth_test
 

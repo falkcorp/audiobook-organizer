@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations_v2_logs_user_data_test.go
-// version: 1.0.2
 // guid: 8d3f6a21-47c9-4b05-9e18-c2a7f0d5b364
-// last-edited: 2026-11-09
 
 package handlers_test
 

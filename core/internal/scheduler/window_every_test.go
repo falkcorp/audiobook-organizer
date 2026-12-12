@@ -1,7 +1,5 @@
 // file: core/internal/scheduler/window_every_test.go
-// version: 0.1.0
 // guid: 0b7e4d2a-6f13-4c8e-9a51-3d2c8e7f1a64
-// last-edited: 2026-11-20
 
 package scheduler
 

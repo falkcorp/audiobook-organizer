@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/counts.go
-// version: 1.2.0
 // guid: 4029c887-479b-45cc-8f37-fc9839c4d0c9
-// last-edited: 2026-10-25
 
 package opsv3
 

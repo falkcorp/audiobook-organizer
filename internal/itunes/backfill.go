@@ -1,7 +1,5 @@
 // file: internal/itunes/backfill.go
-// version: 1.14.2
 // guid: b8c9d0e1-f2a3-b4c5-d6e7-f8a9b0c1d2e3
-// last-edited: 2026-11-09
 
 package itunes
 

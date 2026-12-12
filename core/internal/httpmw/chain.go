@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/chain.go
-// version: 1.1.0
 // guid: 43e0ed35-4635-49ca-aaab-d5bfe2f6fa1b
-// last-edited: 2026-11-19
 
 package httpmw
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/perf-cleanup/TASK-01-resetall-runitems.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 75844a0f-6241-4d5c-abbb-4feec252c692 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-01 — Migrate acoustid/reset_all.go to registry.RunItems (ARCH-4b)
 

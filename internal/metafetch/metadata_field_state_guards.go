@@ -1,7 +1,5 @@
 // file: internal/metafetch/metadata_field_state_guards.go
-// version: 1.1.0
 // guid: 7377aa81-4186-49ac-9e47-8bcefb000ac2
-// last-edited: 2026-09-01
 
 package metafetch
 

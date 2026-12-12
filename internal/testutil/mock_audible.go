@@ -1,7 +1,5 @@
 // file: internal/testutil/mock_audible.go
-// version: 1.0.0
 // guid: 396d20d7-2e5f-429d-9742-10b0c3806fbb
-// last-edited: 2026-10-06
 
 package testutil
 

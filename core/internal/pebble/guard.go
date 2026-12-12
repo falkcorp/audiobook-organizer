@@ -1,7 +1,5 @@
 // file: core/internal/pebble/guard.go
-// version: 1.0.0
 // guid: 04dfddc3-a208-481d-a068-256c6170f596
-// last-edited: 2026-11-07
 
 package pebble
 

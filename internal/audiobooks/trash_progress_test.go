@@ -1,7 +1,5 @@
 // file: internal/audiobooks/trash_progress_test.go
-// version: 1.4.1
 // guid: 98427cba-9b8a-4313-ace0-44b5115e8d6c
-// last-edited: 2026-11-09
 
 package audiobooks
 

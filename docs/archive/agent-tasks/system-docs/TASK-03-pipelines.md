@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/system-docs/TASK-03-pipelines.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c6374859-0516-4c4d-9285-1031425360ab -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-03 — Pipelines doc (scan → organize → metadata → dedup → fingerprint)
 

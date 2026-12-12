@@ -1,7 +1,5 @@
 // file: internal/books/factory_defaults_test.go
-// version: 0.1.0
 // guid: 8d3f6b21-0a94-4e57-b2c8-61e7a9d4f05c
-// last-edited: 2026-11-21
 
 package books
 

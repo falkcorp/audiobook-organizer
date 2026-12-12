@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F3-01-core-config-loader-overridestore-importer.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 36955afe-b04c-490f-9996-d4b78e06b11a -->
-<!-- last-edited: 2026-11-05 -->
 
 # F3-01 — Core config, dark: the loader, `Store.Apply`, `KeyState` and locks, `config.OverrideStore` native over `c/config/`, `config.Importer`, `configtest`
 

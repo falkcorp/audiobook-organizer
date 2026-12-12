@@ -1,7 +1,5 @@
 // file: internal/fingerprint/window_exec_transient_test.go
-// version: 1.0.0
 // guid: b4d13f30-9bb8-452c-a88e-53807ef817ef
-// last-edited: 2026-09-19
 
 package fingerprint
 

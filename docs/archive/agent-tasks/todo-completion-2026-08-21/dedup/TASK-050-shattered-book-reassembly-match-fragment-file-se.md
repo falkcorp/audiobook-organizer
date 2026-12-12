@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/dedup/TASK-050-shattered-book-reassembly-match-fragment-file-se.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 24f61224-ee50-4ba4-bfa0-14ee1c6bcaa2 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-050 — Shattered-book reassembly: match fragment file-sets against the reference corpus via fpidx containment (TODO.md L10750)
 

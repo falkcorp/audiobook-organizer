@@ -1,7 +1,5 @@
 // file: internal/books/options.go
-// version: 1.6.0
 // guid: 3c47c7cc-6394-498f-977b-0d0fb19df982
-// last-edited: 2026-12-06
 
 package books
 

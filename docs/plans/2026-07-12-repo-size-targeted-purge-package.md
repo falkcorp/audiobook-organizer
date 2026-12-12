@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-12-repo-size-targeted-purge-package.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b7e41a2f-3c58-4d9a-8e16-2f9c0a7d5b84 -->
-<!-- last-edited: 2026-07-12 -->
 
 # Repo-size targeted blob purge — ready-to-run package (REPO-SIZE-1, #1650)
 

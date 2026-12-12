@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_protected_roots.go
-// version: 0.2.0
 // guid: 6e1a9d47-2c8b-4f35-b9d0-73a5e4c1f826
-// last-edited: 2026-12-06
 
 package maintenance
 

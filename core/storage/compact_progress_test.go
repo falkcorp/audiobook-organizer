@@ -1,7 +1,5 @@
 // file: core/storage/compact_progress_test.go
-// version: 1.2.4
 // guid: 3f8a1c6e-2d7b-4c90-a5e4-9b1f0d7c2a83
-// last-edited: 2026-11-08
 
 package storage
 

@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-10-responses-api-migration-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5914851b-b1ae-436a-99d6-7f84d9ee4286 -->
-<!-- last-edited: 2026-07-10 -->
 
 # OpenAI Responses API Migration (AI-RESP-A..F) — Design Spec
 

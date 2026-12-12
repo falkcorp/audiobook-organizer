@@ -1,7 +1,5 @@
 // file: internal/metafetch/rejected_candidates_crosssource_test.go
-// version: 1.1.1
 // guid: 5d1f7c3a-8e2b-4a96-b0c4-3e7a9d6f2b18
-// last-edited: 2026-11-09
 
 package metafetch
 

@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-boot-ops-resumable-checkpoint.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b4e792d3-9623-43ed-9986-fccdf51d80aa -->
-<!-- last-edited: 2026-10-30 -->
 
 # Boot-enqueued library walks: resumable checkpoint, not longer timeouts (04-P6)
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-advisor-review.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f44c9caa-7823-4f87-9fb5-782e521ebf38 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec advisor review — platform core (`mediacore`)
 

@@ -1,7 +1,5 @@
 // file: internal/dedup/auto_resolve.go
-// version: 1.21.0
 // guid: 6d1e9b52-4f70-4c83-a2b9-1e5c8d0f7a34
-// last-edited: 2026-12-06
 
 package dedup
 

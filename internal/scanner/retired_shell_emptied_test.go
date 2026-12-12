@@ -1,7 +1,5 @@
 // file: internal/scanner/retired_shell_emptied_test.go
-// version: 1.1.1
 // guid: bfb3aa29-e923-44bd-9e2a-7c709aa20de4
-// last-edited: 2026-11-09
 
 package scanner
 

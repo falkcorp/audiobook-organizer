@@ -1,7 +1,5 @@
 // file: web/src/utils/__tests__/searchParser.test.ts
-// version: 1.0.1
 // guid: 48EF2E2E-4660-4C1C-A6C1-584C4A4B6B63
-// last-edited: 2026-10-26
 
 import { describe, it, expect } from 'vitest';
 import { parseSearch, SEARCH_FIELDS } from '../searchParser';

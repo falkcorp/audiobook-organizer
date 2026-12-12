@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/ci-tooling/TASK-014-remove-committed-mtls-bridge-build-artifact-and-.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: ed4f3456-8f6c-55a0-ade2-835e4327e84f -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-014 — Remove committed mtls-bridge build artifact and gitignore it (REPO-SIZE-1)
 

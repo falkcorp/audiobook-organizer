@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-11-backend-mode-toggle-frontend.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0628f4f5-5e44-4212-9bf4-63f7c7e4cdb0 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-11 — Backend-mode toggle frontend (settings selector + model-download prompt)
 

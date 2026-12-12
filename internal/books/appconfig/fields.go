@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/fields.go
-// version: 1.1.0
 // guid: 9b4e2d70-3a15-4c88-b6f1-5d0a7e93c2e4
-// last-edited: 2026-11-19
 
 package appconfig
 

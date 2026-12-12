@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-retired-versions-apply-preconditions-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8e3f5b12-7a94-4c0d-b6e1-2f58a9c4d703 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Retiring a trashed book no longer skips books that a combine absorbed, and a version that still holds files cannot be deleted by an undo
 

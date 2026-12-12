@@ -1,7 +1,5 @@
 // file: web/src/hooks/useLibraryPlace.test.ts
-// version: 1.0.0
 // guid: 6d2a8f47-1b39-4e05-9c7e-3a5f0b8d1c26
-// last-edited: 2026-09-27
 
 import { renderHook, act } from '@testing-library/react';
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest';

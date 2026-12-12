@@ -1,7 +1,5 @@
 // file: internal/dedup/series_merge_options_test.go
-// version: 1.0.2
 // guid: d27a4e90-6b13-4c85-9f0e-a31c58b72d64
-// last-edited: 2026-11-09
 
 package dedup
 

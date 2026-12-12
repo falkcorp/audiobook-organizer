@@ -1,7 +1,5 @@
 // file: web/src/mobile/components.tsx
-// version: 1.0.0
 // guid: 89fc046b-247e-4605-a9e3-91b79bfefadf
-// last-edited: 2026-12-06
 //
 // Shared pieces for the mobile screens: the loading/error/empty frame and a
 // confirm dialog for destructive actions. On a phone a mis-tap is easy, so any

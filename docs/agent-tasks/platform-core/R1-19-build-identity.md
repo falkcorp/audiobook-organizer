@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-19-build-identity.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 9f6947ba-4d93-4c9b-92ad-bc8d3abdecb9 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-19 — Build identity: --version-json and --print-upgrade-floor, app.BinaryID, the UI build ID in <meta name="mediacore-build">, StaleBuildBanner and apiFetch's build rule, goreleaser's dead flags, the deploy post-check over ssh
 

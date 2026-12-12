@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/search/TASK-126-surface-to-the-user-when-all-and-or-any-stopword.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 41c8fb54-b9d9-47da-9139-c056378120c4 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-126 — Surface to the user when 'all'/'and' (or any stopword) is silently dropped from a search query (TODO.md L3369)
 

@@ -1,7 +1,5 @@
 // file: internal/metadata/hardcover.go
-// version: 1.7.1
 // guid: e7e02554-8931-49ba-9528-d3d51279da1d
-// last-edited: 2026-10-12
 
 package metadata
 

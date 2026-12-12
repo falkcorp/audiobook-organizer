@@ -1,7 +1,5 @@
 // file: core/backup/legacy_stamp_zone_test.go
-// version: 1.0.0
 // guid: 830d2308-e5f3-476e-8527-5a1720e7b2b3
-// last-edited: 2026-12-08
 
 package backup_test
 

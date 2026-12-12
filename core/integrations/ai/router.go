@@ -1,7 +1,5 @@
 // file: core/integrations/ai/router.go
-// version: 1.1.0
 // guid: 1e5c8b73-0a29-4f64-9d3b-4c7a2e6f8d15
-// last-edited: 2026-11-19
 
 package ai
 

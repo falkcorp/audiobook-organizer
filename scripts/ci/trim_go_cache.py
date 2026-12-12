@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/trim_go_cache.py
-# version: 1.2.2
 # guid: 5f2d8c41-9a73-4e0b-b6d1-3c7e9f2a0d84
-# last-edited: 2026-10-20
 """Cap a shared GOCACHE at a size, deleting the least recently used files.
 
 Each Woodpecker local-backend agent (llm1) shares one GOCACHE across its

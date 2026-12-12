@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/link_backfill_test.go
-// version: 1.5.2
 // guid: 5df77016-851d-46b8-b842-bfe9014b4e37
-// last-edited: 2026-12-06
 
 package deluge
 

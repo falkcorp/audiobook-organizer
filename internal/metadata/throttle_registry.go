@@ -1,7 +1,5 @@
 // file: internal/metadata/throttle_registry.go
-// version: 1.4.1
 // guid: 0317e94d-7c76-4a4b-97a3-3cdfbf327945
-// last-edited: 2026-10-30
 
 package metadata
 

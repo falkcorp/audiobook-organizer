@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/scan_metadata_hash_dups.go
-// version: 1.4.0
 // guid: a1000017-0000-0000-0000-000000000017
-// last-edited: 2026-08-17
 
 package jobs
 

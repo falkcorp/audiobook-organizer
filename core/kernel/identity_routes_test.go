@@ -1,7 +1,5 @@
 // file: core/kernel/identity_routes_test.go
-// version: 0.1.0
 // guid: 0d6c3a85-e17b-4f29-9b54-a2f8c71e3d60
-// last-edited: 2026-11-21
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: src/services/api.test.ts
-// version: 1.11.0
 // guid: 0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d
-// last-edited: 2026-12-06
 
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {

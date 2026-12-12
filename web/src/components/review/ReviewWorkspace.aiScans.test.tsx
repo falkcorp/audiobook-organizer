@@ -1,7 +1,5 @@
 // file: web/src/components/review/ReviewWorkspace.aiScans.test.tsx
-// version: 1.5.1
 // guid: 91d5a7c3-2e68-4f10-b3a4-86c0f5e7d219
-// last-edited: 2026-11-07
 
 /**
  * The AI scans sub-view inside the workspace: how it is reached, the two lane

@@ -1,7 +1,5 @@
 // file: core/outbox/metrics.go
-// version: 1.0.1
 // guid: 1d4cb2b8-5f9f-4b3e-8a0c-0f4a8ee3f8a1
-// last-edited: 2026-11-12
 
 package outbox
 

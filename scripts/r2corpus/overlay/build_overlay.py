@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/overlay/build_overlay.py
-# version: 1.1.0
 # guid: c9c6a0fe-e62d-4811-a358-f201bb02e188
-# last-edited: 2026-11-10
 """Build R2's fixture corpus, stage 2: the labelled overlay and the blocker corpus (F2-13).
 
 09 §9.3 item 1: after stage 1 (F2-12, written by the R0 binary through its API),

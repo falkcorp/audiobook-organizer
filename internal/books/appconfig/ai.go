@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/ai.go
-// version: 1.0.0
 // guid: d27b4f90-3c61-4e8a-b5d9-0a6e1c83f742
-// last-edited: 2026-11-19
 
 package appconfig
 

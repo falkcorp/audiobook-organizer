@@ -1,7 +1,5 @@
 // file: core/storage/fsid_statfs_linux.go
-// version: 1.0.0
 // guid: 51c203b3-e0f4-4990-8b64-d1cb54b050cb
-// last-edited: 2026-11-08
 
 //go:build linux
 

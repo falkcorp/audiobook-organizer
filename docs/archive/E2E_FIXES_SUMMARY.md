@@ -1,7 +1,5 @@
 <!-- file: E2E_FIXES_SUMMARY.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5f4e3d2c-1b0a-9e8d-7c6b-5a4f3e2d1c0b -->
-<!-- last-edited: 2026-01-26 -->
 
 # E2E Test Fixes - Implementation Summary
 

@@ -1,7 +1,5 @@
 // file: internal/fingerprint/window_lsh.go
-// version: 1.0.1
 // guid: da1962cc-7911-4882-8b7e-1d58442414ef
-// last-edited: 2026-10-20
 
 package fingerprint
 

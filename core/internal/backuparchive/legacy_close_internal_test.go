@@ -1,7 +1,5 @@
 // file: core/internal/backuparchive/legacy_close_internal_test.go
-// version: 0.1.0
 // guid: 7f3b46cc-b2f8-4849-b4d5-ddffa669f17e
-// last-edited: 2026-11-20
 
 package backuparchive
 

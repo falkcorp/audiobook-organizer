@@ -1,7 +1,5 @@
 // file: internal/repairs/fixer.go
-// version: 1.11.3
 // guid: 3e8b1c52-7a4d-4f19-9c06-5d2e8a7f1b34
-// last-edited: 2026-12-07
 
 // Package repairs is the shared framework behind the Repairs lane of /review:
 // one contract every library fixer implements, and one engine that plans,

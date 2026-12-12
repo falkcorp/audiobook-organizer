@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/audiobooks/TASK-001-add-a-short-ttl-cache-to-the-search-branch-of-ge.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 0b3dce4b-d8f5-4473-a427-8dfde63b9105 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-001 — Add a short-TTL cache to the search branch of GetAudiobooksWithTotal (explicit first-cut, defer full dirty-set wiring) (SEARCH-CACHE)
 

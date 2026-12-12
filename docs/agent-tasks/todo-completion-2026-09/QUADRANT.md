@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/QUADRANT.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 6f1d3b8e-2a47-4c95-b0e3-9d7c5a2e1f60 -->
-<!-- last-edited: 2026-09-12 -->
 
 # Impact vs effort — every open task on one chart
 

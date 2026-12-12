@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-06-repairs-owner-apply.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 0b6f2d4e-8a31-4c57-9e12-7d5a3c9b1f60 -->
-<!-- last-edited: 2026-10-07 -->
 
 # Owner-only apply of iTunes-tracked, content-proven fragment copies
 

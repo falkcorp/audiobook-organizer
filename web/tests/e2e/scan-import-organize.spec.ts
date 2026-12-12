@@ -1,7 +1,5 @@
 // file: web/tests/e2e/scan-import-organize.spec.ts
-// version: 1.16.0
 // guid: 6a7b8c9d-0e1f-2a3b-4c5d-6e7f8a9b0c1d
-// last-edited: 2026-12-06
 
 import { test, expect, type Page } from '@playwright/test';
 import {

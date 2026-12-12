@@ -1,7 +1,5 @@
 // file: internal/activity/user_data_test.go
-// version: 1.10.3
 // guid: 70dbd475-4218-4a5d-ae68-86d5bd16ad4f
-// last-edited: 2026-11-09
 
 package activity
 

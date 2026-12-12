@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/signInRequiredDialogs.test.tsx
-// version: 0.1.0
 // guid: 47e150ec-f2e6-4238-a904-77eeb5c58586
-// last-edited: 2026-11-22
 
 // SEC5-8 on the dialogs that call POST /import-paths and POST /backup/restore, and on the setup
 // wizard's steps: under auth-off each shows "Turn on sign-in to do this" with a link and disables

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/bound_test.go
-// version: 1.0.0
 // guid: 8b627007-079f-42c9-9a1c-1f9ae44985ae
-// last-edited: 2026-11-12
 
 package m3
 

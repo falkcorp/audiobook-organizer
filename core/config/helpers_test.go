@@ -1,7 +1,5 @@
 // file: core/config/helpers_test.go
-// version: 1.0.3
 // guid: b5d04556-252d-45d5-96bd-ee0c3a1729aa
-// last-edited: 2026-11-19
 
 package config_test
 

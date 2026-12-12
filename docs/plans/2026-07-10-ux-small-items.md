@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-ux-small-items.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 22f94eec-ddc5-40c9-a428-ff423ca6eff1 -->
-<!-- last-edited: 2026-07-10 -->
 
 # INIT-10 Small Open UX/Feature Items — Implementation Plan
 

@@ -1,7 +1,5 @@
 // file: core/kernel/metrics_mount.go
-// version: 0.1.0
 // guid: 14a8b4ae-645c-411f-beca-7d2267aa089f
-// last-edited: 2026-11-20
 
 package kernel
 

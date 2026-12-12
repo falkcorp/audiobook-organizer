@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retire_carry_shared_list_test.go
-// version: 1.3.2
 // guid: 8d2f6b19-4c07-4e53-a1d8-7b95e03c6f42
-// last-edited: 2026-11-09
 
 package maintenance
 

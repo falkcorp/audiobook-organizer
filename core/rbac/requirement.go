@@ -1,7 +1,5 @@
 // file: core/rbac/requirement.go
-// version: 1.0.0
 // guid: 55253247-dbc8-4af0-ab4e-33f9c8b9ffe5
-// last-edited: 2026-11-06
 
 package rbac
 

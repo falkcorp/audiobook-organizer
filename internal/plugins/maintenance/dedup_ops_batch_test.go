@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/dedup_ops_batch_test.go
-// version: 1.2.1
 // guid: d3a390db-7a5a-41df-ba14-226aeb15655c
-// last-edited: 2026-11-15
 
 package maintenance
 

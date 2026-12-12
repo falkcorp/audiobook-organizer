@@ -1,7 +1,5 @@
 // file: internal/server/identity_access_binder_test.go
-// version: 1.0.0
 // guid: d3291f8b-8c54-40db-bca2-240dd7e9e0c5
-// last-edited: 2026-11-28
 
 package server
 

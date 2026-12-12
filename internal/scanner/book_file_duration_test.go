@@ -1,7 +1,5 @@
 // file: internal/scanner/book_file_duration_test.go
-// version: 1.0.2
 // guid: 5e1a9c7d-2b84-4f36-a0d9-8c3f6e2b1a47
-// last-edited: 2026-11-09
 
 package scanner
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repoint_book_file_rows_head_test.go
-// version: 1.0.0
 // guid: 0abb0201-6b24-43a3-8455-c8e7832cce82
-// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.repoint-book-file-rows.
 //

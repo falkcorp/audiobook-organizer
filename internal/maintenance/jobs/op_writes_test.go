@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/op_writes_test.go
-// version: 1.3.0
 // guid: 8e3b5f21-6d94-4c07-b1a8-2f7c9e0d4a53
-// last-edited: 2026-11-19
 
 package jobs
 

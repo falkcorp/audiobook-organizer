@@ -1,7 +1,5 @@
 // file: internal/organizer/target_occupied_classification_test.go
-// version: 2.0.1
 // guid: 2d7f4a19-8b06-4c35-91ea-3f70c852bd64
-// last-edited: 2026-11-09
 
 package organizer
 

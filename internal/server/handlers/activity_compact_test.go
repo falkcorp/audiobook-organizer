@@ -1,7 +1,5 @@
 // file: internal/server/handlers/activity_compact_test.go
-// version: 1.4.1
 // guid: e2c7a9f3-4b61-4d0e-8f5a-6c3b9d1e7a48
-// last-edited: 2026-11-09
 
 package handlers_test
 

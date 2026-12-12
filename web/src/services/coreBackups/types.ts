@@ -1,7 +1,5 @@
 // file: web/src/services/coreBackups/types.ts
-// version: 0.1.0
 // guid: 89abf6cb-5106-4785-9523-8eaaed3f772c
-// last-edited: 2026-11-20
 
 // Types of the core backups client: the wire shapes of /api/core/v1/backups* and
 // /api/core/v1/restore/* (05-backup 5B.3.8) and the errors the client raises.

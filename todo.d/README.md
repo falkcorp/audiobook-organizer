@@ -1,7 +1,5 @@
 <!-- file: todo.d/README.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 4663309b-ed2d-45f1-a6d0-7d309c62481d -->
-<!-- last-edited: 2026-08-22 -->
 
 # TODO fragments (`todo.d/`)
 

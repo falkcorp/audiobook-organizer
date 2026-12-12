@@ -1,7 +1,5 @@
 // file: core/outbox/status.go
-// version: 1.0.4
 // guid: 0b7f0c06-1d5b-4e3c-9a64-2f0f9d3a8e64
-// last-edited: 2026-11-15
 
 package outbox
 

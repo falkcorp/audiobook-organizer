@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/01-legacy-and-dead-code.md -->
-<!-- version: 1.3.2 -->
 <!-- guid: 3b9e6a52-1f7d-4c08-9e2a-5d4b7c1f8e63 -->
-<!-- last-edited: 2026-10-09 -->
 
 # 01: Legacy patterns, dead code and useless logic
 

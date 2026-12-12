@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/operationProgress.test.ts
-// version: 0.1.0
 // guid: 0d4f7b93-8c26-4e51-b9a0-e3c1d6a5f748
-// last-edited: 2026-11-21
 
 import { describe, expect, it } from 'vitest';
 import { formatProgressCounts } from '../../src/layout/operationProgress';

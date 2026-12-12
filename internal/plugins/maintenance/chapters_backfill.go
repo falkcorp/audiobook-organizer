@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/chapters_backfill.go
-// version: 1.9.4
 // guid: 5d3b7e14-9c62-4a8f-b0d7-2e6194af8c35
-// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.chapters-backfill.
 //

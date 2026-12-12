@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/report_write_confine_test.go
-// version: 1.0.1
 // guid: 593d32e1-8cd4-406f-8acf-a3afb9fa890b
-// last-edited: 2026-11-18
 
 package maintenance
 

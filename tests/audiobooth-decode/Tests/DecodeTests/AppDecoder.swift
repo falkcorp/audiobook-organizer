@@ -1,7 +1,5 @@
 // file: tests/audiobooth-decode/Tests/DecodeTests/AppDecoder.swift
-// version: 1.0.0
 // guid: 7d4a1b93-e6c2-4f05-8b37-5a9e0c2d6f18
-// last-edited: 2026-09-25
 
 import Foundation
 

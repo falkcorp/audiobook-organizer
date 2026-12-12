@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/decide_test.go
-// version: 3.0.0
 // guid: 9f1c3e58-27a4-4b60-8d93-e6a05b72c149
-// last-edited: 2026-11-17
 
 package seriesdenumber
 

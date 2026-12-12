@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-29-transcript-first-search-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 4d1f8a62-93be-4c07-8a15-6b2e0c7d9f31 -->
-<!-- last-edited: 2026-11-29 -->
 
 # Books with a spoken title are now looked up by it first
 

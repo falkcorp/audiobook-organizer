@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-31-r1-executive-summary.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: f6be479f-8c49-424f-8d3e-ef33dbe233e8 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-31 — R1 close: R1's executive summary and TODO check-offs (docs only, beside the R1 release cut)
 

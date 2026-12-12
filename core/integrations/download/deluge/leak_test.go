@@ -1,7 +1,5 @@
 // file: core/integrations/download/deluge/leak_test.go
-// version: 1.0.1
 // guid: a47e2b90-5c13-4d68-8f0a-9e1d7c3b6254
-// last-edited: 2026-11-11
 
 package deluge
 

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/booksSettings.ts
-// version: 0.1.0
 // guid: 3384dce4-09da-4771-ab47-264cf2779458
-// last-edited: 2026-11-21
 
 // Books' settings contribution: the panels that edit the library's own configuration,
 // as ids and labels matching the Settings tab slugs in the URL (?tab=<id>).

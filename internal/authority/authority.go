@@ -1,7 +1,5 @@
 // file: internal/authority/authority.go
-// version: 1.2.1
 // guid: 5baf3d40-9887-4365-8743-452d7a73c619
-// last-edited: 2026-11-09
 
 // Package authority keeps the authority lists: a rebuildable reference index
 // of known people (authors, narrators, cast members) and publishers, with

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/series_prune_fixer_atomic_delete_test.go
-// version: 1.0.0
 // guid: 7b3e1a90-4c5d-4f68-9e02-d81a6c37f5b4
-// last-edited: 2026-11-18
 
 package maintenance
 

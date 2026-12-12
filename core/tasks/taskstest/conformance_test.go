@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/conformance_test.go
-// version: 1.0.3
 // guid: 02f74c7d-36d4-4265-952a-e0ab50353814
-// last-edited: 2026-12-12
 
 package taskstest
 

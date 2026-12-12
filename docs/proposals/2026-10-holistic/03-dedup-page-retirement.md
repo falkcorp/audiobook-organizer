@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/03-dedup-page-retirement.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: 3b8e1f52-6c0d-4a97-9e2b-7f14d5a0c863 -->
-<!-- last-edited: 2026-10-09 -->
 
 # 03: Retire the old /dedup page
 

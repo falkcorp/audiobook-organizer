@@ -1,7 +1,5 @@
 // file: internal/books/writer/writertest/writertest.go
-// version: 1.0.0
 // guid: 2f8a6c40-9e13-4b75-8d02-c6a1f37e5b98
-// last-edited: 2026-11-19
 
 // Package writertest is the Effects-enforcing tasks.Writer the native kinds'
 // tests run over: the executor's write fence without the executor.

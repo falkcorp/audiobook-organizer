@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/split_book_scan.go
-// version: 1.3.2
 // guid: 4c6e8f0b-3a5b-7c9d-1e2f-4a6b8c0d2e3f
-// last-edited: 2026-12-07
 
 package dedup
 

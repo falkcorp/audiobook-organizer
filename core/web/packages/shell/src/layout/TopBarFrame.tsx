@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/layout/TopBarFrame.tsx
-// version: 0.1.0
 // guid: 9d3f5a71-4e28-4c06-b1a9-7c0e2d8f6b35
-// last-edited: 2026-11-21
 
 // The audiobook-free top bar (F9-02): the app bar, the drawer button, a title,
 // the connection chip, the colour-mode toggle, and three slots. TopBar.tsx

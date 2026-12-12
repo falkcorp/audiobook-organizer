@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/emb_reencode_head_test.go
-// version: 1.0.0
 // guid: ecc1993c-a85a-453e-8a11-e6a7a0f8c934
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.emb-reencode (T021, SPEC 3 §3).
 //

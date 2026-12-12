@@ -1,7 +1,5 @@
 // file: internal/itunes/service/series_position_writeback_test.go
-// version: 1.0.1
 // guid: 9d2c8b71-6e34-4a05-8f19-3b7e0c5d24a8
-// last-edited: 2026-11-09
 
 package itunesservice
 

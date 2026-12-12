@@ -1,7 +1,5 @@
 // file: internal/books/tasklint_test.go
-// version: 1.0.2
 // guid: 710e9000-635d-4826-8047-68b02275e9ca
-// last-edited: 2026-11-10
 
 package books
 

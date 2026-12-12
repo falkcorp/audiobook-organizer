@@ -1,7 +1,5 @@
 // file: web/src/components/collections/queryHelpData.ts
-// version: 1.2.1
 // guid: 7793a6b3-1c06-4470-ae92-563d9c29b9c4
-// last-edited: 2026-10-26
 
 import { firstSearchError } from '../../utils/queryGrammar';
 import { parseSearch } from '../../utils/searchParser';

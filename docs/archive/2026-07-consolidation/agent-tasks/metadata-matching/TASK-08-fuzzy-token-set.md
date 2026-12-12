@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/metadata-matching/TASK-08-fuzzy-token-set.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0a66283f-16aa-4f56-9287-756aecfd1300 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-08 — Token-set fuzzy scoring upgrade (INIT-3-T6) — OPTIONAL / P3
 

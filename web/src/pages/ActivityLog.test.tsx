@@ -1,7 +1,5 @@
 // file: web/src/pages/ActivityLog.test.tsx
-// version: 1.18.0
 // guid: 3f7a1c58-9b2e-4d16-8c40-7e5a2b9d61c3
-// last-edited: 2026-12-06
 
 /**
  * Regression tests for the Activity Log outage of 2026-08-11.

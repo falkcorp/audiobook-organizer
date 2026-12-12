@@ -1,7 +1,5 @@
 // file: internal/dedup/apply_verdicts_stale_test.go
-// version: 1.4.2
 // guid: f1e7f635-5dfb-46da-b1e4-fc3f63f6cacc
-// last-edited: 2026-12-12
 
 package dedup
 

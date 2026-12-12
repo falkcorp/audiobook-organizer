@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/head_shells_test.go
-// version: 1.0.2
 // guid: 3e9a6d17-4c52-4b8e-a0f3-7d1c5b82e946
-// last-edited: 2026-12-07
 
 package acoustid
 

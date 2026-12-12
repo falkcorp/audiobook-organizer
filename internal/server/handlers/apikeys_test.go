@@ -1,7 +1,5 @@
 // file: internal/server/handlers/apikeys_test.go
-// version: 1.2.1
 // guid: e6f7a8b9-c0d1-2345-6789-0abcdef01234
-// last-edited: 2026-11-09
 
 package handlers_test
 

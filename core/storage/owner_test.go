@@ -1,7 +1,5 @@
 // file: core/storage/owner_test.go
-// version: 1.0.0
 // guid: 011932a1-921b-4fd8-87f2-9db91ff7b5df
-// last-edited: 2026-11-09
 
 package storage
 

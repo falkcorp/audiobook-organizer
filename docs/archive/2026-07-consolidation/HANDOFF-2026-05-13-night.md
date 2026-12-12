@@ -1,5 +1,4 @@
 <!-- file: docs/HANDOFF-2026-05-13-night.md -->
-<!-- version: 1.0.0 -->
 
 # Audiobook Organizer — Night-of-2026-05-13 Handoff
 

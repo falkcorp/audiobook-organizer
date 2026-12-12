@@ -1,7 +1,5 @@
 // file: core/config/sectioncache.go
-// version: 1.1.0
 // guid: e92e6553-a421-4c45-84ef-2bc4c13c0d65
-// last-edited: 2026-11-12
 
 package config
 

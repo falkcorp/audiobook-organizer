@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/taskRuns.test.ts
-// version: 0.1.0
 // guid: 0b875fb7-9ce9-43a7-ac5b-6526c36563f4
-// last-edited: 2026-11-21
 
 import { describe, expect, it } from 'vitest';
 import {

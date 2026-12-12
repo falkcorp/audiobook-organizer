@@ -1,7 +1,5 @@
 // file: internal/server/handlers/user_merge_identity_footprint_test.go
-// version: 0.1.0
 // guid: 7d2e94b1-6a05-4c38-8e1f-b3c0a95d7e46
-// last-edited: 2026-11-22
 
 package handlers_test
 

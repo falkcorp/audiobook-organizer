@@ -1,7 +1,5 @@
 // file: internal/books/store/oauth_identity_test.go
-// version: 1.0.3
 // guid: 9f2c7b04-5a18-4d63-8e17-3b6a0c9e2d51
-// last-edited: 2026-11-09
 
 package store
 

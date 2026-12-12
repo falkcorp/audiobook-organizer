@@ -1,7 +1,5 @@
 // file: internal/books/store/book_trash_test.go
-// version: 1.2.3
 // guid: 7e0be750-b46f-4059-ac27-c22ce7676874
-// last-edited: 2026-11-09
 
 package store
 

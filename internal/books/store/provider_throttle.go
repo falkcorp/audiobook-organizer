@@ -1,7 +1,5 @@
 // file: internal/books/store/provider_throttle.go
-// version: 1.0.2
 // guid: 954d6574-128c-4af7-b839-dcd891c661bd
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/steps.go
-// version: 1.1.0
 // guid: 7e3c91a4-0d52-4b87-9f16-b84a2c5e0d37
-// last-edited: 2026-11-19
 
 package cutover
 

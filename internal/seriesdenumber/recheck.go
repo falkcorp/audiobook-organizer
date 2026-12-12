@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/recheck.go
-// version: 1.0.0
 // guid: 7d2e94b1-3a68-4c0f-b5d7-1e9a40c6f382
-// last-edited: 2026-11-17
 
 package seriesdenumber
 

@@ -1,7 +1,5 @@
 // file: internal/metabatch/search_ladder.go
-// version: 1.0.1
 // guid: 6f1d0b5a-2c3e-4a77-9b81-5d4e7a9c2f13
-// last-edited: 2026-11-29
 //
 // The batch candidate fetch's ordered search stand-ins (owner ruling
 // 2026-11-29): a trusted transcribed title is the PRIMARY query, then the

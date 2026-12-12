@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repoint_missing_to_folder_audio_head_test.go
-// version: 1.0.0
 // guid: 5ce0e43a-85cd-4590-9f05-b81efc969453
-// last-edited: 2026-12-07
 
 // Package maintenance — maintenance.repoint-missing-to-folder-audio.
 //

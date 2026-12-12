@@ -1,7 +1,5 @@
 // file: web/src/config/metadataApplyFields.ts
-// version: 1.0.0
 // guid: 88286cbd-829f-4bd4-9f7c-801abfd4182a
-// last-edited: 2026-09-12
 
 import type { MetadataCandidate } from '../services/api';
 

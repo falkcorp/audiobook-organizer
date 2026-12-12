@@ -1,7 +1,5 @@
 // file: internal/books/store/file_intro_stats.go
-// version: 1.1.1
 // guid: b4d7e2a9-6c15-4f38-8e0b-5a1d9c3f7e62
-// last-edited: 2026-11-09
 
 package store
 

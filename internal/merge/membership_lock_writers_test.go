@@ -1,7 +1,5 @@
 // file: internal/merge/membership_lock_writers_test.go
-// version: 1.2.1
 // guid: 2c7e9a41-6b3d-4f18-8e05-a9d4b1c6f372
-// last-edited: 2026-11-09
 
 package merge
 

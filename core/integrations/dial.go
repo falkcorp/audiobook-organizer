@@ -1,7 +1,5 @@
 // file: core/integrations/dial.go
-// version: 1.1.0
 // guid: 169ba926-c33d-4860-a931-0359141a5366
-// last-edited: 2026-11-19
 
 package integrations
 

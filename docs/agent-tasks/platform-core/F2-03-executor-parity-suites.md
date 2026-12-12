@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-03-executor-parity-suites.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: f8fddedf-5163-4b6b-a6b2-d8e1133ec889 -->
-<!-- last-edited: 2026-11-10 -->
 
 # F2-03 — `core/internal/executor` written fresh, the resume/cancel/shutdown parity suites, and the executor cell of `TestABOMetricsGatherNoDuplicate`
 

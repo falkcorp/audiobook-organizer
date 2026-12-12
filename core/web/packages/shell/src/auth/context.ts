@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/auth/context.ts
-// version: 0.1.0
 // guid: 24bb9ccc-a69a-4182-af37-4547b7ab1196
-// last-edited: 2026-11-20
 
 import { createContext } from 'react';
 import type { ShellClient } from '../api/client';

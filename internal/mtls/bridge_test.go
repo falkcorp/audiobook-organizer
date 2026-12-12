@@ -1,5 +1,4 @@
 // file: internal/mtls/bridge_test.go
-// version: 1.0.0
 
 package mtls
 

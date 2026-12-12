@@ -1,7 +1,5 @@
 // file: web/src/components/ReviewBanner.tsx
-// version: 1.0.2
 // guid: 9b2e7d41-6c30-4a58-8f19-2d7a5e0c3b64
-// last-edited: 2026-11-07
 
 import { useNavigate } from 'react-router';
 import { Alert, Box } from '@mui/material';

@@ -1,7 +1,5 @@
 // file: internal/metadata/dailyquota/dailyquota_test.go
-// version: 1.1.1
 // guid: 446c17dc-de7c-45d8-955e-b98f0e40859d
-// last-edited: 2026-11-09
 
 package dailyquota
 

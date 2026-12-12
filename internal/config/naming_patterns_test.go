@@ -1,7 +1,5 @@
 // file: internal/config/naming_patterns_test.go
-// version: 1.0.0
 // guid: 3a97c05e-6b21-4d8f-9e4a-1c60b7d3f582
-// last-edited: 2026-08-16
 
 package config
 

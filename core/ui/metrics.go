@@ -1,7 +1,5 @@
 // file: core/ui/metrics.go
-// version: 0.1.0
 // guid: 0c6b2e94-7f13-4a58-b2d7-9e4a1c5f3d86
-// last-edited: 2026-11-20
 
 package ui
 

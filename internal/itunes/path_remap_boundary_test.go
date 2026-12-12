@@ -1,7 +1,5 @@
 // file: internal/itunes/path_remap_boundary_test.go
-// version: 1.0.0
 // guid: 583ff3b9-f1ac-46f2-bd97-d16f63d50afc
-// last-edited: 2026-09-12
 
 package itunes
 

@@ -1,7 +1,5 @@
 // file: core/integrations/download/pool.go
-// version: 1.0.1
 // guid: 7e3a9c15-8b04-4f62-a1d7-5c0e2b94f8a6
-// last-edited: 2026-12-12
 
 package download
 

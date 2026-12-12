@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/check_embed_context.py
-# version: 1.0.0
 # guid: ceaf6b21-fced-4629-9b13-331ea6ec1e2d
-# last-edited: 2026-11-07
 """Fail when a //go:embed input is outside the Docker build context (03 §3.2 item 4; make embed-check).
 
 Every ``//go:embed`` input of the root module and of core must lie inside the

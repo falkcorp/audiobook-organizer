@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/config/TASK-017-fix-apiratelimitperminute-default-drift-between-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 493e7668-48f8-4125-9260-21ccfc309ade -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-017 — Fix APIRateLimitPerMinute default drift between fresh-install (0) and ResetToDefaults/.env.example (100) (CFG-AUDIT)
 

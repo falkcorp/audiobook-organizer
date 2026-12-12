@@ -1,7 +1,5 @@
 // file: core/updater/tasks_test.go
-// version: 1.1.1
 // guid: 0d5e8a31-7c94-4b26-a1f3-e82b6c09d174
-// last-edited: 2026-11-18
 
 //go:build unix
 

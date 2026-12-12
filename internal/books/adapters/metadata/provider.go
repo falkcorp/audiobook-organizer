@@ -1,7 +1,5 @@
 // file: internal/books/adapters/metadata/provider.go
-// version: 0.1.0
 // guid: 8824e10a-62e5-4d3b-88b2-7932c918f6aa
-// last-edited: 2026-11-20
 
 package metadata
 

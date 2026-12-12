@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/AnnouncementBanner.tsx
-// version: 0.1.0
 // guid: afc172d7-dbf8-446f-badf-9f9663ae2683
-// last-edited: 2026-11-21
 
 import { useCallback, useState } from 'react';
 import { Alert, AlertTitle, Box, Collapse, IconButton } from '@mui/material';

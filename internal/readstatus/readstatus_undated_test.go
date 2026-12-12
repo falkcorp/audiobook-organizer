@@ -1,7 +1,5 @@
 // file: internal/readstatus/readstatus_undated_test.go
-// version: 1.1.1
 // guid: ae477977-e81a-4ed8-9798-de127c538696
-// last-edited: 2026-11-09
 
 package readstatus
 

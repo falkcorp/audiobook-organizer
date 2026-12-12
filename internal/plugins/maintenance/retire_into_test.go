@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retire_into_test.go
-// version: 1.13.6
 // guid: 90cd2c0f-e6c5-4176-8d2c-bc587eea86cd
-// last-edited: 2026-12-07
 
 package maintenance
 

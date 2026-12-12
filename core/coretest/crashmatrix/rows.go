@@ -1,7 +1,5 @@
 // file: core/coretest/crashmatrix/rows.go
-// version: 1.0.12
 // guid: d18639c8-9b23-4ce6-a83c-4b77e83754c1
-// last-edited: 2026-11-21
 
 package crashmatrix
 

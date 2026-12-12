@@ -1,7 +1,5 @@
 // file: core/coretest/store_test.go
-// version: 1.0.0
 // guid: 3ed977a4-35a1-4bd1-aee7-b64ee67ae210
-// last-edited: 2026-11-07
 
 package coretest
 

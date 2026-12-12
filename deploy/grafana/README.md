@@ -1,7 +1,5 @@
 <!-- file: deploy/grafana/README.md -->
-<!-- version: 1.4.1 -->
 <!-- guid: b0b4ed29-c562-4f65-b437-bea04f3dd564 -->
-<!-- last-edited: 2026-10-19 -->
 
 # Grafana dashboards + provisioning
 

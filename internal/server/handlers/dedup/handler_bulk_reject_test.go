@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/handler_bulk_reject_test.go
-// version: 1.2.2
 // guid: 5d65b248-8432-43e0-9a13-2da6e1228ceb
-// last-edited: 2026-11-09
 
 package deduphandler_test
 

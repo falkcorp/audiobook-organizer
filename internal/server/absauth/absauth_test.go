@@ -1,7 +1,5 @@
 // file: internal/server/absauth/absauth_test.go
-// version: 1.5.0
 // guid: 6e1b47a3-0d85-4c92-a731-58f0c3b6d9e2
-// last-edited: 2026-11-10
 
 package absauth
 

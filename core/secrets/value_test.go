@@ -1,7 +1,5 @@
 // file: core/secrets/value_test.go
-// version: 1.0.4
 // guid: adb6b331-c577-44b6-8aa4-93c55c31c6e3
-// last-edited: 2026-11-10
 
 package secrets
 

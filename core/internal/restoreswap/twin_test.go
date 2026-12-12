@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/twin_test.go
-// version: 1.0.1
 // guid: add1ec36-b167-459f-a907-736b11d3481b
-// last-edited: 2026-11-08
 
 package restoreswap
 

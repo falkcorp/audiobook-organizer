@@ -1,7 +1,5 @@
 // file: internal/diagnostics/batch.go
-// version: 1.1.1
 // guid: b4c5d6e7-f8a9-40b1-c2d3-e4f5a6b7c8d9
-// last-edited: 2026-09-02
 
 package diagnostics
 

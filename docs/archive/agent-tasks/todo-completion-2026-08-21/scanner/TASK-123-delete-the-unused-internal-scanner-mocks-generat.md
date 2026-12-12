@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/scanner/TASK-123-delete-the-unused-internal-scanner-mocks-generat.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: b950b369-c774-4471-903f-4fecbe112415 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-123 — Delete the unused internal/scanner/mocks generated package (TODO.md L4739)
 

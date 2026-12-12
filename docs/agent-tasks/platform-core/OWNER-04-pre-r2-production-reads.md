@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/OWNER-04-pre-r2-production-reads.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 5dbb01a6-8a15-49e4-a5f1-45022bf2338c -->
-<!-- last-edited: 2026-11-05 -->
 
 # OWNER-04 — Pre-R2 production reads: P1, P2, P3, P4, P5, P7, P9 (counts only)
 

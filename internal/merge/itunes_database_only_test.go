@@ -1,7 +1,5 @@
 // file: internal/merge/itunes_database_only_test.go
-// version: 1.0.1
 // guid: 2f6a9c13-8b47-4e05-a1d9-5c3e7b0f8a62
-// last-edited: 2026-11-09
 
 package merge
 

@@ -1,7 +1,5 @@
 // file: core/storage/index/query_test.go
-// version: 1.0.0
 // guid: 98edda0b-19f9-47d7-af16-403bdfa4f5d0
-// last-edited: 2026-11-11
 
 package index_test
 

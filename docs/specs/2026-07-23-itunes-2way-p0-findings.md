@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-23-itunes-2way-p0-findings.md -->
-<!-- version: 1.4.0 -->
 <!-- guid: 2c9e5a71-8b04-4d36-9f18-7a3c1e6b0d52 -->
-<!-- last-edited: 2026-07-24 -->
 
 # iTunes 2-Way-Sync — P0 Findings (read-only)
 

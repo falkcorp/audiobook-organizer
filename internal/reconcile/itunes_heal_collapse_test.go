@@ -1,7 +1,5 @@
 // file: internal/reconcile/itunes_heal_collapse_test.go
-// version: 1.0.5
 // guid: 0c7e4b29-6a13-4d58-91f2-8e3b5d6a2c74
-// last-edited: 2026-12-12
 
 package reconcile
 

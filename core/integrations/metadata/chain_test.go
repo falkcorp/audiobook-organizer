@@ -1,7 +1,5 @@
 // file: core/integrations/metadata/chain_test.go
-// version: 1.0.0
 // guid: 043ea600-bd34-4738-ad54-e15c5e90563c
-// last-edited: 2026-11-11
 
 package metadata_test
 

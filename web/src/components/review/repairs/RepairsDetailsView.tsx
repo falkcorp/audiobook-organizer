@@ -1,7 +1,5 @@
 // file: web/src/components/review/repairs/RepairsDetailsView.tsx
-// version: 1.1.1
 // guid: 4b556cac-7a63-4f88-901b-ecfe5f1bdb62
-// last-edited: 2026-11-07
 
 /**
  * Details: one card per repairs row with everything known about it -- the

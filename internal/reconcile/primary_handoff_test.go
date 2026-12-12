@@ -1,7 +1,5 @@
 // file: internal/reconcile/primary_handoff_test.go
-// version: 1.1.2
 // guid: 7b3e9c50-2a64-4d18-8f71-c5a0d2e6b394
-// last-edited: 2026-12-12
 
 package reconcile
 

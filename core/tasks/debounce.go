@@ -1,7 +1,5 @@
 // file: core/tasks/debounce.go
-// version: 0.1.0
 // guid: 018cb0b6-d070-4908-ada8-1340d83497f3
-// last-edited: 2026-11-28
 
 package tasks
 

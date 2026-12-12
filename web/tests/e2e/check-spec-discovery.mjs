@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 // file: web/tests/e2e/check-spec-discovery.mjs
-// version: 1.4.0
 // guid: 5b1c93a7-6e42-4d08-9f31-2a7c8e05b4d6
-// last-edited: 2026-09-01
 
 /**
  * Fails if any e2e spec file on disk contributes no runnable test.

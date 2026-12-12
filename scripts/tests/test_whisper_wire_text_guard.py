@@ -1,7 +1,5 @@
 # file: scripts/tests/test_whisper_wire_text_guard.py
-# version: 1.2.0
 # guid: 7c1e5a93-0d46-4b28-8f3a-5e9b2d7a4c60
-# last-edited: 2026-11-17
 #
 # A source-level tripwire on what the Whisper workers put in an HTTP body.
 #

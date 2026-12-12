@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/version_group_primary_fixer.go
-// version: 1.4.2
 // guid: 2c7e5a19-8b43-4f06-9d21-4e8b0c6a3f75
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/deletebook_sidecar_rows_test.go
-// version: 1.2.1
 // guid: c125e490-ad49-4fbd-8185-e0ae632b4de3
-// last-edited: 2026-11-09
 
 package store
 

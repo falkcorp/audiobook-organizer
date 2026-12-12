@@ -1,7 +1,5 @@
 // file: internal/metafetch/state_snapshot_test.go
-// version: 1.3.2
 // guid: 0b9d0f57-6fc7-45ea-9c21-992a7ba92708
-// last-edited: 2026-11-09
 
 package metafetch
 

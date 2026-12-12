@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/ci-tooling/TASK-341-the-barrier-still-does-not-fire-and-deleting-the.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 80344cc8-7c18-5c75-9294-798fd4966e53 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-341 — 🔴 The barrier still does not fire, and deleting the invalid file did not fix it (TODO.md:1935)
 

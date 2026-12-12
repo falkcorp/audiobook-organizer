@@ -1,7 +1,5 @@
 // file: internal/dedup/series_dedup.go
-// version: 1.16.5
 // guid: d4e5f6a7-b8c9-0123-defa-234567890123
-// last-edited: 2026-12-12
 
 // Package dedup: series_dedup.go contains the extracted execution logic for the
 // "dedup.series-scan", "dedup.series-dedup", and "dedup.series-merge" async

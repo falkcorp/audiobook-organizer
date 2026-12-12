@@ -1,7 +1,5 @@
 // file: internal/books/cutover/credential_names_test.go
-// version: 1.0.0
 // guid: 8e3a6c12-5d49-4b07-a1f8-2c9b7d4e0a63
-// last-edited: 2026-11-19
 
 package cutover
 

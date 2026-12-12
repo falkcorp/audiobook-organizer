@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-engine/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: acf1fc91-eaf7-4fbf-897d-9f238020adbd -->
-<!-- last-edited: 2026-07-05 -->
 
 # Orchestration — dedup-engine workstream
 

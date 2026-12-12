@@ -1,7 +1,5 @@
 // file: internal/metafetch/fetch_cache_identity_test.go
-// version: 1.2.2
 // guid: 6b1e9c42-8d3f-4a7e-b25c-0f9a3d7e41c8
-// last-edited: 2026-11-17
 
 package metafetch
 

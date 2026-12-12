@@ -1,7 +1,5 @@
 # file: .github/workflows/frontend-ci.yml
-# version: 2.18.2
 # guid: 1c2d3e4f-5a6b-7c8d-9e0f-1a2b3c4d5e6f
-# last-edited: 2026-12-05
 
 name: Frontend CI
 

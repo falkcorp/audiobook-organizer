@@ -1,7 +1,5 @@
 // file: core/archtest/tags.go
-// version: 1.0.2
 // guid: d84b6086-3c43-4dad-a2b5-49dbff0d7005
-// last-edited: 2026-12-12
 
 package archtest
 

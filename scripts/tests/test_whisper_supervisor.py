@@ -1,7 +1,5 @@
 # file: scripts/tests/test_whisper_supervisor.py
-# version: 1.2.0
 # guid: 0d3f5c1e-6b27-4a58-b8f1-7c2e9a4d6b13
-# last-edited: 2026-11-17
 
 """whisper-supervisor.ps1 run for real against a fake `uv`.
 

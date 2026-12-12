@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/itunes_flags.go
-// version: 1.2.1
 // guid: 7c1e5a94-3b82-4d6f-a0e9-52f8d4c1b673
-// last-edited: 2026-11-09
 
 package deduphandler
 

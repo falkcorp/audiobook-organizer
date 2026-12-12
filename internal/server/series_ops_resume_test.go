@@ -1,7 +1,5 @@
 // file: internal/server/series_ops_resume_test.go
-// version: 1.0.0
 // guid: a9e39fb3-7a9d-45fa-ae40-1963f2941aff
-// last-edited: 2026-12-08
 
 package server
 

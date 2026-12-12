@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer_integration_test.go
-// version: 1.3.3
 // guid: 8f2e4a1b-7c3d-4f9b-a0e5-3d6c2f8b5a7e
-// last-edited: 2026-11-09
 
 package itunesservice
 

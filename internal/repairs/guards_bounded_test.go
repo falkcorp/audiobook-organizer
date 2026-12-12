@@ -1,7 +1,5 @@
 // file: internal/repairs/guards_bounded_test.go
-// version: 1.0.2
 // guid: 6d3b8e51-2a07-4c94-b1f8-5e9a0c7d2314
-// last-edited: 2026-12-12
 
 package repairs
 

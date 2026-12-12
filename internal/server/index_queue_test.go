@@ -1,6 +1,4 @@
 // file: internal/server/index_queue_test.go
-// version: 2.0.2
-// last-edited: 2026-11-09
 // guid: 6e3f5a2b-8c5a-4a70-b8c5-3d7e0f1b9a89
 
 package server

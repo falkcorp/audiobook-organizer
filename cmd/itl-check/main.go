@@ -1,5 +1,4 @@
 // file: cmd/itl-check/main.go
-// version: 2.0.0
 // guid: 3a4b5c6d-7e8f-9a0b-1c2d-3e4f5a6b7c8d
 //
 // itl-check — audit an iTunes Library .itl file against the ITLSafetyContract.

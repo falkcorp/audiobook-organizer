@@ -1,7 +1,5 @@
 // file: web/src/services/configView.ts
-// version: 1.0.0
 // guid: 4b7d2e91-6c35-4a08-b1f4-9e0a3c5d7f26
-// last-edited: 2026-11-19
 
 /**
  * GET/PUT /api/v1/config speak in keys: one entry per setting, named by its

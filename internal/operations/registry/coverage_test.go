@@ -1,7 +1,5 @@
 // file: internal/operations/registry/coverage_test.go
-// version: 1.3.0
 // guid: a3b4c5d6-e7f8-9a0b-1c2d-3e4f5a6b7c8d
-// last-edited: 2026-10-26
 
 // coverage_test.go provides additional tests targeting uncovered code paths
 // in the UOS-02 registry package to meet the ≥80% coverage requirement.

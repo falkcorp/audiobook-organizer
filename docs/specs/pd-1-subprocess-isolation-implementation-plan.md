@@ -1,7 +1,5 @@
 <!-- file: docs/specs/pd-1-subprocess-isolation-implementation-plan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8e2c4b7d-3a5f-4e1c-9d6a-2f8b1c5e7a09 -->
-<!-- last-edited: 2026-05-29 -->
 
 # PD-1 — Subprocess isolation RPC: implementation plan
 

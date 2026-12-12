@@ -1,7 +1,5 @@
 // file: core/metrics/endpoint.go
-// version: 2.2.0
 // guid: 6e0f4b1a-52c7-4d83-9a1e-3b7c8d2f5a40
-// last-edited: 2026-11-07
 
 package metrics
 

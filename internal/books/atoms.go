@@ -1,7 +1,5 @@
 // file: internal/books/atoms.go
-// version: 1.0.3
 // guid: f821dd40-ccb5-403a-8b4e-f606f72723da
-// last-edited: 2026-11-08
 
 package books
 

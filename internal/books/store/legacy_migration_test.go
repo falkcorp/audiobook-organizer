@@ -1,5 +1,4 @@
 // file: internal/books/store/legacy_migration_test.go
-// version: 1.0.1
 // guid: b2c3d4e5-f6a7-2345-bcde-f0123456789a
 
 package store

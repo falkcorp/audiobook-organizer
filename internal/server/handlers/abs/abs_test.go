@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/abs_test.go
-// version: 1.10.5
 // guid: 2c07b5e9-4d16-48fa-b930-71e5c8a04f6d
-// last-edited: 2026-12-12
 
 package abs_test
 

@@ -1,7 +1,5 @@
 // file: internal/reconcile/apply_file_rows_handoff2_test.go
-// version: 1.2.0
 // guid: c41f8a27-6e3b-4d95-b1a0-7f2d9e5c8b36
-// last-edited: 2026-11-19
 
 package reconcile
 

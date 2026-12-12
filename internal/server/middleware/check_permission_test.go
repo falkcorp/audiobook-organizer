@@ -1,7 +1,5 @@
 // file: internal/server/middleware/check_permission_test.go
-// version: 1.1.1
 // guid: fce91a68-942b-4396-a09d-db4029d93a8b
-// last-edited: 2026-11-09
 
 package middleware
 

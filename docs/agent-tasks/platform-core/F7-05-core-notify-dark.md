@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F7-05-core-notify-dark.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 81c13928-3234-49a7-99a4-49cf3b0519e5 -->
-<!-- last-edited: 2026-11-17 -->
 
 # F7-05 — Core notify, dark: integrations/notify with RuleStore, notify.Importer and notifytest, the core.notify.deliver consumer, the email channel, notify/webhook in core's signed format; internal/mail and mailtest moved
 

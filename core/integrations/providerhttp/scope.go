@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/scope.go
-// version: 1.1.1
 // guid: e8205a94-c082-4fb1-8b84-cf178b452d05
-// last-edited: 2026-12-12
 
 package providerhttp
 

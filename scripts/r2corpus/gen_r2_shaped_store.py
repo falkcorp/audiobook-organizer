@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/gen_r2_shaped_store.py
-# version: 0.2.1
 # guid: e8d41b7a-52c9-4f06-9a3e-1b70c6d2f485
-# last-edited: 2026-12-07
 """Generate the R2-shaped production store: the frozen R2 fixture grown to P1 scale.
 
 ``internal/books/testdata/r2store`` is the store the R2 release leaves behind, frozen

@@ -1,7 +1,5 @@
 // file: internal/logger/stdout_default.go
-// version: 1.1.1
 // guid: 4911a492-f35a-4720-a75a-e18ab1bd1dfa
-// last-edited: 2026-11-08
 
 package logger
 

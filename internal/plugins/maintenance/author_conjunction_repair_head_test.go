@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_conjunction_repair_head_test.go
-// version: 1.0.0
 // guid: 2eb83f16-5504-4641-ad81-313b9fed947c
-// last-edited: 2026-12-07
 
 package maintenance
 

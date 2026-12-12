@@ -1,7 +1,5 @@
 <!-- file: core/integrations/ai/openai/testdata/dialects/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2f9d4b86-5c13-4e70-a8b2-6d1e7c3f0a94 -->
-<!-- last-edited: 2026-11-12 -->
 
 # Dialect fixtures for aitest.Conformance
 

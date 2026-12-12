@@ -1,7 +1,5 @@
 // file: core/internal/executor/attempt.go
-// version: 1.5.2
 // guid: 4ad76723-6fc7-4bac-840b-f169142b4af9
-// last-edited: 2026-12-07
 
 package executor
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/provenance-hash-chain/TASK-02-integrity-alert.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c9a17e34-5b2f-4d8a-9c6e-1a3f7b8d0e2c -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-02 — Integrity alert: file_hash != original_file_hash with no AO write on record (HASH-CHAIN-3)
 

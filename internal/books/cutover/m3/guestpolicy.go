@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/guestpolicy.go
-// version: 0.1.0
 // guid: c4f1a7d2-93b6-4e58-8a0d-2b7e65f19c03
-// last-edited: 2026-11-22
 
 package m3
 

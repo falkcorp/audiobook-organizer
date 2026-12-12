@@ -1,7 +1,5 @@
 // file: internal/scheduler/reconcile_scan_task_test.go
-// version: 1.0.3
 // guid: 4d9c6b18-2e57-4f03-a8b1-7c3e5d0f9a26
-// last-edited: 2026-12-12
 
 package scheduler
 

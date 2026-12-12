@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-scanner-trash-guard.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6f5bc0ca-5ca6-4a5b-8023-27a4d9dc1821 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Scanner never relabels a book in the trash
 

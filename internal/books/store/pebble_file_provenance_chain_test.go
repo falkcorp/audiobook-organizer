@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_file_provenance_chain_test.go
-// version: 1.0.1
 // guid: 26bcb28f-89d0-479a-ad50-50541b72d90f
-// last-edited: 2026-11-09
 //
 // The tamper-evidence half of the provenance ledger: the per-chain hash link,
 // the store-wide sequence, and the export cursor.

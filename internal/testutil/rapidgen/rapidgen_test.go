@@ -1,5 +1,4 @@
 // file: internal/testutil/rapidgen/rapidgen_test.go
-// version: 1.0.2
 // guid: 2931b48a-8535-4f2a-a455-cf322f99cea5
 
 package rapidgen

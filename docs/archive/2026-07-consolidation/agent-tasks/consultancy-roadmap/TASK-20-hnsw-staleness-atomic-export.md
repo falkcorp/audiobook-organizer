@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-20-hnsw-staleness-atomic-export.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d9bebcab-eae7-4162-9c13-f209b7248608 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-20 — HNSW snapshot staleness check, atomic export, wrap Graph.Delete
 

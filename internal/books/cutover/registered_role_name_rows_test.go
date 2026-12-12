@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_role_name_rows_test.go
-// version: 0.1.0
 // guid: 77e6bf47-eea7-43f5-a067-8ab9c1fef0b0
-// last-edited: 2026-11-22
 
 package cutover_test
 

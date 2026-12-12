@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/SystemSettingsPanel.tsx
-// version: 0.1.0
 // guid: 5a5d9689-344c-4575-80bc-3a4b86254644
-// last-edited: 2026-11-21
 
 // The System Info tab: system info, auto-update, maintenance and the danger zone.
 

@@ -1,7 +1,5 @@
 // file: internal/metafetch/cache_test.go
-// version: 1.0.0
 // guid: 7f2a1c4e-9b3d-4e6a-8c1f-2d5b8a0e3f61
-// last-edited: 2026-07-11
 
 // Package metafetch tests for INIT-3-T5: ValidateCachedIdentity makes the
 // cache's existing SourceHash load-bearing at apply time, closing the TOCTOU

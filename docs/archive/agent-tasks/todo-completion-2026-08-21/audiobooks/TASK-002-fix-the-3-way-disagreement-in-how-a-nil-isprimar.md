@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/audiobooks/TASK-002-fix-the-3-way-disagreement-in-how-a-nil-isprimar.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3d0db51d-44cf-4796-a768-e96a65672724 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-002 — Fix the 3-way disagreement in how a nil IsPrimaryVersion is treated (matcher vs. pushdown vs. serialized field) (TODO.md L3348)
 

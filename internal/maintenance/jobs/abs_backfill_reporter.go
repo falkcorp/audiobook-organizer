@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/abs_backfill_reporter.go
-// version: 1.0.1
 // guid: c17b031b-c063-4d55-bdf7-7e01c4fe0969
-// last-edited: 2026-12-07
 
 package jobs
 

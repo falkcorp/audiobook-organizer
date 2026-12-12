@@ -1,7 +1,5 @@
 // file: core/internal/uihttp/metrics.go
-// version: 1.0.0
 // guid: 5b0d3e6a-2c71-4f98-b4d5-8e1a07c93f42
-// last-edited: 2026-11-10
 
 package uihttp
 

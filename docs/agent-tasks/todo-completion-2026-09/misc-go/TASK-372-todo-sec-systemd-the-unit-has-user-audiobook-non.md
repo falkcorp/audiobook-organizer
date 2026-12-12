@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-372-todo-sec-systemd-the-unit-has-user-audiobook-non.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 218fa7fd-0ac1-580f-9d77-9270a687c0c9 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-372 — TODO-SEC-SYSTEMD — The unit has `User=audiobook`, `NoNewPrivileges`, `ProtectKernelTunabl (TODO.md:16966)
 

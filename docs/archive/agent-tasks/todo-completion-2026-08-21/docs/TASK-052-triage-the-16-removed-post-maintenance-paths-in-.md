@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/docs/TASK-052-triage-the-16-removed-post-maintenance-paths-in-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 442d5337-026c-4296-8c6a-f112fc2d92bd -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-052 — Triage the 16 removed POST /maintenance/* paths in openapi.json — delete, or document as ops-API equivalents (TODO.md L296)
 

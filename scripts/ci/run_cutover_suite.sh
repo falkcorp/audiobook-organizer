@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/ci/run_cutover_suite.sh
-# version: 1.1.2
 # guid: cb3cc064-170c-4661-b9ad-f3d45d18b2b2
-# last-edited: 2026-12-12
 #
 # The body of extraction-gates' `r2-cutover-suite` job (F2-15; 05-storage
 # §5S.10, 09 §9.3). `run_cutover_suite.sh <shard>` runs the cutover suite and

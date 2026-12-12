@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/07-design-decisions-and-modularity/A-measurements.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 85d4dbee-1393-4289-a567-f958cc02ccd7 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix A: measurements behind workstream 07
 

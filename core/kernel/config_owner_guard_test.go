@@ -1,7 +1,5 @@
 // file: core/kernel/config_owner_guard_test.go
-// version: 1.0.0
 // guid: 9b46dad3-7121-46a1-9727-311c9aea2b13
-// last-edited: 2026-11-29
 
 package kernel
 

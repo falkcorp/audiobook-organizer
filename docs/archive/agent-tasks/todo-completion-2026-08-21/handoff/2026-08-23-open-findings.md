@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/handoff/2026-08-23-open-findings.md -->
-<!-- version: 1.5.0 -->
 <!-- guid: 3f9c0a71-5b28-4d6e-9a13-7c40e8b2d561 -->
-<!-- last-edited: 2026-08-23 -->
 
 # Open findings — TODO-completion package, 2026-08-23
 

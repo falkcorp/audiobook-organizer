@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_path_link_guards_test.go
-// version: 1.2.1
 // guid: 8f21c5a7-4d63-4b90-a1e8-6c07f2d95b31
-// last-edited: 2026-11-09
 
 package maintenance
 

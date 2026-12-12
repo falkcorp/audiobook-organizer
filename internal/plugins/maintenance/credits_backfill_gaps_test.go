@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/credits_backfill_gaps_test.go
-// version: 1.1.4
 // guid: 812b813b-fe22-4b23-bf28-6de81d6c94be
-// last-edited: 2026-12-12
 
 package maintenance
 

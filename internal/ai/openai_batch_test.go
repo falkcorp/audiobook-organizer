@@ -1,5 +1,4 @@
 // file: internal/ai/openai_batch_test.go
-// version: 1.0.0
 // guid: db58dc83-ecc9-4ef9-916b-7df5e0212459
 
 package ai

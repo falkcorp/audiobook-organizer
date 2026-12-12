@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/org-migration/setup-org-secrets.py
-# version: 1.0.2
 # guid: a3c7a814-5d73-4440-b5ca-d34db011d85d
-# last-edited: 2026-10-20
 
 """
 Phase 5 (partial): Set org-level secrets in falkcorp.

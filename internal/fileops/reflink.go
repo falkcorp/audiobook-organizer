@@ -1,7 +1,5 @@
 // file: internal/fileops/reflink.go
-// version: 1.2.0
 // guid: 3ef49b71-3f2d-4ecd-ad6b-abd926f282d1
-// last-edited: 2026-09-01
 
 // Reflink support — the single copy-on-write clone implementation for the
 // whole codebase.
