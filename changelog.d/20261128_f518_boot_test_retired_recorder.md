@@ -1,1 +1,0 @@
-Fixed a tasks-flip boot test that would break once core records a run at boot: it asserted that `audiobook_organizer_ops_runs_total` was absent, but core's executor serves that family too. It now checks that HEAD's ops recorder was retired before its first use (`opsmetrics.Retire` after `opsmetrics.Default` returns no error). Test-only; the flip is still off in production.

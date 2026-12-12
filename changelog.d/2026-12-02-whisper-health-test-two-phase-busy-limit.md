@@ -1,1 +1,0 @@
-Fixed a flaky Whisper decode-child test: `/health` reports the busy limit in two phases (child-start budget plus clip limit, then the clip limit alone), and the test could read the first phase and fail with `61.0 == 1.0`. The test now waits for the decode phase and pins both values; the worker itself is unchanged.

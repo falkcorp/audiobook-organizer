@@ -1,1 +1,0 @@
-A chapter review test that checks the refresh backoff no longer fails about once in 750 runs. It sometimes moved on before the failed refresh had fully finished, so its next request joined that refresh instead of starting a new one. The test now waits for the refresh to finish. This entry changes no behaviour of the program itself.

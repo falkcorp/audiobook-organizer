@@ -1,4 +1,0 @@
-### Fixed
-
-- `core.ai.batch-poll` now starts under the operator requirement (`rbac.OperatorRequirement()`) instead of `core:integrations.manage` alone, and carries `Perms.SystemStart` so the scheduled poll still boots under P7 and starts from the schedule origin. HEAD's batch poller is a scheduler task a user cannot start by name; a holder of `integrations.manage` alone could start this kind natively, which widened HEAD. Cells cover the operator set admitted, `integrations.manage` alone refused, each dropped scope refused, the schedule origin admitted, and the boot check failing without `SystemStart`.
-- Cells pin that the apply stage the poll makes from a `RunItems` item of its core run is admitted through `executor.ServiceStager`, and that the same `StartIn` on the plain executor carries no origin and is refused.

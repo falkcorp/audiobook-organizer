@@ -1,1 +1,0 @@
-Added a guard that the tasks flip stays off in every shipped build until the F5-18 switch commit: the predicate must be a plain read of its test-only switch, and the kernel's tasks switch may be set only from that predicate. Test-only; the flip is still off in production.

@@ -1,5 +1,0 @@
-### Changed
-
-#### 143 background jobs now pick themselves back up after a restart
-
-A restart of the service used to end most maintenance, dedup, AcoustID, iTunes, library and metadata jobs as "interrupted (dropped)": whatever they were doing was abandoned and had to be started again by hand, and the nightly ones simply skipped a night. Each of the 158 jobs that dropped or waited for a decision on restart was read and checked for what a second run does after the first was cut off at an arbitrary point. 143 of them are safe to run again from the start, because they are read-only reports, skip what is already done, or write values that are the same however often they are written; those now re-queue themselves with the same settings after a restart (`ResumeFromZero` on the native kinds, `ResumeRequeue` on the operation definitions they derive from, including the maintenance jobs' default policy). The other 15 still drop on restart until each gets the change it needs to re-run safely: 14 can overshoot a run-size cap, resubmit a paid AI batch, or lose work between two steps when re-run, and `user-merge` is resumed from the Users page by design.
