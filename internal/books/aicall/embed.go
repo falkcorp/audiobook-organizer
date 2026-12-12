@@ -6,7 +6,7 @@ package aicall
 import (
 	"context"
 	"fmt"
-	"log/slog"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 
 	headai "github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/mediacore/integrations/ai"
@@ -47,7 +47,7 @@ func (e *Embedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32,
 		if e.cache != nil {
 			vec, err := e.cache.GetCachedEmbedding(headai.TextHash(t), e.model)
 			if err != nil {
-				slog.Warn("embedding cache get failed", "err", err)
+				embedLog.Warn("embedding cache get failed: %v", err)
 			}
 			if err == nil && vec != nil {
 				out[i] = vec
@@ -71,7 +71,7 @@ func (e *Embedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32,
 		out[missAt[j]] = vec
 		if e.cache != nil {
 			if err := e.cache.PutCachedEmbedding(headai.TextHash(miss[j]), e.model, vec); err != nil {
-				slog.Warn("embedding cache put failed", "err", err)
+				embedLog.Warn("embedding cache put failed: %v", err)
 			}
 		}
 	}
@@ -89,3 +89,6 @@ func (e *Embedder) EmbedOne(ctx context.Context, text string) ([]float32, error)
 	}
 	return vecs[0], nil
 }
+
+// embedLog carries the embedder's cache warnings through books' logger.
+var embedLog = logger.New("aicall")

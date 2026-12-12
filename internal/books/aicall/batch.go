@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"iter"
 	"log/slog"
 
@@ -211,7 +212,7 @@ func applyAuthorDedup(ctx context.Context, log *slog.Logger, sink headai.AuthorD
 // logOf is the run's logger, or the default one for a nil run.
 func logOf(rc *tasks.RC) *slog.Logger {
 	if rc == nil {
-		return slog.Default()
+		return logger.FromContext(context.Background())
 	}
 	return rc.Log()
 }
