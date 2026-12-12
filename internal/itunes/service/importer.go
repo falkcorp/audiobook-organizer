@@ -22,6 +22,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/itunes"
@@ -33,7 +34,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
@@ -174,7 +174,7 @@ type importerStore interface {
 type Importer struct {
 	store            importerStore
 	activityFn       func(database.ActivityEntry)
-	eventBus         plugin.EventPublisher // may be nil; replaces OnBookCreated
+	eventBus         topics.Publisher // may be nil; replaces OnBookCreated
 	cfg              Config
 	log              logger.Logger
 	mfs              metadataFetcher
@@ -220,17 +220,15 @@ func newImporter(deps Deps) *Importer {
 	}
 }
 
-// publishBookCreated emits a plugin.EventBookImported for bookID via the
-// event bus, if configured. Replaces the pre-PLUGIN-DECOUPLE OnBookCreated
+// publishBookCreated announces books.book.imported.v1 for bookID through the
+// books publisher, if configured. Replaces the pre-PLUGIN-DECOUPLE OnBookCreated
 // callback. Subscribers (dedup engine, webhook plugin, etc.) receive the
 // event asynchronously and handle it with their own background contexts.
 func (imp *Importer) publishBookCreated(ctx context.Context, bookID string) {
 	if imp.eventBus == nil || bookID == "" {
 		return
 	}
-	imp.eventBus.Publish(ctx, plugin.NewEvent(plugin.EventBookImported, bookID, map[string]any{
-		"source": "itunes",
-	}))
+	imp.eventBus.BookImported(ctx, topics.BookImportedV1{BookID: bookID, Source: "itunes"})
 }
 
 // GetStatus returns an exported counter snapshot for opID.

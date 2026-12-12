@@ -338,6 +338,9 @@ type GatedDB struct {
 	// verdict counts the writes to the keys the HNSW reconcile's verdict
 	// reads (hnsw_verdict_watch.go), on either backend.
 	verdict verdictWatch
+	// index is the derived-index stager its core batches stage their marks
+	// through (index_stage.go); empty until the F7-09 flip installs one.
+	index indexHook
 	// cleanStop is the HNSW clean-stop marker the database's open took
 	// (adoptCleanStop, hnsw_clean_stop.go), until the snapshot import pops
 	// it.
@@ -470,7 +473,8 @@ func (d *GatedDB) Set(key, value []byte, opts *pebble.WriteOptions) error {
 		d.verdict.note()
 	}
 	if d.lr != nil {
-		return d.lr.write(opts, func(b *storage.Batch) error { return b.Set(key, value) })
+		return d.lr.write(opts, d.stageOne(IndexWrite{Kind: IndexWriteSet, Key: key},
+			func(b *storage.Batch) error { return b.Set(key, value) }))
 	}
 	return d.db.Set(key, value, opts)
 }
@@ -485,7 +489,8 @@ func (d *GatedDB) Delete(key []byte, opts *pebble.WriteOptions) error {
 		d.verdict.note()
 	}
 	if d.lr != nil {
-		return d.lr.write(opts, func(b *storage.Batch) error { return b.Delete(key) })
+		return d.lr.write(opts, d.stageOne(IndexWrite{Kind: IndexWriteDelete, Key: key},
+			func(b *storage.Batch) error { return b.Delete(key) }))
 	}
 	return d.db.Delete(key, opts)
 }
@@ -501,7 +506,8 @@ func (d *GatedDB) DeleteRange(start, end []byte, opts *pebble.WriteOptions) erro
 		d.verdict.note()
 	}
 	if d.lr != nil {
-		return d.lr.write(opts, func(b *storage.Batch) error { return stageClaimedDeleteRange(b, start, end) })
+		return d.lr.write(opts, d.stageOne(IndexWrite{Kind: IndexWriteDeleteRange, Key: start, End: end},
+			func(b *storage.Batch) error { return stageClaimedDeleteRange(b, start, end) }))
 	}
 	return d.db.DeleteRange(start, end, opts)
 }
@@ -1124,6 +1130,14 @@ type GatedBatch struct {
 	// core, has the watch; a recording batch has none and never commits.
 	watch   *verdictWatch
 	verdict bool
+	// stager is the database's index stager when the core batch was built
+	// (nil: none, and the fields below stay empty). indexWrites are the
+	// writes it staged, which Commit shows the stager once (index_stage.go);
+	// indexErr is a stager failure, which fails every later Commit too.
+	stager      IndexStager
+	indexWrites []IndexWrite
+	indexStaged bool
+	indexErr    error
 }
 
 // traceBatchWrites (tests only; a count, so parallel tests can each hold it)
@@ -1136,7 +1150,7 @@ var traceBatchWrites atomic.Int32
 
 // newCoreBatch wraps a core batch of d's, traced when traceBatchWrites is set.
 func (d *GatedDB) newCoreBatch(lb *storage.Batch, indexed bool) *GatedBatch {
-	b := &GatedBatch{lb: lb, indexed: indexed, gate: d.gate, commits: &d.lr.commits, watch: &d.verdict}
+	b := &GatedBatch{lb: lb, indexed: indexed, gate: d.gate, commits: &d.lr.commits, watch: &d.verdict, stager: d.index.load()}
 	if traceBatchWrites.Load() > 0 {
 		b.trace = &[]batchOp{}
 	}
@@ -1147,7 +1161,9 @@ func (d *GatedDB) newCoreBatch(lb *storage.Batch, indexed bool) *GatedBatch {
 var errRecordingBatch = errors.New("pebble store: a recording batch only replays into another batch")
 
 // Commit applies the batch to the engine. A batch that staged a verdict write
-// is noted before it commits, on either backend.
+// is noted before it commits, on either backend. A core batch with an index
+// stager has the stager stage its marks first, in the same batch; if that
+// fails nothing commits (index_stage.go).
 func (b *GatedBatch) Commit(o *pebble.WriteOptions) error {
 	if b.rec != nil {
 		return errRecordingBatch
@@ -1160,6 +1176,9 @@ func (b *GatedBatch) Commit(o *pebble.WriteOptions) error {
 		b.watch.note()
 	}
 	if b.lb != nil {
+		if err := b.stageIndex(); err != nil {
+			return err
+		}
 		n := b.lb.Count()
 		if err := b.lb.Commit(context.Background(), durability(o)); err != nil {
 			return legacyErr(err)
@@ -1231,10 +1250,14 @@ func (b *GatedBatch) record(kind uint8, key, value []byte, verdict bool) {
 	(*b.rec)[len(*b.rec)-1].verdict = verdict
 }
 
-// staged notes a write a core batch accepted, when it is traced.
+// staged notes a write a core batch accepted: in its trace, when it is
+// traced, and in its index writes, when it has an index stager.
 func (b *GatedBatch) staged(err error, kind uint8, key, value []byte) error {
 	if err == nil && b.trace != nil {
 		appendOp(b.trace, kind, key, value)
+	}
+	if err == nil {
+		b.noteIndexWrite(kind, key, value)
 	}
 	return legacyErr(err)
 }

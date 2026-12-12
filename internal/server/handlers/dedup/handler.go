@@ -9,9 +9,9 @@
 // Dependencies that lived on the *Server receiver are reached through narrow
 // interfaces (DedupStore, OperationsRegistry, MergeService, DedupEngine) plus
 // the concrete *database.EmbeddingStore (heavy multi-method use of a clean db
-// type) and two injected funcs (publishEvent / markDuplicatesFlaggedDirty) that
-// wrap *Server methods which stay in package server (they are shared with other
-// domains). As a result package deduphandler never imports package server.
+// type) and books' publisher seam (topics.Publisher) and an injected func
+// (markDuplicatesFlaggedDirty) that wraps a *Server method which stays in
+// package server (it is shared with other domains). As a result package deduphandler never imports package server.
 //
 // The store and the embedding store are WIRE-TIME SNAPSHOTS (assigned once in
 // New, never swapped after that). opRegistry / mergeService / dedupEngine are
@@ -44,10 +44,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/gin-gonic/gin"
 )
 
@@ -93,10 +93,10 @@ type Handler struct {
 	// snapshot, typed-nil guarded by the controller.
 	dedupEngine DedupEngine
 
-	// publishEvent wraps *Server.publishEvent, which stays in package server (it
-	// is shared with the audiobooks / metadata domains). The controller passes
-	// s.publishEvent.
-	publishEvent func(ctx context.Context, event plugin.Event)
+	// events is books' publisher seam (topics.Publisher), shared with the
+	// audiobooks / metadata domains: the plugin bus until the F7-09 flip. nil
+	// publishes nothing.
+	events topics.Publisher
 
 	// markDuplicatesFlaggedDirty wraps *Server.markDuplicatesFlaggedDirty, which
 	// stays in package server (shared elsewhere). The controller passes
@@ -158,7 +158,7 @@ func New(
 	opRegistry OperationsRegistry,
 	mergeService MergeService,
 	dedupEngine DedupEngine,
-	publishEvent func(ctx context.Context, event plugin.Event),
+	events topics.Publisher,
 	markDuplicatesFlaggedDirty func(reason string),
 ) *Handler {
 	return &Handler{
@@ -168,7 +168,7 @@ func New(
 		opRegistry:                 opRegistry,
 		mergeService:               mergeService,
 		dedupEngine:                dedupEngine,
-		publishEvent:               publishEvent,
+		events:                     events,
 		markDuplicatesFlaggedDirty: markDuplicatesFlaggedDirty,
 	}
 }
@@ -2444,12 +2444,13 @@ func (h *Handler) LinkDedupCandidate(c *gin.Context) {
 				if statusErr := es.UpdateCandidateStatus(id, "merged"); statusErr != nil {
 					slog.Warn("dedup merge already-merged: failed to update candidate status", "candidate_id", id, "err", statusErr)
 				}
-				h.publishEvent(c.Request.Context(), plugin.NewEvent(plugin.EventDedupMerged, candidate.EntityAID, map[string]any{
-					"entity_b_id":    candidate.EntityBID,
-					"entity_type":    candidate.EntityType,
-					"candidate_id":   id,
-					"already_merged": true,
-				}))
+				h.publishDedupMerged(c.Request.Context(), topics.DedupMergedV1{
+					EntityAID:     candidate.EntityAID,
+					EntityBID:     candidate.EntityBID,
+					EntityType:    candidate.EntityType,
+					CandidateID:   id,
+					AlreadyMerged: true,
+				})
 				slog.Info("dedup merge skipped: source book already merged away",
 					"candidate_id", id,
 					"entity_a", candidate.EntityAID,
@@ -2500,11 +2501,12 @@ func (h *Handler) LinkDedupCandidate(c *gin.Context) {
 		return
 	}
 
-	h.publishEvent(c.Request.Context(), plugin.NewEvent(plugin.EventDedupMerged, candidate.EntityAID, map[string]any{
-		"entity_b_id":  candidate.EntityBID,
-		"entity_type":  candidate.EntityType,
-		"candidate_id": id,
-	}))
+	h.publishDedupMerged(c.Request.Context(), topics.DedupMergedV1{
+		EntityAID:   candidate.EntityAID,
+		EntityBID:   candidate.EntityBID,
+		EntityType:  candidate.EntityType,
+		CandidateID: id,
+	})
 
 	// Capture the user's merge as a gold true_dup label (best-effort).
 	h.recordHumanLabel(labelExample, labelTrueDup, labelReasonUserMerge)
@@ -2752,4 +2754,12 @@ func (h *Handler) HandleCompareAcoustID(c *gin.Context) {
 		OverallScore:  overall,
 		SegmentScores: comparisons,
 	})
+}
+
+// publishDedupMerged announces books.dedup.merged.v1 through the publisher
+// seam; a handler built without one publishes nothing.
+func (h *Handler) publishDedupMerged(ctx context.Context, p topics.DedupMergedV1) {
+	if h.events != nil {
+		h.events.DedupMerged(ctx, p)
+	}
 }

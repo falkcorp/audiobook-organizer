@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
@@ -69,61 +71,17 @@ func MetadataSourceTag(name string) string {
 	return "metadata:source:" + slug
 }
 
-// metadataLanguageTag turns a language string from a metadata
-// source into a tag under the metadata:language:* namespace.
-// Accepts ISO 639-1 codes ("en"), ISO 639-2 codes ("eng"), and
-// full English names ("English"); normalizes to the 2-letter
-// form where recognized and lowercases everything else. Returns
-// "" for empty inputs so the caller can skip the tag write.
+// MetadataLanguageTag turns a language string from a metadata source into a
+// tag under the metadata:language:* namespace: the ISO 639-1 code of a known
+// language (langnorm.Code: "en", "eng", "English" -> "en"), otherwise the
+// lower-cased value with spaces as underscores, so an unknown language is
+// still filterable. "" for an empty value or a placeholder ("und", "XXX").
 func MetadataLanguageTag(lang string) string {
-	lang = strings.ToLower(strings.TrimSpace(lang))
-	if lang == "" {
+	code := langnorm.Code(lang)
+	if code == "" {
 		return ""
 	}
-	// Short list of ISO 639-2 / English-name variants we see
-	// across the real sources. Unknown languages fall through
-	// to the lowercased input so we never drop data — worst
-	// case the tag looks weird but it's still filterable.
-	canonical := map[string]string{
-		"english":    "en",
-		"eng":        "en",
-		"spanish":    "es",
-		"spa":        "es",
-		"french":     "fr",
-		"fre":        "fr",
-		"fra":        "fr",
-		"german":     "de",
-		"ger":        "de",
-		"deu":        "de",
-		"italian":    "it",
-		"ita":        "it",
-		"japanese":   "ja",
-		"jpn":        "ja",
-		"chinese":    "zh",
-		"chi":        "zh",
-		"zho":        "zh",
-		"mandarin":   "zh",
-		"portuguese": "pt",
-		"por":        "pt",
-		"russian":    "ru",
-		"rus":        "ru",
-		"dutch":      "nl",
-		"nld":        "nl",
-		"korean":     "ko",
-		"kor":        "ko",
-		"arabic":     "ar",
-		"ara":        "ar",
-	}
-	if code, ok := canonical[lang]; ok {
-		return "metadata:language:" + code
-	}
-	// Already a 2-letter code? Keep it.
-	if len(lang) == 2 {
-		return "metadata:language:" + lang
-	}
-	// Unknown — slugify and pass through.
-	slug := strings.ReplaceAll(lang, " ", "_")
-	return "metadata:language:" + slug
+	return "metadata:language:" + strings.ReplaceAll(code, " ", "_")
 }
 
 // buildTagMap constructs the tag map shared by all write-back paths.

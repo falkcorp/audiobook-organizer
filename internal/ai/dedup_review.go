@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/ai/aijobs"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"log/slog"
 )
@@ -45,30 +46,10 @@ type DedupPairVerdict struct {
 
 // dedupReviewBatchSize is the maximum number of pairs sent in one batch request row.
 // Chosen to stay well under output-token limits with typical per-pair payloads.
-const dedupReviewBatchSize = 25
+const dedupReviewBatchSize = aiprompts.DedupReviewChunk
 
 // dedupReviewSystemPrompt is the system instruction for the LLM reviewer.
-const dedupReviewSystemPrompt = `You are an expert audiobook metadata reviewer. You will receive a batch of candidate duplicate pairs (either book pairs or author pairs). For each pair, decide whether A and B describe the same thing.
-
-Rules for BOOK pairs:
-- Same book: same title (allowing minor punctuation/subtitle differences), same primary author. Narrator differences are allowed — different editions or re-recordings of the same book are still the same book.
-- Examples of SAME book: "The Way of Kings" vs "Stormlight Archive 1 - The Way of Kings"; "Dune" vs "Dune (Unabridged)"; same ISBN or ASIN.
-- Examples of DIFFERENT books: same series but different volumes; same title but different authors; "Dune" vs "Dune Messiah".
-
-Rules for AUTHOR pairs:
-- Same author: the same real person with a name variant (initial spacing, suffix, pen name, case folding).
-- Examples of SAME author: "J.R.R. Tolkien" vs "J. R. R. Tolkien"; "Mark Twain" vs "Samuel Clemens" (pen name, same person).
-- Examples of DIFFERENT authors: two real people who happen to share initials; a compound entry like "V. A. Lewis, Azrie" is NOT a duplicate of "V. A. Lewis" — it's a compound that needs splitting, but for THIS task, mark it as not a duplicate.
-
-Confidence:
-- "high": obvious match or obvious non-match
-- "medium": likely but some ambiguity
-- "low": genuinely unsure
-
-Return ONLY valid JSON in this exact shape:
-{"verdicts": [{"index": N, "is_duplicate": true|false, "confidence": "high|medium|low", "reason": "brief one-sentence explanation"}]}
-
-Include one verdict per input pair, using the same index as the input.`
+const dedupReviewSystemPrompt = aiprompts.DedupReviewSystem
 
 // DedupVerdictApplier applies LLM dedup verdicts back to the candidate store.
 // Implemented by *dedup.Engine.
@@ -185,7 +166,7 @@ func SubmitDedupReviewJob(ctx context.Context, deps aijobs.Deps, model string, i
 			return aijobs.BatchRequest{}, fmt.Errorf("marshal sub-batch %d: %w", i, err)
 		}
 
-		userPrompt := fmt.Sprintf("Review these candidate duplicate pairs:\n\n%s", string(batchJSON))
+		userPrompt := aiprompts.DedupReviewUser(batchJSON)
 
 		body := map[string]any{
 			"model": model,
@@ -193,11 +174,11 @@ func SubmitDedupReviewJob(ctx context.Context, deps aijobs.Deps, model string, i
 				{"role": "system", "content": dedupReviewSystemPrompt},
 				{"role": "user", "content": userPrompt},
 			},
-			"max_completion_tokens": 8000,
+			"max_completion_tokens": aiprompts.DedupReviewMaxTokens,
 			"response_format":       map[string]any{"type": "json_object"},
 		}
 
-		return aijobs.BatchRequest{Body: body, MaxTokens: 8000}, nil
+		return aijobs.BatchRequest{Body: body, MaxTokens: aiprompts.DedupReviewMaxTokens}, nil
 	}
 
 	return aijobs.Submit(ctx, deps, aijobs.SubmitRequest{

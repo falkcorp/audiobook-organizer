@@ -8,9 +8,9 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 )
 
 // Deps is the explicit dependency set for Service. No globals, no Server,
@@ -24,14 +24,15 @@ type Deps struct {
 	ActivityFn func(database.ActivityEntry)
 	Config     Config
 	Logger     logger.Logger
-	// EventBus is where the service publishes lifecycle events. The
-	// dedup engine subscribes to plugin.EventBookImported and runs its
-	// dedup-on-import check there. May be nil (no events published).
+	// EventBus is where the service publishes lifecycle events: books'
+	// publisher seam (F7-09), the plugin event bus until the flip. The
+	// dedup engine subscribes to book.imported and runs its dedup-on-import
+	// check there. May be nil (no events published).
 	//
 	// Replaces the pre-PLUGIN-DECOUPLE `OnBookCreated func(bookID string)`
 	// callback, which captured server.fireDedupOnImport and prevented
 	// container-based construction.
-	EventBus plugin.EventPublisher
+	EventBus topics.Publisher
 	// Metafetch is a pre-constructed metafetch service used during
 	// metadata enrichment. May be nil (enrichment becomes a no-op).
 	Metafetch *metafetch.Service
