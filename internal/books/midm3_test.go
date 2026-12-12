@@ -457,8 +457,8 @@ func midM3Violations(t *testing.T, st *aboFlipState, before midM3Records) []stri
 	for i, pv := range before.idents {
 		one("OAuth identity "+pv[1], before.identRows[i], coreIdentityKey(pv[0], pv[1]))
 	}
-	if got := st.stamps["books"]; got != cutover.BooksTasksLevel {
-		out = append(out, fmt.Sprintf("books' stamp is %d with M3 under way, want %d (every level step, books.level-3 included, runs before the first data step)", got, cutover.BooksTasksLevel))
+	if got := st.stamps["books"]; got != cutover.BooksIntegrationsLevel {
+		out = append(out, fmt.Sprintf("books' stamp is %d with M3 under way, want %d (every level step, books.level-4 included, runs before the first data step)", got, cutover.BooksIntegrationsLevel))
 	}
 	for o, l := range st.stamps {
 		if st.levels == nil || st.levels[o] < l {

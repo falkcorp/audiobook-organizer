@@ -4,6 +4,7 @@
 package books
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -19,7 +20,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/whisper"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 )
 
@@ -35,7 +39,9 @@ import (
 // alongside until the later stages move their callers onto Deps (search and
 // library: stage 3; AI, notify and plugins: stage 4). The books.whisper_local
 // adapter waits for its Runner over HEAD's uv launcher (stage 4), and books'
-// derived indexes for the search switch (stage 3).
+// derived indexes for the search switch (stage 3). Stage 2 adds the cutover:
+// books.level-4 and M6 in the manifest's list (flipShapeOptions, cutover.go)
+// and the credentials repair in the cutover catalog.
 
 // integrationsFlipOn reports whether this build runs ABO's integrations on
 // core: always, from the F7-09 flip.
@@ -66,7 +72,32 @@ func declareIntegrations(ao *app.Options, olStore func() *openlibrary.OLStore, e
 	}
 	ao.CutoverCatalogs = []app.CutoverCatalog{{
 		Module: string(ID), Adapters: own, AICapabilities: aicaps.Specs(), Topics: topics.Specs(),
+		Repair: repairMetadataCredentials,
 	}}
+	return nil
+}
+
+// repairMetadataCredentials is books' cutover repair (brief obligation 4):
+// m6.RepairMetadataCredentials over core's instance store, run at the end of
+// P4b on every boot, after M6 and before the Registry is built. A store an M6
+// without the credentials fold already wrote (a prod-copy rehearsal, or a build
+// that took that M6 through its cutover) has dotted credentials.<k> settings the
+// create-only importer cannot correct, and its metadata sources would load
+// integration_settings_invalid; on every other store it finds nothing (the
+// repair is idempotent and touches only migration-origin metadata rows), so
+// running it each boot is cheap and safe. The counts are logged, never a value.
+func repairMetadataCredentials(ctx context.Context, in app.CutoverRepair) error {
+	res, err := m6.RepairMetadataCredentials(ctx, m6.RepairConfig{
+		Store: in.Instances, Secrets: in.Secrets, NewBatch: in.NewBatch,
+		SecretValue: in.SecretValue, Audit: in.Audit, By: cutover.IntegrationsCutoverID,
+	})
+	if err != nil {
+		return err
+	}
+	if res.Repaired > 0 {
+		logger.FromContext(ctx).With("subsystem", "books-cutover").Info("books: repaired the credentials of migrated metadata sources",
+			"repaired", res.Repaired, "unchanged", res.Unchanged, "skipped", res.Skipped)
+	}
 	return nil
 }
 

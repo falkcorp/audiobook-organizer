@@ -498,13 +498,18 @@ func (r *rig) spec(cut bool) storage.Spec {
 	hit := 0
 	for i := range spec.Claims {
 		c := &spec.Claims[i]
-		if (c.Prefix != "" && retire[c.Prefix]) || (c.Key == m6.KeyBlob) {
+		if c.Prefix != "" && retire[c.Prefix] {
 			c.Mode = storage.ClaimRetired
 			hit++
 		}
 	}
-	if hit != len(retire)+1 {
-		r.t.Fatalf("books' storage spec has %d of the %d claims M6 retires", hit, len(retire)+1)
+	if hit != len(retire) {
+		r.t.Fatalf("books' storage spec has %d of the %d claims M6 retires", hit, len(retire))
+	}
+	// The blob stays read-write (M2's Residual and M6's): only its presence is
+	// checked.
+	if !slices.ContainsFunc(spec.Claims, func(c storage.Claim) bool { return c.Key == m6.KeyBlob && c.Mode == storage.ClaimReadWrite }) {
+		r.t.Fatal("books' storage spec has no read-write claim of the settings blob")
 	}
 	spec.Claims = append(spec.Claims,
 		storage.Claim{Key: m6.KeyImportCounter, Mode: storage.ClaimRetired, Description: "test: the import-path counter, split from counter:"},
