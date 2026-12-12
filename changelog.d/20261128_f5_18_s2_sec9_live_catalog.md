@@ -1,3 +1,0 @@
-### Fixed
-
-- SEC-9 (a Start that a viewer alone satisfies needs a reviewed `StartableByViewers` reason) is judged over the live scope catalog, core's scopes and every enabled module's declared permissions, and trips on whatever a viewer can satisfy: a module's own view scope, a scope the viewer seed holds (`core:self`), a scope no module declared (it fails closed), and any scope a held scope implies, transitively. It used to read core's scopes alone and tripped only on a requirement that named a view-class scope. A module's test or example kind that starts under a scope it never declared now has to declare it (`examples/hello` declares `hello:admin`). No registered Start of the composed app (books and core) trips.

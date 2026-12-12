@@ -1,3 +1,0 @@
-### Fixed
-
-- `library.scan` now resumes after a restart instead of starting over. Its checkpoint was an index into the folder list, guarded by a hash of the folders before it, and the list changes on every production run (organize moves books, dirty folders come and go), so the guard discarded the checkpoint almost every time: on 2026-12-06 it threw away positions at folder 29,676 and 11,133, and a ~10 h scan restarted by deploys never finished. The scan now walks folders in sorted order and checkpoints a folder **path** cursor (`resume_folder_path` + `resume_item_offset`), which survives folders being added or removed. A checkpoint from the old format is discarded once.

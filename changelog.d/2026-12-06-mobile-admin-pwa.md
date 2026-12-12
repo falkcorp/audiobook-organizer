@@ -1,5 +1,0 @@
-### Added
-
-#### Phone-first admin app at `/m` (installable PWA)
-
-A mobile admin shell now lives at `/m` inside the existing web UI, rendered outside the desktop layout with a bottom tab bar and safe-area padding so it works as an iPhone home-screen app. It has five screens: Home (review queue, pending book dedup pairs and running tasks), Review (approve or reject queue items, sending `if_updated_at` so a stale decision is refused), Dupes (keep A, keep B or not duplicates for pending book pairs, with a confirm before linking), Tasks (recent operations, refreshed every 15 seconds) and a book page with metadata search and a background apply. It uses only existing `/api/v1` endpoints and the existing session login. `index.html` gains a web manifest, home-screen icons and `viewport-fit=cover`; there is deliberately no service worker, so the build-ID stale-reload rule is unaffected. A logged-out visit to an `/m` path now returns there after login; desktop redirects are unchanged. Bulk and "all matching" actions stay desktop-only. The plan, including a comparison with Capacitor, React Native with Expo and SwiftUI, is in `docs/plans/2026-12-06-mobile-admin-pwa.md`.

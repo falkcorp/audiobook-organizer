@@ -1,1 +1,0 @@
-Four gaps found while preparing the post-deploy data jobs are filed as follow-ups: Battlestar Galactica has no manual-only guard in code, the auto-filled fixer counts ASIN-backfill history as a plain fetch, the scheduled ASIN backfill runs live with no preview, and a trashed book that owns file rows can be neither purged nor imported over. This entry changes no behaviour.

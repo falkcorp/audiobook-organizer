@@ -1,1 +1,0 @@
-Gave `internal/outcomes` a short-test shard weight (30, the table's floor). It had none, so the shard planner estimated it at the 10 s default and the weight-drift guard failed shard 2/4 when it ran for 64 s under race (40 s on main's own run).

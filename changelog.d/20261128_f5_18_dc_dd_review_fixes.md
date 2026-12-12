@@ -1,6 +1,0 @@
-### Fixed
-
-- A task run whose release storage refuses no longer takes the process down. The release hold took its logger from the attempt, and the claim path reaches the release before the attempt has one; the hold now logs through the executor's own logger and the attempt's logger is set before anything on the claim path can release.
-- A start now folds into a run whose held end re-queues it (a refused release, a held yield, a quiesce), under the same rule a queued run gets, so healed storage no longer leaves two runs of the same work. A held end that terminates the run is still not folded into. The held end's logged `intended_state` is now what its edit will commit (a held yield says queued, a release of a canceled claim says canceled, a success past the last rung says failed) and the fold reads the same value.
-- A Cancel that only rewrites the reason of an abandon-held stopping row no longer clears the hold, and a held abandon of a row whose cancel committed first ends it canceled. A storage conflict that outlasts the retries at the full rung no longer walks the ladder down and turns a success into a failure; the end is held and retried.
-- `ResultLimit` measures the record the end stores, including the attempt's progress label, instead of the record as claimed.
