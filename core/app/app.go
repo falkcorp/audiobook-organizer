@@ -401,8 +401,12 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 	c.CoreDefaults = kernel.CoreDefaults(opts.CoreDefaults)
 	c.IntegrationLegacyRoutes = opts.IntegrationLegacyRoutes.kernel()
 	for _, cc := range opts.CutoverCatalogs {
-		c.CutoverCatalogs = append(c.CutoverCatalogs, kernel.CutoverCatalog{Module: cc.Module,
-			Adapters: slices.Clone(cc.Adapters), AICapabilities: slices.Clone(cc.AICapabilities), Topics: slices.Clone(cc.Topics)})
+		kc := kernel.CutoverCatalog{Module: cc.Module,
+			Adapters: slices.Clone(cc.Adapters), AICapabilities: slices.Clone(cc.AICapabilities), Topics: slices.Clone(cc.Topics)}
+		if repair := cc.Repair; repair != nil {
+			kc.Repair = func(ctx context.Context, in kernel.CutoverRepair) error { return repair(ctx, CutoverRepair(in)) }
+		}
+		c.CutoverCatalogs = append(c.CutoverCatalogs, kc)
 	}
 	if err := c.IntegrationLegacyRoutes.Validate(); err != nil {
 		return kernel.Config{}, fmt.Errorf("app: Options.IntegrationLegacyRoutes: %w", err)

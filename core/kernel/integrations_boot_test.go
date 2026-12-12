@@ -4,6 +4,7 @@
 package kernel
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -95,6 +96,49 @@ func TestIntegrationsBoot_WiresTheServices(t *testing.T) {
 	if !integrationRoutes || !browse {
 		t.Errorf("routes mounted: integrations %v, library browse %v; want both", integrationRoutes, browse)
 	}
+}
+
+// TestIntegrationsBoot_CutoverRepairRuns: a catalog's Repair runs once per
+// boot (at the end of P4b, migrateStorage) over core's instance store, the
+// secrets importer and read and the audit store; its error fails the boot, and
+// without the switch it is never called.
+func TestIntegrationsBoot_CutoverRepairRuns(t *testing.T) {
+	calls := 0
+	h, c, _ := integrationsHost(t)
+	c.CutoverCatalogs = []CutoverCatalog{{Module: "alfred", Repair: func(ctx context.Context, in CutoverRepair) error {
+		calls++
+		if in.Instances == nil || in.NewBatch == nil || in.Secrets == nil || in.SecretValue == nil || in.Audit == nil {
+			t.Errorf("a repair input is nil: %+v", in)
+			return nil
+		}
+		if _, err := in.Instances.Load(ctx); err != nil {
+			t.Errorf("the instance store does not load: %v", err)
+		}
+		if _, found, err := in.SecretValue(ctx, "integrations.ai.openai.api_key"); err != nil || found {
+			t.Errorf("SecretValue = %v, %v; want not found", found, err)
+		}
+		return nil
+	}}}
+	h.close(h.mustBoot(c))
+	if calls != 1 {
+		t.Fatalf("Repair ran %d times, want once", calls)
+	}
+
+	h2, c2, _ := integrationsHost(t)
+	c2.CutoverCatalogs = []CutoverCatalog{{Module: "alfred", Repair: func(context.Context, CutoverRepair) error {
+		return errors.New("joker in the keyring")
+	}}}
+	if _, err := h2.boot(c2); err == nil || !strings.Contains(err.Error(), "joker in the keyring") || !strings.Contains(err.Error(), "module alfred: cutover repair") {
+		t.Fatalf("boot with a failing repair = %v, want its error", err)
+	}
+
+	h3, c3, _ := integrationsHost(t)
+	c3.IntegrationsBoot = false
+	c3.CutoverCatalogs = []CutoverCatalog{{Module: "alfred", Repair: func(context.Context, CutoverRepair) error {
+		t.Error("Repair ran with the switch off")
+		return nil
+	}}}
+	h3.close(h3.mustBoot(c3))
 }
 
 // TestIntegrationsBoot_NeedsIdentityAndTasks: the switch without the identity
