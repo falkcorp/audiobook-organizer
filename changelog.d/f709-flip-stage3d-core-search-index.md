@@ -22,6 +22,21 @@
 - The metrics `search_index_dropped_total` and
   `search_index_dirty_backlog` are removed with the queue that fed them.
   No dashboard or alert reads them.
+- Release note (ruling R26): the `search_index_dirty_backlog` gauge is
+  gone and nothing replaces it yet. It counted the books waiting to be
+  indexed. That backlog is now core's dirty set for `books/books`, which a
+  module cannot read, so a replacement needs a per-index backlog in core.
+  Remove any local panel or alert that charts it.
+- A paused task executor still runs the derived-index builds
+  (`<module>.derived.<name>.build`) and the full-text rebuild
+  (`core.index.rebuild`) (ruling R24). They are upkeep that readiness and
+  search wait on; HEAD ran them outside its task system. A store that was
+  paused when it upgraded now becomes ready without an unpause. Every
+  other task kind is still held while paused.
+- `tools/cmd/reconcile-book-counts` reads the native books index
+  (`-index <copy of index/books/books.bleve>`, opened read-only) and
+  refuses `library.bleve`, which nothing writes after the flip (ruling
+  R25). The `-bleve` flag is gone.
 
 ### Fixed
 
