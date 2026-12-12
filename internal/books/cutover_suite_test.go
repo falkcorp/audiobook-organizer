@@ -33,6 +33,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
@@ -379,6 +380,26 @@ func manifestSteps(man module.Manifest) ([]cutoverStep, error) {
 			return nil, fmt.Errorf("cutover step %s declares no Source", d.ID)
 		}
 		out = append(out, st)
+	}
+	// A Residual key is rewritten in place by its step only while a later
+	// cutover step still drains it (DATA-1: M2's settings blob, M6's Source).
+	// The last step to name it drains it like any Source row (M6 consumes the
+	// blob), so for that step it is counted as a row of the rule: residual
+	// keeps only the keys a later step names. Residual (the list) still names
+	// it, so a quarantined member of it stays a member (residualMember).
+	for i := range out {
+		for k := range out[i].residual {
+			later := false
+			for _, nx := range out[i+1:] {
+				if slices.ContainsFunc(nx.Residual, func(r []byte) bool { return string(r) == k }) {
+					later = true
+					break
+				}
+			}
+			if !later {
+				delete(out[i].residual, k)
+			}
+		}
 	}
 	if man.Rewrite != nil {
 		out = append(out, cutoverStep{ID: man.Rewrite.ID, Kind: stepRewrite})
@@ -1043,7 +1064,10 @@ type storeScan struct {
 	// being tens to hundreds of rows. The ID check reads them (cutover_coreview_test.go).
 	coreIdentity map[string][]byte
 	identityRows map[string][]byte
-	rows         map[string][]byte // every books key, small stores only
+	// rootScans are books' rootscan: keys, the scan state M6 writes for each
+	// import root it moves into core's library roots (identityIDKept).
+	rootScans map[string]bool
+	rows      map[string][]byte // every books key, small stores only
 }
 
 type scanSpec struct {
@@ -1234,6 +1258,7 @@ func newStoreScan(spec scanSpec) *storeScan {
 		storageRows:    map[string][]byte{},
 		coreIdentity:   map[string][]byte{},
 		identityRows:   map[string][]byte{},
+		rootScans:      map[string]bool{},
 	}
 	if spec.keepRows {
 		s.rows = map[string][]byte{}
@@ -1276,7 +1301,12 @@ func (s *storeScan) add(fi familyIndex, spec scanSpec, key, val []byte) {
 	if fam == "u:" || fam == "oauthid:" {
 		s.identityRows[string(key)] = slices.Clone(val)
 	}
-	if kind, ok := idKinds[fam]; ok {
+	if bytes.HasPrefix(key, []byte(m6.PrefixRootScan)) {
+		s.rootScans[string(key)] = true
+	}
+	// import_path:path:<path> is the import roots' path index (refIndexRow),
+	// not an import root: its root is the row its value names.
+	if kind, ok := idKinds[fam]; ok && !bytes.HasPrefix(key, []byte("import_path:path:")) {
 		if s.IDs[kind] == nil {
 			s.IDs[kind] = map[string]bool{}
 		}
