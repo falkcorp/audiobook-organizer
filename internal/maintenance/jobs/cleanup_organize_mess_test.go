@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,9 +30,7 @@ func TestCleanupOrganizeMessJob_DryRunDoesNotDelete(t *testing.T) {
 	garbageDir := filepath.Join(root, "01_ bad fragment dir")
 	require.NoError(t, os.MkdirAll(garbageDir, 0o755))
 
-	orig := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = orig }) }()
+	libroot.SetForTest(t, root)
 
 	job, err := maintenance.Get("cleanup-organize-mess")
 	require.NoError(t, err)
@@ -58,9 +56,7 @@ func TestCleanupOrganizeMessJob_RemovesEmptyGarbageDirs(t *testing.T) {
 	require.NoError(t, createErr)
 	f.Close()
 
-	orig := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = orig }) }()
+	libroot.SetForTest(t, root)
 
 	job, err := maintenance.Get("cleanup-organize-mess")
 	require.NoError(t, err)
@@ -77,9 +73,7 @@ func TestCleanupOrganizeMessJob_CancelContext(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "01_fragment"), 0o755))
 
-	orig := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = orig }) }()
+	libroot.SetForTest(t, root)
 
 	job, err := maintenance.Get("cleanup-organize-mess")
 	require.NoError(t, err)
@@ -98,9 +92,7 @@ func TestCleanupOrganizeMessJob_LogsGarbageDirs(t *testing.T) {
 	doubleDir := filepath.Join(root, "Title - 01 - Chapter")
 	require.NoError(t, os.MkdirAll(doubleDir, 0o755))
 
-	orig := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = orig }) }()
+	libroot.SetForTest(t, root)
 
 	job, err := maintenance.Get("cleanup-organize-mess")
 	require.NoError(t, err)

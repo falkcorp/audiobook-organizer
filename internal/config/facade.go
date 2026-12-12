@@ -78,10 +78,6 @@ const (
 	// KeyClassSecret is write-only: View carries Secret, never a Value, and
 	// Update takes the new plaintext. HEAD's masks and echo detection are gone.
 	KeyClassSecret KeyClass = "s"
-	// KeyClassInput is an integrations field that stays in the residual
-	// settings blob until F7: the Facade reads and writes the blob row with
-	// books' frozen codec, so it is editable but not a core key.
-	KeyClassInput KeyClass = "i"
 	// KeyClassEnv is operator-layer only (env or file): shown, never writable.
 	KeyClassEnv KeyClass = "o"
 )
