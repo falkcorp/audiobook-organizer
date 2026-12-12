@@ -139,7 +139,7 @@ func systemOrigin(rec string) bool {
 //     start from taking the exemption for a kind no consumer declared;
 //   - an rc.Enqueue by a run of the SAME module whose recorded origin is a system
 //     origin (a child of a run the system started);
-//   - a core service's stage (ServiceStager; test build only until F7-09 adds its caller) from a run of core itself, of a kind
+//   - a core service's stage (ServiceStager; the kernel's AI router stager is its one caller) from a run of core itself, of a kind
 //     whose owner declared it for that service (the service's declares answers);
 //   - the executor's own flush of a Debounce kind (originDebounce), for a kind
 //     that declares Debounce: the held subjects were each admitted at their
@@ -498,4 +498,26 @@ func CheckServiceStart(x tasks.Executor, service string, declares func(tasks.Kin
 	// rule only asks that there is one.
 	s := starter{origin: startOrigin{kind: originService, service: service, declares: declares, parentRun: "check"}}
 	return e.permitStart(d, actor, s)
+}
+
+// ServiceStager returns the handle a core service stages module runs through:
+// the one place a service's stage carries an origin. service names the service
+// (it is recorded on the run), and declares is the service's own answer to "did
+// the kind's owner declare it for me" (for the AI batch poll, the catalog's apply
+// kinds). A stage is admitted past Start only when ALL hold: the kind carries
+// Perms.SystemStart; the actor is the system actor of the kind's own module
+// (startIn stamps it); declares(kind); and the stage is made from a run of core
+// itself (the poll's). The kernel is its one caller.
+func ServiceStager(x tasks.Executor, service string, declares func(tasks.Kind) bool) (tasks.Stager, error) {
+	e, err := executorOf(x)
+	if err != nil {
+		return nil, err
+	}
+	if service == "" || strings.Contains(service, ":") {
+		return nil, fmt.Errorf("executor: a service stager needs a name without ':', got %q", service)
+	}
+	if declares == nil {
+		return nil, fmt.Errorf("executor: service %s: a stager needs the service's declaration", service)
+	}
+	return stagerHandle{e: e, o: startOrigin{kind: originService, service: service, declares: declares}}, nil
 }

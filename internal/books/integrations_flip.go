@@ -1,0 +1,170 @@
+// file: internal/books/integrations_flip.go
+// guid: 0ffc1ac8-5416-4442-bd94-fac505f9a848
+
+package books
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/falkcorp/mediacore/app"
+	"github.com/falkcorp/mediacore/integrations"
+	"github.com/falkcorp/mediacore/integrations/ai/openai"
+	"github.com/falkcorp/mediacore/integrations/download/deluge"
+	"github.com/falkcorp/mediacore/integrations/notify/mail"
+	"github.com/falkcorp/mediacore/integrations/notify/webhook"
+	"github.com/falkcorp/mediacore/library"
+	"github.com/falkcorp/mediacore/module"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/whisper"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
+	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
+)
+
+// ABO's integrations flip (F7-09) is ONE decision, integrationsFlipOn, as the
+// identity, tasks and backup flips are: the kernel's integrations switch
+// (app.Options.IntegrationsBoot), the core adapters ABO enables, the legacy
+// routes the integration 404s name, the cutover catalog M6's validation
+// Registry is built from, books' Manifest.Requires and Library, and Register's
+// adapters and AI capabilities all read it.
+//
+// Stage 1 of the flip (kernel + books wiring) turns the services on and hands
+// books its Deps; HEAD's own AI, metadata, Deluge and notify paths keep running
+// alongside until the later stages move their callers onto Deps (search and
+// library: stage 3; AI, notify and plugins: stage 4). The books.whisper_local
+// adapter waits for its Runner over HEAD's uv launcher (stage 4), and books'
+// derived indexes for the search switch (stage 3).
+
+// integrationsFlipOn reports whether this build runs ABO's integrations on
+// core: always, from the F7-09 flip.
+func integrationsFlipOn() bool { return true }
+
+// declareIntegrations sets the integrations switch on ao and everything core
+// needs with it. serve and the offline commands both call it, so an offline
+// open of a flipped store claims the integrations and index keyspaces the
+// flip wrote instead of refusing them as foreign. olStore is books'
+// books.openlibrary dump store (nil offline: the adapters are judged, never
+// run, there).
+func declareIntegrations(ao *app.Options, olStore func() *openlibrary.OLStore, excludePaths ...string) error {
+	ao.IntegrationsBoot = true
+	core, err := coreAdapters()
+	if err != nil {
+		return err
+	}
+	ao.Adapters = core
+	ao.IntegrationLegacyRoutes = integrationLegacyRoutes()
+	for _, p := range excludePaths {
+		if p != "" {
+			ao.LibraryExcludePaths = append(ao.LibraryExcludePaths, p)
+		}
+	}
+	own, err := booksAdapters(olStore)
+	if err != nil {
+		return err
+	}
+	ao.CutoverCatalogs = []app.CutoverCatalog{{
+		Module: string(ID), Adapters: own, AICapabilities: aicaps.Specs(), Topics: topics.Specs(),
+	}}
+	return nil
+}
+
+// coreAdapters are the core adapters ABO enables: Deluge, email, webhook and
+// OpenAI-compatible endpoints (05-metadata M1.10). A descriptor that cannot be
+// built fails Options, never dropped.
+func coreAdapters() ([]integrations.Descriptor, error) {
+	var out []integrations.Descriptor
+	var errs []error
+	for _, a := range []struct {
+		name string
+		f    func() (integrations.Descriptor, error)
+	}{{"deluge", deluge.Descriptor}, {"email", mail.Descriptor}, {"webhook", webhook.Descriptor}, {"openai_compat", openai.Descriptor}} {
+		d, err := a.f()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("books: core adapter %s: %w", a.name, err))
+			continue
+		}
+		out = append(out, d)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// booksAdapters are books' own adapters (Registrar.Adapter): the six metadata
+// sources and the whisper server. olStore may be nil.
+func booksAdapters(olStore func() *openlibrary.OLStore) ([]integrations.Descriptor, error) {
+	ds, err := metadata.Descriptors(metadata.Options{OLStore: olStore})
+	if err != nil {
+		return nil, fmt.Errorf("books: metadata adapters: %w", err)
+	}
+	ws, err := whisper.ServerDescriptor()
+	if err != nil {
+		return nil, fmt.Errorf("books: whisper adapter: %w", err)
+	}
+	return append(ds, ws), nil
+}
+
+// integrationLegacyRoutes are ABO's routes that still answer a probe core's
+// integration routes do not answer for the kind yet: the AI connection test
+// and Deluge's status and connection test (ruling R5). Stage 4 moves the SPA
+// onto the integration routes and retires them.
+func integrationLegacyRoutes() app.IntegrationLegacyRoutes {
+	const until = "the SPA moves to /api/core/v1/integrations (F7-09 stage 4)"
+	return app.IntegrationLegacyRoutes{
+		integrations.KindAI: {Test: app.IntegrationLegacyRoute{Route: "POST /api/v1/ai/test-connection", Until: until}},
+		integrations.KindDownload: {
+			Health: app.IntegrationLegacyRoute{Route: "GET /api/v1/deluge/status", Until: until},
+			Test:   app.IntegrationLegacyRoute{Route: "POST /api/v1/deluge/test-connection", Until: until},
+		},
+	}
+}
+
+// booksRequires is Manifest.Requires: every kind books uses, none required.
+// HEAD runs with no metadata source, Deluge, AI endpoint or notification
+// channel configured, so a missing one never fails the boot.
+func booksRequires() []module.CapabilityRequirement {
+	return []module.CapabilityRequirement{
+		{Kind: integrations.KindMetadata, Why: "Metadata sources fill in titles, authors, series and covers for imported books."},
+		{Kind: integrations.KindDownload, Why: "A download client lets books import finished downloads and follow files it moves."},
+		{Kind: integrations.KindAI, Why: "AI endpoints power metadata parsing, deduplication review and transcription."},
+		{Kind: integrations.KindNotify, Why: "Notification channels deliver book events to e-mail or webhooks."},
+	}
+}
+
+// booksLibraryRoles is Manifest.Library: the organized library is required
+// (books' root_dir), import folders are optional.
+func booksLibraryRoles() []library.RoleRequirement {
+	return []library.RoleRequirement{
+		{Role: library.RoleLibrary, Required: true, Why: "Books organizes audiobooks into the library root."},
+		{Role: library.RoleImport, Why: "Import folders are scanned for new audiobooks to add."},
+	}
+}
+
+// registerIntegrations is Register's integrations part: books' adapters and
+// its 13 AI capabilities. The handles stay unused until stage 4 moves the AI
+// callers onto Deps.AI.
+func (m *booksModule) registerIntegrations(r *module.Registrar) error {
+	ds, err := booksAdapters(m.liveOLStore)
+	if err != nil {
+		return err
+	}
+	for _, d := range ds {
+		r.Adapter(d)
+	}
+	for _, s := range aicaps.Specs() {
+		r.AICapability(s)
+	}
+	return nil
+}
+
+// liveOLStore is the books.openlibrary adapter's dump store: the server's,
+// once it is built.
+func (m *booksModule) liveOLStore() *openlibrary.OLStore {
+	if srv := m.srv.Load(); srv != nil {
+		return srv.LiveOLStore()
+	}
+	return nil
+}

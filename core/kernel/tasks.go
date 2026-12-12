@@ -404,6 +404,11 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	if err := executor.BindOutboxTargets(x, outboxTargetKinds(targets)); err != nil {
 		return fmt.Errorf("kernel: tasks: outbox targets: %w", err)
 	}
+	// The AI router's late stager (integrations switch, ruling R4): bound to a
+	// service stager now the executor exists; the router staged nothing before.
+	if err := k.bindIntegrationsStager(x); err != nil {
+		return err
+	}
 	// The scheduler starts through the handle that carries the schedule origin
 	// (executor.ScheduleStager), the one thing that lets a scheduled kind's
 	// Permissions.SystemStart apply; every other holder of the executor starts

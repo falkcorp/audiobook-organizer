@@ -378,9 +378,12 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 		ExtendStart:             opts.R1ExtendStart,
 		IdentityBoot:            opts.IdentityBoot,
 		TasksBoot:               opts.TasksBoot,
-		Interim:                 kernel.InterimBackends(opts.InterimBackends),
 		DiagnosticsRoots:        opts.DiagnosticsRoots,
 		BackupBoot:              opts.BackupBoot,
+		IntegrationsBoot:        opts.IntegrationsBoot,
+		Adapters:                slices.Clone(opts.Adapters),
+		OperatorInstances:       maps.Clone(opts.OperatorInstances),
+		LibraryExcludePaths:     slices.Clone(opts.LibraryExcludePaths),
 		BackupBeforeStage:       opts.BackupBeforeStage,
 		ResolveAtom:             opts.ResolveAtom,
 		RouteCoRequirements:     slices.Clone(opts.RouteCoRequirements),
@@ -397,6 +400,10 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 	c.StateDirDefault = opts.StateDir
 	c.CoreDefaults = kernel.CoreDefaults(opts.CoreDefaults)
 	c.IntegrationLegacyRoutes = opts.IntegrationLegacyRoutes.kernel()
+	for _, cc := range opts.CutoverCatalogs {
+		c.CutoverCatalogs = append(c.CutoverCatalogs, kernel.CutoverCatalog{Module: cc.Module,
+			Adapters: slices.Clone(cc.Adapters), AICapabilities: slices.Clone(cc.AICapabilities), Topics: slices.Clone(cc.Topics)})
+	}
 	if err := c.IntegrationLegacyRoutes.Validate(); err != nil {
 		return kernel.Config{}, fmt.Errorf("app: Options.IntegrationLegacyRoutes: %w", err)
 	}

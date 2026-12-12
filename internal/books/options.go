@@ -174,14 +174,10 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 	// registers a kind with no row.
 	ao.TaskStartCoRequirements = taskStartCoRequirements()
 	if tasksFlipOn() {
-		// The two late-owner core kinds still interim run over HEAD's own bodies
-		// until F7 owns them. The server does not exist when Options runs: the
-		// backends resolve it when a run starts. With the predicate off no
-		// backend is named and the kernel registers neither kind. The third,
-		// core.diagnostics.export, is native: books contributes its sections
-		// (Register, diagnostics_sections.go).
-		ib := server.NewInterimBackends(m.srv.Load)
-		ao.InterimBackends = app.InterimBackends{Holds: ib.Holds, Poll: ib.Poll}
+		// core.diagnostics.export is native: books contributes its sections
+		// (Register, diagnostics_sections.go). The two late-owner kinds,
+		// release-holds and batch-poll, run on their native bodies under the
+		// integrations switch (integrations_flip.go).
 		ao.DiagnosticsRoots = diagnosticsRoots
 	}
 	// The backup switch rides books' one predicate (backup_flip.go): core
@@ -192,6 +188,13 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 	}
 	if identityOn() {
 		if err := m.identityOptions(&ao); err != nil {
+			return app.Options{}, err
+		}
+	}
+	// The integrations switch (integrations_flip.go): the store's directory and
+	// the state directory are the app's own, skipped by the library walkers.
+	if integrationsFlipOn() {
+		if err := declareIntegrations(&ao, m.liveOLStore, filepath.Dir(dbPath), m.stateDir); err != nil {
 			return app.Options{}, err
 		}
 	}
@@ -326,6 +329,13 @@ func OfflineOptions(boot BootInputs, readOnly bool) (app.Options, error) {
 	// not carried offline).
 	if identityOn() {
 		declareIdentity(&ao)
+	}
+	// The integrations switch, as serve declares it, so the offline open
+	// claims the same owners (integrations_flip.go).
+	if integrationsFlipOn() {
+		if err := declareIntegrations(&ao, nil, filepath.Dir(dbPath), stateDir); err != nil {
+			return app.Options{}, err
+		}
 	}
 	return ao, nil
 }

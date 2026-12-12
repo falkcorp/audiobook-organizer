@@ -14,11 +14,11 @@ import (
 	"github.com/falkcorp/mediacore/auth/oidc"
 	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/integrations/ai"
-	"github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/metrics"
@@ -32,8 +32,8 @@ import (
 // unless noted. These are the R1 fields that need no storage (06 §6.4.10)
 // and F3's config lists, plus the shell's UI and UIOptions (F9-01) and the
 // identity flip's Authenticators and Auth (recorded here, read by no boot
-// phase until F4-08's wiring); a field whose package lands later (Adapters,
-// InterimBackends) arrives with it.
+// phase until F4-08's wiring), and the integrations flip's Adapters and the
+// fields beside IntegrationsBoot (F7-09).
 type Options struct {
 	AppID string // app identifier, [a-z][a-z0-9]{1,15} (03 §3.6), e.g. "abo"
 	// MetricNamespace is the namespace of every series the App emits: core's
@@ -177,7 +177,7 @@ type Options struct {
 	// TasksBoot declares the F5 tasks switch (F5-18): the kernel registers
 	// core's own task kinds (core.storage.*, core.tasks.prune,
 	// core.log.journal.prune, one core.window.<name> per core.tasks.windows
-	// entry) and the kinds InterimBackends supplies, and the start rule then
+	// entry; with IntegrationsBoot the integration kinds too), and the start rule then
 	// builds and starts the executor and the scheduler over them. Requires an
 	// open store (core.storage.path): with the switch on and none, boot fails
 	// instead of running nothing. false, the default, registers no core kind, so
@@ -186,13 +186,43 @@ type Options struct {
 	// switch makes it unconditional and deletes the field.
 	TasksBoot bool
 
-	// InterimBackends are the two late-owner task kinds' backends (05-tasks
-	// 5T.8.2): each kind is registered over its backend only with TasksBoot and
-	// only when the backend is set, so an app with no provider holds or no AI
-	// batch jobs registers neither. F7 moves each backend into its owner and
-	// deletes the field. core.diagnostics.export runs on its native body from
-	// F8-04a and takes no backend.
-	InterimBackends InterimBackends
+	// IntegrationsBoot declares the F7 integrations switch (F7-09): the
+	// kernel claims core's integrations, ai, notify, library, providerhttp and
+	// index keyspaces, builds the integrations Registry, the ai Router, the
+	// library, the download pool and notify at P5, hands them to every module
+	// as module.Deps (Library, HTTP, Integrations, Downloads, AI, Notify,
+	// Storage.Indexes and Storage.Derived), registers the modules' adapters
+	// and AI capabilities, mounts /api/core/v1/integrations* and
+	// /api/core/v1/library/browse, and registers core.integrations.health,
+	// core.library.transfer-recover, core.index.rebuild and the native bodies
+	// of core.integrations.release-holds and core.ai.batch-poll. Requires
+	// IdentityBoot and TasksBoot. false, the default, builds none of it.
+	// Temporary like BackupBoot.
+	IntegrationsBoot bool
+
+	// Adapters are the core adapters the app enables (05-metadata M1.3):
+	// core.deluge, core.email, core.webhook, core.openai_compat, ... Each
+	// comes from its package's Descriptor(); a module's own adapters go
+	// through Registrar.Adapter instead. Read only with IntegrationsBoot.
+	Adapters []integrations.Descriptor
+
+	// OperatorInstances is the app's M1.10 table: the instances an operator
+	// layer may configure by Ref, with the adapter each one runs. Read only
+	// with IntegrationsBoot; nil names none.
+	OperatorInstances map[integrations.Ref]integrations.AdapterID
+
+	// LibraryExcludePaths are the app's own directories (the store's parent,
+	// the state directory): one inside a library root is warned about and
+	// skipped by the root walkers. Read only with IntegrationsBoot.
+	LibraryExcludePaths []string
+
+	// CutoverCatalogs are what the cutover's validation Registry (F7-09
+	// ruling R3) is built from at P4b, before any module's Register: for each
+	// module whose cutover imports integration instances, AI jobs or notify
+	// rules, the adapters, AI capabilities and topics its Register will
+	// declare. They must be the same values Register declares; an importer
+	// judges a migrated row against them. Read only with IntegrationsBoot.
+	CutoverCatalogs []CutoverCatalog
 
 	// IntegrationLegacyRoutes names, per integration kind, the app's own route
 	// that still serves a health or test probe core's integration routes do not
@@ -397,11 +427,13 @@ type Options struct {
 	Updater *updater.Options
 }
 
-// InterimBackends is the value of Options.InterimBackends. It mirrors
-// kernel.InterimBackends field for field, so New converts one into the other.
-type InterimBackends struct {
-	Holds providerhttp.InterimHolds // core.integrations.release-holds
-	Poll  ai.InterimPoll            // core.ai.batch-poll
+// CutoverCatalog is one module's entry of Options.CutoverCatalogs. It mirrors
+// kernel.CutoverCatalog field for field.
+type CutoverCatalog struct {
+	Module         string                    // the module ID: the adapters' origin and the capabilities' owner
+	Adapters       []integrations.Descriptor // what Register passes to Registrar.Adapter
+	AICapabilities []ai.CapabilitySpec       // what Register passes to Registrar.AICapability
+	Topics         []events.TopicSpec        // the notifiable topics a migrated notify rule may name
 }
 
 // IntegrationLegacyRoutes is the value of Options.IntegrationLegacyRoutes. It

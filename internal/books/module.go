@@ -246,6 +246,11 @@ func (m *booksModule) Manifest() module.Manifest {
 		// when the flip is, so a boot without it declares nothing to rbac.
 		mf.Permissions, mf.Roles, mf.ImportedRoleIDs = booksPermissions(), booksRoles(), booksImportedRoleIDs()
 	}
+	if integrationsFlipOn() {
+		// The integration kinds books uses and the library roles it asks for
+		// (integrations_flip.go): none fails a boot.
+		mf.Requires, mf.Library = booksRequires(), booksLibraryRoles()
+	}
 	if relocationFollowUpOn() {
 		// The outbox consumers books registers (Register's OutboxHandler), listed
 		// so the kernel declares them for a disabled books too and keeps the
@@ -371,6 +376,13 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	}
 	if relocationFollowUpOn() {
 		r.OutboxHandler(deluge.RelocationConsumer())
+	}
+	if integrationsFlipOn() {
+		// Books' adapters and AI capabilities (integrations_flip.go), before the
+		// no-storage return like the topics: they depend on no store.
+		if err := m.registerIntegrations(r); err != nil {
+			return err
+		}
 	}
 	legacy := r.Deps().Storage.Legacy
 	if legacy == (storage.LegacyRange{}) {

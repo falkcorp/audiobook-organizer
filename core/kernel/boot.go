@@ -179,6 +179,11 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 		if describe {
 			return nil
 		}
+		// Every module registered its adapters: they join core's and the
+		// Registry loads once (integrations_boot.go).
+		if err := k.loadIntegrations(ctx); err != nil {
+			return err
+		}
 		return k.registerCoreKinds(ctx)
 	}); err != nil {
 		return nil, err
@@ -370,12 +375,23 @@ func (k *Kernel) services(ctx context.Context, describe bool) error {
 	// router they hang on. Describe opens no store and builds none.
 	if k.identityBootDeclared() {
 		if describe {
-			return k.describeIdentity()
+			if err := k.describeIdentity(); err != nil {
+				return err
+			}
+			return k.describeIntegrations()
 		}
 		if err := k.buildIdentityServices(ctx); err != nil {
 			return err
 		}
-		return k.mountIdentity(ctx)
+		if err := k.mountIdentity(ctx); err != nil {
+			return err
+		}
+		// The integrations switch (integrations_boot.go): after the identity
+		// mount, whose stage 13 its routes are admitted by.
+		return k.buildIntegrationsBoot(ctx)
+	}
+	if k.integrationsOn() {
+		return errIntegrationsBoot
 	}
 	return nil
 }
@@ -646,6 +662,11 @@ func (k *Kernel) closeCore(ctx context.Context, deadline time.Time) error {
 		// The events bus drains after the executor and before the journal and
 		// the store its handlers read; a no-op when Run's stop already did.
 		if err := k.closeEvents(cctx, deadline); err != nil {
+			errs = append(errs, err)
+		}
+		// The integrations services and the index engine, after the executor
+		// and the bus that call them and while the store is open.
+		if err := k.closeIntegrations(cctx); err != nil {
 			errs = append(errs, err)
 		}
 		if k.provider != nil {

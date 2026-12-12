@@ -40,7 +40,7 @@ func TestReleaseHoldsTask_PreviewListsLiveReleases(t *testing.T) {
 		tk.Done(&integrations.Error{Class: c, Status: 429})
 	}
 	ctx := context.Background()
-	def := providerhttp.ReleaseHoldsTask(r) // the Registry satisfies InterimHolds: this is the native registration
+	def := providerhttp.ReleaseHoldsTask(r) // the Registry is the native body
 	if len(tasks.Problems(def)) != 0 {
 		t.Fatalf("definition problems: %v", tasks.Problems(def))
 	}

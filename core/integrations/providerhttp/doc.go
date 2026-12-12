@@ -20,8 +20,8 @@
 // (cloud metadata included) never.
 //
 // The package also holds core.integrations.release-holds (holds.go): the
-// kind's final TaskSpec over the one-method InterimHolds backend, and the
-// native body, which is the Registry's ReleaseHolds method.
+// kind's final TaskSpec over the Registry's native body, its ReleaseHolds
+// method (holds_native.go).
 //
 // Layer L4 (03 R4). It holds no package-level mutable state (R5): HEAD's
 // limiter, client, override, throttle and daily-quota maps are Registry

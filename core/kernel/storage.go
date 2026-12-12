@@ -377,6 +377,14 @@ func (k *Kernel) migrateStorage(ctx context.Context) error {
 		}
 		k.importers().bindReads(k.cfgBoot.store.PassthroughValues, sec)
 	}
+	// Importers.Integrations, AIJobs and Notify (F7-09) under the
+	// integrations switch, judged by a validation Registry that lives for
+	// P4b only (ruling R3).
+	closeValidation, err := k.bindIntegrationImporters(ctx, db)
+	if err != nil {
+		return err
+	}
+	defer closeValidation()
 	if err := db.Migrate(ctx); err != nil {
 		return fmt.Errorf("kernel: migrate storage (P4b): %w", err)
 	}

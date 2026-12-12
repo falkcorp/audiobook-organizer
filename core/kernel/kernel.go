@@ -40,6 +40,8 @@ import (
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
+	"github.com/falkcorp/mediacore/integrations"
+	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/metrics"
 	"github.com/falkcorp/mediacore/module"
@@ -68,8 +70,9 @@ type Config struct {
 	// register no kind and find no stored run builds and starts nothing, exactly
 	// as before the flip. Requires an open store (StoragePath).
 	TasksBoot bool
-	// Interim are the late-owner kinds' backends, read only with TasksBoot.
-	Interim InterimBackends
+	// lateOwners are a test's bodies for the two late-owner kinds, read only
+	// with TasksBoot and without IntegrationsBoot (core_kinds.go).
+	lateOwners lateOwnerBodies
 	// IntegrationLegacyRoutes is app.Options.IntegrationLegacyRoutes: per
 	// integration kind, the app's route that serves a health or test probe
 	// core's integration routes do not answer yet. Read by no boot phase until
@@ -88,6 +91,23 @@ type Config struct {
 	// swapper with the archive recheck. It requires IdentityBoot and
 	// TasksBoot; a boot that sets it without both fails (fail closed).
 	BackupBoot bool
+	// IntegrationsBoot is the F7 integrations switch (app.Options
+	// .IntegrationsBoot, integrations_boot.go): the kernel claims the
+	// integrations owners and the index owner, builds the integrations
+	// services at P5, hands them to the modules' Deps at P6, registers the
+	// modules' adapters and AI capabilities, mounts the integration and
+	// library-browse routes and registers the integration core kinds. It
+	// requires IdentityBoot and TasksBoot; a boot that sets it without both
+	// fails (fail closed).
+	IntegrationsBoot bool
+	// Adapters, OperatorInstances and LibraryExcludePaths are app.Options'
+	// (read only with IntegrationsBoot).
+	Adapters            []integrations.Descriptor
+	OperatorInstances   map[integrations.Ref]integrations.AdapterID
+	LibraryExcludePaths []string
+	// CutoverCatalogs are app.Options.CutoverCatalogs: what P4b's validation
+	// Registry is built from (read only with IntegrationsBoot).
+	CutoverCatalogs []CutoverCatalog
 	// BackupBeforeStage is the app's step before a restore's intent is
 	// written (app.Options.BackupBeforeStage): it runs after the swapper's
 	// own refusals and before its create, for every restore the service
@@ -380,6 +400,15 @@ type Kernel struct {
 	// the core rows, attached to healthReg at P4c, handed to modules as
 	// Deps.Startup at P6 and given their rows at P7; nil in Describe.
 	startup *startupTable
+	// integ is the integrations services (integrations_boot.go), built at P5
+	// under Config.IntegrationsBoot; nil otherwise and in Describe. integStager
+	// is the AI router's late-bound stager, bound after constructTasks. index
+	// is the full-text index engine built beside them, indexRun its reconciler
+	// once Run started it.
+	integ       *integrationsServices
+	integStager *lateStager
+	index       *bleveindex.Engine
+	indexRun    *indexRunner
 	// backup is core backup (backup_wire.go), built at P6 before the modules
 	// register when Config.BackupBoot holds; nil otherwise.
 	backup *backup.Svc
@@ -743,7 +772,9 @@ func (k *Kernel) register(ctx context.Context) error {
 			Config: k.configAccess(e.man), Tasks: e.tasksDep, Health: e.healthDep, TaskRows: e.rowsDep,
 			Backup: k.backupEnsurer(), Startup: k.startup.table()}
 		k.applyIdentityDeps(&deps, e.man)
+		k.applyIntegrationsDeps(&deps, e.man)
 		r := module.NewRegistrar(module.RegistrarConfig{
+			AI:       k.registrarAI(),
 			Context:  regCtx,
 			Deps:     deps,
 			HTTP:     k.router.ModuleGroup(string(id)),
@@ -793,6 +824,9 @@ func (k *Kernel) consume() error {
 	// The registrations of Registrar.Tasks and Registrar.Resources are checked
 	// with the claims: every problem of P7 is reported together (tasks_checks.go).
 	probs := k.taskProblems()
+	// The integrations switch's P7 (integrations_boot.go): the router's
+	// catalog freezes, the derived-index registrations and the Required kinds.
+	probs = append(probs, k.consumeIntegrations()...)
 	// The router records each refusal for Build as well; P7 fails on the
 	// first report, so Build never repeats one.
 	//
