@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/packages/param"
 	"github.com/openai/openai-go/v3/shared"
@@ -47,7 +48,7 @@ type MetadataLLMScore struct {
 // metadataLLMBatchSize caps the number of candidates sent per chat request.
 // Matches dedupReviewBatchSize in dedup_review.go — 25 is comfortably under
 // the structured-JSON token limits with typical per-candidate payloads.
-const metadataLLMBatchSize = 25
+const metadataLLMBatchSize = aiprompts.MetadataRerankChunk
 
 // ScoreMetadataCandidates asks the chat LLM to rank candidate metadata search
 // results against a query book. It batches inputs internally and returns one
@@ -102,24 +103,7 @@ func (p *OpenAIParser) scoreMetadataBatch(
 	query MetadataLLMQuery,
 	batch []MetadataLLMCandidate,
 ) ([]MetadataLLMScore, error) {
-	systemPrompt := `You are an expert audiobook metadata reviewer. You will receive one query book and a batch of candidate search results. For each candidate, score how well it matches the query on a scale from 0.0 to 1.0, where:
-
-- 1.0 = definitely the same book (same title and author, allowing minor punctuation/subtitle differences)
-- 0.7-0.9 = probably the same book (same title core, same author, minor edition differences)
-- 0.4-0.6 = ambiguous (partial title match, unclear author)
-- 0.0-0.3 = probably not the same book (different volumes in a series, unrelated titles)
-
-Scoring rules:
-- Title identity matters most. "The Way of Kings" and "Stormlight Archive 1: The Way of Kings" are the same book.
-- Author match is a strong signal. Same title with a different author is usually a different book.
-- Narrator differences do NOT reduce the score — re-recordings of the same book are still the same book.
-- Series position mismatches (volume 6 vs volume 3) should score low (~0.2) even if the series name matches.
-- Compilations and omnibus editions should score low (~0.3) unless the query is itself an omnibus.
-
-Return ONLY valid JSON in this exact shape:
-{"scores": [{"index": N, "score": 0.0-1.0, "reason": "one-sentence explanation"}]}
-
-Include one score per input candidate, using the same index as the input.`
+	systemPrompt := aiprompts.MetadataRerankSystem
 
 	payload := struct {
 		Query      MetadataLLMQuery       `json:"query"`
@@ -133,7 +117,7 @@ Include one score per input candidate, using the same index as the input.`
 		return nil, fmt.Errorf("marshal payload: %w", err)
 	}
 
-	userPrompt := fmt.Sprintf("Rank these candidate metadata search results against the query book:\n\n%s", string(payloadJSON))
+	userPrompt := aiprompts.MetadataRerankUser(payloadJSON)
 
 	jsonObjectFormat := shared.NewResponseFormatJSONObjectParam()
 
@@ -147,7 +131,7 @@ Include one score per input candidate, using the same index as the input.`
 					openai.UserMessage(userPrompt),
 				},
 				Model:                shared.ChatModel(p.metadataReviewModel()), // metadata LLM review uses MetadataReviewModel
-				MaxCompletionTokens:  param.NewOpt[int64](8000),
+				MaxCompletionTokens:  param.NewOpt[int64](aiprompts.MetadataRerankMaxTokens),
 				PromptCacheKey:       param.NewOpt("audiobook-metadata-score-v1"),
 				PromptCacheRetention: openai.ChatCompletionNewParamsPromptCacheRetention24h,
 				ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{

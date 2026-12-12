@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai/aijobs"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
@@ -75,7 +76,9 @@ func (p *OpenAIParser) SubmitAuthorDedupJob(ctx context.Context, store database.
 		Type:        AuthorDedupJobType,
 		ItemCount:   1,
 		PayloadJSON: payload,
-		Build:       func(int) (aijobs.BatchRequest, error) { return aijobs.BatchRequest{Body: body, MaxTokens: 16000}, nil },
+		Build: func(int) (aijobs.BatchRequest, error) {
+			return aijobs.BatchRequest{Body: body, MaxTokens: aiprompts.AuthorDedupFullMaxTokens}, nil
+		},
 	})
 }
 
