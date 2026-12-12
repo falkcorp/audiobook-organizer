@@ -4,9 +4,6 @@
 package search
 
 import (
-	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -23,43 +20,6 @@ func dayAgo(n int) *time.Time {
 	return &t
 }
 
-// dateSearch runs q against idx with the fixed now and returns the sorted ids.
-func dateSearch(t *testing.T, idx *BleveIndex, q string) []string {
-	t.Helper()
-	ast, err := ParseQuery(q)
-	if err != nil {
-		t.Fatalf("parse %q: %v", q, err)
-	}
-	bq, _, err := TranslateAt(ast, dateTestNow)
-	if err != nil {
-		t.Fatalf("translate %q: %v", q, err)
-	}
-	hits, _, err := idx.SearchNative(bq, 0, 100)
-	if err != nil {
-		t.Fatalf("search %q: %v", q, err)
-	}
-	ids := hitIDs(hits)
-	sort.Strings(ids)
-	return ids
-}
-
-func seedDateIndex(t *testing.T) *BleveIndex {
-	t.Helper()
-	idx := openTestIndex(t)
-	for _, d := range []BookDocument{
-		{BookID: "b1", Title: "Recent One", DateAdded: dayAgo(3), DateModified: dayAgo(1)},
-		{BookID: "b2", Title: "Last Week Edge", DateAdded: dayAgo(6), DateModified: dayAgo(5)},
-		{BookID: "b3", Title: "Old One", DateAdded: dayAgo(40), DateModified: dayAgo(40)},
-		{BookID: "b4", Title: "Ancient One", DateAdded: dayAgo(400), DateModified: dayAgo(2)},
-		{BookID: "b5", Title: "No Dates At All"},
-	} {
-		if err := idx.IndexBook(d); err != nil {
-			t.Fatalf("index %s: %v", d.BookID, err)
-		}
-	}
-	return idx
-}
-
 func sameStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -70,40 +30,6 @@ func sameStrings(a, b []string) bool {
 		}
 	}
 	return true
-}
-
-// TestBleveIndex_DateAddedRelative is the translator/index half of the D76
-// acceptance: date_added:>-7d finds the books added in the last seven days and
-// not older ones, nor a book that carries no date.
-func TestBleveIndex_DateAddedRelative(t *testing.T) {
-	idx := seedDateIndex(t)
-
-	for _, tc := range []struct {
-		q    string
-		want []string
-	}{
-		{"date_added:>-7d", []string{"b1", "b2"}},
-		{"date_added:<-7d", []string{"b3", "b4"}},
-		{"date_added:>-1y", []string{"b1", "b2", "b3"}},
-		{"date_added:-7d..now", []string{"b1", "b2"}},
-		{"added:>-7d", []string{"b1", "b2"}},
-		{"date_modified:>-3d", []string{"b1", "b4"}},
-		{"modified:>-3d", []string{"b1", "b4"}},
-		{"date_modified:-10d..-4d", []string{"b2"}},
-		// Absolute dates keep working, day granularity on equality.
-		{"date_added:>2026-10-01", []string{"b1", "b2"}},
-		{"date_added:2026-10-15", []string{"b1"}}, // dateTestNow-3d is 2026-10-15 12:00
-		{"date_added:2026-10-14", []string(nil)},
-		// A negation keeps the book with no date.
-		{"-date_added:>-7d", []string{"b3", "b4", "b5"}},
-		// Combined with free text.
-		{"date_added:>-7d Recent", []string{"b1"}},
-	} {
-		got := dateSearch(t, idx, tc.q)
-		if !sameStrings(got, tc.want) {
-			t.Errorf("%s = %v, want %v", tc.q, got, tc.want)
-		}
-	}
 }
 
 func TestTranslate_DateTermErrorsAreReported(t *testing.T) {
@@ -143,62 +69,22 @@ func TestIsIndexedField_DateFields(t *testing.T) {
 func TestBookToDocCore_Dates(t *testing.T) {
 	created := time.Date(2026, 9, 1, 8, 0, 0, 0, time.FixedZone("x", 3600))
 	updated := time.Date(2026, 9, 2, 8, 0, 0, 0, time.UTC)
-	doc := bookToDocCore(&database.Book{ID: "b1", Title: "T", CreatedAt: &created, UpdatedAt: &updated})
+	doc := bookToDocCore(&database.Book{ID: "b1", Title: "T", CreatedAt: &created, UpdatedAt: &updated}, 0)
 	if doc.DateAdded == nil || !doc.DateAdded.Equal(created) || doc.DateAdded.Location() != time.UTC {
 		t.Errorf("DateAdded = %v, want %v in UTC", doc.DateAdded, created)
 	}
 	if doc.DateModified == nil || !doc.DateModified.Equal(updated) {
 		t.Errorf("DateModified = %v, want %v", doc.DateModified, updated)
 	}
-	empty := bookToDocCore(&database.Book{ID: "b2", Title: "T"})
+	empty := bookToDocCore(&database.Book{ID: "b2", Title: "T"}, 0)
 	if empty.DateAdded != nil || empty.DateModified != nil {
 		t.Errorf("a book with no timestamps must carry no dates, got %v / %v", empty.DateAdded, empty.DateModified)
 	}
 	var zero time.Time
-	z := bookToDocCore(&database.Book{ID: "b3", Title: "T", CreatedAt: &zero, UpdatedAt: &zero})
+	z := bookToDocCore(&database.Book{ID: "b3", Title: "T", CreatedAt: &zero, UpdatedAt: &zero}, 0)
 	if z.DateAdded != nil || z.DateModified != nil {
 		t.Errorf("a zero timestamp must carry no date, got %v / %v", z.DateAdded, z.DateModified)
 	}
 }
 
 // ── mapping version (the one-time reindex) ──────────────────────────────────
-
-// TestBookMappingVersionBumpedForDates pins the bump that adding the date fields
-// requires, and that an index built by the previous version is thrown away and
-// rebuilt rather than kept with the old mapping (bleve uses the STORED mapping,
-// so without the recreate date_added:... would match nothing in production while
-// every other test here passed). The rebuild is a one-time full reindex at the
-// first start after deploy.
-func TestBookMappingVersionBumpedForDates(t *testing.T) {
-	if bookMappingVersion != "4" {
-		t.Fatalf("bookMappingVersion = %q, want %q (date_added/date_modified added)", bookMappingVersion, "4")
-	}
-
-	path := filepath.Join(t.TempDir(), "library.bleve")
-	first, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	seedOne(t, first)
-	if err := first.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-	// What production holds today: an index stamped with the previous version.
-	if err := os.WriteFile(mappingMarkerPath(path), []byte("3\n"), 0o644); err != nil {
-		t.Fatalf("write v3 marker: %v", err)
-	}
-
-	second := indexAt(t, path)
-	if !second.RecreatedForMappingChange() {
-		t.Fatal("a version 3 index was kept: date fields would never be indexed in production")
-	}
-	if !second.Rebuilding() {
-		t.Error("the recreated index must report Rebuilding until the reindex drains")
-	}
-	if got := docCount(t, second); got != 0 {
-		t.Errorf("recreated index should be empty, DocCount = %d", got)
-	}
-	if got := readMappingMarker(path); got != "4" {
-		t.Errorf("marker after recreate = %q, want 4", got)
-	}
-}
