@@ -32,7 +32,7 @@ func SetITunesPathMappingsForTest(rows []ITunesPathMap) {
 	for _, r := range rows {
 		maps = append(maps, libroot.PathMap{From: r.From, To: r.To})
 	}
-	libroot.TakeTestBaseline("libroot.mappings", libroot.InstallMappings(func(src string) []libroot.PathMap {
+	libroot.TakeBaselineForTest("libroot.mappings", libroot.InstallMappings(func(src string) []libroot.PathMap {
 		if src == libroot.SourceITunes {
 			return maps
 		}

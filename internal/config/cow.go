@@ -140,10 +140,10 @@ func SetForTest(fn func(*Config)) {
 // The class-i readers that left Config at the F7-09 flip (the library root,
 // protected paths, path mappings, the AI, Deluge and metadata sources) are put
 // back too: a test that changed one through its no-cleanup setter restores it
-// here, as the field it replaced was restored (libroot.RestoreTestBaselines).
+// here, as the field it replaced was restored (libroot.RestoreBaselinesForTest).
 func ReplaceForTest(c Config) {
 	SetForTest(func(dst *Config) { *dst = c })
-	libroot.RestoreTestBaselines()
+	libroot.RestoreBaselinesForTest()
 }
 
 // NormalizeAndValidate is the boot step that used to be

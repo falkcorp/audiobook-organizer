@@ -248,7 +248,7 @@ func TestCredentialGuard_ConfigCaseVariantKeyRefused(t *testing.T) {
 	for _, payload := range []map[string]any{
 		{"OAuth_Default_Role": "admin"},
 		{"OAUTH_ALLOWED_EMAILS": "attacker@example.test"},
-		{"Root_Dir": "/elsewhere"},
+		{"Playlist_Dir": "/elsewhere"},
 	} {
 		// Key names are exact now: a case variant is an unknown key (400), not
 		// a decoder match.
@@ -260,12 +260,12 @@ func TestCredentialGuard_ConfigCaseVariantKeyRefused(t *testing.T) {
 	assert.Empty(t, cfg.OAuthAllowedEmails)
 
 	// Path settings need a session too, even with the value already stored.
-	w := f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"root_dir": t.TempDir()}})
+	w := f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"playlist_dir": t.TempDir()}})
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "refused_keys")
-	w = f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"root_dir": libroot.Dir()}})
+	w = f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"playlist_dir": config.Snapshot().PlaylistDir}})
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-	w = f.do(t, f.sessionToken, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"root_dir": t.TempDir()}})
+	w = f.do(t, f.sessionToken, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"playlist_dir": t.TempDir()}})
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 

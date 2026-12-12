@@ -71,5 +71,5 @@ func SetSourcesForTest(sources []config.MetadataSource) {
 		panic("metadata.SetSourcesForTest called outside a test binary")
 	}
 	cp := slices.Clone(sources)
-	libroot.TakeTestBaseline("metadata.sources", InstallSources(func() []config.MetadataSource { return slices.Clone(cp) }))
+	libroot.TakeBaselineForTest("metadata.sources", InstallSources(func() []config.MetadataSource { return slices.Clone(cp) }))
 }
