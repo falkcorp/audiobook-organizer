@@ -4,7 +4,6 @@
 package metadatahandler_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -16,7 +15,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 )
 
@@ -35,7 +33,7 @@ func realPruneHandler(t *testing.T) (*metadatahandler.Handler, *database.PebbleS
 	h := metadatahandler.New(s, nil, nil, nil, cache.New[gin.H]("prune-pin-test", time.Minute),
 		func(b *database.Book) any { return gin.H{"id": b.ID} },
 		func(string) bool { return false },
-		func(context.Context, plugin.Event) {})
+		nil)
 	return h, s, es
 }
 

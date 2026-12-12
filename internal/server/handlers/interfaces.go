@@ -4,17 +4,8 @@
 package handlers
 
 import (
-	"context"
-
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 )
-
-// EventPublisher is the narrow interface for publishing domain events to the plugin bus.
-// Used by handlers that trigger side effects visible to plugins.
-type EventPublisher interface {
-	Publish(ctx context.Context, event plugin.Event)
-}
 
 // FileIOPool is the narrow *server.FileIOPool subset used by handlers that
 // schedule slow file I/O (cover-art embedding, audio tag writes, renames) off

@@ -10,10 +10,10 @@ import (
 	"net/http"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/gin-gonic/gin"
 )
 
@@ -25,7 +25,7 @@ type FolderImporter interface {
 // ImportFolderHandler serves POST /api/v1/import/folder.
 type ImportFolderHandler struct {
 	importer  FolderImporter
-	publisher EventPublisher // may be nil
+	publisher topics.Publisher // may be nil
 	organizer importOrganizer
 	// autoOrganize reads the library's auto_organize setting NOW, per request,
 	// for the same reason FilesystemHandler.autoOrganize does. May be nil (off).
@@ -40,7 +40,7 @@ type ImportFolderHandler struct {
 // itself only requires scan.trigger); nil means the caller may not.
 func NewImportFolderHandler(
 	folderImporter FolderImporter,
-	publisher EventPublisher,
+	publisher topics.Publisher,
 	opEnqueuer SplitBookOpEnqueuer,
 	rootDir string,
 	autoOrganize func() bool,
@@ -94,10 +94,11 @@ func (h *ImportFolderHandler) ImportFolder(c *gin.Context) {
 	}
 
 	if h.publisher != nil {
-		h.publisher.Publish(c.Request.Context(), plugin.NewEvent(plugin.EventBookImported, result.ID, map[string]any{
-			"file_path": result.FolderPath,
-			"source":    "import-folder",
-		}))
+		h.publisher.BookImported(c.Request.Context(), topics.BookImportedV1{
+			BookID:   result.ID,
+			Source:   "import-folder",
+			FilePath: result.FolderPath,
+		})
 	}
 	if req.ShouldOrganize(h.autoOrganize != nil && h.autoOrganize()) {
 		// See FilesystemHandler.ImportFile: an explicit organize:true is never

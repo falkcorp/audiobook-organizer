@@ -23,7 +23,7 @@
 // internal/server/audiobooks_helpers.go (package server) and the controller
 // injects thin func closures that wrap them. See handler.go's injected func
 // fields (buildListResponse, isProtectedPath, enrichBook, getFieldStates,
-// getExternalIDStore, publishEvent).
+// getExternalIDStore; events is books' publisher seam).
 
 package audiobookshandler
 
