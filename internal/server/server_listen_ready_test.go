@@ -191,7 +191,6 @@ func TestStartListenFailureFailsStart(t *testing.T) {
 	// step failed, and only Start's own shutdown path closes its queue. In
 	// production the process exits here; the test closes the queue itself
 	// (runs before cleanup) so teardown's bounded bgWG wait is not spent on it.
-	defer server.closeIndexQueue()
 
 	done := make(chan error, 1)
 	go func() { done <- server.Start(listenTestConfig(occupiedPort(t))) }()

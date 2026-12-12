@@ -37,7 +37,7 @@ func TestStartupStepsFor_DefaultsWhenNil(t *testing.T) {
 	assert.Same(t, got, s.startupSteps.Load())
 }
 
-// Bleve failing to open leaves Index() nil; the searchindex step turns that
+// A server handed no book index; the searchindex step turns that
 // into the search_index token instead of a silent search-less server, and
 // does not start the indexing goroutines.
 func TestAdoptSearchIndex_MissingIndexIsDegraded(t *testing.T) {
@@ -47,9 +47,7 @@ func TestAdoptSearchIndex_MissingIndexIsDegraded(t *testing.T) {
 	s.adoptSearchIndex(t.Context(), steps)
 
 	assert.Equal(t, []string{TokenSearchIndex}, steps.Degraded())
-	s.indexQueueMu.RLock()
-	defer s.indexQueueMu.RUnlock()
-	assert.Nil(t, s.indexQueue, "no index: search indexing must not be switched live")
+	assert.Empty(t, s.bgWG.Running(), "no index: search must not be switched live (no merge-state repair loop)")
 }
 
 // The degraded set reaches /health through the real route wiring
