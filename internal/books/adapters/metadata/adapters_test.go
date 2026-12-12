@@ -19,6 +19,7 @@ import (
 
 	headmeta "github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
 func descriptorMetas(t *testing.T) map[integrations.AdapterID]integrations.Meta {
@@ -79,7 +80,7 @@ func TestLimits_AreHEADsBudgets(t *testing.T) {
 	for id, m := range descriptorMetas(t) {
 		src := string(id)[len("books."):]
 		head := providerhttp.BuiltinLimitsFor(src)
-		want := integrations.Limits{RPS: head.RPS, Burst: head.Burst, MaxRetries: head.MaxRetries, Timeout: head.Timeout}
+		want := integrations.Limits{RPS: head.RPS, Burst: head.Burst, MaxRetries: head.MaxRetries, Timeout: head.Timeout, MaxConcurrent: metafetch.DefaultPerProviderFetchCap}
 		if head.AttemptTimeout > 0 {
 			want.Timeout = head.AttemptTimeout
 		}
@@ -92,6 +93,22 @@ func TestLimits_AreHEADsBudgets(t *testing.T) {
 	}
 	if got := descriptorMetas(t)["books.audnexus"].Limits.Timeout; got != 10*time.Second {
 		t.Errorf("audnexus timeout = %v, want 10s (HEAD's AttemptTimeout)", got)
+	}
+}
+
+// HEAD bounded live searches in flight to each source at
+// metafetch.DefaultPerProviderFetchCap (2) unless the source's
+// rate_limit.max_concurrent said otherwise. Core reads a zero MaxConcurrent as
+// no bound, so every adapter names HEAD's default; M6 carries an explicit
+// per-source value into the instance's Limits, which overrides it.
+func TestLimits_MaxConcurrentIsHEADsDefault(t *testing.T) {
+	if metafetch.DefaultPerProviderFetchCap != 2 {
+		t.Fatalf("HEAD's cap moved to %d: re-check the adapters' default", metafetch.DefaultPerProviderFetchCap)
+	}
+	for id, m := range descriptorMetas(t) {
+		if m.Limits.MaxConcurrent != metafetch.DefaultPerProviderFetchCap {
+			t.Errorf("%s MaxConcurrent = %d, want HEAD's %d", id, m.Limits.MaxConcurrent, metafetch.DefaultPerProviderFetchCap)
+		}
 	}
 }
 
