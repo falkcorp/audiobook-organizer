@@ -59,7 +59,7 @@ func TestImportToLibrary_FallbackToCopy(t *testing.T) {
 	// Destination is a different temp dir (the "library root").
 	rootDir := t.TempDir()
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		DelugeMoveEnabled: false, // no Deluge move
 	}
@@ -105,7 +105,7 @@ func TestImportToLibrary_SameSourceAndDest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		DelugeMoveEnabled: false,
 	}
@@ -138,7 +138,7 @@ func TestImportToLibrary_Idempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		DelugeMoveEnabled: false,
 	}
@@ -172,7 +172,7 @@ func TestImportToLibrary_MoveStorageFailureIsNonFatal(t *testing.T) {
 	}
 
 	rootDir := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		DelugeMoveEnabled: true, // enable MoveStorage gate
 	}

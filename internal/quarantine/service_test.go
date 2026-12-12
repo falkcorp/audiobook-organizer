@@ -27,7 +27,7 @@ func newTestService(t *testing.T) (*QuarantineService, *database.PebbleStore, st
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	root := t.TempDir()
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	qs := NewQuarantineService(store, &config.Config{}, plugin.NewEventBus())
 	return qs, store, root
 }

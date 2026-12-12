@@ -161,7 +161,7 @@ func TestMarkImportedInPlace_UnprotectedStillMarked(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			row := database.BookFile{ID: "bf-1", BookID: "book-1", FilePath: path}
 			s := &modifyOnlyStore{row: &row}
-			libroot.SetProtectedPathListForTest([]string{"/music/iTunes"})
+			libroot.SetProtectedPathsForTest(t, []string{"/music/iTunes"}...)
 			cfg := &config.Config{}
 			if got, err := MarkImportedInPlace(s, cfg, checker, "book-1", "bf-1", path, now); err != nil || got != InPlaceMarked {
 				t.Errorf("got %v, %v; want InPlaceMarked", got, err)

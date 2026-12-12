@@ -53,7 +53,7 @@ func TestImportToLibrary_SourceHeldByRetiredRow_Refused(t *testing.T) {
 	root := t.TempDir()
 	store := newRetiredPathStore(src)
 
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	_, err := ImportToLibrary(&config.Config{}, nil, store,
 		&database.BookFile{ID: "mine", BookID: "b1", FilePath: src}, dirProtected{dir: seeding})
 	if err == nil || !strings.Contains(err.Error(), "retired version's book file retired-row") {
@@ -77,7 +77,7 @@ func TestImportToLibrary_DestinationHeldByRetiredRow_Refused(t *testing.T) {
 	dest := filepath.Join(root, "book.m4b")
 	store := newRetiredPathStore(dest)
 
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	_, err := ImportToLibrary(&config.Config{}, nil, store,
 		&database.BookFile{ID: "mine", BookID: "b1", FilePath: src}, dirProtected{dir: seeding})
 	if err == nil || !strings.Contains(err.Error(), "already recorded for book file retired-row") {
@@ -100,7 +100,7 @@ func TestLibraryImporterAdapter_ProtectedPathHeldByRetiredRow_RefusedAsSkip(t *t
 	writeFile(t, src)
 	root := t.TempDir()
 	store := newRetiredPathStore(src)
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	a := NewLibraryImporterAdapter(store, nil, &config.Config{}, dirProtected{dir: seeding})
 
 	_, err := a.ImportPath(context.Background(), src, "")

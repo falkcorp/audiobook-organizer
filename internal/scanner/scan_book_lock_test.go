@@ -43,7 +43,7 @@ func newScanLockFixture(t *testing.T, rootDir string) scanLockFixture {
 	config.SetForTest(func(c *config.Config) {
 		c.MinBookSizeBytes = 0
 		c.EnableAIParsing = false
-		libroot.SetDirForTest(rootDir)
+		libroot.SetForTest(t, rootDir)
 	})
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {

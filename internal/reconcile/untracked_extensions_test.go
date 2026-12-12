@@ -24,7 +24,7 @@ func withEmptyExtensionConfig(t *testing.T, exts []string) string {
 	root := t.TempDir()
 	prev := config.Snapshot()
 	config.Mutate(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.SupportedExtensions = exts
 		c.BackupDir, c.OpenLibraryDumpDir = "", ""
 		c.DatabasePath, c.PlaylistDir = "", ""

@@ -127,7 +127,7 @@ func TestOrganizeBookDirectory_ConcurrentSameTarget_NeverRecordsTheOtherBooksByt
 
 	for iter := range 30 {
 		rootDir := t.TempDir()
-		libroot.SetDirForTest(rootDir)
+		libroot.SetForTest(t, rootDir)
 		cfg := &config.Config{
 			OrganizationStrategy: "copy",
 			FolderNamingPattern:  "{author}/{title}",
@@ -192,7 +192,7 @@ func TestOrganizeBookDirectory_ConcurrentSameTargetDirectory_NeverShared(t *test
 
 	for iter := range 30 {
 		rootDir := t.TempDir()
-		libroot.SetDirForTest(rootDir)
+		libroot.SetForTest(t, rootDir)
 		cfg := &config.Config{
 			OrganizationStrategy: "copy",
 			FolderNamingPattern:  "{author}/{title}",
@@ -288,7 +288,7 @@ func TestOrganizeBookDirectory_ConcurrentSameTargetDirectory_NeverShared(t *test
 // DID land is removed again, and the occupant is untouched.
 func TestOrganizeBookDirectory_RaceBranch_DoesNotAdoptAnUnprovenOccupant(t *testing.T) {
 	rootDir := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",

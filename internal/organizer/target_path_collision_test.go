@@ -105,7 +105,7 @@ func newCollisionMockStore(books map[string]*database.Book) *database.MockStore 
 // a downstream mitigation reshaped it into.
 func TestOrganizeBooks_LogsCollisionWhenTwoBooksShareATargetPath(t *testing.T) {
 	rootDir := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",

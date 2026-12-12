@@ -32,7 +32,7 @@ func TestRunApplyPipeline_RepeatedTrackNumbersRenameToDistinctTargets(t *testing
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = true
 		c.AutoWriteTagsOnApply = false
 		c.FolderNamingPattern = "{author}/{title}"
@@ -117,7 +117,7 @@ func TestRenamePreflight_RefusesWhenThePlanCannotBeComputed(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = true
 		c.FolderNamingPattern = "{author}/{title}"
 	})
@@ -161,7 +161,7 @@ func TestRenamePreflight_PlansTheAppliedFieldSubset(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = true
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"
@@ -207,7 +207,7 @@ func TestRenamePreflight_DoesNotClearAStaleFailureRecord(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = true
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"

@@ -113,7 +113,7 @@ func TestAddImportPath_Returns201(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = false
-		libroot.SetDirForTest("")
+		libroot.SetForTest(t, "")
 	})
 
 	importDir := t.TempDir()
@@ -165,7 +165,7 @@ func TestAddImportPath_RejectsTraversal(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = false
-		libroot.SetDirForTest("")
+		libroot.SetForTest(t, "")
 	})
 
 	store := dbmocks.NewMockStore(t)

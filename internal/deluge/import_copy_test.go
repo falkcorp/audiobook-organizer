@@ -123,7 +123,7 @@ func TestImportToLibraryWith_TypedNilProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 	var unset *ProtectedPathCache
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	cfg := &config.Config{}
 
 	t.Run("already imported", func(t *testing.T) {

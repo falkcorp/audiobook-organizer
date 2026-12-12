@@ -57,7 +57,7 @@ func acBoot(t *testing.T, seed func(*database.PebbleStore, map[string]string)) *
 	tap := &gpTap{}
 	r := runComposedIn(t, fx.stateDir, func(cfg *config.Config) {
 		cfg.DatabasePath = fx.dbPath
-		libroot.SetDirForTest(fx.dbDir)
+		libroot.SetForTest(t, fx.dbDir)
 		cfg.EnableAuth = true
 	}, nil, func(o *app.Options) {
 		o.StorageFS = storage.FS{}

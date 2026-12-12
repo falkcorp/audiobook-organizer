@@ -157,7 +157,7 @@ func newArms(t *testing.T) *arms {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	root := t.TempDir()
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",

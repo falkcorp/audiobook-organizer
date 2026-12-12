@@ -47,7 +47,7 @@ func newOrgWiringFixture(t *testing.T) *orgWiringFixture {
 			t.Fatal(err)
 		}
 	}
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",

@@ -127,7 +127,7 @@ func TestFindUntrackedFiles_SkipsAppDirs(t *testing.T) {
 			prevExts := config.Get().SupportedExtensions
 			prevDB, prevPlaylist := config.Get().DatabasePath, config.Get().PlaylistDir
 			config.SetForTest(func(c *config.Config) {
-				libroot.SetDirForTest(root)
+				libroot.SetForTest(t, root)
 				c.SupportedExtensions = []string{".m4b"}
 			})
 			if tc.appDirs {

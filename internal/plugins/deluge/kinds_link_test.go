@@ -124,7 +124,7 @@ func TestDelugeCores_LinkBackfillParity(t *testing.T) {
 			// Native: own config, poisoned globals.
 			poisonGlobals(t)
 			w := &recWriter{modify: natStore.ModifyBookFile}
-			libroot.SetDirForTest(fx.root)
+			libroot.SetForTest(t, fx.root)
 			deps := KindDeps{
 				Store: guardedStoreOf(t, natStore.MockStore), NewWriter: w.factory, Client: &fakeClient{torrents: tors},
 				Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel},
@@ -173,7 +173,7 @@ func TestDelugeCores_LinkBackfillDelugeUnavailable(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ns := newLinkMock(rows...)
 			w := &recWriter{modify: ns.ModifyBookFile}
-			libroot.SetDirForTest(fx.root)
+			libroot.SetForTest(t, fx.root)
 			deps := KindDeps{Store: guardedStoreOf(t, ns.MockStore), NewWriter: w.factory, Client: cl,
 				Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel}}
 			def := byKind(t, (&Plugin{}).Kinds(deps, nil), linkBackfillKind)
@@ -195,7 +195,7 @@ func TestDelugeCores_LinkBackfillLabel(t *testing.T) {
 	} {
 		fc := &fakeClient{}
 		ns := newLinkMock()
-		libroot.SetDirForTest(fx.root)
+		libroot.SetForTest(t, fx.root)
 		deps := KindDeps{Store: guardedStoreOf(t, ns.MockStore), NewWriter: (&recWriter{}).factory, Client: fc,
 			Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel}}
 		def := byKind(t, (&Plugin{}).Kinds(deps, nil), linkBackfillKind)
@@ -215,7 +215,7 @@ func TestDelugeCores_LinkBackfillLiveNeedsWriter(t *testing.T) {
 	tors := oneToOne(t, fx)
 	ns := newLinkMock(oneRow(fx)...)
 	poisonGlobals(t)
-	libroot.SetDirForTest(fx.root)
+	libroot.SetForTest(t, fx.root)
 	deps := KindDeps{Store: guardedStoreOf(t, ns.MockStore), Client: &fakeClient{torrents: tors},
 		Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel}}
 	def := byKind(t, (&Plugin{}).Kinds(deps, nil), linkBackfillKind)
@@ -292,7 +292,7 @@ func TestDelugeCores_LinkBackfillNativeProvenanceRule(t *testing.T) {
 			store = provGuarded{guardedStore: guardedStoreOf(t, ps.MockStore), FileProvenanceStore: ps}
 		}
 		w := &recWriter{modify: ps.linkMock.ModifyBookFile}
-		libroot.SetDirForTest(fx.root)
+		libroot.SetForTest(t, fx.root)
 		deps := KindDeps{Store: store, NewWriter: w.factory, Client: &fakeClient{torrents: tors},
 			Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel}}
 		def := byKind(t, (&Plugin{}).Kinds(deps, nil), linkBackfillKind)
@@ -321,7 +321,7 @@ func TestDelugeCores_LinkBackfillNativeSeamsReachCore(t *testing.T) {
 	hc := &hashCounter{}
 	var nowCalls int64
 	var mu sync.Mutex
-	libroot.SetDirForTest(fx.root)
+	libroot.SetForTest(t, fx.root)
 	deps := KindDeps{
 		Store: guardedStoreOf(t, ns.MockStore), NewWriter: (&recWriter{modify: ns.ModifyBookFile}).factory,
 		Client: &fakeClient{torrents: tors}, Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel},
@@ -350,7 +350,7 @@ func TestDelugeCores_LinkBackfillNativeDeadlineSeams(t *testing.T) {
 	start := time.Now()
 	clock := &fakeLinkClock{step: 10 * time.Minute}
 	clock.now.Store(start.UnixNano())
-	libroot.SetDirForTest(fx.root)
+	libroot.SetForTest(t, fx.root)
 	deps := KindDeps{
 		Store: guardedStoreOf(t, ns.MockStore), NewWriter: (&recWriter{modify: ns.ModifyBookFile}).factory,
 		Client: &fakeClient{torrents: tors}, Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel},

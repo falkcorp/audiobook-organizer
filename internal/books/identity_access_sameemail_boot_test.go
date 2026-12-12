@@ -170,7 +170,7 @@ func bootSameEmail(t *testing.T) *seBoot {
 	t.Setenv("ABO_BOOKS_IDENTITY_OWNER_EMAIL", seBruce)
 	r := runComposedIn(t, fx.stateDir, func(cfg *config.Config) {
 		cfg.DatabasePath = fx.dbPath
-		libroot.SetDirForTest(fx.dbDir)
+		libroot.SetForTest(t, fx.dbDir)
 		cfg.EnableAuth = true
 	}, nil, func(o *app.Options) {
 		o.StorageFS = storage.FS{}

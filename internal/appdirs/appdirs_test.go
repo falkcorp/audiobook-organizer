@@ -16,7 +16,7 @@ import (
 // whole point: the dot rule already covered `.backups`, and covered
 // `openlibrary-dumps` not at all.
 func TestFromConfig_ResolvesAbsoluteAppDirs(t *testing.T) {
-	libroot.SetDirForTest("/srv/books")
+	libroot.SetForTest(t, "/srv/books")
 	cfg := &config.Config{
 		BackupDir:          "/srv/books/backups",
 		OpenLibraryDumpDir: "/srv/books/openlibrary-dumps",
@@ -134,7 +134,7 @@ func TestCurrent_ResolvesTheProcessConfig(t *testing.T) {
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { *c = before }) })
 
 	config.Mutate(func(c *config.Config) {
-		libroot.SetDirForTest("/srv/books")
+		libroot.SetForTest(t, "/srv/books")
 		*c = config.Config{
 			DatabasePath:       "/var/lib/abo/library.db",
 			BackupDir:          "backups", // relative: must anchor to the DB dir
@@ -187,7 +187,7 @@ func TestCurrent_MatchesFromConfigOnTheSameConfig(t *testing.T) {
 	before := config.Snapshot()
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { *c = before }) })
 
-	libroot.SetDirForTest("/srv/books")
+	libroot.SetForTest(t, "/srv/books")
 	cfg := config.Config{
 		DatabasePath:       "/var/lib/abo/library.db",
 		BackupDir:          "/srv/books/backups",

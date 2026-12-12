@@ -43,7 +43,7 @@ func TestPerformOrganize_FetchFirstCountsRetiredBooksAsSkips(t *testing.T) {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { *c = prev }) })
 	config.Mutate(func(c *config.Config) {
-		libroot.SetDirForTest(t.TempDir())
+		libroot.SetForTest(t, t.TempDir())
 		c.DatabasePath = "" // no auto-backup
 	})
 

@@ -132,7 +132,7 @@ func TestRemoveEmptySegment(t *testing.T) {
 func TestGenerateTargetPath(t *testing.T) {
 	tmpDir := t.TempDir()
 
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	org := &Organizer{
 		config: &config.Config{
 			FolderNamingPattern: "books",
@@ -228,7 +228,7 @@ func TestSymlinkFile(t *testing.T) {
 }
 
 func TestNewOrganizer(t *testing.T) {
-	libroot.SetDirForTest("/test")
+	libroot.SetForTest(t, "/test")
 	cfg := &config.Config{}
 
 	org := NewOrganizer(cfg)
@@ -283,7 +283,7 @@ func TestOrganizeBook_NoOpSamePathMissingFile(t *testing.T) {
 		t.Fatalf("failed to create source file: %v", err)
 	}
 
-	libroot.SetDirForTest(dstDir)
+	libroot.SetForTest(t, dstDir)
 	cfg := &config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -332,7 +332,7 @@ func TestOrganizeBook_Copy(t *testing.T) {
 		t.Fatalf("failed to create source file: %v", err)
 	}
 
-	libroot.SetDirForTest(dstDir)
+	libroot.SetForTest(t, dstDir)
 	cfg := &config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -387,7 +387,7 @@ func TestOrganizeBook_Hardlink(t *testing.T) {
 		t.Fatalf("failed to create source file: %v", err)
 	}
 
-	libroot.SetDirForTest(dstDir)
+	libroot.SetForTest(t, dstDir)
 	cfg := &config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -425,7 +425,7 @@ func TestOrganizeBook_Symlink(t *testing.T) {
 		t.Fatalf("failed to create source file: %v", err)
 	}
 
-	libroot.SetDirForTest(dstDir)
+	libroot.SetForTest(t, dstDir)
 	cfg := &config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -463,7 +463,7 @@ func TestOrganizeBook_Auto(t *testing.T) {
 		t.Fatalf("failed to create source file: %v", err)
 	}
 
-	libroot.SetDirForTest(dstDir)
+	libroot.SetForTest(t, dstDir)
 	cfg := &config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -494,7 +494,7 @@ func TestOrganizeBook_UnknownStrategy(t *testing.T) {
 		t.Fatalf("failed to create source file: %v", err)
 	}
 
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	cfg := &config.Config{
 		FolderNamingPattern:  "{title}",
 		FileNamingPattern:    "{title}",
@@ -518,7 +518,7 @@ func TestOrganizeBook_UnknownStrategy(t *testing.T) {
 
 func TestOrganizeBook_MkdirError(t *testing.T) {
 	// Use a path that can't have subdirs created
-	libroot.SetDirForTest("/dev/null/impossible")
+	libroot.SetForTest(t, "/dev/null/impossible")
 	cfg := &config.Config{
 		FolderNamingPattern:  "{title}",
 		FileNamingPattern:    "{title}",
@@ -866,7 +866,7 @@ func TestExpandPattern_UnknownPlaceholderIsNotEmpty(t *testing.T) {
 // collides on.
 func TestGenerateTargetPath_EmptyStemFallsBackToTitle(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	org := &Organizer{
 		config: &config.Config{
 			FolderNamingPattern: "{author}",
@@ -1000,7 +1000,7 @@ func TestSymlinkFile_ErrorPath(t *testing.T) {
 }
 
 func TestGenerateTargetPath_PatternError(t *testing.T) {
-	libroot.SetDirForTest("/tmp")
+	libroot.SetForTest(t, "/tmp")
 	org := &Organizer{
 		config: &config.Config{
 			FolderNamingPattern: "{unknown_placeholder}",
@@ -1023,7 +1023,7 @@ func TestGenerateTargetPath_PatternError(t *testing.T) {
 }
 
 func TestGenerateTargetPath_FilePatternError(t *testing.T) {
-	libroot.SetDirForTest("/tmp")
+	libroot.SetForTest(t, "/tmp")
 	org := &Organizer{
 		config: &config.Config{
 			FolderNamingPattern: "{title}",
@@ -1059,7 +1059,7 @@ func TestOrganizeBook_Reflink(t *testing.T) {
 		t.Fatalf("failed to create source file: %v", err)
 	}
 
-	libroot.SetDirForTest(dstDir)
+	libroot.SetForTest(t, dstDir)
 	cfg := &config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -1141,7 +1141,7 @@ func TestOrganizeBook_TargetOccupiedByDifferentFilePreservesBothFiles(t *testing
 		t.Fatalf("write B: %v", err)
 	}
 
-	libroot.SetDirForTest(dstDir)
+	libroot.SetForTest(t, dstDir)
 	cfg := &config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -1230,7 +1230,7 @@ func TestOrganizeBook_NameCollisionDoesNotCreateDedupCandidate(t *testing.T) {
 		t.Fatalf("write B: %v", err)
 	}
 
-	libroot.SetDirForTest(dstDir)
+	libroot.SetForTest(t, dstDir)
 	cfg := &config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",

@@ -52,7 +52,7 @@ func dirBookFixture(t *testing.T, nFiles int) (*Service, *database.Book, []strin
 	saved := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(saved) })
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = false
 		c.AutoWriteTagsOnApply = false
 	})

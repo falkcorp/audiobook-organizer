@@ -371,7 +371,7 @@ func TestFlipPUTParity_OwnerTrustRootRefusedForEveryCallerWithNoOwner(t *testing
 func TestFlipPUTParity_DelugeEnvLockRefusesTheWrite(t *testing.T) {
 	stateDir := t.TempDir()
 	bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		libroot.SetDirForTest("")
+		libroot.SetForTest(t, "")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir
@@ -405,7 +405,7 @@ func TestFlipPUTParity_DelugeEnvLockRefusesTheWrite(t *testing.T) {
 func TestFlipPUTParity_DelugePasswordEnvLockRefusesTheWrite(t *testing.T) {
 	stateDir := t.TempDir()
 	bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		libroot.SetDirForTest("")
+		libroot.SetForTest(t, "")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir
@@ -437,7 +437,7 @@ func TestFlipPUTParity_DelugePasswordEnvLockRefusesTheWrite(t *testing.T) {
 func TestFlipPUTParity_OpenAIKeyFromTheEcosystemEnvIsEffectiveAndLocked(t *testing.T) {
 	stateDir := t.TempDir()
 	bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		libroot.SetDirForTest("")
+		libroot.SetForTest(t, "")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir

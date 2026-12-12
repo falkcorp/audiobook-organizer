@@ -83,7 +83,7 @@ func TestInPlaceProtection_UnloadedListFailsClosed(t *testing.T) {
 		}
 	})
 	t.Run("a static prefix is still named first", func(t *testing.T) {
-		libroot.SetProtectedPathListForTest([]string{dir})
+		libroot.SetProtectedPathsForTest(t, []string{dir}...)
 		got := InPlaceProtection(&config.Config{}, cache, path)
 		if got == "" || got == ProtectedListNotLoaded {
 			t.Errorf("got %q, want the static prefix named", got)
@@ -132,11 +132,12 @@ func TestMarkImportedInPlace_UnloadedListLeftPending(t *testing.T) {
 	}
 
 	// A static prefix needs no list: it is still named protected.
-	libroot.SetProtectedPathListForTest([]string{"/library/Example Author"})
+	restore := libroot.InstallProtectedPaths(func() []string { return []string{"/library/Example Author"} })
 	staticCfg := &config.Config{}
 	if got, err := MarkImportedInPlace(s, staticCfg, cache, "book-1", "bf-1", path, now); err != nil || got != InPlaceProtected {
 		t.Errorf("static prefix with the list unloaded: got %v, %v; want InPlaceProtected", got, err)
 	}
+	restore()
 
 	// The next run, with Deluge back, marks it.
 	fd.up.Store(true)
@@ -156,7 +157,7 @@ func TestImportToLibrary_SourceIsDestination_UnloadedListRefused(t *testing.T) {
 	store := &fakeDelugStore{}
 	bf := &database.BookFile{ID: "id-same", FilePath: src}
 
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	newPath, err := ImportToLibrary(&config.Config{}, nil, store, bf, cache)
 	if !errors.Is(err, tagger.ErrProtectedListNotLoaded) || !errors.Is(err, tagger.ErrProtectedPathWrite) {
 		t.Fatalf("err = %v, want one wrapping ErrProtectedListNotLoaded and ErrProtectedPathWrite", err)
@@ -169,7 +170,7 @@ func TestImportToLibrary_SourceIsDestination_UnloadedListRefused(t *testing.T) {
 	}
 
 	fd.up.Store(true)
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	if newPath, err := ImportToLibrary(&config.Config{}, nil, store, bf, cache); err != nil || newPath != src {
 		t.Errorf("after the list loaded: got %q, %v; want %q, nil", newPath, err, src)
 	}

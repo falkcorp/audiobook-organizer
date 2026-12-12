@@ -42,7 +42,7 @@ func setupUserTagsAuthzTestServer(t *testing.T) (srv *Server, adminToken, viewer
 	tempDir, err := os.MkdirTemp("", "audiobook-authz-test-*")
 	require.NoError(t, err)
 
-	libroot.SetDirForTest(tempDir)
+	libroot.SetForTest(t, tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),

@@ -48,7 +48,7 @@ func TestOrganizeBook_SelfOwnedTargetIsStillANoOp(t *testing.T) {
 		t.Fatalf("write source: %v", err)
 	}
 
-	libroot.SetDirForTest(dstDir)
+	libroot.SetForTest(t, dstDir)
 	org := NewOrganizer(&config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",

@@ -156,7 +156,7 @@ func bootWorld(t *testing.T, ownerSet, onDisk bool, wrap ...func(module.Module) 
 		r = runComposedIn(t, fx.stateDir, func(c *config.Config) {
 			edit(c)
 			c.DatabasePath = fx.dbPath
-			libroot.SetDirForTest(fx.dbDir)
+			libroot.SetForTest(t, fx.dbDir)
 		}, nil, func(o *app.Options) {
 			o.StorageFS = storage.FS{}
 			o.StateDir = fx.stateDir

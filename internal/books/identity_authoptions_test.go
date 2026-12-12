@@ -161,7 +161,7 @@ func bootOverHEADStore(t *testing.T, fx *flipFixture) *runningApp {
 	)
 	r := runComposedIn(t, fx.stateDir, func(c *config.Config) {
 		c.DatabasePath = fx.dbPath
-		libroot.SetDirForTest(fx.dbDir)
+		libroot.SetForTest(t, fx.dbDir)
 		c.EnableAuth = true
 		c.ABSAPIEnabled = true
 		c.ABSJWTSecret = "synthetic-composed-app-secret-0123456789abcdef"

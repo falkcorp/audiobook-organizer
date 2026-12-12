@@ -29,7 +29,7 @@ func organizeOneCreditedBook(t *testing.T, store *database.PebbleStore, wrap fun
 	seed func(srcDir string, authorID int) *database.Book) *database.Book {
 	t.Helper()
 	rootDir := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{})
 	srcDir := t.TempDir()
 	src := filepath.Join(srcDir, "ch01.mp3")

@@ -414,7 +414,7 @@ func TestResetToDefaultsPreservesPaths(t *testing.T) {
 	t.Cleanup(func() { Mutate(func(c *Config) { *c = before }) })
 
 	// Set paths that should be preserved
-	libroot.SetDirForTest("/media/audiobooks")
+	libroot.SetForTest(t, "/media/audiobooks")
 	AppConfig = Config{
 		DatabasePath: "/data/audiobooks.pebble",
 		PlaylistDir:  "/media/playlists",

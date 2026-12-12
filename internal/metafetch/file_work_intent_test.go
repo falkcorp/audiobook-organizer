@@ -48,7 +48,7 @@ func newIntentFixture(t *testing.T, retire func(*database.Book)) *intentFixture 
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	f := &intentFixture{root: t.TempDir(), locks: &testPathLocks{}}
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(f.root)
+		libroot.SetForTest(t, f.root)
 		c.AutoRenameOnApply = true
 		c.AutoWriteTagsOnApply = true
 		c.FolderNamingPattern = "{author}/{title}"

@@ -296,7 +296,7 @@ func r2StoreBootConfig(t *testing.T, work string) (func(*config.Config), func(*a
 	t.Setenv("ABO_BOOKS_OPENLIBRARY_DUMP_DIR", dumps)
 	edit := func(c *config.Config) {
 		c.DatabasePath = r2StoreDB(work)
-		libroot.SetDirForTest(library)
+		libroot.SetForTest(t, library)
 		c.PlaylistDir = playlists
 		c.OpenLibraryDumpDir = dumps
 		c.ABSAPIEnabled = true

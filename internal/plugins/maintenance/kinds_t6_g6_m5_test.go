@@ -47,7 +47,7 @@ func t6g6HealFixture(t *testing.T, root string) string {
 	t.Cleanup(func() { config.AppConfig.ITunes = oldITunes; libroot.SetDirForTest(oldRoot) })
 	config.AppConfig.ITunes.LibraryReadPath = xml
 	config.SetITunesPathMappingsForTest([]config.ITunesPathMap{{From: "W:/Gotham", To: healDir}})
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	return healDir
 }
 

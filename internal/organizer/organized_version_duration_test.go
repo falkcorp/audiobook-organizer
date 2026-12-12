@@ -28,7 +28,7 @@ import (
 func TestCreateOrganizedVersion_ZeroDurationSourceRowsAreFilledFromTheNewPath(t *testing.T) {
 	store := newLandingTestStore(t)
 	rootDir := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{})
 
 	srcDir := t.TempDir()
@@ -91,7 +91,7 @@ func TestCreateOrganizedVersion_ZeroDurationSourceRowsAreFilledFromTheNewPath(t 
 func TestCreateOrganizedVersion_SingleFileZeroDurationRowTakesBookDuration(t *testing.T) {
 	store := newLandingTestStore(t)
 	rootDir := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{})
 
 	src := filepath.Join(t.TempDir(), "book.m4b")

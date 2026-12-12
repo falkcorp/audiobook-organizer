@@ -714,7 +714,7 @@ func TestStringHelpers(t *testing.T) {
 
 func TestGenerateTargetPath_Public(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	org := &Organizer{
 		config: &config.Config{
 			FolderNamingPattern: "{author}",
@@ -739,7 +739,7 @@ func TestGenerateTargetPath_Public(t *testing.T) {
 
 func TestGenerateTargetDirPath(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	org := &Organizer{
 		config: &config.Config{
 			FolderNamingPattern: "{author}/{title}",
@@ -1026,7 +1026,7 @@ func TestCleanupTempFiles_NilConfig(t *testing.T) {
 }
 
 func TestCleanupTempFiles_EmptyRootDir(t *testing.T) {
-	libroot.SetDirForTest("")
+	libroot.SetForTest(t, "")
 	org := &Organizer{config: &config.Config{}}
 	err := org.cleanupTempFiles()
 	if err != nil {
@@ -1042,7 +1042,7 @@ func TestCleanupTempFiles_RemovesTmpFiles(t *testing.T) {
 	normalFile := filepath.Join(tmpDir, "keep.m4b")
 	os.WriteFile(normalFile, []byte("y"), 0644)
 
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	org := &Organizer{config: &config.Config{}}
 	err := org.cleanupTempFiles()
 	if err != nil {
@@ -1086,7 +1086,7 @@ func TestOrganizeBookDirectory_CopyStrategy(t *testing.T) {
 	os.WriteFile(f2, []byte("chapter2"), 0644)
 
 	dstDir := filepath.Join(tmpDir, "library")
-	libroot.SetDirForTest(dstDir)
+	libroot.SetForTest(t, dstDir)
 	org := &Organizer{
 		config: &config.Config{
 			FolderNamingPattern:  "{author}/{title}",
@@ -1132,7 +1132,7 @@ func TestOrganizeBookDirectory_AlreadyAtTarget(t *testing.T) {
 	f1 := filepath.Join(targetDir, "Title.m4b")
 	os.WriteFile(f1, []byte("data"), 0644)
 
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	org := &Organizer{
 		config: &config.Config{
 			FolderNamingPattern:  "{author}/{title}",
@@ -1164,7 +1164,7 @@ func TestOrganizeBookDirectory_AlreadyAtTarget(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestGenerateTargetDirPath_Error(t *testing.T) {
-	libroot.SetDirForTest("/tmp")
+	libroot.SetForTest(t, "/tmp")
 	org := &Organizer{
 		config: &config.Config{
 			FolderNamingPattern: "{unknown_field}",
@@ -1209,7 +1209,7 @@ func TestBuildPath_TrackFormatSpecWithTrackTitle(t *testing.T) {
 
 func TestPreviewOrganize_Success(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -1270,7 +1270,7 @@ func TestPreviewOrganize_Success(t *testing.T) {
 func TestPreviewOrganize_AlreadyAtTarget(t *testing.T) {
 	tmpDir := t.TempDir()
 	// Set up config
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -1313,7 +1313,7 @@ func TestPreviewOrganize_AlreadyAtTarget(t *testing.T) {
 
 func TestPreviewOrganize_InRootNeedsRename(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -1363,7 +1363,7 @@ func TestPreviewOrganize_InRootNeedsRename(t *testing.T) {
 
 func TestPreviewOrganize_WithCoverURL(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern: "{author}",
 		FileNamingPattern:   "{title}",
@@ -1414,7 +1414,7 @@ func TestPreviewOrganize_WithCoverURL(t *testing.T) {
 
 func TestPreviewOrganize_ProtectedPath(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern: "{author}",
 		FileNamingPattern:   "{title}",
@@ -1462,7 +1462,7 @@ func TestPreviewOrganize_ProtectedPath(t *testing.T) {
 
 func TestPreviewOrganize_MultiFileProtected(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern: "{author}/{title}",
 		FileNamingPattern:   "{title}",
@@ -1643,7 +1643,7 @@ func (l *noopLogger) With(string) logger.Logger         { return l }
 
 func TestBookNeedsReOrganize_FileAtCorrectPath(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern: "{author}",
 		FileNamingPattern:   "{title}",
@@ -1673,7 +1673,7 @@ func TestBookNeedsReOrganize_FileAtCorrectPath(t *testing.T) {
 
 func TestBookNeedsReOrganize_FileAtWrongPath(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern: "{author}",
 		FileNamingPattern:   "{title}",
@@ -1701,7 +1701,7 @@ func TestBookNeedsReOrganize_FileAtWrongPath(t *testing.T) {
 
 func TestBookNeedsReOrganize_DirectoryBook(t *testing.T) {
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	config.ReplaceForTest(config.Config{
 		FolderNamingPattern: "{author}/{title}",
 	})
@@ -1737,7 +1737,7 @@ func TestOrganizeBook_DirectorySourceError(t *testing.T) {
 	dirPath := filepath.Join(tmpDir, "bookdir")
 	os.MkdirAll(dirPath, 0755)
 
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	org := &Organizer{config: &config.Config{
 		FolderNamingPattern:  "{title}",
 		FileNamingPattern:    "{title}",

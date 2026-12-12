@@ -28,7 +28,7 @@ func bootFlippedFresh(t *testing.T, extraEnv ...string) *composed {
 	t.Helper()
 	stateDir := t.TempDir()
 	return bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		libroot.SetDirForTest("")
+		libroot.SetForTest(t, "")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir
@@ -46,7 +46,7 @@ func runFlippedFresh(t *testing.T) *runningApp {
 	t.Helper()
 	stateDir := t.TempDir()
 	return runComposedIn(t, stateDir, func(c *config.Config) {
-		libroot.SetDirForTest("")
+		libroot.SetForTest(t, "")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir

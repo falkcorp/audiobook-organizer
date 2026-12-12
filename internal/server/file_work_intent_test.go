@@ -469,7 +469,7 @@ func renameableBook(t *testing.T, s *Server, root, title string, retire bool) (i
 func withRenameConfig(t *testing.T, root string) {
 	t.Helper()
 	config.Mutate(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = true
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"

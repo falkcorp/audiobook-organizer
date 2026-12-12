@@ -39,7 +39,7 @@ func newRenameFixture(t *testing.T) (*renameFixture, *Service) {
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = true
 		c.AutoWriteTagsOnApply = false
 		c.FolderNamingPattern = "{author}/{title}"

@@ -51,7 +51,7 @@ func TestImportToLibrary_BasicCopy(t *testing.T) {
 	}
 
 	rootDir := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{DelugeMoveEnabled: false}
 	store := &fakeDelugStore{}
 	bf := &database.BookFile{ID: "id-001", FilePath: srcFile}
@@ -84,7 +84,7 @@ func TestImportToLibrary_SamePath_NoOp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{}
 	store := &fakeDelugStore{}
 	bf := &database.BookFile{ID: "id-002", FilePath: srcFile}
@@ -118,7 +118,7 @@ func TestImportToLibrary_DotDotNamedLibraryDirIsInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{}
 	store := &fakeDelugStore{}
 	bf := &database.BookFile{ID: "id-dotdot", FilePath: srcFile}
@@ -145,7 +145,7 @@ func TestImportToLibrary_Idempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{}
 	store := &fakeDelugStore{}
 	importedAt := time.Now().Add(-time.Hour)
@@ -164,7 +164,7 @@ func TestImportToLibrary_Idempotent(t *testing.T) {
 }
 
 func TestImportToLibrary_NilBookFile(t *testing.T) {
-	libroot.SetDirForTest(t.TempDir())
+	libroot.SetForTest(t, t.TempDir())
 	cfg := &config.Config{}
 	store := &fakeDelugStore{}
 
@@ -182,7 +182,7 @@ func TestImportToLibrary_MoveStorageNilClient_OK(t *testing.T) {
 	}
 
 	rootDir := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{DelugeMoveEnabled: true}
 	store := &fakeDelugStore{}
 	bf := &database.BookFile{ID: "id-004", FilePath: srcFile, DelugeHash: "abc123"}
@@ -236,7 +236,7 @@ func TestImportToLibrary_UpdateFails_RemovesCopyAndRetrySucceeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	rootDir := t.TempDir()
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{}
 	store := &failingDelugStore{fail: true}
 	bf := &database.BookFile{ID: "id-fail", FilePath: srcFile}
@@ -281,7 +281,7 @@ func TestImportToLibrary_ExistingIdenticalDestinationIsAdopted(t *testing.T) {
 	if err := os.WriteFile(dest, []byte("audio data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{}
 
 	failing := &failingDelugStore{fail: true}
@@ -313,7 +313,7 @@ func TestImportToLibrary_ExistingDifferentDestinationRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := &failingDelugStore{}
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	if _, err := ImportToLibrary(&config.Config{}, nil, store, &database.BookFile{ID: "id-diff", FilePath: srcFile}, nil); err == nil {
 		t.Fatal("a different file at the destination must be refused")
 	}
@@ -340,7 +340,7 @@ func TestImportToLibrary_DestinationOwnedByAnotherRowRefused(t *testing.T) {
 	store := &fakeDelugStore{owners: map[string]*database.BookFile{
 		dest: {ID: "other-row", BookID: "other-book", FilePath: dest},
 	}}
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	if _, err := ImportToLibrary(&config.Config{}, nil, store, &database.BookFile{ID: "id-owned", FilePath: srcFile}, nil); err == nil {
 		t.Fatal("a destination recorded for another book file must be refused")
 	}
@@ -410,7 +410,7 @@ func TestImportToLibrary_ConcurrentImportCannotAdoptCopyBeingRemoved(t *testing.
 	}
 	rootDir := t.TempDir()
 	dest := filepath.Join(rootDir, "book.m4b")
-	libroot.SetDirForTest(rootDir)
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{}
 	bDone := make(chan struct{})
 	store := &raceDelugStore{byPath: map[string]*database.BookFile{}, failID: "id-a", started: make(chan struct{}), release: bDone}

@@ -63,7 +63,7 @@ func repairsPermServerWith(t *testing.T, enableAuth, withUsers bool, opts ...Ser
 	origCfg := config.Snapshot()
 	tempDir, err := os.MkdirTemp("", "repairs-perm-test-*")
 	require.NoError(t, err)
-	libroot.SetDirForTest(tempDir)
+	libroot.SetForTest(t, tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),

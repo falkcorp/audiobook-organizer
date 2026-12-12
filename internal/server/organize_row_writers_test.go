@@ -94,7 +94,7 @@ func newRowWritersFixture(t *testing.T, store *database.PebbleStore) rowWritersF
 	old := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.AutoOrganize = true
 	})
 	// Explicit "copy": "auto" tries reflink then hardlink first and which one

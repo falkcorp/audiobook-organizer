@@ -486,10 +486,10 @@ func setGlobals(t *testing.T, root, label string, moveEnabled bool, protected []
 	orig := config.Snapshot()
 	origRoot, origProtected := libroot.Dir(), libroot.ProtectedPathList()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.DelugeDiscoveryLabel = label
 		c.DelugeMoveEnabled = moveEnabled
-		libroot.SetProtectedPathListForTest(protected)
+		libroot.SetProtectedPathsForTest(t, protected...)
 	})
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
@@ -524,7 +524,7 @@ type sharedProbeEnv struct {
 func newSharedDeps(t *testing.T) (sharedProbeEnv, string) {
 	t.Helper()
 	fx := newLinkFixture(t) // sets the globals; poisoned below
-	libroot.SetDirForTest(fx.root)
+	libroot.SetForTest(t, fx.root)
 	cfg := &config.Config{
 		DelugeDiscoveryLabel: linkTestLabel, DelugeMoveEnabled: true,
 	}

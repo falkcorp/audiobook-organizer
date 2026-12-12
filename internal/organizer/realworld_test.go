@@ -38,7 +38,7 @@ func TestRealWorldFileParsing(t *testing.T) {
 	}
 
 	tmpDir := t.TempDir()
-	libroot.SetDirForTest(tmpDir)
+	libroot.SetForTest(t, tmpDir)
 	org := &Organizer{
 		config: &config.Config{
 			FolderNamingPattern: "{author}/{series}",
@@ -190,7 +190,7 @@ func TestRealWorldPatternVariations(t *testing.T) {
 	for _, pattern := range patterns {
 		t.Run(pattern.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
-			libroot.SetDirForTest(tmpDir)
+			libroot.SetForTest(t, tmpDir)
 			org := &Organizer{
 				config: &config.Config{
 					FolderNamingPattern: pattern.folderPat,

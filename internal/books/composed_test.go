@@ -207,7 +207,7 @@ func composedOptions(t *testing.T, abs bool, stateDir string, edit func(*config.
 	// The store is in memory, but config.Validate wants the database's
 	// directory to exist, as it does on a real install.
 	require.NoError(t, os.MkdirAll(dir, 0o700))
-	libroot.SetDirForTest(dir)
+	libroot.SetForTest(t, dir)
 	c := config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(dir, "books.pebble"),

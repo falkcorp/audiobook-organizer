@@ -710,7 +710,7 @@ func bootRegistered(t *testing.T, cfg registeredConfig) *Registered {
 			t.Fatal(err)
 		}
 	}
-	libroot.SetDirForTest(library)
+	libroot.SetForTest(t, library)
 	c := config.Config{
 		DatabaseType:                    "pebble",
 		DatabasePath:                    filepath.Join(dbDir, "audiobooks.pebble"),

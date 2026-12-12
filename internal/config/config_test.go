@@ -105,7 +105,7 @@ func TestLoggingDefaults(t *testing.T) {
 // TestConfigStructure tests the Config struct
 func TestConfigStructure(t *testing.T) {
 	// Arrange
-	libroot.SetDirForTest("/media/audiobooks")
+	libroot.SetForTest(t, "/media/audiobooks")
 	config := Config{
 		DatabasePath:         "/data/audiobooks.db",
 		DatabaseType:         "pebble",
@@ -247,7 +247,7 @@ func TestResetToDefaults(t *testing.T) {
 	originalDatabasePath := AppConfig.DatabasePath
 	originalPlaylistDir := AppConfig.PlaylistDir
 
-	libroot.SetDirForTest("/custom/root")
+	libroot.SetForTest(t, "/custom/root")
 	AppConfig.DatabasePath = "/custom/db"
 	AppConfig.PlaylistDir = "/custom/playlists"
 	AppConfig.DatabaseType = "sqlite"
@@ -335,7 +335,7 @@ func TestResetToDefaults(t *testing.T) {
 	}
 
 	// Restore original values
-	libroot.SetDirForTest(originalRootDir)
+	libroot.SetForTest(t, originalRootDir)
 	AppConfig.DatabasePath = originalDatabasePath
 	AppConfig.PlaylistDir = originalPlaylistDir
 }
@@ -365,7 +365,7 @@ func TestAppConfigRace_MutateSnapshot(t *testing.T) {
 			defer wg.Done()
 			for range iters {
 				Mutate(func(c *Config) {
-					libroot.SetDirForTest("/race/test/path")
+					libroot.SetForTest(t, "/race/test/path")
 					c.SetupComplete = libroot.Dir() != ""
 				})
 			}
@@ -462,4 +462,3 @@ func TestFactoryDefaults_AutoUpdateDefaults(t *testing.T) {
 	assert.Equal(t, 2, snap.AutoUpdate.WindowStart)
 	assert.Equal(t, 5, snap.AutoUpdate.WindowEnd)
 }
-

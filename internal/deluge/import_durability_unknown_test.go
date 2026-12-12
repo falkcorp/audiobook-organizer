@@ -51,7 +51,7 @@ func TestImportToLibrary_DurabilityUnknownSkipsMoveStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	cfg := &config.Config{DelugeMoveEnabled: true}
 	store := &durUnknownDelugStore{}
 	bf := &database.BookFile{ID: "id-du", FilePath: src, DelugeHash: "abc123"}

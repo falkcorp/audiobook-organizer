@@ -77,7 +77,7 @@ func TestOrganizeFailure_CreateVersionFailureIsRecorded(t *testing.T) {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(rootDir)
+		libroot.SetForTest(t, rootDir)
 		c.FolderNamingPattern = "{author}"
 		c.FileNamingPattern = "{title}"
 		c.OrganizationStrategy = "copy"

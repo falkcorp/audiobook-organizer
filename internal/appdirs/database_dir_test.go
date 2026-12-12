@@ -20,7 +20,7 @@ import (
 // `.appdata` was kept out of library walks purely by its leading dot.
 func TestFromConfig_ExcludesProductionsRealLayout(t *testing.T) {
 	const root = "/mnt/bigdata/books/audiobook-organizer"
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	cfg := config.Config{
 		DatabasePath: root + "/.appdata/audiobooks.pebble",
 	}
@@ -55,7 +55,7 @@ func TestFromConfig_ExcludesProductionsRealLayout(t *testing.T) {
 // reach, and the one Settings > Paths now makes reachable by typing.
 func TestFromConfig_ProtectsADatabasePathWithNoDot(t *testing.T) {
 	const root = "/mnt/bigdata/books/audiobook-organizer"
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	cfg := config.Config{
 		DatabasePath: root + "/appdata/audiobooks.pebble", // no dot
 	}
@@ -77,7 +77,7 @@ func TestFromConfig_ProtectsADatabasePathWithNoDot(t *testing.T) {
 // and it must not turn into a "." prefix that matches the whole library.
 func TestFromConfig_RelativeDatabasePathExcludesNothing(t *testing.T) {
 	const root = "/srv/books"
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	cfg := config.Config{DatabasePath: "audiobooks.pebble"}
 
 	app := FromConfig(&cfg)
@@ -108,7 +108,7 @@ func TestFromConfig_ClearedConfigIsZero(t *testing.T) {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 
-	libroot.SetDirForTest(root)
+	libroot.SetForTest(t, root)
 	config.ReplaceForTest(config.Config{})
 	if got := Current(); got != (pathutil.AppDirs{}) {
 		t.Fatalf("a fully cleared config must give the zero AppDirs; got %+v", got)
@@ -122,7 +122,7 @@ func TestFromConfig_ClearedConfigIsZero(t *testing.T) {
 		"DatabasePath":       func(c *config.Config) { c.DatabasePath = root + "/.appdata/db.pebble" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			libroot.SetDirForTest(root)
+			libroot.SetForTest(t, root)
 			config.ReplaceForTest(config.Config{})
 			config.SetForTest(mutate)
 			if got := Current(); got == (pathutil.AppDirs{}) {

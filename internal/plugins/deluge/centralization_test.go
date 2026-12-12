@@ -348,8 +348,8 @@ func TestRunCentralization_StaticProtectedSourceNotCopied(t *testing.T) {
 	}
 	origRoot, origProt := libroot.Dir(), libroot.ProtectedPathList()
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetProtectedPathListForTest([]string{srcDir})
-		libroot.SetDirForTest(root)
+		libroot.SetProtectedPathsForTest(t, []string{srcDir}...)
+		libroot.SetForTest(t, root)
 	})
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) { libroot.SetProtectedPathListForTest(origProt); libroot.SetDirForTest(origRoot) })

@@ -30,7 +30,7 @@ func TestHandleDiscoveryImport_SourceIsDestination_ReportedSkippedNotImported(t 
 
 	origRoot, origMove := libroot.Dir(), config.Get().DelugeMoveEnabled
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(root)
+		libroot.SetForTest(t, root)
 		c.DelugeMoveEnabled = false
 	})
 	t.Cleanup(func() {

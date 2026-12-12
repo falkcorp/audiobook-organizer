@@ -313,7 +313,7 @@ func fileWorkHarness(t *testing.T, rootDir string, autoRename, autoTags bool, fi
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	config.SetForTest(func(c *config.Config) {
-		libroot.SetDirForTest(rootDir)
+		libroot.SetForTest(t, rootDir)
 		c.AutoRenameOnApply = autoRename
 		c.AutoWriteTagsOnApply = autoTags
 	})
