@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -674,11 +675,17 @@ func (s *Server) OpRegistry() *opsregistry.Registry {
 	return s.opRegistry
 }
 
-// publishEvent publishes a lifecycle event to the plugin event bus.
-func (s *Server) publishEvent(ctx context.Context, event plugin.Event) {
-	if s.eventBus != nil {
-		s.eventBus.Publish(ctx, event)
+// booksEvents is books' publisher seam (topics.Publisher) for every handler that
+// announces a book event. Until the F7-09 flip it is the plugin event bus, which
+// rebuilds each event as HEAD sent it (internal/plugin/books_publisher.go); at
+// the flip it becomes books' publisher over Deps.Events and Deps.Notify. A
+// server without a bus gets a nil interface, never a boxed nil *EventBus, so
+// the handlers' nil checks stay honest.
+func (s *Server) booksEvents() topics.Publisher {
+	if s.eventBus == nil {
+		return nil
 	}
+	return s.eventBus
 }
 
 // opRegistryRunStateGate enforces the invariant that a Pebble-backed server's

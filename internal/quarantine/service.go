@@ -19,10 +19,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 )
 
 // Path-history change types. changeQuarantine / changeUnquarantine record the
@@ -84,11 +84,11 @@ type Store interface {
 type QuarantineService struct {
 	store  Store
 	cfg    *config.Config
-	events plugin.EventPublisher
+	events topics.Publisher
 }
 
 // NewQuarantineService creates a QuarantineService with the given dependencies.
-func NewQuarantineService(store Store, cfg *config.Config, events plugin.EventPublisher) *QuarantineService {
+func NewQuarantineService(store Store, cfg *config.Config, events topics.Publisher) *QuarantineService {
 	return &QuarantineService{store: store, cfg: cfg, events: events}
 }
 
@@ -257,14 +257,15 @@ func (qs *QuarantineService) QuarantineBook(bookID, reason string) error {
 		"filesRepointed", rl.repointed,
 		"reason", logger.SanitizeLogValue(reason))
 
-	qs.events.Publish(context.Background(), plugin.NewEvent(plugin.EventBookQuarantined, bookID, map[string]any{
-		"title":          book.Title,
-		"author":         author,
-		"file_path":      dest,
-		"original_path":  from,
-		"reason":         reason,
-		"quarantined_at": now.Format(time.RFC3339),
-	}))
+	qs.events.BookQuarantined(context.Background(), topics.BookQuarantinedV1{
+		BookID:        bookID,
+		Title:         book.Title,
+		Author:        author,
+		FilePath:      dest,
+		OriginalPath:  from,
+		Reason:        reason,
+		QuarantinedAt: now.Format(time.RFC3339),
+	})
 
 	return nil
 }
@@ -397,10 +398,11 @@ func (qs *QuarantineService) UnquarantineBook(bookID string) error {
 		"origPath", logger.SanitizeLogValue(origPath),
 		"filesRepointed", rl.repointed)
 
-	qs.events.Publish(context.Background(), plugin.NewEvent(plugin.EventBookUnquarantined, bookID, map[string]any{
-		"file_path":       origPath,
-		"quarantine_path": from,
-	}))
+	qs.events.BookUnquarantined(context.Background(), topics.BookUnquarantinedV1{
+		BookID:         bookID,
+		FilePath:       origPath,
+		QuarantinePath: from,
+	})
 
 	return nil
 }
