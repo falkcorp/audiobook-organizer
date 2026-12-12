@@ -703,23 +703,22 @@ func TestCollidingNamespacesStillRedirect_VersionedLookalikes(t *testing.T) {
 	assert.Equal(t, "/api/v1/audiobooks", w.Header().Get("Location"))
 }
 
-// goldenRoutes compares lines with testdata/<name> below its four-line
-// version header; UPDATE_GOLDEN=1 rewrites the body and keeps the header
-// (bump its version by hand), or writes a fresh one with guid.
+// goldenRoutes compares lines with testdata/<name> below its two-line
+// file header; UPDATE_GOLDEN=1 rewrites the body and keeps the header, or
+// writes a fresh one with guid.
 func goldenRoutes(t *testing.T, name, guid string, lines []string) {
 	t.Helper()
 	path := filepath.Join("testdata", name)
 	body := strings.Join(lines, "\n") + "\n"
 	split := func(b string) (header, rest string) {
-		parts := strings.SplitAfterN(b, "\n", 5)
-		if len(parts) == 5 && strings.HasPrefix(parts[0], "# file: ") && strings.HasPrefix(parts[3], "# last-edited: ") {
-			return strings.Join(parts[:4], ""), parts[4]
+		parts := strings.SplitAfterN(b, "\n", 3)
+		if len(parts) == 3 && strings.HasPrefix(parts[0], "# file: ") && strings.HasPrefix(parts[1], "# guid: ") {
+			return strings.Join(parts[:2], ""), parts[2]
 		}
 		return "", b
 	}
 	if os.Getenv("UPDATE_GOLDEN") == "1" {
-		header := "# file: internal/server/testdata/" + name + "\n# version: 1.0.0\n# guid: " + guid + "\n# last-edited: " +
-			time.Now().Format(time.DateOnly) + "\n"
+		header := "# file: internal/server/testdata/" + name + "\n# guid: " + guid + "\n"
 		if old, err := os.ReadFile(path); err == nil {
 			if h, _ := split(string(old)); h != "" {
 				header = h
@@ -730,7 +729,7 @@ func goldenRoutes(t *testing.T, name, guid string, lines []string) {
 	want, err := os.ReadFile(path)
 	require.NoError(t, err, "missing golden; regenerate with UPDATE_GOLDEN=1 and review it")
 	header, rest := split(string(want))
-	require.NotEmpty(t, header, "%s has no version header", path)
+	require.NotEmpty(t, header, "%s has no file header", path)
 	assert.Equal(t, rest, body, "%s changed: review the difference and regenerate with UPDATE_GOLDEN=1", path)
 }
 

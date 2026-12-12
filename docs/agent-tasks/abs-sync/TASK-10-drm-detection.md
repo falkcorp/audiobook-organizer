@@ -172,9 +172,7 @@ function and proves it doesn't misclassify the real, DRM-free fixtures already c
 6. Add a changelog fragment at `changelog.d/20260730_061000_abs-sync-drm-detection.md`:
    ```markdown
    <!-- file: changelog.d/20260730_061000_abs-sync-drm-detection.md -->
-   <!-- version: 1.0.0 -->
    <!-- guid: <run: uuidgen | tr '[:upper:]' '[:lower:]'> -->
-   <!-- last-edited: 2026-07-30 -->
 
    ### Added
 

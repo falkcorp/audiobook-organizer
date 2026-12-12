@@ -12,9 +12,8 @@ document, between marker comments, and nothing else:
   * "History": one row per night, newest first (a rerun on the same date
     replaces that date's row; rows past --keep fall off, git keeps them).
 
-The document's file header is left alone: headers are bumped once per release
-by scripts/bump_release_headers.py, never by a nightly fold (CLAUDE.md, File
-headers). An identical rerun leaves the file untouched and the workflow opens
+The document's file header is left alone (CLAUDE.md, File headers: `file` and
+`guid` only). An identical rerun leaves the file untouched and the workflow opens
 no PR. Exit 0 either way; the number of changes is printed.
 
 A root-side file: cutover step 6 drops it with the nightly job (12 §12.8.2).

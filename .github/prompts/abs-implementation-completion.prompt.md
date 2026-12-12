@@ -141,8 +141,8 @@ silently build them and do not silently skip them.
 - **Verify every test by watching it go red.** Break the thing it guards, confirm the failure
   names the right cause, restore. A green test you have never seen fail is not evidence.
 - **Fragments:** add a `changelog.d/` entry per PR; new tasks go in `todo.d/`. Both are
-  **headerless** — no `file`/`version`/`guid`/`last-edited`. Every other file needs the header;
-  new files start at 1.0.0 and existing headers are NOT bumped (that happens once per release).
+  **headerless** — no `file`/`guid`. Every other file needs the `file`/`guid` header (no
+  `version` or `last-edited` line).
 
 ### Traps this codebase has actually sprung
 

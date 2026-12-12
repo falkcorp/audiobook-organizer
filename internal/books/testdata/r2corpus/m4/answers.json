@@ -1,9 +1,7 @@
 {
   "_header": {
     "file": "internal/books/testdata/r2corpus/m4/answers.json",
-    "guid": "4c8d1e72-a05b-4f36-b9d4-7e2f60a1c853",
-    "last-edited": "2026-12-06",
-    "version": "1.1.0"
+    "guid": "4c8d1e72-a05b-4f36-b9d4-7e2f60a1c853"
   },
   "activity_stage1": {
     "distinct_references_after": 15,

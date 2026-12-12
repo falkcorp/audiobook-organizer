@@ -40,7 +40,7 @@ Note the naming difference from executive summaries: status reports do
 Based on `docs/archive/2026-07-consolidation/status/2026-07-02-local-cutover-and-matching.md` as the
 reference example:
 
-1. **Header block**: the standard 4-line file header.
+1. **Header block**: the standard two-line file header (`file`, `guid`).
 2. **`## TL;DR`**: a short paragraph covering what happened, why, and what's
    left — enough for someone to understand the session's shape without
    reading further.

@@ -183,9 +183,7 @@ chapter's ID, not "absent".
 7. Add a changelog fragment at `changelog.d/20260730_060600_abs-sync-chapter-persistence.md`:
    ```markdown
    <!-- file: changelog.d/20260730_060600_abs-sync-chapter-persistence.md -->
-   <!-- version: 1.0.0 -->
    <!-- guid: <run: uuidgen | tr '[:upper:]' '[:lower:]'> -->
-   <!-- last-edited: 2026-07-30 -->
 
    ### Added
 

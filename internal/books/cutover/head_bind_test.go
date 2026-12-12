@@ -164,7 +164,7 @@ func TestHeadDefaultsFile(t *testing.T) {
 	if err := json.Unmarshal(data, &defaults); err != nil {
 		t.Fatalf("head_defaults.json: %v", err)
 	}
-	delete(defaults, "_header") // the file's version header, not a default
+	delete(defaults, "_header") // the file's header, not a default
 	if len(defaults) != 272 {
 		t.Fatalf("defaults = %d keys, recorded 272", len(defaults))
 	}

@@ -46,8 +46,8 @@ tests, and documentation." tools: ['vscode', 'read', 'search', 'edit',
 - Never drop error handling, validation, or security checks without replacement.
 - Do not discard test cases; merge and adapt them to the unified behavior.
 - Avoid blind "theirs/ours" resolutions unless identical intent and lower risk.
-- On a file-header `version:`/`last-edited:` conflict, take the base (main) side:
-  headers are bumped only at release, never in a PR. Keep other metadata in
+- File headers carry only `file:` and `guid:`; if either side still has a
+  `version:` or `last-edited:` line, drop it. Keep other metadata in
   docs/configs; merge changelog entries chronologically.
 - If unsure, leave a clear TODO with context instead of guessing.
 

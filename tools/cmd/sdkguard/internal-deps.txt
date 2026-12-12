@@ -8,8 +8,6 @@
 # closure differs from this list in either direction. Regenerating it is
 # the correct fix for legitimate dependency growth -- the point is that the
 # growth shows up as a diff here, in code review, rather than silently.
-#
-# Leave the version line alone: headers are bumped only at release.
 
 github.com/falkcorp/audiobook-organizer/internal/audioutil
 github.com/falkcorp/audiobook-organizer/internal/auth

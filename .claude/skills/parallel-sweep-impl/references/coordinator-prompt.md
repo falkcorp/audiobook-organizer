@@ -134,7 +134,7 @@ After each merge, for every still-unmerged sibling:
 When `state.is_complete()` returns True (all tasks `merged` or `failed`):
 
 1. Update CHANGELOG.md and TODO.md with one consolidated entry summarizing the sweep — what shipped, what failed, link to the run's state file. Prepend to existing content; never replace.
-2. Leave the version headers on CHANGELOG.md and TODO.md alone (headers are bumped only at release).
+2. Leave the file headers on CHANGELOG.md and TODO.md alone (they carry only `file` and `guid`).
 3. Commit on a branch like `chore/parallel-sweep-{{RUN_ID}}-summary`, push, open PR, merge.
 4. `state.set_status("complete")`.
 5. Clean up worktrees: for each merged task's worktree, `git worktree remove --force <path>` + `git branch -D <branch>`.

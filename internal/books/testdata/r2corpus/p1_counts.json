@@ -1,9 +1,7 @@
 {
   "_header": {
     "file": "internal/books/testdata/r2corpus/p1_counts.json",
-    "version": "1.0.0",
-    "guid": "7ffe5228-7abc-4291-8654-c42508513e27",
-    "last-edited": "2026-11-10"
+    "guid": "7ffe5228-7abc-4291-8654-c42508513e27"
   },
   "source": "OWNER-04 P1",
   "recorded": "2026-11-10",
