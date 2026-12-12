@@ -187,6 +187,15 @@ type Options struct {
 
 	Logger *slog.Logger
 	Now    func() time.Time
+	// CommitRegion, when set, is entered around each WriteRuns commit and
+	// its exit called once the commit returns: the crash-matrix kit's
+	// labelled region for the executor's run writes (the kernel passes
+	// bootseam.RegionOf over the boot's seams, LabelRunWrite). The executor
+	// and the scheduler start at Run step (5), before readiness, so a fire
+	// that lands then (an OnStart schedule's run, its claim and finish) is a
+	// boot write the writer table must name (06 §6.5.1). nil, and so no
+	// region, in every production boot.
+	CommitRegion func() (exit func())
 	// Getenv and ExtendTimeout are the systemd seam of shutdown (5T.4
 	// step 4); nil: os.Getenv and sdnotify.ExtendTimeout.
 	Getenv        func(string) string
