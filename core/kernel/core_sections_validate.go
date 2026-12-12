@@ -88,6 +88,16 @@ func (s storageSettings) Validate() error {
 	return validateSchedules("core.storage.schedules", s.Schedules)
 }
 
+// Validate implements config.Validator (core.index): a term-searcher cap below
+// one would refuse every search (and the engine reads zero as its own default,
+// which would hide a mistyped value).
+func (s indexSettings) Validate() error {
+	if s.MaxTermSearchers < 1 {
+		return &config.FieldError{Path: "core.index.max_term_searchers", Err: fmt.Errorf("must be at least 1, got %d", s.MaxTermSearchers)}
+	}
+	return nil
+}
+
 // Validate implements config.Validator (core.tasks.schedules).
 func (s tasksSettings) Validate() error {
 	return validateSchedules("core.tasks.schedules", s.Schedules)
