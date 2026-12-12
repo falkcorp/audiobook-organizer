@@ -32,7 +32,7 @@ func (s *shade) UnmarshalText(b []byte) error {
 // cowl has a text form only through its pointer, which encoding/json uses only
 // for an addressable value: its shape depends on the caller, so it is left to
 // jsonschema-go (an object).
-type cowl struct{ n int }
+type cowl struct{ _ int }
 
 func (c *cowl) MarshalText() ([]byte, error) { return []byte("cowl"), nil }
 

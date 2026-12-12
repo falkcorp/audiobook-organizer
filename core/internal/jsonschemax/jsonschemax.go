@@ -22,6 +22,7 @@ import (
 	"encoding"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"time"
 
@@ -149,11 +150,7 @@ func withTextTypes(t reflect.Type, o Overrides) Overrides {
 		return o
 	}
 	out := make(Overrides, len(o)+len(add))
-	for k, v := range o {
-		out[k] = v
-	}
-	for k, v := range add {
-		out[k] = v
-	}
+	maps.Copy(out, o)
+	maps.Copy(out, add)
 	return out
 }
