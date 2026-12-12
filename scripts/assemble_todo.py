@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import argparse
 import configparser
-import datetime
 import re
 import subprocess
 import sys
@@ -47,16 +46,8 @@ CONFIG_FILE = Path("todo.d/todo.ini")
 # scriv treats a fully-commented changelog fragment.
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
-VERSION_HEADER = re.compile(
-    r"^(<!--\s*version:\s*)(\d+)\.(\d+)\.(\d+)(\s*-->)$",
-    re.M,
-)
-LAST_EDITED_HEADER = re.compile(
-    r"^(<!--\s*last-edited:\s*)(\S+)(\s*-->)$",
-    re.M,
-)
-
-# The four header kinds mandated by the org-wide file-header rule. Fragments are
+# The file-header kinds (file and guid, plus the retired version and last-edited,
+# still stripped if a fragment carries them). Fragments are
 # exempt from that rule (todo.d/README.md), but the exemption used to live only
 # in prose — and prose does not survive contact with a contributor, human or
 # agent, who is following the *global* rule that says every Markdown file needs
@@ -152,42 +143,6 @@ def fragment_body(path: Path) -> str:
     return text.strip("\n")
 
 
-def bump_header(text: str, today: str) -> str:
-    """Bump the output file's patch version and refresh ``last-edited``.
-
-    The collect commit is a real modification of the output file, so the
-    assembler maintains its header rather than leaving CI to complain about a
-    stale one.
-
-    Best-effort by design: each header line is updated only if present. Adding
-    tasks is the job, and header upkeep must never be the reason a scheduled
-    collect fails — repos that adopt this system carry heterogeneous headers,
-    and plenty have a `version:` line but no `last-edited:` (or neither). A
-    missing line is reported as a warning and the collect proceeds.
-    """
-
-    def _bump(match: re.Match[str]) -> str:
-        major, minor, patch = (
-            match.group(2),
-            match.group(3),
-            int(match.group(4)),
-        )
-        return f"{match.group(1)}{major}.{minor}.{patch + 1}{match.group(5)}"
-
-    text, count = VERSION_HEADER.subn(_bump, text, count=1)
-    if not count:
-        print("warning: no '<!-- version: X.Y.Z -->' header to bump.")
-
-    text, count = LAST_EDITED_HEADER.subn(
-        lambda m: f"{m.group(1)}{today}{m.group(3)}",
-        text,
-        count=1,
-    )
-    if not count:
-        print("warning: no '<!-- last-edited: ... -->' header to refresh.")
-    return text
-
-
 def insert_at_marker(text: str, marker: str, addition: str) -> str:
     """Insert ``addition`` directly below the marker line.
 
@@ -266,7 +221,7 @@ def main() -> int:
             print(
                 f"\n{len(leaks)} leaked fragment header line(s) in {output_file}.\n"
                 "Fragment bodies are folded in verbatim, so a fragment must not carry a\n"
-                "file/version/guid/last-edited header — see todo.d/README.md. Delete the\n"
+                "file/guid header — see todo.d/README.md. Delete the\n"
                 "offending lines; scripts/assemble_todo.py strips them on future collects.",
             )
         return 1 if leaks else 0
@@ -296,9 +251,6 @@ def main() -> int:
             marker,
             "\n\n".join(contributed),
         )
-        if config.getboolean("bump_version", fallback=True):
-            today = datetime.date.today().isoformat()
-            text = bump_header(text, today)
 
         if args.dry_run:
             sys.stdout.write(text)

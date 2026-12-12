@@ -50,7 +50,6 @@ Create a new migration in `internal/database/migrations.go` following the establ
    },
    ```
 
-4. **Update the file version header** at the top of migrations.go
 
 ## Rules
 

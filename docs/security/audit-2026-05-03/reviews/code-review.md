@@ -216,7 +216,6 @@ Independent review of security audit documentation deliverables for PR #687. Spo
 <!-- file: path/to/file.md -->
 <!-- version: X.Y.Z -->
 <!-- guid: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx -->
-<!-- last-edited: YYYY-MM-DD -->
 ```
 
 **Files Checked:**

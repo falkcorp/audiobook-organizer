@@ -364,9 +364,7 @@ once that code exists (out of scope to write here, since the code it would test 
 7. Add a changelog fragment at `changelog.d/20260730_060700_abs-sync-scanner-chapter-hook.md`:
    ```markdown
    <!-- file: changelog.d/20260730_060700_abs-sync-scanner-chapter-hook.md -->
-   <!-- version: 1.0.0 -->
    <!-- guid: <run: uuidgen | tr '[:upper:]' '[:lower:]'> -->
-   <!-- last-edited: 2026-07-30 -->
 
    ### Added
 

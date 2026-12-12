@@ -53,9 +53,7 @@ def render(task_id: str, slug: str, title: str, prereqs: list[str], body: str) -
     branch = f"feat/dedup-pipeline-{task_id.lower()}-{slug}"
     label = f"task:PIPE-{task_id}"
     return f"""<!-- file: {file_rel} -->
-<!-- version: 1.0.0 -->
 <!-- guid: {fresh} -->
-<!-- last-edited: {DATE} -->
 
 # BOT TASK: {title}
 
@@ -120,9 +118,7 @@ and `fingerprint_match_log`. See spec §3.2 for column rationale.
 
 ```go
 // file: internal/books/store/fingerprint_db.go
-// version: 1.0.0
 // guid: <fresh-uuid>
-// last-edited: 2026-05-02
 
 package database
 
@@ -206,7 +202,6 @@ func migrateFingerprintDB(db *sql.DB) error {
 
 ```go
 // file: internal/books/store/fingerprint_db_test.go
-// version: 1.0.0
 // guid: <fresh-uuid>
 
 package database
@@ -294,9 +289,7 @@ and be unblocked as soon as P0-02 merges.
 
 ```go
 // file: internal/books/store/fingerprint_store.go
-// version: 1.0.0
 // guid: <fresh-uuid>
-// last-edited: 2026-05-02
 
 package database
 
@@ -410,9 +403,7 @@ on base64-decoded segments — already implemented for `internal/fingerprint`,
 
 ```go
 // file: internal/books/store/fingerprint_store_sqlite.go
-// version: 1.0.0
 // guid: <fresh-uuid>
-// last-edited: 2026-05-02
 
 package database
 
@@ -620,7 +611,6 @@ func scanFingerprintRows(rows *sql.Rows) ([]FingerprintRecord, error) {
 
 ```go
 // file: internal/books/store/fingerprint_store_sqlite_test.go
-// version: 1.0.0
 // guid: <fresh-uuid>
 
 package database
@@ -730,7 +720,6 @@ safe to run twice.
 
 ```go
 // file: internal/dedup/signals/kind.go
-// version: 1.0.0
 // guid: <fresh-uuid>
 
 package signals
@@ -778,7 +767,6 @@ func Weight(k Kind) float64 {
 
 ```go
 // file: internal/dedup/signals/store.go
-// version: 1.0.0
 // guid: <fresh-uuid>
 
 package signals
@@ -847,7 +835,6 @@ func (s *Store) DeleteForBook(bookID string) error {
 
 ```go
 // file: internal/dedup/signals/store_test.go
-// version: 1.0.0
 // guid: <fresh-uuid>
 
 package signals

@@ -1363,7 +1363,7 @@ class FilesAndCheckTest(unittest.TestCase):
             rec.write_json(pathlib.Path(tmp) / "verdicts.json", doc)
             head = json.loads((pathlib.Path(tmp) / "verdicts.json").read_text())["_header"]
         self.assertEqual(head["file"], "internal/books/rbacreach/verdicts.json")
-        self.assertEqual(set(head), {"file", "version", "guid", "last-edited"})
+        self.assertEqual(set(head), {"file", "guid"})
 
 
 class ProvenanceTest(unittest.TestCase):

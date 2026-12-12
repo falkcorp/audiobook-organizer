@@ -15,7 +15,7 @@ Invoke the `project-context` skill first.
 ## Repo documentation rules (from CLAUDE.md)
 
 - `CHANGELOG.md` is assembled by `scriv` from `changelog.d/` fragments; new `TODO.md` tasks come from `todo.d/` fragments. Never hand-edit either; propose a fragment.
-- Fragments are HEADERLESS. Every other file (Go, Markdown, YAML, JSON, HTML, shell) carries a `file/version/guid/last-edited` header. New files start at 1.0.0; do not bump existing headers (that happens once per release).
+- Fragments are HEADERLESS. Every other file (Go, Markdown, YAML, JSON, HTML, shell) carries a `file`/`guid` header, with no `version` or `last-edited` line.
 - Executive summaries (`docs/executive-summaries/`, criteria in `docs/process/executive-summaries.md`) are plain-language and go in the SAME PR as the change when the criteria are met.
 - Docs are low priority for the owner: fix drift that misleads agents; do not spawn doc-only PR rounds.
 

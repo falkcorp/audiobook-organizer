@@ -6,10 +6,9 @@
 Org-wide coding standards (file headers, Go/TS rules, commit format) are at
 **https://github.com/falkcorp/.github** and apply automatically to this repo.
 
-**Exception — file headers:** this repo bumps file-header `version:`/`last-edited:`
-lines only at release (`scripts/bump_release_headers.py`), never in a normal PR. New
-files still get a full header at 1.0.0. See CLAUDE.md, "File Headers — Bump Only At
-Release".
+**Exception — file headers:** headers here carry `file:` and `guid:` only. No
+`version:` or `last-edited:` line in any file; git history is the version record. See
+CLAUDE.md, "File Headers — `file` and `guid` Only".
 
 This file contains audiobook-organizer-specific additions only.
 For full project context see **CLAUDE.md** at the repo root.

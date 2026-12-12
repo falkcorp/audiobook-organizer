@@ -451,11 +451,6 @@ def check_written(store: str, want: list[str], got: dict[str, Any]) -> None:
         raise w.CorpusError(f"{store}: the program wrote {list(got)}, CASES says {want}")
 
 
-def bump_patch(version: str) -> str:
-    major, minor, patch = (int(x) for x in version.split("."))
-    return f"{major}.{minor}.{patch + 1}"
-
-
 def changed_answers(stage1_dir: pathlib.Path, overlay_dir: pathlib.Path) -> dict[str, bool]:
     """Which overlay answers differ from stage 1's (exchanges compared, normalized by the recorder)."""
     out = {}
@@ -576,19 +571,9 @@ def build(args: argparse.Namespace) -> int:
                 }
                 for name in changed
             ]
-    header = dict(manifest["_header"])
-    header["version"] = bump_patch(header["version"])
-    header["last-edited"] = _today()
-    manifest["_header"] = header
     w.write_manifest(manifest, w.MANIFEST_PATH)
     print(f"wrote {len(manifest['overlay'])} overlay and {len(manifest['blockers'])} blocker cases")
     return 0
-
-
-def _today() -> str:
-    import datetime as _dt
-
-    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -368,7 +368,7 @@ func describe(v any) string {
 // shape resolves to its tag, and a file with no tag line or two fails.
 func TestPrefreezeTagResolver(t *testing.T) {
 	script := filepath.Join(r2RepoRoot(t), "scripts", "ci", "fetch_prefreeze_binary.sh")
-	header := "# file: ci/prefreeze_release.txt\n# version: 1.0.0\n# guid: 00000000-0000-4000-8000-000000000000\n# last-edited: 2026-11-10\n"
+	header := "# file: ci/prefreeze_release.txt\n# guid: 00000000-0000-4000-8000-000000000000\n"
 	for name, tc := range map[string]struct {
 		body string
 		tag  string // "" = must fail

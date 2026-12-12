@@ -1,9 +1,7 @@
 {
   "_header": {
     "file": "internal/books/cutover/testdata/identity_atoms.json",
-    "version": "1.0.0",
-    "guid": "91f4e46f-1410-4e2f-b183-7db6cb2827a1",
-    "last-edited": "2026-11-12"
+    "guid": "91f4e46f-1410-4e2f-b183-7db6cb2827a1"
   },
   "_about": "05-rbac 6.1: books' atom table as the identity cutover tests run it. internal/books pins books.AtomTable to this file (TestAtomTable_MatchesIdentityCutoverFixture) and internal/books/cutover pins its fixture to it, so a change to the table must change this file and, through it, the fixture.",
   "atoms": [

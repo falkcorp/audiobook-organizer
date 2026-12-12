@@ -86,9 +86,7 @@ FIXTURE_AUDIO = REPO_ROOT / "testdata" / "fixtures"
 
 MANIFEST_HEADER = {
     "file": f"{CORPUS_REL}/manifest.json",
-    "version": "1.0.1",
     "guid": "d808d644-1404-4e9f-b549-f20bbbb939bd",
-    "last-edited": "2026-11-10",
 }
 
 # The release asset 09 §9.3 names: the linux/amd64 binary, not a build at the tag.

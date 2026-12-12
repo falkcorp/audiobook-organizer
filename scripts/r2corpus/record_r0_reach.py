@@ -89,7 +89,6 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import contextlib
-import datetime
 import functools
 import hashlib
 import http.client
@@ -136,7 +135,6 @@ HEADER_GUIDS = {
     "routes.json": "d41a8b7f-2c65-4e93-8f10-6b9e3a7c5d28",
     "verdicts.json": "e92f5c3a-8b17-4d64-a0c9-1f6d7b2e8a43",
 }
-DATA_VERSION = "1.2.0"
 
 RECORDER_UA = "r2corpus-reach/1.0"
 KEY_PREFIX = "r2reach-"
@@ -1092,9 +1090,7 @@ def owner_set_doc(
 def header(name: str) -> dict[str, str]:
     return {
         "file": f"{REACH_REL}/{name}",
-        "version": DATA_VERSION,
         "guid": HEADER_GUIDS[name],
-        "last-edited": datetime.date.today().isoformat(),
     }
 
 

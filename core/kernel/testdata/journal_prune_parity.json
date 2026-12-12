@@ -2,9 +2,7 @@
   "_header": {
     "file": "core/kernel/testdata/journal_prune_parity.json",
     "generated": "go test ./internal/books -run TestJournalPruneParity_HeadGolden -update-journal-prune",
-    "guid": "aa45f737-95e4-4577-a4dc-3033e53b5730",
-    "last-edited": "2026-11-21",
-    "version": "1.0.0"
+    "guid": "aa45f737-95e4-4577-a4dc-3033e53b5730"
   },
   "kind": "core.log.journal.prune",
   "every": "168h0m0s",

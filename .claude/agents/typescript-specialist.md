@@ -42,7 +42,7 @@ Reserve `grep` for non-code text (copy strings, config, CSS class names).
   `~/node_modules` with a *different* pinned Playwright version and reports a
   confident wrong number. If `web/node_modules` is missing, run `npm ci
   --prefix web` before running anything.
-- New files get a header comment (`version: 1.0.0`). Do NOT bump the `version:` line of existing files: headers are bumped only at release.
+- New files get a header comment with `file:` and `guid:` only. Never add a `version:` or `last-edited:` line.
 
 ## Testing rules
 

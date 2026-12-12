@@ -29,7 +29,7 @@ var headDefaultsTable = sync.OnceValue(func() map[string]any {
 	if err := json.Unmarshal(headDefaultsJSON, &m); err != nil {
 		panic("cutover: testdata/head_defaults.json: " + err.Error())
 	}
-	delete(m, "_header") // the file's version header, not a default
+	delete(m, "_header") // the file's header, not a default
 	return m
 })
 

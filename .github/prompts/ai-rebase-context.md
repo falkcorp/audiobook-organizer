@@ -17,8 +17,8 @@ the organization. It focuses on:
 ## Coding Standards
 
 - Follow conventional commit message format: `type(scope): description`
-- Use proper file headers with path, version, and GUID (new files start at
-  1.0.0; existing headers are bumped only at release, never in a PR)
+- Use proper file headers with path and GUID only (no version or last-edited
+  lines)
 - Maintain documentation with every code change
 - Use semantic versioning for all files
 - Follow the centralized coding instructions system in `.github/instructions/`
@@ -51,8 +51,8 @@ repositories.
 When resolving conflicts in file headers, always:
 
 - Keep the correct file path relative to repository root
-- Take the base (main) side's `version:` and `last-edited:` lines; do NOT
-  increment the version (headers are bumped only at release)
+- Drop any `version:` or `last-edited:` line either side still has: headers
+  carry only `file:` and `guid:`
 - Preserve the GUID (never change it)
 - Use the correct comment format for the file type
 

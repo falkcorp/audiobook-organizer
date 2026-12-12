@@ -42,7 +42,6 @@ $ git diff -- internal/database/pebble_activity_store.go
 @@ -1,3 +1,4 @@
 +<TAB>
  // file: internal/database/pebble_activity_store.go
- // version: 1.10.0
 ```
 
 The gate at line 2034 came through **byte-for-byte unchanged**. The whole "mutation"
