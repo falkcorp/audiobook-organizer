@@ -198,10 +198,19 @@ func byASIN(q Query) bool { return q.ASIN != "" }
 
 // limits is HEAD's budget for a provider (providerhttp defaultLimits), with core's
 // Timeout, which is the per-attempt bound after the bucket wait, where HEAD
-// had one (AttemptTimeout: Audnexus 10 s) and HEAD's Timeout otherwise.
+// had one (AttemptTimeout: Audnexus 10 s) and HEAD's Timeout otherwise, and
+// HEAD's bound on searches in flight (headFetchCap).
 func limits(rps float64, burst int, retries int, timeout time.Duration) integrations.Limits {
-	return integrations.Limits{RPS: rps, Burst: burst, MaxRetries: retries, Timeout: timeout}
+	return integrations.Limits{RPS: rps, Burst: burst, MaxRetries: retries, Timeout: timeout, MaxConcurrent: headFetchCap}
 }
+
+// headFetchCap is HEAD's default bound on live searches in flight to one
+// source (metafetch.DefaultPerProviderFetchCap, used when a source's
+// rate_limit.max_concurrent is unset). Core reads a zero MaxConcurrent as no
+// bound, so without it every source would be unbounded after the flip; an
+// instance's own Limits.MaxConcurrent (M6 carries HEAD's value) overrides it.
+// TestLimits_MaxConcurrentIsHEADsDefault pins it to metafetch's.
+const headFetchCap = 2
 
 // sources is the six adapters in HEAD's default priority order (config.go
 // default metadata_sources).

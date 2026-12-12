@@ -941,9 +941,10 @@ a renamed `openai` row pairs with the operator key only when its `auth_ref` name
   capability is dropped and reported with it, since nothing could select by it, and its model is quarantined under
   `setting:config_blob#ai_endpoints.<n>.capability_models.<key>` so the owner can recover it.
 - A metadata source's `rate_limit.max_concurrent` (HEAD's bound on searches in flight in a bulk fetch) is carried by
-  `Limits.MaxConcurrent` (F7-09 D4), which the metadata `Chain` enforces (M3.3, M3.6). M6 still lists it as dropped until
-  the fold step maps it, and the books adapters set HEAD's default of 2 (`DefaultPerProviderFetchCap`) in their
-  `Meta.Limits` at the fold.
+  `Limits.MaxConcurrent` (F7-09 D4), which the metadata `Chain` enforces (M3.3, M3.6). M6 writes a positive value into
+  the instance's `Limits.MaxConcurrent` (zero or below was HEAD's default and is not carried), and the books adapters
+  set HEAD's default of 2 (`DefaultPerProviderFetchCap`) in their `Meta.Limits`, which an instance without its own
+  value inherits.
 
 The step's dry-run mode reports, per kind, the instances it would write, their IDs, the trust it would carry and
 every row it would quarantine (14 E1).
