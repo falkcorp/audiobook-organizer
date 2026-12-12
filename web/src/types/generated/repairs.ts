@@ -3,7 +3,7 @@
 // guid: b3f61a08-47d2-4c95-9e1a-60d8c2e5f7a1
 //
 // Source of truth: internal/repairs/wire.go. Regenerate with `make generate-types`.
-// The header is fixed text from tygo.yaml (no date churn); bump it there.
+// The header is fixed text from tygo.yaml.
 
 //////////
 // source: wire.go
