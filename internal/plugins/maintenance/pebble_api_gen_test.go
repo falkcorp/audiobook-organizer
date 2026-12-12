@@ -21,7 +21,7 @@ import (
 	metric "go.opentelemetry.io/otel/metric"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (804). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (802). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -68,6 +68,7 @@ type pebbleAPI interface {
 	BookNarratorsLinking(narratorIDs map[int]bool) (map[string][]database.BookNarrator, error)
 	BooksByFileHash(hash string) ([]*database.Book, error)
 	BooksChangedSince(gen uint64) ([]string, uint64, bool)
+	BuildMemDB(ctx context.Context) error
 	BulkCreateExternalIDMappings(mappings []database.ExternalIDMapping) error
 	BumpDepRev(sub database.OpSubject) (uint64, error)
 	BumpUserCredentialEpoch(userID string) (*database.User, error)
@@ -92,7 +93,6 @@ type pebbleAPI interface {
 	ClearIdentDirty(bookID string, epoch uint64) (bool, error)
 	ClearIntentV3(id string, seq uint64) (err error)
 	ClearIntroTimeouts(bookID string, fileID string, sourceHash string) (bool, error)
-	ClearSearchIndexDirty(bookID string) error
 	ClearSyncMerge(loserBookID string, winnerBookID string) error
 	ClearSyncRedirect(loserBookID string) (winnerBookID string, cleared bool, err error)
 	ClearUserPositions(userID string, bookID string) error
@@ -116,7 +116,6 @@ type pebbleAPI interface {
 	CountRetiredRowsHeldFor(shellID string) (int, error)
 	CountReviewItems(status string) (int, error)
 	CountRunningByPluginV2(plugin string) (int, error)
-	CountSearchIndexDirty() (int, error)
 	CountSeries() (int, error)
 	CountSoftDeletedBooks(olderThan *time.Time) (int, error)
 	CountTagsForBookIDs(ids map[string]struct{}) (map[string]int, error)
@@ -159,6 +158,7 @@ type pebbleAPI interface {
 	DBCensus(ctx context.Context, opts database.CensusOptions) (_ *database.DBCensus, err error)
 	DataMigrationDone(ctx context.Context, id string) (bool, error)
 	DecideReviewItem(id string, status string, chosenAction string, ifUpdatedAt time.Time) (*database.ReviewItem, error)
+	DeferMemWarmupToBuild()
 	DeleteAuthor(id int) error
 	DeleteAuthorAlias(id int) error
 	DeleteAuthorAliasFromMemDB(id int)
@@ -530,7 +530,6 @@ type pebbleAPI interface {
 	ListRoles() ([]database.Role, error)
 	ListRunEventsV3(id string, limit int) ([]database.Transition, error)
 	ListRunsV3(q database.RunQuery) (database.RunPage, error)
-	ListSearchIndexDirty(limit int) ([]string, error)
 	ListSoftDeletedBooks(limit int, offset int, olderThan *time.Time) ([]database.Book, error)
 	ListSwappingBookVersions() ([]database.BookVersion, error)
 	ListSyncAliasUses(userID string) ([]string, bool, error)
@@ -571,7 +570,6 @@ type pebbleAPI interface {
 	MarkOperationChangesReverted(operationID string, changeIDs []string) error
 	MarkOperationV2ManualRetry(id string) error
 	MarkQuickQueryDirty(id string, reason string)
-	MarkSearchIndexDirty(bookID string) error
 	MarkUserEmailVerified(userID string, email string) (bool, error)
 	MaxFileEventSeq() (uint64, error)
 	MergeBookSegments(bookNumericID int, newSegment *database.BookSegment, supersedeIDs []string) error
