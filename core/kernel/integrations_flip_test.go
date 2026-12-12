@@ -263,7 +263,7 @@ func checkIntegRoutes(t *testing.T, r *httpapi.Router) {
 // the access table with their permissions and no guards.
 func TestDescribeIntegrationRoutes(t *testing.T) {
 	r := newIntegRouter()
-	if err := describeIntegrationRoutes(r); err != nil {
+	if err := describeIntegrationRoutes(r, nil); err != nil {
 		t.Fatal(err)
 	}
 	checkIntegRoutes(t, r)

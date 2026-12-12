@@ -6,6 +6,12 @@
 package module
 
 import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/falkcorp/mediacore/integrations"
+	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
@@ -32,6 +38,14 @@ type Manifest struct {
 	// Until config lands (F3) nothing sets the key, so it is the module's
 	// enablement.
 	DefaultEnabled bool
+
+	// Requires lists the integration kinds the module needs at runtime (06
+	// §6.4.2). A Required entry fails boot when no instance of its kind is
+	// configured (ProblemCapabilityMissing, with Why); Required=false entries
+	// only drive the settings UI and health text. P1 checks each entry's shape
+	// (RequirementProblems). Dark until F7-09's flip: no boot phase counts
+	// instances against it yet, and no in-tree manifest sets it.
+	Requires []CapabilityRequirement
 
 	// RBAC declarations, types owned by 05-rbac §3.2: permissions in this
 	// module's namespace (each with its DefaultGrants into core seed roles
@@ -174,6 +188,13 @@ type Manifest struct {
 	// DeleteLibraryFiles. A ResetStore reset runs no hook.
 	ResetHook *storage.ResetHook
 
+	// Library declares the library-root roles the module needs (05-library).
+	// An unmet requirement is a setup task in the UI, never a boot failure (a
+	// fresh install has no roots). P1 checks each entry's shape
+	// (RequirementProblems). Dark until F7-09's flip: the library Manager does
+	// not read it yet, and no in-tree manifest sets it.
+	Library []library.RoleRequirement
+
 	// AppConfig makes the module the App's own configuration surface: only a
 	// module that declares it receives Deps.Config (the layered store's reads,
 	// its one Apply and an OnCommit hook) and, through it, the secrets the
@@ -229,4 +250,65 @@ type UIDescriptor struct {
 
 	// There is no redirect list (D13, D10): a module declares no former page
 	// URLs (07 §7.19 step 5).
+}
+
+// CapabilityRequirement names an integration kind the module uses (06 §6.4.2,
+// Manifest.Requires).
+type CapabilityRequirement struct {
+	Kind     integrations.Kind // "download", "metadata", "ai", "notify"; "indexer" once built (05-metadata M1)
+	Required bool              // true: boot fails when no instance of this kind is configured
+	Why      string            // shown in settings and in the boot error
+}
+
+// ErrBadCapabilityRequirement is wrapped by every CapabilityRequirement.Validate
+// failure.
+var ErrBadCapabilityRequirement = errors.New("module: invalid capability requirement")
+
+// Validate reports why c cannot be a Manifest.Requires entry: a kind outside
+// integrations.Kinds, or no Why for the settings page and the boot error to show.
+func (c CapabilityRequirement) Validate() error {
+	switch {
+	case !c.Kind.Valid():
+		return fmt.Errorf("%w: kind %q is not one of %v", ErrBadCapabilityRequirement, c.Kind, integrations.Kinds())
+	case strings.TrimSpace(c.Why) == "":
+		return fmt.Errorf("%w: %s needs a Why, the text the settings page and the boot error show", ErrBadCapabilityRequirement, c.Kind)
+	}
+	return nil
+}
+
+// RequirementProblems is P1's static check of m's Requires and Library (06
+// §6.5.1 P1): every entry is well formed (CapabilityRequirement.Validate,
+// library.RoleRequirement.Validate) and no kind or role is listed twice, since
+// one entry per kind or role is what the boot error and the setup task name.
+// It checks the declaration only; whether an instance or a root exists is the
+// flip's runtime check, not P1's. Each problem is ProblemInvalidRegistration.
+// Kernel-only.
+func RequirementProblems(m Manifest) []Problem {
+	var probs []Problem
+	add := func(format string, args ...any) {
+		probs = append(probs, Problem{Module: m.ID, Kind: ProblemInvalidRegistration, Detail: fmt.Sprintf(format, args...)})
+	}
+	kinds := make(map[integrations.Kind]bool, len(m.Requires))
+	for i, c := range m.Requires {
+		if err := c.Validate(); err != nil {
+			add("Manifest.Requires[%d]: %v", i, err)
+			continue
+		}
+		if kinds[c.Kind] {
+			add("Manifest.Requires[%d]: kind %s is listed twice", i, c.Kind)
+		}
+		kinds[c.Kind] = true
+	}
+	roles := make(map[library.Role]bool, len(m.Library))
+	for i, r := range m.Library {
+		if err := r.Validate(); err != nil {
+			add("Manifest.Library[%d]: %v", i, err)
+			continue
+		}
+		if roles[r.Role] {
+			add("Manifest.Library[%d]: role %s is listed twice", i, r.Role)
+		}
+		roles[r.Role] = true
+	}
+	return probs
 }

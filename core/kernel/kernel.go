@@ -72,6 +72,11 @@ type Config struct {
 	TasksBoot bool
 	// Interim are the late-owner kinds' backends, read only with TasksBoot.
 	Interim InterimBackends
+	// IntegrationLegacyRoutes is app.Options.IntegrationLegacyRoutes: per
+	// integration kind, the app's route that serves a health or test probe
+	// core's integration routes do not answer yet. Read by no boot phase until
+	// F7-09's flip mounts those routes.
+	IntegrationLegacyRoutes IntegrationLegacyRoutes
 	// DiagnosticsRoots are the app's library roots (app.Options), which the
 	// diagnostics bundle and the health route's detail text write as
 	// "<root:NAME>" (diagnostics.PathRoot). Called once when the identity
@@ -683,6 +688,7 @@ func (k *Kernel) catalog(describe bool) error {
 	probs = append(probs, ledgerProblems(k.entries)...)
 	probs = append(probs, dataMigrationProblems(k.entries, k.importers())...)
 	probs = append(probs, settingsProblems(k.entries)...)
+	probs = append(probs, requirementProblems(k.entries)...)
 	probs = append(probs, rewriteProblems(k.entries)...)
 	return joined(probs)
 }

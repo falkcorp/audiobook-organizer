@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +19,9 @@ import (
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/entity"
+	"github.com/falkcorp/mediacore/integrations"
+	"github.com/falkcorp/mediacore/integrations/ai"
+	"github.com/falkcorp/mediacore/integrations/notify"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
@@ -58,6 +63,25 @@ type lateImporters struct {
 	taskImp  tasks.Importer
 	taskRuns runGetter
 	logImp   log.Importer
+	// integ, aiJobs and notif back Importers.Integrations, AIJobs and Notify
+	// (F7): bound by bindIntegrations, which nothing in the boot calls until
+	// F7-09's flip builds them over c/integrations/, c/ai/ and c/notify/ at the
+	// start of P4b; nil = unbound.
+	integ  integrations.Importer
+	aiJobs ai.Importer
+	notif  notify.Importer
+	// passthrough and sec back Importers.PassthroughValues, SecretNames and
+	// SecretValue (F7-09): the config store's operator layer and the secrets
+	// store, bound by bindReads with the other P4b reads; nil = unbound.
+	passthrough func() iter.Seq2[config.Path, config.OperatorValue]
+	secReads    secretReads
+}
+
+// secretReads is the part of *secrets.Store that Importers.SecretNames and
+// SecretValue read.
+type secretReads interface {
+	All(ctx context.Context) iter.Seq2[secrets.Meta, error]
+	Get(ctx context.Context, n secrets.Name) (secrets.Value, secrets.Meta, error)
 }
 
 // valuesFor are the importers module id's Cutover func is handed: the
@@ -74,6 +98,12 @@ func (l *lateImporters) valuesFor(id module.ID) module.Importers {
 		Tasks: lateTasks{l: l, owner: id}, Log: lateLog{l},
 		Legacy: l.legacyReader, AllowKeyRegen: l.allowKeyRegen,
 		OperatorSet: l.operatorSet,
+		AIJobs:      lateAIJobs{l}, Integrations: lateIntegrations{l}, Notify: lateNotify{l},
+		SecretNames: l.secretNames, SecretValue: l.secretValue,
+		PassthroughValues: l.passthroughValues,
+		Lookup: func(p config.Path) (config.KeyState, bool, error) {
+			return l.moduleLookup(id, p)
+		},
 	}
 }
 
@@ -525,4 +555,150 @@ func (g lateLog) Import(ctx context.Context, recs []log.ImportedRecord) error {
 		return module.ErrImporterNotBound
 	}
 	return imp.Import(ctx, recs)
+}
+
+// bindIntegrations points Importers.Integrations, AIJobs and Notify at core's
+// importers (F7). A nil argument leaves that importer unbound. Nothing in the
+// boot calls it until F7-09's flip, so on every boot before it the three
+// forwarders refuse with module.ErrImporterNotBound and no cutover step can
+// stage through them.
+func (l *lateImporters) bindIntegrations(in integrations.Importer, aj ai.Importer, n notify.Importer) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.integ, l.aiJobs, l.notif = in, aj, n
+}
+
+func (l *lateImporters) integrationsImporters() (integrations.Importer, ai.Importer, notify.Importer) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.integ, l.aiJobs, l.notif
+}
+
+// lateIntegrations, lateAIJobs and lateNotify forward to core's F7 importers
+// and refuse with module.ErrImporterNotBound until bindIntegrations ran.
+type lateIntegrations struct{ l *lateImporters }
+
+func (i lateIntegrations) ImportInstance(ctx context.Context, b *storage.Batch, inst integrations.StoredInstance) error {
+	imp, _, _ := i.l.integrationsImporters()
+	if imp == nil {
+		return module.ErrImporterNotBound
+	}
+	return imp.ImportInstance(ctx, b, inst)
+}
+
+type lateAIJobs struct{ l *lateImporters }
+
+func (a lateAIJobs) ImportJob(ctx context.Context, b *storage.Batch, j ai.StoredJob) error {
+	_, imp, _ := a.l.integrationsImporters()
+	if imp == nil {
+		return module.ErrImporterNotBound
+	}
+	return imp.ImportJob(ctx, b, j)
+}
+
+type lateNotify struct{ l *lateImporters }
+
+func (n lateNotify) ImportRule(ctx context.Context, b *storage.Batch, r notify.Rule) error {
+	_, _, imp := n.l.integrationsImporters()
+	if imp == nil {
+		return module.ErrImporterNotBound
+	}
+	return imp.ImportRule(ctx, b, r)
+}
+
+// bindReads points Importers.PassthroughValues at the config store's operator
+// layer and Importers.SecretNames and SecretValue at the secrets store, the
+// same instances the config and secrets importers are bound to. A nil argument
+// leaves that read unbound.
+func (l *lateImporters) bindReads(passthrough func() iter.Seq2[config.Path, config.OperatorValue], sec secretReads) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.passthrough = passthrough
+	if isNil(sec) {
+		sec = nil
+	}
+	l.secReads = sec
+}
+
+// passthroughValues is Importers.PassthroughValues.
+func (l *lateImporters) passthroughValues() (iter.Seq2[config.Path, config.OperatorValue], error) {
+	l.mu.RLock()
+	f := l.passthrough
+	l.mu.RUnlock()
+	if f == nil {
+		return nil, module.ErrImporterNotBound
+	}
+	return f(), nil
+}
+
+// integrationSecretPrefix is the one part of the secrets store the cutover
+// reads: an integration instance's secrets (05-metadata M1.10).
+const integrationSecretPrefix = "integrations."
+
+func (l *lateImporters) secretStore() (secretReads, error) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.secReads == nil {
+		return nil, module.ErrImporterNotBound
+	}
+	return l.secReads, nil
+}
+
+// secretNames is Importers.SecretNames: every set name under
+// integrationSecretPrefix, unreadable ones included, in the store's (name)
+// order. A cleared marker is not a held secret and is left out.
+func (l *lateImporters) secretNames(ctx context.Context) ([]secrets.Name, error) {
+	st, err := l.secretStore()
+	if err != nil {
+		return nil, err
+	}
+	var out []secrets.Name
+	for m, err := range st.All(ctx) {
+		if err != nil {
+			return nil, err
+		}
+		if m.Set && strings.HasPrefix(string(m.Name), integrationSecretPrefix) {
+			out = append(out, m.Name)
+		}
+	}
+	return out, nil
+}
+
+// secretValue is Importers.SecretValue: found false when n is unset or cannot
+// be decrypted (an unreadable marker included), the store's error for anything
+// else, and secrets.ErrOutOfScope for a name outside integrationSecretPrefix,
+// refused before the store is asked.
+func (l *lateImporters) secretValue(ctx context.Context, n secrets.Name) (string, bool, error) {
+	if !strings.HasPrefix(string(n), integrationSecretPrefix) {
+		return "", false, fmt.Errorf("%w: the cutover reads only %s* secrets, not %q", secrets.ErrOutOfScope, integrationSecretPrefix, n)
+	}
+	st, err := l.secretStore()
+	if err != nil {
+		return "", false, err
+	}
+	v, _, err := st.Get(ctx, n)
+	switch {
+	case errors.Is(err, secrets.ErrNotSet), errors.Is(err, secrets.ErrKeyUnavailable), errors.Is(err, secrets.ErrCorrupt):
+		return "", false, nil
+	case err != nil:
+		return "", false, err
+	}
+	return v.Reveal(), true, nil
+}
+
+// moduleLookup is Importers.Lookup for module id: the config store's Lookup,
+// for "modules.<id>" and below only.
+func (l *lateImporters) moduleLookup(id module.ID, p config.Path) (config.KeyState, bool, error) {
+	root := "modules." + string(id)
+	if id == "" || (string(p) != root && !strings.HasPrefix(string(p), root+".")) {
+		return config.KeyState{}, false, fmt.Errorf("%w: module %q asked for %q", module.ErrLookupOutOfNamespace, id, p)
+	}
+	l.mu.RLock()
+	f := l.lookup
+	l.mu.RUnlock()
+	if f == nil {
+		return config.KeyState{}, false, module.ErrImporterNotBound
+	}
+	ks, ok := f(p)
+	return ks, ok, nil
 }
