@@ -1,7 +1,5 @@
 // file: cmd/offline_identity_test.go
-// version: 0.1.0
 // guid: 2d8f4a60-b7c1-4e93-8a52-0c6e1f9d3b74
-// last-edited: 2026-11-21
 
 package cmd
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/plugins.go
-// version: 1.0.0
 // guid: a1b2c3d4-e5f6-7890-abcd-ef0123456789
-// last-edited: 2026-06-02
 
 package handlers
 

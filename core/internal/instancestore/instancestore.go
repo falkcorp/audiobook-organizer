@@ -1,7 +1,5 @@
 // file: core/internal/instancestore/instancestore.go
-// version: 1.0.0
 // guid: bb2cac5e-071e-444e-8fbe-a71d564345bf
-// last-edited: 2026-11-11
 
 // Package instancestore is the key layout and the raw, versioned staging
 // under integrations.NativeInstanceStore and integrations.NativeImporter

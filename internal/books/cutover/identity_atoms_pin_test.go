@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_atoms_pin_test.go
-// version: 1.0.0
 // guid: 35f87a2f-d57f-4ae1-896d-0f89417e7e80
-// last-edited: 2026-11-12
 
 package cutover
 

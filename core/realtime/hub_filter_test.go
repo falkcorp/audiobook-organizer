@@ -1,7 +1,5 @@
 // file: core/realtime/hub_filter_test.go
-// version: 1.0.1
 // guid: 8d0c6b1e-3b0f-4d39-9f2a-5c6c7a1e44b2
-// last-edited: 2026-12-12
 
 package realtime_test
 

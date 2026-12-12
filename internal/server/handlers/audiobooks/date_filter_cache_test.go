@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/date_filter_cache_test.go
-// version: 1.0.0
 // guid: 9528fb30-8d79-49a5-a646-57b90ec2c614
-// last-edited: 2026-10-18
 
 package audiobookshandler_test
 

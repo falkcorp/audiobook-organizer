@@ -1,7 +1,5 @@
 // file: web/tests/e2e/library-load-perf.spec.ts
-// version: 1.1.1
 // guid: 4b1c9d02-7ea6-4f31-9c8e-2d5a6f0b3e77
-// last-edited: 2026-12-12
 
 import { test, expect, type Page } from '@playwright/test';
 import { generateTestBooks, setupLibraryWithBooks } from './utils/test-helpers';

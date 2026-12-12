@@ -1,7 +1,5 @@
 // file: internal/server/bg_wg_test.go
-// version: 1.1.1
 // guid: 3a2f7c41-9b6d-4e18-8c05-1d7a4e2b9f63
-// last-edited: 2026-11-08
 
 package server
 

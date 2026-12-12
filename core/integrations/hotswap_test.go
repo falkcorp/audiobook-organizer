@@ -1,7 +1,5 @@
 // file: core/integrations/hotswap_test.go
-// version: 1.0.0
 // guid: ce5d36d1-0d86-4c66-bd21-8f83551eda8e
-// last-edited: 2026-11-11
 
 package integrations_test
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/preview_behaviour_vg_test.go
-// version: 1.0.1
 // guid: 9f90a0ee-337b-4860-9e4f-e4c180531e66
-// last-edited: 2026-10-30
 
 package maintenance
 

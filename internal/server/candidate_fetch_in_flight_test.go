@@ -1,7 +1,5 @@
 // file: internal/server/candidate_fetch_in_flight_test.go
-// version: 1.0.1
 // guid: 3c9e5a72-1d48-4b6f-8e20-a7f4c1d9b563
-// last-edited: 2026-12-07
 
 package server
 

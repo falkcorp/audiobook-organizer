@@ -1,5 +1,4 @@
 // file: internal/books/store/iface_oauth.go
-// version: 1.0.1
 // guid: 4f8a1c62-7d09-4b53-8e14-6a2c9b0d3e57
 
 package store

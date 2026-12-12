@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/release/assemble_r2_notes.py
-# version: 0.1.0
 # guid: fda144e5-b386-4056-a53b-fbec1e78d384
-# last-edited: 2026-11-20
 
 """Assemble the R2 release note from the five sources 09 section 9.2.9 names.
 

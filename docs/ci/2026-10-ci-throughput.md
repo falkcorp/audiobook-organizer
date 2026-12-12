@@ -1,7 +1,5 @@
 <!-- file: docs/ci/2026-10-ci-throughput.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7c1e4b2a-93d5-4f6e-8a07-2b5d9e3c1f84 -->
-<!-- last-edited: 2026-10-09 -->
 
 # CI throughput after the sharded short run (07-C4)
 

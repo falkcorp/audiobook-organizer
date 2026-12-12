@@ -1,7 +1,5 @@
 # file: scripts/ci/embed_build_outputs.txt
-# version: 1.0.0
 # guid: 025fad4d-8026-4e50-bb65-41bd3ad84c12
-# last-edited: 2026-11-07
 #
 # The in-image //go:embed outputs (03 §3.2 item 4): paths, relative to the root
 # module, that .dockerignore excludes and that a declared earlier stage of both

@@ -1,7 +1,5 @@
 // file: internal/metafetch/service.go
-// version: 5.63.0
 // guid: e5f6a7b8-c9d0-e1f2-a3b4-c5d6e7f8a9b0
-// last-edited: 2026-12-06
 
 package metafetch
 
@@ -25,6 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/foldernames"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
@@ -836,7 +835,7 @@ func (mfs *Service) archiveExistingCover(bookID string, audioFilePath string) {
 	coverHash := fmt.Sprintf("%x", sha256.Sum256(data))
 
 	// Check if we already have this exact image archived (by hash)
-	dedupDir := filepath.Join(config.AppConfig.RootDir, "covers", "dedup")
+	dedupDir := filepath.Join(libroot.Dir(), "covers", "dedup")
 	if err := os.MkdirAll(dedupDir, 0775); err != nil {
 		slog.Warn("failed to create cover dedup dir", "error", err)
 		return
@@ -852,7 +851,7 @@ func (mfs *Service) archiveExistingCover(bookID string, audioFilePath string) {
 	}
 
 	// Create a history entry that references the dedup hash instead of storing a copy
-	historyDir := filepath.Join(config.AppConfig.RootDir, "covers", "history", bookID)
+	historyDir := filepath.Join(libroot.Dir(), "covers", "history", bookID)
 	if err := os.MkdirAll(historyDir, 0775); err != nil {
 		slog.Warn("failed to create cover history dir", "error", err)
 		return
@@ -1157,7 +1156,7 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 	for _, entry := range renameResult.Succeeded {
 		oldDir := filepath.Dir(entry.SourcePath)
 		if oldDir != filepath.Dir(entry.TargetPath) {
-			removeEmptyDirs(oldDir, config.AppConfig.RootDir)
+			removeEmptyDirs(oldDir, libroot.Dir())
 		}
 	}
 

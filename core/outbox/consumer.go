@@ -1,7 +1,5 @@
 // file: core/outbox/consumer.go
-// version: 1.0.2
 // guid: 3ec1a6c8-90d6-4e8d-9a3e-7b34e8e5d5a2
-// last-edited: 2026-11-14
 
 package outbox
 

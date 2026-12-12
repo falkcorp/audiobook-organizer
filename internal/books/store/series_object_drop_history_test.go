@@ -1,7 +1,5 @@
 // file: internal/books/store/series_object_drop_history_test.go
-// version: 1.2.1
 // guid: 988e17ab-3613-427f-a33a-da7c6215bc39
-// last-edited: 2026-11-09
 
 package store
 

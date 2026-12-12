@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/survivors_test.go
-// version: 1.0.0
 // guid: 0c6e4b18-93a7-4d5f-b2e1-7a40d8f31c96
-// last-edited: 2026-11-19
 
 package m6_test
 

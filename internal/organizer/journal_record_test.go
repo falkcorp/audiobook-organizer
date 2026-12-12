@@ -1,7 +1,5 @@
 // file: internal/organizer/journal_record_test.go
-// version: 1.0.1
 // guid: d58b3e07-1a94-4c62-9f7e-b0c4a8216d93
-// last-edited: 2026-11-09
 
 package organizer
 

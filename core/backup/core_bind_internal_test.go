@@ -1,7 +1,5 @@
 // file: core/backup/core_bind_internal_test.go
-// version: 0.1.0
 // guid: 0e7c3b58-91a4-4f26-8d1b-5c2a6e9f4b17
-// last-edited: 2026-11-20
 
 package backup
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F9-03-f9-flip-shell-adoption.md -->
-<!-- version: 1.1.10 -->
 <!-- guid: b0913d46-08c4-4812-bdf9-48c9be6bf2e7 -->
-<!-- last-edited: 2026-12-12 -->
 
 # F9-03 — F9 flip, one PR: main.tsx on createShell with the data router, renderInShell, the shell realtime client, vite.config.ts on mediacore(…), UIBundle in app.Options.UI, ServesSPA dropped and gin's SPA serving deleted, the server manifest and intersection on, ABO URLs under /books/
 

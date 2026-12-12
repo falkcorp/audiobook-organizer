@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/worker_hub.go
-// version: 1.15.1
 // guid: b2279415-b876-42b0-97f0-bea586ad4923
-// last-edited: 2026-11-19
 
 package acoustid
 
@@ -26,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint/workerapi"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -368,7 +367,7 @@ func (h *WorkerHub) attachVia(ctx context.Context, env hubRunDeps, wt fingerprin
 		tally:      tally,
 		server:     wt.Versions,
 		allowed:    allowedToolVersions(wt.Versions),
-		roots:      pathutil.PathVars(config.AppConfig.RootDir),
+		roots:      pathutil.PathVars(libroot.Dir()),
 		calib:      calib,
 		remoteOnly: mode.remoteOnly,
 		identity:   mode.identity,

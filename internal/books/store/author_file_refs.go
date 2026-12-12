@@ -1,7 +1,5 @@
 // file: internal/books/store/author_file_refs.go
-// version: 1.3.2
 // guid: c6e57d72-7048-499d-85aa-1714156d9481
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/test_seams_test.go
-// version: 1.0.1
 // guid: 9e730461-420b-4319-99ae-b84b53fc5585
-// last-edited: 2026-10-11
 
 package scanner
 

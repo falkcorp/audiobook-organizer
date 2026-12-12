@@ -1,7 +1,5 @@
 // file: internal/books/config_strip_boot_test.go
-// version: 1.0.0
 // guid: c4a19e72-6d03-4f58-b7e1-90d2a58f3c16
-// last-edited: 2026-11-20
 
 package books
 

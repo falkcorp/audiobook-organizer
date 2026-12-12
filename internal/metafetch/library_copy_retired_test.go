@@ -1,7 +1,5 @@
 // file: internal/metafetch/library_copy_retired_test.go
-// version: 1.1.1
 // guid: f6a4347b-964b-4516-8665-b43d8e70f9ac
-// last-edited: 2026-11-18
 
 package metafetch
 

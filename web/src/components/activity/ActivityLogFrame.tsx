@@ -1,7 +1,5 @@
 // file: web/src/components/activity/ActivityLogFrame.tsx
-// version: 0.2.0
 // guid: c47aa7f0-c3dd-4812-be18-cf98993128e6
-// last-edited: 2026-12-06
 
 // The Activity page's shell half (F9-05): the runs panel, the feed, the filters, the
 // pins, the URL state, the digests, the compact control and the undo dialog, over

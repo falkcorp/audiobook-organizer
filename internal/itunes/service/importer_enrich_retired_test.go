@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer_enrich_retired_test.go
-// version: 1.0.4
 // guid: e1cf22ab-aed6-46a8-b67a-9f9695f4ac01
-// last-edited: 2026-11-18
 
 package itunesservice
 

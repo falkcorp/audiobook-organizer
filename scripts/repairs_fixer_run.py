@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/repairs_fixer_run.py
-# version: 1.0.0
 # guid: 4a7c1e58-2b93-4d06-8e5f-b19d03c6a742
-# last-edited: 2026-12-02
 """Preview or apply one Repairs-lane fixer through the HTTP API.
 
 Built for maintenance.import-library-state but works for any fixer id. It is

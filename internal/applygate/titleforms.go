@@ -1,7 +1,5 @@
 // file: internal/applygate/titleforms.go
-// version: 1.1.1
 // guid: 5c1d7e93-2b48-4a0f-9e36-71d4b8a2c605
-// last-edited: 2026-11-18
 
 package applygate
 

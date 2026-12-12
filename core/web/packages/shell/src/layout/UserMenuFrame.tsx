@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/layout/UserMenuFrame.tsx
-// version: 0.1.0
 // guid: 6a2e9d47-8b13-4c50-a7f1-e0d4c8b3f592
-// last-edited: 2026-11-21
 
 // The audiobook-free user menu (F9-02): the account chip, its menu, and the
 // profile and password dialogs, over the shell's auth shape (status, user,

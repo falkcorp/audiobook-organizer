@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-responses-api-migration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8deb310a-ea30-4304-b135-b6bc9f89493f -->
-<!-- last-edited: 2026-07-10 -->
 
 # OpenAI Responses API Migration (AI-RESP-A..F) Implementation Plan — [hold]
 

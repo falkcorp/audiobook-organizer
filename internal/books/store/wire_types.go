@@ -1,7 +1,5 @@
 // file: internal/books/store/wire_types.go
-// version: 1.0.1
 // guid: 6f2c8d15-3a70-4b94-8e1d-c5a09b7d2f36
-// last-edited: 2026-11-09
 
 package store
 

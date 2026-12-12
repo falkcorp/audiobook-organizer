@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-36-core-log-logging-pipeline.md -->
-<!-- version: 1.0.4 -->
 <!-- guid: 151713b2-8479-41b2-9b1c-2a47c6953d88 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-36 — core/log's `Logging` pipeline (New, Root/Module/Scope, SetLevels, Level, Tap, Counters, Close), WithAttrs/AttrsFrom, LevelTrace, RotatingFile and the pipeline order; Sanitize, SanitizeErr, OpContext and the package-level helpers deleted from core/log
 

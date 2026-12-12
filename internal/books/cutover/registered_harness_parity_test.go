@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_harness_parity_test.go
-// version: 0.1.0
 // guid: 904e2c25-5524-4675-bb4e-aa44f0039974
-// last-edited: 2026-11-22
 
 package cutover_test
 

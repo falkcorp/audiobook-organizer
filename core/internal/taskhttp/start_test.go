@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/start_test.go
-// version: 1.1.1
 // guid: 99faaab6-513a-4a2b-b858-934b54651a82
-// last-edited: 2026-12-07
 
 package taskhttp
 

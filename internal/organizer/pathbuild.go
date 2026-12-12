@@ -1,7 +1,5 @@
 // file: internal/organizer/pathbuild.go
-// version: 1.3.0
 // guid: 2f7c4a19-6e58-4b03-9d21-8a05e3f16c74
-// last-edited: 2026-10-30
 
 // The single place a book's target path is computed.
 //

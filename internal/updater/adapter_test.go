@@ -1,7 +1,5 @@
 // file: internal/updater/adapter_test.go
-// version: 1.0.0
 // guid: 7b2d4e6f-1a3c-4d5e-9f80-b1c2d3e4f5a6
-// last-edited: 2026-11-18
 
 package updater
 

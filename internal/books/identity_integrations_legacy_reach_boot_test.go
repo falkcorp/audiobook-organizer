@@ -1,7 +1,5 @@
 // file: internal/books/identity_integrations_legacy_reach_boot_test.go
-// version: 1.0.0
 // guid: b2624956-00b9-4474-b578-0f77594b3570
-// last-edited: 2026-11-28
 
 package books
 

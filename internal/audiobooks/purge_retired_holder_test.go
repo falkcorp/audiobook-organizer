@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_retired_holder_test.go
-// version: 1.0.2
 // guid: 2b8d4f60-7c13-4a95-b0e8-5d1f93a7c246
-// last-edited: 2026-12-12
 
 package audiobooks
 

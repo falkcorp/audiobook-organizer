@@ -1,7 +1,5 @@
 // file: internal/books/store/ai_scan_store_supersede_test.go
-// version: 1.0.1
 // guid: 314ce945-5e47-40d3-87e0-a6a94d5f5c03
-// last-edited: 2026-11-09
 
 package store
 

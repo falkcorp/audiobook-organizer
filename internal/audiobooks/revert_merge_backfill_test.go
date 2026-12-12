@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_merge_backfill_test.go
-// version: 1.1.1
 // guid: 5b41849c-b912-4800-9ead-9c3ea4beb456
-// last-edited: 2026-11-09
 
 package audiobooks
 

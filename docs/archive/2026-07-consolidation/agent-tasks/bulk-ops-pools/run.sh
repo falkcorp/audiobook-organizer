@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/bulk-ops-pools/run.sh
-# version: 1.0.0
 # guid: 834c309e-03f7-4805-a6f9-be67c727c7ec
-# last-edited: 2026-07-05
 #
 # Thin wrapper for the bulk-ops-pools workstream. See orchestration.md for wave order
 # (some tasks share files and must serialize).

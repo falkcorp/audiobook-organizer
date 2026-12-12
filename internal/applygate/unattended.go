@@ -1,7 +1,5 @@
 // file: internal/applygate/unattended.go
-// version: 1.2.0
 // guid: 9a4e6c28-1d73-4b05-8f2a-c5b7e0d19364
-// last-edited: 2026-11-17
 
 package applygate
 

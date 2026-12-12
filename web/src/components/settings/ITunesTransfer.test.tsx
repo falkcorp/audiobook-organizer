@@ -1,7 +1,5 @@
 // file: web/src/components/settings/ITunesTransfer.test.tsx
-// version: 1.0.0
 // guid: 588dcf60-74d5-4d61-b252-e322dec48e53
-// last-edited: 2026-10-10
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';

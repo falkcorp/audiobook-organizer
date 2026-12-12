@@ -1,7 +1,5 @@
 // file: web/src/shellAppId.ts
-// version: 0.1.0
 // guid: 7c2d9e41-5a38-4b06-9f1e-d3a8b0c6e752
-// last-edited: 2026-11-21
 
 import { setShellAppId } from '@mediacore/shell';
 

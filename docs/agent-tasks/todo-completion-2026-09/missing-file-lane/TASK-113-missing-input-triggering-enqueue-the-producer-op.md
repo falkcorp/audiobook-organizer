@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/missing-file-lane/TASK-113-missing-input-triggering-enqueue-the-producer-op.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 2f6bf64e-2d3d-5ff7-b075-7eb6aee509d4 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-113 — Missing-input triggering: enqueue the producer op when a waiting_deps requirement's input has never run (TODO.md L8890)
 

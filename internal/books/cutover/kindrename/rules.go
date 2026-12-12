@@ -1,7 +1,5 @@
 // file: internal/books/cutover/kindrename/rules.go
-// version: 1.0.1
 // guid: 7c41e8a2-5d0b-4936-a8f3-2e9d6b1c0f74
-// last-edited: 2026-12-06
 
 // Package kindrename is the kind-rename map of the R2 tasks cutover
 // (05-tasks §5T.8.2): HEAD's stored vocabulary (operation definition IDs,

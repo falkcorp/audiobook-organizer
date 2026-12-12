@@ -1,7 +1,5 @@
 // file: internal/fingerprint/duration_unify_test.go
-// version: 1.0.1
 // guid: 2d9f6b1c-8a3e-4c7d-b0f5-6e1a9c4d7b28
-// last-edited: 2026-12-12
 
 package fingerprint
 

@@ -1,7 +1,5 @@
 // file: core/storage/sequence.go
-// version: 1.0.1
 // guid: b5e7e777-b040-4058-924d-a4c858a083cc
-// last-edited: 2026-12-12
 
 package storage
 

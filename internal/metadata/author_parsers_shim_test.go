@@ -1,7 +1,5 @@
 // file: internal/metadata/author_parsers_shim_test.go
-// version: 1.1.0
 // guid: e5b51476-47f2-48db-9d3c-44656e227765
-// last-edited: 2026-09-28
 
 package metadata
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/sanitizeReturn.test.ts
-// version: 0.1.0
 // guid: 16560de2-1f3f-4543-a3c2-2f4484774f1e
-// last-edited: 2026-11-22
 
 // Guards the two client-side navigation sinks (Login.tsx's location.state.from,
 // BookDetail.tsx's sessionStorage['library_return_url']) and the shell's own

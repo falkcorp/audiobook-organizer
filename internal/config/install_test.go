@@ -1,7 +1,5 @@
 // file: internal/config/install_test.go
-// version: 1.1.0
 // guid: 5a1e3c7d-9b04-4f62-8d3a-2e6b0c9f1a48
-// last-edited: 2026-11-19
 
 package config
 

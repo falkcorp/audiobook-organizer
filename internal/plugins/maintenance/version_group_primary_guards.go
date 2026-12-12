@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/version_group_primary_guards.go
-// version: 1.2.3
 // guid: 5b0f3e7a-9c41-4d2e-8f6a-2d7c1e4b9a63
-// last-edited: 2026-11-19
 
 package maintenance
 

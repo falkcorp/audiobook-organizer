@@ -1,6 +1,4 @@
 // file: internal/itunes/service/store.go
-// version: 1.3.0
-// last-edited: 2026-10-18
 // guid: 4f9bbf9f-0d28-46d5-be9c-e9ce3a422593
 
 // Package itunesservice contains the iTunes integration: import pipeline,

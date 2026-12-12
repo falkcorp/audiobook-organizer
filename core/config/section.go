@@ -1,7 +1,5 @@
 // file: core/config/section.go
-// version: 1.0.0
 // guid: 73e52070-753a-40ad-ac2c-01d82403f2d5
-// last-edited: 2026-11-10
 
 package config
 

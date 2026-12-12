@@ -1,7 +1,5 @@
 // file: internal/server/handlers/split_book_bulk_test.go
-// version: 1.0.1
 // guid: 2a04b4ca-b833-41e1-99da-0c198846a34b
-// last-edited: 2026-09-25
 
 package handlers
 

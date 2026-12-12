@@ -1,7 +1,5 @@
 // file: core/config/duration.go
-// version: 1.0.0
 // guid: 65116f4b-d03a-4188-b162-63853d3463f8
-// last-edited: 2026-11-10
 
 package config
 

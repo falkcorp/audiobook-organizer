@@ -1,7 +1,5 @@
 // file: internal/server/interim_backends.go
-// version: 0.2.1
 // guid: cac4c80d-b98c-469e-a0d8-8552882b6c01
-// last-edited: 2026-12-07
 
 package server
 

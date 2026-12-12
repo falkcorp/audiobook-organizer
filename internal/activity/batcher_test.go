@@ -1,7 +1,5 @@
 // file: internal/activity/batcher_test.go
-// version: 1.0.3
 // guid: 4a8b2c1d-5e9f-4a3b-b7c8-1d2e4f6a8b0c
-// last-edited: 2026-12-12
 
 package activity
 

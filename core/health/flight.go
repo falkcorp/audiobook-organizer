@@ -1,7 +1,5 @@
 // file: core/health/flight.go
-// version: 1.2.2
 // guid: 77f150f0-6e2a-4983-9ab6-3b77b267821f
-// last-edited: 2026-11-07
 
 // Package health runs one runtime/trace.FlightRecorder for the life of the
 // server and writes its window to disk when a watchdog notices a stall.

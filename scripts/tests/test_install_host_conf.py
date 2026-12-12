@@ -1,7 +1,5 @@
 # file: scripts/tests/test_install_host_conf.py
-# version: 0.1.0
 # guid: 7e2d9b64-1c85-4f3a-a0d7-5b9e63c14a82
-# last-edited: 2026-11-22
 
 """Tests for `install_helpers.py --host-conf` (`make install-host-conf`).
 

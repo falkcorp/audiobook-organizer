@@ -1,7 +1,5 @@
 // file: internal/transcribe/batch.go
-// version: 1.23.0
 // guid: d4e5f6a7-b8c9-0123-defa-234567890123
-// last-edited: 2026-11-17
 
 package transcribe
 

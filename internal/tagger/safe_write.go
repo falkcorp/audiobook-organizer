@@ -1,7 +1,5 @@
 // file: internal/tagger/safe_write.go
-// version: 1.11.1
 // guid: 4a7e1c3b-9f02-4d85-b8e6-2f5a0d3c7b91
-// last-edited: 2026-11-09
 //
 // WriteTagsSafe / WriteImageSafe — pre-flight guard for all taglib writes.
 //

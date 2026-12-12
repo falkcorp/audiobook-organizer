@@ -1,7 +1,5 @@
 // file: internal/transcribe/canary_cooldown_probe_test.go
-// version: 1.1.1
 // guid: 2c6c9f65-2b2c-4271-8a11-7648ef7949d8
-// last-edited: 2026-10-28
 
 package transcribe
 

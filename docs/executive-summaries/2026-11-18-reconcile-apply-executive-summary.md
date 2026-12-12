@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-18-reconcile-apply-executive-summary.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: e2bdcb58-8b1a-4c4d-bccb-3f57448befa9 -->
-<!-- last-edited: 2026-11-18 -->
 
 # Re-pointing a book at its found file now moves the whole record, and needs the right permission
 

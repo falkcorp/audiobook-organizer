@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/tsconfig.json
-// version: 0.1.0
 // guid: 2b7e5c91-4a08-4d63-9f1e-0c6a8b3d7e25
-// last-edited: 2026-11-20
 {
   "compilerOptions": {
     "target": "ES2022",

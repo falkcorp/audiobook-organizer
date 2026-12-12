@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-9-dispositions.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a0e20025-da1c-45dd-849f-92f6aa067137 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 9 (confirmation after the advisor pass) — dispositions
 

@@ -1,7 +1,5 @@
 // file: internal/itunes/service/fs_regroup_shape_test.go
-// version: 1.3.0
 // guid: 4d2a7f81-6c93-4e50-b8a1-0f5e2c9d3b76
-// last-edited: 2026-07-25
 
 package itunesservice
 

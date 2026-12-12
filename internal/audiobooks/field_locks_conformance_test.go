@@ -1,7 +1,5 @@
 // file: internal/audiobooks/field_locks_conformance_test.go
-// version: 1.1.1
 // guid: 8517d74f-37bb-483a-8f1a-ac589f71c89f
-// last-edited: 2026-11-09
 
 package audiobooks
 
@@ -94,7 +92,7 @@ func TestApplyOverrideToPayloadUsesTheLockVocabulary(t *testing.T) {
 		{database.FieldKeySeriesName, "S", func(p *AudiobookUpdate) bool { return p.SeriesName != nil && *p.SeriesName == "S" }},
 		{database.FieldKeyNarrator, "N", func(p *AudiobookUpdate) bool { return p.Narrator != nil && *p.Narrator == "N" }},
 		{database.FieldKeyPublisher, "P", func(p *AudiobookUpdate) bool { return p.Publisher != nil && *p.Publisher == "P" }},
-		{database.FieldKeyLanguage, "de", func(p *AudiobookUpdate) bool { return p.Language != nil && *p.Language == "de" }},
+		{database.FieldKeyLanguage, "de", func(p *AudiobookUpdate) bool { return p.Language != nil && *p.Language == "German" }}, // stored spelling (langnorm.Name)
 		{database.FieldKeyAudiobookReleaseYear, float64(2019), func(p *AudiobookUpdate) bool {
 			return p.AudiobookReleaseYear != nil && *p.AudiobookReleaseYear == 2019
 		}},

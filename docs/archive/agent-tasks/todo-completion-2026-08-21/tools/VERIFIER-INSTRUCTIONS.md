@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/tools/VERIFIER-INSTRUCTIONS.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3ab62d25-91b0-4901-be38-3255b39a8109 -->
-<!-- last-edited: 2026-08-22 -->
 
 # Brief-verifier instructions (adversarial, read-only in the repo)
 

@@ -1,7 +1,5 @@
 // file: core/audit/async_count_test.go
-// version: 0.1.0
 // guid: 60997bdf-1b7e-4565-9020-db9eea25887c
-// last-edited: 2026-11-28
 
 package audit
 

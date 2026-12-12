@@ -1,7 +1,5 @@
 // file: core/internal/executor/person_children_test.go
-// version: 1.0.1
 // guid: c4a81e57-3d92-4b06-8f1a-72e5d09b6c13
-// last-edited: 2026-12-07
 
 package executor
 

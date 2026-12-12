@@ -1,7 +1,5 @@
 // file: core/integrations/secret_destroy_test.go
-// version: 0.1.0
 // guid: 3b5f0a52-1c2d-4e7a-9a66-5d8e0f7b2c14
-// last-edited: 2026-11-28
 
 package integrations_test
 

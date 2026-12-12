@@ -1,7 +1,5 @@
 // file: internal/testutil/tooltest/tooltest_test.go
-// version: 0.1.0
 // guid: 3a9d6c05-71e8-4b2f-a4c3-5d18f7e09b62
-// last-edited: 2026-11-21
 
 package tooltest
 

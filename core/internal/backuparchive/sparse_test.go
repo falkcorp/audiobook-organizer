@@ -1,7 +1,5 @@
 // file: core/internal/backuparchive/sparse_test.go
-// version: 1.0.2
 // guid: 7d2e91c4-5a03-4b68-9c1f-e84b30a6d172
-// last-edited: 2026-12-12
 
 package backuparchive_test
 

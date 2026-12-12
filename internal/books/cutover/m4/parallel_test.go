@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/parallel_test.go
-// version: 1.3.0
 // guid: 52c8d0f6-3a17-4e94-b8d5-0f61e9a2c384
-// last-edited: 2026-12-06
 
 package m4_test
 

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/filter_budget_test.go
-// version: 1.4.1
 // guid: 87f0a067-4601-427f-9ecf-398a030c9059
-// last-edited: 2026-11-09
 
 package audiobooks
 

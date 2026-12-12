@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-16-applygate-sequence-ranges-executive-summary.md -->
-<!-- version: 1.3.1 -->
 <!-- guid: 2c7e5a90-4b13-4d68-9f0a-e81d6b3c7a45 -->
-<!-- last-edited: 2026-11-17 -->
 
 # The bulk-apply gate reads track numbers and collected editions correctly, and still never trusts a stale volume number
 

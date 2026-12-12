@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/BookDetailStatusAlerts.test.tsx
-// version: 1.0.1
 // guid: e4c2794b-191c-4201-a406-0ccf738b32b8
-// last-edited: 2026-11-07
 
 /**
  * The duplicate alert's link, which was dead.

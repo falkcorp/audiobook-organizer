@@ -1,7 +1,5 @@
 // file: internal/books/claims_test.go
-// version: 1.0.2
 // guid: 7b2e4c96-1f3a-4d85-9c60-5e8a2d7f1b34
-// last-edited: 2026-12-06
 
 package books
 

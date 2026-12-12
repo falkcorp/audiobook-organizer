@@ -1,7 +1,5 @@
 # file: scripts/tests/test_whisper_path_pipeline.py
-# version: 1.3.0
 # guid: 5d2c8e17-9b43-4a06-8f1d-3e7a0c6b9d25
-# last-edited: 2026-11-17
 #
 # Tests for scripts/whisper_path_pipeline.py, the path pipeline both Whisper
 # workers share. The part that matters most is the path-safety boundary: the

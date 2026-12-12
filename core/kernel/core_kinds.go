@@ -1,7 +1,5 @@
 // file: core/kernel/core_kinds.go
-// version: 1.1.0
 // guid: 2e8b5c47-d913-4a60-b7f2-1c9a4e6d8035
-// last-edited: 2026-12-07
 
 package kernel
 

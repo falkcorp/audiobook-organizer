@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_single_runtime_test.go
-// version: 1.0.1
 // guid: f6c07ea6-9ca9-424a-aaeb-bcc61e1a445f
-// last-edited: 2026-11-09
 
 package audiobooks
 

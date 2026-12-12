@@ -1,7 +1,5 @@
 // file: internal/bookfileaudio/audio_unreadable_test.go
-// version: 1.0.0
 // guid: 2f6b9d14-a083-4e57-9c1d-7b30e5a84c69
-// last-edited: 2026-12-02
 
 package bookfileaudio
 

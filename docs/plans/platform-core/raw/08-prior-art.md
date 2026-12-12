@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/08-prior-art.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d3db8f95-77d7-47e9-87a6-ee8890854613 -->
-<!-- last-edited: 2026-11-03 -->
 
 # 08 - Prior art digest (pluggable-media-platform docs, layering, decisions)
 

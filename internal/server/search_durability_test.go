@@ -1,7 +1,5 @@
 // file: internal/server/search_durability_test.go
-// version: 1.0.1
 // guid: 4b9e2d70-1c58-4f3a-a6d4-7e0b3c9f5a12
-// last-edited: 2026-11-09
 
 package server
 

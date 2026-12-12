@@ -1,7 +1,5 @@
 // file: web/src/pages/Library.mergeAsVersions.test.tsx
-// version: 1.0.2
 // guid: 4d8b2e61-0a73-4f95-b1c6-9e3f7a5d2c08
-// last-edited: 2026-12-12
 
 /**
  * Library "Merge as Versions": the dialog states which copy is kept, trashed

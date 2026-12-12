@@ -1,7 +1,5 @@
 // file: internal/metabatch/part_rows.go
-// version: 1.8.3
 // guid: 0e87a518-a04c-44d3-8d4d-3539bfc91b85
-// last-edited: 2026-12-12
 //
 // Tells a book row that is one file of a set the scanner filed as separate
 // book rows ("06 Chapter 6", "Cobra 100 of 151", "The Sunrise Lands 1" beside
@@ -29,7 +27,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"golang.org/x/sync/singleflight"
@@ -555,7 +553,7 @@ func (j *titleJudge) isRootDir(dir string) bool {
 	if dir == "." || dir == string(filepath.Separator) || metadata.IsGenericDirName(filepath.Base(dir)) {
 		return true
 	}
-	if root := strings.TrimSpace(config.AppConfig.RootDir); root != "" && filepath.Clean(root) == dir {
+	if root := strings.TrimSpace(libroot.Dir()); root != "" && filepath.Clean(root) == dir {
 		return true
 	}
 	return j.importRoots()[dir]

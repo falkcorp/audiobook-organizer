@@ -1,7 +1,5 @@
 // file: internal/books/taskmanage/taskmanage_test.go
-// version: 0.1.0
 // guid: 8d2f4a90-6c13-4e7b-b5a8-1f0e93c7d204
-// last-edited: 2026-11-22
 
 package taskmanage_test
 

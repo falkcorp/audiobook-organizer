@@ -1,7 +1,5 @@
 // file: core/integrations/lease.go
-// version: 1.4.0
 // guid: 8db314c4-39fe-4242-974f-f95bb76ffdd4
-// last-edited: 2026-11-19
 
 package integrations
 

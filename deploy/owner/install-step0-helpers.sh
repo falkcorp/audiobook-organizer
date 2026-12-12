@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: deploy/owner/install-step0-helpers.sh
-# version: 0.1.0
 # guid: daaa189e-a80d-497a-91a4-ac5eb947c8e6
-# last-edited: 2026-12-01
 #
 # The ONE owner step that puts the R2 Step 0 path on the host before the F4-08
 # deploy: the cutover-blockers-list / -apply root helpers with their sudoers

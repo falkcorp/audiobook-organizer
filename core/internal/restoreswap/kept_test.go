@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/kept_test.go
-// version: 1.0.1
 // guid: 4e7c9d27-c099-4504-9295-f6fe874514bf
-// last-edited: 2026-11-08
 
 package restoreswap
 

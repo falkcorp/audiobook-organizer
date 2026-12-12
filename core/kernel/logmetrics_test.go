@@ -1,7 +1,5 @@
 // file: core/kernel/logmetrics_test.go
-// version: 1.1.0
 // guid: 2b9d5e71-4c08-4a3f-8e6b-d0a7c3f15e82
-// last-edited: 2026-11-13
 
 package kernel
 

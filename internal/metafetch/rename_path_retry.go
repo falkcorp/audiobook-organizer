@@ -1,7 +1,5 @@
 // file: internal/metafetch/rename_path_retry.go
-// version: 1.1.0
 // guid: 8c2d6a41-0f93-4e7b-a5c8-1b9e3d7f6204
-// last-edited: 2026-09-14
 
 package metafetch
 

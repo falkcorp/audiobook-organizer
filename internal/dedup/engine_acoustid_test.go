@@ -1,7 +1,5 @@
 // file: internal/dedup/engine_acoustid_test.go
-// version: 1.2.1
 // guid: c8f25a0d-8e69-47f7-a36f-60c191b73810
-// last-edited: 2026-11-09
 
 package dedup
 

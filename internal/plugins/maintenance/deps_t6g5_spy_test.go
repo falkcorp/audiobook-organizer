@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps_t6g5_spy_test.go
-// version: 0.1.1
 // guid: 7e3b1d94-5a60-4c28-8f17-d2a9c4e06b35
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/backup/offline.go
-// version: 1.0.2
 // guid: 6c1d6a52-0b0e-4c21-9c4e-2f7a3d1e5b94
-// last-edited: 2026-12-12
 
 package backup
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/step.go
-// version: 1.0.4
 // guid: ff3e2f5f-1fc0-4835-b579-944568abeb07
-// last-edited: 2026-11-19
 
 // Package m6 is books' cutover step M6, integrations (03 section 3.8 row M6;
 // F7-08): the instance, AI-job, webhook and root data HEAD kept in the settings

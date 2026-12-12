@@ -1,5 +1,4 @@
 // file: internal/mtls/certs.go
-// version: 1.1.0
 
 package mtls
 

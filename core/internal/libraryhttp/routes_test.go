@@ -1,7 +1,5 @@
 // file: core/internal/libraryhttp/routes_test.go
-// version: 1.2.1
 // guid: 7529d641-2d0b-4ac5-8a2c-fb770d54c388
-// last-edited: 2026-12-12
 
 package libraryhttp
 

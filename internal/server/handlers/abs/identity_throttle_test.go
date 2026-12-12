@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/identity_throttle_test.go
-// version: 0.1.0
 // guid: 6e1b4c93-7d28-4a05-9f4e-b3a8d2c6e150
-// last-edited: 2026-11-21
 
 package abs_test
 

@@ -1,7 +1,5 @@
 // file: internal/metafetch/series_name_bare_test.go
-// version: 1.0.1
 // guid: 2b7e9d14-6a3f-4c58-b0e1-9f4d7c2a8e63
-// last-edited: 2026-11-09
 
 package metafetch
 

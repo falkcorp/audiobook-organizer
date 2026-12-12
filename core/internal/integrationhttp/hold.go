@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/hold.go
-// version: 1.5.0
 // guid: 4b84d061-0506-440f-b52d-4aa675443e56
-// last-edited: 2026-11-19
 
 package integrationhttp
 

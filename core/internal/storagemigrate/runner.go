@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/runner.go
-// version: 1.1.0
 // guid: 600161b2-5090-4249-bc97-6b5f97787ee2
-// last-edited: 2026-12-07
 
 // Package storagemigrate is the runner of storage/datamigrate's data
 // migrations (05-storage §5S.3.6): BootBlocking migrations run in process,

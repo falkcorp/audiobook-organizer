@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/pages/settings.test.tsx
-// version: 0.1.0
 // guid: e2b95c61-0d38-4f74-b6a1-8c3f1d7a5e20
-// last-edited: 2026-11-22
 
 // F9-03 prep: a module's settingsSession gives its panels one shared form
 // (dirty state, one save, discard), plus banners, a footer and a dialog host

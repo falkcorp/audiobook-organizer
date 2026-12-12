@@ -1,7 +1,5 @@
 // file: core/auth/export_test.go
-// version: 1.1.1
 // guid: 893eb259-d801-49c9-9efd-55a9ab60080d
-// last-edited: 2026-12-12
 
 package auth
 

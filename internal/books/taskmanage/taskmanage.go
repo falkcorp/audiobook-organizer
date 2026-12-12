@@ -1,7 +1,5 @@
 // file: internal/books/taskmanage/taskmanage.go
-// version: 0.1.0
 // guid: 3e7a1c55-9b02-4d6f-8a14-c2d95e0b7f31
-// last-edited: 2026-11-22
 
 // Package taskmanage is books' one answer to "who may manage a books task
 // run": the tasks.Permissions.Manage every books kind states (owner ruling

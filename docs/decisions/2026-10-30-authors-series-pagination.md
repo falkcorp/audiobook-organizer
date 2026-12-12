@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-authors-series-pagination.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 71937198-3754-4ca2-a744-c5826701d95c -->
-<!-- last-edited: 2026-10-30 -->
 
 # Authors and Series pages: server-side pagination (WEB-01, WEB-02)
 

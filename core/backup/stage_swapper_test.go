@@ -1,7 +1,5 @@
 // file: core/backup/stage_swapper_test.go
-// version: 0.1.0
 // guid: 0f6a2d3e-8b41-4c7e-9a25-d1e3b7c4f580
-// last-edited: 2026-11-21
 
 package backup_test
 

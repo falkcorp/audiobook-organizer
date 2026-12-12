@@ -1,7 +1,5 @@
 // file: web/src/mobile/MobileApp.test.tsx
-// version: 1.0.0
 // guid: 7a2d9e14-5c38-4f6b-8e01-3b9c4d6f2a57
-// last-edited: 2026-12-06
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

@@ -1,7 +1,5 @@
 // file: internal/updater/adapter.go
-// version: 2.1.0
 // guid: 6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f
-// last-edited: 2026-11-18
 
 // Package updater is this app's side of the updater. The R0 pipeline lives in
 // core/updater (F8-02): the release lookups, the raw-asset download, the rename

@@ -1,5 +1,4 @@
 // file: web/src/test/factories.ts
-// version: 1.1.0
 
 import type { Book, Author, Series } from '../types/index';
 import type { UserPlaylist } from '../services/playlistApi';

@@ -1,7 +1,5 @@
 // file: web/src/utils/titleSortKey.ts
-// version: 1.3.0
 // guid: 8f2a6d31-4c7e-4b59-a0d3-1e9b5c7f2a64
-// last-edited: 2026-09-29
 
 /**
  * The library's title sort key, ported from internal/util/title_sort.go so a

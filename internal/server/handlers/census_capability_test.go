@@ -1,7 +1,5 @@
 // file: internal/server/handlers/census_capability_test.go
-// version: 1.0.1
 // guid: 5045b811-3a0d-452b-8b80-2012988f7682
-// last-edited: 2026-11-09
 
 package handlers
 

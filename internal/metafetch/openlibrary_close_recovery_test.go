@@ -1,7 +1,5 @@
 // file: internal/metafetch/openlibrary_close_recovery_test.go
-// version: 1.3.1
 // guid: 5e1c7a39-84d2-4b06-9f3a-c2d8e60b1a47
-// last-edited: 2026-11-09
 
 package metafetch
 

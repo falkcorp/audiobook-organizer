@@ -1,7 +1,5 @@
 // file: internal/books/identity_access_credroutes_boot_test.go
-// version: 0.1.0
 // guid: 7c41e0a9-5b2d-4f83-96e7-d2a8b3c50f14
-// last-edited: 2026-11-22
 
 package books
 

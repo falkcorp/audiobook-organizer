@@ -1,7 +1,5 @@
 // file: internal/books/identity_user_unmerge_test.go
-// version: 0.1.1
 // guid: 4b7d2e91-8c35-4a60-b1f4-6e9a0d3c5f87
-// last-edited: 2026-12-05
 
 package books
 

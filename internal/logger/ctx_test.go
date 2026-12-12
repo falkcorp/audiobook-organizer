@@ -1,7 +1,5 @@
 // file: internal/logger/ctx_test.go
-// version: 1.1.0
 // guid: f985b834-583b-49a5-95a2-df71a0e16724
-// last-edited: 2026-11-08
 
 package logger
 

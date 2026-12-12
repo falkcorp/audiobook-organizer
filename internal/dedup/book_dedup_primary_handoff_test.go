@@ -1,7 +1,5 @@
 // file: internal/dedup/book_dedup_primary_handoff_test.go
-// version: 1.0.3
 // guid: 9a2c7e41-5b3d-4f86-8e10-c4d7b2a95f63
-// last-edited: 2026-12-12
 
 package dedup
 

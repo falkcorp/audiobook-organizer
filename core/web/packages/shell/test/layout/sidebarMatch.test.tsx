@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/sidebarMatch.test.tsx
-// version: 0.1.0
 // guid: 91c3e7a5-2d48-4b06-8f1e-5a0b7d9c3e64
-// last-edited: 2026-11-22
 
 // F9-03 prep: the optional matchPrefix, and match fields honoured on leaf and
 // group-header entries. Entries without them select exactly as before.

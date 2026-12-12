@@ -1,7 +1,5 @@
 <!-- file: .github/linters/README.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: 7a3c2e19-4b8d-4f06-9c21-8e5f30d7b642 -->
-<!-- last-edited: 2026-08-18 -->
 
 # Linter configuration — MOVED TO THE REPO ROOT (2026-08-18)
 

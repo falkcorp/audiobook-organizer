@@ -1,7 +1,5 @@
 // file: internal/operations/registry/v3_adapter_test.go
-// version: 1.4.3
 // guid: 3ffc035f-1ee4-4409-afce-613375ef8fcd
-// last-edited: 2026-11-09
 
 package registry
 

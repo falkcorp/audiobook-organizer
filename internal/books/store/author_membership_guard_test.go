@@ -1,7 +1,5 @@
 // file: internal/books/store/author_membership_guard_test.go
-// version: 1.0.2
 // guid: 76c6e630-e4b4-4ae7-8b7e-63d560a5af55
-// last-edited: 2026-11-09
 
 package store
 

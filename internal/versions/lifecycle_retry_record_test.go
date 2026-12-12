@@ -1,7 +1,5 @@
 // file: internal/versions/lifecycle_retry_record_test.go
-// version: 2.0.2
 // guid: 2b6f8d13-9a47-4e50-8c1d-5e0a7f3b9d64
-// last-edited: 2026-11-09
 
 package versions
 

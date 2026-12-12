@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/booksig_recovery_audit.go
-// version: 1.8.2
 // guid: 5f2a7c14-9b3e-4d6a-8e1f-2c0d5a9b7e34
-// last-edited: 2026-12-07
 
 package maintenance
 

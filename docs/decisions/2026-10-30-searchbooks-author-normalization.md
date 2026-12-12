@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-searchbooks-author-normalization.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5b6645e0-cca3-4bc7-a747-26a12488900c -->
-<!-- last-edited: 2026-10-30 -->
 
 # SearchBooks author matching: normalize the query like the stored side
 

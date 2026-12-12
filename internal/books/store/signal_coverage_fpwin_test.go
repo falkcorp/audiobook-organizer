@@ -1,7 +1,5 @@
 // file: internal/books/store/signal_coverage_fpwin_test.go
-// version: 1.1.1
 // guid: 53baee6c-5cb2-4fa1-bbbc-5b0836472ef0
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: web/tests/e2e/transcode-and-counting.spec.ts
-// version: 1.3.0
 // guid: c3d4e5f6-a7b8-9012-cdef-345678901abc
-// last-edited: 2026-12-06
 
 import { test, expect, type Page } from '@playwright/test';
 import { coreProblemBody, coreRunBody, coreStartedBody, coreTaskGlob } from './utils/coreTasks';

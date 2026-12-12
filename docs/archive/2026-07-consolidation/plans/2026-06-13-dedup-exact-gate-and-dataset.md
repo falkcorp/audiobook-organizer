@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-06-13-dedup-exact-gate-and-dataset.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7f2c9a14-5e63-4b80-9d21-3a8c6f4e1b09 -->
-<!-- last-edited: 2026-06-13 -->
 
 # Dedup Exact-Gate + Tuning Dataset (M1) Implementation Plan
 

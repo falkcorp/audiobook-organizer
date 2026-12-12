@@ -1,7 +1,5 @@
 // file: web/src/components/collections/QueryHelp.test.tsx
-// version: 1.2.1
 // guid: d07cc1a4-a7f6-4e0f-986a-580430c3a670
-// last-edited: 2026-10-26
 
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';

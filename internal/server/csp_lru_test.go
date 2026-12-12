@@ -1,7 +1,5 @@
 // file: internal/server/csp_lru_test.go
-// version: 2.0.0
 // guid: 1fc15002-a2c5-4b9e-b399-c7a3b7c4b6ac
-// last-edited: 2026-11-10
 
 package server
 

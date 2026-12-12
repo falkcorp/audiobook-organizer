@@ -1,7 +1,5 @@
 // file: pkg/ops/definition.go
-// version: 1.0.1
 // guid: 29dda49d-c6fc-430a-ad07-1bfa986227a7
-// last-edited: 2026-10-13
 
 // Package ops is the operations v3 authoring SDK
 // (docs/proposals/2026-10-holistic/05-operations-v3/sdk-api.md). An author

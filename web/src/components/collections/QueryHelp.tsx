@@ -1,7 +1,5 @@
 // file: web/src/components/collections/QueryHelp.tsx
-// version: 1.2.0
 // guid: ba818f08-1260-44b3-99c2-11db1dd24fab
-// last-edited: 2026-10-25
 
 import { Alert, Box, Button, Chip, Paper, Stack, TextField, Typography } from '@mui/material';
 import {

@@ -1,7 +1,5 @@
 // file: core/auth/key_description_test.go
-// version: 0.1.0
 // guid: 78c2c144-408f-4d14-9c15-02af9348ff85
-// last-edited: 2026-11-22
 
 package auth_test
 

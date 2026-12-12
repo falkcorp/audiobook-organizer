@@ -1,7 +1,5 @@
 // file: web/tests/visual/compare-layout.mjs
-// version: 1.1.0
 // guid: 3f2c9a71-6d84-4b1e-9c05-8ae2d71f4b60
-// last-edited: 2026-08-20
 //
 // Before/after layout comparison against a second running build.
 //

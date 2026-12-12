@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/series_phantom_repair.go
-// version: 1.5.2
 // guid: 7c2dfefe-ccbe-4a60-b69b-5baee504d537
-// last-edited: 2026-12-07
 
 package maintenance
 

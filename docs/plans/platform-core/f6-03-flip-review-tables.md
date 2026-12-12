@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/f6-03-flip-review-tables.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1acfe8d5-8c99-4961-bf54-6f825f46e637 -->
-<!-- last-edited: 2026-11-28 -->
 
 # F6-03 events flip (PR #5085): review tables
 

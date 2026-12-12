@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/duration_backfill_test.go
-// version: 1.0.2
 // guid: f6a7b8c9-d0e1-4f2a-9b3c-4d5e6f7a8b9c
-// last-edited: 2026-12-06
 
 package acoustid
 

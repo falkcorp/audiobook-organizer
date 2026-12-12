@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_gate_shutdown_test.go
-// version: 1.4.1
 // guid: 9b3e5d70-2c1a-4f68-8e47-d5a0c6b1f293
-// last-edited: 2026-11-09
 
 package store
 

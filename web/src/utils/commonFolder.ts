@@ -1,7 +1,5 @@
 // file: web/src/utils/commonFolder.ts
-// version: 1.0.0
 // guid: e5a29c47-8d13-4f60-b7c2-1a9f3d6e0b84
-// last-edited: 2026-10-26
 
 /**
  * The folder that holds every one of `paths`: the longest shared run of leading

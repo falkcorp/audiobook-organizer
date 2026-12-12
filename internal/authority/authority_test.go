@@ -1,7 +1,5 @@
 // file: internal/authority/authority_test.go
-// version: 1.1.1
 // guid: 6f4c2a85-1e9b-4d37-a8c6-0b5e7d3f9a12
-// last-edited: 2026-11-09
 
 package authority
 

@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/fix_file_modes.go
-// version: 1.2.0
 // guid: 6d3a9f82-1e47-4b50-8c2d-5f9e7a3b1c48
-// last-edited: 2026-08-17
 
 package jobs
 

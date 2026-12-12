@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-reset-to-defaults-from-viper.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 032dd959-8c25-49f8-aa79-0314e8bf459e -->
-<!-- last-edited: 2026-10-30 -->
 
 # ResetToDefaults is derived from the viper defaults
 

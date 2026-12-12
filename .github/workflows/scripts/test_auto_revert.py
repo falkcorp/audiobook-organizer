@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: .github/workflows/scripts/test_auto_revert.py
-# version: 1.3.1
 # guid: 8b2f6019-4d5a-4c88-b3e7-16f9a0c7d243
-# last-edited: 2026-12-12
 
 """Tests for the auto-revert span selector.
 

@@ -1,14 +1,12 @@
 // file: internal/scanner/folder_cover.go
-// version: 1.0.1
 // guid: 2a7c9e14-5d3b-4f60-8b21-9e4d7f1c6a38
-// last-edited: 2026-11-09
 
 package scanner
 
 import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/foldercover"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // fillFolderCover gives a newly created book the cover image from its own
@@ -22,13 +20,13 @@ import (
 // maintenance.folder-cover-backfill picks up whatever this missed.
 func fillFolderCover(book *database.Book) {
 	store := getStore()
-	if store == nil || book == nil || book.ID == "" || config.AppConfig.RootDir == "" {
+	if store == nil || book == nil || book.ID == "" || libroot.Dir() == "" {
 		return
 	}
 	if book.CoverURL != nil && *book.CoverURL != "" {
 		return
 	}
-	plan := foldercover.Apply(store, book, config.AppConfig.RootDir)
+	plan := foldercover.Apply(store, book, libroot.Dir())
 	switch plan.Outcome {
 	case foldercover.OutcomeApplied:
 		defaultLog.Info("folder cover set for %s from %s", book.ID, plan.Candidate.Path)

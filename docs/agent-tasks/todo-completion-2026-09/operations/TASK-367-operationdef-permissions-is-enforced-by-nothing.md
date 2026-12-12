@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/operations/TASK-367-operationdef-permissions-is-enforced-by-nothing.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 254eac51-39c9-5309-971e-afcbccf68c29 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-367 — `OperationDef.Permissions` is enforced by nothing — and PR-3 is about to delete the code that *is* d (TODO.md:11964)
 

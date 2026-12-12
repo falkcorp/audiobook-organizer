@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/targets.go
-// version: 1.0.0
 // guid: 00669992-4809-4db9-acd1-5057be6e6488
-// last-edited: 2026-11-08
 
 package restorejournal
 

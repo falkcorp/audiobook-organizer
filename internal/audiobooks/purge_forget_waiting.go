@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_forget_waiting.go
-// version: 1.0.2
 // guid: a46786b9-1f13-4259-bd41-49644680434d
-// last-edited: 2026-11-09
 
 package audiobooks
 
@@ -15,7 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
@@ -249,7 +247,7 @@ func (svc *AudiobookService) ForgetWaitingFileRecords(ctx context.Context, actor
 	if len(paths) > forgetMaxPaths {
 		return nil, fmt.Errorf("%w: %d paths were sent, at most %d at a time", ErrForgetTooMany, len(paths), forgetMaxPaths)
 	}
-	root := config.Snapshot().RootDir
+	root := libroot.Dir()
 	if err := svc.libraryRootReady(root); err != nil {
 		return nil, fmt.Errorf("nothing forgotten: %w", err)
 	}

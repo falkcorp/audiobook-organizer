@@ -1,7 +1,5 @@
 // file: internal/openlibrary/store_close_race_test.go
-// version: 1.0.0
 // guid: 2d6f8a41-7c3e-4b95-a0d8-5e1f9b3c6a72
-// last-edited: 2026-10-11
 
 package openlibrary
 

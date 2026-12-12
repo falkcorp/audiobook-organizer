@@ -1,7 +1,5 @@
 // file: core/kernel/migrate_test.go
-// version: 1.0.0
 // guid: 8372b531-fb94-4d44-b792-8947198d08ac
-// last-edited: 2026-11-10
 
 package kernel
 

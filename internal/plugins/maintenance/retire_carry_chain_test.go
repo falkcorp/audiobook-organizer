@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retire_carry_chain_test.go
-// version: 1.3.4
 // guid: f3db16f2-7f5a-4c3e-a348-dea96c5942d4
-// last-edited: 2026-12-07
 
 package maintenance
 

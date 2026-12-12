@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_phase_summary_test.go
-// version: 1.2.1
 // guid: 5b1e7c40-9a3f-4d28-8e16-c47f0b93a2d5
-// last-edited: 2026-11-09
 
 package scanner
 

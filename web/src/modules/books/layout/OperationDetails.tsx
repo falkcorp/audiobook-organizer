@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/OperationDetails.tsx
-// version: 0.1.0
 // guid: 8a5c1f37-6e92-4d04-a3b7-f0e2d9c4b618
-// last-edited: 2026-11-21
 
 import { Box, Typography } from '@mui/material';
 import type { OperationsFrameRow } from '../../../components/layout/OperationsIndicatorFrame';

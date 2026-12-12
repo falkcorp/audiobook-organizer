@@ -1,7 +1,5 @@
 // file: internal/dedup/merge_journaled_patch_read_error_test.go
-// version: 1.0.0
 // guid: 2f6a9c40-d7b1-4e83-95a2-0c8e1b4d7f36
-// last-edited: 2026-11-17
 
 package dedup
 

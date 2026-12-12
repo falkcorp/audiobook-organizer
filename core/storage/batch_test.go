@@ -1,7 +1,5 @@
 // file: core/storage/batch_test.go
-// version: 1.1.0
 // guid: c1fd20f4-e973-4127-8a09-c47f9835a7e6
-// last-edited: 2026-11-11
 
 package storage
 

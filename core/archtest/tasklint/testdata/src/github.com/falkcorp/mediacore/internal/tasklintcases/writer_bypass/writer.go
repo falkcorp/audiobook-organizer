@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/writer_bypass/writer.go
-// version: 2.0.0
 // guid: bef81223-dafb-4c63-9f6b-b3e836ae234b
-// last-edited: 2026-11-10
 
 // Package writer_bypass writes the store from inside definitions.
 package writer_bypass

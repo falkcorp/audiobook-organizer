@@ -1,7 +1,5 @@
 // file: web/src/utils/revertResult.ts
-// version: 1.5.0
 // guid: 05f380f7-79a1-4953-8339-85979484c6a2
-// last-edited: 2026-10-26
 
 import type { RevertOperationResult } from '../services/api';
 import type { UndoConflictReport } from '../services/versionApi';

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/kept_sweep_guard_test.go
-// version: 1.1.4
 // guid: 4e8b1a37-9c52-4d06-b7f3-2a6d0c9e5b18
-// last-edited: 2026-12-12
 
 package audiobooks
 

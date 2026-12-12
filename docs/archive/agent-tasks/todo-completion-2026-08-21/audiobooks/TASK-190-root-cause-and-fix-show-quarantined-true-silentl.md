@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/audiobooks/TASK-190-root-cause-and-fix-show-quarantined-true-silentl.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 8322dd9f-d3e9-4155-b46f-a5d2fcd51c92 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-190 — Root-cause and fix: show_quarantined=true silently narrows the audiobook list to is_primary_version=true (TODO.md L3718)
 

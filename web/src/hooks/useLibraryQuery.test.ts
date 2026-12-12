@@ -1,7 +1,5 @@
 // file: web/src/hooks/useLibraryQuery.test.ts
-// version: 1.5.1
 // guid: 7c8d9e0f-1a2b-4c5d-8e9f-0a1b2c3d4e5f
-// last-edited: 2026-11-07
 
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { vi, describe, test, expect, beforeEach } from 'vitest';

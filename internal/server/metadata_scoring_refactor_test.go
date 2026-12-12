@@ -1,5 +1,4 @@
 // file: internal/server/metadata_scoring_refactor_test.go
-// version: 1.4.3
 // guid: 3a7c2b1d-e84f-4d59-9f16-0e5a8b2c4d7e
 
 package server

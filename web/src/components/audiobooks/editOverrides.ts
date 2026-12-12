@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/editOverrides.ts
-// version: 1.0.0
 // guid: 7c1e5b0a-3d84-4f6e-9a52-b8d0e7f41c36
-// last-edited: 2026-11-20
 
 import type { Audiobook } from '../../types';
 import type { OverridePayload } from '../../services/api';

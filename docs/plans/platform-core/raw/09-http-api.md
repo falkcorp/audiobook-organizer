@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/09-http-api.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c332e835-2e8d-4306-87d0-421f187aa663 -->
-<!-- last-edited: 2026-11-03 -->
 
 # 09 - HTTP API surface (gin routes, wire contract, realtime, listeners)
 

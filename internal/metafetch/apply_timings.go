@@ -1,7 +1,5 @@
 // file: internal/metafetch/apply_timings.go
-// version: 1.5.1
 // guid: 8d4c2a61-9f3e-4b07-a5d8-1e6b7c0f29a3
-// last-edited: 2026-11-29
 
 package metafetch
 

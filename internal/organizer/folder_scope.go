@@ -1,7 +1,5 @@
 // file: internal/organizer/folder_scope.go
-// version: 1.1.3
 // guid: 3e8a51c7-2b94-4d06-a7f3-9c1d60e4b825
-// last-edited: 2026-12-12
 
 package organizer
 

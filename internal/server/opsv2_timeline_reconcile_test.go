@@ -1,7 +1,5 @@
 // file: internal/server/opsv2_timeline_reconcile_test.go
-// version: 1.2.1
 // guid: 1aadeb25-3ece-4be2-88a9-5f21fd2900ac
-// last-edited: 2026-11-09
 
 package server
 

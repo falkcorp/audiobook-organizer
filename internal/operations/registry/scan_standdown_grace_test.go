@@ -1,7 +1,5 @@
 // file: internal/operations/registry/scan_standdown_grace_test.go
-// version: 1.1.2
 // guid: 6f2d9a41-83c5-4b7e-a0d6-19e4c7b35f82
-// last-edited: 2026-10-20
 
 package registry_test
 

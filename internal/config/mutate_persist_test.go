@@ -1,7 +1,5 @@
 // file: internal/config/mutate_persist_test.go
-// version: 1.0.0
 // guid: 8a4d6e12-5c37-4b90-9f2a-1d7e3b05c68f
-// last-edited: 2026-11-19
 
 package config
 

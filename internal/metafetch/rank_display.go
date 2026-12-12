@@ -1,7 +1,5 @@
 // file: internal/metafetch/rank_display.go
-// version: 1.0.1
 // guid: c4eb70a9-a1b7-4d57-9f02-cebd827eb8e3
-// last-edited: 2026-10-10
 
 package metafetch
 

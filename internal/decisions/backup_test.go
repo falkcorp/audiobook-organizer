@@ -1,7 +1,5 @@
 // file: internal/decisions/backup_test.go
-// version: 1.0.5
 // guid: d6a41f93-58e2-4b07-9c1d-3e8f720b5a64
-// last-edited: 2026-12-12
 
 package decisions_test
 

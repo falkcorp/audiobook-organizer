@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-37-coretest-harness.md -->
-<!-- version: 1.0.5 -->
 <!-- guid: 8ff510eb-5437-44c5-a272-58a710c5dbc7 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-37 — coretest harness (06 §6.4.8): New, Boot, the With… options, Harness accessors, Client, AssertPermission, AssertModuleInert, AssertRoutesHavePermissions with archtest.RoutesHavePermissions over hello, ContractGoldens
 

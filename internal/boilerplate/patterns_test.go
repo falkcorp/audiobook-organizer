@@ -1,7 +1,5 @@
 // file: internal/boilerplate/patterns_test.go
-// version: 1.0.0
 // guid: b2f4a6d8-1c30-4e75-9f82-6a3d5c7e0b41
-// last-edited: 2026-07-12
 
 package boilerplate
 

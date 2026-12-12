@@ -1,7 +1,5 @@
 // file: core/internal/executor/end_hold_requeue_test.go
-// version: 0.1.1
 // guid: 0d7b4a38-6c19-4e52-8f03-b2a95e1c7d46
-// last-edited: 2026-11-28
 
 package executor
 

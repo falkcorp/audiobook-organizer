@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/asin_backfill_keeps_candidates_test.go
-// version: 1.0.1
 // guid: 0d5ebda3-5398-4145-9b58-a7ada44bd718
-// last-edited: 2026-11-09
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: internal/metadata/provider_error.go
-// version: 1.6.1
 // guid: fa58b130-5ad4-4cfc-b726-728a75522364
-// last-edited: 2026-12-12
 
 package metadata
 

@@ -1,7 +1,5 @@
 // file: core/archtest/nodirectbcrypt_test.go
-// version: 1.0.0
 // guid: a4ffff66-cc75-4a2c-a845-1a8d30294b2c
-// last-edited: 2026-11-10
 
 package archtest
 

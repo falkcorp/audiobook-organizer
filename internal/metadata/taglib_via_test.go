@@ -1,7 +1,5 @@
 // file: internal/metadata/taglib_via_test.go
-// version: 1.0.1
 // guid: 97d5ff02-e20c-43ac-9288-7ba40141cbc4
-// last-edited: 2026-11-12
 
 package metadata
 

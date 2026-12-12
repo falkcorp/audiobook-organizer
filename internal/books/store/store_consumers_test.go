@@ -1,7 +1,5 @@
 // file: internal/books/store/store_consumers_test.go
-// version: 1.2.1
 // guid: b4e92a07-6c15-4d3e-a8f1-92d07e5c3b61
-// last-edited: 2026-11-09
 
 package store
 

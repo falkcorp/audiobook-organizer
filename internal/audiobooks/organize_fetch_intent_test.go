@@ -1,7 +1,5 @@
 // file: internal/audiobooks/organize_fetch_intent_test.go
-// version: 1.0.1
 // guid: 0d6a8b3e-47c1-4e92-b5f0-93a7c2e1d864
-// last-edited: 2026-11-17
 
 package audiobooks
 

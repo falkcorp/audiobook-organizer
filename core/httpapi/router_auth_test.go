@@ -1,7 +1,5 @@
 // file: core/httpapi/router_auth_test.go
-// version: 0.1.0
 // guid: 3d4a95c2-1b7e-4f60-9a8d-6c2e0b715f43
-// last-edited: 2026-11-21
 
 package httpapi
 

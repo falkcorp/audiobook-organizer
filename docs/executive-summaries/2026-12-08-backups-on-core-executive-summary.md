@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-08-backups-on-core-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c91726df-c069-4335-8ea6-ac7e5a61c973 -->
-<!-- last-edited: 2026-12-08 -->
 
 # Backups move onto the shared platform core (draft, not deployed)
 

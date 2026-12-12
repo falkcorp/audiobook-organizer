@@ -1,7 +1,5 @@
 // file: core/integrations/importer_test.go
-// version: 1.1.0
 // guid: cabcf86d-8cd0-4e4c-9a5e-2d3f9d51add8
-// last-edited: 2026-11-11
 
 package integrations_test
 

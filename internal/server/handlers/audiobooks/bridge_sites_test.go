@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/bridge_sites_test.go
-// version: 0.1.0
 // guid: b9efd634-f96c-4665-8f8f-ce8d974465f0
-// last-edited: 2026-11-21
 
 package audiobookshandler_test
 

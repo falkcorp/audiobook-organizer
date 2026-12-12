@@ -1,5 +1,4 @@
 // file: internal/server/reconcile_test.go
-// version: 2.0.0
 // guid: f8a9b0c1-d2e3-4f5a-6b7c-8d9e0f1a2b3c
 
 package server

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/duration_backfill_counters_test.go
-// version: 1.1.2
 // guid: 01caa381-c1de-491b-b20f-5e348267cd4e
-// last-edited: 2026-11-09
 
 package maintenance
 

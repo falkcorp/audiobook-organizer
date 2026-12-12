@@ -1,7 +1,5 @@
 // file: internal/merge/pointer_backfill_test.go
-// version: 1.3.1
 // guid: 3052d5ca-020e-4197-8003-3e5e527e0938
-// last-edited: 2026-11-09
 
 package merge
 

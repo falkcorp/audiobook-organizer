@@ -1,7 +1,5 @@
 // file: internal/server/owner_rejected_apply_test.go
-// version: 1.3.2
 // guid: d5304ea1-88e0-43c3-9c2b-1b81c01fe9eb
-// last-edited: 2026-11-09
 
 package server
 

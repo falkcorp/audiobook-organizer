@@ -1,7 +1,5 @@
 // file: internal/audiobooks/edit_join_stripe_test.go
-// version: 1.1.2
 // guid: 4b9d2e60-7a31-4c85-9f1e-d3a6c0b58e27
-// last-edited: 2026-12-12
 
 package audiobooks
 

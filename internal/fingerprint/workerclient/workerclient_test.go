@@ -1,7 +1,5 @@
 // file: internal/fingerprint/workerclient/workerclient_test.go
-// version: 1.4.3
 // guid: 0f3c9a52-6f0e-4d7b-9a55-3d1e2b8c7a41
-// last-edited: 2026-10-20
 
 package workerclient
 

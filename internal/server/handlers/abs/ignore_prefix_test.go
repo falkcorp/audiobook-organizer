@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/ignore_prefix_test.go
-// version: 1.1.0
 // guid: 5e9b2d47-8a1c-4f36-b7d0-2c4e6a9f1b83
-// last-edited: 2026-09-28
 
 package abs
 

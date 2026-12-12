@@ -1,7 +1,5 @@
 // file: internal/server/cache_warmers_bgwg_test.go
-// version: 1.1.0
 // guid: 8f2b6f2a-9e1c-4d3a-8b7e-0c6f5a1d2e3b
-// last-edited: 2026-07-10
 
 // cache_warmers_bgwg_test verifies TASK-05 (#1794): all four fire-and-forget
 // cache warmers (warmFacetsCache/warmLibrarySizes/warmAuthorsCache/

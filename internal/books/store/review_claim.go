@@ -1,7 +1,5 @@
 // file: internal/books/store/review_claim.go
-// version: 3.3.3
 // guid: 793a733c-f28c-4b2d-ba41-4170b8a43a07
-// last-edited: 2026-12-12
 
 package store
 

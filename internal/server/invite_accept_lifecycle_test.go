@@ -1,7 +1,5 @@
 // file: internal/server/invite_accept_lifecycle_test.go
-// version: 0.1.0
 // guid: f1bdaf03-5edb-423f-be57-a81c7dc949ea
-// last-edited: 2026-11-22
 
 package server
 

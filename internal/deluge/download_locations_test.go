@@ -1,7 +1,5 @@
 // file: internal/deluge/download_locations_test.go
-// version: 1.0.0
 // guid: 8e2c5b70-4a19-4d63-9f87-1b6d0c3e7a25
-// last-edited: 2026-12-03
 
 package deluge
 

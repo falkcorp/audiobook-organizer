@@ -1,7 +1,5 @@
 // file: web/src/services/coreBackups/client.test.ts
-// version: 0.1.0
 // guid: add9cafc-404b-472b-bec0-08030a51d474
-// last-edited: 2026-11-20
 
 import { ApiAuthRedirectError, ApiTimeoutError, isAuthRedirectError } from '@mediacore/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

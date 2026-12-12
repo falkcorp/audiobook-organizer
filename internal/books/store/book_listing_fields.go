@@ -1,7 +1,5 @@
 // file: internal/books/store/book_listing_fields.go
-// version: 1.1.2
 // guid: 4c6a2e85-1f93-4b7d-9e08-7a5d3c1b2f69
-// last-edited: 2026-11-09
 
 package store
 

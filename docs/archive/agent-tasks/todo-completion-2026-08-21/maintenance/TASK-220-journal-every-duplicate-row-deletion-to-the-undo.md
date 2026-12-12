@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/maintenance/TASK-220-journal-every-duplicate-row-deletion-to-the-undo.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 9ae9e63c-aec0-4d1c-a0dd-846f8c07614c -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-220 — Journal every duplicate-row deletion to the undo ledger and refuse to apply while a library.scan is active (DUPROW-3)
 

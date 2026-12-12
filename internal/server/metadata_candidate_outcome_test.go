@@ -1,7 +1,5 @@
 // file: internal/server/metadata_candidate_outcome_test.go
-// version: 1.0.0
 // guid: 8d41c7e2-5a90-4b36-9f1d-2c6e0a7b3f58
-// last-edited: 2026-11-19
 
 package server
 

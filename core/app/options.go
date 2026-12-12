@@ -1,7 +1,5 @@
 // file: core/app/options.go
-// version: 1.8.0
 // guid: 55e09ad5-34c8-4d0f-b8d5-117718ebf0ed
-// last-edited: 2026-12-06
 
 package app
 
@@ -18,6 +16,7 @@ import (
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
+	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/falkcorp/mediacore/kernel"
@@ -194,6 +193,16 @@ type Options struct {
 	// deletes the field. core.diagnostics.export runs on its native body from
 	// F8-04a and takes no backend.
 	InterimBackends InterimBackends
+
+	// IntegrationLegacyRoutes names, per integration kind, the app's own route
+	// that still serves a health or test probe core's integration routes do not
+	// answer for that kind yet (ABO: /ai/test-connection, /deluge/status,
+	// /deluge/test-connection). The 404 of such a probe and its documentation
+	// point the client at it. Core names no route of any app, so the app
+	// passes them. New refuses an entry with an unknown kind or a malformed
+	// route. Read by no boot phase until F7-09's flip mounts the integration
+	// routes.
+	IntegrationLegacyRoutes IntegrationLegacyRoutes
 
 	// DiagnosticsRoots returns the app's library roots: the diagnostics bundle
 	// and the health route's component detail write a location under one as
@@ -395,6 +404,36 @@ type InterimBackends struct {
 	Poll  ai.InterimPoll            // core.ai.batch-poll
 }
 
+// IntegrationLegacyRoutes is the value of Options.IntegrationLegacyRoutes. It
+// mirrors kernel.IntegrationLegacyRoutes, so New converts one into the other.
+type IntegrationLegacyRoutes map[integrations.Kind]IntegrationKindLegacy
+
+// IntegrationKindLegacy is one kind's legacy route for each probe.
+type IntegrationKindLegacy struct{ Health, Test IntegrationLegacyRoute }
+
+// IntegrationLegacyRoute is one legacy route: Route is the method and path as
+// a client writes them ("POST /api/v1/ai/test-connection"), "" for none; Until
+// says what core is waiting for, "" for nothing, and needs a Route.
+type IntegrationLegacyRoute struct {
+	Route string
+	Until string
+}
+
+// kernel is r as the kernel's type: nil for an empty map.
+func (r IntegrationLegacyRoutes) kernel() kernel.IntegrationLegacyRoutes {
+	if len(r) == 0 {
+		return nil
+	}
+	out := make(kernel.IntegrationLegacyRoutes, len(r))
+	for k, kl := range r {
+		out[k] = kernel.IntegrationKindLegacy{
+			Health: kernel.IntegrationLegacyRoute(kl.Health),
+			Test:   kernel.IntegrationLegacyRoute(kl.Test),
+		}
+	}
+	return out
+}
+
 // CoreDefaults is the value of Options.CoreDefaults. It mirrors
 // kernel.CoreDefaults field for field, so New converts one into the other.
 type CoreDefaults struct {
@@ -406,6 +445,10 @@ type CoreDefaults struct {
 	// the peer's own address). ABO's tunnel connectors name the client in
 	// "CF-Connecting-IP".
 	HTTPClientIPHeader string
+	// IndexMaxTermSearchers is core.index.max_term_searchers' default (core:
+	// 1024), the most leaf term searchers one full-text search may create
+	// before it fails as too broad.
+	IndexMaxTermSearchers int
 }
 
 // R1Server is one listener R1Listen opens: what the supervisor drives.

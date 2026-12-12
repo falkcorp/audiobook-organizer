@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/reset.go
-// version: 1.0.1
 // guid: 5f0c9b27-3e81-4a6d-b2f4-7d18e6a0c953
-// last-edited: 2026-12-12
 
 package restoreswap
 

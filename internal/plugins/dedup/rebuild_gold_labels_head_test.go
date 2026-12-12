@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/rebuild_gold_labels_head_test.go
-// version: 1.0.0
 // guid: e3f5b088-3b17-40c0-9677-6fccadfe4f20
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.rebuild-gold-labels.
 //

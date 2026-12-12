@@ -1,7 +1,5 @@
 // file: internal/decisions/vetoes_test.go
-// version: 1.2.1
 // guid: 47c2d9e5-1f80-4a36-b3d7-90e6a5c8142f
-// last-edited: 2026-11-09
 
 package decisions
 

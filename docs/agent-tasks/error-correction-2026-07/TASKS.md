@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/error-correction-2026-07/TASKS.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6b2e94d1-4c7a-48f3-b1e9-2a85c0df7e46 -->
-<!-- last-edited: 2026-07-17 -->
 
 # Error-correction follow-on task briefs (2026-07-17)
 

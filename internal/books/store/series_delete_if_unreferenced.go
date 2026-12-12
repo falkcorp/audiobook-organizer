@@ -1,7 +1,5 @@
 // file: internal/books/store/series_delete_if_unreferenced.go
-// version: 1.4.1
 // guid: 70d67056-7e94-4c44-b37f-39897839efed
-// last-edited: 2026-11-18
 
 package store
 

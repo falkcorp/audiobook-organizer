@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_indexers.go
-// version: 1.3.2
 // guid: a1b2c3d4-mema-aaaa-aaaa-000000000001
-// last-edited: 2026-11-09
 
 package store
 

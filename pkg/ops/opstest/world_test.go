@@ -1,7 +1,5 @@
 // file: pkg/ops/opstest/world_test.go
-// version: 1.0.2
 // guid: 4b7e1c93-6a28-4d50-9f3e-c1a85d02e7b4
-// last-edited: 2026-11-09
 
 package opstest
 

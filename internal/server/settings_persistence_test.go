@@ -1,7 +1,5 @@
 // file: internal/server/settings_persistence_test.go
-// version: 1.3.0
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-19
 
 package server
 

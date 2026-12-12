@@ -1,7 +1,5 @@
 // file: web/src/mobile/screens/MobileReviewQueue.tsx
-// version: 1.0.0
 // guid: 4fc5ac9f-392f-4f63-b6a9-e87e412018d6
-// last-edited: 2026-12-06
 //
 // The review queue as a stack of cards: what the classifier recommends, and
 // Approve / Reject. Approve sends the payload's default action and the row's

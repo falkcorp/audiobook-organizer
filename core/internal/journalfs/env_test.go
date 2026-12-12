@@ -1,7 +1,5 @@
 // file: core/internal/journalfs/env_test.go
-// version: 1.0.1
 // guid: e34bd4bd-6585-4b25-aec6-e61610d311cb
-// last-edited: 2026-11-19
 
 package journalfs_test
 

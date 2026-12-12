@@ -1,7 +1,5 @@
 // file: core/outbox/norelay_hold_test.go
-// version: 1.0.1
 // guid: 5d0a7c41-93be-4e2a-8f16-c2b7a40e6d38
-// last-edited: 2026-12-07
 
 package outbox_test
 

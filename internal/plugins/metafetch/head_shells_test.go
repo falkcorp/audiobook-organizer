@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/head_shells_test.go
-// version: 1.0.2
 // guid: 9c2f4e81-6a37-4d15-b8e0-2f7a1d3c5e96
-// last-edited: 2026-12-07
 
 package metafetch
 

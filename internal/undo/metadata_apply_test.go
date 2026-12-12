@@ -1,7 +1,5 @@
 // file: internal/undo/metadata_apply_test.go
-// version: 1.1.1
 // guid: 4a8c1e63-9f27-4b05-8d3e-e6b2a0c79f18
-// last-edited: 2026-11-09
 
 package undo
 

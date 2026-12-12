@@ -1,7 +1,5 @@
 // file: internal/server/handlers/bridge_sites_test.go
-// version: 0.1.0
 // guid: 3e9a0b57-c2d4-4816-a5f7-d01b6c48e932
-// last-edited: 2026-11-21
 
 package handlers_test
 

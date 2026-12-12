@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/advertised_dryrun.go
-// version: 1.0.0
 // guid: cb3b8ec2-4f3b-46bd-af8d-aed041a5d393
-// last-edited: 2026-11-12
 
 package jobs
 

@@ -1,7 +1,5 @@
 // file: core/auth/apikey_expiresat_test.go
-// version: 0.1.0
 // guid: 7d3c1f84-52ae-4b09-9c61-0e8a4f2b5d17
-// last-edited: 2026-11-20
 
 package auth_test
 

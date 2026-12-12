@@ -1,7 +1,5 @@
 // file: internal/server/handlers/invite_identity.go
-// version: 0.1.0
 // guid: 8c4e1a97-2b63-4d50-9f18-e7a3c5d0b629
-// last-edited: 2026-11-22
 
 // The invite and admin set-email routes under core identity (F4-08 B10t).
 //

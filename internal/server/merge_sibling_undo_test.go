@@ -1,7 +1,5 @@
 // file: internal/server/merge_sibling_undo_test.go
-// version: 1.2.3
 // guid: 43e2fa1b-c761-4fd6-a2f1-e668c89b5335
-// last-edited: 2026-12-12
 
 package server
 

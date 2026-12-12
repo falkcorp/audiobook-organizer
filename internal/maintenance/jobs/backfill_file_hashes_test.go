@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/backfill_file_hashes_test.go
-// version: 1.5.1
 // guid: b2c3d4e5-f6a7-8901-bcde-f01234567890
-// last-edited: 2026-11-09
 
 package jobs_test
 

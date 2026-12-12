@@ -1,7 +1,5 @@
 // file: internal/books/store/facets_memdb_parity_test.go
-// version: 1.0.1
 // guid: 6d3f8a1b-2c9e-4b57-a6d0-9e4c1f7b3a82
-// last-edited: 2026-11-09
 
 package store
 
@@ -49,7 +47,7 @@ func TestGenreLanguageFacets_MemdbMatchesPebble(t *testing.T) {
 	require.Equal(t, pebGenres, memGenres)
 	require.Equal(t, pebLangs, memLangs)
 	require.Equal(t, map[string]int{"fantasy": 2, "scifi": 1}, memGenres, "trashed history book excluded")
-	require.Equal(t, []string{"de", "en"}, memLangs, "trashed fr book excluded")
+	require.Equal(t, []string{"English", "German"}, memLangs, "trashed fr book excluded; codes stored as names (langnorm)")
 }
 
 // CountTagsForBookIDs (one tag_idx scan) must agree with counting

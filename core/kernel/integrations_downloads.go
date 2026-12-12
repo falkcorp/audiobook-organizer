@@ -1,7 +1,5 @@
 // file: core/kernel/integrations_downloads.go
-// version: 0.1.0
 // guid: 41bffadd-d9b4-471f-a9a4-7791446e4505
-// last-edited: 2026-11-22
 
 package kernel
 

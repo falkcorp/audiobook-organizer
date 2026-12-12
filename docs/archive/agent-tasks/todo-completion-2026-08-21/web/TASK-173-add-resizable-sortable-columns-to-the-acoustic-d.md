@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-173-add-resizable-sortable-columns-to-the-acoustic-d.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 01f9b950-f16e-4929-b1c9-92fc3faf7184 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-173 — Add resizable/sortable columns to the acoustic dedup candidates table (TODO.md L10660)
 

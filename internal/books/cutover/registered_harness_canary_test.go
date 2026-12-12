@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_harness_canary_test.go
-// version: 0.1.0
 // guid: 5b0c8e42-7d19-4a63-9f58-c1e3a6d70b24
-// last-edited: 2026-11-22
 
 package cutover_test
 

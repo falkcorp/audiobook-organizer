@@ -1,7 +1,5 @@
 // file: core/kernel/promise32_archive_test.go
-// version: 0.1.1
 // guid: 6d2f9a14-b3e7-4851-9c0a-17e5d8b4f392
-// last-edited: 2026-12-07
 
 package kernel
 

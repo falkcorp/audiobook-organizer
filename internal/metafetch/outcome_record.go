@@ -1,7 +1,5 @@
 // file: internal/metafetch/outcome_record.go
-// version: 1.0.0
 // guid: 8d3a6f52-0b19-4c7e-9e45-1a2f7c8b3d60
-// last-edited: 2026-11-29
 
 package metafetch
 

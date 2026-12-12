@@ -1,7 +1,5 @@
 # file: docs/proposals/2026-10-holistic/04-operations-census/tools/ov.py.txt
-# version: 1.0.0
 # guid: ecc58d67-bf7f-49f9-96aa-945357ab6cb9
-# last-edited: 2026-10-08
 import json
 rows=json.load(open('rows.json')); defs={r['ID']:r for r in json.load(open('defs.json'))}
 use=json.load(open('usage.json'))

@@ -1,7 +1,5 @@
 // file: internal/personname/letterskey.go
-// version: 1.0.0
 // guid: 3c8e1f72-5a9d-4b06-9e41-d27b6a0f8c35
-// last-edited: 2026-10-04
 
 package personname
 

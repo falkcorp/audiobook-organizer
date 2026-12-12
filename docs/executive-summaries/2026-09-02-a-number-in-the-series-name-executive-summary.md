@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-02-a-number-in-the-series-name-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7a3c9e15-2d84-4b06-9f71-c8e5b0a24d39 -->
-<!-- last-edited: 2026-09-02 -->
 
 # A number in the series name
 

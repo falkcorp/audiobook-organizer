@@ -1,7 +1,5 @@
 // file: web/src/components/users/userAccountParts.ts
-// version: 0.1.0
 // guid: 419d37e0-b3e7-4cfd-a43f-b64c4d678230
-// last-edited: 2026-11-21
 
 // Shared pieces of the Users page and the account-merge extension (F9-04 slice 4): the row type, error text and the data-family labels.
 

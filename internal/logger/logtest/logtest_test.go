@@ -1,7 +1,5 @@
 // file: internal/logger/logtest/logtest_test.go
-// version: 1.0.0
 // guid: 15376ffa-f78d-4179-86dc-c3e6131758b4
-// last-edited: 2026-10-06
 
 package logtest
 

@@ -1,7 +1,5 @@
 // file: core/auth/authoff_test.go
-// version: 1.1.1
 // guid: 8e2f4a67-1b3c-4d95-a0e8-5f6c7d9b1a42
-// last-edited: 2026-12-12
 
 package auth_test
 

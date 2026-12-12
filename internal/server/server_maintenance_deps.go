@@ -1,7 +1,5 @@
 // file: internal/server/server_maintenance_deps.go
-// version: 1.78.1
 // guid: b4c5d6e7-f8a9-0123-7890-345678901234
-// last-edited: 2026-12-07
 
 // This file implements the maintenance.ServerDeps interface on *Server, giving
 // the maintenance plugin access to server internals without creating an import
@@ -28,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -524,7 +523,7 @@ func (s *Server) HasAIParsing() bool {
 }
 
 func (s *Server) RootDir() string {
-	return config.Snapshot().RootDir
+	return libroot.Dir()
 }
 
 // LogRetentionDays returns the effective purge window: the configured days,

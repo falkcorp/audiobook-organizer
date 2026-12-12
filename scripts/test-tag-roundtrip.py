@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/test-tag-roundtrip.py
-# version: 1.1.1
 # guid: 5c8e2a4f-1d6b-4f9c-a3e7-8b2d0f6c4a19
-# last-edited: 2026-10-20
 """Test tag write/read round-trip against a running audiobook-organizer server.
 
 Usage:

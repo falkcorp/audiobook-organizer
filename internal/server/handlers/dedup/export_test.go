@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/export_test.go
-// version: 1.3.1
 // guid: 028a211d-147e-4bdf-bfdc-55af33f7b2b8
-// last-edited: 2026-11-09
 
 package deduphandler
 

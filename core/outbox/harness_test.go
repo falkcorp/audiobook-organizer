@@ -1,7 +1,5 @@
 // file: core/outbox/harness_test.go
-// version: 1.0.4
 // guid: 1e7fbb59-5fbb-4c44-9df0-2d6b9f8a1c70
-// last-edited: 2026-11-19
 
 package outbox_test
 

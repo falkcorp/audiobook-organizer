@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/preview_behaviour_test.go
-// version: 1.0.2
 // guid: 6ed53ee5-4d03-443a-b99b-f92ae49430e7
-// last-edited: 2026-12-06
 
 package acoustid
 

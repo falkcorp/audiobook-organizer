@@ -1,5 +1,4 @@
 // file: web/src/hooks/usePendingFileOps.ts
-// version: 1.0.1
 // guid: 8f4a2b9c-5e1d-4f70-a8c3-2b6e9d1a0f45
 
 import { useEffect, useRef, useState } from 'react';

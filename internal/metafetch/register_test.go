@@ -1,6 +1,4 @@
 // file: internal/metafetch/register_test.go
-// version: 1.0.2
-// last-edited: 2026-11-09
 
 package metafetch_test
 

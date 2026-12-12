@@ -1,7 +1,5 @@
 // file: internal/books/searchindex/searchindex_test.go
-// version: 0.1.1
 // guid: d95185a6-4312-49fa-8dfb-351e9fcba44c
-// last-edited: 2026-12-02
 
 package searchindex_test
 
@@ -18,6 +16,7 @@ import (
 
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/index"
+	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
@@ -369,10 +368,66 @@ func TestDerivedCatalog(t *testing.T) {
 	}
 	cat := searchindex.Catalog(searchindex.HNSWConfig{})
 	for _, d := range cat {
-		hasHooks := d.Hooks.Snapshot != nil || d.Hooks.Load != nil
-		if hasHooks != (d.Index.Name == "hnsw") {
-			t.Errorf("%s: hooks present = %v", d.Index.Name, hasHooks)
+		hasSnapshot := d.Hooks.Snapshot != nil
+		if hasSnapshot != (d.Index.Name == "hnsw") {
+			t.Errorf("%s: Snapshot present = %v, want it on hnsw alone", d.Index.Name, hasSnapshot)
 		}
+	}
+}
+
+// TestDerivedCatalog_ValidatesUnderR17 holds the catalog to the rules the
+// kernel's derivedProblems applies at P7 (core/kernel/derived.go; F7-09 ruling
+// R17), which books cannot call: the full-text index is rebuilt by core's
+// core.index.rebuild with no hooks, no build task and not Blocking; every other
+// index has a Load hook and a build task of exactly books.derived.<name>.build
+// that tasks.Problems accepts. The memdb and chromem Loads always refuse, so
+// they are rebuilt on every boot as HEAD rebuilds them.
+func TestDerivedCatalog_ValidatesUnderR17(t *testing.T) {
+	run := func(*tasks.RC) error { return nil }
+	builds := searchindex.BuildTasks(searchindex.BuildRuns{MemDB: run, HNSW: run, Chromem: run})
+	cat := searchindex.Catalog(searchindex.HNSWConfig{})
+	if len(builds) != len(cat)-1 {
+		t.Errorf("%d build tasks for %d indexes, want one for each but the full-text index", len(builds), len(cat))
+	}
+	for _, d := range cat {
+		name := d.Index.Name
+		build := builds[name]
+		if name == searchindex.DerivedBooks {
+			if d.RebuiltBy != "core.index.rebuild" {
+				t.Errorf("books: RebuiltBy = %q, want core.index.rebuild", d.RebuiltBy)
+			}
+			if d.Hooks.Load != nil || d.Hooks.Snapshot != nil || build != nil || d.Index.Blocking {
+				t.Errorf("books: hooks %t/%t, build %v, Blocking %t; want none of them (R17)", d.Hooks.Load != nil, d.Hooks.Snapshot != nil, build, d.Index.Blocking)
+			}
+			continue
+		}
+		if d.RebuiltBy != "" {
+			t.Errorf("%s: RebuiltBy = %q, want books' own build", name, d.RebuiltBy)
+		}
+		if d.Hooks.Load == nil {
+			t.Errorf("%s: no Load hook", name)
+		}
+		if build == nil {
+			t.Errorf("%s: no build task", name)
+			continue
+		}
+		if want := tasks.Kind("books.derived." + name + ".build"); build.Kind() != want {
+			t.Errorf("%s: build kind %q, want %q", name, build.Kind(), want)
+		}
+		if p := tasks.Problems(build); len(p) != 0 {
+			t.Errorf("%s: build task problems %v", name, p)
+		}
+	}
+	for _, name := range []string{searchindex.DerivedMemDB, searchindex.DerivedChromem} {
+		i := slices.IndexFunc(cat, func(d searchindex.Derived) bool { return d.Index.Name == name })
+		ok, err := cat[i].Hooks.Load(context.Background(), t.TempDir(), gen(1))
+		if ok || err != nil {
+			t.Errorf("%s Load = %t, %v; want a refusal with no error (rebuilt every boot)", name, ok, err)
+		}
+	}
+	// A body the fold forgot is a definition registration refuses.
+	if p := tasks.Problems(searchindex.BuildTasks(searchindex.BuildRuns{})[searchindex.DerivedMemDB]); len(p) == 0 {
+		t.Error("a build task with no Run reported no problem")
 	}
 }
 

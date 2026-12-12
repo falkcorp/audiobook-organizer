@@ -1,7 +1,5 @@
 // file: core/archtest/witness_callers_test.go
-// version: 0.1.0
 // guid: 4b7c2e90-1d65-4a38-8f0e-6c9a3d5b7e12
-// last-edited: 2026-11-28
 
 package archtest
 

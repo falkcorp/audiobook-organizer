@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_embedding_store_bench_test.go
-// version: 1.0.2
 // guid: 8b9c0d1e-2f3a-4b5c-6d7e-8f9a0b1c2d3e
-// last-edited: 2026-11-09
 
 // Benchmarks proving the HNSW speedup over chromem's brute-force scan.
 // Run: go test ./internal/books/store/ -run '^$' -bench 'FindSimilar' -benchmem

@@ -1,7 +1,5 @@
 # file: deploy/host.conf.example
-# version: 0.1.0
 # guid: 3c6f1a52-9d40-4e7b-8a15-b2e7c90d4f68
-# last-edited: 2026-11-22
 #
 # TEMPLATE for the unit's host.conf drop-in, the settings `make deploy` never
 # writes. Copy to deploy/host.conf (gitignored), fill in this host's values,

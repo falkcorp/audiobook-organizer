@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-repairs-visibility-aggregates.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 4f9a7c12-d83e-4b05-a1c6-2e7b90d35f48 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Repairs visibility on overview lists, digest aggregates and legacy-run cancel
 

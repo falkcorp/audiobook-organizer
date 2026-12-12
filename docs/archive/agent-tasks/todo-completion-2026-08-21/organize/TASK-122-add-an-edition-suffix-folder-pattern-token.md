@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/organize/TASK-122-add-an-edition-suffix-folder-pattern-token.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 672f0375-f97c-44e7-a7cb-74cbd6d75b17 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-122 — Add an {edition_suffix} folder-pattern token (TODO.md L5021)
 

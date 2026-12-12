@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_runtime_test.go
-// version: 1.0.3
 // guid: 6742e59d-bc2b-4c69-997e-ccbfa8ba1b0c
-// last-edited: 2026-11-09
 
 package server
 

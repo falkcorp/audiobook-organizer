@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-purge-guard-symlink-and-slot-rows.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c4da87e0-3a2d-4af1-b514-0697208afe92 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Purge guard: links that resolve to a trashed version's file, and slot rows in the timeline
 

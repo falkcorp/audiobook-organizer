@@ -1,7 +1,5 @@
 // file: web/src/components/activity/activityUrlCore.ts
-// version: 0.1.0
 // guid: b4e7a2d9-1c63-4a85-9f07-5d3e8c2a6b14
-// last-edited: 2026-11-22
 // The frame's half of the Activity URL contract, split from pages/activityUrl.ts
 // (F9-05): identical, except that the event types `?type=` accepts are a parameter
 // of readActivityUrl instead of the audiobook list this file used to hold.

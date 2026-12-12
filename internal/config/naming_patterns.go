@@ -1,7 +1,5 @@
 // file: internal/config/naming_patterns.go
-// version: 1.0.3
 // guid: 8e4b7f21-c390-4a6d-b158-7d02f9ac4e63
-// last-edited: 2026-09-02
 
 // Validation for the two naming patterns that decide where every file in the
 // library lives.

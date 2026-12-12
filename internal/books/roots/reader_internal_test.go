@@ -1,7 +1,5 @@
 // file: internal/books/roots/reader_internal_test.go
-// version: 0.1.0
 // guid: 7b7d4823-f95e-4a1c-8c17-8694ee72505a
-// last-edited: 2026-11-20
 
 package roots
 

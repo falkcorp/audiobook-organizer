@@ -1,8 +1,6 @@
 #!/bin/sh
 # file: deploy/rollback-helpers/unit-type
-# version: 1.0.0
 # guid: 94013008-d822-424b-97e5-b0767bdb36ce
-# last-edited: 2026-11-09
 #
 # Match the unit type (simple | notify), as root.
 # A sudoers-granted stub: it runs one fixed operation of rollback_helper.py,

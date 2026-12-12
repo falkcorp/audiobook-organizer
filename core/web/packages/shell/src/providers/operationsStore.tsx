@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/providers/operationsStore.tsx
-// version: 0.1.0
 // guid: e8b1c3d7-4a52-4f96-b0e1-7d29a6c5f318
-// last-edited: 2026-11-21
 
 // The shell's operations store (07 §7.11, FE5-6): the task runs the operations
 // indicator and the Activity page list, as flat and grouped rows. New code over

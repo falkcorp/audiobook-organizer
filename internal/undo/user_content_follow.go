@@ -1,7 +1,5 @@
 // file: internal/undo/user_content_follow.go
-// version: 1.9.3
 // guid: 5c0e6a52-3b6d-4f0e-9a43-8d1f2b7c4e91
-// last-edited: 2026-11-09
 
 package undo
 

@@ -1,7 +1,5 @@
 // file: internal/books/flip_ai_backend_test.go
-// version: 1.0.0
 // guid: 6c2f8d91-3a47-4e05-b8d6-1f9e0a7c5b34
-// last-edited: 2026-11-19
 
 package books
 

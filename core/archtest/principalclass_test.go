@@ -1,7 +1,5 @@
 // file: core/archtest/principalclass_test.go
-// version: 0.1.0
 // guid: 0c8f5a31-7e24-4b96-a1d3-5f92e6b8c470
-// last-edited: 2026-11-22
 
 package archtest
 

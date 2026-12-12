@@ -1,7 +1,5 @@
 // file: core/internal/scheduler/schedule_gates_test.go
-// version: 0.1.0
 // guid: b22734e3-68a6-4b9a-8916-6975217011dc
-// last-edited: 2026-11-21
 
 package scheduler
 

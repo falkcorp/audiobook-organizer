@@ -1,5 +1,4 @@
 // file: internal/itunes/itunes_coverage_test.go
-// version: 1.0.0
 
 package itunes
 

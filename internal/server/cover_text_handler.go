@@ -1,7 +1,5 @@
 // file: internal/server/cover_text_handler.go
-// version: 1.0.0
 // guid: 2f6d9b40-8a1e-4c73-b5e2-9c4a7d0f1e68
-// last-edited: 2026-09-26
 
 package server
 

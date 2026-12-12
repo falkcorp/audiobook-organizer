@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/coreProblems.guard.test.ts
-// version: 0.1.0
 // guid: ed1a0ff8-ae82-4b73-8e6e-c23a32573110
-// last-edited: 2026-11-28
 
 // Holds the shell's tests to the replies core sends. A test that stubs an
 // identity route's refusal answers with fixtures/coreProblems.ts, whose bodies

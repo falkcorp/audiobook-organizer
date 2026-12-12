@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/crash_test.go
-// version: 1.2.0
 // guid: 9a3d6e18-f2b4-4c07-85d1-6e0a7b49c2f3
-// last-edited: 2026-11-18
 
 package m4_test
 

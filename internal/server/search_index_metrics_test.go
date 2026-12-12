@@ -1,7 +1,5 @@
 // file: internal/server/search_index_metrics_test.go
-// version: 1.0.1
 // guid: 2024660e-31f9-4957-85ca-5e9d31589271
-// last-edited: 2026-11-07
 //
 // Tests for updateSearchIndexMetrics (TODO L3433): the search index's own
 // document count, exported as search_index_docs_total so it can be graphed

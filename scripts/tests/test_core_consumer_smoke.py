@@ -1,7 +1,5 @@
 # file: scripts/tests/test_core_consumer_smoke.py
-# version: 1.0.0
 # guid: 5c031a2f-3a7e-4dd7-86e3-aa6563038031
-# last-edited: 2026-11-08
 """Tests for scripts/ci/core_consumer_smoke.py (12 §12.3 SC3).
 
 The generated module and the step logic are tested with a fake runner, so no

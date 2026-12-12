@@ -1,7 +1,5 @@
 // file: web/src/components/users/usersSplit.test.tsx
-// version: 0.1.0
 // guid: 443a58bf-6a4f-4a9a-8858-cef4bb03c64c
-// last-edited: 2026-11-21
 
 // F9-04 slice 4: the Users page is split into the shell page (users, invites, footprint drawer,
 // and slots) and books' user-page extensions (account merge row action and panel, phone app keys).

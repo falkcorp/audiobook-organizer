@@ -1,7 +1,5 @@
 // file: internal/books/store/works_generation_test.go
-// version: 1.1.3
 // guid: 9c4a7e25-1f6b-4d83-b0e2-5a8d3c61f794
-// last-edited: 2026-11-09
 
 package store
 

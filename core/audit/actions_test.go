@@ -1,7 +1,5 @@
 // file: core/audit/actions_test.go
-// version: 1.1.2
 // guid: 0f93b6a2-8c4d-4e17-a5d9-3e2b7c1f4a60
-// last-edited: 2026-12-12
 
 // An external test package: archtest imports rbac, which imports audit
 // (rbac.Deps.Audit is an audit.Logger, 05-rbac §3.4), so an in-package test

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-215-never-send-batchfetchcandidates-from-the-search-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 2e3e7fcf-2a36-459c-8423-11395752a88c -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-215 — Never send batchFetchCandidates({}) from the Search providers command (REV-EMPTY-1)
 

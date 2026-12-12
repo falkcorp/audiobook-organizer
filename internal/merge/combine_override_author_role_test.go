@@ -1,7 +1,5 @@
 // file: internal/merge/combine_override_author_role_test.go
-// version: 1.0.2
 // guid: 4c81e0d7-2b5a-4f93-8e16-a07d3c9b52f4
-// last-edited: 2026-11-09
 
 package merge
 

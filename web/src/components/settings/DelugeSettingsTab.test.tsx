@@ -1,7 +1,5 @@
 // file: web/src/components/settings/DelugeSettingsTab.test.tsx
-// version: 1.5.0
 // guid: 333780a3-eba8-4978-9f00-8866eed4cfa7
-// last-edited: 2026-11-19
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

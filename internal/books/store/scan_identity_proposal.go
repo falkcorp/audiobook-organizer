@@ -1,7 +1,5 @@
 // file: internal/books/store/scan_identity_proposal.go
-// version: 1.0.1
 // guid: 9b0c2ea4-f50d-4a80-9711-1408178a211c
-// last-edited: 2026-11-09
 
 package store
 

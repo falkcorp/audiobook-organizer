@@ -1,7 +1,5 @@
 // file: core/auth/restore_system_status_test.go
-// version: 0.1.0
 // guid: 5c1e8a47-b3d2-4f96-a0e8-7d24f6b19c35
-// last-edited: 2026-11-29
 
 package auth_test
 

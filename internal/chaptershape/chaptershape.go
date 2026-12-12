@@ -1,7 +1,5 @@
 // file: internal/chaptershape/chaptershape.go
-// version: 1.2.0
 // guid: 5d1f7c2a-8e43-4b69-a0d5-2c9e61b4f873
-// last-edited: 2026-09-12
 
 // Package chaptershape recognises the "one chapter per folder" layout:
 //

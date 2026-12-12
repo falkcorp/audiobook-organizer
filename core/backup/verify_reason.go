@@ -1,7 +1,5 @@
 // file: core/backup/verify_reason.go
-// version: 1.0.0
 // guid: 07b88033-ee2b-4800-a7ab-9b9ede0d845b
-// last-edited: 2026-11-12
 
 package backup
 

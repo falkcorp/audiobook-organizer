@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-24-checkpoint-sweeper-and-prune.md -->
-<!-- version: 1.1.6 -->
 <!-- guid: 88124076-5269-41e3-875c-b216bc9ff445 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-24 — Checkpoint sweeper (every boot after readiness and hourly), storage prune-checkpoints, health storage_checkpoint_open, and the split of HEAD's fixed-token source with the authenticated degraded field
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/authProvider.permissions.test.tsx
-// version: 0.1.0
 // guid: 5b0e7c2a-9d41-4f86-a3c7-1e2f8d6b9a04
-// last-edited: 2026-11-28
 
 // AuthProvider reads GET /me's permissions as the shell's Permission list: null
 // (the schema allows it; core's handler sends []) is no grants, and an entry

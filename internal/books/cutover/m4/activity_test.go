@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/activity_test.go
-// version: 1.5.0
 // guid: 8e43c7a1-2f95-4b60-a8d3-5c71b9e0f246
-// last-edited: 2026-11-18
 
 package m4_test
 

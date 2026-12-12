@@ -1,7 +1,5 @@
 // file: web/src/hooks/useCollections.test.ts
-// version: 1.0.1
 // guid: fb9cf85e-0729-4a40-8208-719340a191c1
-// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';

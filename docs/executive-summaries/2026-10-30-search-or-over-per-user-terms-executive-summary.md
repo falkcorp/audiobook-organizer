@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-search-or-over-per-user-terms-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 814eac40-0c4c-492f-a3db-9025d802d7e9 -->
-<!-- last-edited: 2026-10-30 -->
 
 # "Or" now works with your own listening state in searches, collections and playlists
 

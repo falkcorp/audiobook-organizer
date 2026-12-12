@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/transport_test.go
-// version: 1.1.1
 // guid: e41f8797-cbc5-47da-9318-e0b625e78606
-// last-edited: 2026-11-12
 
 package providerhttp_test
 

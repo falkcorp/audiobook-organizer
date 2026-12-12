@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/activity_filter_index_backfill_test.go
-// version: 1.1.7
 // guid: dc247b67-8e09-445e-82bd-0249e292a052
-// last-edited: 2026-11-09
 
 package maintenance
 

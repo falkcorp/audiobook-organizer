@@ -1,7 +1,5 @@
 // file: web/src/components/review/QueueRail.unreviewable.test.ts
-// version: 1.1.0
 // guid: 4a1c8e35-9b72-4d06-8f13-2e5a7c94b0d8
-// last-edited: 2026-10-10
 
 /**
  * The "N unreviewable" chip's tooltip.

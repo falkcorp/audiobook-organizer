@@ -1,7 +1,5 @@
 // file: core/internal/executor/control.go
-// version: 1.5.3
 // guid: e0da087e-cd1b-40dd-8ed9-97f8b015517f
-// last-edited: 2026-12-07
 
 package executor
 

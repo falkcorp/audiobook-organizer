@@ -1,7 +1,5 @@
 // file: internal/books/store/store_invariants_test.go
-// version: 1.1.3
 // guid: c2e3f4a5-6b7c-8d9e-0f1a-storeinvar0001
-// last-edited: 2026-11-09
 
 package store
 

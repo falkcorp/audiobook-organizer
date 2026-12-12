@@ -1,7 +1,5 @@
 // file: internal/server/guest_policy_identity_test.go
-// version: 0.1.0
 // guid: 2a6f9d18-7c43-4e05-b8a1-d3f5c70e9b64
-// last-edited: 2026-11-22
 
 package server
 

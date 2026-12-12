@@ -1,7 +1,5 @@
 // file: web/src/components/ReviewBanner.test.tsx
-// version: 1.0.2
 // guid: 3a7e2c81-9d46-4b50-8f13-6c0a5d9e2b47
-// last-edited: 2026-11-07
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';

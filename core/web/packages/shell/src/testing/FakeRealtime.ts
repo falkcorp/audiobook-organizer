@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/testing/FakeRealtime.ts
-// version: 0.1.0
 // guid: 4f8c2a91-7d36-4e05-b1a9-3c6e0d8f2b57
-// last-edited: 2026-11-20
 
 import type { CloseReason, RealtimeListener, RealtimeSource, ResetReason } from '../contracts';
 

@@ -1,7 +1,5 @@
 // file: internal/scheduler/maintenance_claim_test.go
-// version: 1.0.0
 // guid: 0b1d6c52-7e9a-4f3b-a8c4-5d2e91f7a630
-// last-edited: 2026-11-28
 
 // The maintenance window has two entry points that both end in an enqueue of
 // maintenance.window: the nightly checker inside Start, and "Run maintenance

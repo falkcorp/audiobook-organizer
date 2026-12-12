@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/system-docs/TASK-07-components-incidents.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0a718293-4950-407 1-9629-475869 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-07 — Component inventory + incident history
 

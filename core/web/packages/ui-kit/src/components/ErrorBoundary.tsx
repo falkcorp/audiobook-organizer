@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/ErrorBoundary.tsx
-// version: 0.1.0
 // guid: 28c6d988-c328-4161-84bc-bb089019c4f3
-// last-edited: 2026-11-21
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Box, Typography, Button, Paper } from '@mui/material';

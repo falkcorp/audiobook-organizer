@@ -1,7 +1,5 @@
 // file: core/internal/scheduler/scheduler.go
-// version: 1.0.2
 // guid: e077a1c0-bf41-4e89-bbc0-6e1675ec5276
-// last-edited: 2026-12-07
 
 // Package scheduler is core's task scheduler (05-tasks 5T.3.8, F2-04), written
 // fresh against tasks.ClockStore and the executor's StartIn/WriteRuns, not

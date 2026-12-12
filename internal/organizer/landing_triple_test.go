@@ -1,7 +1,5 @@
 // file: internal/organizer/landing_triple_test.go
-// version: 1.0.1
 // guid: 3f2b7c1e-9d4a-4e8b-b5c6-7a1d2e3f4a5b
-// last-edited: 2026-11-09
 
 package organizer
 

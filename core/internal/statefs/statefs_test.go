@@ -1,7 +1,5 @@
 // file: core/internal/statefs/statefs_test.go
-// version: 1.0.1
 // guid: 908b41aa-5da6-48aa-8d3f-a31fbba7ef01
-// last-edited: 2026-11-19
 
 package statefs_test
 

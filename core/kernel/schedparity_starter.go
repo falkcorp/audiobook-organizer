@@ -1,7 +1,5 @@
 // file: core/kernel/schedparity_starter.go
-// version: 0.1.0
 // guid: 4e8a2c17-b305-49d6-a7f1-6c0d93e5b821
-// last-edited: 2026-11-28
 
 //go:build schedparity
 

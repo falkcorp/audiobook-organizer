@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R0-05-basic-gate-empty-password.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: b4576320-1a96-466d-99a6-04809ffcfeb3 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R0-05 — Early fix 5: the Basic gate refuses an empty stored password, with the in-memory `BASIC_AUTH_PASSWORD` recovery, health `basic_gate_no_password` and the startup log line
 

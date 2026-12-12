@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfiles_for_ids_fallback_test.go
-// version: 1.2.6
 // guid: 8c2f6d14-7a39-4e05-b1d8-3e9a5c07f2b6
-// last-edited: 2026-11-09
 
 package store
 

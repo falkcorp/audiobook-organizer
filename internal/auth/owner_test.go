@@ -1,7 +1,5 @@
 // file: internal/auth/owner_test.go
-// version: 1.0.0
 // guid: 5c1e7a93-4d28-4f6b-9a0e-3b8d2f6c1e47
-// last-edited: 2026-10-07
 
 package auth
 

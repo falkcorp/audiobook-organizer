@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/cleanup_series_pebble_test.go
-// version: 1.0.0
 // guid: 9a4f1c6e-2b83-4d57-8e10-6c3d7a5b9f42
-// last-edited: 2026-11-18
 
 package jobs
 

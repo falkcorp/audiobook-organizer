@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/hooks/useDebouncedSearch.test.ts
-// version: 0.1.0
 // guid: 392bae4a-68ad-49db-a0fe-3e2202c88e3e
-// last-edited: 2026-11-21
 
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

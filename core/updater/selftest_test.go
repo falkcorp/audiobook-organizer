@@ -1,7 +1,5 @@
 // file: core/updater/selftest_test.go
-// version: 1.0.1
 // guid: 6c0e92b5-d814-4a37-8f2a-b3e5719c40d8
-// last-edited: 2026-11-18
 
 //go:build unix
 

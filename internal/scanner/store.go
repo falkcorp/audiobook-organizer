@@ -1,7 +1,5 @@
 // file: internal/scanner/store.go
-// version: 1.17.1
 // guid: 0a5f8c34-9b26-4e71-83d0-6f2a41e75b98
-// last-edited: 2026-11-09
 
 package scanner
 

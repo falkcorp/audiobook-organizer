@@ -1,7 +1,5 @@
 // file: internal/dedup/collectors_window.go
-// version: 1.2.1
 // guid: 9c4e1b07-63d2-4f8a-a5e9-2b7d0c8f4a13
-// last-edited: 2026-11-09
 
 // Package dedup — window-print collector (02-PR8, owner decisions D14a, D34).
 //

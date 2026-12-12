@@ -1,7 +1,5 @@
 // file: internal/metafetch/candidate_pin.go
-// version: 1.18.0
 // guid: 9f4a1d63-2c7e-4b85-a0d9-5e3b8c1f6a42
-// last-edited: 2026-11-17
 
 package metafetch
 

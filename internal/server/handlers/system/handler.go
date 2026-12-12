@@ -1,7 +1,5 @@
 // file: internal/server/handlers/system/handler.go
-// version: 1.33.1
 // guid: 8475f406-df31-4286-95b0-30787397603e
-// last-edited: 2026-12-07
 
 // Package system hosts the system-level HTTP handlers extracted from the server
 // package: health, status, announcements, storage, logs, activity-log,
@@ -34,6 +32,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/policy"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
@@ -582,7 +581,7 @@ func (h *Handler) GetSystemAnnouncements(c *gin.Context) {
 
 // GetSystemStorage implements GET /system/storage.
 func (h *Handler) GetSystemStorage(c *gin.Context) {
-	rootDir := strings.TrimSpace(config.AppConfig.RootDir)
+	rootDir := strings.TrimSpace(libroot.Dir())
 	if rootDir == "" {
 		httputil.RespondWithBadRequest(c, "root_dir is not configured")
 		return

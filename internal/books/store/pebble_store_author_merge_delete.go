@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_author_merge_delete.go
-// version: 1.1.1
 // guid: 555c9709-4403-46af-b207-96b428052d33
-// last-edited: 2026-11-09
 
 package store
 

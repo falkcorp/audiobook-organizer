@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/snapshot_required_test.go
-// version: 0.1.0
 // guid: 116ee4f4-7d9e-4096-9399-32cec26d5ec2
-// last-edited: 2026-11-28
 
 package diagnostics_test
 

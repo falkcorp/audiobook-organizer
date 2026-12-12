@@ -1,7 +1,5 @@
 // file: core/integrations/importer.go
-// version: 1.2.0
 // guid: 4d4c4598-17e3-44ff-83be-ad14e5b9b4d9
-// last-edited: 2026-11-19
 
 package integrations
 

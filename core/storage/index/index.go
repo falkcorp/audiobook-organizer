@@ -1,7 +1,5 @@
 // file: core/storage/index/index.go
-// version: 1.0.2
 // guid: a0a113b9-331b-46fd-beef-f6cb060b8e0c
-// last-edited: 2026-12-12
 
 // Package index is core's full-text index contract (05-storage §5S.3.8): the
 // declaration of a named index a module owns, the engine-neutral query
@@ -24,6 +22,19 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/keys"
 )
+
+// RebuildTaskKind is the kind of core's task that fully rebuilds a module's
+// full-text index (core/internal/bleveindex's RebuildKind; its params name the
+// module and the index). It is a string, not a tasks.Kind, because this package
+// is L1 and tasks is not.
+//
+// A module declares its full-text index in Manifest.Storage.Derived (the engine
+// takes the index's generation handle from that declaration) and registers it
+// as rebuilt by this kind, with no Load hook and no build task of its own: the
+// engine decides when the index is rebuilt (its mapping version and its open)
+// and queues this kind itself, so the kernel's derived-index step (3a) leaves
+// it alone (F7-09 ruling R17).
+const RebuildTaskKind = "core.index.rebuild"
 
 // Spec declares one named index owned by a module.
 type Spec struct {

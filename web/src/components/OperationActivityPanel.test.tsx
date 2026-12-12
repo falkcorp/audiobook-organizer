@@ -1,7 +1,5 @@
 // file: web/src/components/OperationActivityPanel.test.tsx
-// version: 1.2.1
 // guid: c2e4a7b9-5d1f-4823-9a06-7b3e8c1d4f2a
-// last-edited: 2026-12-06
 
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';

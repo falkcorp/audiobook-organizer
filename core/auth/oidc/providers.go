@@ -1,7 +1,5 @@
 // file: core/auth/oidc/providers.go
-// version: 1.0.1
 // guid: 20025c30-3f94-498a-9544-5998e0c57200
-// last-edited: 2026-11-11
 
 package oidc
 

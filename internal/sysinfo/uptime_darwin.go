@@ -1,5 +1,4 @@
 // file: internal/sysinfo/uptime_darwin.go
-// version: 1.0.0
 // guid: c3d4e5f6-a7b8-9c0d-1e2f-a3b4c5d6e7f8
 
 //go:build darwin

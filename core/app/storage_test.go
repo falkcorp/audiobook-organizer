@@ -1,7 +1,5 @@
 // file: core/app/storage_test.go
-// version: 1.1.1
 // guid: cd83307e-c3ce-4393-b440-9d8ba60a7afb
-// last-edited: 2026-11-18
 
 package app
 

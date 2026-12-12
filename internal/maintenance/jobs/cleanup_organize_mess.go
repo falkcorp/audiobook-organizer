@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/cleanup_organize_mess.go
-// version: 2.4.0
 // guid: a1000007-0000-0000-0000-000000000007
-// last-edited: 2026-08-30
 
 package jobs
 
@@ -18,7 +16,7 @@ import (
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -41,7 +39,7 @@ func (j *cleanupOrganizeMess) Description() string {
 func (j *cleanupOrganizeMess) CanResume() bool { return false }
 
 func (j *cleanupOrganizeMess) Run(ctx context.Context, _ maintenance.JobStore, reporter maintenance.ProgressReporter, dryRun bool) error {
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 	if rootDir == "" {
 		return fmt.Errorf("root_dir is not configured")
 	}

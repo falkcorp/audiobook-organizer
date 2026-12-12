@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_tags.go
-// version: 1.6.1
 // guid: c2ad6d2b-75c3-446d-9f67-08cc517050e2
-// last-edited: 2026-11-09
 
 package store
 

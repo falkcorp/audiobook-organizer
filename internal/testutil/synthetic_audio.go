@@ -1,7 +1,5 @@
 // file: internal/testutil/synthetic_audio.go
-// version: 1.2.1
 // guid: 2c41790f-743f-4a6c-be6d-9a7b9bd38719
-// last-edited: 2026-12-12
 
 //go:build integration
 

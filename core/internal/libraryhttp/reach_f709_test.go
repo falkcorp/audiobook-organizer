@@ -1,7 +1,5 @@
 // file: core/internal/libraryhttp/reach_f709_test.go
-// version: 1.0.0
 // guid: 4c7f510e-8a74-46aa-b2c5-cb848c37045b
-// last-edited: 2026-11-28
 
 package libraryhttp
 

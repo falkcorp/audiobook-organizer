@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-10-workflow-system-design.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: a3c496fd-5102-4b2a-a71e-c48847ac243f -->
-<!-- last-edited: 2026-07-17 -->
 
 # Pluggable Workflow System (WF-2..WF-6) — Design Spec
 

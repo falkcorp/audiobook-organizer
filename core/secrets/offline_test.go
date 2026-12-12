@@ -1,7 +1,5 @@
 // file: core/secrets/offline_test.go
-// version: 1.1.0
 // guid: a73ea92d-cb22-49ff-8573-95512b562818
-// last-edited: 2026-11-19
 
 package secrets
 

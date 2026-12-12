@@ -1,7 +1,5 @@
 // file: internal/books/flip_no_plaintext_test.go
-// version: 1.0.0
 // guid: 6b2d90e4-1a73-4c85-9f0e-d4a7358c1b62
-// last-edited: 2026-11-20
 
 package books
 

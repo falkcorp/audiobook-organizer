@@ -1,7 +1,5 @@
 // file: core/internal/executor/writer.go
-// version: 1.2.0
 // guid: b36bdb50-f432-4165-bf9a-e3cd86723c0a
-// last-edited: 2026-11-19
 
 package executor
 

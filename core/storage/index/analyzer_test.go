@@ -1,7 +1,5 @@
 // file: core/storage/index/analyzer_test.go
-// version: 0.1.0
 // guid: 5e9a1c37-8b24-4f0d-b6e3-2c7f9d4a1b86
-// last-edited: 2026-11-20
 
 package index_test
 

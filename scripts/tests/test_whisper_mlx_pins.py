@@ -1,7 +1,5 @@
 # file: scripts/tests/test_whisper_mlx_pins.py
-# version: 1.3.1
 # guid: 0e5b7d3a-4c19-4f82-b6a0-91d3c7e5f284
-# last-edited: 2026-12-12
 #
 # Characterization pins for scripts/whisper_mlx_server.py.
 #

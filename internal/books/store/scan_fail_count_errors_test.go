@@ -1,7 +1,5 @@
 // file: internal/books/store/scan_fail_count_errors_test.go
-// version: 1.0.3
 // guid: e3b2b2ee-6483-4490-92fa-10a0ad4059f8
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/books/identity_policy.go
-// version: 0.1.0
 // guid: 3e8a6d52-1c94-4b07-9f3d-a5b2c7e08164
-// last-edited: 2026-11-21
 
 package books
 

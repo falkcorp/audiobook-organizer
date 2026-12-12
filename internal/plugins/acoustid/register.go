@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/register.go
-// version: 1.3.3
 // guid: 26480480-20ca-4dd1-88e0-4a747df80a96
-// last-edited: 2026-12-06
 
 // Service registry registration for the acoustid UOS plugin (W5/W7).
 //

@@ -1,7 +1,5 @@
 // file: internal/organizer/path_format_test.go
-// version: 2.1.0
 // guid: a7b3c1d2-e4f5-6789-abcd-ef0123456f01
-// last-edited: 2026-08-16
 
 package organizer
 

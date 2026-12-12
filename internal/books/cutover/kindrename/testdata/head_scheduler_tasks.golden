@@ -1,7 +1,5 @@
 # file: internal/books/cutover/kindrename/testdata/head_scheduler_tasks.golden
-# version: 1.0.0
 # guid: 5100bc0a-8178-4bb4-a223-b9f277824a0b
-# last-edited: 2026-12-06
 #
 # FROZEN at the F5-18 flip (step 4a, 2026-12-06): HEAD's
 # internal/scheduler taskV2DefIDs pairs ("task <task name> <def ID>"), copied

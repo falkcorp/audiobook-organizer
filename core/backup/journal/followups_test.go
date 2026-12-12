@@ -1,7 +1,5 @@
 // file: core/backup/journal/followups_test.go
-// version: 0.1.0
 // guid: b4a08403-1b5f-4cd1-aa61-5dca0cb3067e
-// last-edited: 2026-11-20
 
 package journal
 

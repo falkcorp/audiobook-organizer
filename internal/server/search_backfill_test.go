@@ -1,7 +1,5 @@
 // file: internal/server/search_backfill_test.go
-// version: 1.0.1
 // guid: 867fced7-71af-4a7e-80b6-6c40617df44e
-// last-edited: 2026-11-09
 //
 // Regression tests for the search-index bulk backfill (SQ-01 / TASK-321).
 //

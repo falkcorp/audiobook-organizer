@@ -1,7 +1,5 @@
 // file: internal/server/owner_routes_test.go
-// version: 1.4.4
 // guid: 7b2d9e41-6c85-4f30-a1e7-4c9f2b8d6a15
-// last-edited: 2026-11-19
 
 // Router-level coverage for the owner gate on the iTunes library (2026-10-07):
 // every route that removes, overwrites or repoints iTunes tracks, or turns off

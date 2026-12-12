@@ -1,7 +1,5 @@
 // file: internal/server/series_writers_writeset_test.go
-// version: 1.0.1
 // guid: 6c0d8f3e-2b71-4a95-9e4d-73a1c5f20b86
-// last-edited: 2026-12-07
 
 package server
 

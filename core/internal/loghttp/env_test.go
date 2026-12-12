@@ -1,7 +1,5 @@
 // file: core/internal/loghttp/env_test.go
-// version: 1.1.0
 // guid: 86a49c71-ec1f-4b7c-8b6a-18524058a32b
-// last-edited: 2026-11-18
 
 package loghttp
 

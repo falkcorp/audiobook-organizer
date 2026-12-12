@@ -1,7 +1,5 @@
 // file: internal/dedup/split_book_detector_veto_test.go
-// version: 1.0.5
 // guid: 5d3a8e21-7c94-4b60-a1f2-9e0c4b7d6a35
-// last-edited: 2026-12-12
 
 package dedup
 

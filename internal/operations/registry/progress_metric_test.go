@@ -1,7 +1,5 @@
 // file: internal/operations/registry/progress_metric_test.go
-// version: 1.0.1
 // guid: 3c1d9e7a-4b6f-4a2c-8e0d-5f9a1b2c3d4e
-// last-edited: 2026-11-07
 
 package registry_test
 

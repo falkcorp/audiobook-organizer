@@ -1,7 +1,5 @@
 // file: web/src/stores/useReviewStore.rerender.test.tsx
-// version: 1.2.1
 // guid: 5c2a7e41-9b38-4d6f-8a10-3e7b4c9d2a51
-// last-edited: 2026-10-18
 //
 // Counts ACTUAL React renders caused by the review count poller.
 //

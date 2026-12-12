@@ -1,7 +1,5 @@
 // file: internal/repairs/writer_classify_test.go
-// version: 1.0.1
 // guid: 3f0c8e52-6b1d-4a97-9d24-7c5e1a8b4f60
-// last-edited: 2026-11-09
 
 package repairs
 

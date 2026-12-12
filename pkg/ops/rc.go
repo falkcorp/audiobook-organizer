@@ -1,7 +1,5 @@
 // file: pkg/ops/rc.go
-// version: 1.7.1
 // guid: 340c802d-854d-4fad-9e9f-cd5f9caae2b7
-// last-edited: 2026-10-14
 
 package ops
 

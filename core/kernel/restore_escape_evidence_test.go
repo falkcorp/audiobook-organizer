@@ -1,7 +1,5 @@
 // file: core/kernel/restore_escape_evidence_test.go
-// version: 0.1.0
 // guid: 8c3f1a52-6d94-4e07-a1b8-5f2e9d7c0b34
-// last-edited: 2026-11-29
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: core/storage/derived_durable_test.go
-// version: 1.0.1
 // guid: 27f5817e-8309-4fcc-bede-df7c2b06f3c6
-// last-edited: 2026-11-11
 
 package storage
 

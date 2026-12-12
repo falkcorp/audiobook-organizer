@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server-handlers/TASK-336-full-application-database-reset-future-gated.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 81be55b0-75f6-598f-bd1c-de9fabae937d -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-336 — Full-application-database reset (future, GATED) (TODO.md:1049)
 

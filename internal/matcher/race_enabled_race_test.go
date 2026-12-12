@@ -1,7 +1,5 @@
 // file: internal/matcher/race_enabled_race_test.go
-// version: 1.0.0
 // guid: d2ead362-141e-4c78-bacc-f47fd7b932e1
-// last-edited: 2026-10-30
 
 //go:build race
 

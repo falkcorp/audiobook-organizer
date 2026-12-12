@@ -1,7 +1,5 @@
 // file: internal/server/handlers/auth_permissions_flow_test.go
-// version: 1.0.1
 // guid: 7b1d3a5e-92c4-4f06-8e1a-5c0d6f2a9b34
-// last-edited: 2026-11-09
 
 package handlers_test
 

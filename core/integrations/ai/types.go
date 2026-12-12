@@ -1,7 +1,5 @@
 // file: core/integrations/ai/types.go
-// version: 1.0.0
 // guid: 5b0a8d9e-31c4-4a6f-9e72-8d4c1f6a2b03
-// last-edited: 2026-11-12
 
 package ai
 

@@ -1,7 +1,5 @@
 // file: web/src/components/common/SelectAllMatchingBanner.tsx
-// version: 1.1.0
 // guid: d1de8a62-0999-4e49-b0cd-906d5ce65e22
-// last-edited: 2026-10-06
 
 /**
  * The Gmail-pattern banner that goes with useRowSelection:

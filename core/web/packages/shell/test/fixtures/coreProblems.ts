@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/fixtures/coreProblems.ts
-// version: 0.1.0
 // guid: e15f6545-1001-4f78-9b2e-ea634e5e4096
-// last-edited: 2026-11-28
 
 // The error replies of core's identity routes, as core writes them. The bodies
 // in core-problems.json are recorded by core/internal/authhttp's

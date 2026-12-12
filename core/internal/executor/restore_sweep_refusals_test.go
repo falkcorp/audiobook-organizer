@@ -1,7 +1,5 @@
 // file: core/internal/executor/restore_sweep_refusals_test.go
-// version: 0.1.2
 // guid: 9e4b1d7a-3c6f-4a82-b5d0-71f8e2a4c963
-// last-edited: 2026-12-07
 
 package executor
 

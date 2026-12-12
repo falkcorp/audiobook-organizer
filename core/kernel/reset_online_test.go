@@ -1,7 +1,5 @@
 // file: core/kernel/reset_online_test.go
-// version: 0.1.0
 // guid: 6a1d3c85-e247-4f90-8b3a-2c5f7e019d64
-// last-edited: 2026-11-21
 
 package kernel
 

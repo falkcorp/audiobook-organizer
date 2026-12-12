@@ -1,7 +1,5 @@
 // file: internal/server/diagnostics_ai_resume_test.go
-// version: 1.0.0
 // guid: f0fbcd8f-7fb8-4500-af3f-a1b71e4dccc5
-// last-edited: 2026-12-08
 
 package server
 

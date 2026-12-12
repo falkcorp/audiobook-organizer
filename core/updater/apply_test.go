@@ -1,7 +1,5 @@
 // file: core/updater/apply_test.go
-// version: 1.0.0
 // guid: 6f1d3a85-0c27-4be9-a3d6-9e48b2c1f057
-// last-edited: 2026-11-18
 
 //go:build unix
 

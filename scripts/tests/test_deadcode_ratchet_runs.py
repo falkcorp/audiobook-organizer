@@ -1,7 +1,5 @@
 # file: scripts/tests/test_deadcode_ratchet_runs.py
-# version: 2.2.0
 # guid: 6fe9f117-94bd-4108-86b2-efeb0a64cc75
-# last-edited: 2026-11-07
 """Tests for the deadcode ratchet's runs and how it combines them (09 §9.4 R1, MOD2-19).
 
 core/ is its own module, so the analysis is two deadcode runs, each in its own

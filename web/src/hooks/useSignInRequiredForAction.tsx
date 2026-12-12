@@ -1,7 +1,5 @@
 // file: web/src/hooks/useSignInRequiredForAction.tsx
-// version: 0.1.0
 // guid: 0ac24b65-4f44-4eab-9088-557db0e23b6a
-// last-edited: 2026-11-22
 
 import { useCallback, useState, type ReactNode } from 'react';
 import { useOptionalAuth } from '../contexts/AuthContext';

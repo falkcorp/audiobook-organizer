@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server/TASK-130-register-searchindexdroppedcount-and-a-dirty-bac.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 20969099-2332-468b-92b6-2de8a87e5afc -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-130 — Register SearchIndexDroppedCount (and a dirty-backlog gauge) as Prometheus metrics (TODO.md L3384)
 

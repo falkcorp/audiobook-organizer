@@ -1,7 +1,5 @@
 // file: web/tests/e2e/utils/test-helpers.ts
-// version: 2.27.0
 // guid: a1b2c3d4-e5f6-7890-abcd-e1f2a3b4c5d6
-// last-edited: 2026-12-06
 
 import { expect, Page } from '@playwright/test';
 

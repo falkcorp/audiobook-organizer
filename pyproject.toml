@@ -1,7 +1,5 @@
 # file: pyproject.toml
-# version: 1.1.0
 # guid: 4d8f1a63-2c95-4e07-b3a8-6f52d90c7e14
-# last-edited: 2026-10-06
 
 # Black's configuration lives here and ONLY here. It used to live in
 # .python-black, a name black does not look for: `black .` at the repo root

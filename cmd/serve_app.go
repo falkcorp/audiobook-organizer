@@ -1,7 +1,5 @@
 // file: cmd/serve_app.go
-// version: 1.1.3
 // guid: c0933565-208e-4f5b-b8ec-3af1ebc3ee07
-// last-edited: 2026-12-12
 
 package cmd
 

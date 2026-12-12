@@ -1,7 +1,5 @@
 // file: internal/itunes/service/fs_regroup.go
-// version: 1.1.0
 // guid: 3b8e1f04-7a2c-4d96-9e51-0c6f2a8d4b73
-// last-edited: 2026-06-20
 
 // Package service — filesystem shattered-book regrouping (tag-anchored).
 //

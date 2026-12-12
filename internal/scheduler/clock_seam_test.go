@@ -1,7 +1,5 @@
 // file: internal/scheduler/clock_seam_test.go
-// version: 0.1.0
 // guid: 5d3f9a1c-8e24-4b6a-b07e-2c9d4f1e6a83
-// last-edited: 2026-11-20
 
 package scheduler
 

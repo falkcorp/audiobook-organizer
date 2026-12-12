@@ -1,7 +1,5 @@
 // file: internal/scheduler/collections_refresh_task_test.go
-// version: 1.1.1
 // guid: 3f7a1d58-92c4-4e06-b8a3-6d0e5c1f9b27
-// last-edited: 2026-11-09
 
 package scheduler
 

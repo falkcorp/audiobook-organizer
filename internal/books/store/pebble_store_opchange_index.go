@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_opchange_index.go
-// version: 1.6.5
 // guid: 7ce04252-7ac9-421a-ba5e-5f230bbf0ab4
-// last-edited: 2026-11-12
 
 // The opchange_by_book: secondary index over the operation-change journal. Its
 // sibling opchange_by_list: indexes the user-content rows by the collection or

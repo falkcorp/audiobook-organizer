@@ -1,7 +1,5 @@
 // file: internal/metafetch/search_query_shapes_test.go
-// version: 1.1.1
 // guid: f79f3c26-3085-46f4-9b30-058a6200bd75
-// last-edited: 2026-11-09
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/do_not_import_test.go
-// version: 2.0.3
 // guid: 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-11-09
 
 // NOTE(fable5 T022): TestDoNotImport_SQLite removed (SQLite store deleted).
 

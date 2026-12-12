@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_storer.go
-// version: 1.14.2
 // guid: a1b2c3d4-e5f6-0001-abcd-000000000001
-// last-edited: 2026-11-09
 
 package store
 

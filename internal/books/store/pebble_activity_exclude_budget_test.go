@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_exclude_budget_test.go
-// version: 1.2.1
 // guid: 8b3f6d21-5a94-4c07-9e1d-2f7a0c4b8e65
-// last-edited: 2026-11-09
 
 package store
 

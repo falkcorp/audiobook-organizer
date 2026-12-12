@@ -1,7 +1,5 @@
 // file: web/src/utils/operationPolling.test.ts
-// version: 2.0.0
 // guid: 7c2e5a19-4b83-4d06-9f71-2ae8d5c30b14
-// last-edited: 2026-12-06
 
 import { describe, expect, it } from 'vitest';
 

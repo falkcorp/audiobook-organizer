@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/modes_test.go
-// version: 1.0.2
 // guid: e528233b-da81-41a8-ac2d-88da078cb86c
-// last-edited: 2026-11-12
 
 package storagemigrate_test
 

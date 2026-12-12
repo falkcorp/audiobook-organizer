@@ -1,7 +1,5 @@
 // file: internal/operations/progress_bridge_test.go
-// version: 1.0.0
 // guid: 6b1f0a72-3c9d-4e58-9a41-77c2e5d8b430
-// last-edited: 2026-08-16
 
 // LoggerFromReporter is the seam between an operation's work and the ops
 // registry's liveness watchdog. It shipped as a stub that took the reporter and

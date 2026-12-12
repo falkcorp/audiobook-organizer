@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/shutdown.ts
-// version: 0.1.0
 // guid: cb1721bf-2651-47dc-96e9-e97a4af4ce20
-// last-edited: 2026-11-20
 
 // Server-shutdown adapter (F6-03 E2). The legacy hub's `system.shutdown` frame
 // (internal/server/server_lifecycle.go) drives App.tsx's backdrop, and backup restore

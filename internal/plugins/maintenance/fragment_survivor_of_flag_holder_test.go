@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_survivor_of_flag_holder_test.go
-// version: 1.0.2
 // guid: c644aa53-4421-45be-8ac3-b534f8ae7fe2
-// last-edited: 2026-12-12
 
 package maintenance
 

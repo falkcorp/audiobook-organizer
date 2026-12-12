@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/window_yield_test.go
-// version: 0.1.2
 // guid: 0b7d6e2a-84c1-4c7e-b1a3-5e3c2f9d7a46
-// last-edited: 2026-12-06
 
 package acoustid
 

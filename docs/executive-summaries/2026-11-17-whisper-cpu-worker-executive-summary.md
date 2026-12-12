@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-17-whisper-cpu-worker-executive-summary.md -->
-<!-- version: 1.5.0 -->
 <!-- guid: 7b3e5a90-1c64-4d28-9e0f-a52d8c7b1f46 -->
-<!-- last-edited: 2026-11-17 -->
 
 # The Windows transcription machine can now work without a graphics card
 

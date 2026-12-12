@@ -1,7 +1,5 @@
 // file: internal/itunes/audiobook.go
-// version: 0.1.0
 // guid: 5d2a9c64-81e3-47b0-bf15-e0c73a46d982
-// last-edited: 2026-11-21
 
 package itunes
 

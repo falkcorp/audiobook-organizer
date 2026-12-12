@@ -1,7 +1,5 @@
 // file: internal/books/roots/watch_test.go
-// version: 0.1.0
 // guid: 5a1c6e0a-3a77-4b4f-9a3e-0d9a2b7e4c11
-// last-edited: 2026-11-20
 
 package roots_test
 

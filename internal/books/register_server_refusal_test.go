@@ -1,7 +1,5 @@
 // file: internal/books/register_server_refusal_test.go
-// version: 0.1.0
 // guid: 7e2d9b4c-5a18-4c63-9f07-d1b8a3e6c452
-// last-edited: 2026-11-22
 
 package books
 

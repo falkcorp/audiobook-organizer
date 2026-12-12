@@ -1,7 +1,5 @@
 // file: web/src/components/review/RegroupPanel.tsx
-// version: 1.3.0
 // guid: 5a92d0c8-4e17-4b63-8d05-9f2c6a7b1e30
-// last-edited: 2026-09-01
 
 /**
  * The regroup lane's full surface: a filter rail and the bucket spine.

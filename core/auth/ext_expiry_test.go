@@ -1,7 +1,5 @@
 // file: core/auth/ext_expiry_test.go
-// version: 0.1.0
 // guid: 7bf08e7e-0963-4940-971f-dc98df3bfd3e
-// last-edited: 2026-11-20
 
 package auth_test
 

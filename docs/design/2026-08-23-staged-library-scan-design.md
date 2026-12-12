@@ -1,7 +1,5 @@
 <!-- file: docs/design/2026-08-23-staged-library-scan-design.md -->
-<!-- version: 1.9.0 -->
 <!-- guid: 4c1e8b73-2a9f-4d06-b5e1-7f3a90c2d846 -->
-<!-- last-edited: 2026-08-23 -->
 
 # Staged Library Scan — Design
 

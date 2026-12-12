@@ -1,7 +1,5 @@
 // file: internal/books/store/abs_library_filter_parity_test.go
-// version: 1.0.2
 // guid: 55a97246-46b1-44df-9aa4-676e9268e930
-// last-edited: 2026-11-09
 
 package store
 

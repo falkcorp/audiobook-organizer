@@ -1,7 +1,5 @@
 // file: core/audit/actions.go
-// version: 1.2.1
 // guid: d49c3aba-d467-42d9-9205-66ce8b49640f
-// last-edited: 2026-12-12
 
 package audit
 

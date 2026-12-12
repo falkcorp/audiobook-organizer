@@ -1,7 +1,5 @@
 // file: internal/operations/registry/retry.go
-// version: 1.6.2
 // guid: 0b6f3d2e-9a41-4c7e-8f25-6d1e7a3c9b58
-// last-edited: 2026-12-12
 
 package registry
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/book_row_iter.go
-// version: 1.2.3
 // guid: 9c032ba7-3cab-4fd8-9e0b-b08a0939dd0b
-// last-edited: 2026-11-09
 
 package store
 

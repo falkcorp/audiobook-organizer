@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/unregistered_kind/unregistered.go
-// version: 2.4.0
 // guid: 705d94f0-04f3-4c33-b047-d377eaebfebe
-// last-edited: 2026-11-11
 
 // Package unregistered_kind: some kinds reach Registrar.Tasks, some do not.
 package unregistered_kind

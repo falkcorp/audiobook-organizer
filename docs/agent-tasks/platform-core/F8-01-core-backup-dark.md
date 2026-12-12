@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F8-01-core-backup-dark.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 4815a9a9-aae1-479b-9e95-a1d9a80564de -->
-<!-- last-edited: 2026-12-12 -->
 
 # F8-01 — Core backup, dark: mediacore-backup/1 with provenance, the catalogue, Service and Ensurer, core/internal/backuparchive codecs, the legacy-abo/0 reader for staging and `restore-offline --archive` with `--gap-fill`
 

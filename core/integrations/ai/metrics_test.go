@@ -1,7 +1,5 @@
 // file: core/integrations/ai/metrics_test.go
-// version: 1.0.0
 // guid: d4a81c53-7e29-4f06-9b3d-0c5e2a8f7b61
-// last-edited: 2026-11-12
 
 package ai_test
 

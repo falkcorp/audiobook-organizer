@@ -1,7 +1,5 @@
 // file: core/kernel/restore_unapplied_test.go
-// version: 1.1.1
 // guid: f7a08fa0-5661-48d2-8e67-284ca3838859
-// last-edited: 2026-12-06
 
 package kernel
 

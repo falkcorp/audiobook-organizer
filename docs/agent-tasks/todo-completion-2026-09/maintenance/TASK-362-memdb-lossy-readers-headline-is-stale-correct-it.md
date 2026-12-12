@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/maintenance/TASK-362-memdb-lossy-readers-headline-is-stale-correct-it.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8ab4e587-3818-5978-90f0-908e3ad09022 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-362 — MEMDB-LOSSY-READERS headline is STALE — correct it before acting on it (TODO.md:5246)
 

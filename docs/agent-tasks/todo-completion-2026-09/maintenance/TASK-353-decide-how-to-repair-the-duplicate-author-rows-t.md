@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/maintenance/TASK-353-decide-how-to-repair-the-duplicate-author-rows-t.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: dd7f18b2-594f-53bd-97e5-d63de1d74d4f -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-353 — Decide how to repair the duplicate author rows that already exist (TODO.md:4019)
 

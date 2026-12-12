@@ -1,7 +1,5 @@
 // file: core/kernel/identity_client_test.go
-// version: 0.1.0
 // guid: 5d1c7a92-3e84-4f06-a8b3-9c2e0f6d1b47
-// last-edited: 2026-11-21
 
 package kernel
 

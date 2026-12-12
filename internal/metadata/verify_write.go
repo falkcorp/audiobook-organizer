@@ -1,7 +1,5 @@
 // file: internal/metadata/verify_write.go
-// version: 1.1.1
 // guid: 9d2f6c80-1b7e-4e53-a4c9-3f8b5a0d7e61
-// last-edited: 2026-10-11
 //
 // verify_after_write for the metafetch write-back, whose tag write runs inside
 // its own fileops.WriteTagsSafe rather than through tagger.WriteTagsSafe. It

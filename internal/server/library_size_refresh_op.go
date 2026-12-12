@@ -1,7 +1,5 @@
 // file: internal/server/library_size_refresh_op.go
-// version: 1.2.2
 // guid: 9f1c2d3e-4b5a-6c7d-8e9f-0a1b2c3d4e5f
-// last-edited: 2026-12-07
 
 // library.size-refresh: walks the library root + import-path trees to
 // recompute physical on-disk sizes. Runs nightly via the maintenance
@@ -21,7 +19,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
@@ -51,7 +49,7 @@ func librarySizeRefreshCore(_ context.Context, env librarySizeRefreshEnv) error 
 	if err != nil {
 		return err
 	}
-	rootDir := strings.TrimSpace(config.AppConfig.RootDir)
+	rootDir := strings.TrimSpace(libroot.Dir())
 
 	progress := env.reporter()
 	_ = progress.Log("info", fmt.Sprintf("library size refresh starting (root=%s, import_folders=%d)", rootDir, len(folders)), nil)

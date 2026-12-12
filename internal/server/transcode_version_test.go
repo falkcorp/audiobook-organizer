@@ -1,7 +1,5 @@
 // file: internal/server/transcode_version_test.go
-// version: 1.1.0
 // guid: 2f8a6d19-7c4e-4b35-a1d0-9e3b5c7f2a68
-// last-edited: 2026-12-03
 
 package server
 

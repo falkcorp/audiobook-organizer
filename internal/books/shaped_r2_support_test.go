@@ -1,7 +1,5 @@
 // file: internal/books/shaped_r2_support_test.go
-// version: 0.2.0
 // guid: 5d0b7e94-3a61-4c2f-9e18-b47a60d3c5f2
-// last-edited: 2026-12-07
 
 package books
 

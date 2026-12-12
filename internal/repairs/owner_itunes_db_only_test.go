@@ -1,7 +1,5 @@
 // file: internal/repairs/owner_itunes_db_only_test.go
-// version: 1.0.0
 // guid: c3c492b1-08e3-4790-a372-04f8183fa12e
-// last-edited: 2026-10-07
 
 package repairs
 

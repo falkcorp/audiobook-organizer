@@ -1,7 +1,5 @@
 // file: core/archtest/startup_steps.go
-// version: 1.0.2
 // guid: 3b6c0d2e-8a41-4f6a-9d57-6e1f0a7c2b94
-// last-edited: 2026-12-12
 
 package archtest
 

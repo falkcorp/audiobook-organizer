@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-retired-bookfiles-backoff-outside-stripe.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 073c641c-f5ab-4b49-a922-ee39058a0a3b -->
-<!-- last-edited: 2026-10-30 -->
 
 # Retired-row writers release the version stripe across the restage backoff
 

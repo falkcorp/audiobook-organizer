@@ -1,7 +1,5 @@
 // file: core/storage/checkpoint_unix_test.go
-// version: 1.0.2
 // guid: 8c005d96-229c-4e91-ae0d-2e997b1d71f9
-// last-edited: 2026-11-08
 
 //go:build unix
 

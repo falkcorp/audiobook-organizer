@@ -1,7 +1,5 @@
 // file: internal/books/cutover/reach_status_class_test.go
-// version: 1.0.0
 // guid: 7964c506-60dc-4cf8-99e0-307a4da4d29a
-// last-edited: 2026-11-28
 
 package cutover_test
 

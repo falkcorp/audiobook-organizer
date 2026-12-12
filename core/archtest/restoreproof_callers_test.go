@@ -1,7 +1,5 @@
 // file: core/archtest/restoreproof_callers_test.go
-// version: 0.1.0
 // guid: 87c16caf-c161-4862-b8d7-df048a64c497
-// last-edited: 2026-11-20
 
 package archtest
 

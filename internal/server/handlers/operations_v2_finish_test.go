@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations_v2_finish_test.go
-// version: 1.0.1
 // guid: 0d8f3b46-2a79-4c15-b6e8-91f4c7a53e20
-// last-edited: 2026-11-09
 
 // Covers POST /operations/v2/:id/finish ("Finish without resuming", the third
 // decision next to Retry and Discard) and the can_finish flag the Activity page

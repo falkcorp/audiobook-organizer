@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/merge_same_path_dupes_test.go
-// version: 1.1.8
 // guid: 5d2e8a41-9c3b-4f7e-8a10-2b6c4d9e1f30
-// last-edited: 2026-11-18
 
 package maintenance
 

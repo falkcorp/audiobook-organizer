@@ -1,7 +1,5 @@
 // file: internal/books/store/ai_scan_store_concurrency_test.go
-// version: 1.1.1
 // guid: 83c719e8-e868-4863-bff1-ed611c785418
-// last-edited: 2026-11-09
 
 package store
 

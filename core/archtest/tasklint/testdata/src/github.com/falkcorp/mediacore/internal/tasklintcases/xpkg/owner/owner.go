@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/xpkg/owner/owner.go
-// version: 1.0.0
 // guid: b070e7d6-6df0-4c15-aa5c-09449d1f6d0a
-// last-edited: 2026-11-10
 
 // Package owner builds kinds and registers none: the kernel package registers
 // them (05-tasks §5T.8.4, the whole-program pass).

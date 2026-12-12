@@ -1,7 +1,5 @@
 // file: internal/metafetch/file_pipeline_dataloss_test.go
-// version: 1.3.0
 // guid: 6f1ed9f6-e6b5-47cb-9843-94343fe2e7eb
-// last-edited: 2026-09-07
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_clone_into_library_test.go
-// version: 1.4.3
 // guid: 2e8b5d10-7c4a-4f93-8a61-d9f3b7c2e045
-// last-edited: 2026-12-12
 
 package maintenance
 

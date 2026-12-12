@@ -1,7 +1,5 @@
 // file: internal/organizer/reorganize_inplace_test.go
-// version: 1.4.3
 // guid: 7a1c9e4b-2f6d-4a83-9e0c-5b8d3f7a1c62
-// last-edited: 2026-12-12
 
 package organizer
 

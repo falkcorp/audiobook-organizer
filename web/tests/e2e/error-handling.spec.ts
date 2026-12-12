@@ -1,7 +1,5 @@
 // file: web/tests/e2e/error-handling.spec.ts
-// version: 1.7.0
 // guid: 2f4f5afa-c734-4a00-8a72-d288bcea714f
-// last-edited: 2026-12-06
 
 import { test, expect, type Page } from '@playwright/test';
 import {

@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-29-abs-sync-api-design.md -->
-<!-- version: 7.13.0 -->
 <!-- guid: 0869d58c-b186-45cb-9915-64bd18eaa45f -->
-<!-- last-edited: 2026-10-19 -->
 
 # Audiobookshelf-Compatible Sync API — Design Spec (Umbrella)
 

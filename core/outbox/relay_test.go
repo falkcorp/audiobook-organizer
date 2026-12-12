@@ -1,7 +1,5 @@
 // file: core/outbox/relay_test.go
-// version: 1.0.4
 // guid: 9a4d6e13-0b57-4c82-8e1f-72c5d3a0b6f4
-// last-edited: 2026-12-12
 
 package outbox_test
 

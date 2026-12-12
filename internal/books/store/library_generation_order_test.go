@@ -1,7 +1,5 @@
 // file: internal/books/store/library_generation_order_test.go
-// version: 1.0.1
 // guid: 8b4f1d63-2a7e-4c95-b0d8-6e3a9f2c1b47
-// last-edited: 2026-11-09
 
 package store
 

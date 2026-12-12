@@ -1,7 +1,5 @@
 // file: core/outbox/partitions_test.go
-// version: 1.0.2
 // guid: e10c5bfb-43c5-423f-8265-428e0f871145
-// last-edited: 2026-11-12
 
 package outbox_test
 

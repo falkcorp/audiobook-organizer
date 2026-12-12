@@ -1,7 +1,5 @@
 // file: internal/server/repairs_revert_gate_test.go
-// version: 1.1.1
 // guid: 5d1c8e2a-7b43-4f96-8a10-c3e9f2b6d704
-// last-edited: 2026-11-09
 
 package server
 

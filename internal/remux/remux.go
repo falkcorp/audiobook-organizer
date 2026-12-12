@@ -1,7 +1,5 @@
 // file: internal/remux/remux.go
-// version: 1.9.2
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-12-07
 
 package remux
 
@@ -19,8 +17,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
@@ -184,7 +182,7 @@ func (r *Remuxer) RemuxMalformedFiles(ctx context.Context, progress func(process
 		return nil
 	}
 
-	root := config.Snapshot().RootDir
+	root := libroot.Dir()
 	if root == "" {
 		return fmt.Errorf("RemuxMalformedFiles: RootDir not configured")
 	}

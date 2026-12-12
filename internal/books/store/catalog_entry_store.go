@@ -1,7 +1,5 @@
 // file: internal/books/store/catalog_entry_store.go
-// version: 1.10.4
 // guid: 0b7c4e91-5d2a-4f38-9e61-3a8d2f7c5b14
-// last-edited: 2026-12-05
 
 package store
 

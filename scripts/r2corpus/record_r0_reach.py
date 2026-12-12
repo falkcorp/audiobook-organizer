@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/record_r0_reach.py
-# version: 1.11.2
 # guid: 8e5b1d7c-4a92-4f36-b0c8-2d7a9e3f6b14
-# last-edited: 2026-12-12
 """Record the R0 binary's reach over the R2 overlay corpus (F4-07).
 
 05-rbac §6.3 / 09 §9.2.6: the reach oracle compares, for every (route, principal)
@@ -91,7 +89,6 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import contextlib
-import datetime
 import functools
 import hashlib
 import http.client
@@ -138,7 +135,6 @@ HEADER_GUIDS = {
     "routes.json": "d41a8b7f-2c65-4e93-8f10-6b9e3a7c5d28",
     "verdicts.json": "e92f5c3a-8b17-4d64-a0c9-1f6d7b2e8a43",
 }
-DATA_VERSION = "1.2.0"
 
 RECORDER_UA = "r2corpus-reach/1.0"
 KEY_PREFIX = "r2reach-"
@@ -1094,9 +1090,7 @@ def owner_set_doc(
 def header(name: str) -> dict[str, str]:
     return {
         "file": f"{REACH_REL}/{name}",
-        "version": DATA_VERSION,
         "guid": HEADER_GUIDS[name],
-        "last-edited": datetime.date.today().isoformat(),
     }
 
 

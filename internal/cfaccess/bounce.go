@@ -1,7 +1,5 @@
 // file: internal/cfaccess/bounce.go
-// version: 1.3.2
 // guid: 3b7e1d52-9c04-4a68-b1f3-5d2a8e60c9b7
-// last-edited: 2026-11-11
 
 package cfaccess
 

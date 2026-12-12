@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/plans/2026-04-17-phase-checkpoints-gfo4.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2beb8572-2226-44be-8a9b-bfac9945be23 -->
-<!-- last-edited: 2026-04-16 -->
 
 # GFO-4: Phase Checkpoints in Apply Pipeline — Implementation Plan
 

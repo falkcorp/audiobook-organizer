@@ -1,7 +1,5 @@
 // file: core/kernel/tasks_counts_view_test.go
-// version: 1.0.0
 // guid: 7e3b9d14-2c58-4f06-a1d7-5b0e8c93f264
-// last-edited: 2026-11-28
 
 package kernel
 

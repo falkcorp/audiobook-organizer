@@ -1,7 +1,5 @@
 // file: core/rbac/permission.go
-// version: 1.0.0
 // guid: 44f4ed0d-73ea-45c0-95e1-96e0bbb710a8
-// last-edited: 2026-11-06
 
 // Package rbac holds core's permission model. This file set is the leaf part
 // that lands in release R1 (05-rbac §3, "Landing"): the scope type, the

@@ -1,7 +1,5 @@
 // file: core/backup/progress.go
-// version: 1.0.0
 // guid: 9e4b2a60-1c73-4d85-b7f2-6a0d8c3e5f19
-// last-edited: 2026-11-12
 
 package backup
 

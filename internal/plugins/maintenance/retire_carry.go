@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retire_carry.go
-// version: 1.4.2
 // guid: 0b8d3f64-72a1-4c5e-8f19-6e4a9d2c7b35
-// last-edited: 2026-11-09
 
 package maintenance
 

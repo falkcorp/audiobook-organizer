@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/hooks.test.tsx
-// version: 0.1.0
 // guid: 1aea078c-c253-45d0-a087-087eafc1bba5
-// last-edited: 2026-11-19
 
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

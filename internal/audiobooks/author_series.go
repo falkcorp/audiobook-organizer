@@ -1,7 +1,5 @@
 // file: internal/audiobooks/author_series.go
-// version: 1.7.1
 // guid: f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c
-// last-edited: 2026-11-09
 
 package audiobooks
 

@@ -1,7 +1,5 @@
 // file: core/backup/journal/fsguard_test.go
-// version: 1.0.1
 // guid: 7c1e5a93-2b48-4d06-9f7a-3e8d1c6b0a54
-// last-edited: 2026-11-19
 
 package journal
 

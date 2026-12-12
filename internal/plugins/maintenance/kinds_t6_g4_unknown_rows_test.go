@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g4_unknown_rows_test.go
-// version: 1.0.6
 // guid: d68c7f52-8a70-470d-a54a-4d79de21d579
-// last-edited: 2026-12-12
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: web/src/components/layout/OperationsIndicator.undoRefused.test.tsx
-// version: 1.0.2
 // guid: 6d1b9e43-27a8-4c05-b3f6-8a0e5d7c2f19
-// last-edited: 2026-12-12
 
 // The Undo button of a finished organize run asks the server what an undo would
 // do before it offers one. The server refuses that, with a 403, to a caller who

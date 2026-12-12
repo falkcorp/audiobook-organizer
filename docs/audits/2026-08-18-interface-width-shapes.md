@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-18-interface-width-shapes.md -->
-<!-- version: 2.4.0 -->
 <!-- guid: 7e5b0c92-41da-4f38-b6a7-92d3f1e08c54 -->
-<!-- last-edited: 2026-08-18 -->
 
 # Not every wide interface is the same problem
 

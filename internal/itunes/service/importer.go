@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer.go
-// version: 1.43.2
 // guid: 2b8e5f1a-4c7d-4e9f-b3a0-6d8c2e7a4f1b
-// last-edited: 2026-11-18
 
 package itunesservice
 
@@ -25,10 +23,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/itunes"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -862,7 +860,7 @@ func (imp *Importer) softDeleteBlockedBook(bookID, hashedPath, hash string, impo
 	// the soft-delete has landed.
 	if row.VersionGroupID != nil && *row.VersionGroupID != "" {
 		if _, herr := versionprimary.EnsureSinglePrimary(context.Background(), imp.store, *row.VersionGroupID,
-			versionprimary.Env{RootDir: config.AppConfig.RootDir}); herr != nil {
+			versionprimary.Env{RootDir: libroot.Dir()}); herr != nil {
 			log.Warn("Hash validation: primary hand-off for version group %s failed: %v",
 				logger.SanitizeLogValue(*row.VersionGroupID), herr)
 		}

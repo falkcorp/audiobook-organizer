@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-pipeline-hardening/TASK-04-candidate-status-index.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0f846f9b-215c-4875-8e7d-bf36d94781c9 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-04 — Status secondary index over dedup candidates; de-magic the both_unmatched limit (INIT-2 T4)
 

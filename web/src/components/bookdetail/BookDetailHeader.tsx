@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/BookDetailHeader.tsx
-// version: 1.2.1
 // guid: b2c3d4e5-f6a7-8901-bcde-f12345678901
-// last-edited: 2026-12-12
 
 import { useEffect, useState } from 'react';
 import {

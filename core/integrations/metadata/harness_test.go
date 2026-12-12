@@ -1,7 +1,5 @@
 // file: core/integrations/metadata/harness_test.go
-// version: 1.0.1
 // guid: b82824a7-c138-4bbc-b839-04e251f5b6c5
-// last-edited: 2026-11-19
 
 package metadata_test
 

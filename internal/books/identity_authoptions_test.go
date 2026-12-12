@@ -1,7 +1,5 @@
 // file: internal/books/identity_authoptions_test.go
-// version: 0.1.0
 // guid: 8e3b6d12-4f95-4a70-b1c8-6d2a9f07e534
-// last-edited: 2026-11-22
 
 package books
 

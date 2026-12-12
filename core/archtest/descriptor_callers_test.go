@@ -1,7 +1,5 @@
 // file: core/archtest/descriptor_callers_test.go
-// version: 1.0.0
 // guid: c00ccfb4-20f5-412b-b0f0-1cb83cf41645
-// last-edited: 2026-11-11
 
 package archtest
 

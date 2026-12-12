@@ -1,7 +1,5 @@
 // file: internal/books/flip_older_builds_test.go
-// version: 1.0.0
 // guid: 3f7a1c58-9d24-4e60-b8a3-0c5e72d91b46
-// last-edited: 2026-11-20
 
 package books
 

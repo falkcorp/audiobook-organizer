@@ -1,7 +1,5 @@
 // file: internal/search/underscore_rebuild_test.go
-// version: 1.0.1
 // guid: 2f8c6e1a-9d4b-4c37-8a15-6b0e3d7f2c94
-// last-edited: 2026-10-26
 //
 // Mapping v3: '_' folds to a space before tokenising, the v2 -> v3 bump
 // recreates the index, and a recreated index stays "rebuilding" across a

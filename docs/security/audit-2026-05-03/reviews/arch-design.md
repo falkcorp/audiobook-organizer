@@ -1,7 +1,5 @@
 <!-- file: docs/security/audit-2026-05-03/reviews/arch-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2c4f9b7a-3e2e-4a9d-9c1b-7e8d6c2a9f10 -->
-<!-- last-edited: 2026-05-03 -->
 
 # Architectural Review — Security Audit 2026-05-03 Remediation Plan
 

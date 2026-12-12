@@ -1,7 +1,5 @@
 // file: internal/server/perimeter_shim.go
-// version: 2.0.0
 // guid: 0c7f4e2a-9b13-4d58-a6e1-3f8d2c5b7a90
-// last-edited: 2026-11-19
 
 package server
 

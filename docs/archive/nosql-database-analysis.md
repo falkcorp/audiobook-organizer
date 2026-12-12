@@ -1,7 +1,5 @@
 <!-- file: docs/nosql-database-analysis.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d -->
-<!-- last-edited: 2026-03-22 -->
 
 # NoSQL Database Analysis for Audiobook Organizer
 

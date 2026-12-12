@@ -1,7 +1,5 @@
 // file: internal/cfaccess/verifier_subject_test.go
-// version: 0.1.0
 // guid: 5b1e8d07-93c2-4a4f-8e66-d20c7f3a9b41
-// last-edited: 2026-11-22
 
 package cfaccess
 

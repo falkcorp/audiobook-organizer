@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/build_candidate_index_test.go
-// version: 1.0.2
 // guid: 3d8f1c2a-6b4e-4a9d-9c7f-1e5a8b3d6f20
-// last-edited: 2026-12-06
 
 // Tests for the dedup.build-candidate-status-index op (INIT-2 T4).
 //

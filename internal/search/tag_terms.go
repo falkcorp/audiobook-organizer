@@ -1,7 +1,5 @@
 // file: internal/search/tag_terms.go
-// version: 1.1.1
 // guid: 0e6b3a91-52c8-4d7f-9a14-b8f2d5c7e613
-// last-edited: 2026-12-12
 
 package search
 

@@ -1,7 +1,5 @@
 # file: scripts/tests/test_env_example_current_names.py
-# version: 0.1.0
 # guid: 7b3e5a92-1c4d-4f08-9e26-d5a0c8f1b374
-# last-edited: 2026-11-21
 
 """Guard: .env.example must not name an env variable the flip retired.
 

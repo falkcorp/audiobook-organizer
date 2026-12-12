@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-21-todo-completion-master-plan.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: b53623ab-e690-413e-bb0a-f40a493ed31f -->
-<!-- last-edited: 2026-08-21 -->
 
 # TODO completion — master plan and Fable handoff
 

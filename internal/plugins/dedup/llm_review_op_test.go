@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/llm_review_op_test.go
-// version: 1.1.1
 // guid: 3e8a1c64-7d02-4b95-a1f6-5c9d2e07b831
-// last-edited: 2026-11-09
 
 package dedup
 

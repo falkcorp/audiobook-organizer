@@ -1,7 +1,5 @@
 // file: internal/organizer/landing_contract_test.go
-// version: 1.9.2
 // guid: 5b7d2c19-8e4a-4f63-9a1c-2d7e6f0b3c58
-// last-edited: 2026-12-12
 
 package organizer
 
@@ -848,4 +846,45 @@ func TestCreateOrganizedVersion_CopiesCreditPositions(t *testing.T) {
 	require.Len(t, authors, 2)
 	require.Equal(t, 0, authors[0].Position)
 	require.Equal(t, 1, authors[1].Position, "the second credit keeps position 1, not 0")
+}
+
+// A row already flagged missing that did not land must not be copied onto the
+// organized version. On prod (2026-12-12) organize carried a stale missing row
+// with a mangled nested path into a fresh library copy, where it became a live
+// row of the new primary that points at no file.
+func TestCreateOrganizedVersion_MissingUnlandedRowIsNotCopied(t *testing.T) {
+	store := newLandingTestStore(t)
+	rootDir := t.TempDir()
+	config.ReplaceForTest(config.Config{RootDir: rootDir})
+
+	srcDir := t.TempDir()
+	src1 := filepath.Join(srcDir, "ch01.mp3")
+	stale := filepath.Join(srcDir, "gone", "ch02.mp3")
+	require.NoError(t, os.WriteFile(src1, []byte("this book ch01"), 0o644))
+
+	targetDir := filepath.Join(rootDir, "Author", "Title")
+	require.NoError(t, os.MkdirAll(targetDir, 0o775))
+	dst1 := filepath.Join(targetDir, "Title.mp3")
+	require.NoError(t, os.WriteFile(dst1, []byte("this book ch01"), 0o644))
+
+	book, err := store.CreateBook(&database.Book{Title: "Title", FilePath: srcDir})
+	require.NoError(t, err)
+	require.NoError(t, store.CreateBookFile(&database.BookFile{BookID: book.ID, FilePath: src1, TrackNumber: 1}))
+	require.NoError(t, store.CreateBookFile(&database.BookFile{BookID: book.ID, FilePath: stale, TrackNumber: 2, Missing: true}))
+
+	created, err := svcCreateOrganized(t, store, book, &Landing{
+		Path:    targetDir,
+		Files:   map[string]string{src1: dst1},
+		Created: []string{dst1},
+	})
+	require.NoError(t, err)
+
+	rows, err := store.GetBookFiles(created.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "the missing, unlanded row must stay on the source only")
+	require.Equal(t, dst1, rows[0].FilePath)
+
+	srcRows, err := store.GetBookFiles(book.ID)
+	require.NoError(t, err)
+	require.Len(t, srcRows, 2, "the source keeps both of its rows")
 }

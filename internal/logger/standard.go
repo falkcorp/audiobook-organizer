@@ -1,7 +1,5 @@
 // file: internal/logger/standard.go
-// version: 2.0.2
 // guid: 3f2504e0-4f89-11d3-9a0c-0305e82c3301
-// last-edited: 2026-11-08
 
 package logger
 

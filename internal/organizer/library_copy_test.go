@@ -1,7 +1,5 @@
 // file: internal/organizer/library_copy_test.go
-// version: 1.2.2
 // guid: 93a1faee-be59-4abb-ab7d-eb7996f3665e
-// last-edited: 2026-11-18
 
 package organizer
 

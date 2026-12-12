@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-library.md -->
-<!-- version: 1.11.5 -->
 <!-- guid: dafe380b-f703-41cb-99d0-2b2ba32f70e5 -->
-<!-- last-edited: 2026-12-12 -->
 
 # 05 — Library roots and safe filesystem access (`library`)
 

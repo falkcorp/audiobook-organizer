@@ -1,7 +1,5 @@
 // file: internal/chapterverify/chapterverify.go
-// version: 1.0.0
 // guid: 2b8d4f60-a1c3-4e75-9d08-5f6e3a7c1b92
-// last-edited: 2026-12-03
 
 // Package chapterverify is the pure core of the transcript check on chapter
 // boundaries (docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md,

@@ -1,5 +1,4 @@
 // file: cmd/itl-diff/main.go
-// version: 2.0.1
 // guid: 9d0e1f2a-3b4c-5d6e-7f8a-9b0c1d2e3f4a
 //
 // Structural diff between two iTunes Library.itl files. Reports:
@@ -12,7 +11,6 @@
 //   - optional: --audit runs AuditITL on both sides and reports per-guard results
 //
 // Usage: itl-diff [flags] <a.itl> <b.itl>
-// last-edited: 2026-09-02
 
 package main
 

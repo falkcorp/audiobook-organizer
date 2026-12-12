@@ -1,7 +1,5 @@
 // file: internal/scanner/relink_stale_write_test.go
-// version: 1.0.2
 // guid: 9c3e7a51-4b8f-4d26-a0e9-6f2d1b5c8a37
-// last-edited: 2026-11-09
 
 package scanner
 

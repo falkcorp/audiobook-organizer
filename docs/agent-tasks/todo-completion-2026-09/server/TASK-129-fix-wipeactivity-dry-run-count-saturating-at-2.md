@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server/TASK-129-fix-wipeactivity-dry-run-count-saturating-at-2.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: ae2a7921-eab8-53b8-9b63-8dc0a6f1158d -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-129 — Fix wipeActivity dry-run count saturating at 2 (TODO.md L1957)
 

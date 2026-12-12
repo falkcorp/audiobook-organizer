@@ -1,7 +1,5 @@
 // file: core/archtest/layering.go
-// version: 1.0.0
 // guid: 68203cee-7b76-4b17-b97c-0ff1f83e61ea
-// last-edited: 2026-11-05
 
 // Package archtest holds reusable architecture guards that core and every app
 // run in their own tests (03 §3.5). It is a test-support package (03 R4): it

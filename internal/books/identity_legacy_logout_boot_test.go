@@ -1,7 +1,5 @@
 // file: internal/books/identity_legacy_logout_boot_test.go
-// version: 1.0.0
 // guid: d25472dc-869e-4811-994a-11b1c5f76066
-// last-edited: 2026-11-28
 
 package books
 

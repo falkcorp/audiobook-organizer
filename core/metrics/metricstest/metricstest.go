@@ -1,7 +1,5 @@
 // file: core/metrics/metricstest/metricstest.go
-// version: 1.0.0
 // guid: 4f2dfcb7-ca71-42d6-abb6-db170b75d0d0
-// last-edited: 2026-11-07
 
 // Package metricstest is the test kit for core metrics scopes (05-metrics §5
 // rules 3 and 5, §6 items 3 and 5):

@@ -1,7 +1,5 @@
 // file: internal/logger/sanitize.go
-// version: 1.3.1
 // guid: 1a7f3c92-5e6b-4d08-9c2a-3b8e0f1d6a47
-// last-edited: 2026-10-18
 
 package logger
 

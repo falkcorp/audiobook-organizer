@@ -1,7 +1,5 @@
 // file: internal/server/handlers/import_folder_test.go
-// version: 1.0.0
 // guid: da49e394-19a3-4a8e-8fba-173d1f07494c
-// last-edited: 2026-11-29
 
 package handlers_test
 

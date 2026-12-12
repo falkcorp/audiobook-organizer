@@ -1,7 +1,5 @@
 // file: web/src/components/users/IdentityList.tsx
-// version: 0.1.0
 // guid: b7b7fa4c-5f81-4b60-85ce-b361aed028c1
-// last-edited: 2026-11-21
 
 // The linked-sign-ins list shown in the footprint drawer and the merge preview (F9-04 slice 4).
 

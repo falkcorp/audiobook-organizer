@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/audible_read_status_fixer_test.go
-// version: 1.4.4
 // guid: 569aec15-d845-4f39-9a8e-63ba7e93162a
-// last-edited: 2026-11-12
 
 package maintenance
 

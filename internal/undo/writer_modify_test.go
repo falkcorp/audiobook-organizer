@@ -1,7 +1,5 @@
 // file: internal/undo/writer_modify_test.go
-// version: 1.0.1
 // guid: 637d3886-809d-424c-a5aa-a37e9d01d9f2
-// last-edited: 2026-11-09
 
 package undo
 

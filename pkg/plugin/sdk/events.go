@@ -1,7 +1,5 @@
 // file: pkg/plugin/sdk/events.go
-// version: 1.0.0
 // guid: e5f6a7b8-c9d0-1234-ef01-23456789abcd
-// last-edited: 2026-05-06
 
 package sdk
 

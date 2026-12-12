@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/stream.go
-// version: 1.1.1
 // guid: e2b19c74-3d05-4f81-a6c3-58790ed4b23f
-// last-edited: 2026-09-13
 
 package abs
 

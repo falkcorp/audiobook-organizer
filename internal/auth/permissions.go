@@ -1,7 +1,5 @@
 // file: internal/auth/permissions.go
-// version: 1.2.1
 // guid: 2d8a1f4e-5c3b-4f90-a7d6-1e8c0f2b9a45
-// last-edited: 2026-09-19
 //
 // Permission atoms for the multi-user model (spec 3.7). Permissions
 // are Go string constants — not DB rows. Roles carry inline lists of

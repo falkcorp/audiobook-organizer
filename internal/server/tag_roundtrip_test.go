@@ -1,7 +1,5 @@
 // file: internal/server/tag_roundtrip_test.go
-// version: 1.0.2
 // guid: b1c2d3e4-f5a6-7b8c-9d0e-1f2a3b4c5d6e
-// last-edited: 2026-11-09
 
 package server
 

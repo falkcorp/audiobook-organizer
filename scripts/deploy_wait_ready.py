@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/deploy_wait_ready.py
-# version: 1.2.1
 # guid: 8cc44fdd-c37e-4cc9-b12b-e209be212cee
-# last-edited: 2026-12-12
 
 """Wait for a restarted server to report "ready":true on /health.
 

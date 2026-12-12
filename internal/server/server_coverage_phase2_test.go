@@ -1,7 +1,5 @@
 // file: internal/server/server_coverage_phase2_test.go
-// version: 1.5.2
 // guid: d5e6f7a8-b9c0-1d2e-3f4a-5b6c7d8e9f0a
-// last-edited: 2026-12-12
 
 package server
 

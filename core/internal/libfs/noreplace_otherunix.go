@@ -1,7 +1,5 @@
 // file: core/internal/libfs/noreplace_otherunix.go
-// version: 1.0.0
 // guid: d3f245bd-4c9d-46c8-bb59-978bd89cff29
-// last-edited: 2026-11-11
 
 //go:build unix && !linux && !darwin
 

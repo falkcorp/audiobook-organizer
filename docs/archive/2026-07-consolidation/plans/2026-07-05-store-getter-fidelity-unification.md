@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-05-store-getter-fidelity-unification.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0d615a3c-953e-4df7-8682-6899af0a9b25 -->
-<!-- last-edited: 2026-07-05 -->
 
 # Implementation Plan — Store getter fidelity unification (STOREFID)
 

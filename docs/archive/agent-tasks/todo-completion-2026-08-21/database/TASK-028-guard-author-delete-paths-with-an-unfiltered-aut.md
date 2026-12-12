@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/database/TASK-028-guard-author-delete-paths-with-an-unfiltered-aut.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 87dd9ee2-6c19-41a6-8f6b-73d71f96db3e -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-028 — Guard author delete paths with an unfiltered author-reference counter (twin of the series-delete fix) (TODO.md L3526)
 

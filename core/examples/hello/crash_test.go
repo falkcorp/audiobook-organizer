@@ -1,7 +1,5 @@
 // file: core/examples/hello/crash_test.go
-// version: 1.1.0
 // guid: d2573b3f-2985-4783-baa2-5b0ee3888984
-// last-edited: 2026-12-06
 
 package hello_test
 

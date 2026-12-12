@@ -1,7 +1,5 @@
 // file: internal/books/cutover/rename_data.go
-// version: 1.2.0
 // guid: b874765a-43e8-4e15-a309-3879bf7e2e64
-// last-edited: 2026-11-18
 
 package cutover
 

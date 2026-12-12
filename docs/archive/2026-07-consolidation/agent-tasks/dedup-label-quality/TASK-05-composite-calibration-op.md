@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-label-quality/TASK-05-composite-calibration-op.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9889f55d-e2a8-4b45-83b9-95da789e6297 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-05 — Composite (noisy-OR) calibration op: report + gated apply (INIT-1 T5) [⚠ review-critical]
 

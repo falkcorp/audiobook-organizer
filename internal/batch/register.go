@@ -1,7 +1,5 @@
 // file: internal/batch/register.go
-// version: 1.2.1
 // guid: fa495c96-a75b-485a-add0-2c369aae3e9e
-// last-edited: 2026-11-08
 
 package batch
 

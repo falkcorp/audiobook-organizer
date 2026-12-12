@@ -1,7 +1,5 @@
 // file: core/kernel/restore_xdev_test.go
-// version: 0.1.0
 // guid: c704cbaa-a5ec-43b4-8496-681289b2f376
-// last-edited: 2026-11-21
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/server/wire_fpworker_routes.go
-// version: 1.0.0
 // guid: 409812a9-b3d6-4cc8-b214-1d323191b8fc
-// last-edited: 2026-09-19
 
 package server
 

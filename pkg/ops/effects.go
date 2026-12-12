@@ -1,7 +1,5 @@
 // file: pkg/ops/effects.go
-// version: 1.5.4
 // guid: 56bbb3ad-7cb3-4962-a476-26ea63bdc9ba
-// last-edited: 2026-12-07
 
 package ops
 

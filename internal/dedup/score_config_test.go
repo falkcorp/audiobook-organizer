@@ -1,7 +1,5 @@
 // file: internal/dedup/score_config_test.go
-// version: 1.1.0
 // guid: 5e38349e-2327-4736-a35a-5e24d7a580ae
-// last-edited: 2026-09-02
 
 package dedup
 

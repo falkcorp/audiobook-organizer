@@ -1,7 +1,5 @@
 // file: internal/operations/registry/dispatch_shutdown_race_test.go
-// version: 1.2.1
 // guid: 2c67f935-8917-41f9-8b65-e03988c07b12
-// last-edited: 2026-11-09
 
 // White-box regression tests for OPS-V2-DISPATCH-RACE: a run must never START
 // after Shutdown has begun.

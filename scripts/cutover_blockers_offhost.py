@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/cutover_blockers_offhost.py
-# version: 0.1.0
 # guid: 8c14e7a2-5d09-4b63-a7f1-0e92c3b6d845
-# last-edited: 2026-11-22
 
 """`make cutover-blockers-list` and `make cutover-blockers-apply`: the agents'
 Mac-side way to run the root-owned cutover-blockers helpers, with no raw `sudo`

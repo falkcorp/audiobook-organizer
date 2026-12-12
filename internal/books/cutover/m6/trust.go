@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/trust.go
-// version: 1.0.1
 // guid: b642edd7-1075-46b6-9cf4-5e4ca7ea0ad8
-// last-edited: 2026-11-19
 
 package m6
 

@@ -1,7 +1,5 @@
 // file: core/secrets/importer.go
-// version: 1.0.1
 // guid: 0fe45662-890d-4ebd-b671-62d3c038a3e5
-// last-edited: 2026-11-10
 
 package secrets
 

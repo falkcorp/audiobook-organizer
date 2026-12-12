@@ -1,7 +1,5 @@
 // file: internal/server/handlers/corerun/corerun.go
-// version: 1.0.0
 // guid: 5b8e2c14-9f63-4a07-b1d5-7e4a3c9f0d62
-// last-edited: 2026-12-06
 
 // Package corerun holds what HEAD's routes need to answer for a core task run
 // under the tasks flip (F5-18): the HEAD status word of a run state, and the

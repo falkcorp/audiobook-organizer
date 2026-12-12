@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/tag_backfill_liveness_test.go
-// version: 1.0.5
 // guid: 4c8f0282-d1ad-446a-af3d-d36cea86888b
-// last-edited: 2026-11-09
 
 package maintenance
 

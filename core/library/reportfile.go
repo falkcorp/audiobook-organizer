@@ -1,7 +1,5 @@
 // file: core/library/reportfile.go
-// version: 1.1.0
 // guid: 8339ca84-a951-46b8-8fb2-5a3b65f59b65
-// last-edited: 2026-11-19
 
 package library
 

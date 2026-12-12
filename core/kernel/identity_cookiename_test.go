@@ -1,7 +1,5 @@
 // file: core/kernel/identity_cookiename_test.go
-// version: 0.1.0
 // guid: 5a8d3f27-1c94-4e60-b7d2-0e93c6a41b58
-// last-edited: 2026-11-21
 
 package kernel
 

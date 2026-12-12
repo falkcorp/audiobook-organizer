@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/mapping.go
-// version: 1.0.4
 // guid: 4a2f8d21-9b4c-4b9f-8c64-7e1d3a6c8b22
-// last-edited: 2026-12-12
 
 package bleveindex
 

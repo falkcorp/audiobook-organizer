@@ -1,7 +1,5 @@
 // file: core/integrations/put_test.go
-// version: 1.0.3
 // guid: 9ee5562e-9650-4bd0-912e-7df382b78912
-// last-edited: 2026-12-12
 
 package integrations_test
 

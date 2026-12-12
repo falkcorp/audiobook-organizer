@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/dedup/TASK-358-dedup-series-dedup-s-apply-path-writes-no-undo-l.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3e95fc39-9285-5c7b-86ae-ec4624b7df46 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-358 — `dedup.series-dedup`'s apply path writes no undo-ledger rows and does not check for a running scan (TODO.md:4967)
 

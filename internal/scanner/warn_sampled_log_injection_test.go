@@ -1,7 +1,5 @@
 // file: internal/scanner/warn_sampled_log_injection_test.go
-// version: 1.0.0
 // guid: 1b2aa4c6-bff8-4a97-9d58-cb844c3f3c18
-// last-edited: 2026-12-02
 
 package scanner
 

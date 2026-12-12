@@ -1,7 +1,5 @@
 // file: internal/batch/merge_gate_panic_test.go
-// version: 1.0.1
 // guid: 7d2f9a14-6b83-4e05-91c7-a3e58d0b4f26
-// last-edited: 2026-11-09
 
 package batch
 

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_actor_test.go
-// version: 1.0.0
 // guid: 6e064528-8806-40ea-bcad-637c751f4d0b
-// last-edited: 2026-10-29
 
 package audiobooks
 

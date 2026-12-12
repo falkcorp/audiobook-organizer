@@ -1,7 +1,5 @@
 // file: web/src/components/review/evidence/signalLabels.ts
-// version: 2.2.1
 // guid: 6d8b3f51-2a94-4c07-ae63-5f10c7d92b48
-// last-edited: 2026-12-12
 //
 // Reviewer-facing names for dedup signal kinds, and the primary/supporting
 // rule, so the dupes rows can say WHY a pair is on screen without the reviewer

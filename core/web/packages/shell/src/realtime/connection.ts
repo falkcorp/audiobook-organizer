@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/realtime/connection.ts
-// version: 0.1.0
 // guid: d7144c27-ea8a-4c37-8ba2-0e69dce84bfc
-// last-edited: 2026-11-20
 
 // One fetch()-based SSE connection with resume and backoff (07 §7.9.2,
 // 05-realtime §4.8 items 1-6). It knows nothing about tabs: the client decides

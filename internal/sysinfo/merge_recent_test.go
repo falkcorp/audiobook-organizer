@@ -1,7 +1,5 @@
 // file: internal/sysinfo/merge_recent_test.go
-// version: 1.0.0
 // guid: a24f2688-0882-4ccb-95c1-f8bd16a9a0d3
-// last-edited: 2026-12-07
 
 package sysinfo
 

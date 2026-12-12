@@ -1,7 +1,5 @@
 // file: internal/batch/restore_join_lock_test.go
-// version: 1.2.1
 // guid: 0d5b8f63-2e9a-4c71-b4d6-9f1a3e7c2b58
-// last-edited: 2026-12-12
 
 package batch
 

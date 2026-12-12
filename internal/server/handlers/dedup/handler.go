@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/handler.go
-// version: 1.35.0
 // guid: d1b9e024-d28c-4d62-8f90-96d7064559c4
-// last-edited: 2026-12-07
 
 // Package deduphandler hosts the dedup-domain HTTP handlers extracted from the
 // server package: dedup candidate / cluster / series listing, link / reject /

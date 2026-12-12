@@ -1,7 +1,5 @@
 // file: web/src/hooks/useLibraryPermission.test.tsx
-// version: 1.1.1
 // guid: db29634b-a04f-459a-a061-6118f40e2d87
-// last-edited: 2026-12-12
 
 import { describe, it, expect } from 'vitest';
 import { renderHook } from '@testing-library/react';

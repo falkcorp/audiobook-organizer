@@ -1,7 +1,5 @@
 // file: core/internal/libfs/noreplace_darwin.go
-// version: 1.0.0
 // guid: d8a994ab-adf2-4d55-9204-c6539aa138cf
-// last-edited: 2026-11-11
 
 //go:build darwin
 

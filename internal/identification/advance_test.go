@@ -1,7 +1,5 @@
 // file: internal/identification/advance_test.go
-// version: 1.0.3
 // guid: e90a505f-13b3-43db-9f19-8cb48e771f05
-// last-edited: 2026-12-12
 
 package identification
 

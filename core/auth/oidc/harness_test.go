@@ -1,7 +1,5 @@
 // file: core/auth/oidc/harness_test.go
-// version: 1.0.0
 // guid: dd9ce6ac-7afd-4bff-9c9d-232b9e683153
-// last-edited: 2026-11-11
 
 package oidc
 

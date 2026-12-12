@@ -1,7 +1,5 @@
 // file: internal/batch/membership_lock_test.go
-// version: 1.1.2
 // guid: 3e8b1f6a-7c2d-4a95-9e04-b6d1c8f2a573
-// last-edited: 2026-12-12
 
 package batch
 

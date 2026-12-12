@@ -1,7 +1,5 @@
 <!-- file: docs/system/incidents.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: a7b8c9d0-e1f2-3456-0123-456789012345 -->
-<!-- last-edited: 2026-09-25 -->
 
 # Incidents and Decisions
 

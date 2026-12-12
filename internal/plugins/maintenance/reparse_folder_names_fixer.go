@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/reparse_folder_names_fixer.go
-// version: 1.4.1
 // guid: ac1c25d1-3594-43f6-9254-90bf2ab0b284
-// last-edited: 2026-12-07
 
 package maintenance
 

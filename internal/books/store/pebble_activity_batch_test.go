@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_batch_test.go
-// version: 1.2.1
 // guid: 8b41d0c7-3e59-4a16-b2d7-6f9c1a840e35
-// last-edited: 2026-11-09
 
 // Package database — regression suite for the batched activity write path.
 //

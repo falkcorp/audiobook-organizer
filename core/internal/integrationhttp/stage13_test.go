@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/stage13_test.go
-// version: 0.2.1
 // guid: 5e0a7d31-94c2-4b68-a1f3-7d2c68b0e945
-// last-edited: 2026-12-05
 
 package integrationhttp
 

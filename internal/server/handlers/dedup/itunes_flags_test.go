@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/itunes_flags_test.go
-// version: 1.1.1
 // guid: 3e9a6d12-8c47-4f05-b1d3-7a20c5e84f96
-// last-edited: 2026-11-09
 
 package deduphandler_test
 

@@ -1,7 +1,5 @@
 // file: core/backup/offline_bind_internal_test.go
-// version: 0.1.0
 // guid: 3b7e9d14-6a2f-4c58-91d0-8e4f2a6c5b71
-// last-edited: 2026-11-21
 
 package backup
 

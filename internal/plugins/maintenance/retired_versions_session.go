@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_versions_session.go
-// version: 1.0.1
 // guid: f6833d27-8720-4289-8af3-fe4fcbe08f83
-// last-edited: 2026-10-28
 
 package maintenance
 

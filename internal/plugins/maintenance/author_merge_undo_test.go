@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_merge_undo_test.go
-// version: 1.13.1
 // guid: 4b8e2f17-a9c3-4d65-8e01-3c7f5a9d2b64
-// last-edited: 2026-12-07
 
 package maintenance
 

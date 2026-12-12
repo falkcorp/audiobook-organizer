@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repairs_ops_actor_test.go
-// version: 1.0.1
 // guid: a5ef5037-5850-466a-98c8-b0db67c38f1b
-// last-edited: 2026-11-09
 
 package maintenance
 

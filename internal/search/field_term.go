@@ -1,7 +1,5 @@
 // file: internal/search/field_term.go
-// version: 1.1.1
 // guid: 8787a505-24bd-4ccd-a676-dea643446c7e
-// last-edited: 2026-10-30
 
 package search
 

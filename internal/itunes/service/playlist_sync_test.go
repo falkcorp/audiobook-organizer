@@ -1,7 +1,5 @@
 // file: internal/itunes/service/playlist_sync_test.go
-// version: 2.2.1
 // guid: 502086aa-eba7-403d-96e5-b82be1dbaecb
-// last-edited: 2026-11-09
 
 package itunesservice
 

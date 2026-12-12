@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-franchise-matchall-prefilter.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4ce859d5-c995-47bc-ba75-fafacd62910d -->
-<!-- last-edited: 2026-10-30 -->
 
 # franchise.MatchAll prefilter
 

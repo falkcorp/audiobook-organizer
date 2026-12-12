@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/intersect.test.ts
-// version: 0.1.0
 // guid: a3f23f63-c2dd-4c68-8726-82e2d3a5c317
-// last-edited: 2026-11-20
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ModuleManifest, ModuleUI } from '../src/types';

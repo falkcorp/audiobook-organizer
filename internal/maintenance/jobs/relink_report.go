@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/relink_report.go
-// version: 2.7.2
 // guid: a1000022-0000-0000-0000-000000000022
-// last-edited: 2026-09-12
 
 package jobs
 
@@ -18,6 +16,7 @@ import (
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -41,7 +40,7 @@ func (j *relinkReportJob) CanResume() bool { return false }
 
 func (j *relinkReportJob) Run(ctx context.Context, store maintenance.JobStore, reporter maintenance.ProgressReporter, _ bool) error {
 	iTunesRoot := config.AppConfig.ITunes.MediaRoot
-	organizerRoot := config.AppConfig.RootDir
+	organizerRoot := libroot.Dir()
 
 	if iTunesRoot == "" {
 		return fmt.Errorf("itunes_media_root not configured")

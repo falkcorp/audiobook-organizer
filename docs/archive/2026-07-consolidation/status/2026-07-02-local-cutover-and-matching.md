@@ -1,7 +1,5 @@
 <!-- file: docs/status/2026-07-02-local-cutover-and-matching.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7f3a1c92-0b4e-4d21-9a6c-2e8f4b1d7c30 -->
-<!-- last-edited: 2026-07-02 -->
 
 # Status — Local Backend Cutover + Matching/Dedup Fixes (2026-07-02)
 

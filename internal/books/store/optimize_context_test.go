@@ -1,7 +1,5 @@
 // file: internal/books/store/optimize_context_test.go
-// version: 1.0.3
 // guid: 8d3f5b21-7e64-4c09-9b18-45a2e0c7d193
-// last-edited: 2026-11-09
 
 // Optimize() hardcoded context.Background() until 2026-09-08, so a full
 // compaction could not be interrupted by anything -- not an operation cancel,

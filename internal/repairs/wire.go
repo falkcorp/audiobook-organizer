@@ -1,7 +1,5 @@
 // file: internal/repairs/wire.go
-// version: 1.6.0
 // guid: 4c7d2e91-5b0a-4e38-8f16-a93d6b1c0e57
-// last-edited: 2026-11-05
 
 package repairs
 

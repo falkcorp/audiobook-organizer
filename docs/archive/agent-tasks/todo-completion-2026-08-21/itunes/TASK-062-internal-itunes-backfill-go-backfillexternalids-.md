@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/itunes/TASK-062-internal-itunes-backfill-go-backfillexternalids-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: cf3d0092-4ea0-4cbe-979c-ad3ee866451c -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-062 — internal/itunes/backfill.go BackfillExternalIDs: replace offset pagination with GetAllBooksFullFrom cursor (PERF-5)
 

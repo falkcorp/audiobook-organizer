@@ -1,7 +1,5 @@
 // file: core/backup/types.go
-// version: 1.1.3
 // guid: 57a7b5b9-8d91-4be9-b34d-06a2bc8b8eeb
-// last-edited: 2026-11-12
 
 // Package backup is core's backup and restore (05-backup §5B), dark until
 // F8-04 wires it: the one archive format `mediacore-backup/1` with its

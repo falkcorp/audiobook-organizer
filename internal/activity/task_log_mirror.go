@@ -1,7 +1,5 @@
 // file: internal/activity/task_log_mirror.go
-// version: 1.0.1
 // guid: ceeb43b2-a630-4ae0-aeb5-263fdcb4f91e
-// last-edited: 2026-12-07
 
 package activity
 

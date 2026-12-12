@@ -1,7 +1,5 @@
 // file: core/examples/hello/cmd/hello/identity_test.go
-// version: 0.1.0
 // guid: 5d1c7e2a-93b4-4f60-8a1e-2c7b9d0e4f13
-// last-edited: 2026-11-21
 
 package main
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-07-apikey-expiry-and-privilege.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 67c7aa4f-72e2-4a9c-805a-92fff01c3308 -->
-<!-- last-edited: 2026-10-20 -->
 
 # API keys: expiry, and no path from a key to a signed-in admin
 

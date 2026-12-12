@@ -1,7 +1,5 @@
 // file: internal/server/diskstats.go
-// version: 2.0.1
 // guid: c3d4e5f6-a7b8-9012-cdef-123456789012
-// last-edited: 2026-11-07
 
 package server
 

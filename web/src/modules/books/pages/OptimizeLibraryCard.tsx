@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/OptimizeLibraryCard.tsx
-// version: 0.1.0
 // guid: 9671c3ae-cbb5-4227-a1ea-da0abfd42015
-// last-edited: 2026-11-21
 
 // Books half of the Maintenance tab: the Optimize Library card (F9-04 slice 1).
 

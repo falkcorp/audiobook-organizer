@@ -1,7 +1,5 @@
 // file: core/kernel/restore_derive_test.go
-// version: 0.1.0
 // guid: b3f81d57-2c49-4e06-9a7d-5e1c0f84a692
-// last-edited: 2026-11-21
 
 package kernel
 

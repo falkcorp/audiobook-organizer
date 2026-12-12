@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_ops_v2_timeline_race_test.go
-// version: 1.0.1
 // guid: 1d3ffa4a-aba1-4a81-b176-d57a4efa6799
-// last-edited: 2026-11-09
 
 //go:build race
 

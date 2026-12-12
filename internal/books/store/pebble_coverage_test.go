@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_coverage_test.go
-// version: 1.1.1
 // guid: 06d2f26e-2d45-49d9-9a4e-3c7b2b90de60
-// last-edited: 2026-11-09
 
 package store
 

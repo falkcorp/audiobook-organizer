@@ -1,7 +1,5 @@
 // file: internal/server/candidate_fallback_followups_test.go
-// version: 1.1.2
 // guid: 094d2b26-ad58-4773-969d-15e89565cb5f
-// last-edited: 2026-11-09
 
 package server
 

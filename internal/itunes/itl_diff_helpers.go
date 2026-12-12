@@ -1,5 +1,4 @@
 // file: internal/itunes/itl_diff_helpers.go
-// version: 1.0.0
 // guid: d1e2f3a4-b5c6-7d8e-9f0a-1b2c3d4e5f6a
 //
 // Testable helpers for itl-diff: msdh container inventory and playlist

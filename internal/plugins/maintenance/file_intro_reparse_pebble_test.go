@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_intro_reparse_pebble_test.go
-// version: 1.2.0
 // guid: 4c7e1a95-d2b8-4f36-9a05-e83b6d1c7f42
-// last-edited: 2026-11-17
 
 package maintenance
 

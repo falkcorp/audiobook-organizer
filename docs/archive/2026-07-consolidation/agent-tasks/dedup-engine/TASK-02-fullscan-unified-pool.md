@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-engine/TASK-02-fullscan-unified-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6dfe2997-82f7-43e8-8788-f22945c438f9 -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-02 — Parallelize FullScan's unified-scoring pass with a bounded worker pool (CONC-2)
 

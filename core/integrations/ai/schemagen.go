@@ -1,7 +1,5 @@
 // file: core/integrations/ai/schemagen.go
-// version: 1.0.0
 // guid: 5a9d2e84-3f16-4c07-b8a1-9e4c6d0f2b53
-// last-edited: 2026-11-12
 
 package ai
 

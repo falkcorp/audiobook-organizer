@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/browse.go
-// version: 1.0.1
 // guid: 76ce2b0a-7810-4237-a777-8ae28ace2042
-// last-edited: 2026-11-09
 
 package metadatahandler
 

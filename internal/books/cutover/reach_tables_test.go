@@ -1,7 +1,5 @@
 // file: internal/books/cutover/reach_tables_test.go
-// version: 0.1.2
 // guid: 3b7e2f9a-6d14-4c85-a0e3-91f5c8b2d746
-// last-edited: 2026-12-07
 
 package cutover
 

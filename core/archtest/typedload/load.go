@@ -1,7 +1,5 @@
 // file: core/archtest/typedload/load.go
-// version: 1.0.0
 // guid: 23bb91eb-f2f4-494d-9eeb-c9011647c305
-// last-edited: 2026-11-21
 
 // Package typedload is packages.Load for a Config that asks for types, with
 // the type-check run on one goroutine. Every typed load in this repository

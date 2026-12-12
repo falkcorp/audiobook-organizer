@@ -1,7 +1,5 @@
 // file: internal/books/store/shown_credit.go
-// version: 1.0.1
 // guid: 803f15f9-b5e8-45a0-be13-5238775486c0
-// last-edited: 2026-11-09
 
 package store
 

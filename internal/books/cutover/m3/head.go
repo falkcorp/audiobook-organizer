@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/head.go
-// version: 1.0.1
 // guid: 0599be08-74fa-4bb0-be1f-d85bab4cc068
-// last-edited: 2026-12-12
 
 // Package m3 is the identity half of books' R2 cutover (03 §3.8 row M3;
 // 05-authn §11, 05-rbac §6.3): HEAD's users, OAuth identities, invite

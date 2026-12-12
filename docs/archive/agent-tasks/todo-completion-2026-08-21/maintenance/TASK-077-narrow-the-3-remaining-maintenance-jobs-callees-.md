@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/maintenance/TASK-077-narrow-the-3-remaining-maintenance-jobs-callees-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: de83a5ec-08be-4971-a5b5-38ac5b4a578a -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-077 — Narrow the 3 remaining maintenance-jobs callees off maintenance.JobStore (vgFixAuthorDirPath, migrateOne, ddMergeDuplicateBook) (TODO.md L5424)
 

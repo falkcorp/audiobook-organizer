@@ -1,7 +1,5 @@
 // file: core/integrations/notify/metrics_test.go
-// version: 1.0.1
 // guid: 41b7e9c3-2d60-4a85-8f13-e6a0c97d5b28
-// last-edited: 2026-11-13
 
 package notify_test
 

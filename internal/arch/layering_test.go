@@ -1,7 +1,5 @@
 // file: internal/arch/layering_test.go
-// version: 1.6.12
 // guid: 752fb2b9-4a13-4baf-9fb2-0fd2ac6f3ad5
-// last-edited: 2026-12-07
 
 // Package arch holds architecture guard tests. It has no non-test code.
 //
@@ -95,6 +93,7 @@ var layerOf = map[string]int{
 	"internal/books/adapters/metadata": 3, // computed: max of imports=3 (internal/metadata), floored at 3
 	"internal/books/adapters/whisper":  0, // computed: imports no module package (core only; the books.whisper_server and books.whisper_local ai adapters, dark until the F7 fold)
 	"internal/books/aicaps":            0, // computed: imports no module package (core only; its tests import internal/aidispatch, checked below)
+	"internal/books/aiprompts":         0, // computed: imports no module package (books' AI prompts, shared by internal/ai and internal/books/aicall)
 	"internal/books/cutover":           0, // override: imports only core and its own leaf m3 (its tests import internal/books/store)
 	"internal/books/cutover/m3":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
 	"internal/books/cutover/m5":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
@@ -122,6 +121,7 @@ var layerOf = map[string]int{
 	"internal/handsoff":                0, // override: imports only the layer-0 leaves internal/franchise and internal/pathutil (see layerOverride)
 	"internal/httputil":                0, // table: leaf
 	"internal/keyedmutex":              0, // computed: imports no module package
+	"internal/langnorm":                0, // computed: imports no module package
 	"internal/linkintegrity":           0, // computed: imports no module package
 	"internal/logger":                  0, // table: leaf
 	"internal/logger/logtest":          0, // computed: imports no module package
@@ -166,7 +166,8 @@ var layerOf = map[string]int{
 	"internal/books/cutover/kindrename/gen/cmd": 0, // override: imports only kindrename/gen (layer 0)
 
 	// Layer 1: config
-	"internal/config": 1, // table: config
+	"internal/config":  1, // table: config
+	"internal/libroot": 1, // override: imports only internal/config (layer 1); books' library-root accessor (F7-09), so every package from config up may read the root (see layerOverride)
 
 	// Layer 2: storage
 	"internal/books/store": 2, // table: storage
@@ -178,6 +179,7 @@ var layerOf = map[string]int{
 	"internal/books/searchindex/searchindextest": 3, // computed: max of imports=3 (searchindex), floored at 3
 
 	"internal/books/appconfig":          3, // computed: the config Facade's projection engine; imports internal/config (1), the layer-0 cutover table and logger, and core only; internal/books wires it
+	"internal/books/aicall":             3, // computed: max of imports=3 (internal/ai), floored at 3; books' AI layer over core's router, dark until the F7-09 flip
 	"internal/abandonedcalls":           3, // computed: max of imports=0 (telemetry), floored at 3 (books' ops.abandoned_calls gauge, off opsmetrics at F5-18 4c)
 	"internal/activity":                 3, // computed: max of imports=3, floored at 3
 	"internal/ai":                       3, // computed: max of imports=3, floored at 3
@@ -566,6 +568,12 @@ var layerOverride = map[string]int{
 	"internal/handsoff":                         0,
 	"internal/books/cutover/kindrename/gen":     0,
 	"internal/books/cutover/kindrename/gen/cmd": 0,
+
+	// libroot imports only internal/config (go list -f '{{.Imports}}'): the
+	// ImportFloor would put it at 3 for importing the config layer, but it is
+	// the root accessor every reader of root_dir moves to, so it sits with
+	// config at 1.
+	"internal/libroot": 1,
 }
 
 // familyLayer returns the layer of a directory family, or false.

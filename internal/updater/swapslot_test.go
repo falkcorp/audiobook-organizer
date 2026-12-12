@@ -1,7 +1,5 @@
 // file: internal/updater/swapslot_test.go
-// version: 2.0.0
 // guid: d13289f7-2386-4617-b888-5fb4eb506d55
-// last-edited: 2026-11-18
 
 package updater
 

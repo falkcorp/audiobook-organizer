@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server-handlers/TASK-150-audit-apply-shaped-endpoints-for-missing-tag-fil.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: ca05b348-ed6e-4beb-bf4d-dd3892c76e41 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-150 — Audit apply-shaped endpoints for missing tag/file-I/O writeback (TODO.md L2481)
 

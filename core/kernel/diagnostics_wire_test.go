@@ -1,7 +1,5 @@
 // file: core/kernel/diagnostics_wire_test.go
-// version: 0.1.0
 // guid: d350b53d-f039-45ff-9317-8e81563652c3
-// last-edited: 2026-11-20
 
 package kernel
 

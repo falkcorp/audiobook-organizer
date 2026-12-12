@@ -1,7 +1,5 @@
 // file: internal/ai/openai_parser.go
-// version: 13.24.2
 // guid: 9a0b1c2d-3e4f-5a6b-7c8d-9e0f1a2b3c4d
-// last-edited: 2026-12-12
 
 package ai
 
@@ -24,6 +22,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -522,30 +521,9 @@ func (p *OpenAIParser) ParseFilename(ctx context.Context, filename string) (*Par
 		return cached, nil
 	}
 
-	systemPrompt := `You are an expert at parsing audiobook filenames. Extract structured metadata from the filename.
+	systemPrompt := aiprompts.FilenameParseSystem
 
-Common patterns:
-- "Title - Author" or "Author - Title"
-- "Author - Series Name Book N - Title"
-- "Title (Series Name #N)" or "Title (Series Name, Book N)"
-- May include narrator: "Title - Author - Narrator"
-- May include year: "Title (2020)" or "Title - Author (2020)"
-
-Return ONLY valid JSON with these fields (omit if not found):
-{
-  "title": "book title",
-  "author": "author name",
-  "series": "series name",
-  "series_number": 1,
-  "narrator": "narrator name",
-  "publisher": "publisher name",
-  "year": 2020,
-  "confidence": "high|medium|low"
-}
-
-Set confidence based on clarity of the filename structure.`
-
-	userPrompt := fmt.Sprintf("Parse this audiobook filename:\n\n%s", filename)
+	userPrompt := aiprompts.FilenameParseUser(filename)
 
 	jsonObjectFormat := shared.NewResponseFormatJSONObjectParam()
 
@@ -557,7 +535,7 @@ Set confidence based on clarity of the filename structure.`
 				openai.UserMessage(userPrompt),
 			},
 			Model:                shared.ChatModel(p.filenameParseModel()), // filename parsing uses FilenameParseModel
-			MaxCompletionTokens:  param.NewOpt[int64](500),
+			MaxCompletionTokens:  param.NewOpt[int64](aiprompts.FilenameParseMaxTokens),
 			PromptCacheKey:       param.NewOpt("audiobook-filename-parser-v1"),
 			PromptCacheRetention: openai.ChatCompletionNewParamsPromptCacheRetention24h,
 			ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{
@@ -613,49 +591,10 @@ func (p *OpenAIParser) ParseAudiobook(ctx context.Context, abCtx AudiobookContex
 		return cached, nil
 	}
 
-	systemPrompt := `You are an expert at identifying audiobook metadata. Extract structured metadata from ALL available context: folder hierarchy, existing metadata, file details.
-
-Key strategies:
-- Folder paths often encode: /Author/Series/Title/ or /Author/Title/
-- Existing metadata may be partially correct — improve or correct it
-- Multi-file books (file_count > 1) are common; individual filenames like "01 Part 1.mp3" are not useful
-- When author and narrator are the same, still include both
-- If multiple authors or narrators, separate them with " & " (ampersand with spaces)
-
-Return ONLY valid JSON with these fields (omit if not found):
-{
-  "title": "book title",
-  "author": "author name (use ' & ' to separate multiple)",
-  "series": "series name",
-  "series_number": 1,
-  "narrator": "narrator name (use ' & ' to separate multiple)",
-  "publisher": "publisher name",
-  "year": 2020,
-  "confidence": "high|medium|low"
-}
-
-Set confidence based on how much context was available and how unambiguous it is.`
+	systemPrompt := aiprompts.AudiobookParseSystem
 
 	// Build a rich user prompt with all available context
-	userPrompt := fmt.Sprintf("Parse this audiobook's metadata from the following context:\n\nFull file path: %s", abCtx.FilePath)
-
-	if abCtx.Title != "" {
-		userPrompt += fmt.Sprintf("\nExisting title: %s", abCtx.Title)
-	}
-	if abCtx.AuthorName != "" {
-		userPrompt += fmt.Sprintf("\nExisting author: %s", abCtx.AuthorName)
-	}
-	if abCtx.Narrator != "" {
-		userPrompt += fmt.Sprintf("\nExisting narrator: %s", abCtx.Narrator)
-	}
-	if abCtx.FileCount > 0 {
-		userPrompt += fmt.Sprintf("\nFile count: %d files", abCtx.FileCount)
-	}
-	if abCtx.TotalDuration > 0 {
-		hours := abCtx.TotalDuration / 3600
-		minutes := (abCtx.TotalDuration % 3600) / 60
-		userPrompt += fmt.Sprintf("\nTotal duration: %dh %dm", hours, minutes)
-	}
+	userPrompt := aiprompts.AudiobookParseUser(abCtx.Facts())
 
 	jsonObjectFormat := shared.NewResponseFormatJSONObjectParam()
 
@@ -667,7 +606,7 @@ Set confidence based on how much context was available and how unambiguous it is
 				openai.UserMessage(userPrompt),
 			},
 			Model:                shared.ChatModel(p.filenameParseModel()), // audiobook context parsing uses FilenameParseModel
-			MaxCompletionTokens:  param.NewOpt[int64](500),
+			MaxCompletionTokens:  param.NewOpt[int64](aiprompts.AudiobookParseMaxTokens),
 			PromptCacheKey:       param.NewOpt("audiobook-context-parser-v1"),
 			PromptCacheRetention: openai.ChatCompletionNewParamsPromptCacheRetention24h,
 			ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{
@@ -725,36 +664,9 @@ func (p *OpenAIParser) ParseBatch(ctx context.Context, filenames []string) ([]*P
 			len(filenames), config.AIParseBatchSizeCeiling)
 	}
 
-	systemPrompt := `You are an expert at parsing audiobook filenames. Extract structured metadata from each filename.
+	systemPrompt := aiprompts.BatchParseSystem
 
-Common patterns:
-- "Title - Author" or "Author - Title"
-- "Author - Series Name Book N - Title"
-- "Title (Series Name #N)" or "Title (Series Name, Book N)"
-- May include narrator: "Title - Author - Narrator"
-- May include year: "Title (2020)" or "Title - Author (2020)"
-
-Return ONLY valid JSON with a "results" key containing an array with these fields for each file (omit if not found):
-{"results": [
-  {
-    "title": "book title",
-    "author": "author name",
-    "series": "series name",
-    "series_number": 1,
-    "narrator": "narrator name",
-    "publisher": "publisher name",
-    "year": 2020,
-    "confidence": "high|medium|low"
-  }
-]}
-
-Set confidence based on clarity of the filename structure.`
-
-	var userPrompt strings.Builder
-	userPrompt.WriteString("Parse these audiobook filenames:\n\n")
-	for i, filename := range filenames {
-		userPrompt.WriteString(fmt.Sprintf("%d. %s\n", i+1, filename))
-	}
+	userPrompt := aiprompts.BatchParseUser(filenames)
 
 	jsonObjectFormat := shared.NewResponseFormatJSONObjectParam()
 
@@ -765,10 +677,10 @@ Set confidence based on clarity of the filename structure.`
 			return p.client.Chat.Completions.New(callCtx, openai.ChatCompletionNewParams{
 				Messages: []openai.ChatCompletionMessageParamUnion{
 					openai.SystemMessage(systemPrompt),
-					openai.UserMessage(userPrompt.String()),
+					openai.UserMessage(userPrompt),
 				},
 				Model:                shared.ChatModel(p.filenameParseModel()), // batch filename parsing uses FilenameParseModel
-				MaxCompletionTokens:  param.NewOpt[int64](2000),
+				MaxCompletionTokens:  param.NewOpt[int64](aiprompts.BatchParseMaxTokens),
 				PromptCacheKey:       param.NewOpt("audiobook-batch-parser-v1"),
 				PromptCacheRetention: openai.ChatCompletionNewParamsPromptCacheRetention24h,
 				ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{
@@ -817,21 +729,7 @@ func (p *OpenAIParser) ParseCoverArt(ctx context.Context, imageBytes []byte, mim
 	b64 := base64.StdEncoding.EncodeToString(imageBytes)
 	dataURL := fmt.Sprintf("data:%s;base64,%s", mimeType, b64)
 
-	systemPrompt := `You are an expert at reading audiobook cover art. Extract the title, author, series name, and any other metadata visible on the cover image.
-
-Return ONLY valid JSON with these fields (omit if not visible):
-{
-  "title": "book title",
-  "author": "author name",
-  "series": "series name",
-  "series_number": 1,
-  "narrator": "narrator name",
-  "publisher": "publisher name",
-  "year": 2020,
-  "confidence": "high|medium|low"
-}
-
-Set confidence based on how clearly the text is readable on the cover.`
+	systemPrompt := aiprompts.CoverArtSystem
 
 	jsonObjectFormat := shared.NewResponseFormatJSONObjectParam()
 
@@ -844,13 +742,13 @@ Set confidence based on how clearly the text is readable on the cover.`
 					openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{
 						URL: dataURL,
 					}),
-					openai.TextContentPart("Read the metadata from this audiobook cover image."),
+					openai.TextContentPart(aiprompts.CoverArtUserText),
 				}),
 			},
 			Model:                shared.ChatModel(p.coverArtModel()), // cover art parsing uses CoverArtModel
 			PromptCacheKey:       param.NewOpt("audiobook-cover-parser-v1"),
 			PromptCacheRetention: openai.ChatCompletionNewParamsPromptCacheRetention24h,
-			MaxCompletionTokens:  param.NewOpt[int64](500),
+			MaxCompletionTokens:  param.NewOpt[int64](aiprompts.CoverArtMaxTokens),
 			ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{
 				OfJSONObject: &jsonObjectFormat,
 			},
@@ -1124,41 +1022,14 @@ func (p *OpenAIParser) ReviewAuthorDuplicates(ctx context.Context, groups []Auth
 }
 
 func (p *OpenAIParser) reviewAuthorBatch(ctx context.Context, batch []AuthorDedupInput) ([]AuthorDedupSuggestion, error) {
-	systemPrompt := `You are an expert audiobook metadata reviewer. You will receive groups of potentially duplicate author names. For each group, determine the correct action:
-
-- "merge": The variants are the same single author with different name formats. Provide the correct canonical name.
-- "split": An entry contains multiple different people combined into one string. ALWAYS use split when a single entry contains two or more real people separated by commas, ampersands, "and", brackets, etc. Examples: "V. A. Lewis, Azrie" is TWO people and must be split. "Stephen King & Peter Straub" must be split. "Graphic Audio [R.A. Salvatore]" must be split into author + publisher.
-- "rename": The canonical name needs correction (e.g., "TOLKIEN, J.R.R." → "J.R.R. Tolkien").
-- "skip": The group is fine as-is or you're unsure.
-- "alias": Pen names or stage names for the same person (e.g., "Mark Twain" / "Samuel Clemens"). The canonical_name should be the real/professional name.
-- "reclassify": Entry is not an author at all (narrator/publisher misclassified as author).
-
-COMPOUND ENTRIES — THIS IS CRITICAL:
-- If a SINGLE entry contains two or more real people, the action MUST be "split", NEVER "merge".
-- "V. A. Lewis, Azrie" → action: "split" — these are two separate authors.
-- "Patterson, James" → action: "merge" or "rename" — this is ONE person in "Last, First" format.
-- To distinguish: check if the parts after the comma are a first name matching the surname before it (one person) vs a completely different name (two people). When in doubt, check the sample_titles.
-- For compound entries with publishers (Graphic Audio, Marvel, DC, Brilliance Audio, Full Cast Audio), use "split" and populate the roles object.
-
-INITIALS FORMATTING: Always use spaces after periods in initials: "C. B. Lee" not "C.B. Lee", "J. R. R. Tolkien" not "J.R.R. Tolkien".
-
-SELF-NARRATING AUTHORS: Some authors narrate their own audiobooks (e.g., Neil Gaiman, Stephen Fry, David Sedaris). If a name appears as both author and narrator, do NOT reclassify them as a narrator. Only reclassify as narrator if the person EXCLUSIVELY narrates other people's books and never writes their own. Check sample_titles — if their name appears as author on the books they narrate, they are a self-narrating author and should be kept as an author.
-
-ROLE DECOMPOSITION: For every suggestion, populate the "roles" object to classify each name:
-- "author": the actual book author with name variants
-- "narrator": a voice actor identified by reading many different authors' books (NOT self-narrating authors)
-- "publisher": a production company or publisher (e.g., Graphic Audio, Brilliance Audio, Marvel)
-
-Return ONLY valid JSON: {"suggestions": [{"group_index": N, "action": "merge|split|rename|skip|alias|reclassify", "canonical_name": "Correct Name", "reason": "brief explanation", "confidence": "high|medium|low", "is_narrator": [indices], "is_publisher": [indices], "roles": {"author": {"name": "Author Name", "variants": ["Variant1"], "reason": "why"}, "narrator": {"name": "Narrator Name", "ids": [indices], "reason": "why"}, "publisher": {"name": "Publisher Name", "ids": [indices], "reason": "why"}}}]}
-
-The roles object fields are all optional — only include roles that are detected.`
+	systemPrompt := aiprompts.AuthorReviewSystem
 
 	batchJSON, err := json.Marshal(batch)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal batch: %w", err)
 	}
 
-	userPrompt := fmt.Sprintf("Review these duplicate author groups:\n\n%s", string(batchJSON))
+	userPrompt := aiprompts.AuthorReviewUser(batchJSON)
 
 	jsonObjectFormat := shared.NewResponseFormatJSONObjectParam()
 
@@ -1172,7 +1043,7 @@ The roles object fields are all optional — only include roles that are detecte
 					openai.UserMessage(userPrompt),
 				},
 				Model:                shared.ChatModel(p.metadataReviewModel()), // author dedup review uses MetadataReviewModel
-				MaxCompletionTokens:  param.NewOpt[int64](32000),
+				MaxCompletionTokens:  param.NewOpt[int64](aiprompts.AuthorReviewMaxTokens),
 				PromptCacheKey:       param.NewOpt("audiobook-author-dedup-v4"),
 				PromptCacheRetention: openai.ChatCompletionNewParamsPromptCacheRetention24h,
 				ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{
@@ -1238,55 +1109,14 @@ func (p *OpenAIParser) DiscoverAuthorDuplicates(ctx context.Context, inputs []Au
 }
 
 func (p *OpenAIParser) discoverAuthorBatch(ctx context.Context, batch []AuthorDiscoveryInput) ([]AuthorDiscoverySuggestion, error) {
-	systemPrompt := `You are an expert audiobook metadata reviewer. You will receive a list of authors with their IDs, book counts, and sample book titles. Find groups of authors that are likely the same person, and identify compound entries, misclassified narrators/publishers, etc.
-
-ACTIONS:
-- "merge": Two or more entries are the same single person with different name formats. Provide the correct canonical name.
-- "split": A SINGLE entry contains multiple different people combined into one string. ALWAYS use split for these — NEVER merge.
-- "rename": A single entry needs its name corrected (e.g., "TOLKIEN, J.R.R." → "J.R.R. Tolkien").
-- "skip": Fine as-is or you're unsure.
-- "alias": Pen names or stage names for the same person. canonical_name = real/professional name.
-- "reclassify": Entry is not an author (narrator/publisher misclassified as author).
-
-COMPOUND ENTRIES — THIS IS THE MOST IMPORTANT RULE:
-- If a SINGLE author entry contains two or more real people, the action MUST be "split", NEVER "merge".
-- "V. A. Lewis, Azrie" → TWO different people → action: "split", list both names in reason.
-- "Stephen King & Peter Straub" → TWO people → action: "split".
-- "Graphic Audio [R.A. Salvatore]" → author + publisher → action: "split", populate roles.
-- "Patterson, James" → ONE person in "Last, First" format → NOT a compound. action: "rename" to "James Patterson".
-- HOW TO TELL: If the part after the comma/ampersand is a first name that belongs with the surname before it, it's one person. If it's a completely different name, it's two people. Use sample_titles to verify — do both names appear as separate authors elsewhere?
-- Even if one component matches an existing individual author entry, the compound entry itself must be SPLIT, not merged. The individual components can then be merged separately after splitting.
-
-CRITICAL RULES:
-- Use sample_titles to distinguish authors from narrators. A narrator reads many different authors' books.
-- SELF-NARRATING AUTHORS: Some authors narrate their own audiobooks (e.g., Neil Gaiman, Stephen Fry, David Sedaris). If a name appears as both author and narrator, do NOT reclassify them as a narrator. Only reclassify as narrator if the person EXCLUSIVELY narrates other people's books and never writes their own.
-- NEVER merge two genuinely different people.
-- Only merge when names clearly refer to the same person: e.g. "J.R.R. Tolkien" and "Tolkien, J.R.R."
-- If unsure, use action "skip" — false negatives are far better than false positives.
-- INITIALS FORMATTING: Always use spaces after periods in initials: "C. B. Lee" not "C.B. Lee".
-- Identify narrators or publishers incorrectly listed as authors (but NOT self-narrating authors).
-
-COMPOUND ENTRIES WITH PUBLISHERS:
-- "Graphic Audio [John Smith]" → action: "split", Author: John Smith, Publisher: Graphic Audio
-- "Name, Marvel" or "Name, DC" → action: "split", Author: Name, Publisher: Marvel/DC
-- "Full Cast Audio" alone → action: "reclassify" (publisher, not author)
-- Populate the roles object with structured data.
-
-ROLE DECOMPOSITION: For every suggestion, populate the "roles" object:
-- "author": the actual book author with name variants
-- "narrator": a voice actor identified by reading many different authors' books (NOT self-narrating authors)
-- "publisher": a production company or publisher (e.g., Graphic Audio, Brilliance Audio, Marvel)
-
-Return ONLY valid JSON: {"suggestions": [{"author_ids": [1, 42], "action": "merge|rename|split|skip|alias|reclassify", "canonical_name": "Correct Name", "reason": "brief explanation", "confidence": "high|medium|low", "is_narrator": [ids], "is_publisher": [ids], "roles": {"author": {"name": "Author Name", "variants": ["Variant1"], "reason": "why"}, "narrator": {"name": "Narrator Name", "ids": [ids], "reason": "why"}, "publisher": {"name": "Publisher Name", "ids": [ids], "reason": "why"}}}]}
-
-The roles object fields are all optional — only include roles that are detected. Only include groups where you find actual duplicates or issues. Do not return entries for authors that look fine.`
+	systemPrompt := aiprompts.AuthorDiscoverySystem
 
 	batchJSON, err := json.Marshal(batch)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal batch: %w", err)
 	}
 
-	userPrompt := fmt.Sprintf("Find duplicate authors in this list:\n\n%s", string(batchJSON))
+	userPrompt := aiprompts.AuthorDiscoveryUser(batchJSON)
 
 	jsonObjectFormat := shared.NewResponseFormatJSONObjectParam()
 
@@ -1300,7 +1130,7 @@ The roles object fields are all optional — only include roles that are detecte
 					openai.UserMessage(userPrompt),
 				},
 				Model:                shared.ChatModel(p.metadataReviewModel()), // author discovery review uses MetadataReviewModel
-				MaxCompletionTokens:  param.NewOpt[int64](16000),
+				MaxCompletionTokens:  param.NewOpt[int64](aiprompts.AuthorDiscoveryMaxTokens),
 				PromptCacheKey:       param.NewOpt("audiobook-author-discover-v4"),
 				PromptCacheRetention: openai.ChatCompletionNewParamsPromptCacheRetention24h,
 				ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{

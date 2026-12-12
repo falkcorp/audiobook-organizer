@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_retire_scope_test.go
-// version: 1.3.3
 // guid: 5b0e7c2d-41a6-4f93-8d17-c3a92e6f0b58
-// last-edited: 2026-12-12
 
 package audiobooks
 

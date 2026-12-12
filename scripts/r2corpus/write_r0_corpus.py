@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/write_r0_corpus.py
-# version: 1.2.2
 # guid: 1d61ab28-ed55-47d1-bb8a-642fbeb8b343
-# last-edited: 2026-12-12
 """Write R2's fixture corpus, stage 1, with the R0 release binary itself (F2-12).
 
 09 §9.3 item 1: the corpus every R2 cutover PR migrates is written **by the R0
@@ -88,9 +86,7 @@ FIXTURE_AUDIO = REPO_ROOT / "testdata" / "fixtures"
 
 MANIFEST_HEADER = {
     "file": f"{CORPUS_REL}/manifest.json",
-    "version": "1.0.1",
     "guid": "d808d644-1404-4e9f-b549-f20bbbb939bd",
-    "last-edited": "2026-11-10",
 }
 
 # The release asset 09 §9.3 names: the linux/amd64 binary, not a build at the tag.

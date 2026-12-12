@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repoint_probe_outcome_test.go
-// version: 1.0.1
 // guid: d3a16d65-e084-4a0a-8b8d-3eba7a91104c
-// last-edited: 2026-11-09
 
 package maintenance
 

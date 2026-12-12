@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/rebuild.go
-// version: 1.0.4
 // guid: 8e6dc1c5-df80-4fdf-80a8-bc517a0ac0f6
-// last-edited: 2026-12-12
 
 package bleveindex
 
@@ -24,7 +22,7 @@ import (
 // every module's indexes (the kind is core's, not a module's: the spec names
 // no kind for it, so this follows datamigrate.DerivedBuildTask's
 // "<module>.derived.<name>.build" only in being declared data, not a hook).
-const RebuildKind tasks.Kind = "core.index.rebuild"
+const RebuildKind tasks.Kind = index.RebuildTaskKind
 
 // RebuildParams selects the index to rebuild.
 type RebuildParams struct {

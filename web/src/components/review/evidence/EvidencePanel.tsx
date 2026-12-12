@@ -1,7 +1,5 @@
 // file: web/src/components/review/evidence/EvidencePanel.tsx
-// version: 2.2.0
 // guid: c07f4b91-8d23-4e56-a1b8-5f2c9d0e3a74
-// last-edited: 2026-10-09
 //
 // The shared "why did it conclude that" panel, promoted out of the dedup lane
 // so all three review lanes explain themselves the same way.

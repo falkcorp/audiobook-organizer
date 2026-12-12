@@ -1,7 +1,5 @@
 // file: web/src/test/repairsFixtures.ts
-// version: 1.0.0
 // guid: 0b7e4d92-6a15-4c38-9f20-e83d1a5c7b64
-// last-edited: 2026-10-18
 
 import type { RepairApplyResult, RepairRowsPage } from '../services/api';
 

@@ -1,7 +1,5 @@
 // file: core/kernel/catalog_test.go
-// version: 1.0.0
 // guid: e65f18d1-2a0c-4e65-b360-dfbb1e69009a
-// last-edited: 2026-11-10
 
 package kernel
 

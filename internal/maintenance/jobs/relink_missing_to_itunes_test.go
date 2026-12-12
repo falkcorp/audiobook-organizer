@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/relink_missing_to_itunes_test.go
-// version: 1.0.0
 // guid: b2c3d4e5-6f7a-8b9c-0d1e-2f3a4b5c6d7e
-// last-edited: 2026-05-05
 
 package jobs
 

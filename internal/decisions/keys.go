@@ -1,7 +1,5 @@
 // file: internal/decisions/keys.go
-// version: 1.1.1
 // guid: 3b8f2d6e-41c7-4a95-9e0d-6f12a7c8b534
-// last-edited: 2026-11-09
 
 package decisions
 

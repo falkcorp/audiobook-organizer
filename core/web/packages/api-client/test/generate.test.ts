@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/test/generate.test.ts
-// version: 1.0.0
 // guid: e671a7a2-f28b-4f08-a7a7-d07ea4ed7a91
-// last-edited: 2026-11-08
 
 // The generator on a document that has operations (core.json has none yet): one
 // operations row each, `public` from `x-mediacore-permission`, types for every

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-06-slow-page-requests.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 5b7e2c1a-9d43-4f6e-8a21-3c0f7d9e4b85 -->
-<!-- last-edited: 2026-10-06 -->
 
 # Plan — every page request under 3 s on a warmed prod server
 

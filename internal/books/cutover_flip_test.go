@@ -1,7 +1,5 @@
 // file: internal/books/cutover_flip_test.go
-// version: 1.3.1
 // guid: b94e07d2-6a1c-4c35-8d7f-2e0a5f3c9b18
-// last-edited: 2026-12-06
 
 package books
 

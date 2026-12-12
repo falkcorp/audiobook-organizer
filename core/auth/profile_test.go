@@ -1,7 +1,5 @@
 // file: core/auth/profile_test.go
-// version: 0.1.0
 // guid: c4a7e913-6b25-4d08-8f3e-1a92d5b7c640
-// last-edited: 2026-11-20
 
 package auth_test
 

@@ -1,7 +1,5 @@
 // file: web/src/utils/signInRequired.ts
-// version: 0.1.0
 // guid: e48ec326-6f38-443c-ab40-2863fa2994a0
-// last-edited: 2026-11-22
 
 // SEC5-8 (docs/specs/platform-core/05-rbac.md, 05-authn.md section 4.11): with authentication off
 // core refuses the auth-disabled principal on interactive and credential routes. The SPA names the

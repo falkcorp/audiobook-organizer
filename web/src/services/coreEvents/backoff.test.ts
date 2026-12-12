@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/backoff.test.ts
-// version: 0.1.0
 // guid: 1f2a1981-44c6-4464-9b4d-980e46500bce
-// last-edited: 2026-11-19
 
 import { describe, expect, it } from 'vitest';
 

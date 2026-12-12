@@ -1,7 +1,5 @@
 # file: .woodpecker/checks-lint.yaml
-# version: 3.0.1
 # guid: e5b7c2a9-4d18-4a3e-9f60-8b2c1d7e3a55
-# last-edited: 2026-12-05
 #
 # staticcheck, the one gate of `make ci` that GitHub Actions does not run on
 # pull requests (it is in nightly.yml only), so it is the only linter here.

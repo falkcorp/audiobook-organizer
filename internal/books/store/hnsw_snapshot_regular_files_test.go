@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_snapshot_regular_files_test.go
-// version: 1.0.1
 // guid: 8f403a07-63a7-48c4-b34c-fda21d4e77b8
-// last-edited: 2026-11-09
 
 package store_test
 

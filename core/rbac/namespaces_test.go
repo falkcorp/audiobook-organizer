@@ -1,7 +1,5 @@
 // file: core/rbac/namespaces_test.go
-// version: 1.0.0
 // guid: d1faa48a-a2fb-4110-b0b6-ba2b8a000a43
-// last-edited: 2026-11-07
 
 package rbac
 

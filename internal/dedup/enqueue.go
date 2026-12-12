@@ -1,7 +1,5 @@
 // file: internal/dedup/enqueue.go
-// version: 1.0.0
 // guid: 6c1f0b9e-5a2d-4e7b-9c38-2f4d81a7e3b5
-// last-edited: 2026-10-16
 
 package dedup
 

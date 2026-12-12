@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/staging_test.go
-// version: 0.1.0
 // guid: 55ef337d-8ff0-4af6-b66f-47245b79a0b1
-// last-edited: 2026-11-21
 
 package restorejournal
 

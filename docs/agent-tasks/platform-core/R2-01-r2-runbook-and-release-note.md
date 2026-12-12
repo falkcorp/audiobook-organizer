@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R2-01-r2-runbook-and-release-note.md -->
-<!-- version: 1.1.8 -->
 <!-- guid: 67640be6-8c43-45e8-8d9e-9a3167774c7e -->
-<!-- last-edited: 2026-12-12 -->
 
 # R2-01 — Last PR of R2: the operator runbook (deploy, rollback, smoke run) and the assembled R2 release note
 

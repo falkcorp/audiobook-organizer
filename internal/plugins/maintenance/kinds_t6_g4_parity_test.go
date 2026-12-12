@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g4_parity_test.go
-// version: 1.0.10
 // guid: 1f3e20f0-c667-44b8-9f41-3e7208c9958c
-// last-edited: 2026-12-05
 
 package maintenance
 

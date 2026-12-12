@@ -1,7 +1,5 @@
 // file: internal/books/store/iface_tags.go
-// version: 1.2.1
 // guid: 9129bad9-0aa9-4eda-82fb-b945f0393674
-// last-edited: 2026-11-09
 
 package store
 

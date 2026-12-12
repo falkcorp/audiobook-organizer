@@ -1,7 +1,5 @@
 // file: core/storage/sweeplock_test.go
-// version: 1.0.0
 // guid: 6931a6c8-f440-454f-a43a-fa2c40e68350
-// last-edited: 2026-11-09
 
 package storage
 

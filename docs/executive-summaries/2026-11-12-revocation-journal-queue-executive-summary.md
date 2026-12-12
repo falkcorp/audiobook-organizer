@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-12-revocation-journal-queue-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: b16666c5-1612-427e-8069-5808a92bac5e -->
-<!-- last-edited: 2026-11-12 -->
 
 # A lockout can no longer be lost while the server replays its revocation log
 

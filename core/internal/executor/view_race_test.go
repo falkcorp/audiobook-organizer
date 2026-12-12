@@ -1,7 +1,5 @@
 // file: core/internal/executor/view_race_test.go
-// version: 1.0.0
 // guid: 8567b444-cc8a-425e-a6f3-429d6d3b2f4e
-// last-edited: 2026-11-28
 
 package executor
 

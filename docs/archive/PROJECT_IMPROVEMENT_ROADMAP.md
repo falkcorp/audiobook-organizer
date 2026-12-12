@@ -1,7 +1,5 @@
 <!-- file: PROJECT_IMPROVEMENT_ROADMAP.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f9e8d7c6-b5a4-3210-9876-fedcba098765 -->
-<!-- last-edited: 2026-01-22 -->
 
 # Audiobook Organizer - Comprehensive Improvement Roadmap
 

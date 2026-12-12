@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-07-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e5c01e3e-3ee0-41e6-8c8e-0ce53cc3d4e2 -->
-<!-- last-edited: 2026-09-12 -->
 
 # Executive Summary: July 2026
 

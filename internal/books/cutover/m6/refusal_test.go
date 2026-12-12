@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/refusal_test.go
-// version: 1.0.0
 // guid: e3a97c52-0d14-4b86-9f2d-18c6a5b0e7f3
-// last-edited: 2026-11-19
 
 package m6_test
 

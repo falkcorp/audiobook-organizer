@@ -1,7 +1,5 @@
 // file: core/tasks/stores.go
-// version: 1.2.0
 // guid: e87dda23-11e8-4a65-9769-3ac16d0b3c05
-// last-edited: 2026-12-07
 
 package tasks
 

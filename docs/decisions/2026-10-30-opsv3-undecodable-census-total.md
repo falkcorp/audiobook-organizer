@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-opsv3-undecodable-census-total.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 89f6b71b-a3bf-408a-94fd-6a3ae7e695a0 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Ops v3: undecodable run records in the counts census and in Total
 

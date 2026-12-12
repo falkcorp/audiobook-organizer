@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/rescore_op.go
-// version: 1.5.2
 // guid: 5c1a9f38-7b62-4d0e-9a15-6e3b8c07d24f
-// last-edited: 2026-12-07
 
 // dedup.rescore — re-band every pending dedup candidate under the CURRENT
 // score ladder, and the config-PUT sink that queues it.

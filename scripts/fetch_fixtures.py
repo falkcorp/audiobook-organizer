@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/fetch_fixtures.py
-# version: 1.0.0
 # guid: 4d0c8e21-9b7a-4f35-8c16-2ae5b9d47f10
-# last-edited: 2026-09-22
 
 """Fetch the audio test fixtures from archive.org.
 

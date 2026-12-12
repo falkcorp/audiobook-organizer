@@ -1,7 +1,5 @@
 // file: core/storage/quarantine_test.go
-// version: 1.0.0
 // guid: 52fb9c5e-d23f-4e22-ae1e-8b98932e1188
-// last-edited: 2026-11-11
 
 package storage
 

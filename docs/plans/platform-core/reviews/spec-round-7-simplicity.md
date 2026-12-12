@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-7-simplicity.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c1a9d6f5-ac14-4237-9f0f-13561e265881 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 7: simplicity and scope (SIMP7)
 

@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/backoff.go
-// version: 1.0.1
 // guid: 9c502189-c888-4f53-a272-3dbeab8f20b7
-// last-edited: 2026-11-12
 
 package bleveindex
 

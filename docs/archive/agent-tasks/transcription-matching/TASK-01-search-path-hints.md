@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/transcription-matching/TASK-01-search-path-hints.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3e5f7a91-2c4d-4f60-ab1c-8d9e0f1a2b3c -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-01 — Search-path transcription hints
 

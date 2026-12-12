@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/centralization.go
-// version: 1.12.1
 // guid: c3d4e5f6-a7b8-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-12-06
 
 package deluge
 

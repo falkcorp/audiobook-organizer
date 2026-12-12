@@ -1,7 +1,5 @@
 // file: internal/metadata/providerhttp/providerhttp_test.go
-// version: 1.0.1
 // guid: c81f4d0a-3b76-4e29-9152-6a0d7e4b8f35
-// last-edited: 2026-10-12
 
 package providerhttp
 

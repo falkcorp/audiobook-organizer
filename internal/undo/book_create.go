@@ -1,7 +1,5 @@
 // file: internal/undo/book_create.go
-// version: 1.4.1
 // guid: 7f3a9c21-5e8b-4d06-a1c4-2b9e6d0f8a53
-// last-edited: 2026-11-09
 
 package undo
 

@@ -1,7 +1,5 @@
 <!-- file: docs/continuation/2026-08-07-repair-then-backfill-continuation.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e2b74f05-3c19-48a6-95d7-6a08f31be4c2 -->
-<!-- last-edited: 2026-08-07 -->
 
 # Continuation prompt — run the repair, then finish the per-file backfill
 

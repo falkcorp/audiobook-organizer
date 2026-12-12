@@ -1,7 +1,5 @@
 // file: cmd/diagnostics_user_state_test.go
-// version: 1.0.0
 // guid: 8d13b44e-4f42-4be1-82f6-59d19ed0c4cd
-// last-edited: 2026-11-28
 
 package cmd
 

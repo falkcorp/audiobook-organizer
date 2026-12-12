@@ -1,7 +1,5 @@
 // file: core/storage/admin_identity_test.go
-// version: 1.0.1
 // guid: 4d1f0a9e-3b7c-4e2a-8f65-a1c9d0e7b342
-// last-edited: 2026-12-12
 
 package storage
 

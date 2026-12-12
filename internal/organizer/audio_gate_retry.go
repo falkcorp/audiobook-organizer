@@ -1,7 +1,5 @@
 // file: internal/organizer/audio_gate_retry.go
-// version: 1.0.1
 // guid: 7d41c9e2-6b08-4f35-a1c7-e290b53f8d16
-// last-edited: 2026-12-05
 
 package organizer
 

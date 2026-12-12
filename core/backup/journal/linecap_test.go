@@ -1,7 +1,5 @@
 // file: core/backup/journal/linecap_test.go
-// version: 1.0.0
 // guid: 43cd1eb5-e9cf-4c46-9967-89f92317829a
-// last-edited: 2026-11-11
 
 package journal
 

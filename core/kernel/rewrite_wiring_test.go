@@ -1,7 +1,5 @@
 // file: core/kernel/rewrite_wiring_test.go
-// version: 1.0.0
 // guid: 0a7d5e32-b6c4-4182-9f3e-d81c4b7a2e59
-// last-edited: 2026-11-18
 
 package kernel
 

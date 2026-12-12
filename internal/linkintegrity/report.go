@@ -1,7 +1,5 @@
 // file: internal/linkintegrity/report.go
-// version: 1.1.0
 // guid: 4e0b9d63-27af-4c81-95b2-8f16a30c7d2e
-// last-edited: 2026-10-14
 
 // Package linkintegrity holds the shared vocabulary for the "First Aid" library
 // validation + repair pass: the shapes a broken book/file link can take, and a

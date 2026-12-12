@@ -1,7 +1,5 @@
 // file: core/internal/executor/window_member_origin_test.go
-// version: 0.1.2
 // guid: 7d21c6e8-4b93-4a50-9e07-1f58a3c0d6b2
-// last-edited: 2026-12-07
 
 package executor
 

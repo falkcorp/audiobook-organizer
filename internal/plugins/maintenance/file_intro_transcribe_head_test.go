@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_intro_transcribe_head_test.go
-// version: 1.0.0
 // guid: 4acf17f4-fbe4-4423-9ca4-fcec7c05e71f
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/fold_secret_claim_test.go
-// version: 1.0.0
 // guid: 3d8b5f20-7a4e-4c19-8e62-0b9f1c7d4a35
-// last-edited: 2026-11-29
 
 package appconfig
 

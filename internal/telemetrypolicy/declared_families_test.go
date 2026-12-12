@@ -1,7 +1,5 @@
 // file: internal/telemetrypolicy/declared_families_test.go
-// version: 1.2.1
 // guid: c98c5717-1401-41f2-8a41-3b568da2ac3d
-// last-edited: 2026-11-08
 
 package telemetrypolicy
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/src/errors.ts
-// version: 1.0.0
 // guid: 6bc2a9a6-6858-47c2-a18b-4646b8299df0
-// last-edited: 2026-11-08
 
 // The transport errors of the fetch runtime, carried over from ABO's
 // web/src/utils/apiFetch.ts (07 §7.8): the request deadline and the SSO login-page

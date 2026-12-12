@@ -1,7 +1,5 @@
 // file: web/tests/unit/BookDetail.test.tsx
-// version: 1.3.2
 // guid: 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-11-07
 
 /**
  * Unit tests for BookDetail component

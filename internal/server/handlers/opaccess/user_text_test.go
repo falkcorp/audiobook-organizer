@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opaccess/user_text_test.go
-// version: 1.0.0
 // guid: 91e4b7d2-6c38-4a15-b0f9-5d2a8c13e764
-// last-edited: 2026-10-26
 
 package opaccess
 

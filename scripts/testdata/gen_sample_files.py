@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 # file: scripts/testdata/gen_sample_files.py
-# version: 1.0.0
 # guid: 7d1f0c52-3b9e-4a86-9c2d-5e8a41b6f3a7
 
 """Generate testdata/sample-1000-files.txt, a synthetic library listing.

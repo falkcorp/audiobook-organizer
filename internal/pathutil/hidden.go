@@ -1,7 +1,5 @@
 // file: internal/pathutil/hidden.go
-// version: 2.3.0
 // guid: 5a2c7e91-4d38-4b06-9c1f-7e0a3b58d264
-// last-edited: 2026-10-19
 
 package pathutil
 

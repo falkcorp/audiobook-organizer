@@ -1,7 +1,5 @@
 // file: pkg/ops/cron_fields_test.go
-// version: 1.0.1
 // guid: 3e8c1b57-94a2-4d06-b7f3-5a1d92c60e84
-// last-edited: 2026-10-17
 
 package ops
 

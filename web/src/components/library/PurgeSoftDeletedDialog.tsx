@@ -1,7 +1,5 @@
 // file: web/src/components/library/PurgeSoftDeletedDialog.tsx
-// version: 1.0.0
 // guid: 9d4e7b21-6f38-4a05-8c12-0b5a3e9d7f46
-// last-edited: 2026-10-26
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {

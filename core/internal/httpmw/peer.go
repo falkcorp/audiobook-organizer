@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/peer.go
-// version: 1.0.2
 // guid: b037bc9b-668f-488a-ac4e-4f8b7f86ae48
-// last-edited: 2026-12-12
 
 package httpmw
 

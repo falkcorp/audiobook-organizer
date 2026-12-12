@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/handler_files_allowlist_symlink_internal_test.go
-// version: 1.0.0
 // guid: 464565f5-dad9-4607-97d7-642de139ad4d
-// last-edited: 2026-11-29
 
 package audiobookshandler
 

@@ -1,7 +1,5 @@
 // file: core/internal/libfs/closeerr.go
-// version: 1.0.0
 // guid: b1ca024e-5dbb-4992-a22f-4c790410b48d
-// last-edited: 2026-11-11
 
 package libfs
 

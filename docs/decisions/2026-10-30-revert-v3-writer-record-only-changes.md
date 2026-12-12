@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-revert-v3-writer-record-only-changes.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7c1d5a3e-92b4-4f06-8e1a-5d3f0b6a9c27 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Reverting the v3 Writer's record-only change types (OPS-WRITER-REVERT)
 

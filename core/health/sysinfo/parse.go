@@ -1,7 +1,5 @@
 // file: core/health/sysinfo/parse.go
-// version: 1.0.2
 // guid: 9e695b0b-4ab4-473c-aed6-8b9b6f049d0f
-// last-edited: 2026-11-13
 
 package sysinfo
 

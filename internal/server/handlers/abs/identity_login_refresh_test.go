@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/identity_login_refresh_test.go
-// version: 0.1.0
 // guid: 91c4e7a2-5d38-4b06-8f1a-2e7b9d3c6a40
-// last-edited: 2026-11-21
 
 package abs_test
 

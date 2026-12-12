@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/merge_cleanup_followups_test.go
-// version: 1.0.4
 // guid: d4f5094a-01a4-4706-8a50-b3d083766896
-// last-edited: 2026-11-19
 
 package maintenance
 

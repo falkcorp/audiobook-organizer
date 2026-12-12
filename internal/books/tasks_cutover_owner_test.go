@@ -1,7 +1,5 @@
 // file: internal/books/tasks_cutover_owner_test.go
-// version: 1.0.1
 // guid: 8c4e1b73-2f90-4d65-a6b8-0e5d7c3a9f12
-// last-edited: 2026-12-06
 
 package books
 

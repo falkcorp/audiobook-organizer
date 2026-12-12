@@ -1,7 +1,5 @@
 // file: internal/ai/aijobs/aijobs.go
-// version: 1.5.1
 // guid: 8231e2ae-fa34-4594-80fd-f0f9dc60bc3b
-// last-edited: 2026-11-09
 
 package aijobs
 

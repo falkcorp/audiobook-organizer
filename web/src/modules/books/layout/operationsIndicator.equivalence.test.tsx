@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/operationsIndicator.equivalence.test.tsx
-// version: 0.1.0
 // guid: 5d9b3e72-4a18-4c06-b7f3-e1a0c8d2f465
-// last-edited: 2026-11-21
 
 // F9-02: the operations bell behaves the same before and after it is cut into an
 // audiobook-free frame plus books slots. The seven OperationsIndicator.*.test

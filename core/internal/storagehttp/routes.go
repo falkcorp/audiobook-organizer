@@ -1,7 +1,5 @@
 // file: core/internal/storagehttp/routes.go
-// version: 1.0.2
 // guid: fc881e0c-487c-4da6-a3d2-a0f548fc9d0a
-// last-edited: 2026-12-12
 
 // Package storagehttp is the HTTP surface of the factory reset (05-storage
 // §5S.3.15, 05-rbac §6.2, F4-05): POST /api/core/v1/system/factory-reset,

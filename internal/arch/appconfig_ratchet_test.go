@@ -1,7 +1,5 @@
 // file: internal/arch/appconfig_ratchet_test.go
-// version: 1.0.3
 // guid: c41e7a92-6d05-4b38-8f1c-2a9d70e5b643
-// last-edited: 2026-12-08
 
 package arch
 
@@ -50,47 +48,43 @@ var appConfigAccessors = map[string]bool{"AppConfig": true, "Snapshot": true, "M
 // APPCONFIG_RATCHET_PRINT=1 go test ./internal/arch -run TestAppConfigRatchet -v
 // prints the current map.
 var appConfigRatchet = map[string]int{
-	"cmd":                                 53,
+	"cmd":                                 38,
 	"internal/ai":                         6,
 	"internal/appdirs":                    1,
-	"internal/audiobooks":                 29,
-	"internal/batch":                      2,
-	"internal/books":                      12,
-	"internal/dedup":                      11,
+	"internal/audiobooks":                 13,
+	"internal/books":                      11,
+	"internal/dedup":                      10,
 	"internal/deluge":                     3,
-	"internal/fileops":                    2,
 	"internal/importer":                   3,
 	"internal/itunes":                     3,
-	"internal/itunes/service":             2,
-	"internal/maintenance/jobs":           19,
-	"internal/merge":                      5,
-	"internal/metabatch":                  3,
-	"internal/metadata":                   6,
-	"internal/metafetch":                  62,
-	"internal/organizer":                  27,
-	"internal/plugins/acoustid":           13,
-	"internal/plugins/dedup":              10,
-	"internal/plugins/maintenance":        31,
-	"internal/reconcile":                  8,
-	"internal/remux":                      2,
-	"internal/scanner":                    26,
+	"internal/itunes/service":             1,
+	"internal/maintenance/jobs":           11,
+	"internal/merge":                      4,
+	"internal/metabatch":                  2,
+	"internal/metadata":                   5,
+	"internal/metafetch":                  41,
+	"internal/organizer":                  7,
+	"internal/plugins/acoustid":           10,
+	"internal/plugins/dedup":              7,
+	"internal/plugins/maintenance":        13,
+	"internal/reconcile":                  4,
+	"internal/scanner":                    21,
 	"internal/scheduler":                  59,
 	"internal/search":                     1,
-	"internal/server":                     170,
-	"internal/server/handlers":            25,
+	"internal/server":                     147,
+	"internal/server/handlers":            21,
 	"internal/server/handlers/aibackends": 2,
-	"internal/server/handlers/audiobooks": 4,
+	"internal/server/handlers/audiobooks": 2,
 	"internal/server/handlers/metadata":   2,
 	"internal/server/handlers/operations": 1,
 	"internal/server/handlers/repairs":    1,
-	"internal/server/handlers/system":     17,
-	"internal/sysinfo":                    2,
+	"internal/server/handlers/system":     4,
+	"internal/sysinfo":                    1,
 	"internal/tagger":                     2,
 	"internal/testutil":                   3,
 	"internal/transcribe":                 7,
 	"internal/updater":                    5,
 	"internal/usermerge":                  2,
-	"internal/versions":                   1,
 }
 
 // configLocalName is the name the file imports the config façade under, or ""

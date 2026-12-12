@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-notify.md -->
-<!-- version: 1.13.2 -->
 <!-- guid: 785812fd-5ddd-4540-be24-d061c0127788 -->
-<!-- last-edited: 2026-12-12 -->
 
 # 05 — Notifications (`integrations/notify`)
 

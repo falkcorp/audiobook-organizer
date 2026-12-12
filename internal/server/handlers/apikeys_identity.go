@@ -1,7 +1,5 @@
 // file: internal/server/handlers/apikeys_identity.go
-// version: 0.1.0
 // guid: 5e1b7c93-a2d4-4f68-8b30-9d6e2f41c7a5
-// last-edited: 2026-11-22
 
 package handlers
 

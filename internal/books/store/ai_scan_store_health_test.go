@@ -1,7 +1,5 @@
 // file: internal/books/store/ai_scan_store_health_test.go
-// version: 1.2.3
 // guid: 32eddfe1-cb1f-4009-9b7c-a3e3c626c050
-// last-edited: 2026-11-09
 
 package store
 

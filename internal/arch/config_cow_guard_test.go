@@ -1,7 +1,5 @@
 // file: internal/arch/config_cow_guard_test.go
-// version: 0.1.0
 // guid: 9c4e1a7b-2d58-4f30-a6e9-5b8d3c1f7e02
-// last-edited: 2026-11-22
 
 package arch
 

@@ -1,7 +1,5 @@
 // file: web/src/pages/BookDetail.edit-save.test.tsx
-// version: 1.2.2
 // guid: e1363ab6-cc3e-4440-bbae-cdb5b60a4672
-// last-edited: 2026-12-12
 
 import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

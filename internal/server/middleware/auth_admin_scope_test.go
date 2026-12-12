@@ -1,7 +1,5 @@
 // file: internal/server/middleware/auth_admin_scope_test.go
-// version: 1.0.1
 // guid: 8afdf68e-ebe4-4c3d-a322-5a92e08da421
-// last-edited: 2026-11-09
 
 package middleware
 

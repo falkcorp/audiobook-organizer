@@ -1,7 +1,5 @@
 // file: core/kernel/owner_test.go
-// version: 1.0.3
 // guid: 63dcc686-2f07-4d9b-bca2-c14f469f79c9
-// last-edited: 2026-12-12
 
 package kernel
 

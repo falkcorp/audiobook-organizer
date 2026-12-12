@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_warmup_hook.go
-// version: 1.0.1
 // guid: 91d0c2d8-c547-4e46-a204-632819f23e0d
-// last-edited: 2026-11-09
 
 package store
 

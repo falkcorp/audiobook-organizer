@@ -1,7 +1,5 @@
 // file: internal/dedup/series_merge_lost_update_test.go
-// version: 1.0.2
 // guid: 5cdf8fef-1d80-433f-81c5-b44a8916ae81
-// last-edited: 2026-11-09
 
 package dedup
 

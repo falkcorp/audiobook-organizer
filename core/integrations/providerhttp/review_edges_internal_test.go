@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/review_edges_internal_test.go
-// version: 1.4.0
 // guid: 074b0fd6-cb7c-47f2-ac1e-898cda0f5f32
-// last-edited: 2026-11-11
 
 package providerhttp
 

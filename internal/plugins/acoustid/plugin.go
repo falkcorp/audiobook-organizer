@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/plugin.go
-// version: 1.15.2
 // guid: d4e5f6a7-b8c9-0123-def0-123456789abc
-// last-edited: 2026-12-06
 
 // Package acoustid is the UOS plugin for AcoustID fingerprinting operations.
 // It wraps the internal dedup.Engine and registers OperationDefs through

@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/firmlink_darwin_test.go
-// version: 1.0.0
 // guid: 879c7dd9-eb05-4617-8846-91c95041115d
-// last-edited: 2026-11-08
 
 //go:build darwin
 

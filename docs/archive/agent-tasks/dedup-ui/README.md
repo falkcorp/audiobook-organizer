@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-ui/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1b2c3d4e-9405-4132-9d74-0f2031428304 -->
-<!-- last-edited: 2026-06-28 -->
 
 # Workstream D — Dedup & library UI tasks
 

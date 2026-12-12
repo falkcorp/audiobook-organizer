@@ -1,7 +1,5 @@
 // file: internal/server/transcode_resume_test.go
-// version: 1.0.0
 // guid: 0b7d4e29-5a61-4c3f-8e90-2f6a1d8c7b54
-// last-edited: 2026-12-08
 
 package server
 

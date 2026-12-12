@@ -1,7 +1,5 @@
 // file: web/src/utils/apiFetch.test.ts
-// version: 1.1.0
 // guid: 2f4a6c18-9b73-4d51-8e0c-7a5b1d3e9f02
-// last-edited: 2026-10-10
 
 // Guards the auth-redirect detection in apiFetch.
 //

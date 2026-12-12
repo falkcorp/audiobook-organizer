@@ -1,7 +1,5 @@
 <!-- file: docs/reference/abs-client-network-audit.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b2c8a33e-69c4-439c-a6a4-65ed3eb72699 -->
-<!-- last-edited: 2026-07-29 -->
 
 # ABS iOS Client Network-Layer Audit
 

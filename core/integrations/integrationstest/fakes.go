@@ -1,7 +1,5 @@
 // file: core/integrations/integrationstest/fakes.go
-// version: 1.0.1
 // guid: a8b1050c-6d27-4e3f-9c84-1f5a2e7b9d60
-// last-edited: 2026-12-05
 
 package integrationstest
 

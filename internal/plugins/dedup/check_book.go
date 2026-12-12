@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/check_book.go
-// version: 1.1.4
 // guid: 3f2e1d0c-b9a8-7654-3210-fedcba987654
-// last-edited: 2026-12-06
 
 // check_book.go implements the dedup.check-book UOS operation (M4).
 //

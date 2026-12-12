@@ -1,7 +1,5 @@
 // file: internal/merge/refused_before_write_test.go
-// version: 1.1.0
 // guid: 5c8e2a71-b3d4-4f96-8a0e-7d1f6b9c2e43
-// last-edited: 2026-11-17
 
 package merge
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/system-docs/TASK-02-architecture.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b5263748-9405-4b3c-9174-09203142539a -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-02 — Architecture overview doc
 

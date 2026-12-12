@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-11-dispositions.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f6b01e7b-a97e-4688-99d0-68fbfef44760 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 11 (narrow verification) — dispositions
 

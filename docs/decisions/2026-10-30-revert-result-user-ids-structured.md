@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-revert-result-user-ids-structured.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5b9e2d70-c1a4-4f36-8e07-d2a6f3b81c49 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Revert report: withhold user notes by field, not by word
 

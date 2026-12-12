@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-11-the-jobs-that-started-over-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d4421faa-291a-49d0-aa10-ecf5eb9a6fc0 -->
-<!-- last-edited: 2026-09-11 -->
 
 # The jobs that started over
 

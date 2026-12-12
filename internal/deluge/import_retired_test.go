@@ -1,7 +1,5 @@
 // file: internal/deluge/import_retired_test.go
-// version: 1.0.1
 // guid: 5a9d1c36-7e42-4b08-8f63-d2c0b4e91a57
-// last-edited: 2026-11-09
 
 package deluge
 

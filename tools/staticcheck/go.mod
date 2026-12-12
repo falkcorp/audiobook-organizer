@@ -1,7 +1,5 @@
 // file: tools/staticcheck/go.mod
-// version: 1.0.0
 // guid: 4e8a2c71-0b5d-4f39-9a16-c3d7e2b48f05
-// last-edited: 2026-10-10
 
 module github.com/falkcorp/audiobook-organizer/tools/staticcheck
 

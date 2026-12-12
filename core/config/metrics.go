@@ -1,7 +1,5 @@
 // file: core/config/metrics.go
-// version: 1.1.0
 // guid: 9fad5524-5619-4741-b804-98f3cc369c0f
-// last-edited: 2026-11-10
 
 package config
 

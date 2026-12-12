@@ -1,7 +1,5 @@
 // file: internal/books/store/book_visibility_conformance_test.go
-// version: 1.3.2
 // guid: e398a03c-a0e4-4e64-8da3-3beac8e0ff6b
-// last-edited: 2026-11-09
 
 package store
 

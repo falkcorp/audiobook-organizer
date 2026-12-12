@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/UserMergesPanel.test.tsx
-// version: 0.1.0
 // guid: d60e18ef-5381-4a28-9847-0fa467b0b87a
-// last-edited: 2026-11-22
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

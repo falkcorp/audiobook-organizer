@@ -1,7 +1,5 @@
 // file: internal/dedup/lifecycle.go
-// version: 1.11.3
 // guid: 3e4f5a6b-7c8d-9e0f-a1b2-c3d4e5f60718
-// last-edited: 2026-11-09
 
 // Lifecycle methods on *dedup.Engine that the serviceregistry container
 // picks up via interface satisfaction. PostInit subscribes to lifecycle

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_defaults.go
-// version: 1.1.0
 // guid: ea8d2a0e-bf7a-49fb-b3f7-30318998436f
-// last-edited: 2026-11-11
 
 // FROZEN COPY of HEAD (748fd787a) registered viper defaults (the key set of registerConfigDefaults, recorded by running it); read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 
@@ -31,7 +29,7 @@ var headDefaultsTable = sync.OnceValue(func() map[string]any {
 	if err := json.Unmarshal(headDefaultsJSON, &m); err != nil {
 		panic("cutover: testdata/head_defaults.json: " + err.Error())
 	}
-	delete(m, "_header") // the file's version header, not a default
+	delete(m, "_header") // the file's header, not a default
 	return m
 })
 

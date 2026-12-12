@@ -1,7 +1,5 @@
 // file: core/storage/index/derived_test.go
-// version: 1.0.0
 // guid: 6ba1786a-8623-4c8d-88c0-70f73786e8cd
-// last-edited: 2026-11-11
 
 package index_test
 

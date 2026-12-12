@@ -1,7 +1,5 @@
 // file: core/tasks/schedule.go
-// version: 1.2.1
 // guid: 231e5481-a9cd-411a-9926-86fc95b5dc49
-// last-edited: 2026-12-12
 
 package tasks
 

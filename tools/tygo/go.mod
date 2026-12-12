@@ -1,7 +1,5 @@
 // file: tools/tygo/go.mod
-// version: 1.0.0
 // guid: e5b83c27-6d14-4a90-b7f2-91c0a4d8e536
-// last-edited: 2026-10-18
 
 module github.com/falkcorp/audiobook-organizer/tools/tygo
 

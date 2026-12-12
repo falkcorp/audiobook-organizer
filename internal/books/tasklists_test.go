@@ -1,7 +1,5 @@
 // file: internal/books/tasklists_test.go
-// version: 0.1.5
 // guid: 5b1e8c34-d902-47a6-8f13-6e0a2c9d7b45
-// last-edited: 2026-12-07
 
 package books
 

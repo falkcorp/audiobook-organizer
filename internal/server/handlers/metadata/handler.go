@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/handler.go
-// version: 1.46.1
 // guid: 54bb4ad0-cab0-41fc-b9cb-557c96beee44
-// last-edited: 2026-11-18
 
 // Package metadatahandler hosts the metadata-domain HTTP handlers extracted
 // from the server package's metadata_handlers.go: batch-update / validate /

@@ -1,7 +1,5 @@
 // file: internal/opsmetrics/promrules_test.go
-// version: 1.2.0
 // guid: c4e8a1b6-52d9-4730-9f1a-7b3d6e0c8a25
-// last-edited: 2026-10-10
 
 package opsmetrics
 

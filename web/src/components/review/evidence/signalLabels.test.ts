@@ -1,7 +1,5 @@
 // file: web/src/components/review/evidence/signalLabels.test.ts
-// version: 2.2.0
 // guid: 1f7a4c93-8b26-4d50-91ce-6a04b8d3e527
-// last-edited: 2026-10-11
 
 import { describe, it, expect } from 'vitest';
 import type { DedupScoreBreakdown, DedupSignal } from '../../../services/api';

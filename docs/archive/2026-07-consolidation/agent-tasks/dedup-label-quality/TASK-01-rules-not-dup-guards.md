@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-label-quality/TASK-01-rules-not-dup-guards.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1bf0df61-83ef-4e04-9a79-adf3aac5397f -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-01 — Guard the not_dup mining rules: partVsWhole identity guard, missingFile → unsure (INIT-1 T1) [⚠ review-critical]
 

@@ -1,7 +1,5 @@
 // file: internal/decisions/retired_versions.go
-// version: 1.1.3
 // guid: 7c41e2a9-0d58-4b36-a1f3-5e92b6d08c74
-// last-edited: 2026-11-09
 
 package decisions
 

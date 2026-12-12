@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_ops_dry_run_test.go
-// version: 1.3.4
 // guid: 5c1e4571-8bcf-4190-ac2d-ae141026d139
-// last-edited: 2026-12-07
 
 package maintenance
 

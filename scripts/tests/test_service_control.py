@@ -1,7 +1,5 @@
 # file: scripts/tests/test_service_control.py
-# version: 0.1.0
 # guid: 77fade53-9653-47a5-938f-abe7156aff59
-# last-edited: 2026-11-28
 
 """Tests for scripts/service_control_offhost.py: `make service-stop` and
 `make service-start`. The real recipe and script run against the FakeHost of

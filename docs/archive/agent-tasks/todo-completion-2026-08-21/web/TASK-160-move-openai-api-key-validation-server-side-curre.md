@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-160-move-openai-api-key-validation-server-side-curre.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3dc23c5c-7314-493c-ac1c-6da2120cf676 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-160 — Move OpenAI API key validation server-side (currently sent from the browser) (SEC-9)
 

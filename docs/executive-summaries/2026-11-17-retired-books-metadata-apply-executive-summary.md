@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-17-retired-books-metadata-apply-executive-summary.md -->
-<!-- version: 1.5.1 -->
 <!-- guid: 2e8c5a71-4b93-4d06-9f1a-7c3d0b6e8a52 -->
-<!-- last-edited: 2026-11-18 -->
 
 # Automatic metadata changes no longer land on books that have been put away
 

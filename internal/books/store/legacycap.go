@@ -1,7 +1,5 @@
 // file: internal/books/store/legacycap.go
-// version: 1.0.1
 // guid: 0b6d2f84-7c19-4e53-a9a1-5e8f3c7d1b96
-// last-edited: 2026-11-09
 
 package store
 

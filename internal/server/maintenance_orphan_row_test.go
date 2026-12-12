@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_orphan_row_test.go
-// version: 3.0.2
 // guid: 2d6a14f8-9c05-4e73-b8a1-3f70e2d54c69
-// last-edited: 2026-11-10
 
 package server
 

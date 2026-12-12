@@ -1,7 +1,5 @@
 // file: internal/syncapi/conformance/diff_test.go
-// version: 1.0.0
 // guid: 52981717-0dd3-4c3e-a5e5-7bd6f802fe0c
-// last-edited: 2026-07-29
 
 package conformance
 

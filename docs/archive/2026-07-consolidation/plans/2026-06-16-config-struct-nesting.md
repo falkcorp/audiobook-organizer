@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-06-16-config-struct-nesting.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f2a7c3e8-9b4d-4f1a-8c6e-2d5b0a3f7e9c -->
-<!-- last-edited: 2026-06-16 -->
 
 # Config Struct Nesting Implementation Plan
 

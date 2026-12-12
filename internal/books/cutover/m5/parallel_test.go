@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m5/parallel_test.go
-// version: 1.0.0
 // guid: e3a97c15-48d0-4b62-91f7-2c5b0d8e4a36
-// last-edited: 2026-11-13
 
 package m5_test
 

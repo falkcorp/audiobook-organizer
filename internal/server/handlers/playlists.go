@@ -1,7 +1,5 @@
 // file: internal/server/handlers/playlists.go
-// version: 2.6.11
 // guid: a7b8c9d0-e1f2-3456-abcd-456789012345
-// last-edited: 2026-11-09
 
 package handlers
 

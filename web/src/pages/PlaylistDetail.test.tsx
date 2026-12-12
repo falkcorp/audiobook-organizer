@@ -1,7 +1,5 @@
 // file: web/src/pages/PlaylistDetail.test.tsx
-// version: 1.0.2
 // guid: 4b8d2e61-7a39-4c05-9e1f-c6a0d3b75f28
-// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

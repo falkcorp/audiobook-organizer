@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_stats_swr_test.go
-// version: 1.0.3
 // guid: 8ddc1437-dc75-40db-b1b8-b1c641ead8e8
-// last-edited: 2026-11-09
 //
 // Stale-while-revalidate tests for the dashboard stats cache. Every test here is
 // written to FAIL against the pre-2026-09-07 implementation, where

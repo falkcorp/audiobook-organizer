@@ -1,7 +1,5 @@
 // file: internal/books/boot_paths_test.go
-// version: 1.0.0
 // guid: 6c0d93e8-1f52-4b7a-a4e6-d59b8c27f013
-// last-edited: 2026-11-20
 
 package books
 

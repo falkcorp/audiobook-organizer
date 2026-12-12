@@ -1,7 +1,5 @@
 // file: internal/books/cutover_suite_test.go
-// version: 1.2.3
 // guid: 6a1f3c8e-2d47-4b95-8e0a-7c5d9b2f4e16
-// last-edited: 2026-12-07
 
 package books
 

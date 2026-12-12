@@ -1,5 +1,4 @@
 <!-- file: docs/itunes-race-condition.md -->
-<!-- version: 1.0.0 -->
 
 # iTunes Library Race Condition
 

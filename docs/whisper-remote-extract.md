@@ -1,7 +1,5 @@
 <!-- file: docs/whisper-remote-extract.md -->
-<!-- version: 1.9.0 -->
 <!-- guid: 38f7ba56-da3d-4ab2-8b9c-839df9cb5612 -->
-<!-- last-edited: 2026-11-17 -->
 
 # Whisper intro transcription with Mac-side extraction
 

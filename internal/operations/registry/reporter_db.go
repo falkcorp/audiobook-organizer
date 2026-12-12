@@ -1,7 +1,5 @@
 // file: internal/operations/registry/reporter_db.go
-// version: 1.18.1
 // guid: 1a2b3c4d-5e6f-7890-abcd-ef0123456789
-// last-edited: 2026-11-09
 
 package registry
 

@@ -1,7 +1,5 @@
 // file: core/auth/throttle_cap_test.go
-// version: 2.0.0
 // guid: 341f8c6a-9fe0-4742-b163-b125af970b92
-// last-edited: 2026-11-10
 
 package auth
 

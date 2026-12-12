@@ -1,7 +1,5 @@
 // file: core/kernel/standdown_lease_default_test.go
-// version: 0.1.0
 // guid: 3d7b9f20-5c81-4e6a-b4d2-97a0c1e85f36
-// last-edited: 2026-11-22
 
 package kernel
 

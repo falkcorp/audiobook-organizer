@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_atpath_index.go
-// version: 1.8.5
 // guid: 3f6c1b8e-9a42-4d7e-b5c1-0e8a7d2f4c93
-// last-edited: 2026-11-12
 
 // The book_atpath: multi-valued path index.
 //

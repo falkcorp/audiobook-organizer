@@ -1,7 +1,5 @@
 // file: internal/books/store/embedding_store_candidate_durability_test.go
-// version: 1.0.4
 // guid: 4f1e8a20-9c3b-4d7e-8a51-2b6f0c9d7e34
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: core/tasks/manage_kinds_test.go
-// version: 0.1.0
 // guid: c41e7f08-52d9-4a6b-8e13-0b97d5a2f6c3
-// last-edited: 2026-11-28
 
 package tasks_test
 

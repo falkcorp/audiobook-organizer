@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_one_stale_test.go
-// version: 1.0.1
 // guid: 7b0e5c3a-4d92-4f61-9a38-2c1d6e8f0b47
-// last-edited: 2026-10-20
 
 package server
 

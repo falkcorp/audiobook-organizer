@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-10-httpapi-corefixedgroup-exact-patterns.md -->
-<!-- version: 1.0.3 -->
 <!-- guid: 0398de9d-2bb5-4cdc-bd80-084cd51c0a37 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F4-10 — `httpapi.Router.CoreFixedGroup` and `CoreExactPatterns`: the core group at a kept HEAD path, the declared exception list, and `Build`'s refusal of a fixed-group route outside it
 

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-11-the-tie-break-that-counted-an-error-as-nothing-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 099605bd-b989-4be6-944d-02a8d38e919f -->
-<!-- last-edited: 2026-09-11 -->
 
 # The tie-break that counted an error as nothing
 

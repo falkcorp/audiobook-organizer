@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/tasks.test.tsx
-// version: 0.1.0
 // guid: f09327a4-9620-4ab7-8bdd-9e85d9fcd3c5
-// last-edited: 2026-11-20
 
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

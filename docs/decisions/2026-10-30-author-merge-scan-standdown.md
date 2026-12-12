@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-author-merge-scan-standdown.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 48b506ab-da77-4d37-952b-54779259781d -->
-<!-- last-edited: 2026-10-30 -->
 
 # Author merge holds the library-scan stand-down
 

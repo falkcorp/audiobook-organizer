@@ -1,7 +1,5 @@
 // file: core/log/journal_test.go
-// version: 1.0.1
 // guid: 8a2d4c71-9e03-4f6b-b5d8-1c7e3a09f642
-// last-edited: 2026-11-18
 
 package log_test
 

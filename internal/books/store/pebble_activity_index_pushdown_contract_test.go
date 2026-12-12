@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_index_pushdown_contract_test.go
-// version: 1.7.2
 // guid: 7c1a55f2-4d9e-4a21-9f31-8e0b6a2c1d40
-// last-edited: 2026-11-09
 
 // Contract tests for the activity index limit pushdown.
 //

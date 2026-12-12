@@ -1,7 +1,5 @@
 // file: internal/server/middleware/absauth_apikey_test.go
-// version: 1.2.2
 // guid: 5d3b8a71-9e64-4c02-b1f7-8a06d2e93c45
-// last-edited: 2026-11-11
 
 package middleware
 

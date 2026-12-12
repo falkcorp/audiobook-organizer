@@ -1,7 +1,5 @@
 // file: internal/server/handlers/entities/reclassify.go
-// version: 1.6.2
 // guid: 8a3f6d12-4c97-4e50-b2a8-1d70e5c93b46
-// last-edited: 2026-11-09
 
 package entities
 

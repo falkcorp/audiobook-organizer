@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F5-06-maintenance-plugin-subbatch-1-kinds.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 8eb7ab03-9e84-4976-811b-014570d304d3 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F5-06 — Conversion group T6, sub-batch 1 of 7: the maintenance-plugin definitions of file group 1 become books kinds, dark
 

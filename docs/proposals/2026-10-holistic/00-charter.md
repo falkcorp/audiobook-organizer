@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/00-charter.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7d2f4c1e-9a3b-4e8f-b6d1-2c5a8e0f3b47 -->
-<!-- last-edited: 2026-10-08 -->
 
 # Holistic review, October 2026: charter
 

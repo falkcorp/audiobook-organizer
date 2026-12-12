@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/src/runtime/apiKeyExpiry.ts
-// version: 0.1.0
 // guid: 4d3ca9be-2b31-4660-811c-bc51bb804ff6
-// last-edited: 2026-11-22
 
 // Every API key expires (server default 30 days, maximum 1096 days: three
 // years). These are the lifetimes the create dialog offers beside a custom

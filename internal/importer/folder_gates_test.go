@@ -1,7 +1,5 @@
 // file: internal/importer/folder_gates_test.go
-// version: 1.0.0
 // guid: 8d5c2a47-3b19-4e6f-a0c1-7f92d4e1b638
-// last-edited: 2026-12-03
 
 package importer
 

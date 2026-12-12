@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/dedupe_partial_chunk_delete_test.go
-// version: 1.0.3
 // guid: 4e8b2d71-6c3a-4f95-b0d8-1a7c5e9f3b26
-// last-edited: 2026-12-07
 
 package maintenance
 

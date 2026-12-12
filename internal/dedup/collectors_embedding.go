@@ -1,7 +1,5 @@
 // file: internal/dedup/collectors_embedding.go
-// version: 1.2.0
 // guid: d0e1f2a3-b4c5-4d6e-9f0a-1b2c3d4e5f6a
-// last-edited: 2026-10-17
 
 // Package dedup — embedding confidence tiers (fable5 T014).
 //

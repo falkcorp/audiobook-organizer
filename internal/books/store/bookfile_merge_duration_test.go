@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_merge_duration_test.go
-// version: 1.0.2
 // guid: 0b8e5d73-1c42-4f96-a7d8-93e4f6c2a105
-// last-edited: 2026-11-09
 
 package store
 

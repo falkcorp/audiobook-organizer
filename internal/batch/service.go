@@ -1,7 +1,5 @@
 // file: internal/batch/service.go
-// version: 1.17.3
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-11-09
 
 package batch
 
@@ -13,7 +11,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
@@ -779,7 +777,7 @@ func (bs *BatchService) handOffPrimary(before, after *database.Book, updates map
 		return
 	}
 	oldG, newG := groupOf(before), groupOf(after)
-	env := versionprimary.Env{RootDir: config.AppConfig.RootDir}
+	env := versionprimary.Env{RootDir: libroot.Dir()}
 	if v, ok := updates["is_primary_version"].(bool); ok && v && newG != "" && !after.IsSoftDeleted() {
 		if _, err := versionprimary.Crown(bs.db, newG, after.ID); err != nil {
 			batchLog.Warn("batch: crowning %s in version group %s failed: %v",
@@ -865,7 +863,7 @@ func (bs *BatchService) hardDeleteLocked(id string, purges *trashPurges) error {
 	// delete and the hand-off of a deleted primary's flag are the single
 	// delete's too: one function, so the two cannot drift again
 	// (merge.HardDeleteLiveBookLocked).
-	_, err = merge.HardDeleteLiveBookLocked(bs.db, book, config.AppConfig.RootDir,
+	_, err = merge.HardDeleteLiveBookLocked(bs.db, book, libroot.Dir(),
 		func() error { return bs.db.DeleteBook(book.ID) })
 	if err == nil {
 		return nil

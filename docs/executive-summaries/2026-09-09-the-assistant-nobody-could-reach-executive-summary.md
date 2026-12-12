@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-09-the-assistant-nobody-could-reach-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1d5c8e30-64a7-4f92-b0e3-9a72c4f61b85 -->
-<!-- last-edited: 2026-09-09 -->
 
 # The assistant nobody could reach
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-intro-falsepositive/FINDINGS.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f0a2c4e6-8b1d-4f3a-9c2e-7d5b3a1f9e0c -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-01 Findings: Intro/Outro Fingerprint False Positives
 

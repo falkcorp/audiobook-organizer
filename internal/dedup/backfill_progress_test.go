@@ -1,7 +1,5 @@
 // file: internal/dedup/backfill_progress_test.go
-// version: 1.1.0
 // guid: a7b8c9d0-e1f2-a3b4-c5d6-e7f8a9b0c1d2
-// last-edited: 2026-07-04
 
 package dedup
 

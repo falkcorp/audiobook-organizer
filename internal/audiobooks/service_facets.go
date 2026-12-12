@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_facets.go
-// version: 1.0.1
 // guid: 7d2b1c4e-8f3a-4b6d-9e0c-1a2b3c4d5e6f
-// last-edited: 2026-09-25
 
 // AudiobookService.FacetCounts (INIT-4 T4) — a thin wrapper around
 // BleveIndex.FacetCounts giving the /audiobooks/facets response optional

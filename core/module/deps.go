@@ -1,7 +1,5 @@
 // file: core/module/deps.go
-// version: 1.6.1
 // guid: 04c2ba0c-0bfa-4d6b-9e91-bc7ba2db6894
-// last-edited: 2026-12-06
 
 package module
 
@@ -18,10 +16,17 @@ import (
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/health"
+	"github.com/falkcorp/mediacore/integrations"
+	"github.com/falkcorp/mediacore/integrations/ai"
+	"github.com/falkcorp/mediacore/integrations/download"
+	"github.com/falkcorp/mediacore/integrations/notify"
+	"github.com/falkcorp/mediacore/integrations/providerhttp"
+	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/metrics"
 	"github.com/falkcorp/mediacore/outbox"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -29,8 +34,10 @@ import (
 // to the module and safe for concurrent use; none is nil except Config and
 // AuthCompat, and, until F4-08's boot wiring (B3) builds them, Auth, AuthAdmin
 // AuthRefresh and Audit, which the kernel leaves nil. These are the R1 fields and the
-// identity flip's (Auth, AuthAdmin, AuthCompat, Audit, Events); the rest
-// arrive with their subsystems' R2 flips (06 §6.4.10).
+// identity flip's (Auth, AuthAdmin, AuthCompat, Audit, Events), and the F7
+// handles (Library, HTTP, Integrations, Downloads, AI, Notify), which stay nil
+// until F7-09's flip builds their services at boot; the rest arrive with their
+// subsystems' R2 flips (06 §6.4.10).
 type Deps struct {
 	Module ID
 
@@ -224,6 +231,38 @@ type Deps struct {
 	// P7 and only when the app runs a task engine: a call before then returns
 	// ErrTaskRowsNotBound.
 	TaskRows TaskRows
+
+	// The integrations flip's handles (F7; 06 §6.4.4). The kernel builds the
+	// services behind them at P5 (kernel/integrations_build.go,
+	// integrationsServices.depsFor), but until F7-09's flip calls that build
+	// from boot every one of them is nil (the zero value), and so is each on a
+	// boot without the flip and in app.Describe. A module nil-checks them until
+	// the flip makes them unconditional.
+
+	// Library is the module's library scope (05-library): the roots, FS(rootID)
+	// and Transfer/TransferIn with the module's owner implied, so a transfer is
+	// attributed to it.
+	Library library.Scope
+	// HTTP is the instance-scoped outbound client registry (05-metadata M2):
+	// a module's adapter reaches a provider only through the client of the
+	// instance it serves, which carries the instance's limits, holds and
+	// egress policy. Not to be confused with Registrar.HTTP, the module's
+	// route group.
+	HTTP *providerhttp.Registry
+	// Integrations is the one integration-instance store (SIMP-4): the
+	// configured instances of every kind; typed access goes through
+	// integrations.Lease[T] and the kind packages (05-metadata M1).
+	Integrations *integrations.Registry
+	// Downloads is the download-client pool: Items, Files, Relocate (05-download;
+	// ABO's path update). Remove is phase 2 (SIMP2-17).
+	Downloads *download.Pool
+	// AI routes the module's AI capabilities (registered with
+	// Registrar.AICapability) to the configured endpoints (05-ai).
+	AI *ai.Router
+	// Notify is notify.Service.For(module): Publish stages a notification in
+	// the caller's batch, only for the module's own catalog topics with Notify
+	// metadata (05-notify §3, COR2-3).
+	Notify notify.Publisher
 }
 
 // TaskRows is Deps.TaskRows (see there). Every method that names a run takes the
@@ -315,13 +354,20 @@ type ConfigSecrets interface {
 
 // StorageHandles is what Deps.Storage carries (06 §6.4.4). It lives in
 // module, not in storage, because its later members name storage/index,
-// which imports storage (05-storage §5S.3.4, COR-2). Indexes, Aux and
-// Derived arrive with the full-text index, auxiliary DBs and derived indexes
-// (05-storage §5S.3.8-§5S.3.10). No core subsystem and no module ever
+// which imports storage (05-storage §5S.3.4, COR-2). Aux arrives with the
+// auxiliary DBs (05-storage §5S.3.10). No core subsystem and no module ever
 // receives another owner's rows (R3, R8).
 type StorageHandles struct {
 	Keyspace storage.Keyspace    // m/<ID>/; the zero value unless the manifest set Storage.Keyspace
 	Legacy   storage.LegacyRange // the zero value unless the manifest declared claims
+	// Indexes opens the full-text indexes the module declared (05-storage
+	// §5S.3.8). Nil until F7-09's flip builds the index engine at boot
+	// (kernel/index_engine.go indexOpenerFor), and in app.Describe.
+	Indexes index.Opener
+	// Derived is the generation handle of each derived index the manifest
+	// declares in Storage.Derived, by module-relative name (§5S.3.9). Nil until
+	// F7-09's flip fills it from storage.DB.Derived, and in app.Describe.
+	Derived map[string]storage.Derived
 }
 
 // ErrStopped is returned by any handle used after the app stopped.

@@ -1,7 +1,5 @@
 // file: internal/server/organize_integration_test.go
-// version: 1.2.2
 // guid: b8c9d0e1-f2a3-4567-bcde-890123456f01
-// last-edited: 2026-12-12
 
 package server
 

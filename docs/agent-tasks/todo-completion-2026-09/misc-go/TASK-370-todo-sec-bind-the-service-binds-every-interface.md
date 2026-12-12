@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-370-todo-sec-bind-the-service-binds-every-interface.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 181ccc33-4677-5699-8bc8-fde1d680d4c1 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-370 — TODO-SEC-BIND — The service binds every interface (`ExecStart=… serve --host 0.0.0.0 - (TODO.md:16949)
 

@@ -1,7 +1,5 @@
 # file: scripts/tests/test_go_shard_matrix.py
-# version: 0.1.0
 # guid: 346ea804-05a5-468f-b95e-eeee3f3fab1a
-# last-edited: 2026-12-02
 """Guard: ci.yml and nightly.yml run the same Go test shards, from one definition.
 
 The nightly's Go verdict used to come from one unsharded `go test ./...` that

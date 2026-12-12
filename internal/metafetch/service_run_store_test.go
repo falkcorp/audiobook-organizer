@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_run_store_test.go
-// version: 1.0.0
 // guid: 7b3f1d64-2a9c-4e58-8d07-5c1e6a4b9f23
-// last-edited: 2026-12-06
 
 package metafetch
 

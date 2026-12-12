@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-17-kill-v1-and-narrow-store-interfaces.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 3f2c9a41-8e77-4d0b-9a15-6c2b84ef1d37 -->
-<!-- last-edited: 2026-08-22 -->
 
 # Killing the v1 maintenance stack, then narrowing the store interfaces
 

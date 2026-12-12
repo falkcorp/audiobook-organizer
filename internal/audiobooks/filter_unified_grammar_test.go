@@ -1,7 +1,5 @@
 // file: internal/audiobooks/filter_unified_grammar_test.go
-// version: 1.6.1
 // guid: 2c7e9a14-5b3f-4e81-9d06-a4f1c8b2e753
-// last-edited: 2026-11-09
 
 package audiobooks
 

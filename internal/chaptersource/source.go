@@ -1,7 +1,5 @@
 // file: internal/chaptersource/source.go
-// version: 1.0.0
 // guid: 6c1d8e52-3f0a-4b97-8a64-d2e5b7013c9f
-// last-edited: 2026-12-03
 
 // Package chaptersource names where a stored chapter set came from and decides
 // whether a set of embedded markers is a real chapter list.

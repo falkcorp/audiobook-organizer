@@ -1,7 +1,5 @@
 // file: internal/books/retired_webhook_secret_test.go
-// version: 0.1.0
 // guid: 7b2e4c90-1d58-4a3f-96e7-0c5a8d3f1b24
-// last-edited: 2026-11-28
 
 package books
 

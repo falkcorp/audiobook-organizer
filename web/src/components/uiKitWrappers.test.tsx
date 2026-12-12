@@ -1,7 +1,5 @@
 // file: web/src/components/uiKitWrappers.test.tsx
-// version: 0.1.0
 // guid: ce305731-acb4-4aa5-a38e-b2ec69b167e9
-// last-edited: 2026-11-21
 
 // F9-05: the old web paths of the components that moved to @mediacore/ui-kit.
 // Three are plain re-exports. Four are thin wrappers that supply what ui-kit no

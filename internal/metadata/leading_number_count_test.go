@@ -1,7 +1,5 @@
 // file: internal/metadata/leading_number_count_test.go
-// version: 1.0.0
 // guid: a8f3f452-fc28-456e-acb8-bed7a67cc835
-// last-edited: 2026-10-06
 
 package metadata
 

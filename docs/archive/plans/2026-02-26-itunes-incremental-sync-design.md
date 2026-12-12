@@ -1,5 +1,4 @@
 <!-- file: docs/plans/2026-02-26-itunes-incremental-sync-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890 -->
 
 # iTunes Incremental Sync Design

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-07-the-books-that-could-never-be-filed-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 6f4b1a83-c05d-4e29-9d7a-b21836e5c470 -->
-<!-- last-edited: 2026-09-07 -->
 
 # The books that could never be filed
 

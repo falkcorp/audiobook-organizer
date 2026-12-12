@@ -1,7 +1,5 @@
 // file: core/storage/options_test.go
-// version: 1.0.0
 // guid: 18813d80-967b-46fb-85ac-7531fab8e39b
-// last-edited: 2026-11-08
 
 package storage
 

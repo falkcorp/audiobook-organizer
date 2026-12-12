@@ -1,7 +1,5 @@
 // file: web/src/test/coreWebWiring.test.tsx
-// version: 0.1.0
 // guid: 4e8a1c53-7b92-4d06-a3f8-5c1d9e2b7a40
-// last-edited: 2026-11-20
 
 // F9-02 slice 0: web/ resolves @mediacore/shell and @mediacore/ui-kit (file:
 // links whose real path is under core/web, which has its own node_modules)

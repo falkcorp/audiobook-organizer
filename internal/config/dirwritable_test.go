@@ -1,7 +1,5 @@
 // file: internal/config/dirwritable_test.go
-// version: 1.0.0
 // guid: 0b97f36d-3b74-4ba3-818b-b6318d6cfe55
-// last-edited: 2026-11-28
 
 package config
 

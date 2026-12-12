@@ -1,7 +1,5 @@
 // file: internal/testutil/durtest/durtest.go
-// version: 1.0.0
 // guid: 3c0a6f5e-8b1d-4f27-9a64-5d2e7c91b0a8
-// last-edited: 2026-11-04
 
 // Package durtest holds the one read helper tests need for a book_file
 // Duration, which is a *int (nil = not measured). It imports nothing, so

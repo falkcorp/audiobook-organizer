@@ -1,7 +1,5 @@
 // file: core/library/oracle_test.go
-// version: 1.0.0
 // guid: 60051e6c-dc64-449b-832c-f9c7503d514d
-// last-edited: 2026-11-11
 
 package library
 

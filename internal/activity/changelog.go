@@ -1,7 +1,5 @@
 // file: internal/activity/changelog.go
-// version: 1.10.1
 // guid: 93167949-a587-41e9-8ef9-92d03f86aea6
-// last-edited: 2026-11-09
 
 package activity
 

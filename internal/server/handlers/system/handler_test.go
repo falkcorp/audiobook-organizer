@@ -1,7 +1,5 @@
 // file: internal/server/handlers/system/handler_test.go
-// version: 1.12.0
 // guid: af6670e5-d640-4339-b0b2-3b0cf1596ce7
-// last-edited: 2026-11-19
 
 // Unit tests for the system-domain HTTP handlers. Each public method has at
 // least one test; happy paths plus key branches (config mask-secrets path,

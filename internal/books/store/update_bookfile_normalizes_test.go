@@ -1,7 +1,5 @@
 // file: internal/books/store/update_bookfile_normalizes_test.go
-// version: 1.0.4
 // guid: 1ba802ee-d7e8-478f-a5e3-a82dbef6ac2c
-// last-edited: 2026-11-09
 
 package store
 

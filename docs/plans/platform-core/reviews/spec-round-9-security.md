@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-9-security.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 38c829f8-5f19-40eb-8ccd-ec395c65f083 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 9: security and RBAC lens
 

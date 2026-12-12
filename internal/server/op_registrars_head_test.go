@@ -1,7 +1,5 @@
 // file: internal/server/op_registrars_head_test.go
-// version: 1.0.0
 // guid: 590542dd-f534-468e-a06f-fcdf08334ab7
-// last-edited: 2026-12-07
 
 // op_registrars holds the adapted v2 registration path, which registerAll
 // (server.go) runs at startup. Since the tasks flip (F5-18 step 4b) no

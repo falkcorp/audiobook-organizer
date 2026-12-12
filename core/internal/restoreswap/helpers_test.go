@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/helpers_test.go
-// version: 1.0.2
 // guid: 423994b8-e639-4aa4-b358-afa195f91d63
-// last-edited: 2026-11-08
 
 package restoreswap
 

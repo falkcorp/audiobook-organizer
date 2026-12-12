@@ -1,7 +1,5 @@
 // file: internal/server/metadata_candidate_owed_test.go
-// version: 1.3.1
 // guid: c41e7a96-5d03-4f28-9b6a-2e8f1d70a3c5
-// last-edited: 2026-12-12
 
 package server
 

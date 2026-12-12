@@ -1,7 +1,5 @@
 // file: core/secrets/types.go
-// version: 1.0.2
 // guid: a67c98df-8fe3-435f-9a52-46603e1ad0cb
-// last-edited: 2026-11-10
 
 // Package secrets is core's secret store (05-config Part 2). This file is its
 // types-only leaf (F3-01): the names config uses, Ref, Resolver, Write and

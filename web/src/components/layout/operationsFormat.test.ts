@@ -1,7 +1,5 @@
 // file: web/src/components/layout/operationsFormat.test.ts
-// version: 1.2.0
 // guid: 5a8c31e0-9d47-4b62-8e15-2f0a7c94b3d6
-// last-edited: 2026-11-21
 
 import { describe, it, expect } from 'vitest';
 import { formatProgressCounts, operationDisplayName } from './operationsFormat';

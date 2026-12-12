@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/convert.go
-// version: 1.6.1
 // guid: c41d9e07-5a3b-48f2-b6c8-0d7e2f91a354
-// last-edited: 2026-12-07
 
 package m4
 

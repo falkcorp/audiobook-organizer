@@ -1,7 +1,5 @@
 // file: internal/fingerprint/workerclient/config.go
-// version: 1.1.0
 // guid: c3d37f87-961c-4851-b773-40558ec854f9
-// last-edited: 2026-09-19
 
 // Package workerclient is the fp-worker client: a process on another host
 // (an Apple Silicon Mac in practice) that leases windowed-fingerprint jobs

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/library-ui/TASK-03-tag-filter-cloud.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 43030f97-1136-44dc-a954-189059bdacc2 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-03 — "Has tag X" filter + browsable tag cloud on Library (TAG-SEARCH)
 

@@ -1,7 +1,5 @@
 // file: internal/metafetch/candidate_fallback_test.go
-// version: 1.1.2
 // guid: ea9f0acf-53b5-4342-885a-5843289a5fa7
-// last-edited: 2026-12-12
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: core/internal/executor/publish_test.go
-// version: 1.0.0
 // guid: 8d8dc699-fbb7-4d23-93b1-69156bc2f71d
-// last-edited: 2026-11-21
 
 package executor
 

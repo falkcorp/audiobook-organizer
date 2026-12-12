@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/unrep_test.go
-// version: 0.1.0
 // guid: d2f9d0fe-e3a4-4574-9996-277b6be7951d
-// last-edited: 2026-11-21
 
 package appconfig
 

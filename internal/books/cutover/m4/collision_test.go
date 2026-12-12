@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/collision_test.go
-// version: 1.0.0
 // guid: 6f1d93b2-0a58-4c7e-b2e4-91c35d8a70f6
-// last-edited: 2026-11-18
 
 package m4_test
 

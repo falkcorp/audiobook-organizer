@@ -1,7 +1,5 @@
 // file: internal/repairs/writer_supersede_test.go
-// version: 1.0.2
 // guid: bef3b82c-20e5-47e0-842a-047e9b961426
-// last-edited: 2026-11-09
 
 package repairs
 

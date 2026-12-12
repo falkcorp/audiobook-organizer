@@ -1,7 +1,5 @@
 // file: internal/books/store/invite_delivery_test.go
-// version: 1.3.2
 // guid: 2a8c5e71-4b9d-4f03-a6e2-7d1c9b3f5e86
-// last-edited: 2026-12-12
 
 package store
 

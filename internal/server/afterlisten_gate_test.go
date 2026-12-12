@@ -1,7 +1,5 @@
 // file: internal/server/afterlisten_gate_test.go
-// version: 1.2.0
 // guid: 5c0e9f1a-8d3b-4e47-9a62-3b7d1f4c2a90
-// last-edited: 2026-11-10
 
 //go:build !windows
 

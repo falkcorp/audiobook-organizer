@@ -1,7 +1,5 @@
 // file: core/internal/libfs/libfs.go
-// version: 1.2.0
 // guid: 90ca9fee-7d93-4cef-b3cd-8e044edd56b2
-// last-edited: 2026-11-11
 
 // Package libfs is the byte-level filesystem layer under core's library
 // package (05-library 5L.3, "Implementation of the local driver"). It holds

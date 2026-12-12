@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/theme/theme.contrast.test.ts
-// version: 0.1.0
 // guid: 9e5a1c38-2b74-4d06-a3f9-6d8c0e2b7f41
-// last-edited: 2026-11-20
 
 import { describe, expect, it } from 'vitest';
 import { basePalettes, createMediaTheme } from './createMediaTheme';

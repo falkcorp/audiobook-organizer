@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_sort_index_cost_test.go
-// version: 1.0.2
 // guid: 6d0b3e57-41ac-4928-b3f6-8e17c2a95d10
-// last-edited: 2026-11-09
 //
 // Measures what the sorted secondary indexes cost, because "tens of MB per
 // field" was an estimate in the design doc and estimates are not measurements.

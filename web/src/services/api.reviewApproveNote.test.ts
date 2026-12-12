@@ -1,7 +1,5 @@
 // file: web/src/services/api.reviewApproveNote.test.ts
-// version: 1.0.0
 // guid: 5e2a9c71-0b3d-4f86-a1c4-7d9e3b6f2058
-// last-edited: 2026-10-25
 //
 // approveReviewItem used to return only the item, so the note the server sends with a
 // successful approve (a combine warning, an apply-off notice) never reached a caller.

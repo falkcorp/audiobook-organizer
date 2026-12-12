@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/metadata-matching/TASK-07-toctou-cache-hash.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a0a9578d-8118-4051-ba8d-9fbc652198a6 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-07 — Close the metadata-cache TOCTOU window via SourceHash validation (INIT-3-T5)
 

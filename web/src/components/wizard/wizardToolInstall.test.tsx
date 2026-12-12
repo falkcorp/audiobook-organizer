@@ -1,7 +1,5 @@
 // file: web/src/components/wizard/wizardToolInstall.test.tsx
-// version: 0.1.0
 // guid: 6392197c-4e79-4c88-ac23-9f8c9f684c05
-// last-edited: 2026-11-21
 
 // The wizard's Tools step offers "Install recommended tools" (fpcalc and Ollama, through
 // POST /api/v1/tools/:name/install). Complete Setup used to ignore the choice, so picking it

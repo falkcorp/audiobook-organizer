@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/openai_row_test.go
-// version: 0.1.0
 // guid: 7d2f4a90-3b6e-4c18-a5e7-91c0b8d3f264
-// last-edited: 2026-11-22
 
 package m6_test
 

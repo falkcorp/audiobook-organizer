@@ -1,7 +1,5 @@
 // file: web/src/hooks/useLibrarySelection.selectAll.test.ts
-// version: 1.0.0
 // guid: 2d7f4a90-6c13-4e85-b0a2-9e5c1f8d3b67
-// last-edited: 2026-10-26
 
 import { describe, it, expect } from 'vitest';
 import { buildSelectAllFilter } from './useLibrarySelection';

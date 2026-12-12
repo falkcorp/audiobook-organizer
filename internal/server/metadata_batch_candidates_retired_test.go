@@ -1,7 +1,5 @@
 // file: internal/server/metadata_batch_candidates_retired_test.go
-// version: 1.0.0
 // guid: 8b1f4d27-3c60-4e95-b2a8-1d7e9f0c5a36
-// last-edited: 2026-11-17
 
 package server
 

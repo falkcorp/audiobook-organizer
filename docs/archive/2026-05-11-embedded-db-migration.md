@@ -1,6 +1,4 @@
 # Embedded Database Migration Research
-<!-- version: 1.0.0 -->
-<!-- last-edited: 2026-05-11 -->
 
 ## TL;DR
 

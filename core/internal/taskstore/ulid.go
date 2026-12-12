@@ -1,7 +1,5 @@
 // file: core/internal/taskstore/ulid.go
-// version: 1.0.0
 // guid: d2da7161-0635-4e11-93ac-cd2694856019
-// last-edited: 2026-11-10
 
 package taskstore
 

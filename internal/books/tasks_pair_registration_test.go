@@ -1,7 +1,5 @@
 // file: internal/books/tasks_pair_registration_test.go
-// version: 0.1.1
 // guid: 4e8b1c37-5d92-4a60-b7f3-0c6a9d2e8145
-// last-edited: 2026-12-06
 
 package books
 

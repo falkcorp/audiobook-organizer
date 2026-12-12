@@ -1,7 +1,5 @@
 // file: core/module/backup_artifacts_test.go
-// version: 1.0.0
 // guid: 16bb2775-1b5a-4db1-917f-227158a70764
-// last-edited: 2026-12-08
 
 package module
 

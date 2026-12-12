@@ -1,7 +1,5 @@
 // file: internal/operations/state/v3.go
-// version: 1.3.0
 // guid: f4b44f29-abd2-405d-9167-2beac6c9d083
-// last-edited: 2026-10-30
 
 package state
 

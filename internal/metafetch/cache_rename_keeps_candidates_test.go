@@ -1,7 +1,5 @@
 // file: internal/metafetch/cache_rename_keeps_candidates_test.go
-// version: 1.0.0
 // guid: 89a1c813-f1bc-4d8b-b978-27088e0d7d00
-// last-edited: 2026-11-29
 
 package metafetch
 

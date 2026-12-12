@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-07-hook-credentials-and-sha-pin.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5a80e2b2-c3a0-4b57-87fa-11e610be928e -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-07 — Fix pre-commit hook `.claude/.credentials/` block + SHA-pin security.yml
 

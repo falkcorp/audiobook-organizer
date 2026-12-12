@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/routes.go
-// version: 1.4.1
 // guid: 91c5d7e2-3a84-4b1f-b6d0-58e2a4c7f193
-// last-edited: 2026-12-05
 
 // Package integrationhttp is the HTTP surface of core's integration registry
 // (05-metadata M1.3 "HTTP surface", F7-10): the adapters list, the

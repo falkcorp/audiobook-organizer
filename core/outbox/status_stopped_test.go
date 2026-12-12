@@ -1,7 +1,5 @@
 // file: core/outbox/status_stopped_test.go
-// version: 1.0.1
 // guid: 3d9f1a62-5e48-4b07-a1c3-82e6f0b7d415
-// last-edited: 2026-11-15
 
 package outbox_test
 

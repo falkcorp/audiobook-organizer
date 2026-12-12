@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/master_list_decide.go
-// version: 1.2.2
 // guid: 7d2e84a1-5b3c-4f90-a6e8-1c9f0b47d352
-// last-edited: 2026-12-12
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: pkg/ops/errors.go
-// version: 1.1.0
 // guid: fb6a1e5f-2ac9-42e5-83e4-03f66fc77b3c
-// last-edited: 2026-10-13
 
 package ops
 

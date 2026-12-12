@@ -1,7 +1,5 @@
 // file: internal/authority/model.go
-// version: 1.1.0
 // guid: 2e7a9c14-6b3f-4d58-8a1e-f04c9d2b7e61
-// last-edited: 2026-10-05
 
 package authority
 

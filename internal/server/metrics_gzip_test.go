@@ -1,7 +1,5 @@
 // file: internal/server/metrics_gzip_test.go
-// version: 1.1.1
 // guid: 75ace827-acfe-4e59-8a02-2b989251a9cc
-// last-edited: 2026-11-08
 
 package server
 

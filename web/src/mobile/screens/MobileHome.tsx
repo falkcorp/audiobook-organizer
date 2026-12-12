@@ -1,7 +1,5 @@
 // file: web/src/mobile/screens/MobileHome.tsx
-// version: 1.0.0
 // guid: f343cb27-a75a-4e31-b48d-3fb5c7e3079f
-// last-edited: 2026-12-06
 //
 // At-a-glance counts: what is waiting for review, how many dedup pairs are
 // pending, and what the server is running. Each card links to its tab. The

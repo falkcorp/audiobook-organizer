@@ -1,7 +1,5 @@
 // file: core/rbac/seeds_test.go
-// version: 1.2.2
 // guid: 5c8a2f93-1d6e-4b47-9e0a-3f7b4d2c6e81
-// last-edited: 2026-11-10
 
 package rbac_test
 

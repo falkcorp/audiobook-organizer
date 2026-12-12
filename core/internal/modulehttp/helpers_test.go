@@ -1,7 +1,5 @@
 // file: core/internal/modulehttp/helpers_test.go
-// version: 1.0.0
 // guid: 9ba39148-db7c-44fc-9856-a6a70311b0ac
-// last-edited: 2026-11-10
 
 package modulehttp
 

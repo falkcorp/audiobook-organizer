@@ -1,7 +1,5 @@
 // file: internal/watcher/audio_extensions_test.go
-// version: 1.0.0
 // guid: b4d363f2-b451-456e-9d03-871a8af40414
-// last-edited: 2026-09-01
 
 package watcher
 

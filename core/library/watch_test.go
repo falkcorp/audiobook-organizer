@@ -1,7 +1,5 @@
 // file: core/library/watch_test.go
-// version: 1.0.0
 // guid: b70fbc3e-49eb-403d-9e4c-2435e3f8b451
-// last-edited: 2026-11-11
 
 package library
 

@@ -1,7 +1,5 @@
 // file: internal/deluge/transient_test.go
-// version: 1.0.0
 // guid: 5b0d3a6e-8c14-4f27-9a52-e1c7f3d08b46
-// last-edited: 2026-12-08
 
 package deluge
 

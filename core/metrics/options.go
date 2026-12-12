@@ -1,7 +1,5 @@
 // file: core/metrics/options.go
-// version: 1.0.1
 // guid: 671171f6-2188-4861-a716-61b088c5b563
-// last-edited: 2026-11-07
 
 package metrics
 

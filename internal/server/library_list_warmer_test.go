@@ -1,7 +1,5 @@
 // file: internal/server/library_list_warmer_test.go
-// version: 1.1.3
 // guid: 5b0c8f4e-2d7a-4c1e-9a63-7e1f0b3d8a52
-// last-edited: 2026-11-09
 
 package server
 

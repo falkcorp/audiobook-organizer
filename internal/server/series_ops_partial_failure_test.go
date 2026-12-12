@@ -1,7 +1,5 @@
 // file: internal/server/series_ops_partial_failure_test.go
-// version: 1.3.1
 // guid: 5d8a2f37-c1e9-4b64-a0f3-7e29b6d41c85
-// last-edited: 2026-11-09
 
 package server
 

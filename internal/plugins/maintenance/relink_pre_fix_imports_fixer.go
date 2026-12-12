@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/relink_pre_fix_imports_fixer.go
-// version: 1.8.1
 // guid: a5cfbf11-cb27-4747-a0e3-d1536081ba52
-// last-edited: 2026-12-07
 
 package maintenance
 

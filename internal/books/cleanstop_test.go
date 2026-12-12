@@ -1,7 +1,5 @@
 // file: internal/books/cleanstop_test.go
-// version: 1.0.3
 // guid: 90934ec3-bdf7-42d6-b6fd-7867e2638f55
-// last-edited: 2026-12-12
 
 package books
 

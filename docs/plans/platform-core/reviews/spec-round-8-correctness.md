@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-8-correctness.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b7983a1f-adb1-4f56-aacb-aad9cd3b98b3 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 8: correctness and contracts
 

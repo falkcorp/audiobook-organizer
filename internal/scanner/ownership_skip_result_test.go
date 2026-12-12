@@ -1,7 +1,5 @@
 // file: internal/scanner/ownership_skip_result_test.go
-// version: 1.0.0
 // guid: 7b3e5a1c-92d4-4f68-a0b7-c15e8d2f4963
-// last-edited: 2026-10-29
 
 package scanner
 

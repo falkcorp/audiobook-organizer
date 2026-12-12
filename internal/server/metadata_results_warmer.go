@@ -1,7 +1,5 @@
 // file: internal/server/metadata_results_warmer.go
-// version: 1.0.0
 // guid: 2f6c81b4-7d09-4e35-a1c8-540be9723fda
-// last-edited: 2026-08-06
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/versions/rename_noreplace_darwin.go
-// version: 1.0.0
 // guid: 9e4a1d73-5b20-4c68-a3f9-1c7e8b2d6054
-// last-edited: 2026-10-28
 
 //go:build darwin
 

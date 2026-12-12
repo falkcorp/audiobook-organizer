@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-hardening/TASK-02-part-vs-whole-guard.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: ed65b960-7db1-4692-8dd0-2d970a7abc12 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-02 — Part-vs-whole defense-in-depth guard in the exact emitter (CONS-15)
 

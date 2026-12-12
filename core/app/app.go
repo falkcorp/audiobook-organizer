@@ -1,7 +1,5 @@
 // file: core/app/app.go
-// version: 1.6.0
 // guid: 5afb1db8-55c9-498d-8a73-d5b71909b728
-// last-edited: 2026-12-06
 
 // Package app is core's composition root (06 §6.4.5, 03 §3.3 row app): an
 // app's main builds Options and its modules and calls New, then Run. Signal
@@ -398,6 +396,10 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 	c.ConfigOptions = opts.configOptions()
 	c.StateDirDefault = opts.StateDir
 	c.CoreDefaults = kernel.CoreDefaults(opts.CoreDefaults)
+	c.IntegrationLegacyRoutes = opts.IntegrationLegacyRoutes.kernel()
+	if err := c.IntegrationLegacyRoutes.Validate(); err != nil {
+		return kernel.Config{}, fmt.Errorf("app: Options.IntegrationLegacyRoutes: %w", err)
+	}
 	if opts.Logger == nil {
 		c.LogOutput = opts.LogOutput
 		if opts.R1Log != nil {

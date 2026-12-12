@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/interfaces.go
-// version: 1.6.2
 // guid: 37502068-5061-401b-841e-0b191567f0bf
-// last-edited: 2026-12-12
 
 // Narrow dependency interfaces for the operations domain handlers (scan /
 // organize / optimize / transcode triggers, operation status / logs / result /

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/regroup_recompute_once_test.go
-// version: 1.1.2
 // guid: 1459a1bf-2291-48b5-9eaa-be04214b421c
-// last-edited: 2026-11-09
 
 package maintenance
 

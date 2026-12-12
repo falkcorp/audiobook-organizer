@@ -1,7 +1,5 @@
 // file: internal/versionprimary/rank_test.go
-// version: 1.1.2
 // guid: 18620ce0-4bca-4216-a65a-507cf54533a0
-// last-edited: 2026-11-09
 
 package versionprimary
 

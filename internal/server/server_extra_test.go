@@ -1,7 +1,5 @@
 // file: internal/server/server_extra_test.go
-// version: 1.10.3
 // guid: 61a2d3c4-80ab-4f6f-8c39-15a2ac5b7f0c
-// last-edited: 2026-12-12
 
 package server
 

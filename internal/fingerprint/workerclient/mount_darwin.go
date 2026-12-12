@@ -1,7 +1,5 @@
 // file: internal/fingerprint/workerclient/mount_darwin.go
-// version: 1.0.0
 // guid: ab8c1f7b-4693-49eb-beb9-89c94d85f7d9
-// last-edited: 2026-09-19
 
 //go:build darwin
 

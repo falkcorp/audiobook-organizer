@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F8-04a-f8-flip-backup-health-metrics.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e9dd33db-6f96-4beb-9224-3ff0bde196d2 -->
-<!-- last-edited: 2026-11-20 -->
 
 # F8-04a — F8 flip, part a, one PR: backup in core's layout with its routes and books' restore stager on it, health wired with /api/health and /api/v1/health deleted and every caller on /health, the kernel /metrics mount with no rename, the status-topic publisher, InterimExport and app.Options.InterimBackends deleted
 

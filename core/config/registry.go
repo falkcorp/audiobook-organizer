@@ -1,7 +1,5 @@
 // file: core/config/registry.go
-// version: 1.0.10
 // guid: 74ce6316-8927-42d8-ac4f-38c9f6a04ebe
-// last-edited: 2026-12-12
 
 package config
 

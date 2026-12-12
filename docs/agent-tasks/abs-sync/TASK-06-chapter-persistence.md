@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-06-chapter-persistence.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3f556180-72f6-4cb5-8a23-9a255e6673d7 -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-06 — Persisted `Chapter` type + Pebble keyspace + store methods (abs-sync Phase 4)
 
@@ -185,9 +183,7 @@ chapter's ID, not "absent".
 7. Add a changelog fragment at `changelog.d/20260730_060600_abs-sync-chapter-persistence.md`:
    ```markdown
    <!-- file: changelog.d/20260730_060600_abs-sync-chapter-persistence.md -->
-   <!-- version: 1.0.0 -->
    <!-- guid: <run: uuidgen | tr '[:upper:]' '[:lower:]'> -->
-   <!-- last-edited: 2026-07-30 -->
 
    ### Added
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-16-kernel-wiring-f2-foundation.md -->
-<!-- version: 1.0.5 -->
 <!-- guid: ee4d77ac-3711-47b9-9be9-7b78297d36f2 -->
-<!-- last-edited: 2026-11-10 -->
 
 # F2-16 — Kernel wiring of the F2 foundation: the tasks start rule, `Registrar.Tasks` and `Resources`, `Manifest.TaskLedger` and `DataMigrations`, the boot calls of every F2 subsystem, `hello.count` registered, and `coretest`'s task cells and held runs
 

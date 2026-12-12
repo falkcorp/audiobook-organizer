@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/user_merge.go
-// version: 1.3.1
 // guid: 6c2f8a14-93d7-4b50-a1e6-d0b45f7c9823
-// last-edited: 2026-12-07
 
 // maintenance.user-merge runs the admin "merge user B into user A" tool
 // (internal/usermerge) as a background operation: the apply, the resume of an

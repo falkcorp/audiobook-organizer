@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-10-community-fingerprint-index-design.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: d75b9f4a-e871-4391-8371-885320cb6f76 -->
-<!-- last-edited: 2026-07-17 -->
 
 # Community Audiobook Acoustic-Fingerprint Index — Design Spec
 

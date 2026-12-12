@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-storage.md -->
-<!-- version: 1.14.7 -->
 <!-- guid: 940ce8be-6f86-4450-b43a-77bf78827b12 -->
-<!-- last-edited: 2026-12-12 -->
 
 # 05 — Storage (`storage`, `storage/index`, `storage/datamigrate`)
 
@@ -1230,7 +1228,8 @@ expression; `Wildcard` is the explicit opt-in. A leading wildcard walks the fiel
 (default 1024 per search); past the cap a search fails with `ErrTooBroad` instead of running, and each
 `Wildcard` node counts 32 of a query's 1024-node budget. HEAD runs with no term-searcher cap, so a pattern
 that matches more than 1024 distinct terms answers today and is `ErrTooBroad` after the flip unless F7-09
-raises the cap.
+raises the cap: the cap is `core.index.max_term_searchers` (§5S.7), whose default an app names through
+`app.CoreDefaults.IndexMaxTermSearchers`.
 
 ### 5S.3.9 Derived indexes and storage generations (memdb, hnsw, chromem stay in books)
 
@@ -2688,6 +2687,7 @@ only `storage.Admin`, and is wired by the kernel, 03 §3.3), each `tasks.Sequent
 | `core.storage.swap.reset_hook_timeout` | duration (the reset hook's bound, instead of the 60 s start limit; COR8-4) | 30m | no |
 | `core.index.reconcile.workers` | int | `runtime.NumCPU()` | yes |
 | `core.index.reconcile.interval` | duration | 5s (in-process component, not a task schedule) | yes |
+| `core.index.max_term_searchers` | int (≥ 1; the most leaf term searchers one search, count or facet call may create, past which it fails with `ErrTooBroad`; §5S.3.8) | 1024, or the app's `app.CoreDefaults.IndexMaxTermSearchers` (ABO: 1<<20, provisional until measured on a production copy, since HEAD ran with no cap) | no |
 
 Environment overrides for Pebble open settings (TASK-A7's intent) are the generic env layer of
 [05-config](05-config.md); none of these keys is DB-persisted (they are read before the DB opens), so

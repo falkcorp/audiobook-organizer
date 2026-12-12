@@ -1,7 +1,5 @@
 // file: core/tools/apidiff/go.mod
-// version: 1.0.0
 // guid: 2fbac1b0-6852-401c-a540-a99686499921
-// last-edited: 2026-11-08
 
 // SC1's apidiff and gorelease (12 §12.3), pinned here and never run from an
 // ad-hoc @version. A nested module under core/ so it moves with core at the

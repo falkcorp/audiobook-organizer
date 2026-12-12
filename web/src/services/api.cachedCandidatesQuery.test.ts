@@ -1,7 +1,5 @@
 // file: web/src/services/api.cachedCandidatesQuery.test.ts
-// version: 1.0.0
 // guid: 4d81ca07-6f3b-4e29-95a7-1c0be8f2d534
-// last-edited: 2026-09-09
 //
 // listCachedCandidates builds a URL. These tests assert on THAT URL, for the
 // same reason api.operationTimelineQuery.test.ts does: a suite that mocks

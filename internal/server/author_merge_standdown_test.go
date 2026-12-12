@@ -1,7 +1,5 @@
 // file: internal/server/author_merge_standdown_test.go
-// version: 1.0.1
 // guid: 7c1d4e82-3b59-4a06-9f2d-e85a10b6c437
-// last-edited: 2026-11-09
 
 package server
 

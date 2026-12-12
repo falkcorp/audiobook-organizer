@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/revert_write_gate_test.go
-// version: 1.0.0
 // guid: 5e2d8b17-9a40-4c63-b1f7-0d6a3e92c485
-// last-edited: 2026-11-18
 
 package operations_test
 

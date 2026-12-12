@@ -1,7 +1,5 @@
 // file: internal/scanner/scan_existing.go
-// version: 1.7.3
 // guid: b05dd330-3c2a-4793-b0ef-88229676313b
-// last-edited: 2026-12-12
 //
 // Resolves, once, the stored row a scanned book already is.
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g5_storediff_test.go
-// version: 1.1.5
 // guid: 8e2f6a1c-47b3-4d09-9c5e-b13a7d60f4e2
-// last-edited: 2026-11-18
 
 package maintenance
 

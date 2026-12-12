@@ -1,7 +1,5 @@
 <!-- file: docs/perf-audit-2026-05-29-verification.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4f9b3d2c-1e8a-4d5b-8c0f-5b9e2c7a4d18 -->
-<!-- last-edited: 2026-06-09 -->
 
 # Post-Deploy 2026-05-29 — Verification Results
 

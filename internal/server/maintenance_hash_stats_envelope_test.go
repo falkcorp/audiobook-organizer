@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_hash_stats_envelope_test.go
-// version: 1.0.0
 // guid: c7e19ddf-806f-4991-94bc-8e9cf695a001
-// last-edited: 2026-09-10
 
 package server
 

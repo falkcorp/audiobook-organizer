@@ -1,7 +1,5 @@
 // file: internal/chapterverify/plan_test.go
-// version: 1.0.0
 // guid: 8b4e0c61-d3a7-4f92-b5e8-2a9f6d1c7e30
-// last-edited: 2026-12-03
 
 package chapterverify
 

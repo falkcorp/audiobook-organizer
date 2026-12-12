@@ -1,7 +1,5 @@
 // file: internal/operations/registry/enqueue_dedupe_test.go
-// version: 1.2.1
 // guid: 4352733d-985f-4541-87ce-22f4698d67cc
-// last-edited: 2026-11-09
 
 // ENQ-DEDUP-1 regression suite.
 //

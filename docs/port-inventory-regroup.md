@@ -1,7 +1,5 @@
 <!-- file: docs/port-inventory-regroup.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 667eb751-3728-4f3d-91ab-e0a677537268 -->
-<!-- last-edited: 2026-08-20 -->
 
 # Port inventory — the regroup lane
 

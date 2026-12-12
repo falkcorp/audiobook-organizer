@@ -1,7 +1,5 @@
 // file: core/library/errors.go
-// version: 1.1.0
 // guid: 70a43d37-5dd5-4868-b9d1-c1b69a14827d
-// last-edited: 2026-11-11
 
 package library
 

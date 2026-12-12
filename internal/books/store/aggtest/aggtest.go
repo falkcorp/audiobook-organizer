@@ -1,7 +1,5 @@
 // file: internal/books/store/aggtest/aggtest.go
-// version: 1.0.2
 // guid: 2fac3bb3-d63b-433a-8d70-6be714066e1a
-// last-edited: 2026-11-09
 
 // Package aggtest counts how many times RecomputeBookAggregates ran, for tests
 // that need to prove a write path coalesces its aggregate recomputes.

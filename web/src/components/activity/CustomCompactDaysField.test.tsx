@@ -1,7 +1,5 @@
 // file: web/src/components/activity/CustomCompactDaysField.test.tsx
-// version: 1.1.0
 // guid: 2c9e5a17-8b3f-4d60-a4c2-9e1f7b3d5a28
-// last-edited: 2026-09-13
 
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';

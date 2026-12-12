@@ -1,7 +1,5 @@
 // file: internal/scanner/shattered_coalesce_test.go
-// version: 1.2.0
 // guid: 4c7e9a02-8d31-4b65-9f80-1a3c6d2e7b59
-// last-edited: 2026-09-12
 
 package scanner
 

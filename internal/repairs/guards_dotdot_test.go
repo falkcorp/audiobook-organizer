@@ -1,7 +1,5 @@
 // file: internal/repairs/guards_dotdot_test.go
-// version: 1.0.0
 // guid: 91c4d7e2-6b3a-4a58-8f0d-2e5a7c9b1d36
-// last-edited: 2026-11-29
 
 package repairs
 

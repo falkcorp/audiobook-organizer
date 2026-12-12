@@ -1,7 +1,5 @@
 // file: core/internal/authstore/key_description_test.go
-// version: 0.1.0
 // guid: c927eb13-b214-4534-97be-d26dba002521
-// last-edited: 2026-11-22
 
 package authstore
 

@@ -1,7 +1,5 @@
 // file: internal/server/wire_admin_role.go
-// version: 1.0.1
 // guid: 8ecd4031-8da3-4bae-9ef0-5066fcaab271
-// last-edited: 2026-12-12
 
 package server
 

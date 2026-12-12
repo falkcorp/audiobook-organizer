@@ -1,7 +1,5 @@
 // file: internal/metadata/signal_fields_test.go
-// version: 1.0.2
 // guid: 4d6b1f90-2a7c-4e58-9b03-1c8e5a2f7d64
-// last-edited: 2026-10-20
 
 package metadata
 

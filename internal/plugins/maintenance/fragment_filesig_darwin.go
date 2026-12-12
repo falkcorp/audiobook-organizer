@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_filesig_darwin.go
-// version: 1.0.0
 // guid: 7f1d3b96-4e2a-4c58-b0d9-8a6e2c5f1b37
-// last-edited: 2026-10-06
 
 //go:build darwin
 

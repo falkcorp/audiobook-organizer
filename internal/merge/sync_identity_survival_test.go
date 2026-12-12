@@ -1,7 +1,5 @@
 // file: internal/merge/sync_identity_survival_test.go
-// version: 1.1.2
 // guid: 44a928e0-6f46-412d-826b-198c12f52dc7
-// last-edited: 2026-11-09
 
 // Package merge: cross-mechanism ID-survival acceptance suite.
 //

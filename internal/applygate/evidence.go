@@ -1,7 +1,5 @@
 // file: internal/applygate/evidence.go
-// version: 1.16.1
 // guid: 4e2b7c19-8a3d-4f60-b5e1-9d7c0a2f6b38
-// last-edited: 2026-11-18
 
 package applygate
 

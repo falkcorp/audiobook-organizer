@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/metadata.go
-// version: 1.8.0
 // guid: a7b8c9d0-e1f2-3456-0123-678901234567
-// last-edited: 2026-11-13
 
 package maintenance
 

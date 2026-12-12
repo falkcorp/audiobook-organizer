@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/storesuite.go
-// version: 1.1.1
 // guid: 95c1b2be-e2c3-4c7c-86d6-8670bf9fd4cf
-// last-edited: 2026-12-12
 
 package taskstest
 

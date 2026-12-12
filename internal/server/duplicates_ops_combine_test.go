@@ -1,7 +1,5 @@
 // file: internal/server/duplicates_ops_combine_test.go
-// version: 1.1.2
 // guid: 9d2e6b14-3a87-4c50-b1f9-7e0a5c3d8f26
-// last-edited: 2026-12-12
 
 package server
 

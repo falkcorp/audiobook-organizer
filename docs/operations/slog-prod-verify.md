@@ -1,7 +1,5 @@
 <!-- file: docs/operations/slog-prod-verify.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 9fce353e-76db-495b-a4ac-475536aea16f -->
-<!-- last-edited: 2026-08-20 -->
 
 # SLOG-PROD-VERIFY — metadata fetch smoke test
 

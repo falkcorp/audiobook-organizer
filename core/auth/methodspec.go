@@ -1,7 +1,5 @@
 // file: core/auth/methodspec.go
-// version: 1.0.0
 // guid: 683a3d5a-6b87-4cc1-b187-b1c61724fff9
-// last-edited: 2026-11-06
 
 package auth
 

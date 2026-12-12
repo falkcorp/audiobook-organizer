@@ -1,7 +1,5 @@
 // file: web/tests/e2e/import-audiobook-file.spec.ts
-// version: 1.5.1
 // guid: 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-12-12
 
 import { test, expect, type Page } from '@playwright/test';
 import {

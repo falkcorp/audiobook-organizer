@@ -1,7 +1,5 @@
 // file: core/internal/executor/lifecycle_test.go
-// version: 1.8.1
 // guid: 6c72973b-69ac-4ea7-a160-44fe469187ed
-// last-edited: 2026-12-07
 
 package executor
 

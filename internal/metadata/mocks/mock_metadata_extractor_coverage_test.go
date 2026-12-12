@@ -1,7 +1,5 @@
 // file: internal/metadata/mocks/mock_metadata_extractor_coverage_test.go
-// version: 1.1.0
 // guid: a1370ec4-a370-4039-b5d3-738ac582e206
-// last-edited: 2026-09-02
 
 package mocks
 

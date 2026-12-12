@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/build_r0_reach.py
-# version: 0.1.0
 # guid: 7c2e9a14-5b38-4f06-a9d1-3e8b6f0c2d75
-# last-edited: 2026-11-22
 """Build the binary R0's reach is recorded from: main at the pinned commit (F4-08).
 
 R0 used to mean the v0.223.0 release asset. Since 2026-11-22 the reach baseline

@@ -1,7 +1,5 @@
 # file: Makefile
-# version: 2.56.2
 # guid: c1d2e3f4-g5h6-7890-ijkl-m1234567890n
-# last-edited: 2026-12-05
 
 BINARY := audiobook-organizer
 ROOT_DIR := $(shell git rev-parse --show-toplevel 2>/dev/null || pwd)
@@ -1037,11 +1035,6 @@ release-snapshot: web-build
 	@echo "Building snapshot release..."
 	@goreleaser release --snapshot --clean
 	@echo "Snapshot built. Artifacts in dist/"
-
-## release-headers: Bump file headers changed since the last stable tag (release-only; RELEASE_HEADERS_ARGS="--to HEAD --dry-run" to preview)
-.PHONY: release-headers
-release-headers:
-	@python3 scripts/bump_release_headers.py $(RELEASE_HEADERS_ARGS)
 
 ## backup: Create timestamped backup of all prod data directories (requires DEPLOY_HOST)
 .PHONY: backup

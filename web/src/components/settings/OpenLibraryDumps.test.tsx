@@ -1,7 +1,5 @@
 // file: web/src/components/settings/OpenLibraryDumps.test.tsx
-// version: 1.1.0
 // guid: 3f6b2d8e-91a4-4c7e-b5d2-7a0e4c9f1b63
-// last-edited: 2026-12-06
 
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

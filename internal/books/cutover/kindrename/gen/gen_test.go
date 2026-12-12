@@ -1,7 +1,5 @@
 // file: internal/books/cutover/kindrename/gen/gen_test.go
-// version: 1.0.0
 // guid: 91c7e0a4-3b58-4d2f-a6e9-07d4b8f1c352
-// last-edited: 2026-11-18
 
 package gen_test
 

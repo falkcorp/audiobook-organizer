@@ -1,7 +1,5 @@
 // file: internal/books/topics/topics_test.go
-// version: 0.1.0
 // guid: 836c3b4f-9ea8-4d82-94da-16a8c532d3ee
-// last-edited: 2026-11-20
 
 package topics_test
 

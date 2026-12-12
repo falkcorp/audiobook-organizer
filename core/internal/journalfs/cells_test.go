@@ -1,7 +1,5 @@
 // file: core/internal/journalfs/cells_test.go
-// version: 1.0.2
 // guid: 02bc10f1-4901-4d10-9b06-e5540d68cde6
-// last-edited: 2026-11-19
 
 package journalfs_test
 

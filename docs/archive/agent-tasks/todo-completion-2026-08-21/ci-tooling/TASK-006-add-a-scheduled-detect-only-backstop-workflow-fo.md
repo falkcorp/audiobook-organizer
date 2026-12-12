@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/ci-tooling/TASK-006-add-a-scheduled-detect-only-backstop-workflow-fo.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 22c0f086-eb22-4508-b640-47f50e85ec30 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-006 — Add a scheduled detect-only backstop workflow for auto-revert.yml (TODO.md L46)
 

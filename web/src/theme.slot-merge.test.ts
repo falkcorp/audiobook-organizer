@@ -1,7 +1,5 @@
 // file: web/src/theme.slot-merge.test.ts
-// version: 1.2.0
 // guid: 5a91c7e4-2f83-4d16-b0a7-9c3e5d8f241b
-// last-edited: 2026-08-23
 
 import { describe, expect, it } from 'vitest';
 import resolveProps from '@mui/utils/resolveProps';

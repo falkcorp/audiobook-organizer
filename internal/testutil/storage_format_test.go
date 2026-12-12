@@ -1,7 +1,5 @@
 // file: internal/testutil/storage_format_test.go
-// version: 1.0.1
 // guid: 490e04d3-cb40-4b81-8c85-c7567ef22ee9
-// last-edited: 2026-11-09
 
 package testutil
 

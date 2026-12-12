@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/play_test.go
-// version: 1.4.1
 // guid: 3e5c9b17-84d0-4f26-a1b9-70c8de4531f5
-// last-edited: 2026-08-22
 
 package abs_test
 

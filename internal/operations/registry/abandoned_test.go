@@ -1,7 +1,5 @@
 // file: internal/operations/registry/abandoned_test.go
-// version: 1.0.1
 // guid: 5e6f7a8b-9c0d-1234-ef01-234567890abc
-// last-edited: 2026-09-02
 
 package registry_test
 

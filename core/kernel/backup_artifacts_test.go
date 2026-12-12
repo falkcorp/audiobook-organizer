@@ -1,7 +1,5 @@
 // file: core/kernel/backup_artifacts_test.go
-// version: 1.0.0
 // guid: 85801f36-35c7-4756-8453-30ceaaeeb1bc
-// last-edited: 2026-12-08
 
 package kernel
 

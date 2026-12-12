@@ -1,7 +1,5 @@
 <!-- file: docs/handoffs/2026-08-15-opus-orchestrator-handoff.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5b8d3f26-9e14-4a70-c2b5-7f0a4d8e1c39 -->
-<!-- last-edited: 2026-08-15 -->
 
 # Orchestrator handoff — 2026-08-15 (~00:45 EDT)
 

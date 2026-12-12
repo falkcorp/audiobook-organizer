@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-06-22-work-item-contract.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f1e2d3c4-b5a6-7890-fedc-ba9876543210 -->
-<!-- last-edited: 2026-06-22 -->
 
 # Work-Item Execution Contract
 

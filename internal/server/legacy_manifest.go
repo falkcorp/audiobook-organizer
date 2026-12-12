@@ -1,7 +1,5 @@
 // file: internal/server/legacy_manifest.go
-// version: 1.2.1
 // guid: 1f86291c-166f-4f94-92a6-26ebb4bef101
-// last-edited: 2026-12-07
 
 package server
 

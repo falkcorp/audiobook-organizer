@@ -1,5 +1,4 @@
 // file: web/src/components/AIJobsPanel.tsx
-// version: 1.0.3
 // guid: 4a7b8c9d-0e1f-2a3b-4c5d-6e7f8a9b0c1d
 
 import { useEffect, useState, useRef } from 'react';

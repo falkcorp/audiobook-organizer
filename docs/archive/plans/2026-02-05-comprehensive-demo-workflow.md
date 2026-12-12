@@ -1,5 +1,4 @@
 <!-- file: docs/plans/2026-02-05-comprehensive-demo-workflow.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d1e2f3a4-b5c6-7890-defg-h1i2j3k4l5m6 -->
 
 # Comprehensive End-to-End Demo Workflow Implementation Plan

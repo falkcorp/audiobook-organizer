@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/maintenance/TASK-071-build-a-detection-only-report-of-other-title-fra.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 5ceee35d-8587-5ef3-8461-d334c673472c -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-071 — Build a detection-only report of other title-fragment author rows (the 57 rows beginning with '-') (TODO.md L3602)
 

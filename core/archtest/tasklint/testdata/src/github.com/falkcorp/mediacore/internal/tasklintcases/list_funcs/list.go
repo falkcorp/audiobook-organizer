@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/list_funcs/list.go
-// version: 1.1.2
 // guid: 6c4628e3-0472-4d5f-b887-c1ca8e3617d1
-// last-edited: 2026-11-10
 
 // Package list_funcs is a books-style converted package before the F5 flip:
 // it registers nothing itself and hands its kinds out through a list function

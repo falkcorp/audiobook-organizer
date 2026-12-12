@@ -1,7 +1,5 @@
 // file: web/src/services/apiError.ts
-// version: 0.1.0
 // guid: 4be03955-0d0a-4adc-af8a-e5faf1faca12
-// last-edited: 2026-11-22
 
 // ApiError lives in its own module so services/coreIdentity.ts can throw it
 // without importing api.ts (which re-exports coreIdentity's functions): the

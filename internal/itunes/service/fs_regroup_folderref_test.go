@@ -1,7 +1,5 @@
 // file: internal/itunes/service/fs_regroup_folderref_test.go
-// version: 1.0.0
 // guid: d721dc75-fe57-443d-9b94-7ffd831a58c3
-// last-edited: 2026-08-05
 
 package itunesservice
 

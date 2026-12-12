@@ -1,9 +1,7 @@
 //go:build embed_frontend
 
 // file: core/examples/hello/ui_embed_test.go
-// version: 0.1.0
 // guid: 0f4b8e62-7c19-4a53-b2d6-9e1a3c5f7d80
-// last-edited: 2026-11-20
 
 package hello_test
 

@@ -1,7 +1,5 @@
 // file: core/internal/executor/floor.go
-// version: 1.1.0
 // guid: 3e9b7d14-6a2c-4f85-b1e0-8c4d2a7f5b96
-// last-edited: 2026-12-06
 
 package executor
 

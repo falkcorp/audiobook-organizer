@@ -1,7 +1,5 @@
 // file: core/library/closelog_test.go
-// version: 1.0.0
 // guid: bd3c4dd1-917d-4962-8f45-066b1837cd43
-// last-edited: 2026-11-12
 
 package library
 

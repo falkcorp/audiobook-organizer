@@ -1,7 +1,5 @@
 // file: internal/covertext/covertext.go
-// version: 1.0.0
 // guid: 6d1e8b37-2f4a-4c59-9e03-7a5b2c8d4f16
-// last-edited: 2026-09-26
 
 // Package covertext stores the text a vision model read off a cover image.
 //

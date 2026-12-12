@@ -1,7 +1,5 @@
 // file: internal/server/handlers/import_folder.go
-// version: 1.0.0
 // guid: 2371690a-d527-478a-8934-5ac405fc3dac
-// last-edited: 2026-11-29
 
 package handlers
 

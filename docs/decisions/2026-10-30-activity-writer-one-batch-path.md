@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-activity-writer-one-batch-path.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9afa62d4-226f-430f-953e-7831c60c5d5d -->
-<!-- last-edited: 2026-10-30 -->
 
 # Activity writer: one batching path
 

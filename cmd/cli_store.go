@@ -1,7 +1,5 @@
 // file: cmd/cli_store.go
-// version: 1.0.3
 // guid: bd8ce310-ae03-4f86-893a-7b69f8b973bb
-// last-edited: 2026-12-12
 
 package cmd
 

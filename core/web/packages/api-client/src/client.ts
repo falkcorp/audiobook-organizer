@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/src/client.ts
-// version: 1.0.0
 // guid: 311d5d70-cbaa-4cbf-b059-200a34e6047b
-// last-edited: 2026-11-08
 
 // createCoreClient and createModuleClient (07 §7.8; 05-http-api §7): an
 // openapi-fetch client over the generated `paths`, whose fetch and middleware carry

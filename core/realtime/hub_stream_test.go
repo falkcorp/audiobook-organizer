@@ -1,7 +1,5 @@
 // file: core/realtime/hub_stream_test.go
-// version: 1.0.0
 // guid: c1c1a964-fd4e-431c-899d-7e60575af669
-// last-edited: 2026-11-11
 
 package realtime_test
 

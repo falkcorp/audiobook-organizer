@@ -1,7 +1,5 @@
 // file: internal/activity/writer_test.go
-// version: 1.2.4
 // guid: f7e8d9c0-b1a2-4e3f-9c8d-7b6a5e4f3d2c
-// last-edited: 2026-12-12
 
 package activity
 

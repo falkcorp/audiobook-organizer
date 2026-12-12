@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_books_legacy_retire_test.go
-// version: 0.1.0
 // guid: 7b3e9d15-2c84-4a6f-b1d7-0e5a9c2f8b64
-// last-edited: 2026-11-20
 
 package maintenance
 

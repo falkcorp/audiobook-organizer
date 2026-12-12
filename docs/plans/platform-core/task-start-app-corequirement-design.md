@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/task-start-app-corequirement-design.md -->
-<!-- version: 1.5.1 -->
 <!-- guid: b87e569b-e3b4-4bd0-9fb1-e7e465d2b3a7 -->
-<!-- last-edited: 2026-11-28 -->
 
 # App co-requirement on task Start (option (c)): design
 

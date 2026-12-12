@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/backfill_book_files.go
-// version: 1.8.1
 // guid: a1000005-0000-0000-0000-000000000005
-// last-edited: 2026-11-09
 
 package jobs
 

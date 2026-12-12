@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/go_cache_gc.py
-# version: 1.1.0
 # guid: 2c0f8a51-7d3e-4b6a-9e15-4f8d2b7c6a90
-# last-edited: 2026-12-03
 """Delete superseded Go cache entries on main, report main's entry sizes, and
 hold the cache budget table.
 

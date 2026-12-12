@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/executor_test.go
-// version: 1.0.2
 // guid: 0308922c-6326-415d-9f39-f9e663e1f391
-// last-edited: 2026-12-05
 
 package taskhttp
 

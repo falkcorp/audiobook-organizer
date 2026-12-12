@@ -1,7 +1,5 @@
 // file: internal/operations/registry/shutdown_race_test.go
-// version: 1.0.0
 // guid: 7d2e9a41-6c3b-4f80-9a1e-2b5c8d0f3e64
-// last-edited: 2026-07-02
 
 // shutdown_race_test.go is the regression test for PEBBLE-CLOSED-SHUTDOWN-RACE.
 //

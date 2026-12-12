@@ -1,7 +1,5 @@
 // file: internal/server/file_move_start_permission_test.go
-// version: 1.1.0
 // guid: e4a91c37-0d58-4b2f-96c1-83f7b5d20a6e
-// last-edited: 2026-12-04
 
 package server
 

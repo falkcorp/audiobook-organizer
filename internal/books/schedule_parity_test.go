@@ -1,7 +1,5 @@
 // file: internal/books/schedule_parity_test.go
-// version: 0.3.0
 // guid: bfc405a0-e9cc-4059-9d45-f314ebecb1b9
-// last-edited: 2026-12-07
 
 package books
 

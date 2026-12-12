@@ -1,7 +1,5 @@
 // file: tests/e2e/e2e-env.ts
-// version: 1.0.0
 // guid: 4d9e2b71-6c05-483a-9f1e-7b28d0c64a53
-// last-edited: 2026-08-14
 
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';

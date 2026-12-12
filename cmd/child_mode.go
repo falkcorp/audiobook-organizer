@@ -1,7 +1,5 @@
 // file: cmd/child_mode.go
-// version: 1.3.7
 // guid: 8c1d2e3f-4a5b-6c7d-8e9f-0a1b2c3d4e5f
-// last-edited: 2026-12-12
 
 package cmd
 
@@ -10,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/books"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
@@ -71,12 +70,13 @@ func refuseChildOverIdentityStore(ctx context.Context, store database.MigrationR
 func init() {
 	registry.ChildEnvFunc = func() []string {
 		// WHY Snapshot: consistent multi-field read; the parent may call UpdateConfig
-		// concurrently while this closure executes.
+		// concurrently while this closure executes. The library root is not a
+		// database setting: it comes from libroot, books' one root accessor.
 		c := config.Snapshot()
 		return []string{
 			fmt.Sprintf("%s=%s", registry.EnvChildDBPath, c.DatabasePath),
 			fmt.Sprintf("%s=%s", registry.EnvChildDBType, c.DatabaseType),
-			fmt.Sprintf("%s=%s", registry.EnvChildRootDir, c.RootDir),
+			fmt.Sprintf("%s=%s", registry.EnvChildRootDir, libroot.Dir()),
 		}
 	}
 }
@@ -155,7 +155,7 @@ func RunOperationRunner() {
 	// hands it: the flags, the environment and config.yaml, plus the library
 	// root the parent passes in EnvChildRootDir, which the maintenance plugin
 	// gate in server.go requires to be non-empty.
-	if config.Snapshot().RootDir == "" {
+	if libroot.Dir() == "" {
 		if v := os.Getenv(registry.EnvChildRootDir); v != "" {
 			config.Mutate(func(c *config.Config) { c.RootDir = v })
 		}

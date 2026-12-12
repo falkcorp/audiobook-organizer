@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-ui/TASK-04-label-review-panel.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5f607182-3849-4576-9b18-436475869738 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-04 — Dedup label review panel (C6)
 

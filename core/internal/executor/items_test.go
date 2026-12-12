@@ -1,7 +1,5 @@
 // file: core/internal/executor/items_test.go
-// version: 1.0.0
 // guid: 89ac7313-f721-481c-86f4-0b5c7234a963
-// last-edited: 2026-11-10
 
 package executor
 

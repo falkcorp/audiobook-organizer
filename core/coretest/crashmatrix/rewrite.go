@@ -1,7 +1,5 @@
 // file: core/coretest/crashmatrix/rewrite.go
-// version: 1.0.0
 // guid: 4d069b7e-b39b-4e8b-94d2-d991b032da3e
-// last-edited: 2026-11-10
 
 package crashmatrix
 

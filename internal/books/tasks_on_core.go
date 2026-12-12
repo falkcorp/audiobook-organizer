@@ -1,7 +1,5 @@
 // file: internal/books/tasks_on_core.go
-// version: 0.2.0
 // guid: 9d3f6a1c-4e72-4b08-b5c9-1a7e3d8f2c64
-// last-edited: 2026-12-06
 
 package books
 

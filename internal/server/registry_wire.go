@@ -1,7 +1,5 @@
 // file: internal/server/registry_wire.go
-// version: 1.35.3
 // guid: e2c1977d-0023-498f-81bd-76e9912eec89
-// last-edited: 2026-12-07
 
 package server
 

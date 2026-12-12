@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/path_prefix.go
-// version: 1.0.0
 // guid: 7c3e91a4-58d2-4b6f-a0e7-2d94f1b86c35
-// last-edited: 2026-09-13
 
 package maintenance
 

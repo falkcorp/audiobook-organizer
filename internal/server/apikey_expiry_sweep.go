@@ -1,7 +1,5 @@
 // file: internal/server/apikey_expiry_sweep.go
-// version: 1.1.2
 // guid: 481f65a7-e54a-4be2-b43e-d6d992fcbd60
-// last-edited: 2026-12-12
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/metafetch/ensure_library_copy_test.go
-// version: 1.0.3
 // guid: 6f0c81ad-9b2e-4f37-8a51-c4d739e0b182
-// last-edited: 2026-12-12
 
 package metafetch
 

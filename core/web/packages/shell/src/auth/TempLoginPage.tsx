@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/auth/TempLoginPage.tsx
-// version: 0.1.0
 // guid: 39227909-e671-45f3-8a08-50c663e57cd9
-// last-edited: 2026-11-20
 
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState, type FormEvent } from 'react';

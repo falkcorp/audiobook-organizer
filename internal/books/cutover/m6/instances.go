@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/instances.go
-// version: 1.0.5
 // guid: 8b6a74f6-b7ad-4baf-bb70-c1f2c5ccb49b
-// last-edited: 2026-11-19
 
 package m6
 
@@ -76,8 +74,10 @@ type headMetadataSource struct {
 		MaxRetries     int     `json:"max_retries"`
 		TimeoutSeconds int     `json:"timeout_seconds"`
 		// MaxConcurrent bounded HEAD's in-flight searches to the source in a bulk
-		// fetch. core's Limits has no concurrency bound, so it is reported as
-		// dropped (metadataInstance), not carried.
+		// fetch (metafetch.NewProviderSemaphore; unset or not positive meant
+		// HEAD's default of 2). A positive value is carried into the instance's
+		// Limits.MaxConcurrent, which core's metadata Chain enforces per
+		// instance; otherwise the adapter's Meta.Limits supply HEAD's 2.
 		MaxConcurrent int `json:"max_concurrent"`
 	} `json:"rate_limit"`
 }
@@ -558,9 +558,6 @@ func (m *Migration) metadataInstance(raw json.RawMessage, i int, set secretSet) 
 		}
 		settings["base_url"] = clean
 	}
-	if n := src.RateLimit.MaxConcurrent; n > 0 {
-		p.dropped = append(p.dropped, "rate_limit.max_concurrent "+strconv.Itoa(n)+" has no native field (core's limits pace a source by rate, burst and retries, not by searches in flight)")
-	}
 	p.inst = integrations.StoredInstance{Config: integrations.InstanceConfig{
 		Ref: ref, Adapter: adapter, Name: src.Name, Enabled: src.Enabled, Priority: src.Priority,
 		Settings: settings, Limits: metadataLimits(string(id), src),
@@ -590,9 +587,12 @@ var fallbackLimits = integrations.Limits{RPS: 2.0, Burst: 2, MaxRetries: 3, Time
 // field wins. nil when the source sets nothing, so the adapter's Meta.Limits
 // apply ("else the adapter's Meta.Limits"). Fields HEAD leaves at the built-in
 // are written as that built-in, because core reads a zero field as "inherit".
+// A positive max_concurrent is carried as Limits.MaxConcurrent; HEAD read zero
+// or a negative value as its default of 2, so those are left zero and inherit
+// the adapter's 2 (a negative MaxConcurrent would mean "no bound" to core).
 func metadataLimits(id string, src headMetadataSource) *integrations.Limits {
 	rl := src.RateLimit
-	if rl.Tier == "" && rl.RPS == 0 && rl.Burst == 0 && rl.MaxRetries == 0 && rl.TimeoutSeconds == 0 {
+	if rl.Tier == "" && rl.RPS == 0 && rl.Burst == 0 && rl.MaxRetries == 0 && rl.TimeoutSeconds == 0 && rl.MaxConcurrent <= 0 {
 		return nil
 	}
 	base, ok := builtinLimits[id]
@@ -623,6 +623,9 @@ func metadataLimits(id string, src headMetadataSource) *integrations.Limits {
 	}
 	if rl.TimeoutSeconds > 0 {
 		l.Timeout = time.Duration(rl.TimeoutSeconds) * time.Second
+	}
+	if rl.MaxConcurrent > 0 {
+		l.MaxConcurrent = rl.MaxConcurrent
 	}
 	return &l
 }

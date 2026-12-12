@@ -1,7 +1,5 @@
 // file: internal/audiobooks/metadata_state_seed_test.go
-// version: 1.0.1
 // guid: 1c754dd6-cc3a-4e71-9bd5-e66bb37bd2f4
-// last-edited: 2026-10-20
 
 package audiobooks
 

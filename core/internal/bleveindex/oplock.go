@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/oplock.go
-// version: 1.0.0
 // guid: 32f83330-6d24-4eda-8f8f-c4d41b5f8a31
-// last-edited: 2026-11-11
 
 package bleveindex
 

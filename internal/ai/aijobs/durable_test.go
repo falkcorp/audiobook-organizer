@@ -1,7 +1,5 @@
 // file: internal/ai/aijobs/durable_test.go
-// version: 1.4.2
 // guid: d96ffcde-7b33-4014-985a-a56c427cac9d
-// last-edited: 2026-11-09
 
 package aijobs
 

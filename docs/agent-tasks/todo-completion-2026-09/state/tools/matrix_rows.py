@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: docs/agent-tasks/todo-completion-2026-09/state/tools/matrix_rows.py
-# version: 1.0.0
 # guid: 3a9e6c1d-7b42-4f08-9d5e-2c1b8a7f6e40
-# last-edited: 2026-09-11
 """Shared row builder for PRIORITY-MATRIX.md and QUADRANT.md.
 
 One row per unit of work — a surviving REAL brief, a Wave 3 audit finding, or a

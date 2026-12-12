@@ -1,7 +1,5 @@
 // file: internal/server/server_test_seams_test.go
-// version: 1.0.0
 // guid: 2e7b4c91-5d38-4a6f-8b0e-1c9d3f5a7e64
-// last-edited: 2026-10-18
 
 package server
 

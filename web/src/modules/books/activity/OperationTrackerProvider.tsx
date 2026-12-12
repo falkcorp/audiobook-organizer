@@ -1,7 +1,5 @@
 // file: web/src/modules/books/activity/OperationTrackerProvider.tsx
-// version: 0.1.0
 // guid: 15c230bb-e7bb-4a81-b013-f3add58a6728
-// last-edited: 2026-11-22
 
 // Moved from components/operations/OperationTrackerProvider.tsx (F9-05), unchanged
 // apart from import paths; the old path re-exports it for Library.tsx, usePurgeRun.ts

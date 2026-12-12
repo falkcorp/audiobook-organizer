@@ -1,7 +1,5 @@
 // file: web/src/components/review/ActionBar.test.tsx
-// version: 1.3.0
 // guid: 0445b6ce-9e24-4bb7-8c7f-a94ade2d66b7
-// last-edited: 2026-10-19
 //
 // The bulk-apply toggle (owner ruling 2026-09-27): "Fill empty fields" is the
 // default; "Replace existing" relabels every bulk button. The Replace prompt

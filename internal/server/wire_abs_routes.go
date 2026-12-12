@@ -1,7 +1,5 @@
 // file: internal/server/wire_abs_routes.go
-// version: 1.37.4
 // guid: 9c6b13f8-40a2-4e57-b18d-72e0a5c4d396
-// last-edited: 2026-12-12
 
 package server
 
@@ -19,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
@@ -636,7 +635,7 @@ func (s *Server) wireABSRoutes() error {
 		// One throttle for both password logins (see s.loginThrottle).
 		Throttle:    s.loginThrottle(),
 		AliasUses:   aliasUses,
-		CoverRoot:   config.AppConfig.RootDir,
+		CoverRoot:   libroot.Dir(),
 		LibraryName: "Books",
 		// SSO's browser hop prefers a configured public URL over the request Host
 		// (openid.go oidcOrigin), in the same order buildOAuthWiring uses for
@@ -722,7 +721,7 @@ func (s *Server) wireABSRoutes() error {
 		"refresh_token_ttl", cfg.RefreshTTL.String(),
 		"refresh_grace", cfg.RefreshGrace.String(),
 		"library_id", cfg.DefaultLibraryID,
-		"library_root", config.AppConfig.RootDir,
+		"library_root", libroot.Dir(),
 		"routes", len(absRouteList()),
 	)
 	// Logged individually so an operator can diff the live surface against the ABS

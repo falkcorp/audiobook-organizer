@@ -1,7 +1,5 @@
 // file: internal/server/handlers/system/health_tokens_test.go
-// version: 1.1.1
 // guid: 06a9de9e-cc8c-4b3d-ae81-fafb45892f6f
-// last-edited: 2026-11-19
 
 package system
 

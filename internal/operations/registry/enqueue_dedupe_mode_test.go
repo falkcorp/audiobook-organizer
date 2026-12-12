@@ -1,7 +1,5 @@
 // file: internal/operations/registry/enqueue_dedupe_mode_test.go
-// version: 1.2.2
 // guid: bf374303-0b13-466b-b0d6-f5efc8453cff
-// last-edited: 2026-10-20
 
 package registry_test
 

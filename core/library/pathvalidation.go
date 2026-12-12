@@ -1,7 +1,5 @@
 // file: core/library/pathvalidation.go
-// version: 1.2.3
 // guid: 3a8f5c2b-7d4e-4a19-9f6b-1c0e2d3a5b7c
-// last-edited: 2026-11-07
 
 // This file provides centralized path validation utilities to
 // prevent path traversal and injection vulnerabilities. It is the foundation

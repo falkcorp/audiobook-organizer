@@ -1,7 +1,5 @@
 // file: internal/books/store/apikey_invite_test.go
-// version: 1.3.1
 // guid: 5d1e8a2f-4c3b-4f70-a9d6-2e7f0c1b9a48
-// last-edited: 2026-11-09
 
 package store
 

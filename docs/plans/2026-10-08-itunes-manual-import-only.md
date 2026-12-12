@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-08-itunes-manual-import-only.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: dace0be1-1032-44aa-8ef3-04b8fa9baf7f -->
-<!-- last-edited: 2026-10-08 -->
 
 # iTunes: manual import only
 

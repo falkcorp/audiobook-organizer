@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_closed_test.go
-// version: 1.1.1
 // guid: 7bcf71c3-3a7a-48f4-93ee-6399233ce17c
-// last-edited: 2026-11-09
 
 // Package database — regression suite for PebbleActivityStore on a closed DB.
 //

@@ -1,7 +1,5 @@
 // file: web/tests/e2e/utils/coreTasks.ts
-// version: 1.0.0
 // guid: 3c8f1d62-9a4e-4b07-b5e1-7d20c6a9f4e3
-// last-edited: 2026-12-06
 
 // Mock helpers for core's task routes (/api/core/v1/tasks), which the SPA reads
 // every operation from since F5-18 step 6. A spec names a run the way the page

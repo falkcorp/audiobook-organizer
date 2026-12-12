@@ -1,7 +1,5 @@
 // file: internal/deluge/import_copy_test.go
-// version: 1.1.1
 // guid: 0f4a7c19-6d82-4b35-9e61-a3c58d07b2f4
-// last-edited: 2026-11-09
 
 package deluge
 

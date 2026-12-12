@@ -1,7 +1,5 @@
 // file: internal/organizer/saferename.go
-// version: 1.6.0
 // guid: 2df18e44-98f0-407e-ab5f-daf158f22554
-// last-edited: 2026-09-28
 
 package organizer
 

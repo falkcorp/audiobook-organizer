@@ -1,7 +1,5 @@
 // file: internal/backup/codec_test.go
-// version: 1.1.3
 // guid: 9d41f6a2-58bc-4e07-b3d9-1a6c082e4f75
-// last-edited: 2026-12-12
 
 package backup
 

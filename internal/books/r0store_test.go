@@ -1,7 +1,5 @@
 // file: internal/books/r0store_test.go
-// version: 1.1.2
 // guid: 5d8a1f36-2c7e-4b94-a0d3-6e9b4c1f7a28
-// last-edited: 2026-12-12
 
 package books
 

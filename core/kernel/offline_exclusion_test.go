@@ -1,7 +1,5 @@
 // file: core/kernel/offline_exclusion_test.go
-// version: 1.0.1
 // guid: 6db49d0a-53e9-4c7e-86f2-51d39945ba37
-// last-edited: 2026-12-12
 
 package kernel
 

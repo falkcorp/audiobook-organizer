@@ -1,7 +1,5 @@
 // file: internal/books/tasklists_dark_test.go
-// version: 0.1.2
 // guid: b9265f69-fcb5-4702-aa7a-d51479b7d9d7
-// last-edited: 2026-12-06
 
 package books
 

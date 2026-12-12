@@ -1,7 +1,5 @@
 // file: core/kernel/operator_config.go
-// version: 0.1.0
 // guid: 5b2e9d47-1c83-4f6a-a0d9-7e4c3b8f2a16
-// last-edited: 2026-11-20
 
 package kernel
 

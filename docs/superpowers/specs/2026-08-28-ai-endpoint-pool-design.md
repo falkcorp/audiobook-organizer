@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/specs/2026-08-28-ai-endpoint-pool-design.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: 6d52e9c0-92fd-4193-9b9e-cd19e7d1bf5d -->
-<!-- last-edited: 2026-09-01 -->
 
 # AI endpoint pool design
 

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/DedupSettingsPanel.tsx
-// version: 0.1.0
 // guid: 605d86a7-9933-410c-96d8-c2ef2468af6f
-// last-edited: 2026-11-21
 
 // The Dedup tab: dedup, embedding, AI backend, scoring and scheduled-task sections.
 

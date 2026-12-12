@@ -1,7 +1,5 @@
 // file: core/kernel/modulestate.go
-// version: 0.1.0
 // guid: b3a9d1e7-64c2-4f58-8d0b-7e21c5f93a46
-// last-edited: 2026-11-22
 
 package kernel
 

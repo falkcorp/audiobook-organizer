@@ -1,7 +1,5 @@
 // file: scripts/r2corpus/overlay/runs.go
-// version: 1.1.0
 // guid: 3e8b2c5f-7a14-4d96-a0c3-5b9e1f6d2a47
-// last-edited: 2026-11-10
 
 //go:build r2corpus_overlay
 

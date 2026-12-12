@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/register.go
-// version: 1.4.4
 // guid: 7a2f9c1d-4e63-4b80-9c15-6d0e1f2a3b40
-// last-edited: 2026-12-07
 
 // Service registry registration for the metafetch plugin (INIT-3-T1): a
 // ServiceDefs func whose ServiceDef's Build returns the constructed *Plugin (or

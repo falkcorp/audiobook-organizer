@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/backfill-pools/TASK-02-embedding-backfill-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7763d8c3-54cd-45ff-80d0-482eea4453a7 -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-02 — Parallelize the startup embedding backfill loops over books and authors (CONC-6)
 

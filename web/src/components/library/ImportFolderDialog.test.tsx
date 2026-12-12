@@ -1,7 +1,5 @@
 // file: web/src/components/library/ImportFolderDialog.test.tsx
-// version: 1.0.0
 // guid: 0c7d3a95-e2b8-4f16-9d41-58a6b2e7c013
-// last-edited: 2026-12-06
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';

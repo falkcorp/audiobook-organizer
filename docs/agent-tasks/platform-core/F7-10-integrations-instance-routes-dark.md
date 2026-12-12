@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F7-10-integrations-instance-routes-dark.md -->
-<!-- version: 1.0.6 -->
 <!-- guid: 5632beb8-202d-46fa-8ed4-53a698d32866 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F7-10 — Integrations instance routes, dark: the adapters list, the `{kind}/instances` routes, the unsaved-body and per-instance test routes, health and `DELETE …/hold`, in a capability route package
 

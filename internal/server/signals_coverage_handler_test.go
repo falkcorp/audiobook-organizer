@@ -1,7 +1,5 @@
 // file: internal/server/signals_coverage_handler_test.go
-// version: 1.3.2
 // guid: 9dc1c17f-e225-48b7-a3c4-79f0246d7c9c
-// last-edited: 2026-11-09
 
 package server
 

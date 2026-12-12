@@ -1,7 +1,5 @@
 // file: core/library/scope_roots_test.go
-// version: 1.0.0
 // guid: 477893f7-2318-41f3-9e4e-75d432dcf610
-// last-edited: 2026-11-11
 
 package library
 

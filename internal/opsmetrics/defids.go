@@ -1,7 +1,5 @@
 // file: internal/opsmetrics/defids.go
-// version: 1.0.0
 // guid: 5f0a2d41-7c93-4b1e-9a6d-2e84c7b0f135
-// last-edited: 2026-10-10
 
 package opsmetrics
 

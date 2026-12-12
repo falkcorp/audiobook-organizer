@@ -1,7 +1,5 @@
 // file: core/internal/outboxstore/store_test.go
-// version: 1.1.1
 // guid: a6f2d813-3c9e-47b0-8d51-0e7b4a9c2f68
-// last-edited: 2026-11-15
 
 package outboxstore_test
 

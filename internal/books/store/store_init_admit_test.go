@@ -1,7 +1,5 @@
 // file: internal/books/store/store_init_admit_test.go
-// version: 1.0.0
 // guid: 6f2a9c18-3d54-4b71-8e0a-c5d7b19e4a36
-// last-edited: 2026-11-28
 
 package store
 

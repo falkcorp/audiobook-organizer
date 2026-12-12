@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_census_test.go
-// version: 1.0.1
 // guid: 91c4e7a2-5d38-4f16-8b0a-3e72d1c6f405
-// last-edited: 2026-11-09
 
 package store
 

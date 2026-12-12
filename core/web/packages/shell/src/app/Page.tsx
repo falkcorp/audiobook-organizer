@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/Page.tsx
-// version: 0.1.0
 // guid: 6b1e8d24-3f57-4a90-8c12-d9e4a7b0f365
-// last-edited: 2026-11-20
 
 // The page frame and the two fallback pages the route table renders
 // eagerly; the shell's real pages are lazy chunks (shellPages.tsx).

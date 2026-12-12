@@ -1,7 +1,5 @@
 // file: internal/metafetch/queued_apply_history.go
-// version: 1.3.0
 // guid: de7ac5f2-cd18-4dc9-8b95-a2f28a9fb8b5
-// last-edited: 2026-12-03
 
 package metafetch
 

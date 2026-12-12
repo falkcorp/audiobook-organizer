@@ -1,7 +1,5 @@
 // file: internal/server/absauth/config.go
-// version: 1.1.1
 // guid: c2f0a951-7b34-46de-8a07-1d59b3e6c8f2
-// last-edited: 2026-10-19
 
 // Package absauth is the pure auth core for the Audiobookshelf-compatible API
 // (design spec §3). It owns the resolved configuration, access-token (JWT) minting

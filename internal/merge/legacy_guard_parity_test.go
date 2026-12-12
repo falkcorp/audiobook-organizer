@@ -1,7 +1,5 @@
 // file: internal/merge/legacy_guard_parity_test.go
-// version: 1.0.2
 // guid: 5e0c7a41-3b92-4d68-a1f4-8c2d6b9e0f73
-// last-edited: 2026-11-09
 
 package merge
 

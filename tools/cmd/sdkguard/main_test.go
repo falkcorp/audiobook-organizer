@@ -1,7 +1,5 @@
 // file: tools/cmd/sdkguard/main_test.go
-// version: 1.0.1
 // guid: 9b4d1e37-6a02-45c8-bf19-8e73a5c0d264
-// last-edited: 2026-11-09
 
 package main
 
@@ -71,11 +69,11 @@ func TestMissingFrom(t *testing.T) {
 
 // TestSnapshotRoundTrip asserts the header block survives -update. If it did
 // not, regenerating would silently strip the file's own documentation and
-// version header, which is how a tracked ratchet file decays into a bare list
+// file header, which is how a tracked ratchet file decays into a bare list
 // nobody can interpret.
 func TestSnapshotRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "internal-deps.txt")
-	header := []string{"# file: x", "# version: 1.0.0", ""}
+	header := []string{"# file: x", "# guid: 00000000-0000-4000-8000-000000000000", ""}
 	pkgs := []string{
 		"github.com/falkcorp/audiobook-organizer/internal/auth",
 		"github.com/falkcorp/audiobook-organizer/internal/cache",

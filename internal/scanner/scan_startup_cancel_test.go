@@ -1,7 +1,5 @@
 // file: internal/scanner/scan_startup_cancel_test.go
-// version: 1.1.3
 // guid: 2b8e6c14-5d97-4f30-9a1e-c7f04d82b6a3
-// last-edited: 2026-11-09
 
 package scanner
 

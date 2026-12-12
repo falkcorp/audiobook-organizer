@@ -1,7 +1,5 @@
 // file: internal/server/handlers/main_test.go
-// version: 0.1.0
 // guid: d28601c5-8d17-40b8-9e2d-ffb44c06c6d3
-// last-edited: 2026-11-21
 
 package handlers_test
 

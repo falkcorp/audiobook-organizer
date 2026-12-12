@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/owed.go
-// version: 0.1.0
 // guid: 2e9b7d40-5c18-4a63-b0f7-d3a41c86e952
-// last-edited: 2026-11-29
 
 package restoreswap
 

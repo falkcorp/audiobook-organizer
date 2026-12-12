@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/build_taglib_static.py
-# version: 1.0.0
 # guid: 4d9a7e12-6b35-4c80-a1f7-3e8c5d2b9f40
-# last-edited: 2026-10-11
 """Install static TagLib 2.0.2 into third_party/taglib for `-tags native_taglib`.
 
 The production binary links TagLib statically (Dockerfile, Dockerfile.build-cgo)

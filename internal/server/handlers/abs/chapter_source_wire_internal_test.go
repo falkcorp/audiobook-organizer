@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/chapter_source_wire_internal_test.go
-// version: 1.0.0
 // guid: 17d3b8e6-4c09-4a52-8f7a-e0b5c2d91a48
-// last-edited: 2026-12-03
 
 package abs
 

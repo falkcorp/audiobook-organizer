@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/recover_missing_files_head_test.go
-// version: 1.0.0
 // guid: d755b740-4a9d-4cee-8b05-2e9c923bf799
-// last-edited: 2026-12-07
 
 // Package maintenance — RECOVER missing book_file rows by matching their recorded
 // FileSize to real files on disk, for the rows that maintenance.missing-file-repoint

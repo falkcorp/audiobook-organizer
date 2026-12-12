@@ -1,7 +1,5 @@
 // file: core/storage/codec/codec.go
-// version: 1.0.1
 // guid: 2acc8d4a-3d33-42b8-ac68-1e9cd60ed5c0
-// last-edited: 2026-11-07
 
 // Package codec holds the generic value codecs of core storage (05-storage
 // §5S.3.3): an L0 leaf that imports nothing from core, so storage.Typed binds

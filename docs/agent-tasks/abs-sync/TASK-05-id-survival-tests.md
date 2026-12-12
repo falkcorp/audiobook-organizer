@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-05-id-survival-tests.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 813161ae-2cae-4b7a-9196-d409c126cb9d -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-05 — ID-survival acceptance suite: rename / move / retag / merge / replace (ABS-SYNC-ID-5)
 

@@ -1,7 +1,5 @@
 // file: internal/batch/user_locks_test.go
-// version: 1.0.1
 // guid: 1e5b8c47-9d20-4a63-b7f1-4c8e2a05d963
-// last-edited: 2026-11-09
 
 package batch
 

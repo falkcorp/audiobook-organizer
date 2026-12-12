@@ -1,7 +1,5 @@
 // file: web/tests/e2e/settings-ai-persistence.spec.ts
-// version: 1.3.0
 // guid: f1e2d3c4-b5a6-7890-abcd-123456789abc
-// last-edited: 2026-11-19
 
 import { test, expect, type Page } from '@playwright/test';
 import { setupMockApi } from './utils/test-helpers';

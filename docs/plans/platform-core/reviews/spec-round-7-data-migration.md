@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-7-data-migration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e8f58570-0c37-40e4-8cf1-a988447bd8d6 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 7: DATA, STORAGE AND MIGRATION (`DATA7-*`)
 

@@ -1,7 +1,5 @@
 // file: core/library/rootfs.go
-// version: 1.0.0
 // guid: 49b75844-2be9-4654-934d-e275341a9a12
-// last-edited: 2026-11-11
 
 package library
 

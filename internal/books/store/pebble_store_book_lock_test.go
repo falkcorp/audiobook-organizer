@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_book_lock_test.go
-// version: 1.2.5
 // guid: 8b1e4d27-5c93-4f0a-a6d2-7e39c1f5b084
-// last-edited: 2026-11-09
 
 package store
 

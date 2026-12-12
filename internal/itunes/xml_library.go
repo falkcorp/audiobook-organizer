@@ -1,7 +1,5 @@
 // file: internal/itunes/xml_library.go
-// version: 1.0.0
 // guid: 8a2f4c17-3e69-4d05-9b3a-6c1e7f0d24b8
-// last-edited: 2026-08-10
 // Reads playlists out of an `iTunes Library.xml` export into the same
 // *ITLLibrary shape the binary .itl parser produces, so every consumer
 // (notably service.MigrateSmartPlaylists) works against either source

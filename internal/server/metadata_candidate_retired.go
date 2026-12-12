@@ -1,7 +1,5 @@
 // file: internal/server/metadata_candidate_retired.go
-// version: 1.0.1
 // guid: c8e41d7a-5b36-4f92-8a0d-6e1f3b9c2d75
-// last-edited: 2026-11-17
 
 package server
 

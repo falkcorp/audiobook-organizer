@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_file_identity_test.go
-// version: 1.0.0
 // guid: c41e7a92-5d08-4b63-8f1a-2e9d0b6c7a35
-// last-edited: 2026-10-26
 
 package audiobooks
 

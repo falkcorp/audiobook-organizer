@@ -1,7 +1,5 @@
 // file: core/integrations/ai/catalog.go
-// version: 1.0.1
 // guid: 2f6a9c40-1b87-4d35-a0e2-6c3d8f5b9e21
-// last-edited: 2026-12-12
 
 package ai
 
@@ -122,6 +120,15 @@ func (r *Router) resolve(c Capability) (*catalogEntry, error) {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownCapability, c.id)
 	}
 	return e, nil
+}
+
+// ValidateCapability reports why RegisterCapability would refuse spec from
+// module on its own, before any catalog exists: everything but a duplicate and
+// a frozen catalog, which only the router can see. module.Registrar.AICapability
+// calls it so a bad spec is a registration problem at P6 whether or not the
+// kernel has built a router, and the rule stays this one.
+func ValidateCapability(module string, spec CapabilitySpec) error {
+	return validateSpec(module, spec)
 }
 
 // validateSpec applies the registration rules.

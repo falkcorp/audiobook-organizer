@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-098-echo-which-filters-the-server-actually-applied-i.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: a377dabf-43d4-4686-b0c1-e41f497d72ca -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-098 — Echo which filters the server actually applied in the /audiobooks list response (TODO.md L7736)
 

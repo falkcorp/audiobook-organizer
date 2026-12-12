@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-07-mui-upgrade-path.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: ed313f54-6818-4e26-b6ea-282b5cc2156e -->
-<!-- last-edited: 2026-08-07 -->
 
 # MUI 5.14 → 9.x Upgrade Path Evaluation
 

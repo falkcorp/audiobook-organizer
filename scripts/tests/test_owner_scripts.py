@@ -1,7 +1,5 @@
 # file: scripts/tests/test_owner_scripts.py
-# version: 0.1.0
 # guid: 4f8b2d17-6a93-4c50-b1e8-d07a5c39e6f2
-# last-edited: 2026-11-22
 
 """Tests for the owner's scripts in deploy/owner/ (R2 runbook: P6 and Step 0).
 
@@ -2010,8 +2008,7 @@ class Hygiene(unittest.TestCase):
             lines = text_.splitlines()
             self.assertEqual(lines[0], "#!/usr/bin/env bash", name)
             self.assertTrue(lines[1].startswith(f"# file: deploy/owner/{name}"), name)
-            self.assertRegex(lines[2], r"^# version: \d+\.\d+\.\d+$", name)
-            self.assertRegex(lines[3], r"^# guid: [0-9a-f-]{36}$", name)
+            self.assertRegex(lines[2], r"^# guid: [0-9a-f-]{36}$", name)
             self.assertIn("set -euo pipefail", text_, name)
             self.assertTrue(os.access(path, os.X_OK), name)
             self.assertNotIn("sudo -S", text_, name)

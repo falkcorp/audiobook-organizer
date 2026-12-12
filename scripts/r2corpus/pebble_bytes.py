@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/pebble_bytes.py
-# version: 1.1.0
 # guid: 6b0f3c57-2a7e-4d8e-9f41-c3a5e0d7b912
-# last-edited: 2026-11-10
 """The plaintext bytes of the corpus' store files, for the leak scan (F2-12).
 
 A raw byte scan of the store directory misses what the stores compress or split:

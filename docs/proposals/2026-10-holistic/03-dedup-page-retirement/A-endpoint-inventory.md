@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/03-dedup-page-retirement/A-endpoint-inventory.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 5e2c7a90-1d4b-4f63-a8e7-c03b9d6f1a24 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix A: endpoint inventory of the old /dedup page
 

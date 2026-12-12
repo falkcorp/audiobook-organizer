@@ -1,7 +1,5 @@
 # file: internal/server/testdata/write_op_modes.golden
-# version: 1.27.9
 # guid: 656b77a9-3e50-456c-9945-dbbebbd7e041
-# last-edited: 2026-12-07
 #
 # What `{}` does for every registered operation that can write (declares
 # library.write, files.write or db.migrate, declares the resources it writes

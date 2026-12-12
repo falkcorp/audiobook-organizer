@@ -1,7 +1,5 @@
 // file: web/src/stores/useReviewStore.ts
-// version: 1.4.1
 // guid: 1e9d4c72-8a36-4f50-b1c7-3d2e6a9b7c81
-// last-edited: 2026-12-06
 
 import { create } from 'zustand';
 import * as api from '../services/api';

@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/records.go
-// version: 1.0.1
 // guid: e8ee65f7-200a-40bf-8fad-a457eed5916a
-// last-edited: 2026-11-10
 
 package storagemigrate
 

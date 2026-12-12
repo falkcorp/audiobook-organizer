@@ -1,7 +1,5 @@
 // file: internal/organizer/organize_standdown_test.go
-// version: 1.0.2
 // guid: 2e9c4a70-5d18-4b63-8f07-c1a6e3d9b254
-// last-edited: 2026-12-12
 
 package organizer
 

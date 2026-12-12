@@ -1,7 +1,5 @@
 // file: internal/dedup/llm_review_hooks_test.go
-// version: 1.1.2
 // guid: 8c4e2a17-5b93-4d06-9e1f-a3d7c0b64f52
-// last-edited: 2026-11-09
 
 package dedup
 

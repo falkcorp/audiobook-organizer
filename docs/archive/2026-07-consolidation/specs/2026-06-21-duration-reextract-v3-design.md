@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-06-21-duration-reextract-v3-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7f3a9c21-4e85-4b0d-9a2c-6d18f5e3b740 -->
-<!-- last-edited: 2026-06-21 -->
 
 # duration-reextract v3 — fingerprint-duration-first backfill
 

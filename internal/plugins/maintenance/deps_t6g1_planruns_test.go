@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps_t6g1_planruns_test.go
-// version: 0.1.0
 // guid: 3e8b1c54-9a27-4d60-b5f3-7c04e1a92d68
-// last-edited: 2026-11-28
 
 package maintenance
 

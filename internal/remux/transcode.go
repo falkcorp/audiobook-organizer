@@ -1,7 +1,5 @@
 // file: internal/remux/transcode.go
-// version: 1.10.3
 // guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
-// last-edited: 2026-12-07
 
 package remux
 
@@ -20,9 +18,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnosis"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
@@ -172,7 +170,7 @@ func (t *Transcoder) TranscodeMalformedFiles(ctx context.Context, progress func(
 		return nil
 	}
 
-	root := config.Snapshot().RootDir
+	root := libroot.Dir()
 	if root == "" {
 		return fmt.Errorf("TranscodeMalformedFiles: RootDir not configured")
 	}

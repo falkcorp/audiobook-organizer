@@ -1,7 +1,5 @@
 // file: internal/plugins/itunes/position_sync.go
-// version: 2.0.0
 // guid: f6a7b8c9-d0e1-2345-fghi-456789012345
-// last-edited: 2026-12-06
 
 package itunes
 

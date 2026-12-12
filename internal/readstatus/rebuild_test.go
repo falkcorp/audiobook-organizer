@@ -1,7 +1,5 @@
 // file: internal/readstatus/rebuild_test.go
-// version: 1.2.2
 // guid: 8b2d6f4a-3c19-4e57-a6d0-f1e9c7b5a382
-// last-edited: 2026-11-09
 
 package readstatus
 

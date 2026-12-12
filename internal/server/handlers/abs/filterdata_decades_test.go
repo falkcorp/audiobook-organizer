@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/filterdata_decades_test.go
-// version: 1.0.1
 // guid: a4d3fc3f-08e0-4bfb-bf42-7081bb8235eb
-// last-edited: 2026-11-09
 
 package abs_test
 

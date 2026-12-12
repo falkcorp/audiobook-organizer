@@ -1,7 +1,5 @@
 // file: internal/metabatch/upgrade_applycap_test.go
-// version: 1.1.3
 // guid: 2c9d5e71-8f4b-4a3e-b6d0-7e1c3a5f9d24
-// last-edited: 2026-12-12
 
 package metabatch
 

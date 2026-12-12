@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-01-stranded-downloads-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 5d3e9b17-2c8a-4f61-9e04-7b1a6c2d8f35 -->
-<!-- last-edited: 2026-12-01 -->
 
 # Finished downloads that never reached the library can now be found and reviewed
 

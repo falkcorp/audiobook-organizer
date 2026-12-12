@@ -1,7 +1,5 @@
 // file: internal/backup/codec.go
-// version: 1.1.2
 // guid: 3b7c41d8-6e52-4a19-9f03-c8d5a2e71b64
-// last-edited: 2026-12-12
 
 package backup
 

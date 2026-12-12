@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/run_gates.py
-# version: 1.3.0
 # guid: a3c8e517-4b2d-4f90-8d16-7e5b9c0a2f43
-# last-edited: 2026-11-05
 """Run the CI gates listed in ci/gates.txt, or lower their baselines.
 
 One manifest (ci/gates.txt) names every gate once (07-G4, owner decision D47).

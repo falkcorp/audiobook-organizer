@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/regroup_apply.go
-// version: 1.20.5
 // guid: e2a7c9d4-1f68-4b03-9c5e-7a0d3f814b62
-// last-edited: 2026-12-12
 
 // Package maintenance — the APPLY path for the regroup review queue (PR-B2).
 //
@@ -86,8 +84,8 @@ import (
 	ulid "github.com/oklog/ulid/v2"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
@@ -503,7 +501,7 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 		// will have (versionprimary.GuardPlanned, and GuardPlannedCrown for a
 		// held group's fallback crown), so a refusal fails the item with
 		// nothing linked and no flag written.
-		rootDir := config.Snapshot().RootDir
+		rootDir := libroot.Dir()
 		mayWrite := itunesguard.MayWrite(store, target)
 		afterLink := make([]database.Book, 0, len(current)+len(books))
 		inHold := make(map[string]bool, len(books))

@@ -1,7 +1,5 @@
 // file: internal/metafetch/file_pipeline.go
-// version: 2.2.5
 // guid: b2c3d4e5-f6a7-8901-bcde-f01234567890
-// last-edited: 2026-11-09
 
 // The metadata-apply rename path, expressed entirely in terms of
 // internal/organizer.
@@ -31,6 +29,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 )
@@ -79,7 +78,7 @@ func RenameFiles(entries []FileRenameEntry, policy *CollisionPolicy) (*RenameRes
 // book succeeds or fails depending on which button pressed it.
 func applyCollisionPolicy(store organizer.CollisionStore, bookID string) *CollisionPolicy {
 	return &CollisionPolicy{
-		RootDir: config.AppConfig.RootDir,
+		RootDir: libroot.Dir(),
 		BookID:  bookID,
 		Store:   store,
 	}

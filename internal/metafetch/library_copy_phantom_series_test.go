@@ -1,7 +1,5 @@
 // file: internal/metafetch/library_copy_phantom_series_test.go
-// version: 1.0.0
 // guid: 6b1e9d34-2c70-4a85-9f13-e47a0c58d296
-// last-edited: 2026-11-18
 
 package metafetch
 

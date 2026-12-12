@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server/TASK-133-regression-test-soft-deleting-an-indexed-book-mu.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 58b0da5e-dfe6-4454-bc1b-db42a1ef8b6e -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-133 — Regression test: soft-deleting an indexed book must be unsearchable without a boot reconcile (TODO.md L4334)
 

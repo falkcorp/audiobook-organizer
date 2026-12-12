@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_folder_dups_test.go
-// version: 1.0.1
 // guid: 7b16b9f0-cdcf-4018-bd7a-f293247a9a91
-// last-edited: 2026-11-09
 
 package store
 

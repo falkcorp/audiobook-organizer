@@ -1,7 +1,5 @@
 // file: core/outbox/crash_test.go
-// version: 1.0.1
 // guid: b4f7a8d1-2c6a-4f0e-9f35-1a3e5c7d9b21
-// last-edited: 2026-11-12
 
 package outbox_test
 

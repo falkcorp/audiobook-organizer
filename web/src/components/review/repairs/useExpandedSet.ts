@@ -1,7 +1,5 @@
 // file: web/src/components/review/repairs/useExpandedSet.ts
-// version: 1.0.0
 // guid: b2f39555-7ee9-48a7-870f-f419e8d82113
-// last-edited: 2026-10-08
 
 import { useCallback, useState } from 'react';
 

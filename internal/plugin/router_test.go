@@ -1,5 +1,4 @@
 // file: internal/plugin/router_test.go
-// version: 1.0.0
 
 package plugin
 

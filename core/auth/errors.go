@@ -1,7 +1,5 @@
 // file: core/auth/errors.go
-// version: 1.2.0
 // guid: d92e3ae8-8bef-47eb-a6ac-a221aa99fd21
-// last-edited: 2026-11-19
 
 package auth
 

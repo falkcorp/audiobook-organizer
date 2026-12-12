@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/kinds_embedding_head_test.go
-// version: 1.0.0
 // guid: 7054ea0d-62ea-4572-ac14-5317559dfa29
-// last-edited: 2026-12-07
 
 package dedup
 

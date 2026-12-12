@@ -1,7 +1,5 @@
 // file: internal/server/deluge_discovery_skip_test.go
-// version: 1.1.2
 // guid: 3e7b9d05-8c21-4a6f-b0d4-5f92e1c6a738
-// last-edited: 2026-12-12
 
 package server
 

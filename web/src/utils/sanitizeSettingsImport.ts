@@ -1,7 +1,5 @@
 // file: web/src/utils/sanitizeSettingsImport.ts
-// version: 1.11.0
 // guid: 3f6b1c2e-8d4a-4e7f-9a51-c2d0b7e4f813
-// last-edited: 2026-11-19
 
 import type * as api from '../services/api';
 

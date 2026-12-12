@@ -1,7 +1,5 @@
 // file: internal/dedup/collectors_composite_test.go
-// version: 1.0.4
 // guid: c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f
-// last-edited: 2026-11-09
 
 package dedup
 

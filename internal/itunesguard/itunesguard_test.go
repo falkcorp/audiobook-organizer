@@ -1,7 +1,5 @@
 // file: internal/itunesguard/itunesguard_test.go
-// version: 1.1.1
 // guid: ccf32e01-0cfc-4d6c-bc5b-fb300898a243
-// last-edited: 2026-11-09
 
 package itunesguard
 

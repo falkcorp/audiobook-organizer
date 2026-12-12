@@ -1,7 +1,5 @@
 <!-- file: docs/plans/storage-efficiency/TASK-A4.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: e67a43a5-ec7c-49e3-a081-4ebc3c9bdab7 -->
-<!-- last-edited: 2026-10-04 -->
 
 # TASK-A4: `storage_format` stamp, open/init split, pinned Pebble format, `make rollback` guard
 

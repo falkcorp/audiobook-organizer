@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/series_phantom_repair_head_test.go
-// version: 1.0.0
 // guid: 3146e9e5-4735-4bf8-8dc8-a4378e10841d
-// last-edited: 2026-12-07
 
 package maintenance
 

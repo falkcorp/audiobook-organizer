@@ -1,7 +1,5 @@
 // file: internal/transcribe/prod_replay_test.go
-// version: 1.0.0
 // guid: c276ccd4-24a9-4c19-a4a9-363ec01649e8
-// last-edited: 2026-08-07
 
 package transcribe
 

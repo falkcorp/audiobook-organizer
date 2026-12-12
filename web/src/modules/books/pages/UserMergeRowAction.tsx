@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/UserMergeRowAction.tsx
-// version: 0.1.0
 // guid: ec19fe5c-e59a-4d07-959a-8499b745953a
-// last-edited: 2026-11-21
 
 // F9-04 slice 4: books' "Merge into…" row action on the Users page (07 §7.11 userPageExtensions).
 // Merging moves listening data, so the button, who may be merged and who may survive are books'

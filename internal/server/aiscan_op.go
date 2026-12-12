@@ -1,7 +1,5 @@
 // file: internal/server/aiscan_op.go
-// version: 1.5.1
 // guid: 4f7a2c91-8d63-4e05-b1a7-9c3e5d80f624
-// last-edited: 2026-12-07
 
 // aiscan_op registers the ai.author-scan OperationDef. Before 2026-08-22 the
 // multi-pass AI author dedup pipeline was the last subsystem with no

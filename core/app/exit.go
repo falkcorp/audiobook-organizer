@@ -1,7 +1,5 @@
 // file: core/app/exit.go
-// version: 0.1.0
 // guid: 9a4e1d70-2c85-4f36-8b17-d03e5c7a6b21
-// last-edited: 2026-11-21
 
 package app
 

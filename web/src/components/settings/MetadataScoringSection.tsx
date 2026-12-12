@@ -1,7 +1,5 @@
 // file: web/src/components/settings/MetadataScoringSection.tsx
-// version: 1.3.0
 // guid: c3d4e5f6-a7b8-9012-cdef-123456789012
-// last-edited: 2026-10-10
 
 import {
   Box,

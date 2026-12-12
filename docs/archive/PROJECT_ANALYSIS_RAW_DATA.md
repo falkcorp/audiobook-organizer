@@ -1,7 +1,5 @@
 <!-- file: PROJECT_ANALYSIS_RAW_DATA.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890 -->
-<!-- last-edited: 2026-01-22 -->
 
 # Project Analysis - Raw Data
 

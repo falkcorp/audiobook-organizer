@@ -1,7 +1,5 @@
 // file: core/archtest/bindruns.go
-// version: 0.1.0
 // guid: 6d2f8b14-3a95-4e07-8c61-b09e4d7a1c52
-// last-edited: 2026-11-28
 
 package archtest
 

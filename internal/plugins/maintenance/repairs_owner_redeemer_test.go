@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repairs_owner_redeemer_test.go
-// version: 1.0.1
 // guid: 5b0d83e6-4c19-47aa-9f52-e1a7c60d3b84
-// last-edited: 2026-11-09
 
 package maintenance
 

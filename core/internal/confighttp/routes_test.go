@@ -1,7 +1,5 @@
 // file: core/internal/confighttp/routes_test.go
-// version: 1.0.1
 // guid: 6f580d63-302c-489d-b44a-681a95e044f6
-// last-edited: 2026-11-11
 
 package confighttp
 

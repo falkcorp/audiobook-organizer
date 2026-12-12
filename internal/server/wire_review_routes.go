@@ -1,7 +1,5 @@
 // file: internal/server/wire_review_routes.go
-// version: 1.3.0
 // guid: 5c8e1a37-9b24-4f60-83d1-7e2a9c4b6f18
-// last-edited: 2026-10-18
 
 package server
 

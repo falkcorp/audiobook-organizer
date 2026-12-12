@@ -1,7 +1,5 @@
 # file: .github/codeql/codeql-config.yml
-# version: 2.0.0
 # guid: c446d899-a3a4-440d-9031-c932f11f1603
-# last-edited: 2026-12-05
 
 name: audiobook-organizer-codeql-config
 

@@ -1,7 +1,5 @@
 // file: core/storage/checkpoint_sweep_unix.go
-// version: 1.0.1
 // guid: 0e4b8d21-7c3a-4f59-b6e2-91a7d5c0f348
-// last-edited: 2026-11-09
 
 //go:build unix
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-03-merge-follow-hook.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 107a1324-ae34-4087-8405-2290a6fe7bb8 -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-03 — Merge-follow hook: sync identity + progress survive a dedup merge (ABS-SYNC-ID-3)
 

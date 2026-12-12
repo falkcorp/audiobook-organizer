@@ -1,7 +1,5 @@
 // file: core/secrets/store_test.go
-// version: 1.0.2
 // guid: 45016034-b979-435e-b52a-6ddb35c3501c
-// last-edited: 2026-11-19
 
 package secrets
 

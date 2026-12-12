@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/index.ts
-// version: 0.1.0
 // guid: 9b4e1f27-6c03-4a58-8d92-e0a7c5b3f146
-// last-edited: 2026-11-20
 
 // @mediacore/shell: createShell, defineModule and the hooks module code uses
 // (07 §7.4.2). /testing and /vite are separate entry points.

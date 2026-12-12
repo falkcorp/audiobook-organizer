@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: ac814b83-acb8-4935-b396-dacbfd889ef1 -->
-<!-- last-edited: 2026-07-03 -->
 
 # Workstream — Consultancy roadmap (2026-07-02 evaluation)
 

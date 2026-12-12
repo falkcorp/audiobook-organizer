@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/docs/TASK-182-record-the-docs-system-vs-top-level-architecture.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: c35fabc3-7213-4f5f-9abe-92f71bd1a40e -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-182 — Record the docs/system vs top-level architecture classification decision in the docs inventory (TODO.md L101)
 

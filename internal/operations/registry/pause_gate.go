@@ -1,7 +1,5 @@
 // file: internal/operations/registry/pause_gate.go
-// version: 1.0.1
 // guid: 5e81c3f7-92a4-4d16-8b0e-6c7f2a91d340
-// last-edited: 2026-12-06
 
 package registry
 

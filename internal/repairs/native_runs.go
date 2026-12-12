@@ -1,7 +1,5 @@
 // file: internal/repairs/native_runs.go
-// version: 1.0.1
 // guid: 9d2f4b6a-7c31-4e85-b0a9-3f6e1d8c5a27
-// last-edited: 2026-12-06
 
 package repairs
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/run-mutation.sh
-# version: 1.0.0
 # guid: 2a7c9e14-8b05-4d63-9f27-1e4a6b03d85f
-# last-edited: 2026-08-16
 #
 # Runs gremlins mutation testing inside a disk budget it cannot escape.
 #

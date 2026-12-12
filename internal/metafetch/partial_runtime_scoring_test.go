@@ -1,7 +1,5 @@
 // file: internal/metafetch/partial_runtime_scoring_test.go
-// version: 1.2.7
 // guid: 3d0c8a52-6b1e-4f87-9a4d-5e2f7c1b8d93
-// last-edited: 2026-11-16
 
 package metafetch
 

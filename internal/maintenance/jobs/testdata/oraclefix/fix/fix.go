@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/testdata/oraclefix/fix/fix.go
-// version: 1.8.0
 // guid: 164bc002-83bc-4523-bed7-b8bfebfc2c9a
-// last-edited: 2026-11-19
 
 // Package fix holds the shapes of code the write-set oracle has to follow. Each
 // exported function is a root the oracle's tests start a walk from; the store

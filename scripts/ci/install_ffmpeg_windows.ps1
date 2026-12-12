@@ -1,7 +1,5 @@
 # file: scripts/ci/install_ffmpeg_windows.ps1
-# version: 1.0.0
 # guid: B253287E-60CF-436F-9565-39DEB24A344C
-# last-edited: 2026-11-18
 #
 # Bounded, retrying ffmpeg + ffprobe install for the Windows CI runner.
 #

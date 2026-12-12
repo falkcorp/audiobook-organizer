@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-04-docker-image-job-embed-check.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 4ec57f2c-fd43-44f4-ac1f-57531f066721 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-04 — docker-image PR job, both Dockerfiles copying core/go.mod and core/go.sum, .dockerignore lines, and the embed-context check
 

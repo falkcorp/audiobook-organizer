@@ -1,7 +1,5 @@
 # file: scripts/tests/test_gen_r2_shaped_store.py
-# version: 0.2.1
 # guid: b3e60d92-7a4f-4c18-8d25-9f1c0e7a3b64
-# last-edited: 2026-12-07
 """Tests for the R2-shaped scale gate: the driver, the job's script and its triggers.
 
 Covers scripts/r2corpus/gen_r2_shaped_store.py (the fixture check, the skipped-family

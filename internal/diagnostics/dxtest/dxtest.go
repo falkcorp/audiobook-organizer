@@ -1,7 +1,5 @@
 // file: internal/diagnostics/dxtest/dxtest.go
-// version: 1.0.0
 // guid: 0b7d4e19-c2a6-4f38-9e51-6a8f13d72c40
-// last-edited: 2026-12-09
 
 // Package dxtest builds real diagnostics bundles over books' sections for
 // tests: core's own exporter (mediacore/health/diagnostics) writes the zip, so

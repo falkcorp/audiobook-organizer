@@ -1,7 +1,5 @@
 // file: core/library/owner.go
-// version: 0.1.0
 // guid: ba98612f-569c-475e-b1b7-60715c96ebf0
-// last-edited: 2026-11-22
 
 package library
 

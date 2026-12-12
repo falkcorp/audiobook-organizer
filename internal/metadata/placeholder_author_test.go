@@ -1,7 +1,5 @@
 // file: internal/metadata/placeholder_author_test.go
-// version: 1.2.0
 // guid: 6b0d24e9-8f13-4a57-b2c6-0d94e1738ac5
-// last-edited: 2026-09-01
 
 package metadata
 

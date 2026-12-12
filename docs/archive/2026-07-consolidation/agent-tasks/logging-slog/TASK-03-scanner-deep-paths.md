@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/logging-slog/TASK-03-scanner-deep-paths.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c18a2171-aa93-4d28-81c0-a85828daac5e -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-03 — Wire logging.Info(ctx) into scanner deep paths (SLOG-W13c)
 

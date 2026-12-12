@@ -1,7 +1,5 @@
 // file: internal/server/handlers/system/handler_file_intro_stats_test.go
-// version: 1.0.3
 // guid: c58e1f07-3a94-4d62-b0e7-94f2d6a8b315
-// last-edited: 2026-12-12
 
 package system_test
 

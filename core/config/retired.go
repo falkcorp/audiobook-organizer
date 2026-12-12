@@ -1,7 +1,5 @@
 // file: core/config/retired.go
-// version: 1.0.3
 // guid: 4a1fd550-2ff7-4d1a-bd04-56e8285dd1f9
-// last-edited: 2026-12-12
 
 package config
 

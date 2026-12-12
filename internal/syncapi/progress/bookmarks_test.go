@@ -1,7 +1,5 @@
 // file: internal/syncapi/progress/bookmarks_test.go
-// version: 1.0.0
 // guid: 57379a49-1562-45d1-94bb-6ca07373721c
-// last-edited: 2026-07-30
 
 package progress
 

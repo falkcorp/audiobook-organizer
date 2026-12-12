@@ -1,7 +1,5 @@
 // file: internal/outcomes/sanitize.go
-// version: 1.0.0
 // guid: 6a2f8d14-b093-4c7e-85d1-3e9c0f7a5b68
-// last-edited: 2026-11-29
 
 package outcomes
 

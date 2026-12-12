@@ -1,7 +1,5 @@
 // file: web/src/pages/Users.signInRequired.test.tsx
-// version: 0.1.0
 // guid: e6dd1c1b-52f2-4ce5-8cc8-4f30d7012c22
-// last-edited: 2026-11-22
 
 // ABO's Users binding reads the books auth setting (authEnabled === false) and hands it to the
 // shell page as authDisabled (SEC5-8).

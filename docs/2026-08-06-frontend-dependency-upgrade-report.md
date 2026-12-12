@@ -1,7 +1,5 @@
 <!-- file: docs/2026-08-06-frontend-dependency-upgrade-report.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5e91cf03-7b24-4a86-9e15-0d38c7a24b19 -->
-<!-- last-edited: 2026-08-06 -->
 
 # Frontend dependency upgrade report
 

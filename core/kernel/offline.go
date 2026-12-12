@@ -1,7 +1,5 @@
 // file: core/kernel/offline.go
-// version: 1.1.1
 // guid: 299eb4da-a345-4039-9962-8ce819af3f0f
-// last-edited: 2026-11-18
 
 package kernel
 

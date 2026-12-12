@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_versions_swap_hold_test.go
-// version: 1.0.2
 // guid: e27b94c1-3d58-4a60-b9f2-1c8d05a7e346
-// last-edited: 2026-11-09
 
 package maintenance
 

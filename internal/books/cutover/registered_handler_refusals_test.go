@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_handler_refusals_test.go
-// version: 0.3.0
 // guid: 367f1bc9-e2c5-4b4b-9d43-74449ae1bd55
-// last-edited: 2026-12-06
 
 package cutover_test
 

@@ -1,7 +1,5 @@
 // file: core/config/flagset.go
-// version: 1.0.0
 // guid: f5cb2a90-98dc-4823-92ae-1aa47a9bd841
-// last-edited: 2026-11-10
 
 package config
 

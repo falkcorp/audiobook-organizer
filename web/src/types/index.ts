@@ -1,7 +1,5 @@
 // file: web/src/types/index.ts
-// version: 1.24.1
 // guid: 0d1e2f3a-4b5c-6d7e-8f9a-0b1c2d3e4f5a
-// last-edited: 2026-12-12
 
 // Audiobook (Book) type
 export interface Audiobook {

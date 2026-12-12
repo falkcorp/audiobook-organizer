@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-09-the-server-that-forgot-where-it-lived-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4e18a5d7-92c3-4b60-8f1a-d735c096be24 -->
-<!-- last-edited: 2026-09-09 -->
 
 # The server that forgot where it lived
 

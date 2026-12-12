@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-hardening/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 90c14f61-0651-48a6-9377-9adad3e37b25 -->
-<!-- last-edited: 2026-07-01 -->
 
 # Workstream — Dedup hardening
 

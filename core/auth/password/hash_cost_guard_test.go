@@ -1,7 +1,5 @@
 // file: core/auth/password/hash_cost_guard_test.go
-// version: 3.0.0
 // guid: 6e0b7d24-91c3-4f8a-b5d6-3a28c4f1e907
-// last-edited: 2026-11-10
 
 package password
 

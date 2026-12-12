@@ -1,7 +1,5 @@
 // file: internal/books/store/dirty_folders_bookfile_test.go
-// version: 1.0.0
 // guid: 6e0b2d94-1f37-4a85-9c6d-3b7a8e415f20
-// last-edited: 2026-12-03
 
 package store
 

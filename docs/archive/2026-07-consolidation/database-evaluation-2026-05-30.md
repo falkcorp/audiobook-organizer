@@ -1,7 +1,5 @@
 <!-- file: docs/database-evaluation-2026-05-30.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a0c9e2d4-3f15-4a83-9c4b-8e7a6d5f4b22 -->
-<!-- last-edited: 2026-05-30 -->
 
 # Database Evaluation — Pebble & Beyond
 

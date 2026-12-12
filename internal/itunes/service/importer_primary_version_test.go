@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer_primary_version_test.go
-// version: 1.1.1
 // guid: bdb97ea5-c7e2-4797-aec0-a58b225d5fdb
-// last-edited: 2026-11-09
 
 // Regression test for the version-group primary defect fixed 2026-08-13.
 //

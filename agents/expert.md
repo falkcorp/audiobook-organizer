@@ -4,9 +4,7 @@ description: General-purpose repo expert for the audiobook-organizer codebase. A
 ---
 
 <!-- file: agents/expert.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 5c8e1a73-4d2b-4f96-a1c7-8e0d3b6f2a94 -->
-<!-- last-edited: 2026-10-03 -->
 
 # Audiobook Organizer — Repo Expert
 

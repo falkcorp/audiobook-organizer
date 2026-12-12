@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/kinds_shims_test.go
-// version: 1.0.0
 // guid: 9a05df3d-aa09-43da-bd2e-e29f83a8d82b
-// last-edited: 2026-11-19
 
 // Test-only shims: helpers the tests call that no production path does (the
 // HEAD shell and the native kind both go through the *Via functions).

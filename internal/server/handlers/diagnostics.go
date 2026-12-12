@@ -1,7 +1,5 @@
 // file: internal/server/handlers/diagnostics.go
-// version: 1.32.1
 // guid: 14e70c44-73ca-456a-bc67-8dc6ba6e5736
-// last-edited: 2026-12-07
 
 // DiagnosticsHandler hosts the diagnostics HTTP endpoints extracted from the
 // server package: ZIP export start/download, AI batch submit + results, applying
@@ -33,6 +31,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
@@ -1057,7 +1056,7 @@ func handOffDeletedPrimary(store versionprimary.EnsureStore, b *database.Book) {
 	}
 	gid := *b.VersionGroupID
 	if _, err := versionprimary.EnsureSinglePrimary(context.Background(), store, gid,
-		versionprimary.Env{RootDir: config.AppConfig.RootDir}); err != nil {
+		versionprimary.Env{RootDir: libroot.Dir()}); err != nil {
 		diagnosticsLog.Warn("diagnostics: primary hand-off in version group %s after deleting %s failed: %v",
 			logger.SanitizeLogValue(gid), logger.SanitizeLogValue(b.ID), err)
 	}

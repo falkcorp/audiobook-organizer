@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/transcribe_stats_accum_flush_test.go
-// version: 1.0.0
 // guid: 8e41c7d2-6b09-4a35-9c1f-d27a5e03b918
-// last-edited: 2026-11-15
 
 package maintenance
 

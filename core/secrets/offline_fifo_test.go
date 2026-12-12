@@ -1,7 +1,5 @@
 // file: core/secrets/offline_fifo_test.go
-// version: 1.0.0
 // guid: 06c1c515-64cd-413b-af1b-e3a85acae94f
-// last-edited: 2026-11-10
 
 //go:build unix
 

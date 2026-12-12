@@ -1,7 +1,5 @@
 // file: web/src/hooks/useLibraryScrollKeeper.ts
-// version: 1.0.0
 // guid: 4b8e2f61-9c37-4d05-a1e8-6f3c0b7d2a94
-// last-edited: 2026-09-27
 
 import { useEffect, useRef } from 'react';
 

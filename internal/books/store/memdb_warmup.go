@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_warmup.go
-// version: 1.10.3
 // guid: a1b2c3d4-mema-aaaa-aaaa-000000000004
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: web/src/pages/Login.setup.test.tsx
-// version: 0.1.0
 // guid: 8d9a186e-b970-4941-b743-332b1b862b2e
-// last-edited: 2026-11-22
 
 // First-run setup from the sign-in page (F4-08 B10sq, G3): setup mode has the bootstrap-token
 // field core needs from a machine other than the host, sends it, and names the two refusals

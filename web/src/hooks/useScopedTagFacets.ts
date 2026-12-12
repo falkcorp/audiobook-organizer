@@ -1,7 +1,5 @@
 // file: web/src/hooks/useScopedTagFacets.ts
-// version: 1.0.0
 // guid: 4f7b2d9e-6c1a-4e83-9b05-d2a8e6c3f714
-// last-edited: 2026-10-06
 
 import { useEffect, useMemo, useState } from 'react';
 import * as api from '../services/api';

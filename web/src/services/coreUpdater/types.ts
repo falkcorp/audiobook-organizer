@@ -1,7 +1,5 @@
 // file: web/src/services/coreUpdater/types.ts
-// version: 0.1.0
 // guid: fcbf7dd7-bffd-4943-9e14-be1d472aaf51
-// last-edited: 2026-11-20
 
 // Types of the core updater client: the wire shapes of GET/POST /api/core/v1/updater*
 // (05-updater 5U.10) and the errors the client raises.

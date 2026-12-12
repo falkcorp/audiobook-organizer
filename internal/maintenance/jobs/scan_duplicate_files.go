@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/scan_duplicate_files.go
-// version: 1.4.0
 // guid: a1000016-0000-0000-0000-000000000016
-// last-edited: 2026-08-17
 
 package jobs
 

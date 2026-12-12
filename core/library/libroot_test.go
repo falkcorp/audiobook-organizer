@@ -1,7 +1,5 @@
 // file: core/library/libroot_test.go
-// version: 1.9.1
 // guid: 8e1c5a73-d2b4-4f69-a0e8-3b7f9d1c6a25
-// last-edited: 2026-11-19
 
 package library
 

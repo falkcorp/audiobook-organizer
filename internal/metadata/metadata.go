@@ -1,7 +1,5 @@
 // file: internal/metadata/metadata.go
-// version: 1.35.1
 // guid: 9d0e1f2a-3b4c-5d6e-7f8a-9b0c1d2e3f4a
-// last-edited: 2026-10-12
 
 package metadata
 
@@ -16,7 +14,7 @@ import (
 
 	"github.com/dhowden/tag"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
@@ -933,7 +931,7 @@ func ExtractCoverArt(filePath string) (string, error) {
 	// Content-addressed and written atomically by the same helper folder
 	// covers use (StoreCoverImage), so two books sharing one embedded image
 	// share one file and a concurrent extract never leaves a partial one.
-	coverPath, err := StoreCoverImage(config.AppConfig.RootDir, CoverImage{Data: pic.Data, Ext: ext, MIMEType: pic.MIMEType})
+	coverPath, err := StoreCoverImage(libroot.Dir(), CoverImage{Data: pic.Data, Ext: ext, MIMEType: pic.MIMEType})
 	if err != nil {
 		return "", err
 	}

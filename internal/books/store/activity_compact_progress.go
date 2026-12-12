@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_compact_progress.go
-// version: 2.0.2
 // guid: 7f3e9a21-5c4d-4b8e-9d1f-2a6b8c0e4d73
-// last-edited: 2026-11-09
 
 package store
 

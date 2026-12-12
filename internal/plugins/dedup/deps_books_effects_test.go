@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/deps_books_effects_test.go
-// version: 0.1.0
 // guid: d1e6a3b8-2f47-4c90-8b15-7a0c9e4d5f23
-// last-edited: 2026-11-28
 
 package dedup
 

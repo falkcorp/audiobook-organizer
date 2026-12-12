@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/web/TASK-368-react-router-ghsa-qwww-vcr4-c8h2-accepted-not-re.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e9b37c4b-0970-5904-adc7-9aacc5fbaf14 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-368 — react-router GHSA-qwww-vcr4-c8h2 — accepted, not reachable, do not re-litigate (TODO.md:15004)
 

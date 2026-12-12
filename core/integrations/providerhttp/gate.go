@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/gate.go
-// version: 1.2.1
 // guid: ec0c1bf4-fb0b-44a4-ac17-f2ca02f02f83
-// last-edited: 2026-12-12
 
 package providerhttp
 

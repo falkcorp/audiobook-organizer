@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/own_folder_duration_test.go
-// version: 2.0.2
 // guid: 351283f9-d5b7-4792-be3b-be7929a7d86a
-// last-edited: 2026-11-09
 
 package abs_test
 

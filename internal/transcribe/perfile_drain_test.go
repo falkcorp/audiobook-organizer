@@ -1,7 +1,5 @@
 // file: internal/transcribe/perfile_drain_test.go
-// version: 1.2.0
 // guid: a01da1c0-24b7-41ef-bbc4-8a0ed7b9025f
-// last-edited: 2026-09-19
 
 package transcribe
 

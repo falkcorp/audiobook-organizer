@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/frameSlots.equivalence.test.tsx
-// version: 0.1.0
 // guid: c4a7e1d9-5b32-4f86-a0c3-9e8d2b6f1a47
-// last-edited: 2026-11-21
 
 // F9-02: the top bar and the main layout render and behave the same before and
 // after their audiobook imports are cut into slots. Expected values are written

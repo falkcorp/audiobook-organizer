@@ -1,7 +1,5 @@
 // file: internal/activity/user_attr_test.go
-// version: 0.1.0
 // guid: 7b3e91c2-4d58-4f0a-a6c1-0e9d2f84b573
-// last-edited: 2026-11-28
 
 package activity
 

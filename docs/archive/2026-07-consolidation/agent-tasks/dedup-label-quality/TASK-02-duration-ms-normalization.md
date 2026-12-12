@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-label-quality/TASK-02-duration-ms-normalization.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: cc7f15f6-17e3-4183-9675-6cd0a4b1b4b7 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-02 — Duration ms/sec normalization at the mining boundary (write-boundary repair VERIFIED, not re-added) (INIT-1 T2)
 

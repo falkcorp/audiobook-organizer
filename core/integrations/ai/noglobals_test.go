@@ -1,7 +1,5 @@
 // file: core/integrations/ai/noglobals_test.go
-// version: 1.0.0
 // guid: c1d7f3a8-4e92-4b60-9a15-8f2e6b0d3c47
-// last-edited: 2026-11-12
 
 package ai_test
 

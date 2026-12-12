@@ -1,7 +1,5 @@
 // file: web/src/lib/__tests__/reviewPayload.test.ts
-// version: 1.1.0
 // guid: 6a1d8f30-4b52-4e97-9c08-1f7b2e6d3a45
-// last-edited: 2026-08-06
 
 import { describe, it, expect } from 'vitest';
 import {

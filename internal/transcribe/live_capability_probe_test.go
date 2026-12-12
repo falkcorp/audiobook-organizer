@@ -1,7 +1,5 @@
 // file: internal/transcribe/live_capability_probe_test.go
-// version: 1.0.0
 // guid: 5e9d1a34-72c6-4f80-b3e1-6a48f9c07d25
-// last-edited: 2026-08-31
 
 package transcribe
 

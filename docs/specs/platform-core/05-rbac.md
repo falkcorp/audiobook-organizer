@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-rbac.md -->
-<!-- version: 1.13.13 -->
 <!-- guid: c07c6c34-fabe-451c-ae99-262b2c83232f -->
-<!-- last-edited: 2026-12-12 -->
 
 # 05 — Authorization (`core/rbac`) and audit (`core/audit`)
 

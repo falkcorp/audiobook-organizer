@@ -1,7 +1,5 @@
 // file: core/outbox/operators_test.go
-// version: 1.0.4
 // guid: 79b776b8-4d28-4cfd-addc-c1ac58312a45
-// last-edited: 2026-11-19
 
 package outbox_test
 

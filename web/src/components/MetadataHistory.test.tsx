@@ -1,7 +1,5 @@
 // file: web/src/components/MetadataHistory.test.tsx
-// version: 1.1.0
 // guid: e539214d-79fe-4fb5-b93b-36d9f7076346
-// last-edited: 2026-10-04
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

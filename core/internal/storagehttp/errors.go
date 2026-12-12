@@ -1,7 +1,5 @@
 // file: core/internal/storagehttp/errors.go
-// version: 1.0.1
 // guid: f79b3917-b15b-4227-afd0-b62c9c801761
-// last-edited: 2026-11-11
 
 package storagehttp
 

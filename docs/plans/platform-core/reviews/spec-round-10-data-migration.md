@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-10-data-migration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: bdb6d8c7-0bce-482b-a387-aaf28592074f -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 10: DATA, STORAGE AND MIGRATION (`DATA10-*`)
 

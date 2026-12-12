@@ -1,7 +1,5 @@
 // file: internal/books/store/scan_fail_key.go
-// version: 1.0.1
 // guid: 15ada085-52cc-469c-8c7b-ceb7e0ea395e
-// last-edited: 2026-11-09
 
 package store
 

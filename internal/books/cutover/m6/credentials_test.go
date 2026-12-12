@@ -1,5 +1,4 @@
 // file: internal/books/cutover/m6/credentials_test.go
-// version: 1.0.0
 // guid: 0e8f4a62-b7d1-4c35-9a06-5d2c18e7f349
 
 package m6_test

@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/kinds_shims_test.go
-// version: 1.0.1
 // guid: d98865a0-3440-40fc-8a64-56749cb0dfdb
-// last-edited: 2026-12-06
 
 // Test-only shims. The HEAD-named methods below used to be the production path;
 // F5-05 moved the work into the *Via/*Core functions both the HEAD shell and the

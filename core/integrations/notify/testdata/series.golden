@@ -1,7 +1,5 @@
 # file: core/integrations/notify/testdata/series.golden
-# version: 1.0.0
 # guid: 9d3a6f12-7b84-4c05-a1e9-52f8c0d7b346
-# last-edited: 2026-11-13
 #
 # The mediacore.notify scope's series (05-notify section 7, 05-metrics section
 # 6 item 5): family<TAB>type<TAB>labels, checked by metricstest.AssertSeries in

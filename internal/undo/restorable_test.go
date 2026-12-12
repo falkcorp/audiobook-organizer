@@ -1,7 +1,5 @@
 // file: internal/undo/restorable_test.go
-// version: 1.9.0
 // guid: b83d2f5e-1a64-4c09-8e7d-5f0a9c2b6e14
-// last-edited: 2026-12-03
 
 package undo
 

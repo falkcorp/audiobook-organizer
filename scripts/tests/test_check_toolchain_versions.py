@@ -1,7 +1,5 @@
 # file: scripts/tests/test_check_toolchain_versions.py
-# version: 1.5.1
 # guid: 741ea392-1f28-423c-ae7a-45e56620c26c
-# last-edited: 2026-11-07
 """Tests for scripts/check_toolchain_versions.py (CI-04, CI-03).
 
 The inline shell check this replaced truncated go.mod to major.minor, read only

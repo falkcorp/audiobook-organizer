@@ -1,7 +1,5 @@
 // file: internal/config/facade.go
-// version: 1.3.0
 // guid: 4d1f6a0e-7b52-4c39-9e8a-2a6c0b5d7e13
-// last-edited: 2026-11-19
 
 package config
 

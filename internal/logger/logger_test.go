@@ -1,7 +1,5 @@
 // file: internal/logger/logger_test.go
-// version: 1.2.1
 // guid: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
-// last-edited: 2026-10-18
 
 package logger
 

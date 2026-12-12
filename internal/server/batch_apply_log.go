@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_log.go
-// version: 1.3.0
 // guid: ca44bf85-18ad-4a64-96ce-f9f9d87aaf31
-// last-edited: 2026-09-28
 //
 // Per-book outcome lines and the count-bearing progress label for the
 // metadata.batch-apply-cached op log.

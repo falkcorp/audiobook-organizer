@@ -1,7 +1,5 @@
 // file: internal/metadata/artist_undo_realfile_test.go
-// version: 1.1.0
 // guid: 7e2c5a19-3d8b-4f64-b1a0-9c6e2d4f8a37
-// last-edited: 2026-09-14
 
 package metadata
 

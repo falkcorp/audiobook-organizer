@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/database/TASK-305-migration-effect-migration-record-write-and-sche.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 6d850ea9-8048-4027-b7cc-35d61684a9e6 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-305 — Migration effect, migration-record write, and schema-version write are three separate, unbatched Pebble writes -- a crash between them replays a non-idempotent migration (DB-02)
 

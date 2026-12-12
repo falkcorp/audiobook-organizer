@@ -1,7 +1,5 @@
 // file: internal/metafetch/owner_rejected_autofetch_test.go
-// version: 1.2.6
 // guid: 7c2e4a90-1b3d-4f6e-8a25-9d0c1e7f3b48
-// last-edited: 2026-11-17
 
 package metafetch
 

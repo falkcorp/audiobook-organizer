@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/collapse_series.go
-// version: 1.1.1
 // guid: 9a4d2e71-5c3b-4f86-b0e2-7d19c6a8f354
-// last-edited: 2026-11-09
 
 package abs
 

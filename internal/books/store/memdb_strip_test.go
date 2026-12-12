@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_strip_test.go
-// version: 1.5.1
 // guid: e6f7a8b9-c0d1-4e2f-3a4b-5c6d7e8f9012
-// last-edited: 2026-11-09
 
 package store
 

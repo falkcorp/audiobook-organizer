@@ -1,7 +1,5 @@
 // file: core/rbac/service.go
-// version: 1.5.1
 // guid: 9d2b7e41-5c3a-4f86-b0e9-1a6c8f3d5e27
-// last-edited: 2026-11-19
 
 package rbac
 

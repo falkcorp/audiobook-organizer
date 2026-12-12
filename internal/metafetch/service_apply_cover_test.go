@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_apply_cover_test.go
-// version: 1.0.0
 // guid: e2a71c84-5d03-4f19-b7a6-1c40e9d3b825
-// last-edited: 2026-08-15
 
 package metafetch
 

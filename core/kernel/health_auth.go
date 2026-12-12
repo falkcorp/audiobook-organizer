@@ -1,7 +1,5 @@
 // file: core/kernel/health_auth.go
-// version: 0.1.0
 // guid: 4f1b8d27-3a96-4c5e-8b02-d7e6a91c3f58
-// last-edited: 2026-11-21
 
 package kernel
 

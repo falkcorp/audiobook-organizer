@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/authorsReads.test.ts
-// version: 1.1.0
 // guid: 91c4e7a0-3b58-4d2f-a6e1-80f5d2b9c347
-// last-edited: 2026-10-13
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {

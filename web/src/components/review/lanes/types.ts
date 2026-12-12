@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/types.ts
-// version: 1.0.0
 // guid: 2f6c8b40-9d13-4a75-8e21-5b0a7c3f9d68
-// last-edited: 2026-08-20
 //
 // What a lane has to declare to appear in the workspace.
 //

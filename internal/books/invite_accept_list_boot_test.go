@@ -1,7 +1,5 @@
 // file: internal/books/invite_accept_list_boot_test.go
-// version: 0.1.0
 // guid: 90b3e7d1-2c58-4a46-8e19-f4a6d35b0c72
-// last-edited: 2026-11-22
 
 package books
 

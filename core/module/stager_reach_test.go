@@ -1,7 +1,5 @@
 // file: core/module/stager_reach_test.go
-// version: 1.0.0
 // guid: 5c2a9e47-1d83-4f60-b7a5-3e8d0c4b9a12
-// last-edited: 2026-11-28
 
 package module_test
 

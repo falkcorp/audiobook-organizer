@@ -1,7 +1,5 @@
 // file: core/coretest/crashmatrix/fixture.go
-// version: 1.0.3
 // guid: 127402ea-7c81-40e4-a90a-159f4d64dcdc
-// last-edited: 2026-11-12
 
 package crashmatrix
 

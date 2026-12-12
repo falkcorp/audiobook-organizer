@@ -1,7 +1,5 @@
 // file: core/updater/rollback_test.go
-// version: 1.0.0
 // guid: b94c7e12-5a30-4f8d-8c6b-2d1e07a93f45
-// last-edited: 2026-11-18
 
 //go:build unix
 

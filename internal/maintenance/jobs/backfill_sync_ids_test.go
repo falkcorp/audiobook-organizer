@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/backfill_sync_ids_test.go
-// version: 1.1.2
 // guid: a20f7354-5d7e-49aa-b3b5-94758d52bfc9
-// last-edited: 2026-11-09
 
 // Package jobs_test — coverage for the backfill-sync-ids maintenance job
 // (TASK-04). Every test drives a real PebbleStore because the sync_item /

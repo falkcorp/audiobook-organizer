@@ -1,7 +1,5 @@
 <!-- file: docs/consultancy/03-matching-and-backends.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 74c1dd3a-9f40-4b1d-8826-406f0841f7ba -->
-<!-- last-edited: 2026-07-02 -->
 
 # Consultancy Evaluation — Matching Methods & AI Backends (2026-07-02)
 

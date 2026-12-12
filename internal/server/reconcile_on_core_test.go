@@ -1,7 +1,5 @@
 // file: internal/server/reconcile_on_core_test.go
-// version: 1.0.0
 // guid: 770a39d4-8970-40cc-84dc-5a80c43f713a
-// last-edited: 2026-12-07
 
 package server
 

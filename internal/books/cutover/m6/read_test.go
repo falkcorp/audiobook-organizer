@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/read_test.go
-// version: 1.0.0
 // guid: 5e8a21c7-0d34-4f96-b1a2-7c3d9e04f518
-// last-edited: 2026-11-19
 
 package m6_test
 

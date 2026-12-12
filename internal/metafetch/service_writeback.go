@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_writeback.go
-// version: 1.24.6
 // guid: fad73c11-30c2-4fdc-addd-45afef25d792
-// last-edited: 2026-11-18
 
 package metafetch
 
@@ -17,9 +15,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -70,61 +71,17 @@ func MetadataSourceTag(name string) string {
 	return "metadata:source:" + slug
 }
 
-// metadataLanguageTag turns a language string from a metadata
-// source into a tag under the metadata:language:* namespace.
-// Accepts ISO 639-1 codes ("en"), ISO 639-2 codes ("eng"), and
-// full English names ("English"); normalizes to the 2-letter
-// form where recognized and lowercases everything else. Returns
-// "" for empty inputs so the caller can skip the tag write.
+// MetadataLanguageTag turns a language string from a metadata source into a
+// tag under the metadata:language:* namespace: the ISO 639-1 code of a known
+// language (langnorm.Code: "en", "eng", "English" -> "en"), otherwise the
+// lower-cased value with spaces as underscores, so an unknown language is
+// still filterable. "" for an empty value or a placeholder ("und", "XXX").
 func MetadataLanguageTag(lang string) string {
-	lang = strings.ToLower(strings.TrimSpace(lang))
-	if lang == "" {
+	code := langnorm.Code(lang)
+	if code == "" {
 		return ""
 	}
-	// Short list of ISO 639-2 / English-name variants we see
-	// across the real sources. Unknown languages fall through
-	// to the lowercased input so we never drop data — worst
-	// case the tag looks weird but it's still filterable.
-	canonical := map[string]string{
-		"english":    "en",
-		"eng":        "en",
-		"spanish":    "es",
-		"spa":        "es",
-		"french":     "fr",
-		"fre":        "fr",
-		"fra":        "fr",
-		"german":     "de",
-		"ger":        "de",
-		"deu":        "de",
-		"italian":    "it",
-		"ita":        "it",
-		"japanese":   "ja",
-		"jpn":        "ja",
-		"chinese":    "zh",
-		"chi":        "zh",
-		"zho":        "zh",
-		"mandarin":   "zh",
-		"portuguese": "pt",
-		"por":        "pt",
-		"russian":    "ru",
-		"rus":        "ru",
-		"dutch":      "nl",
-		"nld":        "nl",
-		"korean":     "ko",
-		"kor":        "ko",
-		"arabic":     "ar",
-		"ara":        "ar",
-	}
-	if code, ok := canonical[lang]; ok {
-		return "metadata:language:" + code
-	}
-	// Already a 2-letter code? Keep it.
-	if len(lang) == 2 {
-		return "metadata:language:" + lang
-	}
-	// Unknown — slugify and pass through.
-	slug := strings.ReplaceAll(lang, " ", "_")
-	return "metadata:language:" + slug
+	return "metadata:language:" + strings.ReplaceAll(code, " ", "_")
 }
 
 // buildTagMap constructs the tag map shared by all write-back paths.
@@ -927,8 +884,8 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	// Embed cover art via TagLib (independent of tag writes — no ordering constraint).
 	pt.Since(PhaseTagPrep, prepStart)
 	embedStart := time.Now()
-	if config.AppConfig.RootDir != "" {
-		mfs.embedCoverInBookFiles(ctx, book, metadata.CoverPathForBook(config.AppConfig.RootDir, book.ID))
+	if libroot.Dir() != "" {
+		mfs.embedCoverInBookFiles(ctx, book, metadata.CoverPathForBook(libroot.Dir(), book.ID))
 	}
 	pt.Since(PhaseEmbed, embedStart)
 
@@ -1082,14 +1039,14 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 
 	dbPostStart := time.Now()
 	// --- Write to version-linked copies in the library folder ---
-	if book.VersionGroupID != nil && *book.VersionGroupID != "" && config.AppConfig.RootDir != "" {
+	if book.VersionGroupID != nil && *book.VersionGroupID != "" && libroot.Dir() != "" {
 		siblings, sibOK := mfs.versionGroupSiblings(book, "write-back to version-linked copies")
 		if sibOK {
 			for _, sib := range siblings {
 				if sib.ID == book.ID {
 					continue // already written above
 				}
-				if !pathUnderRoot(sib.FilePath, config.AppConfig.RootDir) {
+				if !pathUnderRoot(sib.FilePath, libroot.Dir()) {
 					continue // only write to library copies, leave import copies alone
 				}
 				if mfs.isProtectedPath(sib.FilePath) {

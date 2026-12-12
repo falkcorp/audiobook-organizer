@@ -1,7 +1,5 @@
 // file: internal/repairs/registry_order_test.go
-// version: 1.0.4
 // guid: 4b7d2e91-3c58-4a06-9f1e-8d5a0c6b7e23
-// last-edited: 2026-12-07
 
 package repairs
 

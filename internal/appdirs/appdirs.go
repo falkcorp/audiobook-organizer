@@ -1,7 +1,5 @@
 // file: internal/appdirs/appdirs.go
-// version: 1.3.1
 // guid: 3f8a1c07-92be-4d51-a6b3-0c47e5d19af2
-// last-edited: 2026-12-12
 
 // Package appdirs builds the set of application-owned directories that library
 // sweeps must never descend into.

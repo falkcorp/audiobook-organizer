@@ -1,7 +1,5 @@
 // file: core/internal/executor/restore_sweep.go
-// version: 0.1.1
 // guid: 5b0e7c34-9a1d-4e62-8f3b-c4d7a2e91f06
-// last-edited: 2026-12-06
 
 package executor
 

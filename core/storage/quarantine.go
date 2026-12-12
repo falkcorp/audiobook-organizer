@@ -1,7 +1,5 @@
 // file: core/storage/quarantine.go
-// version: 1.0.2
 // guid: f747e96f-3ac0-4178-ad12-b685be746c02
-// last-edited: 2026-11-11
 
 package storage
 

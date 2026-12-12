@@ -1,7 +1,5 @@
 // file: internal/server/repairs_op_visibility_followup_test.go
-// version: 1.3.3
 // guid: 3e8a51c7-b240-4d96-9f1a-7c05d2e8b463
-// last-edited: 2026-12-07
 
 // The operations v3 routes (/api/v3/ops) and the activity log as the server
 // wires them, driven through the real router: a Repairs run (repairs.plan,

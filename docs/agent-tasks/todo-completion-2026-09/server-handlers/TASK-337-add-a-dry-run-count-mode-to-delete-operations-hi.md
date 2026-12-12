@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server-handlers/TASK-337-add-a-dry-run-count-mode-to-delete-operations-hi.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 14fecd79-df57-54c7-8432-58c61ffa50a8 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-337 — Add a dry-run / count mode to `DELETE /operations/history` (TODO.md:1192)
 

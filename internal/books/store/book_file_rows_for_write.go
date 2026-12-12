@@ -1,7 +1,5 @@
 // file: internal/books/store/book_file_rows_for_write.go
-// version: 1.0.1
 // guid: 8d21f6a9-0c47-4e3b-b5a2-4f9e7d130c68
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/authorsReads.ts
-// version: 1.1.0
 // guid: 7b31c5e8-92a4-4d6f-b0e3-5f18a96d2c70
-// last-edited: 2026-10-13
 //
 // The Authors & series lane's reads, each taking an AbortSignal and a deadline.
 //

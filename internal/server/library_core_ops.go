@@ -1,7 +1,5 @@
 // file: internal/server/library_core_ops.go
-// version: 1.17.2
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-12-07
 
 // library_core_ops registers the scan, organize, and transcode OperationDefs
 // that previously went through the legacy BridgeQueue.
@@ -20,8 +18,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -909,7 +907,7 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 		bitrateVal = 128
 	}
 	logf := func(level, msg string) { progress.Log(level, msg, nil) }
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 
 	// A re-run of a transcode an interrupt cut short after it recorded the
 	// output finishes that run instead of transcoding again (hours) and

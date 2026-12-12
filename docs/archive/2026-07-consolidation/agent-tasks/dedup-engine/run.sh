@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/dedup-engine/run.sh
-# version: 1.0.0
 # guid: b6bbc901-c389-4e11-9d0b-27589303f09a
-# last-edited: 2026-07-05
 #
 # Thin wrapper for the dedup-engine workstream. See orchestration.md for wave order
 # (some tasks share files and must serialize).

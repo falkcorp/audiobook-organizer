@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_mutation.go
-// version: 1.32.2
 // guid: e7b1f6a5-b8c9-0d12-ce3f-4a5b6c7d8e9f
-// last-edited: 2026-11-09
 
 package audiobooks
 
@@ -9,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
 	"log/slog"
 	"math"
 	"os"
@@ -20,9 +19,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
@@ -96,6 +95,13 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 	}
 	if svc.store == nil {
 		return nil, fmt.Errorf("database not initialized")
+	}
+	// The store keeps one spelling of a language (langnorm.Name). Normalize the
+	// edit up front so its field lock and history row record what GET will
+	// show ("fr" is stored and shown as "French"); a placeholder ("XXX")
+	// is a clear.
+	if req != nil && req.Updates != nil && req.Updates.Language != nil {
+		req.Updates.Language = new(langnorm.Name(*req.Updates.Language))
 	}
 	// The store must be able to write a book and its credits together. Checked
 	// before anything is resolved or created: the narrator cast below creates
@@ -1598,7 +1604,7 @@ func (svc *AudiobookService) DeleteAudiobook(ctx context.Context, id string, opt
 		}
 		return svc.store.DeleteBook(id)
 	}
-	carriedTo, err := merge.HardDeleteLiveBookLocked(svc.store, book, config.AppConfig.RootDir, del)
+	carriedTo, err := merge.HardDeleteLiveBookLocked(svc.store, book, libroot.Dir(), del)
 	if err != nil {
 		if err.Error() == "book not found" {
 			return nil, fmt.Errorf("audiobook not found")
@@ -1773,7 +1779,9 @@ func ApplyOverrideToPayload(payload *AudiobookUpdate, field string, value any) {
 		}
 	case database.FieldKeyLanguage:
 		if v, ok := value.(string); ok {
-			payload.Language = new(v)
+			// The stored spelling (langnorm.Name), so the lock and history
+			// finalized from this payload match what GET shows.
+			payload.Language = new(langnorm.Name(v))
 		}
 	case database.FieldKeyAudiobookReleaseYear:
 		switch v := value.(type) {

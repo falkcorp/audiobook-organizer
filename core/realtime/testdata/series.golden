@@ -1,7 +1,5 @@
 # file: core/realtime/testdata/series.golden
-# version: 1.0.0
 # guid: a8c4e1f6-3b72-4d95-8e0a-5f9d2c6b7134
-# last-edited: 2026-11-11
 #
 # The mediacore.realtime scope's series (05-realtime §9): family<TAB>type<TAB>labels,
 # checked by metricstest.AssertSeries in TestRealtimeSeries_Golden. A family

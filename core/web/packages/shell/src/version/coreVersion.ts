@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/version/coreVersion.ts
-// version: 0.1.0
 // guid: 8c3a5e19-0b74-4d26-9f81-6e2d4b7a0c53
-// last-edited: 2026-11-20
 
 // env.d.ts is an ambient script (no exports), which an import cannot name.
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference

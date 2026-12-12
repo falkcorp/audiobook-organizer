@@ -1,7 +1,5 @@
 // file: internal/books/store/broken_files_counter_e2e_test.go
-// version: 1.0.1
 // guid: c4f1a7d2-8e63-49b5-a0c1-7d2e9f5b8143
-// last-edited: 2026-11-09
 
 package store
 

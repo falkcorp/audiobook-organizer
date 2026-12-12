@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/integrations_test.go
-// version: 1.0.2
 // guid: 0b7c39d5-6a18-4e2f-9d40-c85a1f2e7b63
-// last-edited: 2026-11-19
 
 package m6_test
 

@@ -1,7 +1,5 @@
 // file: core/kernel/stopbudget_test.go
-// version: 0.1.0
 // guid: c27a94f0-6d1e-4b53-8e8a-1f40d7b2a6c9
-// last-edited: 2026-11-28
 
 package kernel
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-350-repair-the-12-525-existing-books-with-no-book-fi.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 169e18d5-0e40-5986-b698-6dab738e2a64 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-350 — Repair the 12,525 existing books with no `book_file` rows, and the ~1,710 track-titled fragment rows (TODO.md:3589)
 

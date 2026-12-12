@@ -1,7 +1,5 @@
 // file: core/app/extendstart_test.go
-// version: 1.1.1
 // guid: 0d057159-dd11-4c4f-a871-b20ed3ff5611
-// last-edited: 2026-11-19
 
 //go:build !windows
 

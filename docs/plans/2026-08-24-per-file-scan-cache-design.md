@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-24-per-file-scan-cache-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8e41d7b2-3c95-4a60-b1f7-52d0e9364caf -->
-<!-- last-edited: 2026-08-24 -->
 
 # Per-File Scan Cache — Design
 

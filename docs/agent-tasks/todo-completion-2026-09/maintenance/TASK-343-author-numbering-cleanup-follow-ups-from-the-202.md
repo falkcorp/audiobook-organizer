@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/maintenance/TASK-343-author-numbering-cleanup-follow-ups-from-the-202.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b3f052bc-b910-5c62-a65d-e841cadc70c0 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-343 — Author-numbering cleanup follow-ups (from the 2026-09-05 production runs) (TODO.md:2218)
 

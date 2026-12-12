@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/metadata-matching/TASK-02-extract-scoring-config.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8e90f6a5-2c4f-4390-9a8e-809bac1cf0eb -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-02 — Extract hardcoded scoring literals into MetadataScoringConfig (INIT-3-T1 backend)
 

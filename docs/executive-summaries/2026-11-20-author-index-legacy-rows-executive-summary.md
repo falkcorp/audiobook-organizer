@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-20-author-index-legacy-rows-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 5f9a3c27-8e14-4b6d-a2c0-71d4e9b6f308 -->
-<!-- last-edited: 2026-11-20 -->
 
 # Saving a book no longer counts as changing its authors
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/enqueues_cell_test.go
-// version: 0.1.0
 // guid: 9a4c7e21-6d08-4b53-b2f1-3c8e05d7a469
-// last-edited: 2026-11-28
 
 package maintenance
 

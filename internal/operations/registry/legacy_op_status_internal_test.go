@@ -1,7 +1,5 @@
 // file: internal/operations/registry/legacy_op_status_internal_test.go
-// version: 1.2.4
 // guid: 8e35b0d7-4a91-4c26-bf08-73d9a15c6e42
-// last-edited: 2026-11-09
 
 package registry
 

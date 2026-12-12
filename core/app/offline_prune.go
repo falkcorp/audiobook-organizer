@@ -1,7 +1,5 @@
 // file: core/app/offline_prune.go
-// version: 1.0.5
 // guid: 7435e2a1-aaaa-450e-96a6-35082ffd5d60
-// last-edited: 2026-11-19
 
 package app
 

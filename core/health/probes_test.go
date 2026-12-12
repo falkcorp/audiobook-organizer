@@ -1,7 +1,5 @@
 // file: core/health/probes_test.go
-// version: 1.0.2
 // guid: 8f1b3d5a-2c74-4e96-a0b8-6d9e2f4c7a15
-// last-edited: 2026-12-12
 
 package health
 

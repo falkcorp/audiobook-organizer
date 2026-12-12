@@ -1,7 +1,5 @@
 // file: internal/books/identity_integrations_perkind_reach_boot_test.go
-// version: 0.1.0
 // guid: 8d41a7c2-5e96-4b13-a0f8-93c2d6e71b54
-// last-edited: 2026-11-28
 
 package books
 

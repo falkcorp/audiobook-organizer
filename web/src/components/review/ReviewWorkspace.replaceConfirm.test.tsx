@@ -1,7 +1,5 @@
 // file: web/src/components/review/ReviewWorkspace.replaceConfirm.test.tsx
-// version: 1.4.1
 // guid: 510b281d-e333-4300-8b36-49e93cd8a7aa
-// last-edited: 2026-11-07
 //
 // Owner decision on #3580: with the bulk toggle on "Replace existing", EVERY
 // bulk entry point -- the action bar's buttons, a group's Apply All, and the

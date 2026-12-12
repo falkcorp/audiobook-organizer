@@ -1,7 +1,5 @@
 // file: internal/scanner/op_params.go
-// version: 1.3.0
 // guid: b46c14ae-5979-4407-8149-e85b7a04dc2b
-// last-edited: 2026-12-07
 
 package scanner
 

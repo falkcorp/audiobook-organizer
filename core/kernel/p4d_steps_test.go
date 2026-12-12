@@ -1,7 +1,5 @@
 // file: core/kernel/p4d_steps_test.go
-// version: 0.1.0
 // guid: 8e1d5b02-6a4f-49c7-b3e8-0f27c9a1d654
-// last-edited: 2026-11-21
 
 package kernel
 

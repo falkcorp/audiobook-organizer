@@ -1,7 +1,5 @@
 // file: internal/operations/registry/reporter_terminal_test.go
-// version: 1.0.2
 // guid: 9b1c4e7a-3d52-4a68-b0f1-6c2d3e4f5a6b
-// last-edited: 2026-10-16
 
 package registry
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # file: install.sh
-# version: 1.0.0
 # guid: 3b2a1c0d-9e8f-4765-b4c3-2d1e0f9a8b7c
 
 set -euo pipefail

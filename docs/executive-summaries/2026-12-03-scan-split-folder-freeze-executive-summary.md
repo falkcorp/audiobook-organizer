@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-03-scan-split-folder-freeze-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 5dc727ce-6401-4931-ad5b-2c7f9daf4387 -->
-<!-- last-edited: 2026-12-03 -->
 
 # Library scans no longer get stuck on folders of split books
 

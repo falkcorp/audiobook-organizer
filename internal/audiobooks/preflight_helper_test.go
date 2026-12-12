@@ -1,7 +1,5 @@
 // file: internal/audiobooks/preflight_helper_test.go
-// version: 1.0.0
 // guid: 595c77fc-1dde-486a-8930-6a167781e705
-// last-edited: 2026-10-25
 
 package audiobooks
 

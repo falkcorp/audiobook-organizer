@@ -1,7 +1,5 @@
 // file: internal/config/scan_roots.go
-// version: 1.0.0
 // guid: e5a31c78-46b2-4d09-9f17-b20c8d64a3e1
-// last-edited: 2026-12-03
 
 package config
 

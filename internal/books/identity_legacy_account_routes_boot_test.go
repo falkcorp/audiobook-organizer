@@ -1,7 +1,5 @@
 // file: internal/books/identity_legacy_account_routes_boot_test.go
-// version: 1.0.0
 // guid: 02d03265-45b4-49cc-8f59-3a4bd73dc4b8
-// last-edited: 2026-11-28
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/logger/logtest/logtest.go
-// version: 1.0.1
 // guid: db0bc5ed-6765-4330-b2c4-7fd8faffd328
-// last-edited: 2026-10-20
 
 // Package logtest captures slog output in tests.
 //

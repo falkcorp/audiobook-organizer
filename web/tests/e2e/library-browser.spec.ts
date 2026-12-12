@@ -1,7 +1,5 @@
 // file: web/tests/e2e/library-browser.spec.ts
-// version: 1.5.1
 // guid: b2c3d4e5-f6a7-8901-bcde-f2a3b4c5d6e7
-// last-edited: 2026-12-12
 
 import { test, expect, type Page } from '@playwright/test';
 import { generateTestBooks, setupLibraryWithBooks } from './utils/test-helpers';

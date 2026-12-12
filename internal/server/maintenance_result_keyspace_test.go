@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_result_keyspace_test.go
-// version: 1.2.2
 // guid: b654171b-40ad-4ba9-88df-841c4d39c5cc
-// last-edited: 2026-12-07
 
 package server
 

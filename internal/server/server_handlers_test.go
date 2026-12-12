@@ -1,7 +1,5 @@
 // file: internal/server/server_handlers_test.go
-// version: 1.3.4
 // guid: b1c2d3e4-f5a6-7b8c-9d0e-1f2a3b4c5d6e
-// last-edited: 2026-11-19
 
 package server
 

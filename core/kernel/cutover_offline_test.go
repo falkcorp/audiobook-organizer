@@ -1,7 +1,5 @@
 // file: core/kernel/cutover_offline_test.go
-// version: 1.0.0
 // guid: fbaaf5f5-4748-4ad9-911c-cebcac5ebf03
-// last-edited: 2026-11-11
 
 package kernel
 

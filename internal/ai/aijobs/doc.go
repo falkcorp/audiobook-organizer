@@ -1,5 +1,4 @@
 // file: internal/ai/aijobs/doc.go
-// version: 1.1.0
 // guid: 238dd64d-bf97-4fdb-a092-079dce106fac
 
 // Package aijobs routes bulk-scale LLM chat-completion work through the

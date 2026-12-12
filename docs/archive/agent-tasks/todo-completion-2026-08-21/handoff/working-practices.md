@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/handoff/working-practices.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8d21b6f4-0e93-4c57-b8a2-6f15da709c33 -->
-<!-- last-edited: 2026-08-23 -->
 
 # Working practices for the TODO-completion package
 

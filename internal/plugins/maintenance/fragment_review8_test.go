@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_review8_test.go
-// version: 1.2.2
 // guid: 2dc36c12-0ba5-4ca9-90b1-ea5c5c5b27c9
-// last-edited: 2026-11-09
 
 package maintenance
 

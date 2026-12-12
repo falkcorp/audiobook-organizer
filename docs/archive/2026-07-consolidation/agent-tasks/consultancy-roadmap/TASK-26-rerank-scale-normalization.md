@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-26-rerank-scale-normalization.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2956a92b-2c58-4463-80ea-52e3192c0877 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-26 — LLM-rerank scale normalization (MATCH-2 / CTR-3)
 

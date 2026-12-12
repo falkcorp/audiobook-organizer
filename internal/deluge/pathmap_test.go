@@ -1,7 +1,5 @@
 // file: internal/deluge/pathmap_test.go
-// version: 1.0.0
 // guid: 0b7e3c94-2a6f-4d18-9c51-8e4d2f6a7b13
-// last-edited: 2026-12-01
 
 package deluge
 

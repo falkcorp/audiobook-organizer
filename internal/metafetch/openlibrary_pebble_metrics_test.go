@@ -1,7 +1,5 @@
 // file: internal/metafetch/openlibrary_pebble_metrics_test.go
-// version: 1.0.1
 // guid: 340e1002-91fb-4e28-8165-2e0d4caee02b
-// last-edited: 2026-10-11
 
 package metafetch
 

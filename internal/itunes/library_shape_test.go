@@ -1,7 +1,5 @@
 // file: internal/itunes/library_shape_test.go
-// version: 1.1.0
 // guid: 7d2b9e04-3a61-4c85-9f18-6c0e1a5b3d72
-// last-edited: 2026-10-07
 
 package itunes
 

@@ -1,7 +1,5 @@
 // file: internal/server/deluge_discovery.go
-// version: 3.7.3
 // guid: e6f7a8b9-c0d1-2e3f-4a5b-6c7d8e9f0a1b
-// last-edited: 2026-12-12
 //
 // Deluge label-based audiobook discovery — HTTP handlers.
 //

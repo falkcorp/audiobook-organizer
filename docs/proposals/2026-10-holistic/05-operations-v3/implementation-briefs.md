@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/05-operations-v3/implementation-briefs.md -->
-<!-- version: 1.4.1 -->
 <!-- guid: 21e3c9de-3b45-456a-87b0-5f7485a01b3f -->
-<!-- last-edited: 2026-10-09 -->
 
 # Operations v3 — implementation briefs
 

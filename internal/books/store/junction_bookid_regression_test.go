@@ -1,7 +1,5 @@
 // file: internal/books/store/junction_bookid_regression_test.go
-// version: 1.1.1
 // guid: fca556d0-2e10-4ec6-bdbc-2adca286b893
-// last-edited: 2026-11-09
 
 package store
 

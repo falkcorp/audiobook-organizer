@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/src/runtime/apiResponse.ts
-// version: 0.1.0
 // guid: 6122405a-3ae5-4d47-a05a-ad9a838bec9e
-// last-edited: 2026-11-22
 
 import { isAuthRedirectError } from '../errors';
 

@@ -1,7 +1,5 @@
 // file: core/app/statedir_test.go
-// version: 1.0.2
 // guid: a20ef66a-e2f7-4b90-854b-a8192ad08ee6
-// last-edited: 2026-11-10
 
 package app
 

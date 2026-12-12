@@ -1,7 +1,5 @@
 // file: core/kernel/rewrite_restore_boot_test.go
-// version: 1.0.0
 // guid: 6d1c0b7e-52a4-4f93-8e1a-7b3f9c20d5e8
-// last-edited: 2026-11-20
 
 package kernel
 

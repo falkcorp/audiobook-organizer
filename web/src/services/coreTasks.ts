@@ -1,7 +1,5 @@
 // file: web/src/services/coreTasks.ts
-// version: 1.1.1
 // guid: 0c7e4b19-58a2-4d36-9f1e-a3b6c2d8e471
-// last-edited: 2026-12-06
 
 // The SPA's client for core's task routes (/api/core/v1/tasks, F5-18 step 6). It
 // replaces HEAD's /api/v1/operations/{timeline,events,v2*,pause,resume},

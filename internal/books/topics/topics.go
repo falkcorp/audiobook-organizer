@@ -1,7 +1,5 @@
 // file: internal/books/topics/topics.go
-// version: 0.1.0
 // guid: 970a1740-8f7b-46cc-a2fc-8b197697a28e
-// last-edited: 2026-11-20
 
 // Package topics is books' catalog of notifiable event topics for the
 // integrations flip (F7-09): the twelve events HEAD's plugin bus carries

@@ -1,7 +1,5 @@
 // file: core/internal/libraryhttp/ports.go
-// version: 1.0.0
 // guid: 7648e970-3e5f-464c-8686-d69a71162172
-// last-edited: 2026-11-11
 
 package libraryhttp
 

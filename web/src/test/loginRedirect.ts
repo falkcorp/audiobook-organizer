@@ -1,7 +1,5 @@
 // file: web/src/test/loginRedirect.ts
-// version: 1.1.0
 // guid: 9dd4414b-27c3-4c41-b366-5bf09fa26b59
-// last-edited: 2026-10-10
 
 /**
  * What an expired Cloudflare Access session looks like to the browser: a 200

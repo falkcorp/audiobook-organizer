@@ -1,7 +1,5 @@
 // file: core/outbox/retry.go
-// version: 1.0.1
 // guid: 5d0b7a6e-3c1f-4a7e-9b52-0e8f1c6d4a93
-// last-edited: 2026-11-13
 
 package outbox
 

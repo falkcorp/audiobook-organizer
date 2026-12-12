@@ -1,7 +1,5 @@
 // file: internal/books/fast_exit_test.go
-// version: 0.1.1
 // guid: 6b1e8f42-3c97-4a05-9d2e-8f7a1c4b0e63
-// last-edited: 2026-12-06
 
 package books
 

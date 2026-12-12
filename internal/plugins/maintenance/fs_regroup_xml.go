@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fs_regroup_xml.go
-// version: 2.24.1
 // guid: 7d2a9c14-3e86-4b50-9f71-2c8e0a6d4b95
-// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.fs-regroup-xml.
 //
@@ -62,6 +60,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -1674,7 +1673,7 @@ func (a *fsApplier) retire(kind, folder, shellID, targetID, note string) {
 	if wasPrimary && b.VersionGroupID != nil && *b.VersionGroupID != "" {
 		gid := *b.VersionGroupID
 		res, herr := versionprimary.EnsureSinglePrimary(context.Background(), a.store, gid,
-			versionprimary.Env{RootDir: config.Snapshot().RootDir, MayWrite: itunesguard.MayWrite(a.store, gid)})
+			versionprimary.Env{RootDir: libroot.Dir(), MayWrite: itunesguard.MayWrite(a.store, gid)})
 		if errors.Is(herr, versionprimary.ErrWriteRefused) {
 			a.handOffsRefused.Add(1)
 			a.log(slog.LevelWarn, "%s %q: primary hand-off in group %s after retiring %s refused, nothing written: %v",

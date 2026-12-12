@@ -1,7 +1,5 @@
 // file: internal/server/library_writeback_resume_test.go
-// version: 1.0.1
 // guid: 06cd9d1b-4457-4af0-b3f0-5ac22a64e395
-// last-edited: 2026-10-03
 
 package server
 

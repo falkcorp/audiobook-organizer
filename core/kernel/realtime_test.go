@@ -1,7 +1,5 @@
 // file: core/kernel/realtime_test.go
-// version: 0.1.0
 // guid: ea705830-7202-4718-96f3-1fbf9e7891ba
-// last-edited: 2026-11-20
 
 package kernel
 

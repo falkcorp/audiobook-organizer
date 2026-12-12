@@ -1,7 +1,5 @@
 // file: core/internal/rbachttp/types.go
-// version: 1.0.1
 // guid: 110752ad-0955-49d7-8da8-c9784c09a89f
-// last-edited: 2026-12-12
 
 package rbachttp
 

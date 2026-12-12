@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/index.ts
-// version: 1.2.0
 // guid: 0a3f7c85-6b29-4e14-8d70-2f9b5c1a4e63
-// last-edited: 2026-10-13
 
 import type { ReviewLane } from '../reviewActions';
 import { dupesLane } from './dupes';

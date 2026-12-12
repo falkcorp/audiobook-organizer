@@ -1,7 +1,5 @@
 # file: .github/workflows/cleanup-orphan-rc-tags.yml
-# version: 1.0.0
 # guid: 3e7c1a94-6b52-4d08-9f31-8a2d5c60e7b4
-# last-edited: 2026-08-24
 
 name: Cleanup Orphan RC Tags
 

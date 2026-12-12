@@ -1,7 +1,5 @@
 // file: tools/fixerstores/main.go
-// version: 1.1.1
 // guid: 4e7c1a93-d2b8-4f60-8a15-6c3b9e0d7f24
-// last-edited: 2026-12-05
 
 // Command fixerstores answers one question about the repairs fixers of
 // internal/plugins/maintenance: which of the plugin's store accessors can a

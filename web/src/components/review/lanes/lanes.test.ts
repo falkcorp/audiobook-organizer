@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/lanes.test.ts
-// version: 1.8.0
 // guid: b6d29a04-8f35-4c71-90e2-3a5f7c1b8046
-// last-edited: 2026-10-13
 
 import { describe, expect, it } from 'vitest';
 import { LANES, LANE_ORDER, authorsLane, dupesLane, metadataLane, regroupLane, repairsLane } from './index';

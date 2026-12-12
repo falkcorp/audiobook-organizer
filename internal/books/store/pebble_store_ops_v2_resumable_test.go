@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_ops_v2_resumable_test.go
-// version: 1.0.1
 // guid: 4a8c1e57-9d02-4b6f-83a1-7c5e0f2b9d34
-// last-edited: 2026-11-09
 
 package store
 

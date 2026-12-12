@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F5-04-dedup-plugin-definitions-become-kinds.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: f65363ce-a82a-4644-94e3-cbeb03867ead -->
-<!-- last-edited: 2026-11-05 -->
 
 # F5-04 — Conversion group T5, dedup plugin: its 32 definitions become books kinds, dark
 

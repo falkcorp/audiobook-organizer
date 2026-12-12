@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/handoff/RESUME-PROMPT.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c47e9b02-1a86-4f3d-95c7-b2e0417d8aa9 -->
-<!-- last-edited: 2026-08-23 -->
 
 # Resume prompt
 

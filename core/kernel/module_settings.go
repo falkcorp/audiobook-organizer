@@ -1,7 +1,5 @@
 // file: core/kernel/module_settings.go
-// version: 1.0.0
 // guid: 4d7a92e1-0c85-4b3f-a6d9-e18f50b3c724
-// last-edited: 2026-11-18
 
 package kernel
 
@@ -18,6 +16,17 @@ func settingsProblems(entries []*entry) []module.Problem {
 	var probs []module.Problem
 	for _, e := range entries {
 		probs = append(probs, module.SettingsProblems(e.man)...)
+	}
+	return probs
+}
+
+// requirementProblems is P1's shape check of every manifest's Requires and
+// Library, enabled or not (module.RequirementProblems). It refuses a malformed
+// declaration only; counting instances and roots against it is F7-09's flip.
+func requirementProblems(entries []*entry) []module.Problem {
+	var probs []module.Problem
+	for _, e := range entries {
+		probs = append(probs, module.RequirementProblems(e.man)...)
 	}
 	return probs
 }

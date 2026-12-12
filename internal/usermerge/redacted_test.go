@@ -1,7 +1,5 @@
 // file: internal/usermerge/redacted_test.go
-// version: 1.0.0
 // guid: 3a9f1c62-8e07-4d55-b4a8-e61d20c7f943
-// last-edited: 2026-10-23
 
 package usermerge
 

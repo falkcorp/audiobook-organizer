@@ -1,7 +1,5 @@
 // file: core/archtest/core_test.go
-// version: 1.0.2
 // guid: bae86fdb-f804-4079-b250-514259741720
-// last-edited: 2026-11-09
 
 package archtest
 

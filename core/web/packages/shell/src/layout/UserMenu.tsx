@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/layout/UserMenu.tsx
-// version: 0.1.0
 // guid: 6f1b8c35-2d70-4a96-b4e8-0a9c3d7e5f12
-// last-edited: 2026-11-21
 
 import { useContext } from 'react';
 import type { ShellClient } from '../api/client';

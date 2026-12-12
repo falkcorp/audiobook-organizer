@@ -1,7 +1,5 @@
 // file: internal/pathutil/protected_dotdot_test.go
-// version: 1.0.0
 // guid: 0c0e7d7a-4f55-4f0e-9f2f-6a6a1b9d5c31
-// last-edited: 2026-11-29
 
 package pathutil
 

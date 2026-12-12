@@ -1,7 +1,5 @@
 // file: core/internal/logjournal/store_test.go
-// version: 1.1.0
 // guid: 1f6d2b84-9c37-4a05-8e1b-d5a7c3f0e962
-// last-edited: 2026-11-19
 
 package logjournal_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ux-small-items/TASK-04-category-ladders-residual.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 981065dc-6e80-4280-ba3f-b86c18a1495d -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-04 — Confirm zero residual work on Audible category ladders (CATEGORY-LADDERS-RESIDUAL)
 

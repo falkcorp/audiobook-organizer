@@ -1,7 +1,5 @@
 // file: core/web/e2e/playwright.config.ts
-// version: 0.1.0
 // guid: 6d2f9a14-8b53-4e70-a1c6-0e7b3d5f9c28
-// last-edited: 2026-11-20
 
 // The shell's Playwright suite against the hello example built with
 // -tags embed_frontend (07 §7.3.1, §7.18): `make -C core e2e` builds

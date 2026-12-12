@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-13-review-queue-and-regroup.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 3d9f2a6c-7e14-4b8a-9c2d-5f1e6a3b7c40 -->
-<!-- last-edited: 2026-07-14 -->
 
 # PLAN — Universal Review Queue + Shattered-Book Regroup Op
 

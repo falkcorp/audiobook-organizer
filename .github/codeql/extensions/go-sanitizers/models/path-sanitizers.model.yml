@@ -1,7 +1,5 @@
 # file: .github/codeql/extensions/go-sanitizers/models/path-sanitizers.model.yml
-# version: 0.4.0
 # guid: 07edd0c5-64fa-4d57-8830-fbfaa513c052
-# last-edited: 2026-12-05
 
 extensions:
   - addsTo:

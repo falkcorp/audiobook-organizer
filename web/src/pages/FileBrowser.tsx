@@ -1,7 +1,5 @@
 // file: web/src/pages/FileBrowser.tsx
-// version: 1.2.2
 // guid: 2c1d3e4f-5a6b-7c8d-9e0f-1a2b3c4d5e6f
-// last-edited: 2026-12-12
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';

@@ -1,5 +1,4 @@
 <!-- file: docs/superpowers/plans/2026-04-18-itunes-service-extraction.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 03acd2fc-1cd1-4a2c-bc5a-4d2939254e0f -->
 
 # iTunes Service Extraction Implementation Plan

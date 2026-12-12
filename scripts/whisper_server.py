@@ -1,7 +1,5 @@
 # file: scripts/whisper_server.py
-# version: 5.5.0
 # guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-# last-edited: 2026-12-04
 #
 # /// script
 # requires-python = ">=3.14,<3.15"

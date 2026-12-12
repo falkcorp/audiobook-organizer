@@ -1,7 +1,5 @@
 <!-- file: docs/AI-REFERENCE.md -->
-<!-- version: 1.8.5 -->
 <!-- guid: e5f4g3h2-i1j0-k9l8-m7n6-o5p4q3r2s1t0 -->
-<!-- last-edited: 2026-12-12 -->
 
 # AI Reference Guide — Audiobook Organizer
 
@@ -544,13 +542,11 @@ Closed enums. `task` is one of `filename_parse`, `audiobook_parse`, `batch_parse
 
 ## File Header Convention
 
-All files require versioned headers. A new file starts at `1.0.0`. Do **not** bump an
-existing file's `version`/`last-edited` in a normal PR: headers are bumped once per
-release by `scripts/bump_release_headers.py` (CLAUDE.md, "File Headers — Bump Only At
-Release"). On a header merge conflict, take `main`'s side.
+Every file has a two-line header: its repo-relative path and a stable guid. There is
+no `version` or `last-edited` line (CLAUDE.md, "File Headers — `file` and `guid` Only");
+git history is the version record. A new file gets a fresh guid; a rename keeps it.
 ```go
 // file: internal/server/itunes.go
-// version: 2.11.1
 // guid: 719912e9-7b5f-48e1-afa6-1b0b7f57c2fa
 ```
 

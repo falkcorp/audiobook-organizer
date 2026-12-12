@@ -1,7 +1,5 @@
 <!-- file: deploy/README.md -->
-<!-- version: 1.5.0 -->
 <!-- guid: 67014893-53d8-4968-8ba4-2208288e61f2 -->
-<!-- last-edited: 2026-11-18 -->
 
 # Audiobook Organizer - Deployment Files
 

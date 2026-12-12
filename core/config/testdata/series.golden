@@ -1,7 +1,5 @@
 # file: core/config/testdata/series.golden
-# version: 1.0.0
 # guid: 7d3f9a2e-4c81-4b6a-9e05-1f8c6a2d5b73
-# last-edited: 2026-11-10
 #
 # The mediacore.config scope's series (05-config §1.8): family<TAB>type<TAB>labels,
 # checked by metricstest.AssertSeries in TestConfigSeries_Golden. The families

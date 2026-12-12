@@ -1,7 +1,5 @@
 // file: internal/books/checkpoint_health.go
-// version: 1.0.1
 // guid: ed7b4a70-f638-4d9d-829a-8461221d5063
-// last-edited: 2026-12-12
 
 package books
 

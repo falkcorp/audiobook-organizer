@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/deploy_rollback.py
-# version: 1.3.0
 # guid: 0d519d12-853d-4902-8896-8d5744a32cbd
-# last-edited: 2026-11-18
 
 """`make rollback` and `make rollback-restore` (R1-27).
 

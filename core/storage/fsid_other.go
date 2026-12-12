@@ -1,7 +1,5 @@
 // file: core/storage/fsid_other.go
-// version: 1.0.1
 // guid: c16c0aef-e3f0-4ca6-b406-785d447e8c42
-// last-edited: 2026-11-08
 
 //go:build !unix
 

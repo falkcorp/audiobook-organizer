@@ -1,7 +1,5 @@
 // file: core/internal/schedspec/schedspec.go
-// version: 1.0.0
 // guid: 5c7e2f19-3b8a-4d64-a0e2-91f4b6d8c3a7
-// last-edited: 2026-11-11
 
 // Package schedspec is the grammar of a schedule's values, shared by the two
 // packages that read it: core/tasks checks a tasks.ScheduleConfig and a

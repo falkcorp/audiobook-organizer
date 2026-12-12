@@ -1,7 +1,5 @@
 // file: internal/books/identity_owner_protect_resend_test.go
-// version: 1.0.0
 // guid: 5b0d7e32-9c14-4a86-b3f1-d2e8a6c04917
-// last-edited: 2026-11-29
 
 package books
 

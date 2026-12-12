@@ -1,5 +1,4 @@
 // file: internal/server/path_format_test.go
-// version: 1.0.0
 // guid: b8c4d2e3-f5a6-7890-bcde-f01234567890
 
 package server

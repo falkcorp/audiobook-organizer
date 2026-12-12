@@ -1,7 +1,5 @@
 // file: internal/seqnum/derive_test.go
-// version: 1.1.0
 // guid: 3e7c0a52-91d4-4b6f-a8c3-5d12f6e9b407
-// last-edited: 2026-11-18
 
 package seqnum
 

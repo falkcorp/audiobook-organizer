@@ -1,5 +1,4 @@
 <!-- file: docs/plans/2026-02-05-itunes-bidirectional-sync-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e1f2a3b4-c5d6-7890-efgh-i1j2k3l4m5n6 -->
 
 # iTunes Bidirectional Sync - Design Document

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-16-series-denumber-safe-apply-executive-summary.md -->
-<!-- version: 3.5.0 -->
 <!-- guid: 977a5f90-535a-436e-afa1-f26225c95156 -->
-<!-- last-edited: 2026-11-18 -->
 
 # The series clean-up can now be undone, and applies only what the library itself backs up
 

@@ -1,7 +1,5 @@
 // file: core/integrations/health_hook_test.go
-// version: 0.1.0
 // guid: 30706ef8-3738-4408-bd88-d4faa5de284a
-// last-edited: 2026-11-28
 
 package integrations_test
 

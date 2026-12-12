@@ -1,7 +1,5 @@
 // file: core/internal/audithttp/env_test.go
-// version: 1.0.2
 // guid: 6d7005e2-ed4b-444a-a9c3-60d66b5fec9d
-// last-edited: 2026-11-11
 
 package audithttp
 

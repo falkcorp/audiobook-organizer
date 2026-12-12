@@ -1,7 +1,5 @@
 // file: core/auth/throttle_test.go
-// version: 1.2.0
 // guid: 78e17557-457f-4ae3-be51-7a8d454fd0a0
-// last-edited: 2026-11-10
 
 package auth
 

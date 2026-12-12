@@ -1,7 +1,5 @@
 // file: core/internal/uihttp/helpers_test.go
-// version: 1.0.2
 // guid: e7a2b9c4-1d58-4f36-a0c3-6b9d4e8f2a15
-// last-edited: 2026-12-12
 
 package uihttp
 

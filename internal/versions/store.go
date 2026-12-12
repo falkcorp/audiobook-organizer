@@ -1,7 +1,5 @@
 // file: internal/versions/store.go
-// version: 1.12.2
 // guid: 5e81b3d7-92c4-4a06-8f15-6b0d2a749c38
-// last-edited: 2026-11-09
 
 package versions
 

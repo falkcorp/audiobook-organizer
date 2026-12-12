@@ -1,6 +1,4 @@
 // file: internal/config/config_coverage_test.go
-// version: 1.5.1
-// last-edited: 2026-12-12
 
 package config
 

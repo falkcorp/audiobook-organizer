@@ -1,7 +1,5 @@
 // file: internal/config/config.go
-// version: 1.178.0
 // guid: 7b8c9d0e-1f2a-3b4c-5d6e-7f8a9b0c1d2e
-// last-edited: 2026-11-19
 
 package config
 
@@ -1923,6 +1921,18 @@ func KeptSweepApplyEnabled() bool {
 	mu.RLock()
 	defer mu.RUnlock()
 	return AppConfig.KeptSweepApplyEnabled
+}
+
+// LibraryRootDir reports root_dir under the read lock: the fallback that
+// internal/libroot.Dir answers until books installs the library's own root
+// reader at the F7-09 flip. It reads the AppConfig mirror, as Snapshot does,
+// so a test that still assigns AppConfig.RootDir directly is seen at once
+// (config.Get would see it only at the next publish). One field under RLock,
+// not a whole-struct Snapshot copy per read. Call libroot.Dir, not this.
+func LibraryRootDir() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return AppConfig.RootDir
 }
 
 // Mutate applies fn to AppConfig under a write lock.

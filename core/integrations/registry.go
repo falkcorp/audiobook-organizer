@@ -1,7 +1,5 @@
 // file: core/integrations/registry.go
-// version: 1.4.1
 // guid: 5291a2b4-f665-40ef-8c7f-d588aa319bec
-// last-edited: 2026-11-19
 
 package integrations
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/embedding_store_delete_candidates_test.go
-// version: 1.1.1
 // guid: 3f81c7d2-9a4e-4b65-8c0d-e2a7b5f19d36
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/write.go
-// version: 1.6.0
 // guid: 1e5a7c93-4d08-4f26-b3a9-8c0d2e6f1b74
-// last-edited: 2026-11-19
 
 package appconfig
 

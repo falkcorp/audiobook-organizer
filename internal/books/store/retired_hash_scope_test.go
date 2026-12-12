@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_hash_scope_test.go
-// version: 1.1.3
 // guid: 4eaca36f-4f66-43fd-8c64-10b5f3a30043
-// last-edited: 2026-12-12
 
 package store
 

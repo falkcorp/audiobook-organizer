@@ -1,7 +1,5 @@
 // file: internal/books/flip_firstrun_test.go
-// version: 1.0.0
 // guid: d4a81e27-5b39-4c60-9f1e-7a3c2b8e0d65
-// last-edited: 2026-11-19
 
 package books
 

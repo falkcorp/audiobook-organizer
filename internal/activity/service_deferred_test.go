@@ -1,7 +1,5 @@
 // file: internal/activity/service_deferred_test.go
-// version: 1.1.1
 // guid: 1f6c9e3a-7d25-4b80-a4e1-3c8b5d0f2e69
-// last-edited: 2026-11-09
 
 package activity
 

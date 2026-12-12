@@ -1,7 +1,5 @@
 // file: internal/organizer/require_readable_audio_test.go
-// version: 1.0.0
 // guid: b81e4c70-5d29-4a63-9f0b-3a7d62e1c845
-// last-edited: 2026-12-02
 
 package organizer
 

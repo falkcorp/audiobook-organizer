@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/systemuser.go
-// version: 0.1.0
 // guid: 5b0f8c3e-4d1a-4e6b-9a27-3c8e1f7d2a64
-// last-edited: 2026-11-22
 
 package m3
 

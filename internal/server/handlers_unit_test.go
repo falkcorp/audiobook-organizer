@@ -1,7 +1,5 @@
 // file: internal/server/handlers_unit_test.go
-// version: 1.18.3
 // guid: f8a2d1c3-4b5e-6789-abcd-ef0123456789
-// last-edited: 2026-12-12
 //
 // Unit tests for HTTP handlers using MockStore + httptest.
 // Focuses on handlers that directly call s.Ops() without

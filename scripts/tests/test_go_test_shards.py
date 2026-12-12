@@ -1,7 +1,5 @@
 # file: scripts/tests/test_go_test_shards.py
-# version: 1.4.0
 # guid: 9d4a1f63-2b7e-4c85-a0f1-6e3b8c2d7a59
-# last-edited: 2026-10-30
 """Tests for scripts/ci/go_test_shards.py: shard balancing and coverage merge.
 
 The merge feeds the CI coverage gate, so a block counted twice (once per shard)

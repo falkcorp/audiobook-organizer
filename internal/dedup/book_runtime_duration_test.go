@@ -1,7 +1,5 @@
 // file: internal/dedup/book_runtime_duration_test.go
-// version: 1.0.11
 // guid: 6ae0f0e7-3cf7-42c7-b2c5-88b2a24e8c27
-// last-edited: 2026-12-06
 
 package dedup
 

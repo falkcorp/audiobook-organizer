@@ -1,7 +1,5 @@
 // file: web/src/hooks/useServerMatchingCount.ts
-// version: 1.0.0
 // guid: e476b3ef-7227-4d5f-91b9-b462cd2e6240
-// last-edited: 2026-10-06
 
 /**
  * useServerMatchingCount: the server's count of the rows a filter-scoped bulk

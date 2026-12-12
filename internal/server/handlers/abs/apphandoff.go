@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/apphandoff.go
-// version: 0.1.0
 // guid: 7d2a94e1-5b3c-4f60-8a17-c9e0b3d62f85
-// last-edited: 2026-11-20
 
 package abs
 

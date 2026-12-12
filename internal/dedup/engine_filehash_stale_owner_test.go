@@ -1,7 +1,5 @@
 // file: internal/dedup/engine_filehash_stale_owner_test.go
-// version: 1.2.2
 // guid: 4e7c1b9a-3d2f-4a86-b5e0-8c9d1f2a3b4c
-// last-edited: 2026-12-06
 
 package dedup
 

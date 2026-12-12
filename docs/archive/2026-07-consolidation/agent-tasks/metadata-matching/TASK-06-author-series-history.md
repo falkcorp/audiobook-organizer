@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/metadata-matching/TASK-06-author-series-history.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 01df72b2-9da7-4546-8ffd-8929ce8df3ab -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-06 — Author/series ID resolution + legacy history-stub retirement (INIT-3-T4) ⚠ review-critical
 

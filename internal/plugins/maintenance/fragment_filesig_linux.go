@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_filesig_linux.go
-// version: 1.0.0
 // guid: 2c8e5a71-9d34-4b6f-a1e7-3f0b6d9c4e85
-// last-edited: 2026-10-06
 
 //go:build linux
 

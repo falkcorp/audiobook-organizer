@@ -1,7 +1,5 @@
 // file: internal/books/cutover/perimeter_rules.go
-// version: 1.0.0
 // guid: 4e8a1d57-3b2c-4f69-9a0e-7c5d2b8f1a34
-// last-edited: 2026-11-20
 
 package cutover
 

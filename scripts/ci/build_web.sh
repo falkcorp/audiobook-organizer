@@ -1,8 +1,6 @@
 #!/bin/sh
 # file: scripts/ci/build_web.sh
-# version: 1.0.1
 # guid: 9676792c-34c7-4786-bddb-8ed552c314e1
-# last-edited: 2026-12-12
 #
 # The one entry point for web dependencies (platform-core 07 §7.3.2): `make web-deps`,
 # every workflow, both Dockerfiles and the release pre-build scripts call it. POSIX sh:

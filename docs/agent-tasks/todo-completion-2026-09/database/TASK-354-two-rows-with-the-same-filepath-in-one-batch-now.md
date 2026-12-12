@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/database/TASK-354-two-rows-with-the-same-filepath-in-one-batch-now.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: aa7fd924-4e6e-514b-83a1-422921766fce -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-354 — 🟠 Two rows with the same FilePath in one batch now corrupt Book.Duration › Fix (TODO.md:4241)
 

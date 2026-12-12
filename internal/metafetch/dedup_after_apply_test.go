@@ -1,7 +1,5 @@
 // file: internal/metafetch/dedup_after_apply_test.go
-// version: 1.0.2
 // guid: 2f6b9a3d-1e48-4c75-9d02-8a3c5e7b1f64
-// last-edited: 2026-11-18
 
 package metafetch
 

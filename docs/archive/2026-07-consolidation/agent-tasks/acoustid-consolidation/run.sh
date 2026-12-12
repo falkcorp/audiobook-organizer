@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/acoustid-consolidation/run.sh
-# version: 1.0.0
 # guid: f414daea-0d5a-40d8-9781-7d92ee728ec4
-# last-edited: 2026-07-05
 #
 # Thin wrapper for the acoustid-consolidation workstream. See orchestration.md for wave order
 # (some tasks share files and must serialize).

@@ -1,7 +1,5 @@
 // file: core/auth/users.go
-// version: 1.4.2
 // guid: 41d0b787-5ce8-4a3f-9d8e-8c7b8380e2f0
-// last-edited: 2026-11-19
 
 package auth
 

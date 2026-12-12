@@ -1,7 +1,5 @@
 // file: internal/audioutil/duration_test.go
-// version: 1.1.1
 // guid: 4b0e6d3a-7c1f-4a52-9d8e-2f6a1c9b0d47
-// last-edited: 2026-12-12
 
 package audioutil
 

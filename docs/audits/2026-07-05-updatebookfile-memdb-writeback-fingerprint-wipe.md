@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-07-05-updatebookfile-memdb-writeback-fingerprint-wipe.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 3f9b1c22-7a4e-4d19-9c66-2e0a5b8d4471 -->
-<!-- last-edited: 2026-07-06 -->
 
 # UpdateBookFile memdb-writeback fingerprint wipe (discovered during STOREFID P3-W3 audit)
 

@@ -1,7 +1,5 @@
 // file: core/backup/compat_test.go
-// version: 1.0.1
 // guid: 4f7a1c92-3e58-4b06-9d1a-7c2e8b5f0a64
-// last-edited: 2026-12-12
 
 package backup_test
 

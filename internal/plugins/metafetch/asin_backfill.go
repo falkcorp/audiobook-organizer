@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/asin_backfill.go
-// version: 1.13.3
 // guid: c4e9a2f7-1d36-4b85-9a0e-6f2b8d31c7a4
-// last-edited: 2026-12-07
 
 package metafetch
 

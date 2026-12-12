@@ -1,7 +1,5 @@
 // file: core/internal/logjournal/tail.go
-// version: 1.1.0
 // guid: 4f1c7d92-8a3e-4b65-9d02-e7a5c3b81f46
-// last-edited: 2026-11-19
 
 package logjournal
 

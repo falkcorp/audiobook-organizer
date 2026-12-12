@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-resume-restart-checkpoint-guard.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: de2a868f-5cee-4de4-b5ea-7ba5f9b4d63b -->
-<!-- last-edited: 2026-10-30 -->
 
 # ResumeRestart checkpoint guard: decisions
 

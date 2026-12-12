@@ -1,7 +1,5 @@
 // file: internal/metafetch/apply_author_creation_gate_test.go
-// version: 1.0.1
 // guid: 2f9d6b3a-7e14-4c85-9a0b-6d1e8c4f2a97
-// last-edited: 2026-11-09
 
 package metafetch
 

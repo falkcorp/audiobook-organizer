@@ -1,7 +1,5 @@
 // file: web/src/components/users/UsersPage.tsx
-// version: 0.1.0
 // guid: 56ff03cc-6476-4d12-8d77-fff90254cd30
-// last-edited: 2026-11-21
 
 // F9-04 slice 4: the shell half of the Users page (07 §7.11): the accounts table, invitations and
 // the sign-ins drawer, with slots for the modules' row actions and panels. It imports no books code.

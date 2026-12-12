@@ -1,7 +1,5 @@
 // file: web/src/components/settings/PerformanceSettingsTab.tsx
-// version: 1.1.2
 // guid: a7b8c9d0-e1f2-3456-abcd-567890123456
-// last-edited: 2026-10-17
 
 import {
   Grid,

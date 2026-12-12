@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/auth.flow.test.tsx
-// version: 0.1.0
 // guid: b27a342c-3ad8-4850-9fe7-3a8be30da7e6
-// last-edited: 2026-11-20
 
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { render, screen, waitFor } from '@testing-library/react';

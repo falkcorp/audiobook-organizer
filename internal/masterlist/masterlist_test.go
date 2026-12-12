@@ -1,7 +1,5 @@
 // file: internal/masterlist/masterlist_test.go
-// version: 1.3.0
 // guid: 9a9b54c7-a9db-4d6e-ab51-67572f9cef60
-// last-edited: 2026-10-24
 
 package masterlist
 

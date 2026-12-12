@@ -1,7 +1,5 @@
 // file: pkg/ops/opstest/run.go
-// version: 1.2.1
 // guid: 9a4f6b2d-1c83-4e57-b0d9-3e8a5f7c2b61
-// last-edited: 2026-11-09
 
 package opstest
 

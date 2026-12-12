@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-08-identity-flip-legacyauth-native-routes.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 0ad91c06-04c3-47a1-bdf3-1ab090720204 -->
-<!-- last-edited: 2026-11-19 -->
 
 # F4-08 — F4 flip, one PR: `LegacyAuthCore` with `LegacyAuthGinUntil` deleted, the `legacyauth` bridge, native identity and settings routes with the gin routes deleted, the OAuth paths served by core, M3 registered, the events bus live, the identity UI and the SPA's reset control
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/name_identifiers_backfill_test.go
-// version: 1.0.2
 // guid: 4bc6403c-4d8e-4d99-8078-796d79ac2c57
-// last-edited: 2026-12-07
 
 package maintenance
 

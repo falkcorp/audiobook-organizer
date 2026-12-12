@@ -1,7 +1,5 @@
 // file: core/kernel/cutover_importers_owner_test.go
-// version: 1.0.0
 // guid: 5a1c8e47-9d36-4b02-8f6a-e3d70b2c5914
-// last-edited: 2026-11-28
 
 package kernel
 

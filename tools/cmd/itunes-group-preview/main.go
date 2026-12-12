@@ -1,7 +1,5 @@
 // file: tools/cmd/itunes-group-preview/main.go
-// version: 1.0.1
 // guid: 6f7a8b9c-0d1e-2f3a-4b5c-6d7e8f9a0b1c
-// last-edited: 2026-09-14
 
 // Command itunes-group-preview parses an iTunes library XML and reports how many
 // BOOKS the (fixed) importer grouping would create from it — a DB-free dry-run

@@ -1,7 +1,5 @@
 // file: web/src/pages/Library.bulkFetch.test.tsx
-// version: 1.7.2
 // guid: 5b7b0d6f-5c2b-4d57-9b6c-8dbb7a9e9e2c
-// last-edited: 2026-12-12
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';

@@ -1,5 +1,4 @@
 <!-- file: PLAN.md
-version: 1.1.0
 guid: fp-wholefile-2026-05-30
 -->
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-28-unit-lifecycle-ci-job.md -->
-<!-- version: 1.1.5 -->
 <!-- guid: b4eed708-389c-43cd-a552-675242dd7363 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-28 — unit-lifecycle CI job on the systemd runner VM: the 12-minute fake-migration cell and the staged-restore cell
 

@@ -1,7 +1,5 @@
 // file: web/src/components/settings/settingsSplit.test.tsx
-// version: 0.1.0
 // guid: 6107a187-b4c1-4c02-b3bd-07553e044af7
-// last-edited: 2026-11-21
 
 // Pins the Settings page as the running SPA renders it: the tab strip and its deep
 // links, the config load, the dirty-state save bar and the save itself, the footer,

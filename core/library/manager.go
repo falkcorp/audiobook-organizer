@@ -1,7 +1,5 @@
 // file: core/library/manager.go
-// version: 1.4.1
 // guid: 3356d9de-7d9b-4473-880c-196e0a555910
-// last-edited: 2026-11-11
 
 package library
 

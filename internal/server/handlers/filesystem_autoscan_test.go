@@ -1,7 +1,5 @@
 // file: internal/server/handlers/filesystem_autoscan_test.go
-// version: 1.1.2
 // guid: 7e3b1a58-64c0-4d29-9f17-2b8d5c0a4e63
-// last-edited: 2026-12-12
 
 package handlers_test
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/book_changed_topic_test.go
-// version: 1.0.0
 // guid: 6e1b8d37-4c92-4a05-b7f3-2d9a0c85e614
-// last-edited: 2026-12-08
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/multifile_detector_test.go
-// version: 1.2.0
 // guid: 9b4f5d2c-3e6a-4b7c-8d9e-0f1a2b3c4d5e
-// last-edited: 2026-08-19
 
 package scanner
 

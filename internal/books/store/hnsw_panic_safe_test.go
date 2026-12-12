@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_panic_safe_test.go
-// version: 1.1.2
 // guid: 5d9e1a73-2c4b-4f80-a6d1-8b3e0f2c9a45
-// last-edited: 2026-11-09
 
 package store
 

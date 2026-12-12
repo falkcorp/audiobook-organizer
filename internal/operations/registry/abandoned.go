@@ -1,7 +1,5 @@
 // file: internal/operations/registry/abandoned.go
-// version: 1.0.0
 // guid: 1a2b3c4d-5e6f-7890-abcd-ef1234567890
-// last-edited: 2026-05-06
 
 package registry
 

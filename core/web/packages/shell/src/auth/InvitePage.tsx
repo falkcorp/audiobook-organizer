@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/auth/InvitePage.tsx
-// version: 0.1.0
 // guid: 2e2c420b-d00f-4d80-bc4c-0a6e9ecd6d8a
-// last-edited: 2026-11-20
 
 import { DataState } from '@mediacore/ui-kit';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';

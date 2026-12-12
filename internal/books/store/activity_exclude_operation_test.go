@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_exclude_operation_test.go
-// version: 1.0.1
 // guid: 6b1e84c3-d927-4f50-a3b8-5e0c7d219f64
-// last-edited: 2026-11-09
 
 package store
 

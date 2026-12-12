@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/optimize_head_test.go
-// version: 1.0.0
 // guid: 258da820-1f01-4478-8b0b-902f55161383
-// last-edited: 2026-12-07
 
 package maintenance
 

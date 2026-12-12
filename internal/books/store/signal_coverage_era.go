@@ -1,7 +1,5 @@
 // file: internal/books/store/signal_coverage_era.go
-// version: 1.0.2
 // guid: be27cd9f-64d3-43d8-86f2-ebe054adf7f5
-// last-edited: 2026-11-09
 
 package store
 

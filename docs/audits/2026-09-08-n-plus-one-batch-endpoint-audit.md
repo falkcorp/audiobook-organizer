@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-09-08-n-plus-one-batch-endpoint-audit.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 6b41e9c7-5d20-4a83-91fe-0c7d3846ab52 -->
-<!-- last-edited: 2026-09-08 -->
 
 # N+1 / batch-endpoint audit — Go backend (2026-09-08)
 

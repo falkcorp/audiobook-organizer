@@ -1,7 +1,5 @@
 // file: internal/books/store/series_preserve_guard_test.go
-// version: 1.1.3
 // guid: d326551d-56ac-4803-a326-a38f5176bb35
-// last-edited: 2026-11-09
 
 package store
 

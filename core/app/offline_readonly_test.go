@@ -1,7 +1,5 @@
 // file: core/app/offline_readonly_test.go
-// version: 1.0.0
 // guid: 6de3b8db-02df-42e6-88f8-dd6428525468
-// last-edited: 2026-11-28
 
 package app
 

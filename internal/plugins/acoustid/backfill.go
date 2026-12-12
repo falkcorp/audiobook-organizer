@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/backfill.go
-// version: 2.7.2
 // guid: f6a7b8c9-d0e1-2345-def0-123456789abc
-// last-edited: 2026-12-06
 
 package acoustid
 

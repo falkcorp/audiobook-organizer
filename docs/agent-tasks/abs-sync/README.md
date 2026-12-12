@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/README.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 7b287737-c26b-4b06-abb2-52d222ec0bcf -->
-<!-- last-edited: 2026-07-30 -->
 
 # abs-sync — Audiobookshelf-compatible sync API
 

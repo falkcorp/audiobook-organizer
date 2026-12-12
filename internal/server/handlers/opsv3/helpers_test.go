@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/helpers_test.go
-// version: 1.1.1
 // guid: 83b0b0e7-6219-4470-952a-df087898cae5
-// last-edited: 2026-11-09
 
 package opsv3
 

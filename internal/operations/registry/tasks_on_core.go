@@ -1,7 +1,5 @@
 // file: internal/operations/registry/tasks_on_core.go
-// version: 0.1.0
 // guid: 5b0e7c2a-91d4-4f36-8a7e-2c4d6f8b1e93
-// last-edited: 2026-12-06
 
 package registry
 

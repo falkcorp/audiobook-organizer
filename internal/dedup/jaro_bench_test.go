@@ -1,7 +1,5 @@
 // file: internal/dedup/jaro_bench_test.go
-// version: 1.1.0
 // guid: 98dd7ffc-fc19-4e12-9ac2-e9b1677e92b2
-// last-edited: 2026-10-30
 
 package dedup
 

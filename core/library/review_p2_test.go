@@ -1,7 +1,5 @@
 // file: core/library/review_p2_test.go
-// version: 1.2.2
 // guid: a9d0b21f-80d1-4624-8e39-94f7e4871e5d
-// last-edited: 2026-12-12
 
 package library
 

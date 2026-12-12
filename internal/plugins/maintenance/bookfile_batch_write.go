@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/bookfile_batch_write.go
-// version: 1.3.0
 // guid: 3f0a9c61-8d24-4b17-9e35-c1a7f2b64d08
-// last-edited: 2026-11-15
 
 // Package maintenance — shared plumbing for ops that rewrite MANY book_file
 // rows of the SAME book.

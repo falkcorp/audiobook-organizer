@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/operations/TASK-116-forward-iscanceled-through-reporterlogger-to-the.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: add63649-dcd6-41e6-94be-c4332d73df67 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-116 — Forward IsCanceled() through reporterLogger to the ops registry's cancellation signal (TODO.md L4586)
 

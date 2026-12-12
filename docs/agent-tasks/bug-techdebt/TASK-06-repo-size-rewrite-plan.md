@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bug-techdebt/TASK-06-repo-size-rewrite-plan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7846b1d6-fda7-4b12-9a49-598fa69b9a7d -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-06 — REPO-SIZE-1: produce the history-rewrite migration plan, then STOP (REPO-SIZE-1, #1650) [⛔ STOP-FOR-HUMAN]
 

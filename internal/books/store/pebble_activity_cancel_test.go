@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_cancel_test.go
-// version: 1.5.1
 // guid: 3e91b7d2-6c04-4a58-9f13-8d27e5a06b41
-// last-edited: 2026-11-09
 
 // Package database — regression suite for CANCELLATION of the activity query.
 //

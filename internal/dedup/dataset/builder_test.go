@@ -1,7 +1,5 @@
 // file: internal/dedup/dataset/builder_test.go
-// version: 1.6.2
 // guid: b3e7f2a1-9c45-4d80-8e62-5f1a3d6c7b90
-// last-edited: 2026-11-09
 
 package dataset
 

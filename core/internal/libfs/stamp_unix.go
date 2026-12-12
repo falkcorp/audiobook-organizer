@@ -1,7 +1,5 @@
 // file: core/internal/libfs/stamp_unix.go
-// version: 1.0.0
 // guid: 7665d566-2a0b-4552-8434-16d1ea08d9d3
-// last-edited: 2026-11-12
 
 //go:build unix
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/apply_rename_test.go
-// version: 1.0.0
 // guid: c2f48a07-91d5-4e63-b7a0-5d38e1c60f29
-// last-edited: 2026-12-04
 
 package opsv3
 

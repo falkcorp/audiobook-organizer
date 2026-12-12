@@ -1,7 +1,5 @@
 // file: web/src/components/settings/ITunesImport.tsx
-// version: 1.24.1
 // guid: 4eb9b74d-7192-497b-849a-092833ae63a4
-// last-edited: 2026-11-19
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,

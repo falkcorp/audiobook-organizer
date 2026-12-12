@@ -1,7 +1,5 @@
 // file: core/storage/preflight_test.go
-// version: 1.0.2
 // guid: b88f1741-7844-41f6-9051-5428a480a207
-// last-edited: 2026-12-12
 
 package storage
 

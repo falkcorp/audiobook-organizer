@@ -1,7 +1,5 @@
 // file: internal/fileops/reflink_control_other_test.go
-// version: 1.0.0
 // guid: 534f50af-b6eb-4c9c-8b31-7408d05d269a
-// last-edited: 2026-09-01
 
 //go:build !linux && !darwin
 

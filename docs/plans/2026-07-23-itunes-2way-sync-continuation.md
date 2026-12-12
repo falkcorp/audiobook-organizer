@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-23-itunes-2way-sync-continuation.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 92609748-e3b2-4e21-8a54-ffc76f68f45b -->
-<!-- last-edited: 2026-07-23 -->
 
 # iTunes Writeback / 2-Way-Sync — Continuation Handoff
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/test_build_taglib_static.py
-# version: 1.0.0
 # guid: b7c3e9d5-2a64-4f18-9e0b-6d1f4a8c2e73
-# last-edited: 2026-10-11
 
 """Unit tests for scripts/ci/build_taglib_static.py (no network, no compiler).
 

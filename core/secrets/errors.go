@@ -1,7 +1,5 @@
 // file: core/secrets/errors.go
-// version: 1.0.0
 // guid: 2c771d60-b0df-45a6-bc63-fe3aa420dd18
-// last-edited: 2026-11-10
 
 package secrets
 

@@ -1,7 +1,5 @@
 <!-- file: docs/handoffs/2026-08-14-fable-abs-implementation.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4a92c8e1-6b70-4d35-9f28-1c05e7b3da64 -->
-<!-- last-edited: 2026-08-14 -->
 
 # Handoff — 2026-08-14 — finish the AudiobookShelf implementation (Fable session)
 

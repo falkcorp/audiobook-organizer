@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/BulkMetadataSearchDialog.test.tsx
-// version: 2.0.2
 // guid: ec4cb47b-6f18-4083-ab37-a05af679a097
-// last-edited: 2026-12-12
 
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

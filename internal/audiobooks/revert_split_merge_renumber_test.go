@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_split_merge_renumber_test.go
-// version: 1.0.1
 // guid: 9c3082b9-b916-4ba1-9f7c-2cd4c0d34e4b
-// last-edited: 2026-11-09
 
 package audiobooks
 

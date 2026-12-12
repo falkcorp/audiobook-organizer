@@ -1,7 +1,5 @@
 <!-- file: docs/react-compiler-adoption.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8555b148-6a5c-4950-94d1-cfbdfa1e4c10 -->
-<!-- last-edited: 2026-08-19 -->
 
 # React Compiler adoption
 

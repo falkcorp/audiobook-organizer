@@ -1,7 +1,5 @@
 <!-- file: docs/consultancy/05-features.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 40d501df-868a-4c5f-9ed4-cb64c1c6ff1c -->
-<!-- last-edited: 2026-07-17 -->
 
 # Consultancy Evaluation — Feature Portfolio (2026-07-02)
 

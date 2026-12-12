@@ -1,7 +1,5 @@
 // file: internal/books/store/book_sort_conformance_test.go
-// version: 1.1.3
 // guid: 8a4d2e07-6b39-4c15-9e8f-1d07b3a5c264
-// last-edited: 2026-12-12
 //
 // The real conformance test between the two ways a library page gets ordered.
 //

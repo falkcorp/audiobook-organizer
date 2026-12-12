@@ -1,7 +1,5 @@
 // file: core/integrations/ai/structured.go
-// version: 1.0.0
 // guid: 7c1f4a96-8b23-4d50-a6e8-2d5b9f3c1e47
-// last-edited: 2026-11-12
 
 package ai
 

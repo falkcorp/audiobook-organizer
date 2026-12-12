@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_dispatcher.go
-// version: 2.5.5
 // guid: 55555555-5555-5555-5555-555555555555
-// last-edited: 2026-12-12
 
 package server
 

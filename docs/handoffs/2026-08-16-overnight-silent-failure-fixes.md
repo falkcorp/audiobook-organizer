@@ -1,7 +1,5 @@
 <!-- file: docs/handoffs/2026-08-16-overnight-silent-failure-fixes.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7d1a4b60-3e92-4c58-b0a7-2f6c9d81e534 -->
-<!-- last-edited: 2026-08-16 -->
 
 # Overnight session, 2026-08-16 — deploy + four silent-failure fixes
 

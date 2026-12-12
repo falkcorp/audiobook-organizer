@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-rounds-13-15.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 95aa8749-4bc7-4064-afe3-3203c6c1a73f -->
-<!-- last-edited: 2026-11-05 -->
 
 # Spec review rounds 13–16 (after owner decisions D10–D14)
 

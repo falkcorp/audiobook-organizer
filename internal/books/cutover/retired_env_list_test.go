@@ -1,7 +1,5 @@
 // file: internal/books/cutover/retired_env_list_test.go
-// version: 0.1.0
 // guid: 226a7043-afdf-49b8-bded-e05a1b7acefd
-// last-edited: 2026-11-19
 
 package cutover
 
@@ -34,11 +32,7 @@ import (
 
 const retiredEnvListPath = "deploy/retired-env-names.txt"
 
-const (
-	retiredEnvListVersion = "0.1.0"
-	retiredEnvListGUID    = "6f8d1a52-7c0e-4b39-9a14-2d5e8c3b7f60"
-	retiredEnvListEdited  = "2026-11-19"
-)
+const retiredEnvListGUID = "6f8d1a52-7c0e-4b39-9a14-2d5e8c3b7f60"
 
 // retiredEnvListText renders the list: every env name (not file key) of the
 // table whose verdict is not "kept", sorted, with its verdict and the
@@ -77,7 +71,7 @@ func retiredEnvListText(t testing.TB, enforced bool) string {
 	}
 	sort.Strings(names)
 	var b strings.Builder
-	fmt.Fprintf(&b, "# file: %s\n# version: %s\n# guid: %s\n# last-edited: %s\n#\n", retiredEnvListPath, retiredEnvListVersion, retiredEnvListGUID, retiredEnvListEdited)
+	fmt.Fprintf(&b, "# file: %s\n# guid: %s\n#\n", retiredEnvListPath, retiredEnvListGUID)
 	b.WriteString("# The env names the rename table retires (05-config §1.3.6), generated from it by\n")
 	b.WriteString("# internal/books/cutover/retired_env_list_test.go. scripts/deploy_env_check.py reads\n")
 	b.WriteString("# this file and refuses a deploy whose deploy/local.conf sets one of them: a binary\n")

@@ -1,7 +1,5 @@
 // file: core/integrations/ai/aitest/conformance.go
-// version: 1.0.0
 // guid: a7c5e913-2d48-4b60-8f1a-3e9d6b0c4a52
-// last-edited: 2026-11-12
 
 package aitest
 

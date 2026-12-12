@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/setup-ssh-from-mac.sh
-# version: 1.1.0
 # guid: c4d5e6f7-a8b9-0123-cdef-345678901234
-# last-edited: 2026-07-18
 #
 # Run on Mac AFTER setup-openssh-windows.ps1 has been run on Windows.
 # Generates an SSH key and installs it on the Windows machine.

@@ -3,9 +3,7 @@ name: server-bootstrap
 description: Initialize server authentication and retrieve API key. SSH to the audiobook-organizer server, restart the service, detect from the journal whether it runs in HEAD mode or core-identity mode (the F4-08 flip), read the bootstrap token from the file THIS restart wrote (never logged in plaintext - pen-test CRIT-1), and exchange it for an API key via POST /api/v1/auth/bootstrap (HEAD) or POST /api/core/v1/auth/bootstrap (identity). Writes the key to .claude/.api-token (shared across worktrees, auto-cleanup after 8 hours). Use when starting fresh or when the API key has expired.
 ---
 <!-- file: .claude/skills/server-bootstrap/SKILL.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: c84a3747-3844-4bce-bf01-ed434f6d1bd2 -->
-<!-- last-edited: 2026-11-22 -->
 
 # Server Bootstrap
 

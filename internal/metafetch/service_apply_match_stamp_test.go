@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_apply_match_stamp_test.go
-// version: 1.0.1
 // guid: dc28fc77-3a62-4866-bfd5-7fb3048d18a8
-// last-edited: 2026-11-09
 
 package metafetch
 

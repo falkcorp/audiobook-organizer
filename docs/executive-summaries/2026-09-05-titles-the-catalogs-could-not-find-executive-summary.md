@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-05-titles-the-catalogs-could-not-find-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7c2f9a4e-5d1b-4b8e-a6c3-2e9f0d7b1a54 -->
-<!-- last-edited: 2026-09-05 -->
 
 # Titles the catalogs could not find
 

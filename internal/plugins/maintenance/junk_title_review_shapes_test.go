@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/junk_title_review_shapes_test.go
-// version: 1.0.7
 // guid: 5d2e8a1c-47b3-4c90-9e6f-3a1b7c0d8e24
-// last-edited: 2026-12-12
 
 package maintenance
 

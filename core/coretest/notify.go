@@ -1,7 +1,5 @@
 // file: core/coretest/notify.go
-// version: 1.1.1
 // guid: 0f6b3a92-c4d1-47e8-95b7-3d28a1e60c49
-// last-edited: 2026-11-13
 
 package coretest
 

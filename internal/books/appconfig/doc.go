@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/doc.go
-// version: 1.0.0
 // guid: 8d3b6f1a-2c47-4e90-a5d8-7b1e0c4f9a26
-// last-edited: 2026-11-19
 
 // Package appconfig is ABO's config Facade (05-config section 1.12.1 item 2),
 // the implementation of internal/config.Facade over the App's core config

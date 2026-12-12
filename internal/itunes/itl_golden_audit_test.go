@@ -1,7 +1,5 @@
 // file: internal/itunes/itl_golden_audit_test.go
-// version: 1.0.1
 // guid: 5a7e9c1d-3b2f-4e6a-8d0c-9f1b2a3c4d5f
-// last-edited: 2026-09-02
 //
 // Golden-corpus audit regression (SPEC 3 §6 / K16 acceptance).
 //

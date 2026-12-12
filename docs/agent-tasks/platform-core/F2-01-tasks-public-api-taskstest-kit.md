@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-01-tasks-public-api-taskstest-kit.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 24217568-a4f2-4955-a65e-13e6cfd7ef35 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-01 — `core/tasks` public API and the `taskstest` kit, written fresh over `tasks.RunState`
 

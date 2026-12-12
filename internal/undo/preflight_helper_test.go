@@ -1,7 +1,5 @@
 // file: internal/undo/preflight_helper_test.go
-// version: 1.0.0
 // guid: 73e8fa91-cd08-4f6a-8617-8ea39f68ce9c
-// last-edited: 2026-10-25
 
 package undo
 

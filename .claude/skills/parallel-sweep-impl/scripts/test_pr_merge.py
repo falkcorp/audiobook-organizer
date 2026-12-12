@@ -1,5 +1,4 @@
 # file: .claude/skills/parallel-sweep-impl/scripts/test_pr_merge.py
-# version: 1.0.0
 # guid: 4f5a6b7c-8d9e-0f1a-2b3c-4d5e6f7a8b9c
 
 """Unit tests for pr_merge.py.

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/activity_mirror_internal_test.go
-// version: 1.0.1
 // guid: 76ecb51d-8b9c-49ca-b780-26e0b247b4cc
-// last-edited: 2026-11-09
 
 package registry
 

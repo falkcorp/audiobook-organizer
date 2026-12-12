@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_match_stamp_test.go
-// version: 1.0.2
 // guid: 118151c9-2974-4fad-96ae-08925b5c5f9f
-// last-edited: 2026-11-09
 //
 // A batch row's options decide whether a kept (locked) title blocks the match
 // record: a row the owner approved in the review lane records it, an

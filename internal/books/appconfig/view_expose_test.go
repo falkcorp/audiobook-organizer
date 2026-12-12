@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/view_expose_test.go
-// version: 1.0.0
 // guid: 5e1a7c93-2b64-4d08-9f3a-c6d8b0e41a72
-// last-edited: 2026-11-19
 
 package appconfig
 

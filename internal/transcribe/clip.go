@@ -1,7 +1,5 @@
 // file: internal/transcribe/clip.go
-// version: 1.1.3
 // guid: 9c4e1b73-28a5-4d06-bf92-7a3d05e8c614
-// last-edited: 2026-11-17
 
 package transcribe
 

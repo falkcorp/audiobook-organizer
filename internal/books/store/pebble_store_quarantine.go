@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_quarantine.go
-// version: 1.4.1
 // guid: ace123a3-f577-4065-b41c-ae9de32c9b45
-// last-edited: 2026-11-09
 
 package store
 

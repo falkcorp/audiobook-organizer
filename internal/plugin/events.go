@@ -1,7 +1,5 @@
 // file: internal/plugin/events.go
-// version: 1.2.2
 // guid: 819005bd-b9fa-482f-af3b-d454a7746bab
-// last-edited: 2026-07-03
 
 package plugin
 

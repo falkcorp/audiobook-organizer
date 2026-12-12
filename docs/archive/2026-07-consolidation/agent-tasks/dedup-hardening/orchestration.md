@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-hardening/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8d2e2857-1c18-4662-a54b-a1acce616e73 -->
-<!-- last-edited: 2026-07-01 -->
 
 # Orchestration — dedup-hardening workstream
 

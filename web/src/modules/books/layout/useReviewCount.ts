@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/useReviewCount.ts
-// version: 0.1.0
 // guid: 6d1e8a24-9b53-4c70-b3f2-0a7c5e9d4b18
-// last-edited: 2026-11-21
 
 import { useReviewStore } from '../../../stores/useReviewStore';
 

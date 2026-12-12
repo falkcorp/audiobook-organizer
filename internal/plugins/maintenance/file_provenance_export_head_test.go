@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_provenance_export_head_test.go
-// version: 1.0.0
 // guid: 6b466210-c35c-491a-985e-0403cab8eed0
-// last-edited: 2026-12-07
 
 package maintenance
 

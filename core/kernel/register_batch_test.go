@@ -1,7 +1,5 @@
 // file: core/kernel/register_batch_test.go
-// version: 0.1.0
 // guid: 36ad83db-8262-416e-8c0b-da1f4ed86059
-// last-edited: 2026-11-22
 
 package kernel
 

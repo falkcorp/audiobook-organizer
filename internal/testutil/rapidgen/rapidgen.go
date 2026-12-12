@@ -1,5 +1,4 @@
 // file: internal/testutil/rapidgen/rapidgen.go
-// version: 1.0.3
 // guid: b093c713-a945-4937-8871-a7786dd843cb
 
 // Package rapidgen provides reusable `pgregory.net/rapid` generators for the

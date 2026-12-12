@@ -1,7 +1,5 @@
 // file: core/internal/executor/cascade_test.go
-// version: 0.1.2
 // guid: b84d20f6-91c3-4e7a-8a5b-6c1f3d9e07a2
-// last-edited: 2026-12-07
 
 package executor
 

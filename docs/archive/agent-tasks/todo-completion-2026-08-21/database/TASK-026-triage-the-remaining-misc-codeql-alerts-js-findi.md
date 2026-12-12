@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/database/TASK-026-triage-the-remaining-misc-codeql-alerts-js-findi.md -->
-<!-- version: 2.1.0 -->
 <!-- guid: 9d660fdc-9cfe-4c0e-aefd-01e22c186ea2 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-026 — Triage the remaining misc CodeQL alerts: JS findings, uncontrolled-allocation-size FP, and the drifted clear-text-logging FP (SEC-CODEQL-BACKLOG)
 

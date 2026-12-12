@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/fingerprint_resetter_capability_test.go
-// version: 1.2.2
 // guid: 3a7f5e91-8b26-4c04-97d1-5e8a2b4f6c73
-// last-edited: 2026-12-06
 
 package acoustid
 

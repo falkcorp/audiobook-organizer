@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-30-core-web-api-client.md -->
-<!-- version: 1.1.5 -->
 <!-- guid: 646a92e3-e0bd-4a2f-9b2c-edfca1100759 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-30 — core/web workspace with @mediacore/api-client (runtime and generator) only, consumed through file:, apiFetch's checkBuild and onStaleBuild, the Docker frontend stage building core/web first
 

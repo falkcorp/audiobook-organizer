@@ -1,7 +1,5 @@
 // file: internal/metadata/unknown_author_directory_consumer_test.go
-// version: 1.1.0
 // guid: c47a1d95-3e82-4b60-a7f1-90d5e6c83b24
-// last-edited: 2026-09-01
 
 package metadata
 

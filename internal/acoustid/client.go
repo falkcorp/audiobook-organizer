@@ -1,7 +1,5 @@
 // file: internal/acoustid/client.go
-// version: 1.3.0
 // guid: 5d6e7f80-9a1b-2c3d-4e5f-607182931a2b
-// last-edited: 2026-09-19
 
 // Package acoustid is a thin client for the acoustid.org /v2/lookup API.
 // We only need the smallest slice of the response — top-scoring

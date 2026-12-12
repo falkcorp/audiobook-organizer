@@ -1,7 +1,5 @@
 # file: internal/books/cutover/kindrename/testdata/head_op_ids.golden
-# version: 1.0.0
 # guid: 28ac6eeb-72b3-4937-9a7b-4db83e24b952
-# last-edited: 2026-12-06
 #
 # FROZEN at the F5-18 flip (step 4a, 2026-12-06): a copy of HEAD's op-ID
 # ledger (internal/server/testdata/op_ids.golden), every canonical ID and

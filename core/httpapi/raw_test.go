@@ -1,7 +1,5 @@
 // file: core/httpapi/raw_test.go
-// version: 1.0.0
 // guid: 9b1d7c04-62a5-4e8f-a3c9-17f4d0e58b26
-// last-edited: 2026-11-10
 
 package httpapi
 

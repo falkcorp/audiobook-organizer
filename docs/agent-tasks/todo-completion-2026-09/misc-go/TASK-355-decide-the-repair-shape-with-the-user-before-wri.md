@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-355-decide-the-repair-shape-with-the-user-before-wri.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 96ab1c58-deb9-595a-bfff-691fdf0b84e9 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-355 — Decide the repair shape with the user before writing it (TODO.md:4388)
 

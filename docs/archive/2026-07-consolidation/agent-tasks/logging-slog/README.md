@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/logging-slog/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 13f180ce-4370-4151-b650-c9bf62f9cd88 -->
-<!-- last-edited: 2026-07-01 -->
 
 # Workstream — Structured-logging residual
 

@@ -1,7 +1,5 @@
 // file: core/integrations/metadata/chain_concurrency_test.go
-// version: 0.1.0
 // guid: 9a2d6e81-4c37-4f5b-b0e8-7d15a3c94f26
-// last-edited: 2026-11-22
 
 package metadata_test
 

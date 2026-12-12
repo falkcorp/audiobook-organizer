@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-dry-run-flag-spelling-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7d1b94e0-2a6c-4f35-8e17-b03c5a9d42f6 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Starting a repair with the other spelling of "preview" no longer does nothing
 

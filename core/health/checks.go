@@ -1,7 +1,5 @@
 // file: core/health/checks.go
-// version: 1.0.1
 // guid: 0c9d2f4e-3b86-4a1d-8e75-4f2a6b9c1d03
-// last-edited: 2026-11-13
 
 package health
 

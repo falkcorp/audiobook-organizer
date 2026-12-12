@@ -1,7 +1,5 @@
 // file: internal/organizer/landing.go
-// version: 1.4.0
 // guid: 5c1e9a3b-7d42-4f6e-9b8a-2e0c4d7f1a35
-// last-edited: 2026-09-28
 
 package organizer
 

@@ -1,7 +1,5 @@
 // file: internal/logger/logger_coverage_test.go
-// version: 1.4.1
 // guid: dbb463d6-f89b-4dee-8f50-b9ea2a790f2e
-// last-edited: 2026-10-18
 
 package logger
 

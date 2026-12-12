@@ -1,7 +1,5 @@
 // file: internal/books/r2store_fixture_test.go
-// version: 0.1.1
 // guid: 91c3e5a0-27d8-4f6b-b1a9-6e04d7c2853f
-// last-edited: 2026-12-06
 
 package books
 

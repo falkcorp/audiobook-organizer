@@ -1,7 +1,5 @@
 // file: core/coretest/identity.go
-// version: 0.1.0
 // guid: 5e2b9d47-1c63-4a80-b7f4-9d0a3e68c215
-// last-edited: 2026-11-21
 
 package coretest
 

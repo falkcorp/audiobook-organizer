@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_warmup_writeloss_test.go
-// version: 1.1.5
 // guid: 5e1c9f27-3a64-4b18-9d02-c7f5a8e3b410
-// last-edited: 2026-11-09
 
 package store
 

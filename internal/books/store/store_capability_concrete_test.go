@@ -1,7 +1,5 @@
 // file: internal/books/store/store_capability_concrete_test.go
-// version: 1.0.1
 // guid: 3f7a1e28-9c44-4b16-8de3-5a02c7f9b418
-// last-edited: 2026-11-09
 
 package store
 

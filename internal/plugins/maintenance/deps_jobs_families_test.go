@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps_jobs_families_test.go
-// version: 0.1.0
 // guid: 5a1c8e92-4d37-4b60-9f2e-0c6b3d7a1e58
-// last-edited: 2026-11-20
 
 package maintenance
 

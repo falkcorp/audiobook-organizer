@@ -1,7 +1,5 @@
 // file: core/auth/bootstrap_tokenfile_test.go
-// version: 0.1.0
 // guid: 4f7c2e91-6b03-4d58-a9e4-12d8b5c07a36
-// last-edited: 2026-11-21
 
 package auth_test
 

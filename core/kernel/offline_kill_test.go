@@ -1,7 +1,5 @@
 // file: core/kernel/offline_kill_test.go
-// version: 1.0.1
 // guid: a0f2d104-e67e-4d33-b0ea-9d4393e9642a
-// last-edited: 2026-12-12
 
 package kernel
 

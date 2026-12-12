@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/quarantine_chapter_artifacts_head_test.go
-// version: 1.0.0
 // guid: c4920f6d-db5d-43fe-8a82-f73f9edb05b9
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.quarantine-chapter-artifacts.
 //

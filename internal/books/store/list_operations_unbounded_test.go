@@ -1,7 +1,5 @@
 // file: internal/books/store/list_operations_unbounded_test.go
-// version: 1.0.3
 // guid: 7d40b6c1-9e25-4a83-bb17-2c5f8e04d961
-// last-edited: 2026-11-09
 
 package store
 

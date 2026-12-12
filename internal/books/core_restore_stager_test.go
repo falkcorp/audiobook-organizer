@@ -1,7 +1,5 @@
 // file: internal/books/core_restore_stager_test.go
-// version: 1.0.0
 // guid: 7d2c9e41-5a38-4b06-8f1d-e04a63b95c78
-// last-edited: 2026-11-22
 
 package books
 

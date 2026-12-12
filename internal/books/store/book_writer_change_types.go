@@ -1,7 +1,5 @@
 // file: internal/books/store/book_writer_change_types.go
-// version: 1.0.1
 // guid: f31bc24e-9547-4911-97ca-f0edb0980fbc
-// last-edited: 2026-11-09
 
 package store
 

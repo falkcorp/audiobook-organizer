@@ -1,7 +1,5 @@
 // file: core/ui/helpers_test.go
-// version: 0.1.0
 // guid: 2f9e7c41-5a0b-4d36-8e1c-b4d7a3f60e92
-// last-edited: 2026-11-20
 
 package ui
 

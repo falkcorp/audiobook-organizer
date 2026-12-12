@@ -1,7 +1,5 @@
 // file: core/config/keys_test.go
-// version: 1.0.4
 // guid: f224e583-1d6b-4802-b4f3-62ff97c8cc3e
-// last-edited: 2026-11-10
 
 package config_test
 

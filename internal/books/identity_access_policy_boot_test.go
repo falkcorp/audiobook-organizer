@@ -1,7 +1,5 @@
 // file: internal/books/identity_access_policy_boot_test.go
-// version: 0.1.0
 // guid: 4c7e1a9d-3b52-4f68-8d04-e1a6b9c32f75
-// last-edited: 2026-11-21
 
 package books
 
