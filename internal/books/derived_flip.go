@@ -5,10 +5,13 @@ package books
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
+	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/falkcorp/mediacore/tasks"
 
@@ -84,11 +87,15 @@ func (m *booksModule) registerDerived(r *module.Registrar) {
 // vector indexes' generation. A nil opener (a boot without the engine) opens
 // nothing and installs nothing. A Degraded index (its directory failed to open)
 // is returned as is: search falls back while it is degraded (searchindex.Dispose).
-func openBooksIndex(ctx context.Context, deps module.Deps, store *database.PebbleStore) (index.Index, error) {
+func openBooksIndex(ctx context.Context, deps module.Deps, store *database.PebbleStore, onDocument func(id string)) (index.Index, error) {
 	if deps.Storage.Indexes == nil {
 		return nil, nil
 	}
-	idx, err := deps.Storage.Indexes.Open(ctx, searchindex.NewSpec(store, searchindex.Options{}))
+	opts := searchindex.Options{
+		DescriptionMaxChars: func() int { return descriptionMaxChars(deps.Config) },
+		OnDocument:          onDocument,
+	}
+	idx, err := deps.Storage.Indexes.Open(ctx, searchindex.NewSpec(store, opts))
 	if err != nil {
 		return nil, fmt.Errorf("books: open the full-text index: %w", err)
 	}
@@ -103,6 +110,42 @@ func openBooksIndex(ctx context.Context, deps module.Deps, store *database.Pebbl
 		return nil, errors.Join(fmt.Errorf("books: install the index stager: %w", err), idx.Close())
 	}
 	return idx, nil
+}
+
+// descriptionMaxCharsKey is the books setting that caps a document's
+// description (rename row bleve_description_max_chars).
+const descriptionMaxCharsKey coreconfig.Path = "modules.books.search.bleve_description_max_chars"
+
+// descriptionMaxChars is the description limit the index builds documents
+// with, read live from the config store (Lookup is lock-free) so a change
+// applies to the next document, as HEAD's global setting did. A missing or
+// unreadable key is HEAD's default (searchindex.DescriptionLimit(-1)).
+func descriptionMaxChars(acc module.ConfigReads) int {
+	v := -1
+	if acc != nil {
+		if ks, ok := acc.Lookup(descriptionMaxCharsKey); ok && len(ks.Effective) > 0 {
+			if err := json.Unmarshal(ks.Effective, &v); err != nil {
+				v = -1
+			}
+		}
+	}
+	return searchindex.DescriptionLimit(v)
+}
+
+// bookIndexMarks is server.WithBookIndexMarks over store and idx: each call
+// marks ids dirty in one core batch of its own (store.StageCoreBatch, retried
+// on conflict), for the rename fan-out, whose books are not written.
+func bookIndexMarks(store *database.PebbleStore, idx index.Index) func(ctx context.Context, ids []string) error {
+	return func(_ context.Context, ids []string) error {
+		return store.DB().StageCoreBatch(func(b *storage.Batch) error {
+			for _, id := range ids {
+				if err := idx.MarkDirty(b, id); err != nil {
+					return fmt.Errorf("mark book %s dirty: %w", id, err)
+				}
+			}
+			return nil
+		})
+	}
 }
 
 // serverVector is searchindex.Vector over the dedup engine HEAD's server built:

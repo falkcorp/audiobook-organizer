@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
@@ -57,6 +58,7 @@ import (
 	diagflight "github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	imail "github.com/falkcorp/mediacore/integrations/notify/mail"
+	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
@@ -77,7 +79,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/searchcache"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/fpworker"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
@@ -323,47 +324,36 @@ type Server struct {
 	eventBus       *plugin.EventBus
 	pluginRegistry *plugin.Registry
 	quarantineSvc  *quarantine.QuarantineService
-	// searchIndex is the Bleve library search index (spec DES-1).
-	// Opened at startup, nil if DB path isn't set yet.
-	searchIndex *search.BleveIndex
+	// searchIndex is books' full-text index (core storage/index, F7-09
+	// ruling R20), from WithBookIndex. nil when no index was handed over;
+	// Start's "searchindex" step reports that, and search falls back to the
+	// store scan. The engine indexes from the durable dirty marks a write
+	// stages in its own batch (searchindex.Stager); the server writes
+	// nothing to it.
+	searchIndex *searchindex.Searcher
 	// searchChanges is the store-wide search change log and searchResults the
 	// shared search result cache (nil when search.result_cache.enabled is
 	// false); see search_result_cache.go.
 	searchChanges *searchcache.ChangeLog
 	searchResults *searchcache.Cache
-	// indexQueue feeds the single index worker goroutine. Allocated
-	// when searchIndex opens, closed in Shutdown. Bounded channel —
-	// a full queue drops events into the durable dirty set, which
-	// runSearchReconciler drains (search_reconciler.go). This comment
-	// used to say "the startup reindex heals gaps"; it does not, because
-	// buildSearchIndexIfEmpty only runs on an EMPTY index.
-	// indexQueueMu guards against concurrent close vs. send races.
-	indexQueue       chan indexRequest
-	indexQueueMu     sync.RWMutex
-	indexQueueClosed bool
-	// indexPending holds the IDs queued on indexQueue and not yet popped by
-	// the worker, so a book written many times while it waits is queued once
-	// (indexPendingMu guards it; see enqueueIndex and indexRequestPopped).
-	indexPendingMu sync.Mutex
-	indexPending   map[string]struct{}
-	// indexDropLog throttles the "queue full" warning (index_queue.go).
-	indexDropLog dropLogGate
+	// bookIndexMarks marks book ids dirty in the full-text index, in core
+	// batches of its own (WithBookIndexMarks). An author or series rename
+	// changes the documents of books it does not write, so the stager never
+	// sees them; the rename fan-out marks them through this. nil: a rename
+	// reaches the index only with a rebuild.
+	bookIndexMarks func(ctx context.Context, ids []string) error
+	// renameMarks holds fan-out ids waiting for bookIndexMarks, flushed by
+	// one goroutine at a time (renameMarksFlushing); see markRenamedBooks.
+	renameMarksMu       sync.Mutex
+	renameMarks         map[string]struct{}
+	renameMarksFlushing bool
 	// releaseSearchObserver removes this server's change observer from the
 	// store, by identity (installSearchObserver); nil if none was installed.
 	releaseSearchObserver func()
-	// indexWorkerBusy is atomically incremented while the worker processes
-	// an item and decremented when done. Tests use this to synchronize
-	// without relying on timed sleeps.
-	indexWorkerBusy int32
-	// searchCoverageSeeded is set once reconcileSearchIndexCoverage has
-	// finished marking every missing book dirty in this process. Until then
-	// an empty dirty set does NOT mean the index is complete, so the
-	// reconciler must not clear a rebuilding index's marker.
-	searchCoverageSeeded atomic.Bool
-	// reconcileStuckPasses counts consecutive reconcile passes that failed
-	// every remaining key; see reconcileStuckPassLimit.
-	reconcileStuckPasses atomic.Int32
-	http3Server          *http3.Server
+	// searchFanOutBusy counts rename fan-outs queued or running and rename
+	// marks not yet flushed. Tests wait on it instead of sleeping.
+	searchFanOutBusy int32
+	http3Server      *http3.Server
 	// httpRedirectServer is the port-80 HTTP->HTTPS redirect server, set
 	// only when TLS is on and port 80 could be bound; Start shuts it down
 	// with the main server.
@@ -827,6 +817,26 @@ type serverOptions struct {
 	cloudflareHTTP *http.Client
 	// derivedBuilds is WithDerivedBuilds.
 	derivedBuilds bool
+	// bookIndex and bookIndexMarks are WithBookIndex and WithBookIndexMarks.
+	bookIndex      index.Index
+	bookIndexMarks func(ctx context.Context, ids []string) error
+}
+
+// WithBookIndex is books' full-text index (F7-09): the server's search reads
+// it (searchindex.Searcher) and its document count feeds the search index
+// metrics. Without it the server has no index, the "searchindex" startup step
+// is degraded, and search runs on the store scan.
+func WithBookIndex(idx index.Index) ServerOption {
+	return func(o *serverOptions) { o.bookIndex = idx }
+}
+
+// WithBookIndexMarks is how the server marks books dirty in the full-text
+// index when their documents change without a write to them: the rename
+// fan-out (an author's or series' new name is in every one of its books'
+// documents). Books supplies it over its own store (a core batch per chunk of
+// ids, retried on conflict).
+func WithBookIndexMarks(mark func(ctx context.Context, ids []string) error) ServerOption {
+	return func(o *serverOptions) { o.bookIndexMarks = mark }
 }
 
 // WithDerivedBuilds hands the vector ANN store's hydrate from Pebble to books'
@@ -1100,11 +1110,9 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		return nil, err
 	}
 	// Observe the store's writes BEFORE anything can write: the observer feeds
-	// the search result cache and, once Start opens the index and creates the
-	// queue, search indexing. Until then enqueueIndex is a no-op, so a book
-	// written between NewServer and Start is not indexed -- and the startup
-	// reconcileSearchIndexCoverage pass does NOT repair that: it seeds only
-	// books MISSING from the index, not documents whose title went stale.
+	// the search result cache and the rename fan-out's index marks. Book-row
+	// and tag writes reach the index through the marks their own batch stages
+	// (searchindex.Stager), not through the observer.
 	//
 	// Until 2026-09-13 indexing was a store decorator built in Start, after the
 	// registry had already captured the bare store, so every registry service
@@ -1112,6 +1120,8 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// never re-indexed. The decorator was later moved here, and then removed
 	// (07-S3): an observer on the store cannot be bypassed by holding the
 	// wrong reference to it.
+	server.searchIndex = searchindex.NewSearcher(so.bookIndex)
+	server.bookIndexMarks = so.bookIndexMarks
 	server.installSearchObserver()
 	// The authority lists as person evidence for authorcredit, behind
 	// authority_evidence_enabled (read per resolve under the config read
@@ -1597,29 +1607,10 @@ func (s *Server) drainEmbedQueue(ctx context.Context) error {
 	return nil
 }
 
-// SearchIndex returns the server's Bleve index, or nil if none is
-// open. Handlers use this to decide whether to route queries
-// through Bleve or fall back to the legacy SearchBooks path.
-
 // safeWriteDeps builds a tagger.SafeWriteDeps from the server's wired
 // dependencies. Used by movement_atom_cleanup and any other server-package
 // code that calls tag-writing functions directly (outside the metadata
 // package path that has its own package-level deps).
-
-// buildSearchIndexIfEmpty runs a full reindex of the library when
-// the search index has zero documents. Honors s.bgCtx so shutdown
-// stops the backfill cleanly. Page size matches the existing
-// backfill code to keep memory bounded.
-
-// IndexBookByID reads a book (plus its related rows) and upserts
-// the flat BookDocument into the search index. Best-effort: logs
-// and returns nil if the index isn't open or the book is missing.
-// Callers: handlers that create or update a book, plus the startup
-// full-build goroutine.
-
-// DeleteIndexedBook removes a book from the search index. Called
-// after a book delete (soft or hard). Safe when the index isn't
-// open.
 
 // serverScanHooks implements scanner.ScanHooks, bridging scanner
 // callbacks to the server's activity service and dedup engine.

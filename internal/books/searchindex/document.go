@@ -31,12 +31,18 @@ type Source interface {
 // It reuses search.BookToDocWithRelations, so a field's value is whatever HEAD
 // indexes today; the fold carries that function's body over when it retires
 // internal/search.
-func Document(book *database.Book, rel *search.BookRelations) index.Doc {
-	return docFromBookDocument(search.BookToDocWithRelations(book, rel))
+//
+// descMax is how many runes of the description it holds (0: all of it;
+// Options.DescriptionMaxChars).
+func Document(book *database.Book, rel *search.BookRelations, descMax int) index.Doc {
+	return docFromBookDocument(search.BookToDocWithRelations(book, rel, descMax))
 }
 
 func docFromBookDocument(b search.BookDocument) index.Doc {
 	d := index.Doc{}
+	if b.BookID != "" {
+		d[FieldBookID] = b.BookID
+	}
 	str := func(field, v string) {
 		if v != "" {
 			d[field] = v

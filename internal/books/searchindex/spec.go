@@ -14,6 +14,7 @@ package searchindex
 
 import (
 	"github.com/falkcorp/mediacore/storage/index"
+	"slices"
 )
 
 const (
@@ -22,11 +23,12 @@ const (
 	Module = "books"
 	// Name is the full-text index's name inside the module.
 	Name = "books"
-	// MappingVersion is HEAD's bookMappingVersion carried over unchanged. It
-	// changes when this field set or an analyzer changes (the engine drops and
-	// rebuilds on a change). The first R2 boot builds the index with no earlier
-	// one to compare against, so the value is only a baseline.
-	MappingVersion = "4"
+	// MappingVersion changes when this field set or an analyzer changes (the
+	// engine drops and rebuilds on a change). "4" was HEAD's
+	// bookMappingVersion; "5" adds FieldBookID and the facet fields' doc
+	// values. The first R2 boot builds the index with no earlier one to compare
+	// against, so the value is only a baseline.
+	MappingVersion = "5"
 )
 
 // Indexed field names, the JSON names of search.BookDocument.
@@ -57,7 +59,15 @@ const (
 	FieldDateAdded    = "date_added"
 	FieldDateModified = "date_modified"
 	FieldHasCover     = "has_cover"
+	// FieldBookID is the book's ID as a term, so a search can be confined to
+	// a set of books (HEAD's DocIDQuery; Convert) and the whole match set can
+	// be walked in ID ranges past the engine's result window (Searcher.AllIDs).
+	FieldBookID = "book_id"
 )
+
+// FacetFields are the fields HEAD's FacetCounts counts (genre, language and
+// tags), declared with Facet so the engine keeps their doc values.
+var FacetFields = []string{FieldGenre, FieldLanguage, FieldTags}
 
 // AnalyzerName is HEAD's free-text analyzer (internal/search bookIndexMapping's
 // book_en_nostop), declared in Spec.Analyzers and named by every free-text field.
@@ -119,8 +129,11 @@ func Fields() []index.Field {
 		fs = append(fs, index.Field{Name: n, Kind: index.Text, Analyzer: AnalyzerName})
 	}
 	for _, n := range keywordFields {
-		fs = append(fs, index.Field{Name: n, Kind: index.Keyword, Analyzer: index.AnalyzerStandard})
+		fs = append(fs, index.Field{Name: n, Kind: index.Keyword, Analyzer: index.AnalyzerStandard, Facet: slices.Contains(FacetFields, n)})
 	}
+	// The ID is one whole term, lowercased (Term and Prefix fold case, core
+	// ruling 4), never split into words.
+	fs = append(fs, index.Field{Name: FieldBookID, Kind: index.Keyword, Analyzer: index.AnalyzerKeywordLowercase})
 	for _, n := range []string{
 		FieldYear, FieldSeriesNumber, FieldDuration, FieldBitrate,
 		FieldSampleRate, FieldChannels, FieldBitDepth, FieldFileSize,

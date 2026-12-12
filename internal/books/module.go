@@ -553,12 +553,18 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if derivedIndexesOn() {
 		// The full-text index over the store, and the index stager on it
 		// (derived_flip.go); the vector store's hydrate is the derived build's.
-		idx, err := openBooksIndex(context.Background(), deps, store)
+		idx, err := openBooksIndex(context.Background(), deps, store, func(id string) {
+			m.srv.Load().RecordSearchChange(id)
+		})
 		if err != nil {
 			return err
 		}
 		m.bookIndex = idx
 		srvOpts = append(srvOpts, server.WithDerivedBuilds())
+		if idx != nil {
+			srvOpts = append(srvOpts, server.WithBookIndex(idx),
+				server.WithBookIndexMarks(bookIndexMarks(store, idx)))
+		}
 	}
 	identity, err := m.identityFor(deps)
 	if err != nil {

@@ -213,8 +213,7 @@ func isRelativeRefreshCandidate(col *database.Collection) bool {
 // indexAvailable reports whether the search index is open and not rebuilding, the
 // same condition playlist.EvaluateSmartPlaylist requires before it answers.
 func (h *CollectionHandler) indexAvailable() bool {
-	idx := h.indexFn()
-	return idx != nil && !idx.Rebuilding()
+	return h.indexFn().Searchable()
 }
 
 // RelativeRefreshPending reports whether a refresh run has anything to do right

@@ -21,12 +21,12 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/flight"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/searchcache"
 )
 
@@ -202,11 +202,11 @@ type AudiobookService struct {
 	store           audiobookStore
 	listCache       *cache.Cache[[]database.Book]
 	activityService *activity.Service
-	// searchIndex is the Bleve index for full-text search. When nil
-	// the service falls back to the legacy Store.SearchBooks path.
-	// Wired in by the Server after Bleve opens in Start(), which is
-	// after NewAudiobookService runs in NewServer.
-	searchIndex *search.BleveIndex
+	// searchIndex is books' full-text search over the core index
+	// (searchindex.Searcher). When nil, or not Ready (rebuilding, degraded),
+	// the service falls back to the legacy Store.SearchBooks path. Wired in
+	// by the Server's Start, after NewAudiobookService runs in NewServer.
+	searchIndex *searchindex.Searcher
 	// resultCache is the shared search result cache (service_search_cache.go);
 	// nil disables it.
 	resultCache *searchcache.Cache
@@ -278,9 +278,9 @@ func (svc *AudiobookService) SetActivityService(as *activity.Service) {
 	svc.activityService = as
 }
 
-// SetSearchIndex wires the Bleve index for Bleve-backed search.
+// SetSearchIndex wires the full-text index for indexed search.
 // Calling with nil reverts to the Store.SearchBooks fallback.
-func (svc *AudiobookService) SetSearchIndex(idx *search.BleveIndex) {
+func (svc *AudiobookService) SetSearchIndex(idx *searchindex.Searcher) {
 	svc.searchIndex = idx
 }
 

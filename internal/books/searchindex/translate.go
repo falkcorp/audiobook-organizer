@@ -244,6 +244,31 @@ func weighted(q index.Query, boost float64) index.Query {
 // and bleve feeds _all from every text mapping).
 var allFields = append(append([]string(nil), freeTextFields...), keywordFields...)
 
+// maxIDTerms is the most book IDs one DocIDQuery becomes terms of: the engine
+// bounds a query at 1024 nodes, and the rest of the tree needs room. A larger
+// set at the top of a search (a scope) never gets here: Searcher filters it
+// itself (splitScope). A larger one inside the tree (HEAD's per-user Mixed
+// shape, the viewer's matching or failing rows) is refused.
+const maxIDTerms = 512
+
+// idsQuery is HEAD's DocIDQuery: an Or of FieldBookID terms.
+func idsQuery(ids []string) (index.Query, error) {
+	if len(ids) == 0 {
+		return matchNone(), nil
+	}
+	if len(ids) > maxIDTerms {
+		return nil, notExpressible("a set of %d book ids (at most %d fit in one query)", len(ids), maxIDTerms)
+	}
+	kids := make([]index.Query, 0, len(ids))
+	for _, id := range ids {
+		kids = append(kids, index.Term(FieldBookID, id))
+	}
+	return or(kids), nil
+}
+
+// matchNone is HEAD's MatchNoneQuery: everything except everything.
+func matchNone() index.Query { return index.Not(index.All()) }
+
 // convertLeaf maps one non-compound query, with HEAD's weight on it.
 func convertLeaf(q query.Query) (index.Query, error) {
 	boost := boostOf(q)
@@ -318,6 +343,10 @@ func convertLeafUnweighted(q query.Query, field string) (index.Query, error) {
 		return each(func(f string) index.Query {
 			return index.QueryString(fmt.Sprintf("%s:%s~%d", f, term, v.Fuzziness))
 		}), nil
+	case *query.DocIDQuery:
+		return idsQuery(v.IDs)
+	case *query.MatchNoneQuery:
+		return matchNone(), nil
 	case *query.WildcardQuery:
 		// A leading wildcard is allowed and bounded: past the engine's term
 		// cap the search fails with index.ErrTooBroad (see Dispose).

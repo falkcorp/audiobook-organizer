@@ -40,9 +40,13 @@ func (s *Server) enableSearchResultCache(cfg searchcache.Config) {
 	}
 }
 
-// recordIndexCommit records the books a Bleve commit just changed.
-func (s *Server) recordIndexCommit(ids []string) {
-	if s.searchChanges != nil && len(ids) > 0 {
+// RecordSearchChange records books whose full-text document is about to
+// change: books' index spec calls it (searchindex.Options.OnDocument) for each
+// document core's reconciler loads, because the index follows the store
+// asynchronously and a cached result that read the old document must not be
+// served as current. Safe on a nil server and before the change log exists.
+func (s *Server) RecordSearchChange(ids ...string) {
+	if s != nil && s.searchChanges != nil && len(ids) > 0 {
 		s.searchChanges.Record(ids...)
 	}
 }

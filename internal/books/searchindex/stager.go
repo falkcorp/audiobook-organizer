@@ -27,12 +27,14 @@ type Toucher interface {
 //
 //   - index.MarkDirty of the full-text index for every book row a batch
 //     writes or deletes ("book:<id>", the row key; the "book:<family>:"
-//     sub-families are not documents), once per id;
+//     sub-families are not documents), and for every book whose tag rows it
+//     writes or deletes ("book_tag:<id>:<tag>": a book's tags are part of its
+//     document), once per id;
 //   - one Touch of each embedding index (hnsw, chromem) when the batch writes
 //     an embedding row ("emb:"), so their generation moves with the source.
 //
-// A DeleteRange that may hold book rows cannot be marked id by id without a
-// read, so it is refused: no books write path deletes book rows by range
+// A DeleteRange that may hold book rows, or the tag rows of more than one
+// book, cannot be marked id by id without a read, so it is refused: no books write path deletes book rows by range
 // today, and one that starts must mark what it deletes.
 type Stager struct {
 	Books   index.Index // nil: no full-text marks
@@ -43,12 +45,47 @@ type Stager struct {
 var _ database.IndexStager = Stager{}
 
 // errRangeOverBooks refuses a DeleteRange the stager cannot mark.
-var errRangeOverBooks = errors.New("searchindex: a range delete over book rows cannot be marked for the full-text index; delete book rows by key")
+var errRangeOverBooks = errors.New("searchindex: a range delete over book rows (or several books' tag rows) cannot be marked for the full-text index; delete them by key")
 
 const (
 	bookRowPrefix = "book:"
+	bookTagPrefix = "book_tag:"
 	embPrefix     = "emb:"
 )
+
+// bookTagID is the book id of a tag row key ("book_tag:<id>:<tag>"), false
+// for any other key.
+func bookTagID(key []byte) (string, bool) {
+	rest, ok := bytes.CutPrefix(key, []byte(bookTagPrefix))
+	if !ok {
+		return "", false
+	}
+	i := bytes.IndexByte(rest, ':')
+	if i <= 0 {
+		return "", false
+	}
+	return string(rest[:i]), true
+}
+
+// rangeTagBook is the one book whose tag rows [start, end) may hold: ("",
+// true) when the range holds no tag row, (id, true) when it lies inside one
+// book's "book_tag:<id>:" family, and false when it may span several books'
+// tags and so cannot be marked without a read.
+func rangeTagBook(start, end []byte) (string, bool) {
+	lo, hi := []byte(bookTagPrefix), []byte("book_tag;")
+	if end != nil && bytes.Compare(end, lo) <= 0 || bytes.Compare(start, hi) >= 0 {
+		return "", true
+	}
+	id, ok := bookTagID(start)
+	if !ok {
+		return "", false
+	}
+	upper := []byte(bookTagPrefix + id + ";") // "book_tag:<id>:" ... the next id
+	if end == nil || bytes.Compare(end, upper) > 0 {
+		return "", false
+	}
+	return id, true
+}
 
 // bookRowID is the id of a book row key, false for any other key (a
 // "book:<family>:" index key has a second ':').
@@ -84,11 +121,32 @@ func rangeMayHoldBookRows(start, end []byte) bool {
 // StageIndex implements store.IndexStager.
 func (s Stager) StageIndex(ctx context.Context, b *storage.Batch, writes []database.IndexWrite) error {
 	marked := map[string]bool{}
+	mark := func(id string) error {
+		if s.Books == nil || marked[id] {
+			return nil
+		}
+		if err := s.Books.MarkDirty(b, id); err != nil {
+			return fmt.Errorf("searchindex: mark book %s dirty: %w", id, err)
+		}
+		marked[id] = true
+		return nil
+	}
 	emb := false
 	for _, w := range writes {
 		if w.Kind == database.IndexWriteDeleteRange {
 			if s.Books != nil && rangeMayHoldBookRows(w.Key, w.End) {
 				return fmt.Errorf("%w: [%q, %q)", errRangeOverBooks, w.Key, w.End)
+			}
+			if s.Books != nil {
+				id, ok := rangeTagBook(w.Key, w.End)
+				if !ok {
+					return fmt.Errorf("%w: [%q, %q)", errRangeOverBooks, w.Key, w.End)
+				}
+				if id != "" {
+					if err := mark(id); err != nil {
+						return err
+					}
+				}
 			}
 			emb = emb || bytes.HasPrefix(w.Key, []byte(embPrefix)) || bytes.HasPrefix(w.End, []byte(embPrefix))
 			continue
@@ -97,11 +155,14 @@ func (s Stager) StageIndex(ctx context.Context, b *storage.Batch, writes []datab
 			emb = true
 			continue
 		}
-		if id, ok := bookRowID(w.Key); ok && s.Books != nil && !marked[id] {
-			if err := s.Books.MarkDirty(b, id); err != nil {
-				return fmt.Errorf("searchindex: mark book %s dirty: %w", id, err)
+		id, ok := bookRowID(w.Key)
+		if !ok {
+			id, ok = bookTagID(w.Key)
+		}
+		if ok {
+			if err := mark(id); err != nil {
+				return err
 			}
-			marked[id] = true
 		}
 	}
 	if !emb {

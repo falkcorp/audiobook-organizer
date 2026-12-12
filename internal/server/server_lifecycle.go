@@ -34,12 +34,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/remux"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
+	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/gin-gonic/gin"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
@@ -69,68 +69,39 @@ func (s *Server) opRegistrationGate() error {
 		len(s.opRegistrationErrs), errors.Join(s.opRegistrationErrs...))
 }
 
-// startSearchIndexing switches search indexing live once the Bleve index is
-// open (s.searchIndex non-nil): it creates the queue enqueueIndex feeds, starts
-// the worker and the dirty-set reconciler, and installs the server's store as
-// the global store.
-//
-// It does NOT install anything on the store. NewServer installed the one
-// change observer (installSearchObserver) before the service registry was
-// built, so s.store, every registry service and the global store installed here
-// are all the same object and every write already reaches enqueueIndex, which
-// is a no-op until the queue exists.
-//
-// The queue is assigned under indexQueueMu because other goroutines can already
-// be writing (anything NewServer spawned), and enqueueIndex reads s.indexQueue
-// under the read lock.
+// startSearchIndexing installs the server's store as the global store, starts
+// the merge user-state repair, and routes the /audiobooks?search= path through
+// books' full-text index. The index is core's (F7-09): it follows the store by
+// the dirty marks every write stages in its own batch, so there is no queue,
+// worker or reconciler here to start.
 func (s *Server) startSearchIndexing() {
-	s.indexQueueMu.Lock()
-	s.indexQueue = make(chan indexRequest, 1024)
-	s.indexQueueMu.Unlock()
 	database.SetGlobalStore(s.storeForWiring())
-	// Reconciler for events the bounded queue had to drop. Enrolled in
-	// bgWG and gated on bgCtx like every other background loop, so
-	// Shutdown drains it before Pebble closes. Started before the worker
-	// so a backlog left by the previous process starts draining even if
-	// the worker is immediately saturated.
-	s.bgWG.Go("search-reconciler", func() {
-		s.runSearchReconciler()
-	})
-	s.bgWG.Go("index-worker", func() {
-		s.runIndexWorker()
-	})
-	// Reports bleve writes that never return. Separate goroutine because a
-	// wedged index blocks every writer, including the reconciler and worker.
-	s.bgWG.Go("search-index-watchdog", func() {
-		s.runSearchIndexWatchdog()
-	})
 	s.startMergeUserStateRepair()
-	// Route the /audiobooks?search= path through Bleve.
 	if s.audiobookService != nil {
 		s.audiobookService.SetSearchIndex(s.searchIndex)
 	}
 }
 
-// adoptSearchIndex takes the Bleve index the searchindex service opened and,
-// when there is one, switches search indexing live (startSearchIndexing).
+// adoptSearchIndex runs the "searchindex" startup step and switches search on.
 //
-// Bleve open failures are logged inside IndexService.Start, which then
-// returns nil with Index() nil, and the server runs without search. That
-// contract is kept; the "searchindex" step (Degraded in StartupSteps) is
-// what makes the missing index visible as the search_index token in /health.
-// There is no reopen path, so nothing Clears the token in this process.
+// The step is degraded (the search_index token in /health) when there is no
+// full-text index, or the one handed over failed to open (index.Degraded):
+// search then runs on the store scan. An index that is still rebuilding is not
+// a failure; search falls back while it does and moves to the index once it
+// is Ready, with no restart.
 func (s *Server) adoptSearchIndex(ctx context.Context, steps *health.Startup) {
-	if s.container != nil && s.searchIndex == nil {
-		if idx, ok := serviceregistry.TryGet[*search.IndexService](s.container, "searchindex"); ok && idx != nil {
-			s.searchIndex = idx.Index()
-		}
-	}
 	_ = steps.Run(ctx, "searchindex", func(context.Context) error {
-		if s.searchIndex == nil {
+		switch st := s.searchIndex.State(); {
+		case s.searchIndex == nil:
 			return errors.New("search index not open")
+		case st == index.Degraded:
+			return errors.New("search index degraded (open failed)")
 		}
 		return nil
 	})
+	// As HEAD: only a server with an index (production always hands one
+	// over, degraded or not) goes live; a test server without one keeps the
+	// global store and the repair off.
 	if s.searchIndex != nil {
 		s.startSearchIndexing()
 	}
@@ -1158,11 +1129,6 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 	// Stop the flight recorder with the rest of the background work. Waits at
 	// most 5s for a snapshot being written; later Snapshot calls are no-ops.
 	s.flight.Stop()
-	// Close the index queue so the index worker goroutine can
-	// finish its range loop and decrement bgWG. Leaving it open
-	// would deadlock the wait below because the worker doesn't
-	// listen on bgCtx — its termination signal is the queue close.
-	s.closeIndexQueue()
 	bgDone := make(chan struct{})
 	go func() {
 		// After the post-listen start: it adds to bgWG (the backfills, the
@@ -1186,10 +1152,6 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 	} else {
 		slog.Info("Background goroutines stopped")
 	}
-	// Whatever the index worker did not pop (wedged, or the wait above timed
-	// out) is only in memory; record it so the reconciler repairs it next boot.
-	s.markPendingIndexDirty()
-
 	// Stop the file I/O pool: waits for in-flight jobs to finish (the pool's
 	// own cap is 30s), within the budget. A job left running when the process
 	// exits is re-queued at the next boot (RecoverInterruptedFileOps).
@@ -1352,22 +1314,20 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 // (67,824 indexed docs vs 63,871 live books) instead of it going unnoticed.
 //
 // Called from the same 5s metrics ticker as metrics.SetBooks (see Start,
-// above). DocCount() is a native Bleve call, not a document scan, so it is
-// safe at that cadence — unlike AllDocIDs(), which walks every document and
-// is reserved for the boot-time coverage reconciler.
+// above). The count is the engine's match-all count, not a document scan, so
+// it is safe at that cadence. A degraded or rebuilding index reports nothing.
 //
 // Extracted as its own method (rather than inlined in the ticker closure) so
 // it can be exercised directly in tests without driving the ticker.
 func (s *Server) updateSearchIndexMetrics() {
-	if s.searchIndex == nil {
-		// Same nil guard as reconcileSearchIndexCoverage (search_coverage.go):
-		// the index may not be open yet (or ever, in a search-disabled config).
-		// Skipping here is not a disqualifying condition — just nothing to report.
+	if !s.searchIndex.Searchable() {
+		// No index handed over, or it is degraded or mid-rebuild: its count
+		// is not the library's, so there is nothing to report.
 		return
 	}
-	n, err := s.searchIndex.DocCount()
+	n, err := s.searchIndex.Count(s.bgCtx)
 	if err != nil {
-		slog.Warn("search index metrics: DocCount failed", "err", err)
+		slog.Warn("search index metrics: count failed", "err", err)
 		return
 	}
 	metrics.SetSearchIndexDocs(n)
@@ -2472,40 +2432,6 @@ func (s *Server) startBackfills() {
 			lifecycleLog.Warn("collection-peruser-purge failed; the next boot retries: err=%s", logger.SanitizeLogValue(err.Error()))
 		}
 	})
-
-	// Build the search index on first startup (or if it got wiped).
-	// Tracked via bgWG so shutdown can wait for in-flight indexing
-	// instead of letting it run under a closing DB.
-	if s.searchIndex != nil {
-		s.bgWG.Go("build-search-index", func() {
-			if s.searchIndex.RecreatedForMappingChange() {
-				// The index was just deleted and recreated empty because the
-				// mapping version changed. An empty index is precisely what
-				// buildSearchIndexIfEmpty triggers on — and that build is
-				// non-resumable and bgCtx-cancellable, which is exactly how a
-				// permanent 24.7% coverage gap was created on 2026-08-13.
-				// Running it here would deliberately re-enter that bug at
-				// full library scale.
-				//
-				// Skip it and let reconcileSearchIndexCoverage seed the
-				// DURABLE dirty set instead: a cancellation mid-sweep then
-				// costs nothing, because the marks survive the restart.
-				// "The index is empty" must not be the signal to bulk-build;
-				// only a genuinely first-time index should take that path.
-				slog.Warn("search index was recreated for a mapping change; " +
-					"skipping bulk backfill and seeding the durable dirty " +
-					"set instead")
-			} else {
-				s.buildSearchIndexIfEmpty()
-			}
-			// buildSearchIndexIfEmpty only runs on an EMPTY index, so a
-			// build that was cancelled by a previous shutdown leaves a
-			// permanent gap it will never revisit. Seed the dirty set for
-			// the shortfall so the reconciler repairs it. See
-			// search_coverage.go.
-			s.reconcileSearchIndexCoverage()
-		})
-	}
 
 }
 

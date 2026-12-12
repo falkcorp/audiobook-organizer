@@ -5,6 +5,7 @@ package audiobooks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -16,6 +17,7 @@ import (
 
 	blevequery "github.com/blevesearch/bleve/v2/search/query"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -1187,7 +1189,7 @@ func postFilterWindow() int { return int(searchPostFilterWindow.Load()) }
 // drained): answering from it would silently return only the books indexed
 // so far. Both cases use the substring path, which reads the store.
 func (svc *AudiobookService) bleveSearchable() bool {
-	return svc.searchIndex != nil && !svc.searchIndex.Rebuilding()
+	return svc.searchIndex.Searchable()
 }
 
 // searchWithBleve parses the query via the DSL, translates to a
@@ -1319,17 +1321,13 @@ func (svc *AudiobookService) searchWithBleve(ctx context.Context, query string, 
 	}
 
 	if len(perUser) > 0 && userID != "" && !config.AppConfig.DisablePerUserSearchFilters {
-		hits, _, err := svc.searchIndex.SearchNativeIDs(bleveQ, 0, window)
+		ids, _, err := svc.searchIndex.IDs(ctx, bleveQ, 0, window)
 		if err != nil {
-			return nil, 0, fmt.Errorf("bleve search: %w", err)
+			return svc.indexSearchFailed(ctx, query, limit, offset, restrictIDs, err)
 		}
-		if restrictIDs == nil && len(hits) >= unscopedWindow {
+		if restrictIDs == nil && len(ids) >= unscopedWindow {
 			slog.Warn("search: post-filter window exhausted; results beyond it are truncated",
 				"window", unscopedWindow)
-		}
-		ids := make([]string, 0, len(hits))
-		for _, h := range hits {
-			ids = append(ids, h.BookID)
 		}
 		// Judge every candidate by id, load no book yet: a small candidate list is
 		// read one state row per id, a larger one (or any on a store that can list)
@@ -1386,13 +1384,9 @@ func (svc *AudiobookService) searchWithBleve(ctx context.Context, query string, 
 	// bleveTotal is the match count for the whole query, independent of the
 	// offset/limit page requested. This value was previously discarded with
 	// `_`, and the HTTP layer reported len(page) in its place.
-	hits, bleveTotal, err := svc.searchIndex.SearchNativeIDs(bleveQ, offset, limit)
+	ids, bleveTotal, err := svc.searchIndex.IDs(ctx, bleveQ, offset, limit)
 	if err != nil {
-		return nil, 0, fmt.Errorf("bleve search: %w", err)
-	}
-	ids := make([]string, 0, len(hits))
-	for _, h := range hits {
-		ids = append(ids, h.BookID)
+		return svc.indexSearchFailed(ctx, query, limit, offset, restrictIDs, err)
 	}
 	// Batch-hydrate (INIT-4 T3): one store call instead of one per hit.
 	// FAIL-OPEN at the call site (spec §C3): a non-nil error from
@@ -1407,6 +1401,29 @@ func (svc *AudiobookService) searchWithBleve(ctx context.Context, query string, 
 		books = []database.Book{}
 	}
 	return books, int(bleveTotal), nil
+}
+
+// indexSearchFailed answers a search the full-text index refused or failed
+// (searchindex.Dispose): a query that expands past the engine's term cap is
+// the caller's to narrow (a 400 through respondSearchLimit, never a fallback
+// that would run the same scan); an index that cannot answer (degraded) or a
+// shape the index contract cannot express is served by the substring path,
+// as a translation failure is, with a warning; anything else is a failure.
+func (svc *AudiobookService) indexSearchFailed(ctx context.Context, query string, limit, offset int, restrictIDs []string, err error) ([]database.Book, int, error) {
+	disp := searchindex.Dispose(err)
+	switch {
+	case disp == searchindex.Narrow:
+		return nil, 0, fmt.Errorf("search: %w", err)
+	case disp == searchindex.Fallback || errors.Is(err, searchindex.ErrNotExpressible):
+		slog.WarnContext(ctx, "search: the index cannot answer this search; falling back to substring SearchBooks",
+			"query", query, "err", err, "fallback", "store.SearchBooks")
+		if restrictIDs != nil {
+			return svc.substringSearchWithin(query, restrictIDs)
+		}
+		books, sErr := svc.store.SearchBooks(query, limit, offset)
+		return books, len(books), sErr
+	}
+	return nil, 0, fmt.Errorf("search index: %w", err)
 }
 
 // perUserSearchLog is the logger for the per-user state reads of a search. It goes
