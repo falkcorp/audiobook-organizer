@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/logjournal"
 	"github.com/falkcorp/mediacore/log"
@@ -78,6 +79,11 @@ func coreSections() []any { return coreSectionsWith(CoreDefaults{}) }
 type CoreDefaults struct {
 	HTTPListen         string
 	HTTPClientIPHeader string
+	// IndexMaxTermSearchers is core.index.max_term_searchers' default (core:
+	// bleveindex.DefaultMaxTermSearchers, 1024). An app whose users' wildcard
+	// and prefix queries expand past core's cap names its own (05-storage
+	// §5S.3.8 "Analysis, weighting and wildcards").
+	IndexMaxTermSearchers int
 }
 
 // coreSectionsWith is coreSections with d applied to the sections it names.
@@ -371,7 +377,8 @@ func coreSectionsWith(d CoreDefaults) []any {
 			Schedules: storageSchedules{Compact: scheduleWindow(tasks.NightlyWindow().Name)},
 		}),
 		config.Define("core.index", indexSettings{
-			Reconcile: indexReconcile{Workers: runtime.NumCPU(), Interval: dur(5 * time.Second)},
+			Reconcile:        indexReconcile{Workers: runtime.NumCPU(), Interval: dur(5 * time.Second)},
+			MaxTermSearchers: cmp.Or(d.IndexMaxTermSearchers, bleveindex.DefaultMaxTermSearchers),
 		}),
 
 		// 05-tasks §5T.10
@@ -989,6 +996,12 @@ type storageSwap struct {
 
 type indexSettings struct {
 	Reconcile indexReconcile `json:"reconcile"`
+	// MaxTermSearchers is the most leaf term searchers one search, count or
+	// facet call may create (bleve's cap, bleveindex.Options.MaxTermSearchers):
+	// past it the call fails with index.ErrTooBroad instead of running. A
+	// wildcard or prefix that matches N distinct terms creates N. The engine
+	// reads it when it is built, so a change applies at the next start.
+	MaxTermSearchers int `json:"max_term_searchers" reload:"restart" protect:"operator"`
 }
 
 type indexReconcile struct {

@@ -452,10 +452,24 @@ func gapFillPath(dbPath string) string { return filepath.Join(filepath.Dir(dbPat
 // (CF-Connecting-IP, client_trust.go): core's own defaults, all interfaces and
 // the peer's address, would widen a bare install and blind the trusted-proxy
 // list. An operator value, a flag or a stored value beats both.
+//
+// core.index.max_term_searchers is raised from core's 1024 to 1<<20 because
+// HEAD's bleve index ran with no term-searcher cap: a wildcard or prefix that
+// matches more than 1024 distinct terms answers at HEAD and would be
+// index.ErrTooBroad on core's default (05-storage §5S.3.8). PROVISIONAL: the
+// value only keeps HEAD's behaviour for any query a real library can produce;
+// it is to be replaced by one measured on a copy of the production library
+// (the largest expansion its users' queries reach, with headroom) before or at
+// the F7-09 flip, which is when the engine first reads it.
 var coreDefaults = app.CoreDefaults{
-	HTTPListen:         "localhost:8484",
-	HTTPClientIPHeader: "CF-Connecting-IP",
+	HTTPListen:            "localhost:8484",
+	HTTPClientIPHeader:    "CF-Connecting-IP",
+	IndexMaxTermSearchers: indexMaxTermSearchers,
 }
+
+// indexMaxTermSearchers is ABO's provisional core.index.max_term_searchers
+// (see coreDefaults).
+const indexMaxTermSearchers = 1 << 20
 
 // telemetryFromConfig is HEAD's InitOTEL configuration as app.Telemetry:
 // tracing when a trace collector is set (OTEL_EXPORTER_OTLP_ENDPOINT), the

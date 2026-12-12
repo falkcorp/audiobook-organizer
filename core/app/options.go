@@ -406,6 +406,10 @@ type CoreDefaults struct {
 	// the peer's own address). ABO's tunnel connectors name the client in
 	// "CF-Connecting-IP".
 	HTTPClientIPHeader string
+	// IndexMaxTermSearchers is core.index.max_term_searchers' default (core:
+	// 1024), the most leaf term searchers one full-text search may create
+	// before it fails as too broad.
+	IndexMaxTermSearchers int
 }
 
 // R1Server is one listener R1Listen opens: what the supervisor drives.

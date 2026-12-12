@@ -22,6 +22,7 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/index"
 )
@@ -134,6 +135,9 @@ func TestIndexOptions_ReadsCoreIndex(t *testing.T) {
 	if got := o.Interval(); got != 5*time.Second {
 		t.Errorf("Interval = %s, want core.index.reconcile.interval's default 5s", got)
 	}
+	if got := o.MaxTermSearchers; got != bleveindex.DefaultMaxTermSearchers {
+		t.Errorf("MaxTermSearchers = %d, want core.index.max_term_searchers' default %d", got, bleveindex.DefaultMaxTermSearchers)
+	}
 	if o.Dir != dir || o.Root.Owner() != index.Owner || o.Derived == nil {
 		t.Errorf("options = dir %q, root owner %q, derived %v", o.Dir, o.Root.Owner(), o.Derived != nil)
 	}
@@ -152,10 +156,79 @@ func TestIndexOptions_ReadsCoreIndex(t *testing.T) {
 		t.Errorf("after a reload = %d, %s; the options captured the first values", o.Workers(), o.Interval())
 	}
 
-	// No section: nil funcs, the engine's defaults.
+	// No section: nil funcs and a zero cap, the engine's defaults.
 	o, err = indexOptions(indexInputs{DB: db, Dir: dir})
-	if err != nil || o.Workers != nil || o.Interval != nil {
-		t.Errorf("with no section: workers nil %t, interval nil %t, err %v", o.Workers == nil, o.Interval == nil, err)
+	if err != nil || o.Workers != nil || o.Interval != nil || o.MaxTermSearchers != 0 {
+		t.Errorf("with no section: workers nil %t, interval nil %t, cap %d, err %v", o.Workers == nil, o.Interval == nil, o.MaxTermSearchers, err)
+	}
+}
+
+// indexSection registers the core sections built with d and returns the
+// core.index handle.
+func indexSection(t *testing.T, d CoreDefaults) (*config.Handle[indexSettings], error) {
+	t.Helper()
+	st, err := config.NewStore(config.Options{AppID: "gotham", Environ: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close(context.Background()) })
+	handles, err := config.RegisterSections(st.Registry(), coreSectionsWith(d)...)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range handles {
+		if h, ok := x.(*config.Handle[indexSettings]); ok {
+			return h, nil
+		}
+	}
+	t.Fatal("core.index is not among the core sections")
+	return nil, nil
+}
+
+// TestIndexMaxTermSearchers: core.index.max_term_searchers defaults to the
+// engine's 1024, an app's CoreDefaults names its own default (an operator
+// value beats it as it beats any default, config's own rule), the value
+// reaches the engine's options, and a cap below one is refused (the engine
+// would read zero as its own default).
+func TestIndexMaxTermSearchers(t *testing.T) {
+	db := indexStore(t)
+	capOf := func(h *config.Handle[indexSettings]) int {
+		t.Helper()
+		o, err := indexOptions(indexInputs{DB: db, Dir: t.TempDir(), Settings: h})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o.MaxTermSearchers != h.Get().MaxTermSearchers {
+			t.Errorf("options cap %d != section %d", o.MaxTermSearchers, h.Get().MaxTermSearchers)
+		}
+		return o.MaxTermSearchers
+	}
+	for _, c := range []struct {
+		name string
+		d    CoreDefaults
+		want int
+	}{
+		{"core's default", CoreDefaults{}, bleveindex.DefaultMaxTermSearchers},
+		{"the app's default", CoreDefaults{IndexMaxTermSearchers: 1 << 20}, 1 << 20},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, err := indexSection(t, c.d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := capOf(h); got != c.want {
+				t.Errorf("cap = %d, want %d", got, c.want)
+			}
+		})
+	}
+	for _, bad := range []int{0, -1} {
+		err := indexSettings{MaxTermSearchers: bad}.Validate()
+		if err == nil || !strings.Contains(err.Error(), "core.index.max_term_searchers") {
+			t.Errorf("a cap of %d = %v, want a refusal naming the key", bad, err)
+		}
+	}
+	if err := (indexSettings{MaxTermSearchers: 1}).Validate(); err != nil {
+		t.Errorf("a cap of 1 = %v", err)
 	}
 }
 
