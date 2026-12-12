@@ -29,8 +29,8 @@ func TestFirstRun_WizardKeysNeedNoAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Snapshot().RootDir != lib || !e.Snapshot().SetupComplete || !slices.Contains(res.Applied, "root_dir") {
-		t.Fatalf("root=%q setup_complete=%v applied=%v", e.Snapshot().RootDir, e.Snapshot().SetupComplete, res.Applied)
+	if storedLibraryRoot(t, f) != lib || !e.Snapshot().SetupComplete || !slices.Contains(res.Applied, "root_dir") {
+		t.Fatalf("root=%q setup_complete=%v applied=%v", storedLibraryRoot(t, f), e.Snapshot().SetupComplete, res.Applied)
 	}
 	if len(f.actors) != 1 || !f.actors[0].Interactive || !f.actors[0].Can("core:admin") {
 		t.Fatalf("core saw %+v; want an actor that meets the key's protection", f.actors)
@@ -46,7 +46,7 @@ func TestFirstRun_OnlyTheWizardsKeys(t *testing.T) {
 	t.Run("engine-guarded key beside the library path", func(t *testing.T) {
 		for name, u := range map[string]config.Update{
 			"a fold key":     set("root_dir", `"/srv/library"`, "oauth_enabled", `true`),
-			"a clear":        {Unset: []string{"path_aliases"}},
+			"a clear":        {Unset: []string{"oauth_enabled"}},
 			"a clear beside": {Set: set("root_dir", `"/srv/library"`).Set, Unset: []string{"oauth_enabled"}},
 		} {
 			e, f := foldEngine(t, `[]`)
@@ -54,7 +54,7 @@ func TestFirstRun_OnlyTheWizardsKeys(t *testing.T) {
 			if !errors.Is(err, coreconfig.ErrForbidden) {
 				t.Fatalf("%s: err = %v; want ErrForbidden", name, err)
 			}
-			if len(f.applied) != 0 || e.Snapshot().RootDir != "" {
+			if len(f.applied) != 0 || storedLibraryRoot(t, f) != "" {
 				t.Fatalf("%s: a refused update wrote", name)
 			}
 		}

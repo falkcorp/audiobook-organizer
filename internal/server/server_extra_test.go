@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -76,7 +77,7 @@ func TestSoftDeleteEndpoints(t *testing.T) {
 	tempDir := t.TempDir()
 	// The purge deletes only inside the library root (purgePathInsideRoot,
 	// 2026-10-06), so the file lives under RootDir.
-	softFile := filepath.Join(config.Get().RootDir, "soft.m4b")
+	softFile := filepath.Join(libroot.Dir(), "soft.m4b")
 	require.NoError(t, os.WriteFile(softFile, []byte("audio"), 0o644))
 	marked := true
 	deletedAt := time.Now().Add(-24 * time.Hour)

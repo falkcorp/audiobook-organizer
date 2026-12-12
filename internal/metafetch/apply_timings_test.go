@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,7 @@ func dirBookFixture(t *testing.T, nFiles int) (*Service, *database.Book, []strin
 	saved := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(saved) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetDirForTest(root)
 		c.AutoRenameOnApply = false
 		c.AutoWriteTagsOnApply = false
 	})

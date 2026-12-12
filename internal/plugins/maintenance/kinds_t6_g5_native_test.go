@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"maps"
 	"os"
@@ -1192,9 +1193,9 @@ func TestT6G5Native_RegroupPreviewWritesNothing(t *testing.T) {
 func TestT6G5Head_RegroupApplies(t *testing.T) {
 	s, u, plan, _ := regroupWithState(t)
 	loser, target := plan.DeleteBooks[0], plan.Groups[0].Target
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = rgRoot })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rgRoot) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	p := New(fakeDeps{store: s})
 	xml := t6g5RegroupXML(t)
 

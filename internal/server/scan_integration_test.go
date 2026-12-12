@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"testing"
 
@@ -57,7 +58,7 @@ func TestScanService_AutoOrganize(t *testing.T) {
 		if len(books) == 0 {
 			return
 		}
-		if !config.Get().AutoOrganize || config.Get().RootDir == "" {
+		if !config.Get().AutoOrganize || libroot.Dir() == "" {
 			return
 		}
 		org := organizer.NewOrganizer(config.Get())

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 	"time"
 
@@ -31,9 +32,9 @@ import (
 func siblingUndoFixture(t *testing.T) (f *vptest.Fixture, k, l, ls string) {
 	t.Helper()
 	f = vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	k = f.Book(t, vptest.Spec{ID: "k", Group: "H", Primary: "true"})
 	l = f.Book(t, vptest.Spec{ID: "l", Group: "G", Primary: "true"})
 	ls = f.Book(t, vptest.Spec{ID: "ls", Group: "G", Primary: "false"})

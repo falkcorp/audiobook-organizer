@@ -9,6 +9,7 @@ package deluge
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,8 @@ func TestImportToLibrary_AlreadyImportedRowNamingProtectedPath_IsReimported(t *t
 	importedAt := time.Now().Add(-time.Hour)
 	bf := &database.BookFile{ID: "id-re", FilePath: src, ImportedFromDelugeAt: &importedAt}
 
-	newPath, err := ImportToLibrary(&config.Config{RootDir: root}, nil, store, bf, dirProtected{dir: seeding})
+	libroot.SetDirForTest(root)
+	newPath, err := ImportToLibrary(&config.Config{}, nil, store, bf, dirProtected{dir: seeding})
 	if err != nil {
 		t.Fatalf("ImportToLibrary: %v", err)
 	}
@@ -80,7 +82,8 @@ func TestImportToLibrary_AlreadyImportedRowNamingLibraryPath_StaysNoOp(t *testin
 	importedAt := time.Now().Add(-time.Hour)
 	bf := &database.BookFile{ID: "id-lib", FilePath: lib, ImportedFromDelugeAt: &importedAt}
 
-	newPath, err := ImportToLibrary(&config.Config{RootDir: root}, nil, store, bf, dirProtected{dir: t.TempDir()})
+	libroot.SetDirForTest(root)
+	newPath, err := ImportToLibrary(&config.Config{}, nil, store, bf, dirProtected{dir: t.TempDir()})
 	if err != nil || newPath != lib || store.updated != nil {
 		t.Errorf("got (%q, %v, updated=%v), want (%q, nil, no update)", newPath, err, store.updated, lib)
 	}
@@ -108,7 +111,8 @@ func TestImportToLibrary_ProtectedSourceIsItsOwnDestination_Refused(t *testing.T
 				bf.ImportedFromDelugeAt = &at
 			}
 
-			newPath, err := ImportToLibrary(&config.Config{RootDir: root}, nil, store, bf, dirProtected{dir: seeding})
+			libroot.SetDirForTest(root)
+			newPath, err := ImportToLibrary(&config.Config{}, nil, store, bf, dirProtected{dir: seeding})
 			if !errors.Is(err, tagger.ErrProtectedPathWrite) {
 				t.Fatalf("err = %v, want one wrapping tagger.ErrProtectedPathWrite", err)
 			}

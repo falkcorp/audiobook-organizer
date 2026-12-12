@@ -38,15 +38,15 @@ func TestNewOpenLibraryClientUsesConfiguredBaseURL(t *testing.T) {
 	}))
 	defer server.Close()
 
-	original := config.Get().MetadataSources
+	original := Sources()
 	t.Cleanup(func() {
-		config.Mutate(func(c *config.Config) { c.MetadataSources = original })
+		config.Mutate(func(c *config.Config) { SetSourcesForTest(original) })
 	})
 
 	config.Mutate(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		SetSourcesForTest([]config.MetadataSource{
 			{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 1, BaseURL: server.URL},
-		}
+		})
 	})
 
 	client := NewOpenLibraryClient()

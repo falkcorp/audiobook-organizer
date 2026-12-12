@@ -71,6 +71,7 @@ func probeConfig(llmMode string) *config.Config {
 	if llmMode == config.AIBackendModeOpenAIFallbackLocal {
 		prio = 5
 	}
+	SetEndpointsForTest(probeRows(prio))
 	return &config.Config{
 		OpenAIAPIKey: "sk-test",
 		AIBackend: config.AIBackendConfig{
@@ -81,7 +82,6 @@ func probeConfig(llmMode string) *config.Config {
 		CoverArtModel:      "gpt-5",
 		Embedding:          config.EmbeddingConfig{Enabled: true},
 		AIEndpointsRouting: true,
-		AIEndpoints:        probeRows(prio),
 	}
 }
 
@@ -254,11 +254,11 @@ func TestConfiguredModelPairs_PoolRowsNeedTicksAndDispatchEligibility(t *testing
 	noSecret := row("no-secret", "https://api.openai.com/v1")
 	noSecret.ChatModel, noSecret.Capabilities, noSecret.AuthRef = "no-secret-model", caps(aidispatch.LLMFilenameParse), "openai_api_key"
 
+	SetEndpointsForTest([]config.AIEndpoint{noTicks, unticked, unrouted, noVision, gpu, otherEmbed, disabled, whisper, noModel,
+		cloud, noSecret, embed, chat})
 	cfg := &config.Config{
 		AIBackend:          config.AIBackendConfig{LLMMode: config.AIBackendModeLocal, EmbeddingMode: config.AIBackendModeLocal, LocalEmbeddingModel: "bge-m3"},
 		AIEndpointsRouting: true,
-		AIEndpoints: []config.AIEndpoint{noTicks, unticked, unrouted, noVision, gpu, otherEmbed, disabled, whisper, noModel,
-			cloud, noSecret, embed, chat},
 	}
 	want := []modelPair{{providerLocal, "bge-m3"}, {providerLocal, "ok-chat-model"}}
 	if got := configuredModelPairs(cfg); !slices.Equal(got, want) {
@@ -309,7 +309,7 @@ func TestConfiguredModelPairs_OpenAIModeDoesNotNameFilenameOnlyPoolRows(t *testi
 		ChatModel: "filename-only-model", Priority: 1, Enabled: true,
 		Capabilities: caps(aidispatch.LLMFilenameParse),
 	}
-	cfg.AIEndpoints = append([]config.AIEndpoint{filenameOnly}, cfg.AIEndpoints...)
+	SetEndpointsForTest(append([]config.AIEndpoint{filenameOnly}, Endpoints()...))
 	got := configuredModelPairs(cfg)
 	for _, m := range []string{"filename-only-model", "qwen3:8b", "qwen3:14b"} {
 		if slices.Contains(got, modelPair{providerLocal, m}) {
@@ -380,11 +380,11 @@ func TestConfiguredModelPairs_EmptyEmbeddingModelFallsBackToDefault(t *testing.T
 // embed.text with the pinned model must not be named.
 func TestConfiguredModelPairs_LocalEmbeddingSkipsCloudEmbedRows(t *testing.T) {
 	cfg := probeConfig(config.AIBackendModeLocal)
-	cfg.AIEndpoints = append(cfg.AIEndpoints, config.AIEndpoint{
+	SetEndpointsForTest(append(Endpoints(), config.AIEndpoint{
 		ID: "cloud-embed", Protocol: string(aidispatch.ProtocolOpenAICompat), URL: testOpenAIURL,
 		EmbedModel: "bge-m3", Priority: 1, Enabled: true, AuthRef: "openai_api_key",
 		Capabilities: caps(aidispatch.EmbedText),
-	})
+	}))
 	got := configuredModelPairs(cfg)
 	if slices.Contains(got, modelPair{providerOpenAI, "bge-m3"}) {
 		t.Errorf("local embedding named a cloud embed row: %v", got)

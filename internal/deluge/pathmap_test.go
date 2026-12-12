@@ -57,9 +57,9 @@ func TestPathMapper_NoRowsIsIdentity(t *testing.T) {
 // setPathMappingsForTest installs deluge_path_mappings for one test.
 func setPathMappingsForTest(t *testing.T, rows []config.DelugePathMap) {
 	t.Helper()
-	prev := config.Get().DelugePathMappings
-	config.SetForTest(func(c *config.Config) { c.DelugePathMappings = rows })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.DelugePathMappings = prev }) })
+	prev := ConfiguredPathMapperRowsForTest()
+	config.SetForTest(func(c *config.Config) { SetPathMappingsForTest(rows) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { SetPathMappingsForTest(prev) }) })
 }
 
 func TestTorrentDetailAbsPath_Mapped(t *testing.T) {

@@ -142,7 +142,7 @@ func TestConfigFieldRules_EveryPathLikeFieldIsClassified(t *testing.T) {
 // direction: a rule naming a field that was renamed or removed would protect
 // nothing (ChangedProtectedFields fails closed on it, but say why here).
 func TestConfigFieldRules_EveryRuleResolves(t *testing.T) {
-	cfg := Config{Plugins: map[string]PluginConfig{"p": {}}, MetadataSources: []MetadataSource{{}}}
+	cfg := Config{}
 	for path, rule := range configFieldRules {
 		if rule.Why == "" {
 			t.Errorf("rule %q has no reason", path)

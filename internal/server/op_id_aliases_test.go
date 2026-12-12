@@ -19,6 +19,7 @@
 package server
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,7 @@ func bootServerForOpIDs(t *testing.T) *Server {
 	gin.SetMode(gin.TestMode)
 
 	origCfg := config.Snapshot()
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 
 	store := mocks.NewMockStore(t)

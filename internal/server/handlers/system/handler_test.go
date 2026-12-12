@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -233,9 +234,9 @@ func TestGetSystemAnnouncements_Empty(t *testing.T) {
 
 func TestGetSystemStorage_NoRootDir(t *testing.T) {
 	h, _ := newTestHandler(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) }()
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) }()
 
 	w := run(http.MethodGet, "/system/storage", "/system/storage", nil, func(r *gin.Engine) {
 		r.GET("/system/storage", h.GetSystemStorage)
@@ -245,9 +246,9 @@ func TestGetSystemStorage_NoRootDir(t *testing.T) {
 
 func TestGetSystemStorage_OK(t *testing.T) {
 	h, _ := newTestHandler(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/tmp/library" })
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) }()
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/tmp/library") })
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) }()
 
 	w := run(http.MethodGet, "/system/storage", "/system/storage", nil, func(r *gin.Engine) {
 		r.GET("/system/storage", h.GetSystemStorage)

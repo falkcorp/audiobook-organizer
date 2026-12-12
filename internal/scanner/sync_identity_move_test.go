@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,7 +30,7 @@ func syncMoveFixture(t *testing.T) *database.PebbleStore {
 	database.SetGlobalStore(store)
 	SetStore(store)
 	prevConfig := config.Snapshot()
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 	t.Cleanup(func() {
 		database.SetGlobalStore(prevStore)
 		SetStore(nil)

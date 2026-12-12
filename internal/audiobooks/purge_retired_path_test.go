@@ -4,6 +4,7 @@
 package audiobooks
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 // A purge removes a trashed book's file from disk only when no book_file row
@@ -21,7 +21,7 @@ import (
 // retired out of. The control is the same path once the row is gone.
 func TestPurgePathStillReferenced_RetiredRowKeepsItsFile(t *testing.T) {
 	svc, store, _ := setupPurgeBoundary(t)
-	path := filepath.Join(config.Get().RootDir, "shell", "01.mp3")
+	path := filepath.Join(libroot.Dir(), "shell", "01.mp3")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestPurgePathStillReferenced_RetiredRowKeepsItsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	holder, err := store.CreateBook(&database.Book{Title: "Year One", FilePath: filepath.Join(config.Get().RootDir, "holder")})
+	holder, err := store.CreateBook(&database.Book{Title: "Year One", FilePath: filepath.Join(libroot.Dir(), "holder")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestPurgePathStillReferenced_RetiredRowKeepsItsFile(t *testing.T) {
 	}
 
 	// Control: a path no row names is free.
-	if err := svc.purgePathStillReferenced(filepath.Join(config.Get().RootDir, "shell", "unreferenced.mp3")); err != nil {
+	if err := svc.purgePathStillReferenced(filepath.Join(libroot.Dir(), "shell", "unreferenced.mp3")); err != nil {
 		t.Errorf("control: an unreferenced path was refused: %v", err)
 	}
 }

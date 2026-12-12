@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -25,13 +26,13 @@ import (
 // from viper defaults and discard this single-source override.
 func useOnlyOpenLibrary(t *testing.T, baseURL string) {
 	t.Helper()
-	orig := config.Get().MetadataSources
+	orig := metadata.Sources()
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 1, BaseURL: baseURL},
-		}
+		})
 	})
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.MetadataSources = orig }) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(orig) }) })
 }
 
 // useOnlyAudible sets config to only use a mock Audible as metadata source.
@@ -40,13 +41,13 @@ func useOnlyOpenLibrary(t *testing.T, baseURL string) {
 // the auto-fetch.
 func useOnlyAudible(t *testing.T, baseURL string) {
 	t.Helper()
-	orig := config.Get().MetadataSources
+	orig := metadata.Sources()
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "audible", Name: "Audible", Enabled: true, Priority: 1, BaseURL: baseURL},
-		}
+		})
 	})
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.MetadataSources = orig }) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(orig) }) })
 }
 
 // audibleAnswersTitle is a MockAudibleServer answer: p for any of titles.

@@ -16,12 +16,12 @@ import (
 // ownerClearRig is ownerRig plus a residual store, with owner_email owner-only
 // the way core reports it: while no owner is set core refuses an owner-only key
 // to every caller (Options.OwnerKeysOperatorOnlyUntilOwnerSet).
-func ownerClearRig(t *testing.T) (*Engine, *fakeAccess, *fakeResidual) {
+func ownerClearRig(t *testing.T) (*Engine, *fakeAccess) {
 	return ownerClearRigFor(t, "alfred@wayne.example")
 }
 
 // ownerClearRigFor is ownerClearRig with owner as the configured owner ("" for none).
-func ownerClearRigFor(t *testing.T, owner string) (*Engine, *fakeAccess, *fakeResidual) {
+func ownerClearRigFor(t *testing.T, owner string) (*Engine, *fakeAccess) {
 	t.Helper()
 	f := newFake()
 	f.vals["core.log.level"] = json.RawMessage(`"warn"`)
@@ -34,12 +34,11 @@ func ownerClearRigFor(t *testing.T, owner string) (*Engine, *fakeAccess, *fakeRe
 	f.defs[ownerKey] = json.RawMessage(`""`)
 	f.ownerOnly = map[coreconfig.Path]bool{ownerKey: true}
 	f.ownerKey = ownerKey
-	res := newFakeResidual()
-	e := New(f, nil, WithResidual(res))
+	e := New(f, nil)
 	if err := e.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return e, f, res
+	return e, f
 }
 
 // TestUpdate_ClearingTheOwnerWithALaterWriteIsRefusedBeforeAnyWrite: a save that
@@ -62,16 +61,14 @@ func TestUpdate_ClearingTheOwnerWithALaterWriteIsRefusedBeforeAnyWrite(t *testin
 		},
 	}
 	others := map[string]func(u *config.Update){
-		"secret put":     func(u *config.Update) { u.Set["openai_api_key"] = json.RawMessage(`"harley"`) },
-		"secret clear":   func(u *config.Update) { u.Set["openai_api_key"] = json.RawMessage(`""`) },
-		"secret unset":   func(u *config.Update) { u.Unset = append(u.Unset, "openai_api_key") },
-		"residual set":   func(u *config.Update) { u.Set["protected_paths"] = json.RawMessage(`["/vault"]`) },
-		"residual unset": func(u *config.Update) { u.Unset = append(u.Unset, "protected_paths") },
+		"secret put":   func(u *config.Update) { u.Set["openai_api_key"] = json.RawMessage(`"harley"`) },
+		"secret clear": func(u *config.Update) { u.Set["openai_api_key"] = json.RawMessage(`""`) },
+		"secret unset": func(u *config.Update) { u.Unset = append(u.Unset, "openai_api_key") },
 	}
 	for cn, clear := range clears {
 		for on, other := range others {
 			t.Run(cn+"/"+on, func(t *testing.T) {
-				e, f, res := ownerClearRig(t)
+				e, f := ownerClearRig(t)
 				u := config.Update{Set: map[string]json.RawMessage{}}
 				clear(&u)
 				other(&u)
@@ -80,8 +77,8 @@ func TestUpdate_ClearingTheOwnerWithALaterWriteIsRefusedBeforeAnyWrite(t *testin
 				if !errors.Is(err, coreconfig.ErrInvalid) || !strings.Contains(err.Error(), ownerClearAloneMessage) || !strings.Contains(err.Error(), "owner_email") {
 					t.Fatalf("want an invalid-field refusal saying %q for owner_email, got %v", ownerClearAloneMessage, err)
 				}
-				if len(f.applied) != 0 || len(f.puts) != 0 || len(f.dels) != 0 || len(f.trace) != 0 || res.saves != 0 || e.Generation() != gen {
-					t.Fatalf("a refused save wrote: applied=%d puts=%v dels=%v trace=%v saves=%d", len(f.applied), f.puts, f.dels, f.trace, res.saves)
+				if len(f.applied) != 0 || len(f.puts) != 0 || len(f.dels) != 0 || len(f.trace) != 0 || e.Generation() != gen {
+					t.Fatalf("a refused save wrote: applied=%d puts=%v dels=%v trace=%v", len(f.applied), f.puts, f.dels, f.trace)
 				}
 				if got := string(f.vals[ownerKey]); got != `"alfred@wayne.example"` || e.Snapshot().OwnerEmail != "alfred@wayne.example" {
 					t.Fatalf("the owner changed: %s / %q", got, e.Snapshot().OwnerEmail)
@@ -105,12 +102,12 @@ func TestUpdate_ClearingTheOwnerAloneStillWorksForTheOwner(t *testing.T) {
 	}
 	for name, u := range cases {
 		t.Run(name, func(t *testing.T) {
-			e, f, res := ownerClearRig(t)
+			e, f := ownerClearRig(t)
 			if _, err := e.Update(t.Context(), adminActor, u); err != nil {
 				t.Fatalf("the owner's clear: %v", err)
 			}
-			if len(f.applied) != 1 || len(f.puts) != 0 || len(f.dels) != 0 || res.saves != 0 {
-				t.Fatalf("want exactly one core batch: applied=%d puts=%v dels=%v saves=%d", len(f.applied), f.puts, f.dels, res.saves)
+			if len(f.applied) != 1 || len(f.puts) != 0 || len(f.dels) != 0 {
+				t.Fatalf("want exactly one core batch: applied=%d puts=%v dels=%v", len(f.applied), f.puts, f.dels)
 			}
 			if got := e.Snapshot().OwnerEmail; strings.TrimSpace(got) != "" {
 				t.Fatalf("the owner was not cleared: %q", got)
@@ -126,16 +123,15 @@ func TestUpdate_ClearingTheOwnerAloneStillWorksForTheOwner(t *testing.T) {
 // owner_email is left as it is.
 func TestUpdate_ResendingAnEmptyOwnerWhileNoOwnerIsSetIsNotARefusal(t *testing.T) {
 	for name, other := range map[string][2]string{
-		"secret put":   {"openai_api_key", `"harley"`},
-		"residual set": {"protected_paths", `["/vault"]`},
+		"secret put": {"openai_api_key", `"harley"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			e, f, res := ownerClearRigFor(t, "")
+			e, f := ownerClearRigFor(t, "")
 			if _, err := e.Update(t.Context(), adminActor, set("owner_email", `""`, other[0], other[1])); err != nil {
 				t.Fatalf("a form save resending an empty owner while none is set: %v", err)
 			}
-			if len(f.puts)+res.saves != 1 {
-				t.Fatalf("the other write did not happen: puts=%v saves=%d", f.puts, res.saves)
+			if len(f.puts) != 1 {
+				t.Fatalf("the other write did not happen: puts=%v", f.puts)
 			}
 			if got := string(f.vals[ownerKey]); got != `""` {
 				t.Fatalf("owner_email changed: %s", got)

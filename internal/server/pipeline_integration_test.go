@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -65,9 +66,9 @@ func TestPipeline_ImportThenFetchMetadata(t *testing.T) {
 
 	// 4. Configure metadata sources — only Audible, pointed at the mock
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "audible", Name: "Audible", Enabled: true, Priority: 1, BaseURL: audServer.URL},
-		}
+		})
 		c.WriteBackMetadata = false
 	})
 
@@ -155,11 +156,11 @@ func TestPipeline_FetchMetadata_MultiSourceFallback(t *testing.T) {
 
 	// 4. Configure all three sources, pointed at their mocks
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 1, BaseURL: olServer.URL},
 			{ID: "google-books", Name: "Google Books", Enabled: true, Priority: 2, BaseURL: gbServer.URL},
 			{ID: "audible", Name: "Audible", Enabled: true, Priority: 3, BaseURL: audServer.URL},
-		}
+		})
 		c.WriteBackMetadata = false
 	})
 
@@ -220,9 +221,9 @@ func TestPipeline_ChapterTitle_StillFindsBook(t *testing.T) {
 
 	// 3. Configure Audible, pointed at the mock
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "audible", Name: "Audible", Enabled: true, Priority: 1, BaseURL: audServer.URL},
-		}
+		})
 		c.WriteBackMetadata = false
 	})
 
@@ -269,10 +270,10 @@ func TestPipeline_FetchMetadata_NoResults_AllSources(t *testing.T) {
 
 	// 3. Configure sources, pointed at their mocks
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 1, BaseURL: olServer.URL},
 			{ID: "google-books", Name: "Google Books", Enabled: true, Priority: 2, BaseURL: gbServer.URL},
-		}
+		})
 		c.WriteBackMetadata = false
 	})
 

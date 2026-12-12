@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -112,7 +113,7 @@ func TestAddImportPath_Returns201(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = false
-		c.RootDir = ""
+		libroot.SetDirForTest("")
 	})
 
 	importDir := t.TempDir()
@@ -164,7 +165,7 @@ func TestAddImportPath_RejectsTraversal(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = false
-		c.RootDir = ""
+		libroot.SetDirForTest("")
 	})
 
 	store := dbmocks.NewMockStore(t)

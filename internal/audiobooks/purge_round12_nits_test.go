@@ -5,6 +5,7 @@ package audiobooks
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"sync"
@@ -13,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 // n-8. A Pebble store whose in-memory layer is off cannot sample the library's
@@ -22,10 +22,10 @@ import (
 func TestLibraryRootReady_PebbleWithMemdbOffIsNotReady(t *testing.T) {
 	svc, store, base := setupPurgeBoundary(t)
 	liveBookWithFile(t, store, "mounted-witness", filepath.Join(base, "lib", "Gotham", "hush.m4b"))
-	require.NoError(t, svc.libraryRootReady(config.Get().RootDir), "with memdb serving the library is ready")
+	require.NoError(t, svc.libraryRootReady(libroot.Dir()), "with memdb serving the library is ready")
 
 	store.UseMemDB = false
-	err := svc.libraryRootReady(config.Get().RootDir)
+	err := svc.libraryRootReady(libroot.Dir())
 	require.ErrorIs(t, err, ErrLibraryRootNotReady)
 	assert.Contains(t, err.Error(), "cannot sample")
 	assert.Contains(t, err.Error(), "memdb is not serving")

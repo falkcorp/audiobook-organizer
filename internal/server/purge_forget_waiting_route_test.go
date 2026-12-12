@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -15,7 +16,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 // seedPendingJournal writes journal records the way a purge pass does
@@ -56,7 +56,7 @@ func TestForgetWaitingFileRecordsRoute_PermissionAndEffect(t *testing.T) {
 	onlyOrganize := f.exactPermGoneSession(t, "only-organize", auth.PermLibraryOrganize)
 
 	// Folders that do not exist under the library root: the records wait for them.
-	root := config.Get().RootDir
+	root := libroot.Dir()
 	pathA := filepath.Join(root, "Hush", "hush.m4b")
 	pathB := filepath.Join(root, "Knightfall", "knightfall.m4b")
 	f.seedPendingJournal(t, "waiting-a", pathA, true)

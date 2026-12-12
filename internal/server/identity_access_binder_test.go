@@ -5,6 +5,7 @@ package server
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -149,9 +150,9 @@ func newAccessBinderFixtureOpts(t *testing.T, o accessBinderOpts) *accessBinderF
 	t.Cleanup(func() { cfAccessVerifierOverride = nil })
 	orig := config.AppConfig
 	t.Cleanup(func() { config.AppConfig = orig })
+	libroot.SetDirForTest(t.TempDir())
 	config.AppConfig = config.Config{
 		DatabaseType:       "pebble",
-		RootDir:            t.TempDir(),
 		EnableAuth:         true,
 		OAuthAllowedEmails: o.allowed,
 	}

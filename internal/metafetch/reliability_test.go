@@ -29,17 +29,17 @@ import (
 // callers must NOT t.Parallel().
 func withMetadataSourceConfig(t *testing.T, sources []config.MetadataSource) {
 	t.Helper()
-	savedSources := config.Get().MetadataSources
+	savedSources := metadata.Sources()
 	savedHC := config.Get().HardcoverAPIToken
 	savedG := config.Get().GoogleBooksAPIKey
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.MetadataSources = savedSources
+			metadata.SetSourcesForTest(savedSources)
 			c.HardcoverAPIToken = savedHC
 			c.GoogleBooksAPIKey = savedG
 		})
 	})
-	config.SetForTest(func(c *config.Config) { c.MetadataSources = sources })
+	config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(sources) })
 }
 
 // TestBuildSourceChain_MemoizedAndBreakerPersists proves Bug 3's fix: repeated
@@ -94,9 +94,9 @@ func TestBuildSourceChain_MemoizedAndBreakerPersists(t *testing.T) {
 	// A config change (settings edit) must rebuild the chain with fresh instances
 	// so runtime config changes are honored.
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "openlibrary", Enabled: true, Priority: 1},
-		}
+		})
 	})
 	c4 := mfs.BuildSourceChain()
 	if len(c4) != 1 {

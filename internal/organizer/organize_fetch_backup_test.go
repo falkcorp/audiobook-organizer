@@ -5,6 +5,7 @@ package organizer
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"sync"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestPerformOrganize_FetchFirstOptsOutOfBackups(t *testing.T) {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { *c = prev }) })
 	config.Mutate(func(c *config.Config) {
-		c.RootDir = t.TempDir()
+		libroot.SetDirForTest(t.TempDir())
 		c.DatabasePath = "" // no auto-backup
 		c.CreateBackups = true
 	})

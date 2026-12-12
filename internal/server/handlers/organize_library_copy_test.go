@@ -6,6 +6,7 @@ package handlers_test
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -71,8 +72,8 @@ func organizeHandlersActOnTheLibraryCopy(t *testing.T, origID, copyID string) {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	root := t.TempDir()
+	libroot.SetDirForTest(root)
 	config.ReplaceForTest(config.Config{
-		RootDir:             root,
 		FolderNamingPattern: "{author}/{title}",
 		FileNamingPattern:   "{title}",
 	})

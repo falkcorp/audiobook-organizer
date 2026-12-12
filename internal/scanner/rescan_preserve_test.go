@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -37,7 +38,7 @@ func TestSaveBookToDatabase_RescanPreservesEnrichedFields(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(prevConfig) })
 
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = rootDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rootDir) })
 
 	filePath := filepath.Join(rootDir, "rich-book.m4b")
 	if err := os.WriteFile(filePath, []byte("rich book content"), 0o644); err != nil {

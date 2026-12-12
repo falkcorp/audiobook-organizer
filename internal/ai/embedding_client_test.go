@@ -35,17 +35,17 @@ func TestNewEmbeddingClientWithOptions_Model(t *testing.T) {
 // We can't observe the SDK's base URL directly, but we can confirm
 // construction succeeds with the field set and the model is unchanged.
 func TestNewEmbeddingClient_BackwardCompat(t *testing.T) {
-	original := config.Get().OpenAIBaseURL
+	original := OpenAIBaseURL()
 	t.Cleanup(func() {
-		config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = original })
+		config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest(original) })
 	})
 
-	config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = "http://example.invalid/v1" })
+	config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest("http://example.invalid/v1") })
 	c := NewEmbeddingClient("k")
 	assert.Equal(t, defaultEmbeddingModel, c.Model())
 
 	// Sanity: the configured path is exercised (no panic), and clearing it also works.
-	config.Mutate(func(c *config.Config) { c.OpenAIBaseURL = "" })
+	config.Mutate(func(c *config.Config) { SetOpenAIBaseURLForTest("") })
 	c2 := NewEmbeddingClient("k")
 	assert.Equal(t, defaultEmbeddingModel, c2.Model())
 }

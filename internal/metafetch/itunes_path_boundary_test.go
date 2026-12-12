@@ -34,7 +34,7 @@ func TestComputeITunesPath_SeparatorBoundary(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			orig := config.Snapshot()
 			t.Cleanup(func() { config.ReplaceForTest(orig) })
-			config.SetForTest(func(c *config.Config) { c.ITunes.PathMappings = tt.mappings })
+			config.SetForTest(func(c *config.Config) { config.SetITunesPathMappingsForTest(tt.mappings) })
 			if got := ComputeITunesPath(tt.input); got != tt.want {
 				t.Fatalf("ComputeITunesPath(%q) = %q, want %q", tt.input, got, tt.want)
 			}

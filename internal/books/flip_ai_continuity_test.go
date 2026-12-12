@@ -4,6 +4,7 @@
 package books
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,7 +41,7 @@ func TestConfigCutover_AIRoutingContinuity(t *testing.T) {
 	require.True(t, flipped.AIEndpointsRouting, "routing is always on after the flip")
 	require.NotEmpty(t, flipped.OpenAIAPIKey, "the key did not survive the flip")
 
-	d := aidispatch.New(config.DispatchEndpoints(flipped.AIEndpoints))
+	d := aidispatch.New(config.DispatchEndpoints(ai.Endpoints()))
 
 	// Served by HEAD's legacy path, answered after the flip, in the chain's order.
 	eps, _, err := d.Candidates(aidispatch.LLMFilenameParse)
@@ -61,7 +62,7 @@ func TestConfigCutover_AIRoutingContinuity(t *testing.T) {
 
 	// The whisper row HEAD stored is still there, untouched.
 	var whisper bool
-	for _, r := range flipped.AIEndpoints {
+	for _, r := range ai.Endpoints() {
 		whisper = whisper || (r.ID == "whisper-1" && r.URL == "http://192.0.2.7:9000")
 	}
 	assert.True(t, whisper, "the stored whisper row changed")

@@ -155,10 +155,10 @@ func (e *Engine) Start(ctx context.Context) error {
 // projRow is one rename-table row the projection reads: where its value is
 // stored and which HEAD field it fills.
 type projRow struct {
-	row      *cutover.Row
-	segs     []string // Head split into the JSON path of the field
-	target   cutover.Target
-	kind     rowKind
+	row    *cutover.Row
+	segs   []string // Head split into the JSON path of the field
+	target cutover.Target
+	kind   rowKind
 }
 
 // rowKind says how a row is read and written when it is not a plain key.

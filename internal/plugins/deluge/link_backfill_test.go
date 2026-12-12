@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -140,14 +141,14 @@ func newLinkFixture(t *testing.T) *linkFixture {
 			t.Fatal(err)
 		}
 	}
-	origRoot, origLabel := config.Get().RootDir, config.Get().DelugeDiscoveryLabel
+	origRoot, origLabel := libroot.Dir(), config.Get().DelugeDiscoveryLabel
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = f.root
+		libroot.SetDirForTest(f.root)
 		c.DelugeDiscoveryLabel = linkTestLabel
 	})
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.RootDir = origRoot
+			libroot.SetDirForTest(origRoot)
 			c.DelugeDiscoveryLabel = origLabel
 		})
 	})
@@ -1489,11 +1490,7 @@ func TestLinkBackfill_PathMappingResolvesContainerSavePath(t *testing.T) {
 		tor := f.torrent(t, 1, f.downloads, tfile{"Batman Hush/01.mp3", exampleAudio})
 		tor.SavePath = containerSave // files stay under f.downloads on this host
 		if mapped {
-			prev := config.Get().DelugePathMappings
-			config.SetForTest(func(c *config.Config) {
-				c.DelugePathMappings = []config.DelugePathMap{{From: containerSave, To: f.downloads}}
-			})
-			t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.DelugePathMappings = prev }) })
+			libroot.SetMappingsForTest(t, libroot.SourceDeluge, libroot.PathMap{From: containerSave, To: f.downloads})
 		}
 		store := newLinkMock(f.libraryRow("bf-1", "01.mp3", exampleAudio))
 		_, client := newFakeDelugeClient(t, tor)

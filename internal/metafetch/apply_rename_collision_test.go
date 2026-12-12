@@ -12,6 +12,7 @@ package metafetch
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"sync"
@@ -31,7 +32,7 @@ func TestRunApplyPipeline_RepeatedTrackNumbersRenameToDistinctTargets(t *testing
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetDirForTest(root)
 		c.AutoRenameOnApply = true
 		c.AutoWriteTagsOnApply = false
 		c.FolderNamingPattern = "{author}/{title}"
@@ -116,7 +117,7 @@ func TestRenamePreflight_RefusesWhenThePlanCannotBeComputed(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetDirForTest(root)
 		c.AutoRenameOnApply = true
 		c.FolderNamingPattern = "{author}/{title}"
 	})
@@ -160,7 +161,7 @@ func TestRenamePreflight_PlansTheAppliedFieldSubset(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetDirForTest(root)
 		c.AutoRenameOnApply = true
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"
@@ -206,7 +207,7 @@ func TestRenamePreflight_DoesNotClearAStaleFailureRecord(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetDirForTest(root)
 		c.AutoRenameOnApply = true
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"

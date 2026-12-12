@@ -6,6 +6,8 @@ package books
 import (
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/deluge"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"maps"
 	"slices"
 	"strings"
@@ -369,7 +371,7 @@ func TestFlipPUTParity_OwnerTrustRootRefusedForEveryCallerWithNoOwner(t *testing
 func TestFlipPUTParity_DelugeEnvLockRefusesTheWrite(t *testing.T) {
 	stateDir := t.TempDir()
 	bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		c.RootDir = ""
+		libroot.SetDirForTest("")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir
@@ -383,7 +385,7 @@ func TestFlipPUTParity_DelugeEnvLockRefusesTheWrite(t *testing.T) {
 	if !errors.As(err, &locked) && !errors.Is(err, config.ErrKeyReadOnly) {
 		t.Fatalf("want a locked (409) or read-only refusal, got %v", err)
 	}
-	if got := f.Snapshot().DelugeWebURL; got != "http://192.0.2.9:8112" {
+	if got := deluge.WebURL(); got != "http://192.0.2.9:8112" {
 		t.Fatalf("the operator's value must be the effective one (HEAD: env wins), got %q", got)
 	}
 	var lockedBy string
@@ -403,7 +405,7 @@ func TestFlipPUTParity_DelugeEnvLockRefusesTheWrite(t *testing.T) {
 func TestFlipPUTParity_DelugePasswordEnvLockRefusesTheWrite(t *testing.T) {
 	stateDir := t.TempDir()
 	bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		c.RootDir = ""
+		libroot.SetDirForTest("")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir
@@ -435,7 +437,7 @@ func TestFlipPUTParity_DelugePasswordEnvLockRefusesTheWrite(t *testing.T) {
 func TestFlipPUTParity_OpenAIKeyFromTheEcosystemEnvIsEffectiveAndLocked(t *testing.T) {
 	stateDir := t.TempDir()
 	bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		c.RootDir = ""
+		libroot.SetDirForTest("")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir

@@ -4,6 +4,7 @@
 package config
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"reflect"
 	"slices"
 	"sync"
@@ -57,16 +58,15 @@ func TestStorageQuotaDefaults(t *testing.T) {
 // TestMetadataDefaults tests metadata configuration defaults
 func TestMetadataDefaults(t *testing.T) {
 	// Arrange-Act-Assert: Test metadata defaults
-	AppConfig := factoryDefaultConfigForTest()
 
 	// Verify metadata sources are populated
-	if len(AppConfig.MetadataSources) == 0 {
+	if len(DefaultMetadataSources()) == 0 {
 		t.Error("Expected metadata sources to be populated")
 	}
 
 	// Verify Audible is first and enabled
-	if len(AppConfig.MetadataSources) > 0 {
-		first := AppConfig.MetadataSources[0]
+	if len(DefaultMetadataSources()) > 0 {
+		first := DefaultMetadataSources()[0]
 		if first.ID != "audible" {
 			t.Errorf("Expected first metadata source to be 'audible', got '%s'", first.ID)
 		}
@@ -105,16 +105,16 @@ func TestLoggingDefaults(t *testing.T) {
 // TestConfigStructure tests the Config struct
 func TestConfigStructure(t *testing.T) {
 	// Arrange
+	libroot.SetDirForTest("/media/audiobooks")
 	config := Config{
-		RootDir:              "/media/audiobooks",
 		DatabasePath:         "/data/audiobooks.db",
 		DatabaseType:         "pebble",
 		OrganizationStrategy: "auto",
 	}
 
 	// Act & Assert
-	if config.RootDir != "/media/audiobooks" {
-		t.Errorf("Expected RootDir to be '/media/audiobooks', got '%s'", config.RootDir)
+	if libroot.Dir() != "/media/audiobooks" {
+		t.Errorf("Expected RootDir to be '/media/audiobooks', got '%s'", libroot.Dir())
 	}
 
 	if config.DatabaseType != "pebble" {
@@ -194,28 +194,25 @@ func TestSupportedExtensionsDefaults(t *testing.T) {
 
 // TestDefaultMetadataSources tests the default metadata sources configuration
 func TestDefaultMetadataSources(t *testing.T) {
-	// Arrange
-	AppConfig := factoryDefaultConfigForTest()
-
 	// Assert
-	if len(AppConfig.MetadataSources) < 5 {
-		t.Fatalf("Expected at least 5 default metadata sources, got %d", len(AppConfig.MetadataSources))
+	if len(DefaultMetadataSources()) < 5 {
+		t.Fatalf("Expected at least 5 default metadata sources, got %d", len(DefaultMetadataSources()))
 	}
 
 	// Verify Audible is first priority (best for audiobook search, no auth needed)
-	audible := AppConfig.MetadataSources[0]
+	audible := DefaultMetadataSources()[0]
 	if audible.ID != "audible" || !audible.Enabled || audible.Priority != 1 {
 		t.Errorf("Audible metadata source not configured correctly: id=%s enabled=%v priority=%d", audible.ID, audible.Enabled, audible.Priority)
 	}
 
 	// Verify Open Library is second
-	openlibrary := AppConfig.MetadataSources[1]
+	openlibrary := DefaultMetadataSources()[1]
 	if openlibrary.ID != "openlibrary" || !openlibrary.Enabled || openlibrary.Priority != 2 {
 		t.Errorf("Open Library metadata source not configured correctly: id=%s enabled=%v priority=%d", openlibrary.ID, openlibrary.Enabled, openlibrary.Priority)
 	}
 
 	// Verify Audnexus is third (ASIN-only, limited title search)
-	audnexus := AppConfig.MetadataSources[2]
+	audnexus := DefaultMetadataSources()[2]
 	if audnexus.ID != "audnexus" || !audnexus.Enabled || audnexus.Priority != 3 {
 		t.Errorf("Audnexus metadata source not configured correctly: id=%s enabled=%v priority=%d", audnexus.ID, audnexus.Enabled, audnexus.Priority)
 	}
@@ -246,11 +243,11 @@ func TestResetToDefaults(t *testing.T) {
 	t.Cleanup(func() { Mutate(func(c *Config) { *c = before }) })
 
 	// Arrange: Set up custom configuration
-	originalRootDir := AppConfig.RootDir
+	originalRootDir := libroot.Dir()
 	originalDatabasePath := AppConfig.DatabasePath
 	originalPlaylistDir := AppConfig.PlaylistDir
 
-	AppConfig.RootDir = "/custom/root"
+	libroot.SetDirForTest("/custom/root")
 	AppConfig.DatabasePath = "/custom/db"
 	AppConfig.PlaylistDir = "/custom/playlists"
 	AppConfig.DatabaseType = "sqlite"
@@ -268,8 +265,8 @@ func TestResetToDefaults(t *testing.T) {
 	ResetToDefaultsForTest()
 
 	// Assert: Verify defaults are restored while paths are preserved
-	if AppConfig.RootDir != "/custom/root" {
-		t.Errorf("expected RootDir to be preserved as '/custom/root', got %q", AppConfig.RootDir)
+	if libroot.Dir() != "/custom/root" {
+		t.Errorf("expected RootDir to be preserved as '/custom/root', got %q", libroot.Dir())
 	}
 	if AppConfig.DatabasePath != "/custom/db" {
 		t.Errorf("expected DatabasePath to be preserved as '/custom/db', got %q", AppConfig.DatabasePath)
@@ -338,7 +335,7 @@ func TestResetToDefaults(t *testing.T) {
 	}
 
 	// Restore original values
-	AppConfig.RootDir = originalRootDir
+	libroot.SetDirForTest(originalRootDir)
 	AppConfig.DatabasePath = originalDatabasePath
 	AppConfig.PlaylistDir = originalPlaylistDir
 }
@@ -368,8 +365,8 @@ func TestAppConfigRace_MutateSnapshot(t *testing.T) {
 			defer wg.Done()
 			for range iters {
 				Mutate(func(c *Config) {
-					c.RootDir = "/race/test/path"
-					c.SetupComplete = c.RootDir != ""
+					libroot.SetDirForTest("/race/test/path")
+					c.SetupComplete = libroot.Dir() != ""
 				})
 			}
 		}(i)
@@ -380,7 +377,7 @@ func TestAppConfigRace_MutateSnapshot(t *testing.T) {
 			for range iters {
 				snap := Snapshot()
 				// Access a few fields to make the read non-trivial.
-				_ = snap.RootDir
+				_ = libroot.Dir()
 				_ = snap.SetupComplete
 				_ = snap.OpenAIAPIKey
 			}
@@ -466,13 +463,3 @@ func TestFactoryDefaults_AutoUpdateDefaults(t *testing.T) {
 	assert.Equal(t, 5, snap.AutoUpdate.WindowEnd)
 }
 
-func TestValidateDelugePathMappings(t *testing.T) {
-	if errs := validateDelugePathMappings([]DelugePathMap{{From: "/container/downloads", To: "/srv/batcave"}}); len(errs) != 0 {
-		t.Fatalf("absolute rows: %v", errs)
-	}
-	for _, bad := range []DelugePathMap{{From: "", To: "/srv/batcave"}, {From: "/container", To: "batcave"}, {From: "container", To: "/srv"}} {
-		if errs := validateDelugePathMappings([]DelugePathMap{bad}); len(errs) != 1 {
-			t.Fatalf("row %+v: want one problem, got %v", bad, errs)
-		}
-	}
-}

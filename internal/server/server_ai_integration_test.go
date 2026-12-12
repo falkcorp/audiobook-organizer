@@ -6,6 +6,7 @@ package server
 import (
 	"bytes"
 	json "encoding/json/v2"
+	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -66,7 +67,7 @@ func TestAIEndpoints_WithStubbedOpenAI(t *testing.T) {
 	config.SetForTest(func(c *config.Config) {
 		c.EnableAIParsing = true
 		c.OpenAIAPIKey = "test-key"
-		c.OpenAIBaseURL = openAI.URL + "/v1"
+		ai.SetOpenAIBaseURLForTest(openAI.URL + "/v1")
 	})
 
 	// 1) POST /ai/parse-filename should succeed.

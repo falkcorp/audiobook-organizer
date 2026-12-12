@@ -4,9 +4,12 @@
 package ai
 
 import (
+	"slices"
 	"sync"
+	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // The two class-i AI inputs left config.Config at the F7-09 flip:
@@ -56,4 +59,39 @@ func Endpoints() []config.AIEndpoint {
 		return nil
 	}
 	return fn()
+}
+
+// SetOpenAIBaseURLForTest installs url as the OpenAI base URL, keeping the
+// endpoint reader, with no cleanup. Test binaries only.
+func SetOpenAIBaseURLForTest(url string) {
+	if !testing.Testing() {
+		panic("ai.SetOpenAIBaseURLForTest called outside a test binary")
+	}
+	classIMu.Lock()
+	prev := openAIBaseURL
+	openAIBaseURL = func() string { return url }
+	classIMu.Unlock()
+	libroot.TakeTestBaseline("ai.openai_base_url", func() {
+		classIMu.Lock()
+		openAIBaseURL = prev
+		classIMu.Unlock()
+	})
+}
+
+// SetEndpointsForTest installs eps as the endpoint pool, keeping the base URL
+// reader, with no cleanup. Test binaries only.
+func SetEndpointsForTest(eps []config.AIEndpoint) {
+	if !testing.Testing() {
+		panic("ai.SetEndpointsForTest called outside a test binary")
+	}
+	cp := slices.Clone(eps)
+	classIMu.Lock()
+	prev := aiEndpoints
+	aiEndpoints = func() []config.AIEndpoint { return slices.Clone(cp) }
+	classIMu.Unlock()
+	libroot.TakeTestBaseline("ai.endpoints", func() {
+		classIMu.Lock()
+		aiEndpoints = prev
+		classIMu.Unlock()
+	})
 }

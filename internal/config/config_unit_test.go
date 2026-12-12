@@ -4,6 +4,7 @@
 package config
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -365,10 +366,10 @@ func TestFactoryDefaultsShipped(t *testing.T) {
 	})
 
 	t.Run("default metadata sources", func(t *testing.T) {
-		require.GreaterOrEqual(t, len(d.MetadataSources), 3)
-		assert.Equal(t, "audible", d.MetadataSources[0].ID)
-		assert.True(t, d.MetadataSources[0].Enabled)
-		assert.Equal(t, "openlibrary", d.MetadataSources[1].ID)
+		require.GreaterOrEqual(t, len(DefaultMetadataSources()), 3)
+		assert.Equal(t, "audible", DefaultMetadataSources()[0].ID)
+		assert.True(t, DefaultMetadataSources()[0].Enabled)
+		assert.Equal(t, "openlibrary", DefaultMetadataSources()[1].ID)
 	})
 
 	t.Run("supported extensions default", func(t *testing.T) {
@@ -413,8 +414,8 @@ func TestResetToDefaultsPreservesPaths(t *testing.T) {
 	t.Cleanup(func() { Mutate(func(c *Config) { *c = before }) })
 
 	// Set paths that should be preserved
+	libroot.SetDirForTest("/media/audiobooks")
 	AppConfig = Config{
-		RootDir:      "/media/audiobooks",
 		DatabasePath: "/data/audiobooks.pebble",
 		PlaylistDir:  "/media/playlists",
 		LogLevel:     "debug",
@@ -423,7 +424,7 @@ func TestResetToDefaultsPreservesPaths(t *testing.T) {
 	ResetToDefaultsForTest()
 
 	// Paths should be preserved
-	assert.Equal(t, "/media/audiobooks", AppConfig.RootDir)
+	assert.Equal(t, "/media/audiobooks", libroot.Dir())
 	assert.Equal(t, "/data/audiobooks.pebble", AppConfig.DatabasePath)
 	assert.Equal(t, "/media/playlists", AppConfig.PlaylistDir)
 

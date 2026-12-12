@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // Copy-on-write config (docs/plans/platform-core/config-cow.md).
@@ -134,8 +136,14 @@ func SetForTest(fn func(*Config)) {
 
 // ReplaceForTest publishes a deep copy of c as the whole config: the test
 // replacement for `config.AppConfig = saved`. In-memory only, like SetForTest.
+//
+// The class-i readers that left Config at the F7-09 flip (the library root,
+// protected paths, path mappings, the AI, Deluge and metadata sources) are put
+// back too: a test that changed one through its no-cleanup setter restores it
+// here, as the field it replaced was restored (libroot.RestoreTestBaselines).
 func ReplaceForTest(c Config) {
 	SetForTest(func(dst *Config) { *dst = c })
+	libroot.RestoreTestBaselines()
 }
 
 // NormalizeAndValidate is the boot step that used to be

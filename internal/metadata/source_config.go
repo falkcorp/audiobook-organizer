@@ -4,9 +4,12 @@
 package metadata
 
 import (
+	"slices"
 	"sync"
+	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // metadata_sources left config.Config at the F7-09 flip: the sources are the
@@ -59,4 +62,14 @@ func resolveBaseURL(providerID, fallback string) string {
 		}
 	}
 	return fallback
+}
+
+// SetSourcesForTest installs sources as the metadata sources with no cleanup.
+// Test binaries only.
+func SetSourcesForTest(sources []config.MetadataSource) {
+	if !testing.Testing() {
+		panic("metadata.SetSourcesForTest called outside a test binary")
+	}
+	cp := slices.Clone(sources)
+	libroot.TakeTestBaseline("metadata.sources", InstallSources(func() []config.MetadataSource { return slices.Clone(cp) }))
 }

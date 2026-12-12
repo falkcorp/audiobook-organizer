@@ -6,6 +6,7 @@ package organizer
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"sort"
@@ -67,8 +68,8 @@ func buildFolderScopeFixture(t *testing.T, underRoot bool, labels ...string) *fo
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	tmp := t.TempDir()
 	rootDir := filepath.Join(tmp, "library")
+	libroot.SetDirForTest(rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:              rootDir,
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",

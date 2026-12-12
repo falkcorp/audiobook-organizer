@@ -5,6 +5,7 @@ package maintenance
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"strings"
 	"testing"
 	"time"
@@ -735,9 +736,9 @@ func TestJunkTitleFixer_ProviderTitleWithJunkAuthor(t *testing.T) {
 // or the folder's author when the stored one is junk, and a proposal two junk
 // rows share is a possible fragment for both.
 func TestJunkTitleFixer_DuplicateGuardWithJunkAuthor(t *testing.T) {
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/lib" })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/lib") })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 
 	l := newEvLib(t)
 	zed := l.author("Zed Writer")

@@ -6,6 +6,7 @@ package scanner
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,9 +99,9 @@ func (f scopeFixture) apply(t *testing.T) *ScanService {
 
 // source pins the library and iTunes roots without touching the global config.
 func (f scopeFixture) source() config.Source {
+	libroot.SetDirForTest(f.libraryRoot)
 	return config.Fixed(&config.Config{
-		RootDir: f.libraryRoot,
-		ITunes:  config.ITunesConfig{MediaRoot: f.itunesRoot},
+		ITunes: config.ITunesConfig{MediaRoot: f.itunesRoot},
 	})
 }
 
@@ -229,7 +230,8 @@ func TestMergeDirtyFolders_FilesystemRootAdmitsNothing(t *testing.T) {
 			return []database.ImportPath{{ID: 1, Path: string(filepath.Separator), Enabled: true}}, nil
 		},
 	})
-	ss.cfg = config.Fixed(&config.Config{RootDir: f.libraryRoot})
+	libroot.SetDirForTest(f.libraryRoot)
+	ss.cfg = config.Fixed(&config.Config{})
 	inLibrary := mkdir(t, f.libraryRoot, "Hush")
 	inDownloads := mkdir(t, f.downloads, "Bane")
 
@@ -410,7 +412,8 @@ func TestScanRoots_WarnsWhenITunesMediaRootIsNotAnAbsoluteLocalPath(t *testing.T
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ss := f.apply(t)
-			ss.cfg = config.Fixed(&config.Config{RootDir: f.libraryRoot, ITunes: config.ITunesConfig{MediaRoot: tc.mediaRoot}})
+			libroot.SetDirForTest(f.libraryRoot)
+			ss.cfg = config.Fixed(&config.Config{ITunes: config.ITunesConfig{MediaRoot: tc.mediaRoot}})
 			rec := newInfoRecorder()
 			ss.mergeDirtyFolders(nil, nil, rec)
 

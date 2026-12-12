@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -69,10 +70,10 @@ func setupCredGuardServerOpts(t *testing.T, cfg func(*config.Config), startRegis
 	gin.SetMode(gin.TestMode)
 	origCfg := config.Snapshot()
 	tempDir := t.TempDir()
+	libroot.SetDirForTest(tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),
-		RootDir:      tempDir,
 		EnableAuth:   true,
 	})
 	if cfg != nil {
@@ -262,7 +263,7 @@ func TestCredentialGuard_ConfigCaseVariantKeyRefused(t *testing.T) {
 	w := f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"root_dir": t.TempDir()}})
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "refused_keys")
-	w = f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"root_dir": cfg.RootDir}})
+	w = f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"root_dir": libroot.Dir()}})
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	w = f.do(t, f.sessionToken, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"root_dir": t.TempDir()}})
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())

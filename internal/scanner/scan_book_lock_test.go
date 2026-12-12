@@ -6,6 +6,7 @@ package scanner
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,14 +39,17 @@ func newScanLockFixture(t *testing.T, rootDir string) scanLockFixture {
 	t.Cleanup(func() { database.SetGlobalStore(orig) })
 	useScannerStore(t, store)
 
-	oldMin, oldAI, oldRoot := config.Get().MinBookSizeBytes, config.Get().EnableAIParsing, config.Get().RootDir
+	oldMin, oldAI, oldRoot := config.Get().MinBookSizeBytes, config.Get().EnableAIParsing, libroot.Dir()
 	config.SetForTest(func(c *config.Config) {
 		c.MinBookSizeBytes = 0
 		c.EnableAIParsing = false
-		c.RootDir = rootDir
+		libroot.SetDirForTest(rootDir)
 	})
 	t.Cleanup(func() {
-		config.SetForTest(func(c *config.Config) { c.MinBookSizeBytes, c.EnableAIParsing, c.RootDir = oldMin, oldAI, oldRoot })
+		config.SetForTest(func(c *config.Config) {
+			c.MinBookSizeBytes, c.EnableAIParsing = oldMin, oldAI
+			libroot.SetDirForTest(oldRoot)
+		})
 	})
 	return scanLockFixture{store: store, dir: t.TempDir()}
 }

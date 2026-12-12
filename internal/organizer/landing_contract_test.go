@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -44,7 +45,8 @@ func newLandingTestStore(t *testing.T) *database.PebbleStore {
 func TestCreateOrganizedVersion_UnlandedRowKeepsSource_EvenWhenTargetIsOccupied(t *testing.T) {
 	store := newLandingTestStore(t)
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 
 	srcDir := t.TempDir()
 	src1 := filepath.Join(srcDir, "ch01.mp3")
@@ -100,7 +102,8 @@ func svcCreateOrganized(t *testing.T, store *database.PebbleStore, book *databas
 func TestCreateOrganizedVersion_SingleFileLandingForMultiRowBook_FailsClosedAndRollsBack(t *testing.T) {
 	store := newLandingTestStore(t)
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 
 	src := t.TempDir()
 	book, err := store.CreateBook(&database.Book{Title: "Title", FilePath: filepath.Join(src, "a.mp3")})
@@ -138,7 +141,8 @@ func TestCreateOrganizedVersion_SingleFileLandingForMultiRowBook_FailsClosedAndR
 func TestCreateOrganizedVersion_InPlaceLandingIsRefused_NoRowNoRollback(t *testing.T) {
 	store := newLandingTestStore(t)
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 
 	dst := filepath.Join(rootDir, "Author", "Title.mp3")
 	require.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o775))
@@ -181,7 +185,8 @@ func derefStr(p *string) string {
 // empty.
 func TestRollbackOrganizedVersion_RemovesOnlyCreated(t *testing.T) {
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 	svc := NewService(newMockStore(t))
 
 	targetDir := filepath.Join(rootDir, "Author", "Title")
@@ -212,7 +217,8 @@ func TestRollbackOrganizedVersion_RemovesOnlyCreated(t *testing.T) {
 // at. They must be kept: removing them left a live book with missing audio.
 func TestRollbackOrganizedVersion_DeleteRefusedKeepsCreatedFiles(t *testing.T) {
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 	store := newMockStore(t)
 	// No SetBookAuthors expectation: the mock fails the test if the rollback
 	// clears the author credits of a book it then cannot delete.
@@ -232,7 +238,8 @@ func TestRollbackOrganizedVersion_DeleteRefusedKeepsCreatedFiles(t *testing.T) {
 
 func TestRollbackOrganizedVersion_EmptyDirectoryIsRemoved(t *testing.T) {
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 	svc := NewService(newMockStore(t))
 
 	targetDir := filepath.Join(rootDir, "Author", "Title")
@@ -251,7 +258,8 @@ func TestRollbackOrganizedVersion_EmptyDirectoryIsRemoved(t *testing.T) {
 // target — it was there before this run.
 func TestRollbackOrganizedVersion_AdoptedSingleFileSurvives(t *testing.T) {
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 	svc := NewService(newMockStore(t))
 
 	dst := filepath.Join(rootDir, "Author", "Title.m4b")
@@ -267,7 +275,8 @@ func TestRollbackOrganizedVersion_AdoptedSingleFileSurvives(t *testing.T) {
 
 func TestRollbackOrganizedVersion_RefusesPathsOutsideRoot(t *testing.T) {
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 	svc := NewService(newMockStore(t))
 
 	outside := filepath.Join(t.TempDir(), "elsewhere.m4b")
@@ -483,8 +492,8 @@ func TestStrandedRenameTemps_TargetWithGlobMetacharacters(t *testing.T) {
 func TestReOrganizeInPlace_TwoBooksSameTarget_NeitherIsDestroyed(t *testing.T) {
 	for iter := range 20 {
 		rootDir := t.TempDir()
+		libroot.SetDirForTest(rootDir)
 		config.ReplaceForTest(config.Config{
-			RootDir:             rootDir,
 			FolderNamingPattern: "{author}/{title}",
 			FileNamingPattern:   "{title}",
 		})
@@ -565,8 +574,8 @@ func TestReOrganizeInPlace_TwoBooksSameTarget_NeitherIsDestroyed(t *testing.T) {
 func TestOrganizeOneBook_MultiRowBookWithFileFilePath_TakesDirectoryPath(t *testing.T) {
 	rootDir := t.TempDir()
 	srcDir := t.TempDir()
+	libroot.SetDirForTest(rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:              rootDir,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",
@@ -613,8 +622,8 @@ func TestOrganizeOneBook_MultiRowBookWithFileFilePath_TakesDirectoryPath(t *test
 // in-place move had just produced.
 func TestOrganizeOneBook_BookUnderRoot_LandsInPlace(t *testing.T) {
 	rootDir := t.TempDir()
+	libroot.SetDirForTest(rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:              rootDir,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",
@@ -667,8 +676,8 @@ func TestOrganizeOneBook_BookUnderRoot_LandsInPlace(t *testing.T) {
 // it was there before this run.
 func TestOrganizeSingleFile_AdoptedTarget_IsNotCreatedAndSurvivesRollback(t *testing.T) {
 	rootDir := t.TempDir()
+	libroot.SetDirForTest(rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:              rootDir,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",
@@ -699,8 +708,8 @@ func TestOrganizeSingleFile_AdoptedTarget_IsNotCreatedAndSurvivesRollback(t *tes
 // removes it.
 func TestOrganizeSingleFile_FreshCopy_IsCreatedAndRolledBack(t *testing.T) {
 	rootDir := t.TempDir()
+	libroot.SetDirForTest(rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:              rootDir,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",
@@ -785,7 +794,8 @@ func (s durabilityUnknownStore) BatchCreateBookFiles(files []*database.BookFile)
 func TestCreateOrganizedVersion_DurabilityUnknownIsNotRolledBack(t *testing.T) {
 	store := newLandingTestStore(t)
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 	srcDir := t.TempDir()
 	src := filepath.Join(srcDir, "ch01.mp3")
 	require.NoError(t, os.WriteFile(src, []byte("audio"), 0o644))
@@ -819,7 +829,8 @@ func TestCreateOrganizedVersion_DurabilityUnknownIsNotRolledBack(t *testing.T) {
 func TestCreateOrganizedVersion_CopiesCreditPositions(t *testing.T) {
 	store := newLandingTestStore(t)
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 	srcDir := t.TempDir()
 	src := filepath.Join(srcDir, "ch01.mp3")
 	require.NoError(t, os.WriteFile(src, []byte("audio"), 0o644))
@@ -855,7 +866,8 @@ func TestCreateOrganizedVersion_CopiesCreditPositions(t *testing.T) {
 func TestCreateOrganizedVersion_MissingUnlandedRowIsNotCopied(t *testing.T) {
 	store := newLandingTestStore(t)
 	rootDir := t.TempDir()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetDirForTest(rootDir)
+	config.ReplaceForTest(config.Config{})
 
 	srcDir := t.TempDir()
 	src1 := filepath.Join(srcDir, "ch01.mp3")

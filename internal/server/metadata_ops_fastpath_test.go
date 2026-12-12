@@ -17,6 +17,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"slices"
 	"testing"
 
@@ -41,9 +42,9 @@ func (fastpathNoopProgress) IsCanceled() bool                        { return fa
 // "not_found" without exercising any HTTP client.
 func disableMetadataSourcesForTest(t *testing.T) {
 	t.Helper()
-	orig := config.Get().MetadataSources
-	config.SetForTest(func(c *config.Config) { c.MetadataSources = nil })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.MetadataSources = orig }) })
+	orig := metadata.Sources()
+	config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(nil) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(orig) }) })
 }
 
 // newFastpathMockStore builds a MockStore over the given books/authors and

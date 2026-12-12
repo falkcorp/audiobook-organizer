@@ -4,6 +4,7 @@
 package appdirs
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"testing"
 
@@ -15,8 +16,8 @@ import (
 // whole point: the dot rule already covered `.backups`, and covered
 // `openlibrary-dumps` not at all.
 func TestFromConfig_ResolvesAbsoluteAppDirs(t *testing.T) {
+	libroot.SetDirForTest("/srv/books")
 	cfg := &config.Config{
-		RootDir:            "/srv/books",
 		BackupDir:          "/srv/books/backups",
 		OpenLibraryDumpDir: "/srv/books/openlibrary-dumps",
 		PlaylistDir:        "/srv/books/playlists",
@@ -133,8 +134,8 @@ func TestCurrent_ResolvesTheProcessConfig(t *testing.T) {
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { *c = before }) })
 
 	config.Mutate(func(c *config.Config) {
+		libroot.SetDirForTest("/srv/books")
 		*c = config.Config{
-			RootDir:            "/srv/books",
 			DatabasePath:       "/var/lib/abo/library.db",
 			BackupDir:          "backups", // relative: must anchor to the DB dir
 			OpenLibraryDumpDir: "/srv/books/openlibrary-dumps",
@@ -186,8 +187,8 @@ func TestCurrent_MatchesFromConfigOnTheSameConfig(t *testing.T) {
 	before := config.Snapshot()
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { *c = before }) })
 
+	libroot.SetDirForTest("/srv/books")
 	cfg := config.Config{
-		RootDir:            "/srv/books",
 		DatabasePath:       "/var/lib/abo/library.db",
 		BackupDir:          "/srv/books/backups",
 		OpenLibraryDumpDir: "/srv/books/openlibrary-dumps",

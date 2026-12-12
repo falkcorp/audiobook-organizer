@@ -6,6 +6,7 @@ package audiobooks
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,12 +46,12 @@ func setupPurgeBoundaryUntrusted(t *testing.T) (*AudiobookService, *database.Peb
 	// warmup is async: purging straight away failed with "memdb is not
 	// serving" (FLAKE-PURGEWARMUP).
 	store.WaitForWarmup()
-	prev := config.Get().RootDir
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	base := t.TempDir()
 	cowV1 := filepath.Join(base, "lib")
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
-	if err := os.MkdirAll(config.Get().RootDir, 0o755); err != nil {
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
+	if err := os.MkdirAll(libroot.Dir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return NewAudiobookService(store), store, base
@@ -164,7 +165,7 @@ func TestPurge_DotDotEscapeIsKeptAndReported(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	escaped := config.Get().RootDir + "/Author/../../secret.m4b"
+	escaped := libroot.Dir() + "/Author/../../secret.m4b"
 	softDeleted(t, store, "escape", escaped)
 
 	res, err := svc.PurgeSoftDeletedUnattended(context.Background(), true, nil)
@@ -186,7 +187,7 @@ func TestPurge_SymlinkEscapeIsKeptAndReported(t *testing.T) {
 	if err := os.WriteFile(target, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(config.Get().RootDir, "Linked")
+	link := filepath.Join(libroot.Dir(), "Linked")
 	if err := os.Symlink(outside, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
@@ -203,7 +204,7 @@ func TestPurge_SymlinkEscapeIsKeptAndReported(t *testing.T) {
 // it is empty.
 func TestPurge_RootItselfIsKeptAndReported(t *testing.T) {
 	svc, store, _ := setupPurgeBoundary(t)
-	root := config.Get().RootDir
+	root := libroot.Dir()
 	softDeleted(t, store, "rootbook", root)
 
 	res, err := svc.PurgeSoftDeletedUnattended(context.Background(), true, nil)
@@ -222,7 +223,7 @@ func TestPurge_NoRootConfiguredDeletesNothing(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 	softDeleted(t, store, "noroot", file)
 
 	res, err := svc.PurgeSoftDeletedUnattended(context.Background(), true, nil)
@@ -244,7 +245,7 @@ func TestPurge_NoRootConfiguredDeletesNothing(t *testing.T) {
 // removed up to -- not including -- the root.
 func TestPurge_InsideRootRemovesFileAndParentsUpToRoot(t *testing.T) {
 	svc, store, _ := setupPurgeBoundary(t)
-	root := config.Get().RootDir
+	root := libroot.Dir()
 	parent := filepath.Join(root, "Author", "Series")
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		t.Fatal(err)

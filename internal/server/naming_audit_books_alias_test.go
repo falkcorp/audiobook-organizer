@@ -5,6 +5,7 @@ package server
 
 import (
 	"bytes"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -43,10 +44,10 @@ func TestDeprecatedBooksAliases_RemainingSixRoutesAnswer(t *testing.T) {
 
 	// A version purge needs a library root (it deletes nothing while the library
 	// does not look mounted).
-	prevRoot := config.Get().RootDir
+	prevRoot := libroot.Dir()
 	cowV1 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) })
 
 	srv := newTestServer(t, store)
 

@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,7 +25,7 @@ func TestSoftDeleteAndPurge_WithFileDeletion(t *testing.T) {
 
 	// The purge deletes only inside the library root (purgePathInsideRoot,
 	// 2026-10-06), so the file lives under RootDir.
-	filePath := filepath.Join(config.Get().RootDir, "purge.m4b")
+	filePath := filepath.Join(libroot.Dir(), "purge.m4b")
 	require.NoError(t, os.WriteFile(filePath, []byte("audio"), 0o644))
 	book, err := database.GetGlobalStore().CreateBook(&database.Book{Title: "Purge Me", FilePath: filePath, Format: "m4b"})
 	require.NoError(t, err)
@@ -55,7 +56,7 @@ func TestRunAutoPurgeSoftDeleted_DeletesOldEntries(t *testing.T) {
 
 	// The purge deletes only inside the library root (purgePathInsideRoot,
 	// 2026-10-06), so the file lives under RootDir.
-	filePath := filepath.Join(config.Get().RootDir, "auto-purge.m4b")
+	filePath := filepath.Join(libroot.Dir(), "auto-purge.m4b")
 	require.NoError(t, os.WriteFile(filePath, []byte("audio"), 0o644))
 	book, err := database.GetGlobalStore().CreateBook(&database.Book{Title: "Auto Purge", FilePath: filePath, Format: "m4b"})
 	require.NoError(t, err)
@@ -113,7 +114,7 @@ func TestDiscardProgressAndPurge_RouteRefusesLiveBook(t *testing.T) {
 // two days ago, with no book_file rows (so the purge may take it).
 func seedOldSoftDeletedBook(t *testing.T, name string) *database.Book {
 	t.Helper()
-	filePath := filepath.Join(config.Get().RootDir, name+".m4b")
+	filePath := filepath.Join(libroot.Dir(), name+".m4b")
 	require.NoError(t, os.WriteFile(filePath, []byte("audio"), 0o644))
 	book, err := database.GetGlobalStore().CreateBook(&database.Book{Title: name, FilePath: filePath, Format: "m4b"})
 	require.NoError(t, err)

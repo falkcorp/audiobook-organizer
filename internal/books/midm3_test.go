@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -546,7 +547,7 @@ func midM3Boot(t *testing.T, fx *flipFixture, wrap ...func(module.Module) module
 func midM3Config(fx *flipFixture) func(*config.Config) {
 	return func(c *config.Config) {
 		c.DatabasePath = fx.dbPath
-		c.RootDir = fx.dbDir
+		libroot.SetDirForTest(fx.dbDir)
 		c.EnableAuth = true
 		c.ABSAPIEnabled = true
 		c.ABSJWTSecret = "synthetic-composed-app-secret-0123456789abcdef"
