@@ -1,5 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-12-file-headers-executive-summary.md -->
-<!-- guid:  -->
+<!-- guid: 4b7be4e4-c097-4775-859b-23f6702e3430 -->
 
 # File headers no longer carry version numbers
 
