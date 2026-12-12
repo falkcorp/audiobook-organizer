@@ -19,10 +19,12 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
+	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
+	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/falkcorp/mediacore/storage/keys"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -638,5 +640,108 @@ func TestDerivedProblems(t *testing.T) {
 	many := derivedProblems(specs, nil)
 	if len(many) != 2 || !strings.Contains(many[0].Detail, `"cave"`) || !strings.Contains(many[1].Detail, `"signal"`) {
 		t.Errorf("two missing registrations = %v, want cave then signal", many)
+	}
+}
+
+// fullTextSpec is a module that declares a full-text index (rebuilt by core's
+// index engine) beside its own derived indexes: the shape of books'
+// searchindex.Catalog (books, memdb, hnsw, chromem).
+func fullTextSpec() storage.Spec {
+	return storage.Spec{Keyspace: true, Derived: []storage.DerivedIndex{
+		{Name: "books", Version: "4"},
+		{Name: "memdb", Version: "1", Blocking: true},
+		{Name: "hnsw", Version: "1"},
+		{Name: "chromem", Version: "1"},
+	}}
+}
+
+func fullTextDecls(ld storage.DerivedHooks) []derivedDecl {
+	return []derivedDecl{
+		{Module: "shelf", Name: "books", RebuiltBy: bleveindex.RebuildKind},
+		{Module: "shelf", Name: "memdb", Hooks: ld, Build: buildTask("shelf", "memdb")},
+		{Module: "shelf", Name: "hnsw", Hooks: ld, Build: buildTask("shelf", "hnsw")},
+		{Module: "shelf", Name: "chromem", Hooks: ld, Build: buildTask("shelf", "chromem")},
+	}
+}
+
+// TestDerivedProblems_RebuiltByACoreTask is ruling R17: a derived index that a
+// named core task rebuilds (the full-text index, core.index.rebuild) is valid
+// with no Load hook and no build task of its own, and the rule stays closed
+// around it: an unknown kind, hooks or a build beside it, and Blocking are each
+// refused.
+func TestDerivedProblems_RebuiltByACoreTask(t *testing.T) {
+	ld := (&loader{}).hooks()
+	specs := map[string]storage.Spec{"shelf": fullTextSpec()}
+	good := fullTextDecls(ld)
+	if got := derivedProblems(specs, good); len(got) != 0 {
+		t.Fatalf("a full-text index rebuilt by %s reported %v", bleveindex.RebuildKind, got)
+	}
+	if bleveindex.RebuildKind != index.RebuildTaskKind {
+		t.Fatalf("bleveindex.RebuildKind %q != index.RebuildTaskKind %q", bleveindex.RebuildKind, index.RebuildTaskKind)
+	}
+	with := func(d derivedDecl) []derivedDecl {
+		out := slices.Clone(good)
+		out[0] = d
+		return out
+	}
+	blocking := fullTextSpec()
+	blocking.Derived[0].Blocking = true
+	for _, c := range []struct {
+		name  string
+		specs map[string]storage.Spec
+		decls []derivedDecl
+		want  string
+	}{
+		{"no hooks and no core rebuild", specs, with(derivedDecl{Module: "shelf", Name: "books", Build: buildTask("shelf", "books")}), `"books" has no Load hook`},
+		{"a kind core does not rebuild with", specs, with(derivedDecl{Module: "shelf", Name: "books", RebuiltBy: "core.storage.compact"}), `"core.storage.compact", which is not a core task that rebuilds a derived index`},
+		{"a module kind named as the core rebuild", specs, with(derivedDecl{Module: "shelf", Name: "books", RebuiltBy: "shelf.derived.books.build"}), `which is not a core task`},
+		{"a Load hook beside the core rebuild", specs, with(derivedDecl{Module: "shelf", Name: "books", RebuiltBy: bleveindex.RebuildKind, Hooks: ld}), `also has hooks`},
+		{"a build task beside the core rebuild", specs, with(derivedDecl{Module: "shelf", Name: "books", RebuiltBy: bleveindex.RebuildKind, Build: buildTask("shelf", "books")}), `also has a build task of kind "shelf.derived.books.build"`},
+		{"declared Blocking", map[string]storage.Spec{"shelf": blocking}, good, `declared Blocking`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := derivedProblems(c.specs, c.decls)
+			if len(got) != 1 {
+				t.Fatalf("problems = %v, want exactly one", got)
+			}
+			if got[0].Kind != module.ProblemDerivedIndex || !strings.Contains(got[0].Detail, c.want) {
+				t.Errorf("problem = %v, want kind ProblemDerivedIndex with %q", got[0], c.want)
+			}
+		})
+	}
+}
+
+// TestRunDerived_SkipsAnIndexRebuiltByACoreTask: step (3a) neither loads, nor
+// records, nor queues the engine's index (the engine checks it at its open and
+// queues core.index.rebuild itself), and readiness never waits for it; the
+// module's own indexes beside it run as before.
+func TestRunDerived_SkipsAnIndexRebuiltByACoreTask(t *testing.T) {
+	ctx := context.Background()
+	db := bootDerivedOn(t, ctx, vfs.NewCrashableMem(), []storage.OwnerSpec{{Owner: "shelf", Enabled: true, Spec: fullTextSpec()}})
+	ld := &loader{accept: false}
+	q := &queue{}
+	blocking, err := runDerived(ctx, db, "/d", fullTextDecls(ld.hooks()), true, q.start, fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"shelf.derived.memdb.build", "shelf.derived.hnsw.build", "shelf.derived.chromem.build"}; !slices.Equal(q.got(), want) {
+		t.Errorf("queued %q, want %q (nothing for books)", q.got(), want)
+	}
+	if ld.calls != 3 {
+		t.Errorf("Load ran %d times, want 3 (not for books)", ld.calls)
+	}
+	for _, d := range ld.dirs {
+		if strings.Contains(d, "books") {
+			t.Errorf("Load was given %q, the full-text index's directory", d)
+		}
+	}
+	if !slices.Equal(blocking, []string{"shelf/memdb"}) {
+		t.Errorf("blocking = %q, want [shelf/memdb]", blocking)
+	}
+	if _, found, err := db.DerivedRecord(ctx, "shelf", "books"); err != nil || found {
+		t.Errorf("the full-text index's record = found %t, err %v; want none written", found, err)
+	}
+	if got, err := unbuiltBlocking(ctx, db, fullTextDecls(ld.hooks())); err != nil || !slices.Equal(got, []string{"shelf/memdb"}) {
+		t.Errorf("unbuiltBlocking = %q (err %v), want [shelf/memdb]", got, err)
 	}
 }

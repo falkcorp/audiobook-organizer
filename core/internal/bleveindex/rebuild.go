@@ -24,7 +24,7 @@ import (
 // every module's indexes (the kind is core's, not a module's: the spec names
 // no kind for it, so this follows datamigrate.DerivedBuildTask's
 // "<module>.derived.<name>.build" only in being declared data, not a hook).
-const RebuildKind tasks.Kind = "core.index.rebuild"
+const RebuildKind tasks.Kind = index.RebuildTaskKind
 
 // RebuildParams selects the index to rebuild.
 type RebuildParams struct {
