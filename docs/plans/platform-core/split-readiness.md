@@ -26,13 +26,13 @@ not exist yet, so it is unmeasured, not passed) and ERROR (the measurement could
 ## Latest
 
 <!-- readiness:latest:start -->
-Night of 2026-11-21, commit `8a304b55cab5`.
+Night of 2026-12-12, commit `c6a7660171f9`.
 
 | Criterion | Status | Measured |
 |---|---|---|
 | SC1 Public API stable across 3 consecutive core checkpoints | FAIL | 1 checkpoint(s) recorded, 4 needed for 3 pairs |
 | SC3 Second consumer builds against core with nothing but a dependency on it | PASS | builds, vets and tests in example.com/mediacore-smoke; internal import refused |
-| SC5 Coverage: total and per SDK package | FAIL | total 83.4%, 9 of 65 SDK package(s) below 60% |
+| SC5 Coverage: total and per SDK package | FAIL | total 84.0%, 9 of 66 SDK package(s) below 60% |
 | SC6 Every core contribution point is documented | N/A | not applicable: the generator core/internal/cmd/coredoc has not landed yet |
 | SC8 npm packages build and pack standalone | FAIL | npm run build failed against the packed tarballs |
 | SC9 No known vulnerabilities in core's graph | FAIL | govulncheck ./... found vulnerabilities |
@@ -43,5 +43,6 @@ Night of 2026-11-21, commit `8a304b55cab5`.
 <!-- readiness:history:start -->
 | Date | Commit | SC1 | SC3 | SC5 | SC6 | SC8 | SC9 |
 |---|---|---|---|---|---|---|---|
+| 2026-12-12 | `c6a7660171f9` | FAIL | PASS | FAIL | N/A | FAIL | FAIL |
 | 2026-11-21 | `8a304b55cab5` | FAIL | PASS | FAIL | N/A | FAIL | FAIL |
 <!-- readiness:history:end -->
