@@ -146,5 +146,12 @@ func (s *integrationsServices) buildLibrary(ctx context.Context) error {
 	if err := reloader.Reload(ctx); err != nil {
 		s.log.Error("integrations: library roots loaded with errors", slog.Any("err", err))
 	}
+	if h := s.in.LibraryHandle; h != nil {
+		stop, err := library.Bind(m, h)
+		if err != nil {
+			return err
+		}
+		s.built("library.follow", func(context.Context) error { stop(); return nil })
+	}
 	return nil
 }

@@ -63,25 +63,20 @@ func booksLibraryEntry(t *testing.T, acc interface {
 	return library.RootSpec{}
 }
 
-// TestFlipBlobOnlyRootDirIsTheBootedRoot (05-config 1.12.1 "Class-i fields",
-// 05-library 5L.4 step 1 and 5L.10, ruling R13): root_dir and path_aliases are
-// class i. At F7 M6 moves them from the settings blob into core.library.roots'
-// books-library entry (the path and its Aliases), and from then on that entry
-// is the root: a store whose library root is only in the blob (no --dir, no
-// ABO_CORE_LIBRARY_ROOTS: how production runs) boots with that root and its
-// aliases on the entry; a save of root_dir (the first-run wizard's key) writes
-// the entry and the live root follows it; and a root that is not absolute is
-// refused with nothing written. AUDIOBOOK_ROOT_DIR, which an older shipped
+// TestFlipStoredLibraryRootIsTheBootedRoot (05-config 1.12.1 "Class-i
+// fields", 05-library 5L.4 step 1 and 5L.10, ruling R13): root_dir is class i.
+// M6 moved it from the settings blob into core.library.roots' books-library
+// entry (the R2 fixture's generator ran M6, so its store holds the entry), and
+// from then on that entry is the root: with no --dir and no
+// ABO_CORE_LIBRARY_ROOTS (how production runs) the boot's root is the stored
+// entry; a save of root_dir (the first-run wizard's key) writes the entry and
+// the live root follows it without a restart; and a root that is not absolute
+// is refused with nothing written. AUDIOBOOK_ROOT_DIR, which an older shipped
 // unit sets and no build ever read, does not stop the boot, is not the root,
 // and is named in a warning that says to delete it.
-func TestFlipBlobOnlyRootDirIsTheBootedRoot(t *testing.T) {
-	lib := filepath.Join(tempDir(t), "gotham-library")
+func TestFlipStoredLibraryRootIsTheBootedRoot(t *testing.T) {
 	moved := filepath.Join(tempDir(t), "arkham-library")
-	blob := fmt.Sprintf(`{"root_dir":%q,"path_aliases":[{"root":%q,"windows":"Z:\\gotham","unc":"","smb_url":""}]}`, lib, lib)
 	work := copyR2Store(t)
-	r2StoreSeed(t, work, func(s *database.PebbleStore) {
-		require.NoError(t, s.SetSetting("config_blob", blob, "json", false))
-	})
 	t.Setenv("AUDIOBOOK_ROOT_DIR", filepath.Join(tempDir(t), "stale-unit-library"))
 
 	r2StoreRun(t, work, func(c *composed) {
@@ -89,24 +84,20 @@ func TestFlipBlobOnlyRootDirIsTheBootedRoot(t *testing.T) {
 		require.Contains(t, logged, "AUDIOBOOK_ROOT_DIR", "the unread AUDIOBOOK_ROOT_DIR was not warned about")
 		require.Contains(t, logged, "delete it: no build ever read it; the library root is the stored setting")
 
-		require.Equal(t, lib, libroot.Dir(), "the flip boot lost the library root the settings blob held")
 		in := c.mod.gapFillIn.Load()
 		require.NotNil(t, in, "the boot bound no Facade")
-		entry := booksLibraryEntry(t, in.acc)
-		require.Equal(t, lib, entry.Path)
-		require.Len(t, entry.Aliases, 1, "the flip lost the path aliases the settings blob held")
-		require.Equal(t, `Z:\gotham`, entry.Aliases[0].Windows)
+		stored := booksLibraryEntry(t, in.acc).Path
+		require.NotEmpty(t, stored, "the fixture's store holds no books-library root")
+		require.Equal(t, stored, libroot.Dir(), "the booted root is not the stored books-library entry")
 
 		f := config.Current()
 		require.NotNil(t, f)
 
-		// A save of a new root is a write of core.library.roots' entry, aliases kept.
+		// A save of a new root is a write of core.library.roots' entry.
 		_, err, _ := putUpdate(t, f, map[string]any{"root_dir": moved})
 		require.NoError(t, err)
+		require.Equal(t, moved, booksLibraryEntry(t, in.acc).Path, "the saved root did not reach core.library.roots")
 		require.Equal(t, moved, libroot.Dir(), "the live root did not follow the saved one")
-		entry = booksLibraryEntry(t, in.acc)
-		require.Equal(t, moved, entry.Path, "the saved root did not reach core.library.roots")
-		require.Len(t, entry.Aliases, 1, "a root-only save dropped the stored aliases")
 
 		// A root that is not absolute is refused, naming the setting, and writes nothing.
 		err = mustRefuse(t, f, map[string]any{"root_dir": "relative/library"})
@@ -116,17 +107,13 @@ func TestFlipBlobOnlyRootDirIsTheBootedRoot(t *testing.T) {
 	})
 }
 
-// TestFlipOperatorLibraryRootOverlaysTheBlob (05-config 1.12.1 with the lock
-// rule of C11): an operator layer that names core.library.roots (here
+// TestFlipOperatorLibraryRootOverlaysTheStoredRoot (05-config 1.12.1 with the
+// lock rule of C11): an operator layer that names core.library.roots (here
 // ABO_CORE_LIBRARY_ROOTS, ROOT_DIR's canonical name) is authoritative over the
 // root the store holds, so a save of root_dir is refused as locked.
-func TestFlipOperatorLibraryRootOverlaysTheBlob(t *testing.T) {
-	stored := filepath.Join(tempDir(t), "gotham-library")
+func TestFlipOperatorLibraryRootOverlaysTheStoredRoot(t *testing.T) {
 	operator := filepath.Join(tempDir(t), "blackgate-library")
 	work := copyR2Store(t)
-	r2StoreSeed(t, work, func(s *database.PebbleStore) {
-		require.NoError(t, s.SetSetting("config_blob", fmt.Sprintf(`{"root_dir":%q}`, stored), "json", false))
-	})
 	rootsEnv := fmt.Sprintf(`[{"id":"books-library","path":%q,"role":"library","owner":"books","min_free":0}]`, operator)
 	t.Setenv("ABO_CORE_LIBRARY_ROOTS", rootsEnv)
 

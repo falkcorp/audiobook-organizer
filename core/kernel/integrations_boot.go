@@ -137,6 +137,16 @@ func sectionReader[T any](cb *configBoot) func() T {
 	return func() T { return *h.Get() }
 }
 
+// sectionHandle is the live handle of section T, nil without a core config
+// boot or with no such section.
+func sectionHandle[T any](cb *configBoot) *config.Handle[T] {
+	if cb == nil {
+		return nil
+	}
+	h, _ := handleOf[T](cb.handles)
+	return h
+}
+
 // ---- P4b: the importers M6 stages through ---------------------------------
 
 // bindIntegrationImporters binds Importers.Integrations, AIJobs and Notify
@@ -358,23 +368,24 @@ func (k *Kernel) buildIntegrationsBoot(ctx context.Context) error {
 	db := k.store.db
 	k.integStager = &lateStager{}
 	in := integrationsInputs{
-		AppID:        k.cfg.AppID,
-		Keyspace:     db.Keyspace,
-		Secrets:      k.sec.store,
-		Integrations: sectionReader[integrationsSettings](k.cfgBoot),
-		ProviderHTTP: sectionReader[providerHTTPSettings](k.cfgBoot),
-		AI:           sectionReader[aiSettings](k.cfgBoot),
-		Notify:       sectionReader[notifySettings](k.cfgBoot),
-		Library:      sectionReader[librarySettings](k.cfgBoot),
-		Download:     sectionReader[downloadSettings](k.cfgBoot),
-		Metrics:      k.provider,
-		Catalog:      k.events.catalog,
-		Publisher:    func() events.Publisher { return k.events.bus },
-		Outbox:       k.events.flip.outbox.ob,
-		Stager:       k.integStager,
-		Audit:        k.audit,
-		Adapters:     k.cfg.Adapters,
-		LegacyRoutes: k.cfg.IntegrationLegacyRoutes,
+		AppID:         k.cfg.AppID,
+		Keyspace:      db.Keyspace,
+		Secrets:       k.sec.store,
+		Integrations:  sectionReader[integrationsSettings](k.cfgBoot),
+		ProviderHTTP:  sectionReader[providerHTTPSettings](k.cfgBoot),
+		AI:            sectionReader[aiSettings](k.cfgBoot),
+		Notify:        sectionReader[notifySettings](k.cfgBoot),
+		Library:       sectionReader[librarySettings](k.cfgBoot),
+		LibraryHandle: sectionHandle[librarySettings](k.cfgBoot),
+		Download:      sectionReader[downloadSettings](k.cfgBoot),
+		Metrics:       k.provider,
+		Catalog:       k.events.catalog,
+		Publisher:     func() events.Publisher { return k.events.bus },
+		Outbox:        k.events.flip.outbox.ob,
+		Stager:        k.integStager,
+		Audit:         k.audit,
+		Adapters:      k.cfg.Adapters,
+		LegacyRoutes:  k.cfg.IntegrationLegacyRoutes,
 		// The operator layer's values (PassthroughValues), read when the
 		// Registry loads at the end of P6 (loadIntegrations).
 		OperatorInstances: k.cfg.OperatorInstances,

@@ -127,6 +127,11 @@ type integrationsInputs struct {
 	Notify       func() notifySettings
 	Library      func() librarySettings
 	Download     func() downloadSettings
+	// LibraryHandle is core.library's handle: the Manager reloads on every
+	// change of it (library.Bind), so a root written after boot (books'
+	// root_dir write, an import root added) is registered without a restart.
+	// Nil reads the section once at build.
+	LibraryHandle *config.Handle[librarySettings]
 
 	Metrics *metrics.Provider // each constructor creates its own core scope from it, once
 
