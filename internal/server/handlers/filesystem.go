@@ -17,10 +17,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
+	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/gin-gonic/gin"
 )
@@ -76,7 +78,17 @@ type FilesystemHandler struct {
 	autoOrganize func() bool
 	// holds answers whether the caller may organize; see importOrganizer.holds.
 	holds PermissionHolds
+	// configActor is the request's config writer: an import path is books'
+	// import root in core.library.roots (R19), an admin-protected key whose
+	// commit's audit record names the request's user. nil refuses every
+	// import-path add and remove (fail closed).
+	configActor ConfigActorFunc
 }
+
+// ConfigActorFunc fills a config writer from the request: who is writing,
+// whether the session may change credentials, whether it proves the owner,
+// and what the principal may do (the settings routes' own Actor).
+type ConfigActorFunc func(c *gin.Context) config.Actor
 
 // autoOrganizeOn reports the auto_organize setting as it is now.
 func (h *FilesystemHandler) autoOrganizeOn() bool {
@@ -86,7 +98,9 @@ func (h *FilesystemHandler) autoOrganizeOn() bool {
 // NewFilesystemHandler constructs a FilesystemHandler.
 // opEnqueuer may be nil; the handler falls back to a synchronous scan. holds is
 // how POST /import/file asks whether the caller may organize (the route itself
-// only requires scan.trigger); nil means the caller may not.
+// only requires scan.trigger); nil means the caller may not. configActor is
+// who an import-path add or remove writes core.library.roots as; nil refuses
+// them.
 func NewFilesystemHandler(
 	store FilesystemStore,
 	fileImporter FileImporter,
@@ -95,6 +109,7 @@ func NewFilesystemHandler(
 	rootDir string,
 	autoOrganize func() bool,
 	holds PermissionHolds,
+	configActor ConfigActorFunc,
 ) *FilesystemHandler {
 	return &FilesystemHandler{
 		store:        store,
@@ -104,6 +119,31 @@ func NewFilesystemHandler(
 		rootDir:      rootDir,
 		autoOrganize: autoOrganize,
 		holds:        holds,
+		configActor:  configActor,
+	}
+}
+
+// rootsWriter is the request's config writer for an import-path add or
+// remove; ok is false (and the refusal answered) when the handler has none.
+func (h *FilesystemHandler) rootsWriter(c *gin.Context) (config.Actor, bool) {
+	if h.configActor == nil {
+		httputil.RespondWithForbidden(c, "import paths cannot be changed: no config writer is wired")
+		return config.Actor{}, false
+	}
+	return h.configActor(c), true
+}
+
+// respondRootsWriteError answers a failed import-path add or remove: config's
+// permission and protection refusals (core.library.roots is protect admin)
+// are 403; anything else (a duplicate path among them) is 400, as HEAD's
+// CreateImportPath failure was.
+func respondRootsWriteError(c *gin.Context, err error) {
+	var protected *coreconfig.ProtectedError
+	switch {
+	case errors.Is(err, coreconfig.ErrForbidden), errors.As(err, &protected):
+		httputil.RespondWithForbidden(c, err.Error())
+	default:
+		httputil.RespondWithBadRequest(c, err.Error())
 	}
 }
 
@@ -216,10 +256,14 @@ func (h *FilesystemHandler) AddImportPath(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, err.Error())
 		return
 	}
+	actor, ok := h.rootsWriter(c)
+	if !ok {
+		return
+	}
 	enabled := req.Enabled == nil || *req.Enabled
-	created, err := roots.Installed().Add(c.Request.Context(), cleanPath, req.Name, enabled)
+	created, err := roots.Installed().Add(c.Request.Context(), actor, cleanPath, req.Name, enabled)
 	if err != nil {
-		httputil.RespondWithBadRequest(c, err.Error())
+		respondRootsWriteError(c, err)
 		return
 	}
 	folder := importPathView(created)
@@ -310,12 +354,20 @@ func (h *FilesystemHandler) RemoveImportPath(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "invalid import path id")
 		return
 	}
-	if err := roots.Installed().Remove(c.Request.Context(), id); err != nil {
-		if errors.Is(err, roots.ErrNoSuchRoot) {
+	actor, ok := h.rootsWriter(c)
+	if !ok {
+		return
+	}
+	if err := roots.Installed().Remove(c.Request.Context(), actor, id); err != nil {
+		var protected *coreconfig.ProtectedError
+		switch {
+		case errors.Is(err, roots.ErrNoSuchRoot):
 			httputil.RespondWithNotFound(c, "import path", idStr)
-			return
+		case errors.Is(err, coreconfig.ErrForbidden), errors.As(err, &protected):
+			httputil.RespondWithForbidden(c, err.Error())
+		default:
+			httputil.InternalError(c, "failed to remove import path", err)
 		}
-		httputil.InternalError(c, "failed to remove import path", err)
 		return
 	}
 	httputil.RespondWithNoContent(c)

@@ -39,6 +39,10 @@ type TestRoots struct {
 	Scope library.Scope
 }
 
+// TestActor is an interactive owner-admin that holds every permission: the
+// writer the test service's fixtures write core.library.roots as.
+var TestActor = coreconfig.Actor{Subject: "test", Interactive: true, Owner: true, Can: func(string) bool { return true }}
+
 // InstallForTest installs an empty test import-root service for the rest of
 // the test and returns it; the previous service is put back on cleanup. Tests
 // that use it must not run in parallel with each other (it is the process's
@@ -131,8 +135,7 @@ func newTestRoots(t testing.TB) *TestRoots {
 	}
 	rows := &memRows{m: map[string][]byte{}}
 	scans := NewScanStore(rows)
-	svc := NewService(NewReader(scope, scans), scans, NewWriter(cfg), scope,
-		coreconfig.Actor{Subject: "test", Interactive: true, Owner: true, Can: func(string) bool { return true }})
+	svc := NewService(NewReader(scope, scans), scans, NewWriter(cfg), scope)
 	svc.visible = 0
 	return &TestRoots{Service: svc, cfg: cfg, rows: rows, Scope: scope}
 }
@@ -145,7 +148,7 @@ func (tr *TestRoots) SetLibraryRootForTest(t testing.TB, dir string) {
 	if err != nil {
 		t.Fatalf("roots: %v", err)
 	}
-	if err := tr.writer.SetLibraryRoot(context.Background(), tr.actor, abs); err != nil {
+	if err := tr.writer.SetLibraryRoot(context.Background(), TestActor, abs); err != nil {
 		t.Fatalf("roots: set the library root %s: %v", dir, err)
 	}
 }
@@ -158,7 +161,7 @@ func (tr *TestRoots) AddForTest(t testing.TB, path, name string) ImportRoot {
 	if err != nil {
 		t.Fatalf("roots: %v", err)
 	}
-	ir, err := tr.Add(context.Background(), abs, name, true)
+	ir, err := tr.Add(context.Background(), TestActor, abs, name, true)
 	if err != nil {
 		t.Fatalf("roots: add %s: %v", path, err)
 	}
@@ -199,10 +202,16 @@ func (c *memConfig) Lookup(p coreconfig.Path) (coreconfig.KeyState, bool) {
 	return coreconfig.KeyState{Path: p, Effective: c.raw()}, true
 }
 
-func (c *memConfig) Apply(ctx context.Context, p coreconfig.Patch, _ coreconfig.Actor) (coreconfig.Result, error) {
+func (c *memConfig) Apply(ctx context.Context, p coreconfig.Patch, a coreconfig.Actor) (coreconfig.Result, error) {
 	v, ok := p.Set[KeyRoots]
 	if !ok {
 		return coreconfig.Result{}, nil
+	}
+	// core.library.roots is protect admin (core/kernel/core_sections.go):
+	// config refuses an actor that is not an interactive admin, and so does
+	// the test store, so a caller that writes as the wrong actor fails here.
+	if !a.Interactive || a.Can == nil || !a.Can("core:admin") {
+		return coreconfig.Result{}, &coreconfig.ProtectedError{Path: KeyRoots, Need: coreconfig.ProtectAdmin}
 	}
 	specs, err := DecodeRoots(v)
 	if err != nil {
@@ -280,7 +289,15 @@ var (
 // FailListForTest makes every read of the service fail with err, as an
 // unreadable store made HEAD's GetAllImportPaths fail.
 func (tr *TestRoots) FailListForTest(err error) *TestRoots {
-	tr.listErr = err
+	return tr.OnListForTest(func() error { return err })
+}
+
+// OnListForTest runs fn before every List of the service; a non-nil answer
+// fails that List, as a store read that failed made HEAD's GetAllImportPaths
+// fail. A test counts reads, or fails some and not others, with it. nil
+// removes the hook.
+func (tr *TestRoots) OnListForTest(fn func() error) *TestRoots {
+	tr.listHook = fn
 	return tr
 }
 
@@ -319,7 +336,7 @@ func (tr *TestRoots) SeedOneForTest(t testing.TB, e ImportRoot) ImportRoot {
 	if name == "" {
 		name = string(RootIDFor(n))
 	}
-	if err := tr.writer.AddImportRoot(ctx, tr.actor, n, abs, name, e.Enabled); err != nil {
+	if err := tr.writer.AddImportRoot(ctx, TestActor, n, abs, name, e.Enabled); err != nil {
 		t.Fatalf("roots: seed %s: %v", e.Path, err)
 	}
 	created := e.CreatedAt

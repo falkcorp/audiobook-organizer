@@ -8,8 +8,6 @@ package server
 import (
 	"bytes"
 	json "encoding/json/v2"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,10 +18,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -437,7 +437,7 @@ func TestServerStartGracefulShutdown(t *testing.T) {
 		FilePath: "/tmp/heartbeat.m4b",
 	})
 	require.NoError(t, err)
-	_ := roots.AddImportRootForTest(t, t.TempDir(), "Heartbeat Import")
+	roots.AddImportRootForTest(t, t.TempDir(), "Heartbeat Import")
 
 	done := make(chan error, 1)
 	cfg := ServerConfig{
@@ -784,7 +784,7 @@ func TestStartScanOperation(t *testing.T) {
 	copyFixtureToDir(t, "test_sample.m4b", rootDir)
 	copyFixtureToDir(t, "test_sample.m4b", importDir)
 
-	_ := roots.AddImportRootForTest(t, importDir, "Import")
+	roots.AddImportRootForTest(t, importDir, "Import")
 
 	body, err := json.Marshal(map[string]any{
 		"def_id": "library.scan",

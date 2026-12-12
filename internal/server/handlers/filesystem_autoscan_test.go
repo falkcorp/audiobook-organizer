@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/gin-gonic/gin"
@@ -25,14 +26,6 @@ import (
 // ---------------------------------------------------------------------------
 
 type autoscanStore struct{ handlers.FilesystemStore }
-
-func (autoscanStore) UpdateImportPath(id int, p *roots.ImportRoot) error { return nil }
-
-type autoscanPathCreator struct{}
-
-func (autoscanPathCreator) CreateImportPath(path, name string) (*roots.ImportRoot, error) {
-	return &roots.ImportRoot{ID: 7, Path: path, Name: name, Enabled: true}, nil
-}
 
 type autoscanEnqueuer struct {
 	returnID  string
@@ -53,10 +46,14 @@ func (e *autoscanEnqueuer) EnqueueOp(ctx context.Context, defID string, params a
 func addImportPath(t *testing.T, enq *autoscanEnqueuer) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
+	// The folder is added as books' import root (R19), through the installed
+	// roots service.
+	roots.InstallForTest(t)
 	h := handlers.NewFilesystemHandler(
-		autoscanStore{}, nil, autoscanPathCreator{}, nil, enq, nil, "/library", func() bool { return false }, nil,
+		autoscanStore{}, nil, enq, nil, "/library", func() bool { return false }, nil,
+		func(*gin.Context) config.Actor { return roots.TestActor },
 	)
-	body, _ := json.Marshal(map[string]any{"path": "/library/new", "name": "New"})
+	body, _ := json.Marshal(map[string]any{"path": t.TempDir(), "name": "New"})
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/import-paths", bytes.NewReader(body))

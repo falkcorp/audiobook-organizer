@@ -4,21 +4,12 @@
 package audiobookshandler
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 )
-
-// importPathsStore is an AudiobooksStore whose only working method is the
-// GetAllImportPaths that relocateTargetAllowed reads through a type assertion.
-type importPathsStore struct {
-	AudiobooksStore
-	paths []roots.ImportRoot
-}
-
-func (s importPathsStore) GetAllImportPaths() ([]roots.ImportRoot, error) { return s.paths, nil }
 
 // A relocate target is held to the allow-list as it is on disk: a path under
 // an allowed folder that is a link out is refused, one that is not there yet
@@ -32,15 +23,11 @@ func TestRelocateTargetAllowed_ResolvesLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ips := []roots.ImportRoot{{Path: lib}}
-	if fileops.IsAllowedPath(outsideDir, ips) {
-		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outsideDir)
-	}
 	exit := filepath.Join(lib, "Exit")
 	if err := os.Symlink(outsideDir, exit); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	st := importPathsStore{paths: ips}
+	roots.AddImportRootForTest(t, lib, "Gotham Library")
 
 	for p, want := range map[string]bool{
 		filepath.Join(lib, "Batman Year One"):    true,
@@ -49,7 +36,7 @@ func TestRelocateTargetAllowed_ResolvesLinks(t *testing.T) {
 		filepath.Join(exit, "Year Two"):          false,
 		filepath.Join(outsideDir, "Arkham"):      false,
 	} {
-		if got := relocateTargetAllowed(st, p); got != want {
+		if got := relocateTargetAllowed(p); got != want {
 			t.Errorf("relocateTargetAllowed(%q) = %v, want %v", p, got, want)
 		}
 	}

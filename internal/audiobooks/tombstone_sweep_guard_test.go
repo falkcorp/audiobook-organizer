@@ -39,7 +39,7 @@ func TestTombstoneSweepGuard_Check(t *testing.T) {
 	svc, store, base := setupPurgeBoundary(t)
 	lib := libroot.Dir()
 	imports := filepath.Join(base, "downloads")
-	_ := roots.AddImportRootForTest(t, imports, "downloads")
+	roots.AddImportRootForTest(t, imports, "downloads")
 
 	file := func(rel string) string {
 		p := filepath.Join(base, rel)
@@ -52,7 +52,7 @@ func TestTombstoneSweepGuard_Check(t *testing.T) {
 	protectedImport := file("downloads/Batman Hush/hush.m4b")
 	protectedFailed := file("lib/Gotham/.failed/knightfall.m4b")
 	liveNamed := file("lib/Gotham/long-halloween.m4b")
-	_, err = store.CreateBook(&database.Book{ID: "long-halloween", Title: "Batman: The Long Halloween", FilePath: liveNamed})
+	_, err := store.CreateBook(&database.Book{ID: "long-halloween", Title: "Batman: The Long Halloween", FilePath: liveNamed})
 	require.NoError(t, err)
 	trashedNamed := file("lib/Gotham/dark-victory.m4b")
 	softDeleted(t, store, "dark-victory", trashedNamed)

@@ -383,11 +383,10 @@ func TestVersionPurgeGuard_UnresolvableRootIsTransientNotAPermanentKeep(t *testi
 	assert.Empty(t, reason, "no reason means it is not recorded as kept")
 }
 
-// failingImportPaths is a store whose import-path list cannot be read.
-type failingImportPaths struct{ *database.PebbleStore }
-
-func (failingImportPaths) GetAllImportPaths() ([]roots.ImportRoot, error) {
-	return nil, errors.New("injected import-path read failure")
+// failImportRoots makes books' import-root list unreadable for one test.
+func failImportRoots(t *testing.T) {
+	t.Helper()
+	roots.EnsureForTest(t).FailListForTest(errors.New("injected import-path read failure"))
 }
 
 func resetImportPathCache() {
@@ -406,7 +405,8 @@ func TestVersionPurgeGuard_UnreadableImportPathListLeavesTheFileAlone(t *testing
 	own := filepath.Join(libroot.Dir(), "Gotham", "Year One", "hush.m4b")
 	writeFile(t, own)
 	f.ownRow(t, own, 1)
-	svc := NewAudiobookService(failingImportPaths{f.store})
+	failImportRoots(t)
+	svc := NewAudiobookService(f.store)
 	resetImportPathCache()
 	t.Cleanup(resetImportPathCache)
 
@@ -425,7 +425,8 @@ func TestPlanPurgePath_UnreadableImportPathListIsAFailedLookup(t *testing.T) {
 	libraryWitnesses(t, f)
 	own := filepath.Join(libroot.Dir(), "Gotham", "Year One", "hush.m4b")
 	writeFile(t, own)
-	svc := NewAudiobookService(failingImportPaths{f.store})
+	failImportRoots(t)
+	svc := NewAudiobookService(f.store)
 	resetImportPathCache()
 	t.Cleanup(resetImportPathCache)
 
@@ -444,7 +445,8 @@ func TestPlanPurgePath_ProtectedByOtherRulesStillWinsWhenTheListIsUnreadable(t *
 	libraryWitnesses(t, f)
 	failed := filepath.Join(libroot.Dir(), "Gotham", ".failed", "knightfall.m4b")
 	writeFile(t, failed)
-	svc := NewAudiobookService(failingImportPaths{f.store})
+	failImportRoots(t)
+	svc := NewAudiobookService(f.store)
 	resetImportPathCache()
 	t.Cleanup(resetImportPathCache)
 

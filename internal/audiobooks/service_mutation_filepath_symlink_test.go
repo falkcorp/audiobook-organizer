@@ -13,7 +13,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 )
 
 // An edit that moves a book's FilePath is gated by the allow-list, and a path
@@ -27,13 +26,10 @@ func TestUpdateAudiobook_FilePathThroughLinkOutOfAllowListIsRefused(t *testing.T
 	require.NoError(t, err)
 	outsideDir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	_ := roots.AddImportRootForTest(t, lib, "Gotham Library")
+	roots.AddImportRootForTest(t, lib, "Gotham Library")
 
 	outside := filepath.Join(outsideDir, "Joker Origin.m4b")
 	require.NoError(t, os.WriteFile(outside, []byte("x"), 0o644))
-	if fileops.IsAllowedPath(outside, []roots.ImportRoot{{Path: lib}}) {
-		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outsideDir)
-	}
 	inside := filepath.Join(lib, "Batman Year One.m4b")
 	require.NoError(t, os.WriteFile(inside, []byte("x"), 0o644))
 	escaping := filepath.Join(lib, "Escape.m4b")

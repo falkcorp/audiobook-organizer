@@ -157,14 +157,13 @@ func TestIsProtectedPath_UnreadableImportPathListFailsClosed(t *testing.T) {
 	inImports := filepath.Join(imports, "Hush", "hush.m4b")
 
 	failing := true
-	mock := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]roots.ImportRoot, error) {
-			if failing {
-				return nil, errors.New("pebble: closed")
-			}
-			return []roots.ImportRoot{{Path: imports}}, nil
-		},
-	}
+	roots.SeedForTest(t, roots.ImportRoot{Path: imports, Enabled: true}).OnListForTest(func() error {
+		if failing {
+			return errors.New("pebble: closed")
+		}
+		return nil
+	})
+	mock := &database.MockStore{}
 	srv := newTestServer(t, mock)
 
 	assert.True(t, srv.isProtectedPath(inImports), "a file under an import path is protected while the list is unreadable")

@@ -33,24 +33,23 @@ type Service struct {
 	reader *Reader
 	scans  *ScanStore
 	writer *Writer
-	actor  coreconfig.Actor
 	// paths resolves a host path to the root it is under (books' Scope); nil
 	// refuses every path.
 	paths PathSource
-	// listErr, when set, fails every read (tests: TestRoots.FailListForTest).
-	listErr error
+	// listHook, when set, runs before every List and fails it with a non-nil
+	// answer (tests only: TestRoots.FailListForTest, OnListForTest).
+	listHook func() error
 	// visible is how long an add or a remove waits for library's registry to
 	// show it: core's Bind reloads the registry on its own goroutine after the
 	// commit, and HEAD's caller listed the new path straight after creating it.
 	visible time.Duration
 }
 
-// NewService builds a Service. actor is who the roots writes run as: the
-// routes that reach a write are RBAC-gated by HEAD's own permission, so books
-// writes the admin-protected key as the process, as the first-run root_dir
-// write does.
-func NewService(r *Reader, s *ScanStore, w *Writer, paths PathSource, actor coreconfig.Actor) *Service {
-	return &Service{reader: r, scans: s, writer: w, paths: paths, actor: actor, visible: 5 * time.Second}
+// NewService builds a Service. An add or a remove names its writer: the
+// request's actor (core.library.roots is protect admin, and the config
+// commit's audit record names the request's user), never the process.
+func NewService(r *Reader, s *ScanStore, w *Writer, paths PathSource) *Service {
+	return &Service{reader: r, scans: s, writer: w, paths: paths, visible: 5 * time.Second}
 }
 
 // AllowedPath is the gate for a host path a request or a stored row names
@@ -106,8 +105,10 @@ func (s *Service) List(ctx context.Context) ([]ImportRoot, error) {
 	if s == nil {
 		return nil, nil
 	}
-	if s.listErr != nil {
-		return nil, s.listErr
+	if s.listHook != nil {
+		if err := s.listHook(); err != nil {
+			return nil, err
+		}
 	}
 	return s.reader.ImportRoots(ctx)
 }
@@ -130,8 +131,10 @@ func (s *Service) ByPath(ctx context.Context, path string) (ImportRoot, error) {
 
 // Add registers a new import root import-<n> at path, n above every root and
 // rootscan row, with its scan row created now and enabled as asked. A path an
-// import root already has is refused with ErrDuplicatePath.
-func (s *Service) Add(ctx context.Context, path, name string, enabled bool) (ImportRoot, error) {
+// import root already has is refused with ErrDuplicatePath. actor is who
+// writes core.library.roots: the request's (an admin-protected key, so a
+// caller that is not an interactive admin is refused by config).
+func (s *Service) Add(ctx context.Context, actor coreconfig.Actor, path, name string, enabled bool) (ImportRoot, error) {
 	if s == nil {
 		return ImportRoot{}, ErrNotInstalled
 	}
@@ -156,7 +159,7 @@ func (s *Service) Add(ctx context.Context, path, name string, enabled bool) (Imp
 			return ImportRoot{}, err
 		}
 	}
-	if err := s.writer.AddImportRoot(ctx, s.actor, n, path, name, enabled); err != nil {
+	if err := s.writer.AddImportRoot(ctx, actor, n, path, name, enabled); err != nil {
 		return ImportRoot{}, err
 	}
 	s.await(ctx, func(all []ImportRoot) bool {
@@ -172,13 +175,14 @@ func (s *Service) Add(ctx context.Context, path, name string, enabled bool) (Imp
 }
 
 // Remove deletes the import root HEAD numbered n from core.library.roots and
-// its scan row; ErrNoSuchRoot when no root has that ID.
-func (s *Service) Remove(ctx context.Context, n int) error {
+// its scan row; ErrNoSuchRoot when no root has that ID. actor is who writes
+// core.library.roots, as for Add.
+func (s *Service) Remove(ctx context.Context, actor coreconfig.Actor, n int) error {
 	if s == nil {
 		return ErrNotInstalled
 	}
 	id := RootIDFor(n)
-	if err := s.writer.RemoveRoot(ctx, s.actor, id); err != nil {
+	if err := s.writer.RemoveRoot(ctx, actor, id); err != nil {
 		return err
 	}
 	if err := s.scans.Delete(ctx, id); err != nil {

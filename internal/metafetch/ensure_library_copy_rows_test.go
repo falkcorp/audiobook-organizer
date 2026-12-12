@@ -46,7 +46,7 @@ func libraryCopyFixture(t *testing.T) (*database.PebbleStore, *database.Book, st
 		c.OrganizationStrategy = "copy"
 	})
 
-	_ := roots.AddImportRootForTest(t, importRoot, "Imports")
+	roots.AddImportRootForTest(t, importRoot, "Imports")
 
 	bookDir := filepath.Join(importRoot, "Protected Book")
 	require.NoError(t, os.MkdirAll(bookDir, 0o755))

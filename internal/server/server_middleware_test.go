@@ -27,12 +27,11 @@ func TestIsProtectedPathCachesImportPaths(t *testing.T) {
 	t.Cleanup(func() { importPathCacheTTL = origTTL })
 
 	var calls atomic.Int32
-	mock := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]roots.ImportRoot, error) {
-			calls.Add(1)
-			return []roots.ImportRoot{{Path: "/library/imports"}}, nil
-		},
-	}
+	roots.SeedForTest(t, roots.ImportRoot{Path: "/library/imports", Enabled: true}).OnListForTest(func() error {
+		calls.Add(1)
+		return nil
+	})
+	mock := &database.MockStore{}
 
 	srv := newTestServer(t, mock)
 

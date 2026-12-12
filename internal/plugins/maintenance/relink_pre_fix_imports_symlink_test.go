@@ -9,10 +9,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 )
 
 // pfrIdentityHash reads the file it hashes, so it goes through
@@ -26,9 +23,6 @@ func TestPfrIdentityHash_LinkOutsideTheAllowListIsSkippedCleanly(t *testing.T) {
 	require.NoError(t, err)
 	outside := filepath.Join(outsideDir, "Joker Origin.m4b")
 	require.NoError(t, os.WriteFile(outside, fragFixtureBytes("joker", 300), 0o644))
-	if fileops.IsAllowedPath(outside, []roots.ImportRoot{{Path: f.root}}) {
-		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outsideDir)
-	}
 
 	inside := f.file(t, "library/Batman Year One/01.m4b", 300)
 	link := f.path("library/Batman Year One/02.m4b")
@@ -49,16 +43,13 @@ func TestPfrIdentityHash_LinkOutsideTheAllowListIsSkippedCleanly(t *testing.T) {
 // is a link out of the allow-list is path_not_allowed at plan time, not
 // planned as adoptable and then failed at apply.
 func TestRelinkPreFixImports_LinkOutOfAllowListIsPathNotAllowedAtPlanTime(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 
 	outsideDir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	outside := filepath.Join(outsideDir, "Joker Origin.m4b")
 	require.NoError(t, os.WriteFile(outside, fragFixtureBytes("joker", 300), 0o644))
-	if fileops.IsAllowedPath(outside, []roots.ImportRoot{{Path: f.root}}) {
-		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outsideDir)
-	}
 
 	link := f.path("imports/linked-out.m4b")
 	require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o755))

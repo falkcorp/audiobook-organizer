@@ -171,14 +171,13 @@ func TestIsProtectedPath_UnreadableImportPathListFailsClosed(t *testing.T) {
 	inImports := filepath.Join(imports, "Hush", "hush.m4b")
 
 	failing := true
-	svc := &Service{db: &database.MockStore{
-		GetAllImportPathsFunc: func() ([]roots.ImportRoot, error) {
-			if failing {
-				return nil, errors.New("pebble: closed")
-			}
-			return []roots.ImportRoot{{Path: imports}}, nil
-		},
-	}}
+	roots.SeedForTest(t, roots.ImportRoot{Path: imports, Enabled: true}).OnListForTest(func() error {
+		if failing {
+			return errors.New("pebble: closed")
+		}
+		return nil
+	})
+	svc := &Service{db: &database.MockStore{}}
 
 	if !svc.isProtectedPath(inImports) {
 		t.Error("a file under an import path is not protected while the list is unreadable")
@@ -208,13 +207,13 @@ func TestResolveLibraryCopy_RefusesWhileImportPathListUnreadable(t *testing.T) {
 
 	book := &database.Book{ID: "b1", Title: "Hush", FilePath: filepath.Join(t.TempDir(), "Hush")}
 	failing := true
+	roots.InstallForTest(t).OnListForTest(func() error {
+		if failing {
+			return errors.New("pebble: closed")
+		}
+		return nil
+	})
 	mock := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]roots.ImportRoot, error) {
-			if failing {
-				return nil, errors.New("pebble: closed")
-			}
-			return nil, nil
-		},
 		GetBookByIDFunc: func(string) (*database.Book, error) { b := *book; return &b, nil },
 	}
 	svc := NewService(mock)
@@ -255,14 +254,14 @@ func TestResolveLibraryCopy_ReadsImportPathsOnce(t *testing.T) {
 
 	book := &database.Book{ID: "b1", Title: "Hush", FilePath: filepath.Join(t.TempDir(), "Hush")}
 	var reads int
+	roots.InstallForTest(t).OnListForTest(func() error {
+		reads++
+		if reads == 1 {
+			return errors.New("pebble: closed")
+		}
+		return nil
+	})
 	mock := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]roots.ImportRoot, error) {
-			reads++
-			if reads == 1 {
-				return nil, errors.New("pebble: closed")
-			}
-			return nil, nil
-		},
 		GetBookByIDFunc: func(string) (*database.Book, error) { b := *book; return &b, nil },
 	}
 	svc := NewService(mock)

@@ -4,6 +4,7 @@
 package books
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -92,14 +93,20 @@ func TestBooksWritesEveryFamily(t *testing.T) {
 	}
 	assert.Greater(t, written, 200, "the family registry is far smaller than 05-storage §5S.9.1's table: the test proves little")
 
-	// A scan's import-root statistics write.
-	ip := roots.AddImportRootForTest(t, t.TempDir(), "Batcave")
+	// A scan's import-root statistics write: the import root is books' root
+	// in core.library.roots and its statistics its rootscan:<root ID> row
+	// (R19), written through the roots service the module installed at boot.
+	svc := roots.Installed()
+	require.NotNil(t, svc, "the booted module installs books' import-root service")
+	ctx := context.Background()
+	ip, err := svc.Add(ctx, roots.TestActor, t.TempDir(), "Batcave", true)
+	require.NoError(t, err, "adding an import root was refused")
 	now := time.Now().UTC()
-	ip.BookCount, ip.LastScan = 42, &now
-	require.NoError(t, c.store.UpdateImportPath(ip.ID, ip), "a scan's import-root statistics write was refused")
-	got, err := c.store.GetImportPathByID(ip.ID)
+	require.NoError(t, svc.RecordScan(ctx, ip.ID, 42, now), "a scan's import-root statistics write was refused")
+	got, err := svc.ByID(ctx, ip.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 42, got.BookCount)
+	require.NoError(t, svc.Remove(ctx, roots.TestActor, ip.ID))
 }
 
 // pebbleMetricNames is every pebble_* family internal/metrics exports for a
