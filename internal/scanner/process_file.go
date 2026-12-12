@@ -300,7 +300,7 @@ func PersistChaptersForBook(ctx context.Context, bookFilePath string, scanLog lo
 
 	existingChapters, err := ps.GetChaptersForBook(dbBook.ID)
 	if err != nil {
-		logChapterWarn(scanLog, "scanner.PersistChaptersForBook: GetChaptersForBook(%s) failed: %v", dbBook.ID, err)
+		recordChapterFailure(ctx, scanLog, chapterStageStoreRead, dbBook.FilePath, fmt.Errorf("GetChaptersForBook(%s): %w", dbBook.ID, err))
 		return nil
 	}
 	if len(existingChapters) > 0 {
@@ -309,7 +309,7 @@ func PersistChaptersForBook(ctx context.Context, bookFilePath string, scanLog lo
 
 	files, err := store.GetBookFiles(dbBook.ID)
 	if err != nil {
-		logChapterWarn(scanLog, "scanner.PersistChaptersForBook: GetBookFiles(%s) failed: %v", dbBook.ID, err)
+		recordChapterFailure(ctx, scanLog, chapterStageStoreRead, dbBook.FilePath, fmt.Errorf("GetBookFiles(%s): %w", dbBook.ID, err))
 		return nil
 	}
 
@@ -337,7 +337,7 @@ func PersistChaptersForBook(ctx context.Context, bookFilePath string, scanLog lo
 		dbChapters[i] = database.Chapter{ID: c.ID, StartSec: c.StartSec, EndSec: c.EndSec, Title: c.Title, Source: source}
 	}
 	if err := ps.SaveChaptersForBook(dbBook.ID, dbChapters); err != nil {
-		logChapterWarn(scanLog, "scanner.PersistChaptersForBook: SaveChaptersForBook(%s) failed: %v", dbBook.ID, err)
+		recordChapterFailure(ctx, scanLog, chapterStageStoreSave, dbBook.FilePath, fmt.Errorf("SaveChaptersForBook(%s): %w", dbBook.ID, err))
 	}
 	return nil
 }
@@ -348,11 +348,16 @@ func PersistChaptersForBook(ctx context.Context, bookFilePath string, scanLog lo
 // logged and swallowed; this function never returns an error itself so
 // PersistChaptersForBook's dispatch stays a short, uniform caller.
 func probeSingleFileChapters(ctx context.Context, filePath string, scanLog logger.Logger) []audioutil.Chapter {
+	release, err := acquireChapterProbeSlot(ctx)
+	if err != nil {
+		return nil // scan canceled while queued for a probe slot
+	}
+	defer release()
 	probeCtx, cancel := context.WithTimeout(ctx, chapterProbeTimeout)
 	defer cancel()
 	chs, err := audioutil.ProbeChapters(probeCtx, "", filePath)
 	if err != nil {
-		logChapterWarn(scanLog, "scanner.PersistChaptersForBook: ProbeChapters(%s) failed: %v", filePath, err)
+		recordChapterFailure(ctx, scanLog, chapterStageEmbedded, filePath, err)
 		return nil
 	}
 	return chs
@@ -394,11 +399,16 @@ func probeSingleFileChapters(ctx context.Context, filePath string, scanLog logge
 func synthesizeMultiFileChapters(ctx context.Context, files []database.BookFile, scanLog logger.Logger) []audioutil.Chapter {
 	tracks := make([]audioutil.TrackInfo, len(files))
 	for i, f := range files {
+		release, err := acquireChapterProbeSlot(ctx)
+		if err != nil {
+			return nil // scan canceled while queued for a probe slot
+		}
 		probeCtx, cancel := context.WithTimeout(ctx, chapterProbeTimeout)
 		dur, err := audioutil.ProbeDurationSeconds(probeCtx, "", f.FilePath)
 		cancel()
+		release()
 		if err != nil {
-			logChapterWarn(scanLog, "scanner.PersistChaptersForBook: ProbeDurationSeconds(%s) failed: %v", f.FilePath, err)
+			recordChapterFailure(ctx, scanLog, chapterStageDuration, f.FilePath, err)
 			// dur stays 0 -- this one track contributes no offset rather
 			// than aborting chapter extraction for the whole book.
 		}
@@ -409,19 +419,6 @@ func synthesizeMultiFileChapters(ctx context.Context, files []database.BookFile,
 		}
 	}
 	return audioutil.SynthesizeChapters(tracks)
-}
-
-// logChapterWarn logs a non-sampled, per-call warning for chapter
-// extraction failures (ffprobe errors, store read/write errors) -- distinct
-// from the sampled chapterStoreAssertErrCount wiring warning, since these
-// are per-book data-path failures worth seeing individually, not a
-// high-frequency wiring mismatch that needs sampling. scanLog is nil-safe.
-func logChapterWarn(scanLog logger.Logger, format string, args ...any) {
-	if scanLog != nil {
-		scanLog.Warn(format, args...)
-		return
-	}
-	defaultLog.Warn(format, args...)
 }
 
 // chapterStore is the read/write pair chapter persistence needs.
