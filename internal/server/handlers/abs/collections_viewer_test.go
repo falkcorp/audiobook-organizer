@@ -15,6 +15,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	searchidx "github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -72,14 +74,7 @@ func newViewerFixture(t *testing.T) *viewerFixture {
 		"bob/" + seed.multiID:    {UserID: "bob", BookID: seed.multiID, Status: database.UserBookStatusFinished},
 	}}
 
-	idx, err := searchidx.Open(filepath.Join(t.TempDir(), "bleve"))
-	if err != nil {
-		t.Fatalf("bleve open: %v", err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
-	if err := idx.MarkRebuilt(); err != nil {
-		t.Fatalf("MarkRebuilt: %v", err)
-	}
+	idx := searchindextest.NewIndex(t)
 	if err := idx.IndexBookBatch([]searchidx.BookDocument{
 		{BookID: seed.singleID, Title: "Synthetic single"},
 		{BookID: seed.multiID, Title: "Synthetic multi"},
@@ -98,7 +93,7 @@ func newViewerFixture(t *testing.T) *viewerFixture {
 		t.Fatalf("seed user: %v", err)
 	}
 
-	native := handlers.NewCollectionHandler(store, store, evalStore, func() *searchidx.BleveIndex { return idx })
+	native := handlers.NewCollectionHandler(store, store, evalStore, func() *searchindex.Searcher { return idx.Searcher })
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		id := c.GetHeader("X-Test-User")
