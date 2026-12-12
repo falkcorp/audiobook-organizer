@@ -227,12 +227,6 @@ func (s *Searcher) compile(q query.Query) (index.Query, error) {
 	return iq, nil
 }
 
-// Convert compiles a bleve query tree, as HEAD's translator and its callers
-// build it, onto the index contract. matchAll reports a tree that constrains
-// nothing. A shape the contract cannot express with HEAD's meaning is
-// ErrNotExpressible.
-func Convert(q query.Query) (iq index.Query, matchAll bool, err error) { return convert(q) }
-
 // splitScope takes HEAD's scope off q: the IDs of every DocIDQuery that is q
 // itself or a conjunct of q, nested conjunctions flattened (a scope ANDed onto
 // a query that already carried one), intersected; and q without them. scope is

@@ -7,7 +7,7 @@ package search_test
 // BleveIndex; ruling R20 deleted that, so they now run where production
 // search runs: books' full-text index on core's engine
 // (searchindextest.DocEngine), reached through searchindex.Searcher, which
-// converts the translator's bleve query (searchindex.Convert).
+// converts the translator's bleve query onto the index contract.
 //
 // testIndex keeps the method names HEAD's tests called on BleveIndex, so each
 // test reads as it did; writes are batched and reach the index at the next
