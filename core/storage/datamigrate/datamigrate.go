@@ -89,8 +89,8 @@ type DataMigration struct {
 	// Bind, so the importers' reads are bound, and before the steps run. A line
 	// never holds a value.
 	Preview func(ctx context.Context, legacy storage.Reader) ([]string, error)
-	Step          func(ctx context.Context, kv storage.KV, w *StepWriter) error
-	Verify        func(ctx context.Context, r storage.Reader) (VerifyReport, error) // invariant gate after the last shard
+	Step    func(ctx context.Context, kv storage.KV, w *StepWriter) error
+	Verify  func(ctx context.Context, r storage.Reader) (VerifyReport, error) // invariant gate after the last shard
 }
 
 // StepWriter accumulates a chunk's writes; the runner commits them with the
