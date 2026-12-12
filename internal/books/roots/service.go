@@ -221,18 +221,6 @@ func (s *Service) Remove(ctx context.Context, actor coreconfig.Actor, n int) err
 	return nil
 }
 
-// SetEnabled sets the import root's Enabled (its rootscan row), the one field
-// HEAD's UI toggled.
-func (s *Service) SetEnabled(ctx context.Context, n int, enabled bool) error {
-	if s == nil {
-		return ErrNotInstalled
-	}
-	if _, err := s.reader.ImportRootByLegacyID(ctx, n); err != nil {
-		return err
-	}
-	return s.scans.SetEnabled(ctx, RootIDFor(n), enabled)
-}
-
 // RecordScan records a scan of the import root HEAD numbered n: its book count
 // and when, the two fields HEAD's scanner and autoscan op wrote back.
 func (s *Service) RecordScan(ctx context.Context, n int, bookCount int, at time.Time) error {

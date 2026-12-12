@@ -33,8 +33,8 @@ import (
 // memory, and books' Scope. It is what InstallForTest installs.
 type TestRoots struct {
 	*Service
-	cfg  *memConfig
-	rows *memRows
+	cfg  *memConfigForTest
+	rows *memRowsForTest
 	// Scope is books' Scope over the test roots.
 	Scope library.Scope
 }
@@ -52,7 +52,7 @@ func InstallForTest(t testing.TB) *TestRoots {
 	if !testing.Testing() {
 		panic("roots.InstallForTest called outside a test binary")
 	}
-	tr := newTestRoots(t)
+	tr := newRootsForTest(t)
 	restore := Install(tr.Service)
 	prev := testInstalled.Swap(tr)
 	t.Cleanup(func() {
@@ -64,7 +64,7 @@ func InstallForTest(t testing.TB) *TestRoots {
 
 const testLibOwner storage.Owner = "core/library"
 
-func newTestRoots(t testing.TB) *TestRoots {
+func newRootsForTest(t testing.TB) *TestRoots {
 	t.Helper()
 	ctx := context.Background()
 	o, err := storage.Open(ctx, storage.OpenOptions{
@@ -90,7 +90,7 @@ func newTestRoots(t testing.TB) *TestRoots {
 	if !ok {
 		t.Fatal("roots: no library keyspace")
 	}
-	cfg := &memConfig{}
+	cfg := &memConfigForTest{}
 	m, err := library.New(library.Options{Keyspace: ks, Config: cfg, InstallID: "install-roots-test"})
 	if err != nil {
 		t.Fatalf("roots: library.New: %v", err)
@@ -133,7 +133,7 @@ func newTestRoots(t testing.TB) *TestRoots {
 	if err != nil {
 		t.Fatalf("roots: scope: %v", err)
 	}
-	rows := &memRows{m: map[string][]byte{}}
+	rows := &memRowsForTest{m: map[string][]byte{}}
 	scans := NewScanStore(rows)
 	svc := NewService(NewReader(scope, scans), scans, NewWriter(cfg), scope)
 	svc.visible = 0
@@ -179,21 +179,21 @@ func (tr *TestRoots) SetScanForTest(t testing.TB, n int, st ScanState) {
 	tr.rows.set(string(scanKey(RootIDFor(n))), raw)
 }
 
-// memConfig is core.library.roots in memory: the one key the Writer reads
+// memConfigForTest is core.library.roots in memory: the one key the Writer reads
 // and writes, and library's ConfigSource. reload runs after every write.
-type memConfig struct {
+type memConfigForTest struct {
 	mu     sync.Mutex
 	val    json.RawMessage
 	reload func(ctx context.Context, specs []library.RootSpec) error
 }
 
-func (c *memConfig) raw() json.RawMessage {
+func (c *memConfigForTest) raw() json.RawMessage {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.Clone(c.val)
 }
 
-func (c *memConfig) Lookup(p coreconfig.Path) (coreconfig.KeyState, bool) {
+func (c *memConfigForTest) Lookup(p coreconfig.Path) (coreconfig.KeyState, bool) {
 	if p != KeyRoots {
 		// library reads its other keys (mappings, protected paths) through the
 		// same source: registered and unset.
@@ -202,7 +202,7 @@ func (c *memConfig) Lookup(p coreconfig.Path) (coreconfig.KeyState, bool) {
 	return coreconfig.KeyState{Path: p, Effective: c.raw()}, true
 }
 
-func (c *memConfig) Apply(ctx context.Context, p coreconfig.Patch, a coreconfig.Actor) (coreconfig.Result, error) {
+func (c *memConfigForTest) Apply(ctx context.Context, p coreconfig.Patch, a coreconfig.Actor) (coreconfig.Result, error) {
 	v, ok := p.Set[KeyRoots]
 	if !ok {
 		return coreconfig.Result{}, nil
@@ -228,19 +228,19 @@ func (c *memConfig) Apply(ctx context.Context, p coreconfig.Patch, a coreconfig.
 	return coreconfig.Result{Applied: []coreconfig.Path{KeyRoots}}, nil
 }
 
-// memRows is the rootscan rows in memory.
-type memRows struct {
+// memRowsForTest is the rootscan rows in memory.
+type memRowsForTest struct {
 	mu sync.Mutex
 	m  map[string][]byte
 }
 
-func (r *memRows) set(k string, v []byte) {
+func (r *memRowsForTest) set(k string, v []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.m[k] = slices.Clone(v)
 }
 
-func (r *memRows) Get(_ context.Context, key []byte) ([]byte, error) {
+func (r *memRowsForTest) Get(_ context.Context, key []byte) ([]byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	v, ok := r.m[string(key)]
@@ -250,19 +250,19 @@ func (r *memRows) Get(_ context.Context, key []byte) ([]byte, error) {
 	return slices.Clone(v), nil
 }
 
-func (r *memRows) Set(_ context.Context, key, value []byte) error {
+func (r *memRowsForTest) Set(_ context.Context, key, value []byte) error {
 	r.set(string(key), value)
 	return nil
 }
 
-func (r *memRows) Delete(_ context.Context, key []byte) error {
+func (r *memRowsForTest) Delete(_ context.Context, key []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.m, string(key))
 	return nil
 }
 
-func (r *memRows) Scan(_ context.Context, o storage.ScanOptions) iter.Seq2[storage.KV, error] {
+func (r *memRowsForTest) Scan(_ context.Context, o storage.ScanOptions) iter.Seq2[storage.KV, error] {
 	r.mu.Lock()
 	var kvs []storage.KV
 	for k, v := range r.m {
@@ -282,8 +282,8 @@ func (r *memRows) Scan(_ context.Context, o storage.ScanOptions) iter.Seq2[stora
 }
 
 var (
-	_ ConfigStore = (*memConfig)(nil)
-	_ Rows        = (*memRows)(nil)
+	_ ConfigStore = (*memConfigForTest)(nil)
+	_ Rows        = (*memRowsForTest)(nil)
 )
 
 // FailListForTest makes every read of the service fail with err, as an
