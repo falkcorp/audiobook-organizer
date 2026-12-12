@@ -186,6 +186,39 @@ func pruneEmpty(v any, top bool) any {
 
 func isEmptyJSON(v any) bool { return v == nil || v == "" }
 
+// oracleUnreadCredentials is, per fixture, the metadata-source secret
+// settings M6 leaves unbound and records in quarantine (by secret name). The
+// populated fixture stores google-books' and hardcover's credentials.apiKey
+// beside the top-level google_books_api_key and hardcover_api_token rows,
+// which HEAD read first (internal/metafetch/service_search.go at the base:
+// the source credential was a fallback for an empty top-level key), so
+// HEAD never sent either source credential and the flip does not bind it.
+var oracleUnreadCredentials = map[string][]string{
+	"populated": {
+		"setting:config_blob#metadata_sources.3.secrets.credentials.api_key",
+		"setting:config_blob#metadata_sources.4.secrets.credentials.api_key",
+	},
+}
+
+// unreadCredentialRecord reports whether raw is M6's quarantine record of an
+// unbound metadata-source secret (step books.integrations-cutover, reason
+// m6's reasonUnreadCredential), and the member it names.
+func unreadCredentialRecord(raw string) (string, bool) {
+	raw = strings.TrimPrefix(raw, "j")
+	var rec struct {
+		Key    []byte `json:"key"`
+		Step   string `json:"step"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		return "", false
+	}
+	if rec.Step != "books.integrations-cutover" || !strings.HasPrefix(rec.Reason, "a secret setting of a metadata source that HEAD never read for it") {
+		return "", false
+	}
+	return string(rec.Key), true
+}
+
 func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 	used := map[string]bool{}
 	// flippedSources is the metadata sources the booted module's reader gave
@@ -238,10 +271,26 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 			// Nothing the planner staged was refused by core's schema: a refused value
 			// is quarantined, sealed, and the setting it carried is off after the
 			// flip (HEAD's OAuth sign-in was, until the fold wrote complete entries).
-			for k := range rawKVs(t, fx.dbPath) {
-				if strings.HasPrefix(k, "c/storage/quarantine\x00\x01") {
-					t.Errorf("the flip quarantined a value: %q", k)
+			// The one quarantine the flip writes on purpose is M6's record of a
+			// metadata source's secret setting HEAD never read (another of its
+			// secrets overrode it): the secret's NAME, kept so the owner can find
+			// it, never a refused value. Those are collected and judged by the
+			// fixture below.
+			var unread []string
+			for k, v := range rawKVs(t, fx.dbPath) {
+				if !strings.HasPrefix(k, "c/storage/quarantine\x00\x01") {
+					continue
 				}
+				if member, ok := unreadCredentialRecord(v); ok {
+					unread = append(unread, member)
+					continue
+				}
+				t.Errorf("the flip quarantined a value: %q", k)
+			}
+			slices.Sort(unread)
+			want := oracleUnreadCredentials[name]
+			if !slices.Equal(unread, want) {
+				t.Errorf("M6's unread-credential records = %q, want %q", unread, want)
 			}
 			if after != nil {
 				after(t, fx, head, flipped)
