@@ -14,6 +14,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/packages/pagination"
 	"github.com/openai/openai-go/v3/packages/param"
@@ -585,21 +586,7 @@ Return ONLY valid JSON: {"suggestions": [{"author_ids": [1, 42], "action": "merg
 
 // authorDedupFullSystemPrompt is the whole-library author dedup prompt, shared
 // by the ai.author-scan full_scan batch and maintenance.ai-dedup-batch.
-const authorDedupFullSystemPrompt = `You are an expert audiobook metadata reviewer. You will receive a list of authors with their IDs, book counts, and sample book titles. Find groups of authors that are likely the same person (different name formats, typos, abbreviations, last-name-first, etc).
-
-CRITICAL RULES:
-- COMPOUND NAMES: Many author entries contain multiple people separated by commas, ampersands, "and", or semicolons. When you find a compound entry that matches an individual author entry, suggest a merge with the individual as canonical.
-- Use sample_titles to distinguish authors from narrators.
-- NEVER merge two genuinely different people.
-- Only merge when names clearly refer to the same person.
-- If unsure, use action "skip".
-- Identify narrators or publishers incorrectly listed as authors.
-- INITIALS FORMATTING: Always use spaces after periods in initials: "C. B. Lee" not "C.B. Lee".
-- PEN NAMES & ALIASES: When names are clearly pen names or handles, use action "alias" instead of "merge".
-
-Return ONLY valid JSON: {"suggestions": [{"author_ids": [1, 42], "action": "merge|rename|split|skip|alias", "canonical_name": "Correct Name", "reason": "brief explanation", "confidence": "high|medium|low", "is_narrator": [ids], "is_publisher": [ids]}]}
-
-Only include groups where you find actual duplicates or issues.`
+const authorDedupFullSystemPrompt = aiprompts.AuthorDedupFullSystem
 
 // authorDedupFullBody is the /v1/chat/completions body for one whole-library
 // author dedup request.
@@ -612,9 +599,9 @@ func authorDedupFullBody(model string, inputs []AuthorDiscoveryInput) (map[strin
 		"model": model,
 		"messages": []map[string]string{
 			{"role": "system", "content": authorDedupFullSystemPrompt},
-			{"role": "user", "content": fmt.Sprintf("Find duplicate authors in this list:\n\n%s", string(batchJSON))},
+			{"role": "user", "content": aiprompts.AuthorDiscoveryUser(batchJSON)},
 		},
-		"max_completion_tokens": 16000,
+		"max_completion_tokens": aiprompts.AuthorDedupFullMaxTokens,
 		"response_format":       map[string]string{"type": "json_object"},
 	}, nil
 }
