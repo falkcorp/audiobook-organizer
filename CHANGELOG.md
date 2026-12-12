@@ -5,6 +5,176 @@
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-v0.232.2'></a>
+## v0.232.2 — 2026-12-12
+
+### Added
+
+#### Books' write batches can stage derived-index marks (F7-09 R18, dark)
+
+- Core's index engine expects `index.MarkDirty` and `storage.Derived.Touch` to be
+  staged inside the entity's own write batch, so a mark commits if and only if
+  the write does; HEAD indexes asynchronously after commit. Books' core-backend
+  `GatedDB` now takes an `IndexStager` (`SetIndexStager`): every committing
+  `GatedBatch` (and every direct `Set`/`Delete`/`DeleteRange`) shows it the
+  writes it staged, once, and the stager stages its marks into the same core
+  batch before it commits. A stager error fails the commit whole; a discarded
+  batch never reaches the stager. Nothing installs a stager yet, so production
+  behaviour is unchanged until the F7-09 flip wires one
+  (`internal/books/store/index_stage.go`).
+
+- Books' AI layer over core's router, dark (F7-09 pre-PR). The new package
+  `internal/books/aicall` implements the AI features HEAD's `internal/ai`
+  exposes to the scanner, dedup, metafetch, aiscan and the maintenance ops
+  (filename, audiobook, batch and cover-art parses, the author review and
+  discovery, the metadata rerank, text embeddings) by capability ID on core's
+  `ai.Router`, plus the dedup-review and author-dedup batch submits and the
+  `BatchHandler`s that apply their results, with the apply task definitions the
+  flip registers. Nothing in production builds or registers any of it; HEAD's
+  path is unchanged. The interfaces it implements are the method sets the
+  callers use today, and HEAD's clients satisfy them, so the flip re-types each
+  caller and swaps the value.
+
+#### Module SDK: the F7 members and M6's importers, declared dark (F7-09 pre-PR)
+
+`core/module` gains the integrations flip's SDK surface so the F7-09 flip only
+has to wire it: `Manifest.Requires` with the new `CapabilityRequirement` type,
+`Manifest.Library`, `Registrar.Adapter`, `Registrar.AICapability` and
+`Registrar.DerivedIndex`, `Deps.Library`, `Deps.HTTP`, `Deps.Integrations`,
+`Deps.Downloads`, `Deps.AI`, `Deps.Notify`, and `Deps.Storage.Indexes` and
+`Deps.Storage.Derived`. P1 now checks the shape of `Requires` and `Library`
+entries (known kind or role, a `Why`, no duplicates); the registrar checks an
+adapter's ID and kind and validates an AI capability with the router's own rule
+(`ai.ValidateCapability`), and records each for the flip. No in-tree module sets
+or calls any of them yet, and every new `Deps` handle stays nil until the flip
+builds the services, so nothing changes at runtime.
+
+`module.Importers` gains what books' M6 step needs (ruling R14): the
+`Integrations`, `AIJobs` and `Notify` importers (late-bound, refusing until the
+flip binds them), and four late-bound reads in the `OperatorSet` pattern:
+`SecretNames` and `SecretValue` (integration secrets only), `PassthroughValues`
+(the operator layer) and `Lookup` (the module's own `modules.<ID>` keys only).
+The kernel binds the four reads at P4b next to `OperatorSet`; no cutover step
+reads them yet.
+
+The kernel also gains a late-bound task stager for the AI router (ruling R4) and
+`kernel.IntegrationLegacyRoutes`, mirrored as `app.Options.IntegrationLegacyRoutes`,
+the public way for an app to name its legacy probe routes to the integration
+routes (ruling R5). Both are unused until the flip mounts those routes.
+
+### Changed
+
+- Books' AI prompts, token limits and request chunk sizes moved, unchanged, to
+  the new leaf package `internal/books/aiprompts`, which HEAD's `internal/ai`
+  and the new layer both read, so the two paths cannot drift apart before the
+  flip. No prompt text or request shape changed.
+
+#### Book events go through a books-owned publisher seam (F7-09, dark)
+
+Every site that announces a book event (import, delete, metadata applied, file
+organized, duplicates merged, quarantine and release) now calls books'
+`topics.Publisher` with the topic's typed payload instead of building a plugin
+bus event. Until the F7-09 flip the publisher is the existing plugin event bus,
+which rebuilds the same event each site sent before, so webhook deliveries and
+the dedup-on-import check see no change. The dedup payloads now carry the
+candidate ID as a number, as the events always did. Non-test importers of
+`internal/plugin` go from 21 to 7.
+
+#### F7-09 dark pre-PR: derived-index rule, term-searcher cap, library roots, metadata concurrency
+
+Groundwork for the F7-09 flip; nothing in production reads any of it yet.
+
+- The kernel's derived-index check (P7) accepts an index rebuilt by a named
+  core task (`core.index.rebuild`) with no Load hook and no build task of its
+  own (ruling R17), and step (3a) leaves such an index to the index engine.
+  Books' derived catalog now validates: the full-text index names the core
+  rebuild, memdb and chromem get Load hooks that rebuild them every boot (as
+  HEAD does), and memdb, hnsw and chromem get their `books.derived.<name>.build`
+  tasks.
+- New `core.index.max_term_searchers` setting for the full-text engine's
+  per-search term-searcher cap. Core defaults to 1024; books raises it to
+  1,048,576 (HEAD ran with no cap) until a production-copy measurement sets it.
+- `core.library.roots` and `core.library.mappings` are typed and validated
+  instead of raw JSON.
+- The M6 cutover carries a metadata source's `rate_limit.max_concurrent` into
+  the instance's `Limits.MaxConcurrent` instead of dropping it, and the books
+  metadata adapters default to 2 in flight per source, HEAD's default.
+
+#### One accessor for the library root directory (F7-09 dark pre-PR)
+
+Every production reader of the library root (`root_dir`) now calls
+`libroot.Dir()` from the new leaf package `internal/libroot` instead of reading
+`config.AppConfig.RootDir` or `config.Snapshot().RootDir` directly. 130 reads in
+73 files moved (125 direct selectors by an AST codemod, plus 5 snapshot-local
+reads by hand). Until the F7-09 flip `Dir()` answers the same AppConfig value
+under the config read lock (`config.LibraryRootDir`), so behaviour does not
+change. At the flip books installs the library's own root reader with
+`libroot.Install`, and the flip no longer has to touch the readers.
+`libroot.SetForTest(t, dir)` overrides the root for one test. The AppConfig
+ratchet ceilings drop to the new counts.
+
+- File headers now carry only `file:` and `guid:`. The `version:` and `last-edited:` lines are gone from all 12,046 files that had them, and from the nine JSON `_header` objects. Generators (opsgen, permsgen, pebbleapi, sdkguard, kindrename, the api-client generator, tygo's header, the r2corpus recorders) no longer emit them. Git history is the version record; `main` is linear.
+
+### Removed
+
+- The release-time header bump: `scripts/bump_release_headers.py`, its test and exclude list, `make release-headers`, and `release-prod.yml`'s `release-headers` job. The TODO collector's `bump_version` option is gone with it.
+
+### Fixed
+
+- A book's language is now stored with one spelling. Providers and file tags
+  name the same language many ways, and prod held "english" (28,403 books),
+  "en", "English", "eng" and the placeholder "XXX" side by side, so the
+  Library's language filter listed English five times. Every book create and
+  update stores the English name (`langnorm.Name`: "eng", "en-US", "english"
+  become "English"). A placeholder ("XXX", "und") is cleared, and a language
+  the table doesn't know is kept as sent. The metadata language tag, the
+  review lane's language rule and the catalog harvest's language check now
+  share one rule (`langnorm.Code`) instead of two hand-kept maps.
+- The list filter `language:en` no longer matches "French" or "Slovenian" as
+  a substring. A plain value that names a known language matches that
+  language in any spelling; a glob, regex or unknown value still matches as
+  text.
+- Existing rows keep their old spelling until they are next written. A
+  one-time normalize pass is a follow-up.
+
+- Organize no longer copies a book file row that is already flagged missing
+  (and did not land) onto the new library copy. The row kept its old source
+  path, so a stale row, on production a mangled nested path left by the April
+  rename bug, followed the book into its fresh library folder as a live row of
+  the new primary that points at no file. The row now stays on the source.
+
+#### Library scan no longer floods the journal with one warning per chapter-probe failure
+
+A library scan probes every new or changed book for chapters (ffprobe for
+embedded chapters, mediainfo/ffprobe for per-track durations) and logged a
+Warn for every failure. On prod (2026-12-12) that was a warning for almost
+every book, and the flood kept journald busy enough to add to U0's CPU load.
+Failures are now aggregated per scan run: the first failure of each
+(stage, reason) pair is still a Warn so a new failure mode shows at once,
+each later one is a Debug line, an Info rollup is logged every 1,000
+failures, and the end of the run logs one summary with counts by reason
+(timeout, file missing, corrupt file, probe tool missing, store error, ...)
+and three sample paths each. Calls outside a scan run still log per call.
+
+#### Chapter probes are capped at half the CPU cores
+
+Probe subprocesses were bounded only by the scan's worker count, which
+defaults to max(NumCPU, 4), so every core could run an ffprobe or mediainfo
+at once on top of the workers' own parsing and hashing. A process-wide
+semaphore now caps chapter and duration probes at NumCPU/2 (at least one),
+shared by concurrent scans. Time spent waiting for a slot does not count
+against the 20 s probe timeout.
+
+- The Settings "Update" button now installs a release. The apply asked for an
+  asset named `audiobook-organizer-<os>-<arch>`, which no release has ever
+  published, so it answered "no asset" every time; it now asks for the
+  goreleaser name releases carry (`audiobook-organizer_Linux_x86_64` and
+  siblings), as `updater fetch-release` already did. The download is no longer
+  cut off by a 30-second whole-request timeout (a release binary is ~150 MB);
+  core's idle and total download limits bound it instead. The downloaded
+  binary must now pass the `--version-json` self-test before it is swapped in.
+  Unattended apply is still check-only (#5306).
+
 <a id='changelog-v0.232.1'></a>
 ## v0.232.1 — 2026-12-12
 
