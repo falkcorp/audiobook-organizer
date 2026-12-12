@@ -24,6 +24,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	coreupdater "github.com/falkcorp/mediacore/updater"
 )
 
 // fakeReleases serves the GitHub release API subset the updater reads.
@@ -43,6 +45,10 @@ type fakeReleases struct {
 	// the test ends: unstall is closed first in cleanup).
 	stallAssets atomic.Bool
 	unstall     chan struct{}
+
+	// assetBody, when set, replaces every asset's bytes (a binary that fails
+	// the self-test).
+	assetBody atomic.Pointer[[]byte]
 }
 
 func newFakeReleases(t *testing.T, latest string, tags ...string) *fakeReleases {
@@ -62,11 +68,18 @@ func newFakeReleases(t *testing.T, latest string, tags ...string) *fakeReleases 
 }
 
 func assetName() string {
-	return fmt.Sprintf("audiobook-organizer-%s-%s", runtime.GOOS, runtime.GOARCH)
+	return ReleasedAsset(coreupdater.Release{}, runtime.GOOS, runtime.GOARCH)
 }
 
-// assetBytes is the fake binary a tag's asset serves.
-func assetBytes(tag string) []byte { return []byte("binary for " + tag) }
+// assetBytes is the fake binary a tag's asset serves: a script that answers
+// the self-test's --version-json as this app at that tag.
+func assetBytes(tag string) []byte { return selfTestScript(AppID, tag) }
+
+// selfTestScript is a fake release binary printing --version-json as app at
+// version.
+func selfTestScript(app, version string) []byte {
+	return []byte(fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' '{\"app\":%q,\"version\":%q,\"commit\":\"\",\"ui_build_id\":\"dev\",\"binary_id\":\"b1\"}'\n", app, version))
+}
 
 func (f *fakeReleases) release(tag string) []byte {
 	raw, err := os.ReadFile(filepath.Join("testdata", "release.json"))
@@ -122,6 +135,10 @@ func (f *fakeReleases) serve(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(strings.TrimPrefix(p, "/assets/"), "/")
 		if len(parts) != 2 || parts[1] != assetName() {
 			http.NotFound(w, r)
+			return
+		}
+		if b := f.assetBody.Load(); b != nil {
+			_, _ = w.Write(*b)
 			return
 		}
 		_, _ = w.Write(assetBytes(parts[0]))
@@ -208,13 +225,22 @@ func TestApply_RestartExits75(t *testing.T) {
 	}
 }
 
-// TestApply_DownloadIsBoundedByTheClientTimeout (F8-02 review m1): R0 sent the
-// asset download through a client with a 30 s timeout, so a body that never
-// arrives ends the gin apply instead of holding the handler for ever. The
-// adapter's default client is that one (here shortened), bound into the source.
+// TestApply_DownloadIsBoundedByTheClientTimeout (F8-02 review m1): a server
+// that never answers the asset request ends the gin apply instead of holding
+// the handler for ever. The bound client gives up waiting for response headers
+// after the request timeout (here shortened); it has no whole-request timeout,
+// which cut a ~150 MB release off at 30 s (#5306), so a body that keeps
+// arriving is bounded only by core's idle and total download limits.
 func TestApply_DownloadIsBoundedByTheClientTimeout(t *testing.T) {
 	if got := NewUpdater("v0.223.0").client().Timeout; got != 30*time.Second || checkTimeout != 30*time.Second {
-		t.Errorf("the default client's timeout = %v (checkTimeout %v), want R0's 30 s", got, checkTimeout)
+		t.Errorf("the check client's timeout = %v (checkTimeout %v), want R0's 30 s", got, checkTimeout)
+	}
+	tc := NewUpdater("v0.223.0").transferClient()
+	if tc.Timeout != 0 {
+		t.Errorf("the transfer client's whole-request timeout = %v, want none (a release download takes longer than 30 s on a slow link)", tc.Timeout)
+	}
+	if tr, ok := tc.Transport.(*http.Transport); !ok || tr.ResponseHeaderTimeout != checkTimeout {
+		t.Errorf("the transfer client's transport = %#v, want a ResponseHeaderTimeout of %v", tc.Transport, checkTimeout)
 	}
 	f := newFakeReleases(t, "v0.224.0")
 	f.stallAssets.Store(true)
@@ -248,6 +274,40 @@ func TestApply_DownloadIsBoundedByTheClientTimeout(t *testing.T) {
 		t.Errorf("the running binary = %q after a failed download", got)
 	}
 	assertAbsent(t, exe+".new")
+}
+
+// TestApply_SelfTestRefusesAWrongBinary: the gin apply runs core's
+// --version-json self-test on the download before the swap (#5306), so an
+// asset that is another app, or not the release it was published under, is
+// deleted and the running binary stays.
+func TestApply_SelfTestRefusesAWrongBinary(t *testing.T) {
+	for name, body := range map[string][]byte{
+		"another app":     selfTestScript("batwing", "v0.224.0"),
+		"another version": selfTestScript(AppID, "v0.222.0"),
+		"not a binary":    []byte("binary for v0.224.0"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeReleases(t, "v0.224.0")
+			f.assetBody.Store(&body)
+			rig := newRig(t, "v0.223.0", f)
+			if _, err := rig.u.CheckForUpdate("stable"); err != nil {
+				t.Fatalf("check: %v", err)
+			}
+			target, err := rig.u.PrepareApply("")
+			if err != nil {
+				t.Fatalf("PrepareApply: %v", err)
+			}
+			err = rig.u.DownloadAndReplace(target)
+			if !errors.Is(err, coreupdater.ErrSelfTest) {
+				t.Fatalf("DownloadAndReplace = %v, want ErrSelfTest", err)
+			}
+			if got := readFile(t, rig.exe); got != oldBinary {
+				t.Errorf("<exe> = %q after a refused self-test", got)
+			}
+			assertAbsent(t, rig.exe+".new")
+			assertAbsent(t, rig.exe+".prev")
+		})
+	}
 }
 
 func TestApply_SwapAtomicAndPrevKept(t *testing.T) {

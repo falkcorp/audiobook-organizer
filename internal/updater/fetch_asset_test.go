@@ -88,10 +88,10 @@ func TestReleasedAssetMatchesGoreleaser(t *testing.T) {
 	}
 }
 
-// TestFetchOptions_FindsThePublishedAsset: a release publishing only
-// goreleaser's names is fetched with FetchOptions and refused with
-// CoreOptions, which stays on HEAD's name (the gin apply is unchanged).
-func TestFetchOptions_FindsThePublishedAsset(t *testing.T) {
+// TestCoreOptions_FindsThePublishedAsset: a release publishing only
+// goreleaser's names is fetched with CoreOptions, and refused by core's
+// RawBinary default (HEAD's name), which the gin apply asked for until #5306.
+func TestCoreOptions_FindsThePublishedAsset(t *testing.T) {
 	const tag = "v0.232.0"
 	asset := ReleasedAsset(coreupdater.Release{}, runtime.GOOS, runtime.GOARCH)
 	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' '{\"app\":%q,\"version\":\"0.232.0\",\"commit\":\"\",\"ui_build_id\":\"dev\",\"binary_id\":\"b1\"}'\n", AppID)
@@ -120,17 +120,19 @@ func TestFetchOptions_FindsThePublishedAsset(t *testing.T) {
 	}
 
 	dest := filepath.Join(t.TempDir(), "fetched")
-	if err := build(FetchOptions()).FetchRelease(t.Context(), tag, dest); err != nil {
-		t.Fatalf("fetching %s with FetchOptions: %v", tag, err)
+	if err := build(CoreOptions()).FetchRelease(t.Context(), tag, dest); err != nil {
+		t.Fatalf("fetching %s with CoreOptions: %v", tag, err)
 	}
 	if fi, err := os.Stat(dest); err != nil || fi.Mode().Perm() != 0o755 {
 		t.Errorf("fetched file: %v, %v", fi, err)
 	}
 
 	other := filepath.Join(t.TempDir(), "fetched")
-	err := build(CoreOptions()).FetchRelease(t.Context(), tag, other)
+	headNamed := CoreOptions()
+	headNamed.AssetName = nil
+	err := build(headNamed).FetchRelease(t.Context(), tag, other)
 	if err == nil || !strings.Contains(err.Error(), "audiobook-organizer-"+runtime.GOOS+"-"+runtime.GOARCH) {
-		t.Errorf("CoreOptions fetch = %v, want the HEAD-named asset refused", err)
+		t.Errorf("RawBinary-named fetch = %v, want the HEAD-named asset refused", err)
 	}
 	if _, statErr := os.Stat(other); statErr == nil {
 		t.Error("a refused fetch left a file")
