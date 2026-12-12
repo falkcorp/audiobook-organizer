@@ -1173,9 +1173,11 @@ internal/books/searchindex.HNSWHooks
 internal/books/searchindex.MatchAllQuery
 internal/books/searchindex.NewSpec
 internal/books/searchindex.Options.resolved
+internal/books/searchindex.Stager.StageIndex
 internal/books/searchindex.TextFields
 internal/books/searchindex.Translate
 internal/books/searchindex.and
+internal/books/searchindex.bookRowID
 internal/books/searchindex.boostOf
 internal/books/searchindex.convert
 internal/books/searchindex.convertAll
@@ -1196,6 +1198,7 @@ internal/books/searchindex.nonEmpty
 internal/books/searchindex.notExpressible
 internal/books/searchindex.numericRange
 internal/books/searchindex.or
+internal/books/searchindex.rangeMayHoldBookRows
 internal/books/searchindex.rebuild
 internal/books/searchindex.rebuiltEveryBoot
 internal/books/searchindex.termsString
