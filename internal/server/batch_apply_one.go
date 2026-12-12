@@ -82,9 +82,6 @@ type searchQueryResolverReader interface {
 	// BookDirLister: the resolver reads the other rows in a book's folder
 	// (metabatch.SkipKindSiblingPart).
 	database.BookDirLister
-	// ImportPathReader: the resolver reads the import roots from this same
-	// store, so an import root is never listed for sibling rows.
-	metabatch.ImportPathReader
 	// authority.Reader: the resolver refuses a title that is a known
 	// person's name (the authority lists).
 	authority.Reader

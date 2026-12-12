@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -419,7 +419,7 @@ func (s *Server) libraryScanFullNative(deps t7Deps, sched func(tasks.Kind) *task
 // libraryImportParams are the JSON parameters for the manual-import op.
 type libraryImportParams struct {
 	// Path is the folder OR single file to import. It MUST resolve under a
-	// configured import path (validated via fileops.ValidateUserPath, the
+	// root books may read (validated via the roots service's AllowedPath, the
 	// SEC-AUDIT path-injection guard).
 	Path string `json:"path"`
 	// Confirm bypasses the import circuit breaker (the > N-new-books hard stop).
@@ -492,12 +492,12 @@ type libraryImportEnv struct {
 	Writer libraryScanWriter
 }
 
-// headLibraryImport is HEAD's import side: the store's import paths, read
-// through fileops exactly as HEAD's body read them.
+// headLibraryImport is HEAD's import side: the path gate over books' roots
+// (roots.Service.AllowedPath, the replacement for fileops.ValidateUserPath).
 type headLibraryImport struct{ s *Server }
 
 func (h headLibraryImport) ValidateImportPath(path string) (string, error) {
-	return fileops.ValidateUserPath(h.s.storeForWiring(), path)
+	return roots.Installed().AllowedPath(path)
 }
 
 // libraryImportCore is the body of library.import, shared by HEAD's shell and

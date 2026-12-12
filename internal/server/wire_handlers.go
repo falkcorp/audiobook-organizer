@@ -159,8 +159,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	organizeHolds := handlers.PermissionHolds(s.permHolds())
 	filesystemH := handlers.NewFilesystemHandler(
 		s.storeForWiring(),
-		s.filesystemService,
-		s.importPathService,
 		s.importService,
 		s.opRegistry,
 		s.booksEvents(),

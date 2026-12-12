@@ -4,17 +4,17 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
-	"path/filepath"
-	"sync"
-	"time"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
+	"path/filepath"
+	"sync"
+	"time"
 )
 
 // importPathCacheTTL controls how long cachedImportPaths reuses a previously
@@ -27,19 +27,19 @@ var importPathCacheTTL = 5 * time.Second
 
 var (
 	importPathCacheMu sync.Mutex
-	importPathCache   []database.ImportPath
+	importPathCache   []roots.ImportRoot
 	importPathCacheAt time.Time
 )
 
-// cachedImportPaths returns store.GetAllImportPaths(), reusing the previous
-// result if it was fetched within importPathCacheTTL.
-func cachedImportPaths(store importPathLister) ([]database.ImportPath, error) {
+// cachedImportPaths returns books' import roots (roots.Installed()), reusing
+// the previous result if it was fetched within importPathCacheTTL.
+func cachedImportPaths() ([]roots.ImportRoot, error) {
 	importPathCacheMu.Lock()
 	defer importPathCacheMu.Unlock()
 	if time.Since(importPathCacheAt) < importPathCacheTTL {
 		return importPathCache, nil
 	}
-	paths, err := store.GetAllImportPaths()
+	paths, err := roots.Installed().List(context.Background())
 	if err != nil {
 		return nil, err
 	}
@@ -99,9 +99,9 @@ func (s *Server) isProtectedPath(filePath string) bool {
 	// library files, any "iTunes Media" folder and the .failed/ quarantine
 	// folder. A path that cannot be resolved counts as protected, since this
 	// also gates the organizer's moves.
-	var roots []string
-	if store := s.Ops(); store != nil {
-		importPaths, err := cachedImportPaths(store)
+	var dirs []string
+	{
+		importPaths, err := cachedImportPaths()
 		if err != nil {
 			// Fail closed: without the import paths this check cannot tell a
 			// file under one from a library file, and its callers (the
@@ -113,16 +113,16 @@ func (s *Server) isProtectedPath(filePath string) bool {
 			return true
 		}
 		for _, ip := range importPaths {
-			roots = append(roots, ip.Path)
+			dirs = append(dirs, ip.Path)
 		}
 	}
 	if config.AppConfig.ITunes.LibraryReadPath != "" {
-		roots = append(roots, filepath.Dir(config.AppConfig.ITunes.LibraryReadPath))
+		dirs = append(dirs, filepath.Dir(config.AppConfig.ITunes.LibraryReadPath))
 	}
 	if config.AppConfig.ITunes.LibraryITLPath != "" {
-		roots = append(roots, filepath.Dir(config.AppConfig.ITunes.LibraryITLPath))
+		dirs = append(dirs, filepath.Dir(config.AppConfig.ITunes.LibraryITLPath))
 	}
-	protected, err := pathutil.UnderProtectedPath(absPath, roots)
+	protected, err := pathutil.UnderProtectedPath(absPath, dirs)
 	if err != nil && pathutil.ShouldLogProtectedPathError(err) {
 		protectedPathLog.Warn("treating path as protected: cannot resolve its symlinks: path=%s error=%s",
 			logger.SanitizeLogValue(filePath), logger.SanitizeLogValue(err.Error()))

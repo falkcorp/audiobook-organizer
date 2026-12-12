@@ -141,10 +141,7 @@ type bookTagStore interface {
 
 // bookFileStore covers everything the service asks about bytes on disk: the
 // file rows for a book, the delete path's hash
-// blocklist, and the import roots isProtectedPath compares against.
-//
-// GetAllImportPaths is also what satisfies importPathLister when the store is
-// forwarded to isProtectedPath.
+// blocklist.
 type bookFileStore interface {
 	GetBookFiles(bookID string) ([]database.BookFile, error)
 	// BookFilesAtPath backs the purge's "is this path still someone's" check
@@ -152,7 +149,6 @@ type bookFileStore interface {
 	// the single-valued GetBookFileByPath index happens to hold.
 	BookFilesAtPath(path string) ([]database.BookFile, error)
 	AddBlockedHash(hash, reason string) error
-	GetAllImportPaths() ([]database.ImportPath, error)
 	// A delete or restore hands the book's version group primary on through
 	// versionprimary.EnsureSinglePrimary (handOffPrimary), which reads the
 	// group's members and ranks them with their files and chapter rows.

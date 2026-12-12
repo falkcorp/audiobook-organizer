@@ -91,7 +91,7 @@ type FolderHold struct {
 // With no source installed, or nothing downloading, it answers nil.
 func HoldFolderBook(ctx context.Context, folder string, files []string, log logger.Logger) *FolderHold {
 	ctx, deferrals, own := withScanDeferrals(ctx)
-	deferrals.ensureFetched(ctx, log, func() []string { return unfinishedGuardRoots(getStore(), log) })
+	deferrals.ensureFetched(ctx, log, func() []string { return unfinishedGuardRoots(log) })
 	if own {
 		defer deferrals.reportSummary(log)
 	}

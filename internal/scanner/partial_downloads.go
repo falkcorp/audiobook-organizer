@@ -6,6 +6,10 @@ package scanner
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,11 +17,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
 // UnfinishedDownloadsFunc reports where the content of every torrent still
@@ -201,25 +200,21 @@ func newUnfinishedSet(paths, guards []string) (set *unfinishedSet, refused []str
 // or contain (newUnfinishedSet): the library root, every import path (enabled
 // or not), the iTunes media root and the folders of the iTunes library files.
 // It is deliberately configuration only: the folder a scan happens to be walking
-// is not a guard, because a scan of one torrent's own folder should skip it. store is whatever the caller holds;
-// it is asked for import paths only if it can say. An import-path lookup that
+// is not a guard, because a scan of one torrent's own folder should skip it. The
+// import paths are books' import roots (roots.Installed()). An import-path lookup that
 // fails is logged and the other roots still apply. Entries that are not
 // absolute local paths (an iTunes file:// URL, a Windows path) are dropped by
 // newUnfinishedSet.
-func unfinishedGuardRoots(store any, log logger.Logger) []string {
-	roots := config.ConfiguredScanRoots()
-	if ips, ok := store.(interface {
-		GetAllImportPaths() ([]database.ImportPath, error)
-	}); ok {
-		paths, err := ips.GetAllImportPaths()
-		if err != nil {
-			log.Warn("Partial-download check: could not list import paths (%v); torrent paths are checked against the library and iTunes roots only", err)
-		}
-		for _, ip := range paths {
-			roots = append(roots, ip.Path)
-		}
+func unfinishedGuardRoots(log logger.Logger) []string {
+	out := config.ConfiguredScanRoots()
+	paths, err := roots.Installed().List(context.Background())
+	if err != nil {
+		log.Warn("Partial-download check: could not list import paths (%v); torrent paths are checked against the library and iTunes roots only", err)
 	}
-	return roots
+	for _, ip := range paths {
+		out = append(out, ip.Path)
+	}
+	return out
 }
 
 // guardRoot is one configured root as spelled and with symlinks resolved.

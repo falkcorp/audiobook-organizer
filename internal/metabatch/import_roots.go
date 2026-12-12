@@ -9,14 +9,14 @@
 package metabatch
 
 import (
+	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // importRootsTTL bounds how stale a cached import-root list may get over a
@@ -37,16 +37,16 @@ var importRootsLoadWait = 2 * time.Second
 // short, so a transient fault costs seconds of evidence, not a minute.
 var importRootsFailBackoff = 5 * time.Second
 
-// ImportPathReader is the one read the resolver needs for import roots.
-//
-// The roots come from the SAME store the caller hands the resolver, never
-// from a process-wide registration. Until 2026-10-04 they came from a
-// package global the server set in NewServer (SetImportRootsSource); the
-// global outlived the store it closed over, so a later caller resolved
-// through a closed Pebble store and panicked "pebble: closed" (the
-// TestApplyCachedCandidate_GateRefuses flake, #3718).
+// ImportPathReader is a reader of the import roots that a caller can put in
+// front of the resolver's store so every resolver call shares one read
+// (ImportRootsCache). A store that is not one reads books' import roots
+// (roots.Installed(), ruling R19): they are core.library.roots entries and
+// rootscan: rows, no longer the store's import_path: rows. The service is
+// installed per boot and put back at close, so it does not outlive the store
+// its scan rows are read through (the "pebble: closed" flake, #3718, was a
+// package global that did).
 type ImportPathReader interface {
-	GetAllImportPaths() ([]database.ImportPath, error)
+	GetAllImportPaths() ([]roots.ImportRoot, error)
 }
 
 // importRootLog rate-limits the Warn for an unreadable import-path list;
@@ -65,11 +65,13 @@ var importRootsAfterTimeoutHook func()
 
 // readImportRoots loads the cleaned import-path set from r. ok is false when
 // the read failed; the failure is logged here at Warn (rate-limited).
-func readImportRoots(r ImportPathReader) (roots map[string]bool, paths []database.ImportPath, ok bool) {
-	if r == nil {
-		return nil, nil, true
+func readImportRoots(r any) (set map[string]bool, paths []roots.ImportRoot, ok bool) {
+	var err error
+	if ipr, isReader := r.(ImportPathReader); isReader && ipr != nil {
+		paths, err = ipr.GetAllImportPaths()
+	} else {
+		paths, err = roots.Installed().List(context.Background())
 	}
-	paths, err := r.GetAllImportPaths()
 	if err != nil {
 		importRootLog.warn("import paths unreadable; keeping the previous root list (none on a first read): err=%s suppressed_since_last=%d",
 			logger.SanitizeLogValue(err.Error()))
@@ -78,7 +80,7 @@ func readImportRoots(r ImportPathReader) (roots map[string]bool, paths []databas
 	return cleanRoots(paths), paths, true
 }
 
-func cleanRoots(paths []database.ImportPath) map[string]bool {
+func cleanRoots(paths []roots.ImportRoot) map[string]bool {
 	out := make(map[string]bool, len(paths))
 	for _, p := range paths {
 		if c := strings.TrimSpace(p.Path); c != "" {
@@ -105,11 +107,11 @@ func cleanRoots(paths []database.ImportPath) map[string]bool {
 //
 // Safe for concurrent use.
 type ImportRootsCache struct {
-	r ImportPathReader
+	r any
 
 	mu       sync.Mutex
 	roots    map[string]bool
-	paths    []database.ImportPath
+	paths    []roots.ImportRoot
 	loaded   bool      // a read has succeeded at least once
 	at       time.Time // when the last successful read finished
 	failedAt time.Time // when the last read failed (zero after a success)
@@ -119,15 +121,16 @@ type ImportRootsCache struct {
 	waiting atomic.Int32
 }
 
-// NewImportRootsCache binds a cache to r.
-func NewImportRootsCache(r ImportPathReader) *ImportRootsCache {
+// NewImportRootsCache binds a cache to r: an ImportPathReader is read, any
+// other value (a store, nil) reads books' import roots.
+func NewImportRootsCache(r any) *ImportRootsCache {
 	return &ImportRootsCache{r: r}
 }
 
 // GetAllImportPaths returns the cached import paths, reading r when the
 // window has passed. On a cold failure (no successful read yet) it returns an
 // error, so a caller that treats an unreadable list as "no roots" says so.
-func (c *ImportRootsCache) GetAllImportPaths() ([]database.ImportPath, error) {
+func (c *ImportRootsCache) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	_, paths, ok := c.get()
 	if !ok {
 		return nil, errImportRootsUnavailable
@@ -145,11 +148,11 @@ func (e importRootsError) Error() string { return string(e) }
 
 // set returns the cleaned import-root set ("" roots on a cold failure).
 func (c *ImportRootsCache) set() map[string]bool {
-	roots, _, _ := c.get()
-	return roots
+	set, _, _ := c.get()
+	return set
 }
 
-func (c *ImportRootsCache) get() (roots map[string]bool, paths []database.ImportPath, ok bool) {
+func (c *ImportRootsCache) get() (set map[string]bool, paths []roots.ImportRoot, ok bool) {
 	if c == nil {
 		return nil, nil, true
 	}
@@ -181,7 +184,7 @@ func (c *ImportRootsCache) get() (roots map[string]bool, paths []database.Import
 			importRootsAfterTimeoutHook()
 		}
 		c.mu.Lock()
-		roots, paths, ok = c.roots, c.paths, c.loaded
+		set, paths, ok = c.roots, c.paths, c.loaded
 		c.mu.Unlock()
 		if timedOut {
 			// Say what the row is judged with: a read may have landed between
@@ -194,14 +197,14 @@ func (c *ImportRootsCache) get() (roots map[string]bool, paths []database.Import
 					importRootsLoadWait)
 			}
 		}
-		return roots, paths, ok
+		return set, paths, ok
 	}
 	ch := make(chan struct{})
 	c.inflight = ch
 	c.mu.Unlock()
 
 	var fresh map[string]bool
-	var freshPaths []database.ImportPath
+	var freshPaths []roots.ImportRoot
 	succeeded, returned := false, false
 	defer func() {
 		// Runs on success, failure and panic alike: waiters are released and
@@ -217,7 +220,7 @@ func (c *ImportRootsCache) get() (roots map[string]bool, paths []database.Import
 			// still false) records nothing: the next caller reads again.
 			c.failedAt = time.Now()
 		}
-		roots, paths, ok = c.roots, c.paths, c.loaded
+		set, paths, ok = c.roots, c.paths, c.loaded
 		c.inflight = nil
 		c.mu.Unlock()
 		close(ch)

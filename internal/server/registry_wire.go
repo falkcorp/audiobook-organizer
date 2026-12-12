@@ -19,8 +19,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
-	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -102,7 +100,6 @@ func resolveVectorBackend(backend string) string {
 func serviceDefs(databasePathSet bool) []serviceregistry.ServiceDef {
 	defs := slices.Concat(
 		plugin.ServiceDefs(),
-		fileops.ServiceDefs(),
 		sysinfo.ServiceDefs(),
 		search.ServiceDefs(),
 		serverServiceDefs(),
@@ -113,7 +110,6 @@ func serviceDefs(databasePathSet bool) []serviceregistry.ServiceDef {
 		quarantine.ServiceDefs(),
 		scanner.ServiceDefs(),
 		merge.ServiceDefs(),
-		importer.ServiceDefs(),
 		batch.ServiceDefs(),
 		metafetchplugin.ServiceDefs(),
 		dedupplugin.ServiceDefs(),
@@ -444,8 +440,6 @@ func wireServerFromContainer(s *Server, c *serviceregistry.Container) {
 	s.audiobookService = serviceregistry.Get[*audiobookspkg.AudiobookService](c, serviceregistry.KeyAudiobook)
 	s.batchService = serviceregistry.Get[*batch.BatchService](c, serviceregistry.KeyBatch)
 	s.workService = serviceregistry.Get[*work.WorkService](c, serviceregistry.KeyWork)
-	s.filesystemService = serviceregistry.Get[*fileops.FilesystemService](c, serviceregistry.KeyFilesystem)
-	s.importPathService = serviceregistry.Get[*importer.ImportPathService](c, serviceregistry.KeyImportPath)
 	s.scanService = serviceregistry.Get[*scanner.ScanService](c, serviceregistry.KeyScan)
 	s.dashboardService = serviceregistry.Get[*sysinfo.DashboardService](c, serviceregistry.KeyDashboard)
 	s.systemService = serviceregistry.Get[*sysinfo.SystemService](c, serviceregistry.KeySystem)

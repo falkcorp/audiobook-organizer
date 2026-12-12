@@ -4,9 +4,8 @@
 package server
 
 import (
-	"time"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"time"
 )
 
 // ServerOpsStore is what internal/server actually uses a store FOR.
@@ -84,10 +83,9 @@ type serverAuthStore interface {
 	serverCredentialStore
 }
 
-// serverConfigStore: Settings, import paths and metadata field state.
+// serverConfigStore: Settings and metadata field state.
 type serverConfigStore interface {
 	serverSettingsStore
-	serverImportPathStore
 	serverMetadataStateStore
 }
 
@@ -348,13 +346,6 @@ type serverMetadataStateStore interface {
 	GetMetadataFieldStates(bookID string) ([]database.MetadataFieldState, error)
 	UpsertMetadataFieldState(state *database.MetadataFieldState) error
 	DeleteUserPreference(key string) error
-}
-
-// serverImportPathStore: Configured import paths.
-type serverImportPathStore interface {
-	GetAllImportPaths() ([]database.ImportPath, error)
-	GetImportPathByID(id int) (*database.ImportPath, error)
-	UpdateImportPath(id int, importPath *database.ImportPath) error
 }
 
 // serverSettingsStore: Settings, raw keys and the root dir.

@@ -1130,7 +1130,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	// its own and reports it when this walk ends.
 	ctx, deferrals, ownDeferrals := withScanDeferrals(ctx)
 	deferrals.ensureFetched(ctx, scanLog, func() []string {
-		return unfinishedGuardRoots(getStore(), scanLog)
+		return unfinishedGuardRoots(scanLog)
 	})
 	unfinished := deferrals.unfinished()
 	// The walk root's symlink-resolved form, taken once, so each directory the

@@ -65,7 +65,6 @@ import (
 	// Blank-import the plugin packages so their init() functions run and
 	// the plugins register themselves with the serviceregistry. The
 	// container's PostInit calls Plugin.Register(opRegistry) for each.
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -225,8 +224,6 @@ type Server struct {
 	batchService           *batch.BatchService
 	workService            *work.WorkService
 	authorSeriesService    *audiobookspkg.AuthorSeriesService
-	filesystemService      *fileops.FilesystemService
-	importPathService      *importer.ImportPathService
 	importService          *importer.ImportService
 	scanService            *scanner.ScanService
 	organizeService        *OrganizeService

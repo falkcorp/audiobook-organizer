@@ -121,7 +121,6 @@ type metafetchFileReader interface {
 	// full-record replacement: repointing from a partial record would wipe the
 	// fingerprint, transcript and tags on the row.
 	GetBookFileByID(bookID, fileID string) (*database.BookFile, error)
-	GetAllImportPaths() ([]database.ImportPath, error)
 	// GetChaptersForBook is the chapter-table fallback versionprimary's
 	// Loader reads when MATCH-4 ranks a single m4b's content tier.
 	database.ChapterReader

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -861,7 +862,7 @@ func (s *Server) afterListen() {
 					if bc, err := s.Ops().CountPrimaryBooks(); err == nil {
 						metrics.SetBooks(bc)
 					}
-					if folders, err := s.Ops().GetAllImportPaths(); err == nil {
+					if folders, err := roots.Installed().List(context.Background()); err == nil {
 						metrics.SetFolders(len(folders))
 					}
 				}
@@ -915,7 +916,7 @@ func (s *Server) afterListen() {
 		// Re-read on every reconcile, not once: this is what makes a path
 		// added through the UI get a watcher without a restart.
 		paths := func() ([]string, error) {
-			importPaths, err := s.Ops().GetAllImportPaths()
+			importPaths, err := roots.Installed().List(context.Background())
 			if err != nil {
 				return nil, fmt.Errorf("GetAllImportPaths: %w", err)
 			}

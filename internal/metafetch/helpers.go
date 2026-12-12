@@ -20,6 +20,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/seqnum"
 
+	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
@@ -75,7 +77,7 @@ func (mfs *Service) importPathRoots() ([]string, error) {
 	if mfs == nil || mfs.db == nil {
 		return nil, nil
 	}
-	importPaths, err := mfs.db.GetAllImportPaths()
+	importPaths, err := roots.Installed().List(context.Background())
 	if err != nil {
 		logImportPathReadFailure(err)
 		return nil, err

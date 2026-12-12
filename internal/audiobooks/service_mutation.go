@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -195,15 +195,11 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 		if err != nil {
 			return nil, fmt.Errorf("invalid new path: %w", err)
 		}
-		importPaths, err := svc.store.GetAllImportPaths()
-		if err != nil {
-			return nil, fmt.Errorf("failed to check allowed paths: %w", err)
-		}
-		if !fileops.IsAllowedPath(absNewPath, importPaths) {
+		if absNewPath, err = roots.Installed().AllowedPath(absNewPath); err != nil {
 			return nil, fmt.Errorf("new path is not in an allowed directory")
 		}
 		// Validate new file exists before accepting path change.
-		// absNewPath is gated by fileops.IsAllowedPath above; CodeQL does not
+		// absNewPath is gated by the roots service's AllowedPath above; CodeQL does not
 		// model that custom allow-list barrier, so suppress the false positive.
 		if _, err := os.Stat(absNewPath); err != nil { // lgtm[go/path-injection]
 			return nil, fmt.Errorf("file does not exist at new path: %s", absNewPath)

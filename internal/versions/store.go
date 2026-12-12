@@ -6,10 +6,9 @@ package versions
 import database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 
 // The store surface this package needs, measured with an empty-interface
-// compiler probe under -gcflags=-e: 12 methods plus one forwarding constraint
-// (fileops.ValidateUserPath, which already takes database.ImportPathStore and
-// so is embedded by name). Every function here took database.Store -- 398
-// methods -- until 2026-08-19.
+// compiler probe under -gcflags=-e: 12 methods (the path gate that used to be
+// a forwarded ImportPathStore is now books' roots service). Every function
+// here took database.Store -- 398 methods -- until 2026-08-19.
 
 type bookFileLister interface {
 	GetBookFiles(bookID string) ([]database.BookFile, error)
@@ -96,10 +95,6 @@ type IngestStore interface {
 	// refuses a torrent another live version holds on its own.
 	TorrentHolderReader
 	bookFileLister
-
-	// CreateIngestVersion hands the store to fileops.ValidateUserPath, which
-	// declares exactly this. Embedded by name so it re-narrows on its own.
-	database.ImportPathStore
 
 	CreateBookVersion(v *database.BookVersion) (*database.BookVersion, error)
 	GetActiveVersionForBook(bookID string) (*database.BookVersion, error)
