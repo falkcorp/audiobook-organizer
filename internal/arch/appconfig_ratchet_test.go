@@ -70,7 +70,6 @@ var appConfigRatchet = map[string]int{
 	"internal/reconcile":                  4,
 	"internal/scanner":                    21,
 	"internal/scheduler":                  59,
-	"internal/search":                     1,
 	"internal/server":                     147,
 	"internal/server/handlers":            21,
 	"internal/server/handlers/aibackends": 2,
