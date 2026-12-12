@@ -5,6 +5,7 @@ package audiobooks
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -33,6 +34,11 @@ type compiledFilter struct {
 	// budget times the regex and glob matches of a list or count scan
 	// (withBudget); nil for single-row callers, which are not timed.
 	budget *querygrammar.Budget
+	// langCode is set for a plain language:<value> filter that names a known
+	// language: it then matches books whose language is that language in any
+	// spelling (langnorm.Code), not as a substring, under which language:en
+	// matched "French" and "Slovenian".
+	langCode string
 }
 
 // numericFilterFields are evaluated as numbers when the value is a
@@ -160,6 +166,9 @@ func compileFieldFilterAt(f FieldFilter, now time.Time) (compiledFilter, error) 
 		return cf, wrap(err)
 	}
 	cf.text = m
+	if f.Field == "language" && m.Kind == querygrammar.KindSubstring && langnorm.IsKnown(f.Value) {
+		cf.langCode = langnorm.Code(f.Value)
+	}
 	return cf, nil
 }
 
@@ -344,6 +353,9 @@ func fieldMatchesCompiled(book *database.Book, f *compiledFilter, rt runtimeFunc
 	// exactly one value and is matched without building a slice.
 	if f.Field == "author" {
 		return authorFieldMatches(book, credits, f, ref)
+	}
+	if f.langCode != "" {
+		return book.Language != nil && langnorm.Code(*book.Language) == f.langCode
 	}
 	bookValue, known := bookFieldValue(*book, f.Field)
 	if !known {
