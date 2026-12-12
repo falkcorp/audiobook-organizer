@@ -488,8 +488,8 @@ func deletedAtFlip(method, route string) bool {
 // the listed status (404, or 301 for GET /api/events) with no session cookie. A route re-mounted under identity fails here by name,
 // without the oracle's full sweep.
 func TestRegisteredHarness_DeletedRoutesAreNotRegistered(t *testing.T) {
-	if len(registeredDeletedAtFlip) != 2+32+1+4+2 {
-		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3, the 32 of the tasks flip, F6-03's GET /api/events, the 4 of the backup flip and the 2 of the diagnostics flip", len(registeredDeletedAtFlip))
+	if len(registeredDeletedAtFlip) != 2+32+1+4+2+2 {
+		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3, the 32 of the tasks flip, F6-03's GET /api/events, the 4 of the backup flip, the 2 of the diagnostics flip and the 2 of the library flip", len(registeredDeletedAtFlip))
 	}
 	for _, boot := range []struct {
 		name    string
