@@ -6,22 +6,9 @@ package audiobooks
 import (
 	"encoding/json"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
-	"sync/atomic"
 	"testing"
 	"time"
 )
-
-// fakeImportPathLister is a minimal importPathLister used to count how many
-// times GetAllImportPaths is actually invoked, independent of any cache.
-type fakeImportPathLister struct {
-	calls atomic.Int32
-	paths []roots.ImportRoot
-}
-
-func (f *fakeImportPathLister) GetAllImportPaths() ([]roots.ImportRoot, error) {
-	f.calls.Add(1)
-	return f.paths, nil
-}
 
 // TestIsProtectedPathCachesImportPaths verifies that repeated calls to the
 // package-level isProtectedPath within the TTL window reuse the cached
@@ -38,23 +25,23 @@ func TestIsProtectedPathCachesImportPaths(t *testing.T) {
 	importPathCacheTTLForHelper = 20 * time.Millisecond
 	t.Cleanup(func() { importPathCacheTTLForHelper = origTTL })
 
-	store := &fakeImportPathLister{paths: []roots.ImportRoot{{Path: "/library/imports"}}}
+	roots.InstallForTest(t)
+	roots.AddImportRootForTest(t, "/library/imports", "Imports")
 
-	if !isProtectedPath(store, "/library/imports/book.m4b") {
+	if !isProtectedPath("/library/imports/book.m4b") {
 		t.Fatalf("expected /library/imports/book.m4b to be protected")
 	}
-	if !isProtectedPath(store, "/library/imports/book2.m4b") {
-		t.Fatalf("expected second call to also report protected")
-	}
-	if got := store.calls.Load(); got != 1 {
-		t.Fatalf("expected GetAllImportPaths to be called once within TTL, got %d", got)
+	// A root added inside the TTL is not seen yet: the second call answers
+	// from the cached list instead of listing the roots again.
+	roots.AddImportRootForTest(t, "/library/downloads", "Downloads")
+	if isProtectedPath("/library/downloads/book2.m4b") {
+		t.Fatalf("expected the second call to reuse the cached import-root list")
 	}
 
 	time.Sleep(30 * time.Millisecond)
 
-	isProtectedPath(store, "/library/imports/book3.m4b")
-	if got := store.calls.Load(); got != 2 {
-		t.Fatalf("expected GetAllImportPaths to be re-fetched after TTL expiry, got %d", got)
+	if !isProtectedPath("/library/downloads/book3.m4b") {
+		t.Fatalf("expected the import roots to be re-listed after TTL expiry")
 	}
 }
 

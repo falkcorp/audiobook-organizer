@@ -111,12 +111,12 @@ func TestScanService_MultipleFolders(t *testing.T) {
 	env.CopyFixture("test_sample.mp3", dir2, "Book2.mp3")
 
 	// Register both as import paths
-	_ := roots.AddImportRootForTest(t, dir1, "Import 1")
-	_ := roots.AddImportRootForTest(t, dir2, "Import 2")
+	roots.AddImportRootForTest(t, dir1, "Import 1")
+	roots.AddImportRootForTest(t, dir2, "Import 2")
 
 	svc := scanner.NewScanService(env.Store)
 	forceUpdate := true
-	err = svc.PerformScan(context.Background(), &scanner.ScanRequest{
+	err := svc.PerformScan(context.Background(), &scanner.ScanRequest{
 		ForceUpdate: &forceUpdate,
 	}, logger.New("test"))
 	require.NoError(t, err)

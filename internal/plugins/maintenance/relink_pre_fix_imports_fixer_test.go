@@ -39,7 +39,7 @@ const (
 func newPreFixFixture(t *testing.T) *fragFixture {
 	t.Helper()
 	f := newFragFixture(t)
-	_ := roots.AddImportRootForTest(t, f.root, "relink-test")
+	roots.AddImportRootForTest(t, f.root, "relink-test")
 	f.setDepsRoot(t, f.path("library"))
 	return f
 }
@@ -228,7 +228,7 @@ func pfrSeed(t *testing.T, f *fragFixture) map[string]string {
 }
 
 func TestRelinkPreFixImports_Classes(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	pfrSeed(t, f)
 	res := f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)
@@ -281,7 +281,7 @@ func TestRelinkPreFixImports_Classes(t *testing.T) {
 // The plan and a dry-run apply write nothing: every row and version of every
 // seeded book is byte-for-byte what it was.
 func TestRelinkPreFixImports_DryRunChangesNothing(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	books := pfrSeed(t, f)
 	var ids []string
@@ -311,7 +311,7 @@ func TestRelinkPreFixImports_DryRunChangesNothing(t *testing.T) {
 // version, fills the identity hash, creates and changes no version, journals
 // each link, and a re-plan finds nothing left to link.
 func TestRelinkPreFixImports_ApplyLinksAndIsIdempotent(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	books := pfrSeed(t, f)
 	// A two-file book from one torrent: both rows link to its one version,
@@ -401,7 +401,7 @@ func TestRelinkPreFixImports_ApplyLinksAndIsIdempotent(t *testing.T) {
 // linking through the same-book path. So every row must be linked, with no
 // error. Run under -race.
 func TestRelinkPreFixImports_ConcurrentApplySameBookAndTorrent(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	multi, mv := f.preFixImport(t, "c1", pfrHashMulti)
 	for _, role := range []string{"c2", "c3"} {
@@ -455,7 +455,7 @@ func TestRelinkPreFixImports_ConcurrentApplySameBookAndTorrent(t *testing.T) {
 // A row whose decision moved between the plan and the apply (another writer
 // linked it elsewhere) is refused, not overwritten.
 func TestRelinkPreFixImports_ChangedSincePlanIsRefused(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	book, _ := f.preFixImport(t, "moved", "")
 	res := f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)
@@ -474,7 +474,7 @@ func TestRelinkPreFixImports_ChangedSincePlanIsRefused(t *testing.T) {
 // has no version of its own, yet the row is listed (by its torrent hash) and
 // reported, never linked.
 func TestRelinkPreFixImports_MergedImportIsReported(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	absorbed, v := f.preFixImport(t, "merged", pfrHashMulti)
 	keeper := f.book(t, "keeper", "Placeholder Keeper", f.path("imports/keeper"), nil)

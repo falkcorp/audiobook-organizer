@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"context"
 )
 
 func TestListAuthorsAndSeries_ReturnsEmptyArrayWhenNil(t *testing.T) {
@@ -120,8 +121,9 @@ func TestAddImportPath_Returns201(t *testing.T) {
 
 	store := dbmocks.NewMockStore(t)
 	store.EXPECT().SetRootDir(mock.Anything).Return()
-	created := &roots.ImportRoot{ID: 123, Path: importDir, Name: "Test Import", Enabled: true}
-	store.EXPECT().CreateImportPath(importDir, "Test Import").Return(created, nil)
+	// The import path is books' import root (R19): the add writes
+	// core.library.roots and the root's rootscan row, not the store.
+	tr := roots.InstallForTest(t)
 
 	var enqueued database.OperationV2Row
 	store.EXPECT().InsertOperationV2(mock.Anything).
@@ -153,13 +155,16 @@ func TestAddImportPath_Returns201(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	require.Equal(t, enqueued.ID, resp.Data.ScanOperationID,
 		"scan_operation_id must be the enqueued op id, not a separately minted one")
+
+	added, err := tr.ByPath(context.Background(), importDir)
+	require.NoError(t, err, "the import path is registered as books' import root")
+	require.Equal(t, "Test Import", added.Name)
 }
 
 // TestAddImportPath_RejectsTraversal verifies that a request path containing
 // traversal sequences is rejected with 400 before any store write or directory
 // scan. Guards against go/path-injection at the AddImportPath entry point: the
-// mock store sets no CreateImportPath expectation, so the test fails if the
-// unvalidated path reaches the store.
+// test fails if the unvalidated path reaches books' roots or the registry.
 func TestAddImportPath_RejectsTraversal(t *testing.T) {
 	origCfg := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
@@ -170,8 +175,9 @@ func TestAddImportPath_RejectsTraversal(t *testing.T) {
 
 	store := dbmocks.NewMockStore(t)
 	store.EXPECT().SetRootDir(mock.Anything).Return()
-	// No CreateImportPath / InsertOperationV2 expectation: mockery fails the test
-	// if the handler reaches the store or the registry despite the traversal path.
+	tr := roots.InstallForTest(t)
+	// No InsertOperationV2 expectation: mockery fails the test if the handler
+	// reaches the registry despite the traversal path.
 
 	server, cleanup := setupTestServerWithStore(t, store)
 	defer cleanup()
@@ -183,6 +189,9 @@ func TestAddImportPath_RejectsTraversal(t *testing.T) {
 	server.router.ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusBadRequest, w.Code)
+	listed, err := tr.List(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, listed, "no import root was registered")
 }
 
 func TestBlockedHashes_CRUD(t *testing.T) {

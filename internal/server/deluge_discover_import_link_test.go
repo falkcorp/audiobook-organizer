@@ -108,7 +108,7 @@ func newLinkImportEnv(t *testing.T) *linkImportEnv {
 	t.Cleanup(func() { store.Close() })
 
 	dir := t.TempDir()
-	_ := roots.AddImportRootForTest(t, dir, "downloads")
+	roots.AddImportRootForTest(t, dir, "downloads")
 	content := filepath.Join(dir, "Example Book.m4b")
 	require.NoError(t, os.WriteFile(content, []byte("audiodata"), 0o644))
 

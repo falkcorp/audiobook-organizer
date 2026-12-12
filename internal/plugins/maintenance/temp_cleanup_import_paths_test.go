@@ -46,7 +46,7 @@ func newTranscodeTempFixture(t *testing.T) transcodeTempFixture {
 	a, b := t.TempDir(), t.TempDir()
 	missing := filepath.Join(t.TempDir(), "gone")
 	for i, p := range []string{a, b, missing} {
-		_ := roots.AddImportRootForTest(t, p, []string{"a", "b", "missing"}[i])
+		roots.AddImportRootForTest(t, p, []string{"a", "b", "missing"}[i])
 	}
 	withPluginAppDirs(t, a, true)
 

@@ -67,10 +67,9 @@ func pfrSeedFailing(t *testing.T, f *fragFixture, role string, n int, sameBook b
 // Each disagreement alone lists the row under its own review class; a row
 // that agrees keeps the plain class.
 func TestRelinkPreFixImports_ClassPerDisagreement(t *testing.T) {
-	t.Parallel()
+
 	for _, base := range []string{pfrClassLink, pfrClassSameBook} {
 		t.Run(base, func(t *testing.T) {
-			t.Parallel()
 			f := newPreFixFixture(t)
 			sameBook := base == pfrClassSameBook
 			want := map[string]string{"agree": base}
@@ -97,7 +96,7 @@ func TestRelinkPreFixImports_ClassPerDisagreement(t *testing.T) {
 // A row failing several checks is listed under the first in the priority
 // order missing, location, format, dates, and its evidence names the rest.
 func TestRelinkPreFixImports_MultiFailurePrimaryOrder(t *testing.T) {
-	t.Parallel()
+
 	cases := []struct {
 		fails   []string
 		primary string
@@ -115,7 +114,6 @@ func TestRelinkPreFixImports_MultiFailurePrimaryOrder(t *testing.T) {
 	for _, base := range []string{pfrClassLink, pfrClassSameBook} {
 		for i, tc := range cases {
 			t.Run(fmt.Sprintf("%s/%s", base, strings.Join(tc.fails, "+")), func(t *testing.T) {
-				t.Parallel()
 				f := newPreFixFixture(t)
 				id := pfrSeedFailing(t, f, "multi", i, base == pfrClassSameBook, tc.fails...)
 				res := f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)
@@ -131,7 +129,6 @@ func TestRelinkPreFixImports_MultiFailurePrimaryOrder(t *testing.T) {
 		}
 	}
 	t.Run("a single failure names no other check", func(t *testing.T) {
-		t.Parallel()
 		f := newPreFixFixture(t)
 		id := pfrSeedFailing(t, f, "single", 0, false, pfrCheckDates)
 		res := f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)
@@ -146,7 +143,7 @@ func TestRelinkPreFixImports_MultiFailurePrimaryOrder(t *testing.T) {
 // the link rows, and the per-check totals the op log reports are unchanged
 // (they overlap where a row fails several checks).
 func TestRelinkPreFixImports_ClassCountsClickThrough(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	pfrSeedFailing(t, f, "agree", 0, false)
 	pfrSeedFailing(t, f, "d1", 1, false, pfrCheckDates)
@@ -202,7 +199,7 @@ func TestRelinkPreFixImports_ClassCountsClickThrough(t *testing.T) {
 // risk, so the risk compare alone would not catch it) is refused, and so is a
 // low-risk row that gains a disagreement.
 func TestRelinkPreFixImports_ClassChangeSincePlanIsRefused(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	idDates := pfrSeedFailing(t, f, "moves", 0, false, pfrCheckDates)
 	idAgree := pfrSeedFailing(t, f, "gains", 1, false)
@@ -228,7 +225,7 @@ func TestRelinkPreFixImports_ClassChangeSincePlanIsRefused(t *testing.T) {
 
 // Applying a review class links its rows as it does any link row.
 func TestRelinkPreFixImports_ReviewClassRowsApply(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	id := pfrSeedFailing(t, f, "rv", 0, false, pfrCheckDates)
 	res := f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)

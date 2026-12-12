@@ -44,12 +44,6 @@ func setITunesPaths(t *testing.T, read, itl string) {
 	config.SetForTest(func(c *config.Config) { c.ITunes.LibraryReadPath, c.ITunes.LibraryITLPath = read, itl })
 }
 
-type failingImportPathLister struct{}
-
-func (failingImportPathLister) GetAllImportPaths() ([]roots.ImportRoot, error) {
-	return nil, errors.New("store is closed")
-}
-
 // A file reached through a symlink into the iTunes library folder is the iTunes
 // file: protected whichever configured library file names the folder.
 func TestProtectedPathChecked_SymlinkIntoTheITunesFolder(t *testing.T) {
@@ -79,10 +73,10 @@ func TestProtectedPathChecked_SymlinkIntoTheITunesFolder(t *testing.T) {
 				"dangling link":              dangling,
 				"missing file under a link":  filepath.Join(dirLink, "new", "x.m4b"),
 			} {
-				got, err := protectedPathChecked(nil, p)
+				got, err := protectedPathChecked(p)
 				require.NoError(t, err, what)
 				assert.True(t, got, what)
-				assert.True(t, isProtectedPath(nil, p), what)
+				assert.True(t, isProtectedPath(p), what)
 			}
 		})
 	}
@@ -99,7 +93,7 @@ func TestProtectedPathChecked_ITunesFolderConfiguredThroughASymlink(t *testing.T
 	require.NoError(t, os.Symlink(filepath.Join(base, "lib", "Gotham Music"), link))
 	setITunesPaths(t, filepath.Join(link, "Library.xml"), "")
 
-	got, err := protectedPathChecked(nil, real)
+	got, err := protectedPathChecked(real)
 	require.NoError(t, err)
 	assert.True(t, got)
 }
@@ -114,9 +108,10 @@ func TestProtectedPathChecked_SymlinkIntoAnImportPath(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(base, "lib", "Gotham"), 0o755))
 	link := filepath.Join(base, "lib", "Gotham", "link")
 	require.NoError(t, os.Symlink(filepath.Join(imports, "Batman Hush"), link))
-	store := &fakeImportPathLister{paths: []roots.ImportRoot{{Path: imports}}}
+	roots.InstallForTest(t)
+	roots.AddImportRootForTest(t, imports, "downloads")
 
-	got, err := protectedPathChecked(store, filepath.Join(link, "hush.m4b"))
+	got, err := protectedPathChecked(filepath.Join(link, "hush.m4b"))
 	require.NoError(t, err)
 	assert.True(t, got)
 }
@@ -132,14 +127,15 @@ func TestProtectedPathChecked_UnprotectedPathStaysUnprotected(t *testing.T) {
 	writeFile(t, free)
 	link := filepath.Join(base, "lib", "Arkham", "link")
 	require.NoError(t, os.Symlink(filepath.Join(base, "lib", "Arkham", "Joker"), link))
-	store := &fakeImportPathLister{paths: []roots.ImportRoot{{Path: filepath.Join(base, "downloads")}}}
+	roots.InstallForTest(t)
+	roots.AddImportRootForTest(t, filepath.Join(base, "downloads"), "downloads")
 
 	for name, p := range map[string]string{
 		"plain":        free,
 		"through link": filepath.Join(link, "killing-joke.m4b"),
 		"missing":      filepath.Join(base, "lib", "Arkham", "Joker", "missing.m4b"),
 	} {
-		got, err := protectedPathChecked(store, p)
+		got, err := protectedPathChecked(p)
 		require.NoError(t, err, name)
 		assert.False(t, got, name)
 	}
@@ -159,11 +155,11 @@ func TestProtectedPathChecked_ResolutionErrorFailsClosed(t *testing.T) {
 	require.NoError(t, os.Symlink(a, b))
 	p := filepath.Join(a, "x.m4b")
 
-	got, err := protectedPathChecked(nil, p)
+	got, err := protectedPathChecked(p)
 	assert.True(t, got)
 	require.ErrorIs(t, err, errProtectedPathUnresolved)
 	assert.ErrorIs(t, err, syscall.ELOOP, "a link cycle stays distinguishable from a filesystem that failed to answer")
-	assert.True(t, isProtectedPath(nil, p), "tag writes and previews treat it as protected")
+	assert.True(t, isProtectedPath(p), "tag writes and previews treat it as protected")
 }
 
 // The purge does not read an unresolvable path as a protected one it is done
@@ -207,11 +203,12 @@ func TestProtectedPathChecked_ImportPathErrorStillReportedAndSymlinkStillWins(t 
 	link := filepath.Join(base, "lib", "Arkham", "hush-link.m4b")
 	require.NoError(t, os.Symlink(real, link))
 
-	got, err := protectedPathChecked(failingImportPathLister{}, free)
+	roots.InstallForTest(t).FailListForTest(errors.New("store is closed"))
+	got, err := protectedPathChecked(free)
 	assert.False(t, got)
 	assert.Error(t, err, "nothing else protects it, so the unreadable list is reported")
 
-	got, err = protectedPathChecked(failingImportPathLister{}, link)
+	got, err = protectedPathChecked(link)
 	assert.True(t, got)
 	assert.NoError(t, err)
 }
@@ -299,7 +296,7 @@ func repointedITunesFolder(t *testing.T, base string) (hush string, repoint func
 	require.NoError(t, os.Symlink(elsewhere, link))
 	setITunesPaths(t, filepath.Join(link, "Library.xml"), "")
 
-	require.False(t, isProtectedPath(nil, hush), "the link leads away from the file, and the cache now holds that")
+	require.False(t, isProtectedPath(hush), "the link leads away from the file, and the cache now holds that")
 	return hush, func() {
 		require.NoError(t, os.Remove(link))
 		require.NoError(t, os.Symlink(itunes, link))
@@ -335,7 +332,7 @@ func TestVersionPurgeDecider_ALinkRepointedInsideTheCacheWindowStillKeeps(t *tes
 // importFolderAddedAfterTheListWasCached warms the shared import-path cache with
 // an EMPTY list, then adds an import folder inside the library root that holds a
 // file, as an admin would inside the cache window. It returns the file.
-func importFolderAddedAfterTheListWasCached(t *testing.T, store *database.PebbleStore, base string) string {
+func importFolderAddedAfterTheListWasCached(t *testing.T, base string) string {
 	t.Helper()
 	resetImportPathCacheForHelper(t)
 	setITunesPaths(t, "", "")
@@ -343,17 +340,17 @@ func importFolderAddedAfterTheListWasCached(t *testing.T, store *database.Pebble
 	file := filepath.Join(incoming, "Batman Hush", "hush.m4b")
 	writeFile(t, file)
 
-	require.False(t, isProtectedPath(store, file), "no import path yet, and the cache now holds the empty list")
-	_ := roots.AddImportRootForTest(t, incoming, "Incoming")
+	require.False(t, isProtectedPath(file), "no import path yet, and the cache now holds the empty list")
+	roots.AddImportRootForTest(t, incoming, "Incoming")
 	return file
 }
 
-// The purge reads the import-path list from the store, not the 5 s cache the tag
+// The purge lists books' import roots afresh, not the 5 s cache the tag
 // writers share: a folder added as an import path inside that window, under the
 // library root, already protects its files.
 func TestPlanPurgePathIn_AnImportFolderAddedInsideTheCacheWindowStillProtects(t *testing.T) {
-	svc, store, base := setupPurgeBoundary(t)
-	file := importFolderAddedAfterTheListWasCached(t, store, base)
+	svc, _, base := setupPurgeBoundary(t)
+	file := importFolderAddedAfterTheListWasCached(t, base)
 
 	v := svc.planPurgePathIn(file, nil, nil)
 	assert.True(t, v.protected, "%+v", v)
@@ -362,8 +359,8 @@ func TestPlanPurgePathIn_AnImportFolderAddedInsideTheCacheWindowStillProtects(t 
 }
 
 func TestVersionPurgeDecider_AnImportFolderAddedInsideTheCacheWindowStillKeeps(t *testing.T) {
-	svc, store, base := setupPurgeBoundary(t)
-	file := importFolderAddedAfterTheListWasCached(t, store, base)
+	svc, _, base := setupPurgeBoundary(t)
+	file := importFolderAddedAfterTheListWasCached(t, base)
 
 	decision, _, err := svc.VersionPurgeGuard().NewDecider().Decide(file)
 	require.NoError(t, err)
@@ -376,25 +373,17 @@ func TestVersionPurgeDecider_AnImportFolderAddedInsideTheCacheWindowStillKeeps(t
 func TestPlanPurgePathIn_AnUnreadableImportListIsNotServedFromTheCache(t *testing.T) {
 	resetImportPathCacheForHelper(t)
 	setITunesPaths(t, "", "")
-	svc, store, base := setupPurgeBoundary(t)
+	svc, _, base := setupPurgeBoundary(t)
 	file := filepath.Join(base, "lib", "Gotham", "year-one.m4b")
 	writeFile(t, file)
-	require.False(t, isProtectedPath(store, file), "warm the cache with a readable, empty list")
+	require.False(t, isProtectedPath(file), "warm the cache with a readable, empty list")
 
-	svc.store = failingImportPathStore{svc.store}
+	roots.EnsureForTest(t).FailListForTest(errors.New("store is closed"))
 	v := svc.planPurgePathIn(file, nil, nil)
 	assert.False(t, v.protected)
 	require.Error(t, v.keptErr)
 	assert.ErrorIs(t, v.keptErr, errPathLookupFailed)
 	assert.Empty(t, v.remove)
-}
-
-// failingImportPathStore is the service's store with a GetAllImportPaths that
-// fails, everything else passing through.
-type failingImportPathStore struct{ audiobookStore }
-
-func (failingImportPathStore) GetAllImportPaths() ([]roots.ImportRoot, error) {
-	return nil, errors.New("store is closed")
 }
 
 // The frozen books/itunes/ tree is protected whatever is configured: with no
@@ -418,16 +407,16 @@ func TestProtectedPathChecked_FrozenITunesTreeNeedsNoConfiguration(t *testing.T)
 		"through a link": filepath.Join(link, "hush.m4b"),
 		"another case":   filepath.Join(base, "Books", "iTunes", "x.m4b"),
 	} {
-		for fn, check := range map[string]func(importPathLister, string) (bool, error){
+		for fn, check := range map[string]func(string) (bool, error){
 			"protectedPathChecked":      protectedPathChecked,
 			"protectedPathCheckedFresh": protectedPathCheckedFresh,
 		} {
-			got, err := check(nil, p)
+			got, err := check(p)
 			require.NoError(t, err, what+" "+fn)
 			assert.True(t, got, what+" "+fn)
 		}
 	}
-	got, err := protectedPathChecked(nil, free)
+	got, err := protectedPathChecked(free)
 	require.NoError(t, err)
 	assert.False(t, got, "a folder merely named iTunes is not the frozen tree")
 }

@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -97,7 +95,6 @@ func (s *ledgerStub) MarkOperationChangesReverted(_ string, ids []string) error 
 	s.marked = append(s.marked, ids...)
 	return nil
 }
-func (s *ledgerStub) GetAllImportPaths() ([]roots.ImportRoot, error) { return nil, nil }
 
 // revertAuthorStore: the title-relink rows are exercised with a MockStore in
 // revert_title_relink_test.go; these rows never reach these methods here.

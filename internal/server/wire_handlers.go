@@ -165,6 +165,10 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		libraryRoot,
 		autoOrganize,
 		organizeHolds,
+		// Lazy: the system handler is built below. Import paths are books'
+		// import roots in core.library.roots (R19), written as the request's
+		// user with the settings routes' own Actor.
+		func(c *gin.Context) config.Actor { return s.systemHandler.ConfigActor(c) },
 	)
 	importFolderH := handlers.NewImportFolderHandler(s.importService, s.booksEvents(), s.opRegistry, libraryRoot, autoOrganize, organizeHolds)
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)

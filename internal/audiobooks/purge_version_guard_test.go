@@ -137,7 +137,7 @@ func TestVersionPurgeGuard_NeverRemovesAFileUnderAnImportPath(t *testing.T) {
 	imports := filepath.Join(f.base, "downloads")
 	inImport := filepath.Join(imports, "Batman Hush", "hush.m4b")
 	writeFile(t, inImport)
-	_ := roots.AddImportRootForTest(t, imports, "downloads")
+	roots.AddImportRootForTest(t, imports, "downloads")
 	f.ownRow(t, inImport, 1)
 	// The import-path list is cached for a while by the helper; the cache is
 	// per process, so make sure this test reads it fresh.

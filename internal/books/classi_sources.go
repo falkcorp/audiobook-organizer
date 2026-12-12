@@ -80,7 +80,7 @@ func installClassISources(src classISources) (restore func(), reader *roots.Read
 		if src.rootsConfig != nil {
 			w = roots.NewWriter(src.rootsConfig)
 		}
-		undo = append(undo, roots.Install(roots.NewService(reader, scans, w, src.scope, config.InternalActor)))
+		undo = append(undo, roots.Install(roots.NewService(reader, scans, w, src.scope)))
 		undo = append(undo, libroot.InstallMappings(scopeMappings(src.scope)))
 	}
 	if src.config != nil {

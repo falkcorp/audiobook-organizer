@@ -47,7 +47,7 @@ func pfrFreshDecision(t *testing.T, f *fragFixture, role string) (repairs.Row, *
 // re-plan must refuse it rather than link V2, a version the owner never
 // reviewed. Removing the in-lock fingerprint compare links V2.
 func TestRelinkPreFixImports_InLockReplanRefusesNewTarget(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	book, v := f.preFixImport(t, "r1", "")
 	fx := newRelinkPreFixFixer(f.p)
@@ -69,7 +69,7 @@ func TestRelinkPreFixImports_InLockReplanRefusesNewTarget(t *testing.T) {
 // stranded version must refuse and create nothing. Dropping AdoptVersionID
 // (here, or its check in CreateIngestVersion) creates a second version.
 func TestRelinkPreFixImports_AdoptNeverCreates(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	book, v := f.preFixImport(t, "r2", "")
 	_, d := pfrFreshDecision(t, f, "r2")
@@ -104,7 +104,7 @@ func (s *pfrInterleaveStore) GetBookVersionsByBookID(id string) ([]database.Book
 // inside the adopt's read-to-write window, survives, and the link lands.
 // The whole-row UpdateBookFile write-back the link used to be reverted it.
 func TestRelinkPreFixImports_AdoptKeepsConcurrentRowEdit(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	book, v := f.preFixImport(t, "r3a", "")
 	_, d := pfrFreshDecision(t, f, "r3a")
@@ -130,7 +130,7 @@ func TestRelinkPreFixImports_AdoptKeepsConcurrentRowEdit(t *testing.T) {
 // (The review's R3 asserted the link lands here; with FilePath in the
 // compare-and-set it must not.)
 func TestRelinkPreFixImports_AdoptRefusesRowRepointedConcurrently(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	book, _ := f.preFixImport(t, "r3b", "")
 	_, d := pfrFreshDecision(t, f, "r3b")
@@ -156,7 +156,7 @@ func TestRelinkPreFixImports_AdoptRefusesRowRepointedConcurrently(t *testing.T) 
 // R4: pfrSameBook handed a decision for a row that has since moved (another
 // writer changed its path) must refuse, not link.
 func TestRelinkPreFixImports_SameBookRefusesMovedRow(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	same := f.book(t, "s1", "Placeholder Two Files", f.path("imports/s1.m4b"), nil)
 	sv := f.version(t, same, pfrHashSame)
@@ -178,7 +178,7 @@ func TestRelinkPreFixImports_SameBookRefusesMovedRow(t *testing.T) {
 // the decision (the trash handler takes no lock) is refused, not linked --
 // once linked, purging the trashed version would delete this file too.
 func TestRelinkPreFixImports_SameBookRefusesTrashedHolder(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	same := f.book(t, "t1", "Placeholder Trashed Holder", f.path("imports/t1.m4b"), nil)
 	sv := f.version(t, same, pfrHashSame)
@@ -201,7 +201,7 @@ func TestRelinkPreFixImports_SameBookRefusesTrashedHolder(t *testing.T) {
 // no_candidate with a reason naming that version, not "every live version is
 // already linked".
 func TestRelinkPreFixImports_NoCandidateNamesLinkedSameTorrentVersion(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	book := f.book(t, "n1", "Placeholder Index Elsewhere", f.path("imports/n1.m4b"), nil)
 	v := f.version(t, book, pfrHashMulti)
@@ -225,7 +225,7 @@ func TestRelinkPreFixImports_NoCandidateNamesLinkedSameTorrentVersion(t *testing
 // M10: a same-book torrent holder that is not live for files (a version
 // mid-swap) is not linked to: the row is no_candidate, not same_book_version.
 func TestRelinkPreFixImports_SameBookHolderMidSwapIsNotLinked(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	book := f.book(t, "w1", "Placeholder Swapping", f.path("imports/w1.m4b"), nil)
 	v, err := f.s.CreateBookVersion(&database.BookVersion{BookID: book, Status: database.BookVersionStatusSwappingIn,
@@ -245,7 +245,7 @@ func TestRelinkPreFixImports_SameBookHolderMidSwapIsNotLinked(t *testing.T) {
 // S1: a would_link row whose version and file agree on every check is low
 // risk, with one "agrees" evidence line per check.
 func TestRelinkPreFixImports_EvidenceAgreeIsLowRisk(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	f.preFixImport(t, "agree", "")
 	res := f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)
@@ -266,7 +266,7 @@ func TestRelinkPreFixImports_EvidenceAgreeIsLowRisk(t *testing.T) {
 // S1: each disagreement alone makes a would_link row Review risk, names the
 // check in its evidence, and leaves the row applicable (the owner decides).
 func TestRelinkPreFixImports_EvidenceDisagreeIsReview(t *testing.T) {
-	t.Parallel()
+
 	cases := []struct {
 		check string
 		seed  func(t *testing.T, f *fragFixture)
@@ -315,7 +315,6 @@ func TestRelinkPreFixImports_EvidenceDisagreeIsReview(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.check, func(t *testing.T) {
-			t.Parallel()
 			f := newPreFixFixture(t)
 			tc.seed(t, f)
 			res := f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)
@@ -335,7 +334,7 @@ func TestRelinkPreFixImports_EvidenceDisagreeIsReview(t *testing.T) {
 // S1: the disagreeing checks are fingerprinted, so a row whose risk changed
 // after the owner reviewed it (here: marked missing) is refused at apply.
 func TestRelinkPreFixImports_RiskChangeSincePlanIsRefused(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	book, _ := f.preFixImport(t, "risk", "")
 	res := f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)
@@ -397,7 +396,7 @@ func (s *preReadStore) GetBookFiles(id string) ([]database.BookFile, error) {
 // never reviewed. Before round 2 the compare-and-set held the row only to
 // CreateIngestVersion's own read, which already saw the moved path.
 func TestRelinkPreFixImports_AdoptRefusesRepointBeforeIngestRead(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	book, _ := f.preFixImport(t, "p1", "")
 	_, d := pfrFreshDecision(t, f, "p1")
@@ -417,7 +416,7 @@ func TestRelinkPreFixImports_AdoptRefusesRepointBeforeIngestRead(t *testing.T) {
 // RV4b: a hashless row that gains a torrent hash in the same window is
 // refused, not linked to the hashless version while claiming the torrent.
 func TestRelinkPreFixImports_AdoptRefusesHashGainedBeforeIngestRead(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	book, _ := f.preFixImport(t, "p2", "")
 	_, d := pfrFreshDecision(t, f, "p2")
@@ -436,7 +435,7 @@ func TestRelinkPreFixImports_AdoptRefusesHashGainedBeforeIngestRead(t *testing.T
 // The plan logs, to the repairs.plan op log, how many link rows each evidence
 // check flags, so the owner can size each Review group before applying.
 func TestRelinkPreFixImports_PlanLogsEvidenceCounts(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	f.preFixImport(t, "agree", "")
 	old := time.Now().Add(-30 * 24 * time.Hour)
@@ -482,7 +481,7 @@ func (s *pfrGoneRowStore) GetBookFiles(id string) ([]database.BookFile, error) {
 // N2: when the file record has left the book since the trial, the refusal
 // says the FILE RECORD changed, not the version.
 func TestRelinkPreFixImports_AdoptRowGoneNamesTheFileRecord(t *testing.T) {
-	t.Parallel()
+
 	f := newPreFixFixture(t)
 	f.preFixImport(t, "g1", "")
 	_, d := pfrFreshDecision(t, f, "g1")

@@ -254,6 +254,14 @@ func decodeConfigUpdate(c *gin.Context) (config.Update, bool) {
 	return config.Update{Set: body.Set, Unset: body.Unset}, true
 }
 
+// ConfigActor is configActor over the handler's Facade: the Actor another
+// route writes a config key as on the request's behalf (the import-path
+// routes write core.library.roots, R19), so every config writer is filled one
+// way.
+func (h *Handler) ConfigActor(c *gin.Context) config.Actor {
+	return h.configActor(c, h.facade())
+}
+
 // configActor fills the Actor from the request: who is writing (Subject is
 // HEAD's user ID), whether the session may change credentials, whether the
 // request proves the owner, and what the principal may do.
