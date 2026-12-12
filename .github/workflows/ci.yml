@@ -1765,10 +1765,11 @@ jobs:
   fixture-tests:
     name: Fixture Tests (no -short, race) ${{ matrix.shard }}
     needs: changes
-    # Pull requests run this suite on U1 (.woodpecker/fixtures-pr.yaml) since
-    # 2026-12-08, freeing six hosted runners per PR; it gates no merge either
-    # way. Set the repository variable FIXTURES_ON_GITHUB to 'true' to run it
-    # here on pull requests again (U1 down). Pushes to main still run it here.
+    # Since 2026-12-08 pull requests skip this suite here and U1 runs it
+    # (.woodpecker/fixtures-pr.yaml); since 2026-12-12 that U1 run is started
+    # by hand only. It gates no merge either way. Set the repository variable
+    # FIXTURES_ON_GITHUB to 'true' to run it here on every pull request again
+    # (U1 off or napped). Pushes to main still run it here.
     if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.race == 'true' && (github.event_name != 'pull_request' || vars.FIXTURES_ON_GITHUB == 'true') }}
     runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).
