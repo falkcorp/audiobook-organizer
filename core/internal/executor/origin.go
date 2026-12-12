@@ -70,7 +70,14 @@ type startOrigin struct {
 	// route belongs to originRoute only: the Perms.RouteStarts arm the start
 	// was made through.
 	route string
+	// boot belongs to originService only: the kernel's step (3a) stage
+	// (BootStager), made outside any run with parentRun bootParentRun.
+	boot bool
 }
+
+// bootParentRun is what a boot stage records as the core run it was made
+// from: Run step (3a) is the kernel's own, not a run.
+const bootParentRun tasks.RunID = "boot"
 
 // Recorded origins (tasks.RunRecord.Origin).
 const (
@@ -242,6 +249,11 @@ func (h stagerHandle) StartIn(ctx context.Context, b *storage.Batch, kind tasks.
 				}
 			}
 		}
+	}
+	if o.kind == originService && o.boot {
+		// The kernel's boot stage (BootStager): made at Run step (3a), outside
+		// any run, by the kernel alone. Its origin stands as minted.
+		return h.e.startIn(ctx, b, kind, req, o)
 	}
 	if o.kind == originService {
 		// A service's stage carries its origin only when it is made from a run of
@@ -498,6 +510,29 @@ func CheckServiceStart(x tasks.Executor, service string, declares func(tasks.Kin
 	// rule only asks that there is one.
 	s := starter{origin: startOrigin{kind: originService, service: service, declares: declares, parentRun: "check"}}
 	return e.permitStart(d, actor, s)
+}
+
+// BootStager returns the handle the kernel's Run step (3a) starts the
+// derived-index rebuilds through (05-storage §5S.3.9, 06 §6.5.2): a core
+// service named service whose stage is made outside any run, because step
+// (3a) is the kernel's boot, not a run. It is admitted past Start on exactly
+// the rule of ServiceStager's stage (the kind carries Perms.SystemStart, the
+// actor is the kind's own module's system actor, declares(kind)), with the run
+// recorded as staged by service from the boot. The kernel is its one caller;
+// declares is the set of build kinds the enabled modules registered for their
+// derived indexes and the core rebuild kind.
+func BootStager(x tasks.Executor, service string, declares func(tasks.Kind) bool) (tasks.Stager, error) {
+	e, err := executorOf(x)
+	if err != nil {
+		return nil, err
+	}
+	if service == "" || strings.Contains(service, ":") {
+		return nil, fmt.Errorf("executor: a boot stager needs a name without ':', got %q", service)
+	}
+	if declares == nil {
+		return nil, fmt.Errorf("executor: boot service %s: a stager needs the service's declaration", service)
+	}
+	return stagerHandle{e: e, o: startOrigin{kind: originService, service: service, declares: declares, parentRun: bootParentRun, boot: true}}, nil
 }
 
 // ServiceStager returns the handle a core service stages module runs through:

@@ -606,19 +606,12 @@ func (k *Kernel) integrationsOutboxHandlers() []outbox.Handler {
 func (k *Kernel) consumeIntegrations() []module.Problem {
 	var probs []module.Problem
 	specs := map[string]storage.Spec{}
-	var decls []derivedDecl
 	for _, e := range k.entries {
-		if !e.enabled {
-			continue
-		}
-		if len(e.man.Storage.Derived) > 0 {
+		if e.enabled && len(e.man.Storage.Derived) > 0 {
 			specs[string(e.man.ID)] = e.man.Storage
 		}
-		for _, d := range e.rec.Derived {
-			decls = append(decls, derivedDecl{Module: string(e.man.ID), Name: d.Name, Hooks: d.Hooks, Build: d.Build})
-		}
 	}
-	probs = append(probs, derivedProblems(specs, decls)...)
+	probs = append(probs, derivedProblems(specs, k.derivedDecls())...)
 	if k.integ == nil {
 		return probs
 	}
@@ -687,6 +680,7 @@ func (k *Kernel) startIntegrations(ctx context.Context) {
 	if k.index != nil && k.indexRun == nil {
 		k.indexRun = startIndex(ctx, k.index, k.coreLog("index"))
 	}
+	k.runDerivedStep(ctx)
 }
 
 // closeIntegrations stops the index reconciler, closes the engine and the
