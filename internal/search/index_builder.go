@@ -15,38 +15,17 @@ import (
 	"unicode/utf8"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
-// indexBuilderStore is what this package actually calls, measured by emptying the
-// interface and reading the compiler's enumeration: 3 methods. It was an
-// inline anonymous interface of database.* embeds — 81 methods — repeated
-// at 2 parameters, invisible to any line-oriented tool.
-type indexBuilderStore interface {
-	GetAuthorByID(id int) (*database.Author, error)
-	GetSeriesByID(id int) (*database.Series, error)
-	GetBookTags(bookID string) ([]string, error)
-}
-
-// defaultDescriptionMaxChars caps the number of UTF-8 characters
-// (runes) of Book.Description that are fed to the bleve index. The
-// full description body contributes the bulk of index residency
-// (~2GB across the production library) while most queries match on
-// Title/Author/Series, not description prose. Truncating to the
-// opening ~500 runes preserves the most query-relevant terms.
-//
-// Override via env BLEVE_DESCRIPTION_MAX_CHARS. A value of 0
-// disables truncation entirely (full description indexed).
-const defaultDescriptionMaxChars = 500
-
-// descriptionLimit returns the configured max-rune limit for the
-// description field, from config.AppConfig.BleveDescriptionMaxChars.
-func descriptionLimit() int {
-	if n := config.AppConfig.BleveDescriptionMaxChars; n >= 0 {
-		return n
-	}
-	return defaultDescriptionMaxChars
-}
+// DefaultDescriptionMaxChars caps the number of UTF-8 characters (runes) of
+// Book.Description that are fed to the index when the books setting
+// (modules.books.search.bleve_description_max_chars) is unset or negative. The
+// full description body contributes the bulk of index residency (~2GB across
+// the production library) while most queries match on Title/Author/Series, not
+// description prose. Truncating to the opening ~500 runes preserves the most
+// query-relevant terms. A limit of 0 disables truncation (full description
+// indexed).
+const DefaultDescriptionMaxChars = 500
 
 // truncateForIndex returns the first n UTF-8 runes of s. n == 0
 // means no truncation. The result is always valid UTF-8 (cut on a
@@ -160,10 +139,11 @@ func LoadBookRelations(store relationsBatchStore, books []database.Book) (*BookR
 
 // BookToDocWithRelations projects a Book into a BookDocument using
 // relations already resolved by LoadBookRelations, so building a page
-// of documents touches the store zero times. The document produced is
-// field-for-field identical to BookToDoc's for the same rows.
-func BookToDocWithRelations(book *database.Book, rel *BookRelations) BookDocument {
-	doc := bookToDocCore(book)
+// of documents touches the store zero times. descMax is how many runes of
+// the description are indexed (0: all of it); the caller reads it from the
+// books setting (DefaultDescriptionMaxChars when unset).
+func BookToDocWithRelations(book *database.Book, rel *BookRelations, descMax int) BookDocument {
+	doc := bookToDocCore(book, descMax)
 	if rel == nil {
 		return doc
 	}
@@ -183,41 +163,9 @@ func BookToDocWithRelations(book *database.Book, rel *BookRelations) BookDocumen
 	return doc
 }
 
-// BookToDoc resolves a Book's related rows through the Store and
-// returns the flat BookDocument for indexing. Missing relations are
-// silently skipped — the document is built best-effort.
-//
-// This is the single-book path (create/update hooks). Anything that
-// walks many books must use LoadBookRelations + BookToDocWithRelations
-// instead: this function costs three store reads per call.
-func BookToDoc(store indexBuilderStore, book *database.Book) BookDocument {
-	doc := bookToDocCore(book)
-
-	// Resolve author name.
-	if store != nil && book.AuthorID != nil {
-		if author, err := store.GetAuthorByID(*book.AuthorID); err == nil && author != nil {
-			doc.Author = author.Name
-		}
-	}
-	// Resolve series name.
-	if store != nil && book.SeriesID != nil {
-		if series, err := store.GetSeriesByID(*book.SeriesID); err == nil && series != nil {
-			doc.Series = series.Name
-		}
-	}
-	// Resolve tags (user + system). Tags on a book come from the
-	// existing BookTag / BookUserTag APIs.
-	if store != nil {
-		if tags, err := store.GetBookTags(book.ID); err == nil {
-			doc.Tags = tags
-		}
-	}
-	return doc
-}
-
 // bookToDocCore copies every field that lives on the Book row itself.
 // Relations (author, series, tags) are layered on by the caller.
-func bookToDocCore(book *database.Book) BookDocument {
+func bookToDocCore(book *database.Book, descMax int) BookDocument {
 	doc := BookDocument{
 		BookID: book.ID,
 		Type:   BookDocType,
@@ -230,7 +178,7 @@ func bookToDocCore(book *database.Book) BookDocument {
 		doc.Publisher = *book.Publisher
 	}
 	if book.Description != nil {
-		doc.Description = truncateForIndex(*book.Description, descriptionLimit())
+		doc.Description = truncateForIndex(*book.Description, descMax)
 	}
 	doc.FilePath = book.FilePath
 	doc.Format = book.Format

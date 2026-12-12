@@ -8,6 +8,7 @@ import (
 	"errors"
 	"sync/atomic"
 
+	"github.com/cockroachdb/pebble/v2"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -170,4 +171,22 @@ func (b *GatedBatch) stageIndex() error {
 		return err
 	}
 	return nil
+}
+
+// StageCoreBatch commits, under the store's gate, one core batch that fn
+// stages: index marks for entities no write of their own touched (books'
+// rename fan-out marks the books of a renamed author or series). fn runs on a
+// fresh batch each attempt and the commit is retried on storage.ErrConflict
+// (legacyBackend.write), which a mark's precondition raises when the
+// reconciler clears the same id meanwhile. The installed stager is not run:
+// fn stages exactly what it means to. The raw backend refuses it.
+func (d *GatedDB) StageCoreBatch(fn func(b *storage.Batch) error) error {
+	if d.lr == nil {
+		return errIndexStagerRawBackend
+	}
+	if err := d.gate.acquire(); err != nil {
+		return err
+	}
+	defer d.gate.release()
+	return d.lr.write(pebble.Sync, fn)
 }

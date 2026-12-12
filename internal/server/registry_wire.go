@@ -31,7 +31,6 @@ import (
 	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
@@ -101,7 +100,6 @@ func serviceDefs(databasePathSet bool) []serviceregistry.ServiceDef {
 	defs := slices.Concat(
 		plugin.ServiceDefs(),
 		sysinfo.ServiceDefs(),
-		search.ServiceDefs(),
 		serverServiceDefs(),
 		ai.ServiceDefs(),
 		metafetch.ServiceDefs(),
