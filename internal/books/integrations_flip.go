@@ -60,6 +60,7 @@ func declareIntegrations(ao *app.Options, olStore func() *openlibrary.OLStore, e
 		return err
 	}
 	ao.Adapters = core
+	ao.OperatorInstances = operatorInstances()
 	ao.IntegrationLegacyRoutes = integrationLegacyRoutes()
 	for _, p := range excludePaths {
 		if p != "" {
@@ -122,6 +123,25 @@ func coreAdapters() ([]integrations.Descriptor, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// operatorInstances is ABO's M1.10 table (05-metadata M1.10, M1.4 step 2):
+// the five instances an operator value may create with no stored row, with
+// the adapter each runs. An operator layer that names one of them, such as
+// an env-only ABO_INTEGRATIONS_DOWNLOAD_DELUGE_URL on a store M6 wrote no
+// Deluge row for, yields the effective instance with this stable ID and
+// Stored=false, as HEAD's env-only Deluge, OpenAI, metadata keys and SMTP
+// settings were effective with nothing stored. Any other unstored instance an
+// operator names reports "adapter not in this binary". The other ai/<row id>
+// rows are not here: HEAD had no operator key for them, so each has a row.
+func operatorInstances() map[integrations.Ref]integrations.AdapterID {
+	return map[integrations.Ref]integrations.AdapterID{
+		{Kind: integrations.KindDownload, Instance: "deluge"}:       deluge.AdapterID,
+		{Kind: integrations.KindAI, Instance: "openai"}:             openai.AdapterID,
+		{Kind: integrations.KindMetadata, Instance: "google-books"}: metadata.GoogleBooks,
+		{Kind: integrations.KindMetadata, Instance: "hardcover"}:    metadata.Hardcover,
+		{Kind: integrations.KindNotify, Instance: "email"}:          mail.AdapterID,
+	}
 }
 
 // booksAdapters are books' own adapters (Registrar.Adapter): the six metadata

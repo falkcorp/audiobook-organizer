@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
 	coreconfig "github.com/falkcorp/mediacore/config"
@@ -355,11 +356,13 @@ func TestFlipPUTParity_DelugeEnvLockRefusesTheWrite(t *testing.T) {
 	if !errors.Is(err, coreconfig.ErrUnknownKey) {
 		t.Fatalf("want deluge_web_url refused as an unknown key, got %v", err)
 	}
-	// TODO(F7-09): the operator's value configures the download/deluge
-	// instance only once ABO builds app.Options.OperatorInstances (05-metadata
-	// M1.10; nothing builds it yet), so an env-only Deluge URL with no stored
-	// instance is not effective until then. Assert deluge.WebURL() equals the
-	// env value here when it lands.
+	// The operator's value configures the download/deluge instance with no
+	// stored row: ABO's M1.10 table (app.Options.OperatorInstances) names
+	// its adapter, so the env-only Deluge URL is effective, as HEAD's
+	// env-only DELUGE_WEB_URL was.
+	if got := deluge.WebURL(); got != "http://192.0.2.9:8112" {
+		t.Fatalf("deluge.WebURL() = %q, want the operator's env-only URL", got)
+	}
 	for _, k := range f.View().Keys {
 		if k.Name == "deluge_web_url" {
 			t.Fatal("the View still lists deluge_web_url")
