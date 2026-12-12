@@ -60,9 +60,10 @@ func listKinds(t *testing.T) []tasks.Kind {
 	return kinds
 }
 
-// The manifest's TaskLedger is exactly the kinds bookTaskLists returns, so a
-// kind the lists gain (A6d's) reaches the ledger with no edit, and one the
-// ledger lacked would be a ProblemTaskLedger at boot.
+// The manifest's TaskLedger is exactly the kinds bookTaskLists returns, then
+// the derived-index build kinds (derived_flip.go), so a kind the lists gain
+// (A6d's) reaches the ledger with no edit, and one the ledger lacked would be a
+// ProblemTaskLedger at boot.
 func TestTasksRegister_LedgerEqualsTheListsKinds(t *testing.T) {
 	if *updateTaskLedger {
 		writeTaskLedger(t, listKinds(t))
@@ -70,7 +71,8 @@ func TestTasksRegister_LedgerEqualsTheListsKinds(t *testing.T) {
 	}
 	got := flipOn().Manifest().TaskLedger
 	require.NotEmpty(t, got)
-	assert.Equal(t, listKinds(t), got, "Manifest.TaskLedger is not the kinds of bookTaskLists")
+	want := append(listKinds(t), "books.derived.chromem.build", "books.derived.hnsw.build", "books.derived.memdb.build")
+	assert.Equal(t, want, got, "Manifest.TaskLedger is not the kinds of bookTaskLists and the derived builds")
 	assert.Empty(t, flipOn().Manifest().TaskStarts, "books' system actor starts only its own kinds")
 }
 

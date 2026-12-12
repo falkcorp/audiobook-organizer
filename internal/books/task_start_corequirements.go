@@ -53,7 +53,23 @@ var (
 // unconditionally (the flip on or off), since every row names a known kind
 // either way and completeness then has only what is registered to cover.
 func taskStartCoRequirements() []tasks.StartCoRequirement {
-	return append(append([]tasks.StartCoRequirement(nil), coreStartCoRequirements...), booksStartCoRequirements...)
+	return append(append(append([]tasks.StartCoRequirement(nil), coreStartCoRequirements...), booksStartCoRequirements...),
+		derivedStartCoRequirements()...)
+}
+
+// reasonDerivedBuild is the None reason of books' derived-index build kinds.
+const reasonDerivedBuild = "A derived-index build (F7-09): the kernel's step (3a) starts it as books' system actor whenever the index's record or Load owes a build, and HEAD ran the same work in-process at its start (the memdb warmup, the vector store hydrate) with no start route, so there is no HEAD gate to keep; Start (books:settings.manage) is its whole gate."
+
+// derivedStartCoRequirements are the rows of the derived-index build kinds
+// (derived_flip.go), none without the flip. They are kept apart from the
+// generated books rows: the build kinds are not in the task lists HEAD's oracle
+// derives those rows from.
+func derivedStartCoRequirements() []tasks.StartCoRequirement {
+	var out []tasks.StartCoRequirement
+	for _, k := range derivedTaskLedger() {
+		out = append(out, tasks.StartCoRequirement{Kind: k, None: reasonDerivedBuild})
+	}
+	return out
 }
 
 // coreStartCoRequirements are the rows of core's own kinds (design 8: class D

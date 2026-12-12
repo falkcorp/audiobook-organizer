@@ -825,6 +825,18 @@ type serverOptions struct {
 	taskRows        func() TaskRows
 	// cloudflareHTTP is WithCloudflareHTTPClient's client.
 	cloudflareHTTP *http.Client
+	// derivedBuilds is WithDerivedBuilds.
+	derivedBuilds bool
+}
+
+// WithDerivedBuilds hands the vector ANN store's hydrate from Pebble to books'
+// derived hnsw and chromem builds (F7-09): the dedup engine's PostInit then
+// starts no hydrate of an empty store (dedup.Engine.DeferHydrateToBuild), and
+// the build runs it once HEAD's own load (the snapshot import below, a stale
+// snapshot's reconcile) has ended. Without it PostInit hydrates, as HEAD did;
+// the operation-runner child builds its server without it.
+func WithDerivedBuilds() ServerOption {
+	return func(o *serverOptions) { o.derivedBuilds = true }
 }
 
 // WithCloudflareHTTPClient is the HTTP client the server's Cloudflare API
@@ -1175,6 +1187,11 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		importHNSWSnapshot(regContainer, hnswDir)
 	}
 
+	if so.derivedBuilds {
+		if e, ok := serviceregistry.TryGet[*dedup.Engine](regContainer, serviceregistry.KeyDedup); ok {
+			e.DeferHydrateToBuild()
+		}
+	}
 	if err := regContainer.PostInit(regCtx); err != nil {
 		return fail(fmt.Errorf("NewServer: serviceregistry postinit: %w", err))
 	}

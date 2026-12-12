@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/falkcorp/mediacore/tasks"
+	"github.com/falkcorp/mediacore/tasks/taskstest"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
@@ -366,12 +367,16 @@ func TestDerivedCatalog(t *testing.T) {
 	if want := []string{"books", "memdb", "hnsw", "chromem"}; !slices.Equal(names, want) {
 		t.Errorf("names = %v, want %v", names, want)
 	}
-	cat := searchindex.Catalog(searchindex.HNSWConfig{})
-	for _, d := range cat {
-		hasSnapshot := d.Hooks.Snapshot != nil
-		if hasSnapshot != (d.Index.Name == "hnsw") {
-			t.Errorf("%s: Snapshot present = %v, want it on hnsw alone", d.Index.Name, hasSnapshot)
+	// No index snapshots an artifact of its own: HEAD's start loads the vector
+	// store (searchindex.Vector), and a second import over it is the
+	// HNSW-CRASH-2026-06-18 re-insert.
+	for _, d := range searchindex.Catalog(nil) {
+		if d.Hooks.Snapshot != nil {
+			t.Errorf("%s: a Snapshot hook", d.Index.Name)
 		}
+	}
+	if want := []tasks.Kind{"books.derived.chromem.build", "books.derived.hnsw.build", "books.derived.memdb.build"}; !slices.Equal(searchindex.BuildKinds(), want) {
+		t.Errorf("BuildKinds = %v, want %v", searchindex.BuildKinds(), want)
 	}
 }
 
@@ -385,7 +390,7 @@ func TestDerivedCatalog(t *testing.T) {
 func TestDerivedCatalog_ValidatesUnderR17(t *testing.T) {
 	run := func(*tasks.RC) error { return nil }
 	builds := searchindex.BuildTasks(searchindex.BuildRuns{MemDB: run, HNSW: run, Chromem: run})
-	cat := searchindex.Catalog(searchindex.HNSWConfig{})
+	cat := searchindex.Catalog(nil)
 	if len(builds) != len(cat)-1 {
 		t.Errorf("%d build tasks for %d indexes, want one for each but the full-text index", len(builds), len(cat))
 	}
@@ -418,12 +423,9 @@ func TestDerivedCatalog_ValidatesUnderR17(t *testing.T) {
 			t.Errorf("%s: build task problems %v", name, p)
 		}
 	}
-	for _, name := range []string{searchindex.DerivedMemDB, searchindex.DerivedChromem} {
-		i := slices.IndexFunc(cat, func(d searchindex.Derived) bool { return d.Index.Name == name })
-		ok, err := cat[i].Hooks.Load(context.Background(), t.TempDir(), gen(1))
-		if ok || err != nil {
-			t.Errorf("%s Load = %t, %v; want a refusal with no error (rebuilt every boot)", name, ok, err)
-		}
+	i := slices.IndexFunc(cat, func(d searchindex.Derived) bool { return d.Index.Name == searchindex.DerivedMemDB })
+	if ok, err := cat[i].Hooks.Load(context.Background(), t.TempDir(), gen(1)); ok || err != nil {
+		t.Errorf("memdb Load = %t, %v; want a refusal with no error (rebuilt every boot)", ok, err)
 	}
 	// A body the fold forgot is a definition registration refuses.
 	if p := tasks.Problems(searchindex.BuildTasks(searchindex.BuildRuns{})[searchindex.DerivedMemDB]); len(p) == 0 {
@@ -431,127 +433,79 @@ func TestDerivedCatalog_ValidatesUnderR17(t *testing.T) {
 	}
 }
 
-// fakeHNSW stands in for *store.HNSWEmbeddingStore.
-type fakeHNSW struct {
-	exportErr, importErr error
-	reconcile            bool
-	count                int
-	exported             []string
-	discarded            int
-	types                []string
+// fakeVector stands in for the server's vector store.
+type fakeVector struct {
+	backend string
+	ready   bool
+	builds  int
+	err     error
 }
 
-func (f *fakeHNSW) ExportWithTruth(dir string, truth func(string) (int, error)) error {
-	f.exported = append(f.exported, dir)
-	return f.exportErr
-}
-
-func (f *fakeHNSW) ImportCountChecked(dir string, truth func(string) (int, error)) error {
-	for _, ty := range f.types {
-		_, _ = truth(ty)
-	}
-	return f.importErr
-}
-func (f *fakeHNSW) NeedsReconcile() bool { return f.reconcile }
-func (f *fakeHNSW) DiscardForRebuild()   { f.discarded++ }
-func (f *fakeHNSW) CountByType(context.Context, string) (int, error) {
-	return f.count, nil
+func (f *fakeVector) Backend() string { return f.backend }
+func (f *fakeVector) Ready() bool     { return f.ready }
+func (f *fakeVector) Build(context.Context) error {
+	f.builds++
+	return f.err
 }
 
 func gen(b byte) storage.Generation { var g storage.Generation; g[15] = b; return g }
 
-func TestHNSWHooks(t *testing.T) {
+// TestVectorHooks: the hnsw and chromem Loads accept what HEAD's start loaded
+// and nothing else, and their builds hydrate only the active backend.
+func TestVectorHooks(t *testing.T) {
 	ctx := context.Background()
-	truth := func(string) (int, error) { return 7, nil }
-
-	t.Run("snapshot stamps the generation after the export", func(t *testing.T) {
-		f := &fakeHNSW{}
-		h := searchindex.HNSWHooks(searchindex.HNSWConfig{Store: f, Truth: truth})
-		dir := t.TempDir() + "/hnsw"
-		if err := h.Snapshot(ctx, dir, gen(5)); err != nil {
-			t.Fatal(err)
+	hook := func(v searchindex.VectorSource, name string) storage.DerivedHooks {
+		for _, d := range searchindex.Catalog(v) {
+			if d.Index.Name == name {
+				return d.Hooks
+			}
 		}
-		if ok, err := storage.ArtifactAccepted(dir, gen(5)); err != nil || !ok {
-			t.Errorf("accepted at its own generation = %v %v", ok, err)
-		}
-		if ok, _ := storage.ArtifactAccepted(dir, gen(6)); ok {
-			t.Error("accepted at a later generation")
-		}
-	})
-	t.Run("a failed export stamps nothing and clears the old stamp", func(t *testing.T) {
-		f := &fakeHNSW{}
-		h := searchindex.HNSWHooks(searchindex.HNSWConfig{Store: f, Truth: truth})
-		dir := t.TempDir() + "/hnsw"
-		if err := h.Snapshot(ctx, dir, gen(5)); err != nil {
-			t.Fatal(err)
-		}
-		f.exportErr = database.ErrHNSWIncomplete
-		if err := h.Snapshot(ctx, dir, gen(6)); !errors.Is(err, database.ErrHNSWIncomplete) {
-			t.Fatalf("Snapshot = %v", err)
-		}
-		if ok, _ := storage.ArtifactAccepted(dir, gen(5)); ok {
-			t.Error("the old stamp survived a failed export over its content")
-		}
-	})
-	t.Run("zero generation is refused", func(t *testing.T) {
-		h := searchindex.HNSWHooks(searchindex.HNSWConfig{Store: &fakeHNSW{}, Truth: truth})
-		if err := h.Snapshot(ctx, t.TempDir(), storage.Generation{}); err == nil {
-			t.Error("stamped the zero generation")
-		}
-	})
-
-	stamped := func(t *testing.T, f *fakeHNSW) (storage.DerivedHooks, string) {
-		h := searchindex.HNSWHooks(searchindex.HNSWConfig{Store: f, Truth: truth})
-		dir := t.TempDir() + "/hnsw"
-		if err := h.Snapshot(ctx, dir, gen(5)); err != nil {
-			t.Fatal(err)
-		}
-		return h, dir
+		t.Fatalf("no index %s", name)
+		return storage.DerivedHooks{}
 	}
-	t.Run("load accepts a matching, complete, non-empty snapshot", func(t *testing.T) {
-		f := &fakeHNSW{count: 3, types: []string{"book"}}
-		h, dir := stamped(t, f)
-		if ok, err := h.Load(ctx, dir, gen(5)); err != nil || !ok {
-			t.Errorf("Load = %v %v", ok, err)
-		}
-		if f.discarded != 0 {
-			t.Error("an accepted snapshot was discarded")
-		}
-	})
-	for name, tc := range map[string]struct {
-		f   *fakeHNSW
-		cur storage.Generation
+	run := func(v searchindex.VectorSource, name string) error {
+		return searchindex.VectorBuild(name, v)(taskstest.NewFakeRun(ctx, "books.derived."+tasks.Kind(name)+".build").RC())
+	}
+	for _, tc := range []struct {
+		name         string
+		v            *fakeVector
+		hnsw, chrome bool // Load accepts
 	}{
-		"a generation mismatch":                      {&fakeHNSW{count: 3, types: []string{"book"}}, gen(6)},
-		"a snapshot pending a reconcile":             {&fakeHNSW{count: 3, reconcile: true, types: []string{"book"}}, gen(5)},
-		"an empty graph (discarded as inconsistent)": {&fakeHNSW{count: 0, types: []string{"book"}}, gen(5)},
-		"no entity type consulted":                   {&fakeHNSW{count: 3}, gen(5)},
+		{"no vector store", &fakeVector{}, true, true},
+		{"hnsw loaded from its snapshot", &fakeVector{backend: "hnsw", ready: true}, true, true},
+		{"hnsw not loaded", &fakeVector{backend: "hnsw"}, false, true},
+		{"chromem, hydrated every boot", &fakeVector{backend: "chromem"}, true, false},
 	} {
-		t.Run("load refuses "+name, func(t *testing.T) {
-			h, dir := stamped(t, tc.f)
-			if ok, err := h.Load(ctx, dir, tc.cur); err != nil || ok {
-				t.Errorf("Load = %v %v, want a clean refusal", ok, err)
+		t.Run(tc.name, func(t *testing.T) {
+			src := func() searchindex.Vector { return tc.v }
+			for name, want := range map[string]bool{"hnsw": tc.hnsw, "chromem": tc.chrome} {
+				ok, err := hook(src, name).Load(ctx, t.TempDir(), gen(1))
+				if err != nil || ok != want {
+					t.Errorf("%s Load = %t, %v; want %t", name, ok, err, want)
+				}
+				before := tc.v.builds
+				if err := run(src, name); err != nil {
+					t.Fatal(err)
+				}
+				if built := tc.v.builds > before; built != (name == tc.v.backend) {
+					t.Errorf("%s build ran Vector.Build = %t, want only on the active backend", name, built)
+				}
 			}
 		})
 	}
-	t.Run("load: no snapshot files is a refusal, not an error", func(t *testing.T) {
-		f := &fakeHNSW{importErr: database.ErrNoHNSWSnapshot}
-		h, dir := stamped(t, f)
-		if ok, err := h.Load(ctx, dir, gen(5)); err != nil || ok {
-			t.Errorf("Load = %v %v", ok, err)
+	t.Run("a failed hydrate fails the build", func(t *testing.T) {
+		boom := errors.New("cut short")
+		src := func() searchindex.Vector { return &fakeVector{backend: "hnsw", err: boom} }
+		if err := run(src, "hnsw"); !errors.Is(err, boom) {
+			t.Errorf("err = %v, want %v", err, boom)
 		}
 	})
-	t.Run("load: an import error discards and surfaces", func(t *testing.T) {
-		f := &fakeHNSW{importErr: errors.New("boom")}
-		h, dir := stamped(t, f)
-		if ok, err := h.Load(ctx, dir, gen(5)); err == nil || ok || f.discarded != 1 {
-			t.Errorf("Load = %v %v discarded=%d", ok, err, f.discarded)
+	t.Run("no server behind the source", func(t *testing.T) {
+		if ok, err := hook(nil, "hnsw").Load(ctx, t.TempDir(), gen(1)); ok || err == nil {
+			t.Errorf("Load = %t, %v; want a refusal with an error", ok, err)
 		}
-	})
-	t.Run("load: an unstamped directory is never accepted", func(t *testing.T) {
-		h := searchindex.HNSWHooks(searchindex.HNSWConfig{Store: &fakeHNSW{count: 3, types: []string{"book"}}, Truth: truth})
-		if ok, err := h.Load(ctx, t.TempDir(), gen(5)); err != nil || ok {
-			t.Errorf("Load = %v %v", ok, err)
+		if err := run(nil, "chromem"); err == nil {
+			t.Error("a build with no vector store succeeded")
 		}
 	})
 }

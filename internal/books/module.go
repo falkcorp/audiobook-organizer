@@ -49,6 +49,7 @@ import (
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/startprogress"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -185,6 +186,9 @@ type booksModule struct {
 	cfg atomic.Pointer[server.ServerConfig]
 	// srv is the server Register built.
 	srv atomic.Pointer[server.Server]
+	// bookIndex is the full-text index Register opened (derived_flip.go), nil
+	// without the engine. The engine closes it.
+	bookIndex index.Index
 	// registered counts Register calls (TestBooksDisabledInert).
 	registered atomic.Int32
 	// appConfigInstalled is set when Register bound the config Facade
@@ -246,7 +250,7 @@ func (m *booksModule) Manifest() module.Manifest {
 		// routes are the legacy manifest's Public rows).
 	}
 	// Every kind the task lists carry, under the tasks flip (task_ledger.go).
-	mf.TaskLedger = taskLedgerForManifest()
+	mf.TaskLedger = append(taskLedgerForManifest(), derivedTaskLedger()...)
 	if identityOn() {
 		// The scopes the atom table, the seed sets and the ambient list name,
 		// and books' one seed role (identity_declarations.go): declared only
@@ -391,6 +395,11 @@ func (m *booksModule) Register(r *module.Registrar) error {
 			return err
 		}
 	}
+	if derivedIndexesOn() {
+		// Books' derived indexes (derived_flip.go), before the no-storage
+		// return: P7 checks every declared index against a registration.
+		m.registerDerived(r)
+	}
 	legacy := r.Deps().Storage.Legacy
 	if legacy == (storage.LegacyRange{}) {
 		return nil
@@ -456,6 +465,11 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// The store is kept first, so Release closes it when the take or a
 	// later step refuses.
 	m.store.Store(store)
+	if derivedIndexesOn() {
+		// The memdb warmup is the derived memdb build's (derived_flip.go), not
+		// the repairs hook's.
+		store.DeferMemWarmupToBuild()
+	}
 	if m.dbPath != "" {
 		if err := store.ClaimHNSWCleanStop(m.dbPath, m.cleanStopVoid()); err != nil {
 			return fmt.Errorf("books: %w", err)
@@ -535,6 +549,16 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	}
 	if m.cloudflareHTTP != nil {
 		srvOpts = append(srvOpts, server.WithCloudflareHTTPClient(m.cloudflareHTTP))
+	}
+	if derivedIndexesOn() {
+		// The full-text index over the store, and the index stager on it
+		// (derived_flip.go); the vector store's hydrate is the derived build's.
+		idx, err := openBooksIndex(context.Background(), deps, store)
+		if err != nil {
+			return err
+		}
+		m.bookIndex = idx
+		srvOpts = append(srvOpts, server.WithDerivedBuilds())
 	}
 	identity, err := m.identityFor(deps)
 	if err != nil {

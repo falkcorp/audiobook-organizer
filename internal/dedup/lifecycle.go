@@ -14,6 +14,7 @@ package dedup
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -121,6 +122,7 @@ func (de *Engine) PostInit(ctx context.Context, c *serviceregistry.Container) er
 			lifecycleLog.Info("vector ANN store holds a stale snapshot; reconciling it against Pebble in the background instead of rebuilding")
 		} else if n, err := chromemStore.CountByType(ctx, "book"); err == nil && n > 0 {
 			alreadyPopulated = true
+			de.ann.ready.Store(true)
 			slog.Info("[dedup] vector ANN store already populated from snapshot, skipping hydration", "books", n)
 		}
 
@@ -145,12 +147,24 @@ func (de *Engine) PostInit(ctx context.Context, c *serviceregistry.Container) er
 			de.bgMu.Lock()
 			de.bgWg.Add(1)
 			de.bgMu.Unlock()
+			loaded := de.ann.begin()
 			go func() {
 				defer de.bgWg.Done()
+				defer close(loaded)
 				de.runANNReconcile(bgCtx, reconciler, completeness)
 			}()
 		case alreadyPopulated:
 			// Snapshot was loaded — nothing to hydrate.
+		case de.ann.byBuild:
+			// Books' derived hnsw or chromem build hydrates the store
+			// (BuildANN), started at the kernel's step (3a): the hydrate
+			// this branch used to start would run beside it. The store is
+			// marked incomplete now, as the hydrate below does before it
+			// starts, so no export can write an empty graph meanwhile.
+			if completeness != nil {
+				completeness.SetComplete(false)
+			}
+			lifecycleLog.Info("vector ANN store is empty; the derived-index build hydrates it from Pebble")
 		default:
 			// Hydrate asynchronously on the engine's bg-context.
 			// Add(1) under bgMu BEFORE launching so Stop can't race the
@@ -212,6 +226,12 @@ func (de *Engine) PostInit(ctx context.Context, c *serviceregistry.Container) er
 // PostInit before it starts the goroutine, DiscardForRebuild on the reconcile
 // fallback.
 func (de *Engine) runHydrate(bgCtx context.Context, completeness database.SnapshotCompleteness) {
+	_ = de.hydrate(bgCtx, completeness)
+}
+
+// hydrate is runHydrate's body, with why the run did not leave a complete
+// projection as its error (nil when it did): BuildANN fails the build with it.
+func (de *Engine) hydrate(bgCtx context.Context, completeness database.SnapshotCompleteness) error {
 	hCtx, cancel := context.WithTimeout(bgCtx, 30*time.Minute)
 	defer cancel()
 	stats, err := de.HydrateChromem(hCtx)
@@ -219,7 +239,7 @@ func (de *Engine) runHydrate(bgCtx context.Context, completeness database.Snapsh
 		slog.Warn("chromem hydrate finished with error", "err", err,
 			"books", stats.BooksHydrated, "authors", stats.AuthorsHydrated,
 			"book_rows", stats.BookRows, "author_rows", stats.AuthorRows)
-		return
+		return fmt.Errorf("dedup: hydrate the vector ANN store: %w", err)
 	}
 	// book_rows/author_rows are the numbers to diff against the ANN store's
 	// own "truth_count" import log, and HydrateChromem's accounting line
@@ -234,13 +254,17 @@ func (de *Engine) runHydrate(bgCtx context.Context, completeness database.Snapsh
 		"books", stats.BooksHydrated, "authors", stats.AuthorsHydrated,
 		"book_rows", stats.BookRows, "books_skipped", stats.BooksSkipped(),
 		"author_rows", stats.AuthorRows, "authors_skipped", stats.AuthorsSkipped())
-	if completeness != nil {
-		if reason := hydrateIncompleteReason(de, stats); reason != "" {
+	if reason := hydrateIncompleteReason(de, stats); reason != "" {
+		if completeness != nil {
 			lifecycleLog.Warn("vector ANN store stays marked incomplete; no snapshot will be exported until it is rebuilt: %s", reason)
-		} else {
-			completeness.SetComplete(true)
 		}
+		return fmt.Errorf("dedup: the vector ANN store is incomplete after the hydrate: %s", reason)
 	}
+	if completeness != nil {
+		completeness.SetComplete(true)
+	}
+	de.ann.ready.Store(true)
+	return nil
 }
 
 // hydrateIncompleteReason returns why a HydrateChromem run that returned a nil
