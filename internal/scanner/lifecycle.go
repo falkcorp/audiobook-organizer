@@ -1,5 +1,4 @@
 // file: internal/scanner/lifecycle.go
-// version: 1.0.0
 
 // PostInit method on *ScanService that the serviceregistry container
 // picks up via interface satisfaction. Wires the optional activity

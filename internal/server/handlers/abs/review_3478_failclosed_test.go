@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/review_3478_failclosed_test.go
-// version: 1.0.1
 // guid: 6a1e8c3d-4f27-4b95-b0d6-c9e2f7a3d148
-// last-edited: 2026-11-09
 
 package abs_test
 

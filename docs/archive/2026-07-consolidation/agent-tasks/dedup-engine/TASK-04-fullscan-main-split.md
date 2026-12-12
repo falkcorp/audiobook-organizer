@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-engine/TASK-04-fullscan-main-split.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a81ae58f-8713-4e4c-a498-9ebe653ba0b1 -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-04 — Parallelize FullScan main-pass Layer-1 checks while keeping Layer-2 embedding batching serial (CONC-4)
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-099-fail-warn-ci-when-the-rc-ordinal-for-a-version-h.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 60c1333c-9bec-4933-b62d-ba33672b1ebd -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-099 — Fail/warn CI when the RC ordinal for a version hits 10 (TODO.md L8044)
 

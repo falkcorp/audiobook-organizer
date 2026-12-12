@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server-handlers/TASK-156-phase-7-socket-io-for-absorb-deprioritized-by-th.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: a86e465a-fab7-4bff-99ee-dcc434e742ca -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-156 — Phase 7 — socket.io for Absorb (deprioritized by the item's own text; still unbuilt) (ABS-SYNC-Phase7)
 

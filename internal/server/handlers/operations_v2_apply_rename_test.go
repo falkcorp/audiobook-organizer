@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations_v2_apply_rename_test.go
-// version: 1.0.0
 // guid: 5e81c2d7-3b46-4f90-a1d8-72c6f0e93b15
-// last-edited: 2026-12-04
 
 // The generic v2 routes start an apply (metadata.batch-apply-cached, and
 // metadata.apply-when-scanned of an apply kind) on a caller's behalf. Whether

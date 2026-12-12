@@ -1,7 +1,5 @@
 // file: web/src/utils/__tests__/apiFetch.test.ts
-// version: 1.0.0
 // guid: 5b8d4e21-6c39-47af-9d0e-1a3f7c2b8e45
-// last-edited: 2026-08-11
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { apiFetch, ApiTimeoutError, isAbortError } from '../apiFetch';

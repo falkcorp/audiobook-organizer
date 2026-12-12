@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps_jobs_capabilities.go
-// version: 0.1.0
 // guid: c41f8e63-a9d2-4b7e-8f05-6e2b9d1a3c78
-// last-edited: 2026-11-20
 
 package maintenance
 

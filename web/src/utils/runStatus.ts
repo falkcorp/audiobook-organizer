@@ -1,7 +1,5 @@
 // file: web/src/utils/runStatus.ts
-// version: 1.0.0
 // guid: 6f1d2c84-93b7-4a5e-b0c8-2e7d4a9f1b36
-// last-edited: 2026-12-06
 
 // The SPA's run-status vocabulary and what each status means, now that every run
 // comes from core's task routes (F5-18 step 6). The SPA still speaks the legacy

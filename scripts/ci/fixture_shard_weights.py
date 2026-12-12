@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/fixture_shard_weights.py
-# version: 1.0.0
 # guid: 0137f1ac-12f5-4d15-b785-2c5973073dda
-# last-edited: 2026-10-30
 """Recalibrate the fixture-shard weights from measured CI times.
 
 `scripts/ci/fixture_test_packages.py --run` (make test-fixtures) reports how long

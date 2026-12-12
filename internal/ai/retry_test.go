@@ -1,7 +1,5 @@
 // file: internal/ai/retry_test.go
-// version: 1.3.0
 // guid: c3d4e5f6-a7b8-9012-cdef-234567890123
-// last-edited: 2026-09-09
 
 package ai
 

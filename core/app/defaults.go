@@ -1,7 +1,5 @@
 // file: core/app/defaults.go
-// version: 1.2.1
 // guid: 2d0f6c4e-8b1a-4e57-9f3c-6a2b7d9e1c40
-// last-edited: 2026-11-08
 
 package app
 

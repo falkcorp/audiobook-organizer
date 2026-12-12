@@ -1,7 +1,5 @@
 // file: core/backup/journal/component.go
-// version: 1.4.0
 // guid: c3d9f6a0-71e4-4a52-8b0d-6f2e91a4c7b5
-// last-edited: 2026-11-19
 
 package journal
 

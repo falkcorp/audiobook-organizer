@@ -1,7 +1,5 @@
 // file: internal/books/store/chapter_provenance_test.go
-// version: 1.0.0
 // guid: 8d52f1a6-9c03-4e7b-a4d8-1f6b3e07c92a
-// last-edited: 2026-12-03
 
 package store
 

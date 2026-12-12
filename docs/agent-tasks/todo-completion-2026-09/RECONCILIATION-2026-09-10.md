@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/RECONCILIATION-2026-09-10.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4c9b1e7d-8a2f-4d63-b5e0-1f7c3a9d6b25 -->
-<!-- last-edited: 2026-09-10 -->
 
 # Reconciliation ledger — 2026-09-10
 

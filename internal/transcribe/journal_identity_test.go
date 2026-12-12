@@ -1,7 +1,5 @@
 // file: internal/transcribe/journal_identity_test.go
-// version: 1.4.0
 // guid: 5b0f3f64-3a51-4f3e-9d0e-6c1f6f2a8e17
-// last-edited: 2026-11-18
 
 package transcribe
 

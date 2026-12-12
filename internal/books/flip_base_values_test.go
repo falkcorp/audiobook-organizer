@@ -1,7 +1,5 @@
 // file: internal/books/flip_base_values_test.go
-// version: 1.0.0
 // guid: 0b6d4e92-7a13-4c58-b9e0-3f81c5a2d746
-// last-edited: 2026-11-20
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/importer/import_library_state_test.go
-// version: 1.0.0
 // guid: 5b0d7e14-3a8c-4c92-b1f6-9e2a40c7d813
-// last-edited: 2026-12-02
 
 package importer
 

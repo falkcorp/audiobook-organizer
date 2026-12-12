@@ -1,7 +1,5 @@
 # file: scripts/tests/test_abs_capture_fixtures.py
-# version: 1.0.1
 # guid: 9c766f9e-15e7-40d9-88b0-3c823780f6f5
-# last-edited: 2026-10-20
 """Tests for the request-header capture in scripts/abs_capture_fixtures.py (TASK-009).
 
 Fixtures are committed to a public repo. After login the harness's session carries

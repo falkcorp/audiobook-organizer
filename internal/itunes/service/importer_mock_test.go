@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer_mock_test.go
-// version: 1.3.1
 // guid: e7f1a2b3-4c5d-6e7f-8a9b-0c1d2e3f4a5b
-// last-edited: 2026-11-09
 
 package itunesservice
 

@@ -1,7 +1,5 @@
 // file: core/auth/loglimit_test.go
-// version: 1.0.0
 // guid: 0148ff5b-8c97-4f5a-aa33-ecc5defb8ea1
-// last-edited: 2026-11-11
 
 package auth
 

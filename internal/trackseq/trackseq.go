@@ -1,7 +1,5 @@
 // file: internal/trackseq/trackseq.go
-// version: 1.0.0
 // guid: 8b52d1a0-47f3-4e69-9c81-2a0d6f35e714
-// last-edited: 2026-08-24
 
 // Package trackseq answers one question: what sequence number does this
 // audiobook filename carry?

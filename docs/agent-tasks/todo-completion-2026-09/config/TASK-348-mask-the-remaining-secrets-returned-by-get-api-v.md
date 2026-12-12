@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/config/TASK-348-mask-the-remaining-secrets-returned-by-get-api-v.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0d2e02c2-3cb5-51ed-9b77-edc0c43451a4 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-348 — Mask the remaining secrets returned by `GET /api/v1/config` (TODO.md:3344)
 

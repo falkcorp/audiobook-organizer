@@ -1,20 +1,5 @@
 <!-- file: TODO.md -->
-<!-- version: 10.78.70 -->
-<!-- version: 10.78.57 -->
-<!-- version: 10.78.56 -->
-<!-- version: 10.78.49 -->
-<!-- version: 10.78.31 -->
-<!-- version: 10.78.32 -->
-<!-- version: 10.78.30 -->
-<!-- version: 10.78.29 -->
-<!-- version: 10.78.24 -->
-<!-- version: 10.78.23 -->
-<!-- version: 10.78.24 -->
-<!-- version: 10.78.23 -->
-<!-- version: 10.78.25 -->
-<!-- version: 10.78.22 -->
 <!-- guid: 8e7d5d79-394f-4c91-9c7c-fc4a3a4e84d2 -->
-<!-- last-edited: 2026-12-06 -->
 
 # Project TODO — live items only
 

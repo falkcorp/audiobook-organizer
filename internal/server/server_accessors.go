@@ -1,7 +1,5 @@
 // file: internal/server/server_accessors.go
-// version: 1.1.0
 // guid: 503fedeb-56f2-4a8e-812d-484a6413d88b
-// last-edited: 2026-05-10
 
 package server
 

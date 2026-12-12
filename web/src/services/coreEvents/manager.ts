@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/manager.ts
-// version: 0.1.0
 // guid: 75d43e62-9a25-443d-b433-db8a3540088e
-// last-edited: 2026-11-19
 
 // The topic-subscription API over the core event stream (05-realtime 4.8).
 //

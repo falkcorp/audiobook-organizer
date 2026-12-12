@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/theme/boot.test.ts
-// version: 0.1.0
 // guid: 7d2c4e91-0b38-4a65-9f17-c3a8e5b06d42
-// last-edited: 2026-11-22
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MODE_ATTRIBUTE, themeBootScript } from './boot';

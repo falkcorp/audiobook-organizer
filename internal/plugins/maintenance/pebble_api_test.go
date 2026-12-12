@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/pebble_api_test.go
-// version: 1.0.0
 // guid: ee03510c-c5ed-4c3c-935b-fb83303e177e
-// last-edited: 2026-12-07
 
 package maintenance
 

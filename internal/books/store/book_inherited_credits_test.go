@@ -1,7 +1,5 @@
 // file: internal/books/store/book_inherited_credits_test.go
-// version: 1.0.0
 // guid: 8d3f6b21-7c94-4e5a-b0d8-2a6c1f9e4b73
-// last-edited: 2026-12-04
 
 package store
 

@@ -1,7 +1,5 @@
 // file: core/log/logtest/journal_test.go
-// version: 1.0.2
 // guid: c4e9a7d2-6f18-4b53-8e0a-2d5b7c9f1e64
-// last-edited: 2026-11-18
 
 package logtest
 

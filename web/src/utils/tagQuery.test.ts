@@ -1,7 +1,5 @@
 // file: web/src/utils/tagQuery.test.ts
-// version: 1.2.1
 // guid: 7a3c9e1f-4b6d-4e82-9f05-1d8b3e6a2c97
-// last-edited: 2026-10-26
 
 import { describe, expect, it } from 'vitest';
 import { appendTagTerm, removeTagTerm, tagTerm, tagTermValues } from './tagQuery';

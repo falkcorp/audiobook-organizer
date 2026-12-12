@@ -1,7 +1,5 @@
 // file: web/src/components/layout/OperationsIndicator.grouping.test.tsx
-// version: 1.2.2
 // guid: 2a6e94b1-7d38-4c05-9f61-0b3e5c8a72d4
-// last-edited: 2026-12-12
 
 // The bell shows GROUPED rows and counts UNGROUPED operations.
 //

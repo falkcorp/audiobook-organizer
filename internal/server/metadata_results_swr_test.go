@@ -1,7 +1,5 @@
 // file: internal/server/metadata_results_swr_test.go
-// version: 1.0.3
 // guid: 3ca5f9d1-807b-42e6-95af-1d60428c7bf3
-// last-edited: 2026-11-09
 
 package server
 

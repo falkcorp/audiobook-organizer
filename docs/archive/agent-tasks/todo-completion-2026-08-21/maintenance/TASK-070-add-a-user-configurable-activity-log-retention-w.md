@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/maintenance/TASK-070-add-a-user-configurable-activity-log-retention-w.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 96cf2297-b655-4dd1-92db-bd66f345bc06 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-070 — Add a user-configurable activity-log retention window (default 7 days, 0=never) (TODO.md L3488)
 

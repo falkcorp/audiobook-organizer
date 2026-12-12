@@ -1,7 +1,5 @@
 // file: web/src/components/settings/MaintenanceSettingsSection.tsx
-// version: 1.0.2
 // guid: d4e5f6a7-b8c9-0123-defa-234567890123
-// last-edited: 2026-08-19
 
 import {
   Box,

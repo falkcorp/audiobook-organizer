@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/prune_pin_test.go
-// version: 1.1.1
 // guid: 7c3f9a52-1e84-4d60-b2a7-9d5e0c8f4a31
-// last-edited: 2026-12-12
 
 package metadatahandler_test
 

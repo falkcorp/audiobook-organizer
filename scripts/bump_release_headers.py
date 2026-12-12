@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/bump_release_headers.py
-# version: 1.0.0
 # guid: 6f0d2b8e-3c71-4a95-b2e4-8d1f7a5c9e03
-# last-edited: 2026-12-08
 """Bump file-header versions once per production release.
 
 File headers (file/version/guid/last-edited) are NOT bumped in normal PRs: a

@@ -1,7 +1,5 @@
 // file: core/auth/admin_accounts.go
-// version: 0.1.0
 // guid: af9d507f-d904-4446-98be-9cea63169b5f
-// last-edited: 2026-11-22
 
 package auth
 

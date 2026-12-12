@@ -1,7 +1,5 @@
 // file: internal/versions/rename_noreplace_linux.go
-// version: 1.0.0
 // guid: 2b8e6c14-9d37-4a52-8f0e-6a1d4c7b3e95
-// last-edited: 2026-10-28
 
 //go:build linux
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/retired_mock_store_test.go
-// version: 1.0.1
 // guid: 7b3e1f84-52a9-4d06-8c71-e94a0d2b6f35
-// last-edited: 2026-11-09
 
 package scanner
 

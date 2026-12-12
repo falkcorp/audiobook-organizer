@@ -1,7 +1,5 @@
 // file: internal/merge/warning_test.go
-// version: 1.0.0
 // guid: 7d2a94e1-0b36-4c58-9f1d-a83e5c60b472
-// last-edited: 2026-10-30
 
 package merge
 

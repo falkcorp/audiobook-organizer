@@ -1,7 +1,5 @@
 // file: internal/fileops/rollback_failure_test.go
-// version: 1.0.0
 // guid: c81f5a30-7d64-4e2b-96a1-40b7c5e93d18
-// last-edited: 2026-08-11
 
 package fileops
 

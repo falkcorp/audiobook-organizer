@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/stores_fixer.go
-// version: 1.1.0
 // guid: 3b8f1d27-6a4e-4c95-8d02-5e7a9c1b4f68
-// last-edited: 2026-11-12
 
 package maintenance
 

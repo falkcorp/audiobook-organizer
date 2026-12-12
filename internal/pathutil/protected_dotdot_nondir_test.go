@@ -1,7 +1,5 @@
 // file: internal/pathutil/protected_dotdot_nondir_test.go
-// version: 1.0.0
 // guid: 7d5b4c1e-92a0-4f63-8e1b-3c6a0f9d2b48
-// last-edited: 2026-11-29
 
 package pathutil
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_clone_rollback_failures_test.go
-// version: 1.3.2
 // guid: b07ff01f-6cf6-482c-a79d-2b4cbad437be
-// last-edited: 2026-12-07
 
 package maintenance
 

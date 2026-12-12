@@ -1,7 +1,5 @@
 // file: core/library/transfer_test.go
-// version: 1.0.2
 // guid: 1af0cfd3-c7e3-42bb-a439-7db2ac8dc820
-// last-edited: 2026-11-11
 
 package library
 

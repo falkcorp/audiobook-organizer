@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/maintenance/TASK-356-decide-how-to-merge-the-duplicate-author-rows-al.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 72184631-53be-554a-becf-821b107b0c36 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-356 — Decide how to merge the duplicate author rows already present, and whether book `AuthorID`s pointing (TODO.md:4630)
 

@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-05-store-getter-fidelity-unification.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9feb8526-a9ba-4e3d-8368-aa1ccef47499 -->
-<!-- last-edited: 2026-07-05 -->
 
 # Design Spec — `database.Store` getter fidelity unification (STOREFID)
 

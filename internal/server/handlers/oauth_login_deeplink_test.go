@@ -1,7 +1,5 @@
 // file: internal/server/handlers/oauth_login_deeplink_test.go
-// version: 1.0.2
 // guid: 5e04b7c2-1a68-4d39-b0f5-93c7e2016d84
-// last-edited: 2026-11-11
 
 package handlers
 

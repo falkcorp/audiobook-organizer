@@ -1,7 +1,5 @@
 <!-- file: docs/PHASE2-QUICK-START.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 636059e7-8743-4123-b351-2575a7e938d7 -->
-<!-- last-edited: 2026-02-04 -->
 
 # Phase 2 Handler Refactoring - Quick Start Guide
 

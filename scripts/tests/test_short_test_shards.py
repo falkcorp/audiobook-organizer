@@ -1,7 +1,5 @@
 # file: scripts/tests/test_short_test_shards.py
-# version: 1.4.1
 # guid: e4a7c1b9-58d2-4f36-a0c3-2d9b6f8e1a74
-# last-edited: 2026-12-12
 """Tests for scripts/ci/short_test_shards.py: plan completeness, determinism, merge.
 
 The shard plan is what decides whether a test gates a PR at all: a name that

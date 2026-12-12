@@ -1,7 +1,5 @@
 // file: core/kernel/logconfig.go
-// version: 0.1.0
 // guid: 7c41d0b9-2e65-4a83-b1f7-9d3a5e0c6b24
-// last-edited: 2026-11-21
 
 package kernel
 

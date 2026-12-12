@@ -1,7 +1,5 @@
 <!-- file: docs/security/audit-2026-05-03/reviews/code-review.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2f8e6b9c-4d1a-4e8f-9b2c-7a3f5d6e8c9d -->
-<!-- last-edited: 2026-05-03 -->
 
 # Code Review: Security Audit Documentation (PR #687)
 

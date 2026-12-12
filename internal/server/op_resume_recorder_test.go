@@ -1,7 +1,5 @@
 // file: internal/server/op_resume_recorder_test.go
-// version: 1.0.0
 // guid: 853b9efd-030c-4304-8ee8-b08403f21f79
-// last-edited: 2026-09-11
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/organizer/path_containment_boundary_test.go
-// version: 1.0.2
 // guid: c83e5a17-2b9f-4c64-8d01-f5a7e3b92c46
-// last-edited: 2026-12-12
 
 package organizer
 

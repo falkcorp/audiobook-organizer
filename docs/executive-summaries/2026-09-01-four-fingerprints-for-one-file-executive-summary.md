@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-01-four-fingerprints-for-one-file-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8f1c4a72-6e93-4d18-b0a5-2c7d9e41f306 -->
-<!-- last-edited: 2026-09-01 -->
 
 # Four different fingerprints for the same file
 

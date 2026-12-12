@@ -1,7 +1,5 @@
 // file: internal/metadata/cover_name_test.go
-// version: 1.0.0
 // guid: aa2d3d21-1e19-44a1-9bba-3557328a5caf
-// last-edited: 2026-09-12
 
 package metadata
 

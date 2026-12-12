@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/gates_test.go
-// version: 1.0.2
 // guid: d8a24c71-5e30-4b96-a1f7-0c93e6b2d845
-// last-edited: 2026-11-19
 
 package m6_test
 

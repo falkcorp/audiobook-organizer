@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/integrity_check.go
-// version: 1.6.3
 // guid: 7f4a2b3c-9d1e-4f6a-8b5c-2e0d1f3a4b5c
-// last-edited: 2026-12-07
 
 package maintenance
 

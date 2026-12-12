@@ -1,7 +1,5 @@
 // file: core/integrations/notify/harness_test.go
-// version: 1.0.1
 // guid: 0f6b7a2e-91c4-4d38-b5a7-3e8d12c64f90
-// last-edited: 2026-11-19
 
 package notify_test
 

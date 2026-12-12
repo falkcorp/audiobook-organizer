@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_reconcile_test.go
-// version: 1.0.3
 // guid: 7ffad9f5-a4f3-49fd-b4ee-3f8b2d043e26
-// last-edited: 2026-11-09
 
 package store_test
 

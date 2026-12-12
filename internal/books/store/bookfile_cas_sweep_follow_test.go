@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_cas_sweep_follow_test.go
-// version: 1.1.4
 // guid: 3c8e1b52-94d7-4a6f-b0e1-7d2a5c9f4e18
-// last-edited: 2026-12-12
 
 package store
 

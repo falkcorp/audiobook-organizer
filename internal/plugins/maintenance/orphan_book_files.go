@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/orphan_book_files.go
-// version: 2.4.4
 // guid: 9d2c4f6a-8e1b-4c5d-9a7b-3e5f1a2c4b6d
-// last-edited: 2026-12-07
 
 package maintenance
 

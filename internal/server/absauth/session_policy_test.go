@@ -1,7 +1,5 @@
 // file: internal/server/absauth/session_policy_test.go
-// version: 1.1.0
 // guid: cfab5f5b-f80e-4161-8910-bcc11673a1ae
-// last-edited: 2026-10-19
 
 package absauth
 

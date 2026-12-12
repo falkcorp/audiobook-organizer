@@ -1,7 +1,5 @@
 // file: core/outbox/schema.go
-// version: 1.0.0
 // guid: 8c0c0ae0-1a6a-45d2-9c60-3f3f64a2a7a9
-// last-edited: 2026-11-12
 
 package outbox
 

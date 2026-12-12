@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/database/TASK-363-author-file-safety-purge-empty-authors-safety-th.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a168f3bd-982a-55e1-a49b-e19b2299b7b4 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-363 — AUTHOR-FILE-SAFETY: `purge-empty-authors`' "safety that matters" is itself a filtered display counte (TODO.md:5282)
 

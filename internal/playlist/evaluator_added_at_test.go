@@ -1,7 +1,5 @@
 // file: internal/playlist/evaluator_added_at_test.go
-// version: 1.0.0
 // guid: 7b0d3e58-9c21-4a6f-8e14-2f5a6c90d713
-// last-edited: 2026-12-02
 
 package playlist
 

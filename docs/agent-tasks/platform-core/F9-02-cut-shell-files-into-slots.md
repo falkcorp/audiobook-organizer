@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F9-02-cut-shell-files-into-slots.md -->
-<!-- version: 1.1.7 -->
 <!-- guid: b8dc84ce-aaac-40d9-a6cf-4b8ab601ecf3 -->
-<!-- last-edited: 2026-12-12 -->
 
 # F9-02 — Cut the audiobook imports out of the shell-classified layout files into books slots under web/src/modules/books/ and move the layout into core/web, dark
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata_cache_outside_view_test.go
-// version: 1.0.0
 // guid: 2f6d8a14-b3c7-4e51-9a08-d4c1e7b52f63
-// last-edited: 2026-11-29
 
 package handlers
 

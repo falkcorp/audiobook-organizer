@@ -1,7 +1,5 @@
 // file: internal/dedup/unified/compose.go
-// version: 1.1.0
 // guid: 73a952d9-e850-493a-ae72-a7eb16b0e168
-// last-edited: 2026-10-11
 
 package unified
 

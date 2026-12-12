@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/check_task_briefs.py
-# version: 1.1.2
 # guid: 93f31e1f-3605-4f23-902b-2b8cf08b8c2d
-# last-edited: 2026-12-12
 
 """Check and regenerate the dependency graph of the holistic-roadmap task briefs.
 

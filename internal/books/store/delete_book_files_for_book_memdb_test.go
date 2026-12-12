@@ -1,7 +1,5 @@
 // file: internal/books/store/delete_book_files_for_book_memdb_test.go
-// version: 1.0.3
 // guid: 2b81f6d4-9e07-4a53-b2c9-e15a08d47f36
-// last-edited: 2026-11-09
 
 package store
 

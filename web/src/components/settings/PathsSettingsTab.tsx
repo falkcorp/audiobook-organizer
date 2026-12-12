@@ -1,7 +1,5 @@
 // file: web/src/components/settings/PathsSettingsTab.tsx
-// version: 1.5.0
 // guid: 8c9d7e6f-5a4b-3c2d-1e0f-9a8b7c6d5e4f
-// last-edited: 2026-10-19
 
 import { Dispatch, SetStateAction } from 'react';
 import {

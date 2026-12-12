@@ -1,7 +1,5 @@
 // file: web/src/stores/useReviewStore.test.ts
-// version: 1.3.1
 // guid: 8d1f6b93-4a27-4c50-9e83-2b7c5d0a6f14
-// last-edited: 2026-10-18
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useReviewStore } from './useReviewStore';

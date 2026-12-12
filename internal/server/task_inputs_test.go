@@ -1,7 +1,5 @@
 // file: internal/server/task_inputs_test.go
-// version: 0.1.1
 // guid: eb6c714b-30a6-4732-b2cc-903d60950801
-// last-edited: 2026-12-06
 
 package server
 

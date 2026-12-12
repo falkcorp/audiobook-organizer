@@ -1,7 +1,5 @@
 // file: core/kernel/events_test.go
-// version: 1.0.0
 // guid: b74915ac-bb38-4b1a-bec8-368ff1365993
-// last-edited: 2026-11-10
 
 package kernel
 

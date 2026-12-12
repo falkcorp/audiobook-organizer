@@ -1,7 +1,5 @@
 // file: internal/aidispatch/errors.go
-// version: 1.1.0
 // guid: 5db963f7-aa57-4c7b-8ccf-3c7b1f34b8fb
-// last-edited: 2026-09-19
 
 package aidispatch
 

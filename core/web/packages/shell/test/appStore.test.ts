@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/appStore.test.ts
-// version: 0.1.0
 // guid: 9ec04d42-fa19-4af6-8bb0-554366b2b65d
-// last-edited: 2026-11-22
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useAppStore } from '../src/providers/appStore';

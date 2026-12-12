@@ -1,7 +1,5 @@
 // file: internal/server/usermerge_on_core.go
-// version: 1.0.0
 // guid: f7eb2cde-f36e-4170-8389-b4768a39adde
-// last-edited: 2026-12-07
 
 package server
 

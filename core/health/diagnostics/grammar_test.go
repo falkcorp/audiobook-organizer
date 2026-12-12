@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/grammar_test.go
-// version: 1.0.0
 // guid: 4c9e2a17-0d5b-4f38-b6a1-7e8d3f2c5091
-// last-edited: 2026-11-13
 
 package diagnostics
 

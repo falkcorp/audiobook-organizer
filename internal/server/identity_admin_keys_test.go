@@ -1,7 +1,5 @@
 // file: internal/server/identity_admin_keys_test.go
-// version: 0.1.0
 // guid: 9e4a2c75-1d38-4f60-b7a3-6c0d8e5f2a19
-// last-edited: 2026-11-21
 
 package server
 

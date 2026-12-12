@@ -1,7 +1,5 @@
 <!-- file: docs/reference/ui-deep-links.md -->
-<!-- version: 2.7.0 -->
 <!-- guid: B610EF08-9346-47FD-AAA3-C65958E0127C -->
-<!-- last-edited: 2026-11-18 -->
 
 # UI deep links
 

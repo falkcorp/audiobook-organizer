@@ -1,7 +1,5 @@
 // file: core/storage/offline_test.go
-// version: 1.0.2
 // guid: 4c1e8a37-2b9d-4f05-a6e3-91d7b05c2f48
-// last-edited: 2026-11-09
 
 package storage
 

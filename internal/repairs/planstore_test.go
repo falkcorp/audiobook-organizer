@@ -1,7 +1,5 @@
 // file: internal/repairs/planstore_test.go
-// version: 1.3.2
 // guid: 3f9c1b7a-6d42-4e08-b5a1-7c20e4d9f813
-// last-edited: 2026-12-12
 
 package repairs
 

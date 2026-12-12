@@ -1,7 +1,5 @@
 // file: core/library/perms.go
-// version: 1.1.0
 // guid: a2b3c4d5-e6f7-8901-ab23-cd45ef678901
-// last-edited: 2026-11-19
 
 package library
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F8-04b-f8-flip-updater-wired.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 121f0c43-87cd-4e5d-9859-ab5dba749968 -->
-<!-- last-edited: 2026-11-20 -->
 
 # F8-04b — F8 flip, part b, one PR: the core updater wired (app.Options.Updater, routes, found-notification), /api/v1/update/* deleted, the SPA on /api/core/v1/updater*, internal/updater reduced to the options constructor
 

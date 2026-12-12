@@ -1,7 +1,5 @@
 // file: internal/books/store/series_membership.go
-// version: 1.2.1
 // guid: 5d0f3b8e-2a71-4c96-b4e3-8f1a6c29d7b0
-// last-edited: 2026-11-09
 
 package store
 

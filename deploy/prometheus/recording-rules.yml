@@ -1,7 +1,5 @@
 # file: deploy/prometheus/recording-rules.yml
-# version: 1.0.0
 # guid: 6e1b9d34-0f7a-4c82-b5a3-d28c4f9e7a10
-# last-edited: 2026-10-10
 #
 # TEMPLATE / SNIPPET -- Prometheus recording rules for audiobook-organizer.
 # Like alert-rules.yml this is not evaluated by this repo; load it as a rule

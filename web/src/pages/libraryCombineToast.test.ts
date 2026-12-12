@@ -1,7 +1,5 @@
 // file: web/src/pages/libraryCombineToast.test.ts
-// version: 1.5.0
 // guid: c0c7ee3f-0536-48da-951a-b0bfa6e93857
-// last-edited: 2026-10-26
 
 import { describe, it, expect } from 'vitest';
 import { ApiError } from '../services/api';

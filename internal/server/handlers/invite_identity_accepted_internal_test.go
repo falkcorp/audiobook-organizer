@@ -1,7 +1,5 @@
 // file: internal/server/handlers/invite_identity_accepted_internal_test.go
-// version: 0.1.0
 // guid: 5e0a7c13-9d48-4b62-a1f5-c2d87e3b6094
-// last-edited: 2026-11-22
 
 package handlers
 

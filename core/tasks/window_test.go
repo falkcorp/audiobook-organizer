@@ -1,7 +1,5 @@
 // file: core/tasks/window_test.go
-// version: 1.0.2
 // guid: 5d83459b-b9ee-450d-91e9-94da56e2134e
-// last-edited: 2026-12-12
 
 package tasks_test
 

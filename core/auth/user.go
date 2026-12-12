@@ -1,7 +1,5 @@
 // file: core/auth/user.go
-// version: 1.0.1
 // guid: a48fa1df-d1f3-442b-b579-d64c6afa13b2
-// last-edited: 2026-12-12
 
 // Package auth holds core's identity model. This file set is the leaf part
 // that lands in release R1 with httpapi (05-authn §3, "Landing"): UserID,

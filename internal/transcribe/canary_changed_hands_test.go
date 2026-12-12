@@ -1,7 +1,5 @@
 // file: internal/transcribe/canary_changed_hands_test.go
-// version: 1.0.5
 // guid: 5d0c7e2a-83b1-4f6e-9a47-2c1e6b0d8f35
-// last-edited: 2026-11-04
 
 package transcribe
 

@@ -1,7 +1,5 @@
 // file: internal/transcribe/classify_corpus_test.go
-// version: 1.0.0
 // guid: c9a4e7f1-30b8-4d62-8e15-7a6f2b904c38
-// last-edited: 2026-08-07
 
 package transcribe
 

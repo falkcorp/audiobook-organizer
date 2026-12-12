@@ -1,7 +1,5 @@
 // file: pkg/ops/opstest/fakes.go
-// version: 1.2.1
 // guid: 5e2a9c71-4d08-4f3b-8a6e-1b9d7c3f2a54
-// last-edited: 2026-11-09
 
 package opstest
 

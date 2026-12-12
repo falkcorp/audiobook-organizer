@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/org-migration/update-workflow-refs.py
-# version: 1.0.2
 # guid: 508d12b1-30df-41a5-ae8b-b03dca681dbe
-# last-edited: 2026-10-20
 
 """
 Phase 4: Update all cross-repo jdfalk/ → falkcorp/ references.

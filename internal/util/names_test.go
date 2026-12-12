@@ -1,7 +1,5 @@
 // file: internal/util/names_test.go
-// version: 1.1.1
 // guid: 6c05f39a-71b4-4e28-9d1a-3f8b0c27e5d6
-// last-edited: 2026-10-27
 
 package util_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/transcription-matching/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 83a4b50c-7192-44b5-9c61-3c4d5e6f7081 -->
-<!-- last-edited: 2026-06-28 -->
 
 # Orchestration — transcription-matching workstream
 

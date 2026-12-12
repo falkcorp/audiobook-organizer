@@ -1,7 +1,5 @@
 # file: internal/arch/core_key_names_allow.txt
-# version: 1.0.0
 # guid: 855103aa-fafc-4d20-858b-4d71f2d72c24
-# last-edited: 2026-11-05
 #
 # The one reviewed allowlist of TestCoreHoldsNoAppKeyNames (03 R1(c)):
 # string literals a non-test core/ file may carry although the match rule

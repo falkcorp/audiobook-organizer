@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/system-docs/TASK-01-outline-index.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a4152637-8394-4a2b-9063-98b920314283 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-01 — System docs index + outline
 

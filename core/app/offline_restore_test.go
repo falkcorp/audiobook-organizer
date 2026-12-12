@@ -1,7 +1,5 @@
 // file: core/app/offline_restore_test.go
-// version: 1.0.0
 // guid: c27e9a40-6b15-4e83-9d0a-4f1b8e3a7c62
-// last-edited: 2026-11-12
 
 package app
 

@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/kinds.go
-// version: 1.5.1
 // guid: a3972df8-a6a8-49ee-b157-c35c462e3c8d
-// last-edited: 2026-11-19
 
 package jobs
 

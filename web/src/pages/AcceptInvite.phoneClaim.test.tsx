@@ -1,7 +1,5 @@
 // file: web/src/pages/AcceptInvite.phoneClaim.test.tsx
-// version: 0.1.0
 // guid: c8530fec-e9f0-4fa3-8269-9c9e3fa62594
-// last-edited: 2026-11-22
 
 // The guest phone-key claim on /invite (F4-08 B10s contract): after core's accept succeeds the page
 // POSTs /api/v1/auth/phone-key/claim once, same origin, with credentials, no body and no query. The

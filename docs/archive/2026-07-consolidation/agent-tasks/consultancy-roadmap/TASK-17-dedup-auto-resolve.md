@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-17-dedup-auto-resolve.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 34655e2f-96ff-4c4d-b888-3479ba4b8eb4 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-17 — `dedup.auto-resolve` confidence-tiered op (dry-run, sampling audit, reversible)
 

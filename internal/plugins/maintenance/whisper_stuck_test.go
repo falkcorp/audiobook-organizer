@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/whisper_stuck_test.go
-// version: 1.1.2
 // guid: 7b0e3d52-41c8-4f6a-9d2b-e85a1c4f7390
-// last-edited: 2026-12-12
 
 package maintenance
 

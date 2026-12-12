@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/RetiredVersionsPanel.tsx
-// version: 1.1.1
 // guid: 6bf6e70d-098a-4a16-b274-4894ef465062
-// last-edited: 2026-11-07
 
 import { Fragment, useEffect, useState } from 'react';
 import {

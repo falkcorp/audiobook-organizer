@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-04-write-back-rename-needs-organize-executive-summary.md -->
-<!-- version: 0.3.0 -->
 <!-- guid: 8a4d6e21-5c93-4b07-b1f8-3e72d09c5a46 -->
-<!-- last-edited: 2026-12-04 -->
 
 # Saving or applying book information no longer lets a limited user move or rename files
 

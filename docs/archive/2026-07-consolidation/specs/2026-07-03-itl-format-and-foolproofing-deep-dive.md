@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-03-itl-format-and-foolproofing-deep-dive.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9e5d7c3b-2a4f-4d8e-b1c6-7f0a9b8c2d3e -->
-<!-- last-edited: 2026-07-03 -->
 
 # .itl Format & Writeback Foolproofing — Full Deep Dive (2026-07-03)
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ux-small-items/TASK-01-ratings-closeout.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5362bb0c-a8a8-4da5-af49-bfa153325d56 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-01 — Verify RATE-5 shipped; fix the stale User Ratings TODO header (RATINGS-CLOSEOUT)
 

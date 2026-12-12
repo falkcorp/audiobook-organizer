@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-03-itl-identity-and-external-truth-hardening.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6c2e8f4a-1b7d-4e9c-a3f5-8d0b1c2e3f4a -->
-<!-- last-edited: 2026-07-03 -->
 
 # SPEC 3: iTunes Library Identity & External-Truth Hardening
 

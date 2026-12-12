@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-344-dedup-mergebooks-hard-delete-path-has-no-audio-r.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0057e51f-dba5-5526-aa0d-771cf5db52fe -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-344 — `dedup.MergeBooks` hard-delete path has no audio-route guard (TODO.md:2304)
 

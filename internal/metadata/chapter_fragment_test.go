@@ -1,7 +1,5 @@
 // file: internal/metadata/chapter_fragment_test.go
-// version: 1.4.0
 // guid: 3a9c0e21-6f48-4b7d-95a2-1c8f0d4e7b52
-// last-edited: 2026-10-01
 
 package metadata
 

@@ -1,7 +1,5 @@
 // file: internal/server/identity_gin_adapters_test.go
-// version: 0.1.0
 // guid: 0c4f7d92-6b1a-4e38-9d05-a2e8b7c3f614
-// last-edited: 2026-11-21
 
 package server
 

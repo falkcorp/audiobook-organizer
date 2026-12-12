@@ -1,7 +1,5 @@
 // file: internal/books/store/settings.go
-// version: 1.6.7
 // guid: 8a7b6c5d-4e3f-2a1b-0c9d-8e7f6a5b4c3d
-// last-edited: 2026-12-12
 
 package store
 

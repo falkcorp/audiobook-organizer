@@ -1,7 +1,5 @@
 // file: internal/organizer/preview.go
-// version: 1.5.3
 // guid: f1a2b3c4-d5e6-7890-abcd-ef1234567890
-// last-edited: 2026-11-18
 
 package organizer
 

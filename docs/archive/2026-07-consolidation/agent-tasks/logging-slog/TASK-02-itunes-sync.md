@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/logging-slog/TASK-02-itunes-sync.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2dac907b-f4ee-4bd3-847e-0492c429e76c -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-02 — Wire logging.Info(ctx) into iTunes sync ops (SLOG-W13b)
 

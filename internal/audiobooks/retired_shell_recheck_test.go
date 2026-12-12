@@ -1,7 +1,5 @@
 // file: internal/audiobooks/retired_shell_recheck_test.go
-// version: 1.3.1
 // guid: 451c02fe-0c9c-4bd1-9bcd-2b1f5484b71e
-// last-edited: 2026-11-09
 
 package audiobooks
 

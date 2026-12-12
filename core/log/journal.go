@@ -1,7 +1,5 @@
 // file: core/log/journal.go
-// version: 1.0.1
 // guid: 3f0b6d9e-52c1-4a8e-9b47-6c1e0d2a7f58
-// last-edited: 2026-11-18
 
 package log
 

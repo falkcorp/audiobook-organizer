@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-12-final-verification.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3c3e9427-cb8c-47a7-8be8-9c1568ced894 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 12: final verification of R11-1 to R11-5
 

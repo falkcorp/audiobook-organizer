@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/fieldRangeSelect.ts
-// version: 1.0.0
 // guid: 6f2c8a41-9d57-4e03-b1a6-4c7e2d9f5b18
-// last-edited: 2026-08-14
 
 /**
  * applyFieldClick implements file-manager selection semantics for the

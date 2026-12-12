@@ -1,7 +1,5 @@
 // file: internal/server/queued_book_summary_test.go
-// version: 1.0.0
 // guid: 0e58a3b6-2d17-4c90-b8f4-51c9e7a26d38
-// last-edited: 2026-09-09
 
 // The three OperationDef.SummarizeQueued hooks for the ops that hold a growing
 // list of book IDs while queued.

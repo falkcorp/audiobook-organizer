@@ -1,7 +1,5 @@
 // file: internal/books/account_lifecycle_wire.go
-// version: 0.1.0
 // guid: 8d3f6a12-0b59-4c7e-a4d8-1e9b27c5f063
-// last-edited: 2026-11-22
 
 package books
 

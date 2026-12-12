@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/fold_split_readiness.py
-# version: 1.0.1
 # guid: 817f6112-7352-436b-ba0b-848c9462f73c
-# last-edited: 2026-12-12
 """Fold a night's readiness results into docs/plans/platform-core/split-readiness.md (12 §12.3, §12.3.11).
 
 split-readiness.yml runs ``make -C core readiness`` (SC1, SC5, SC6, SC9), SC3

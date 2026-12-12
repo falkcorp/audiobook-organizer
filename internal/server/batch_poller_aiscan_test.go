@@ -1,7 +1,5 @@
 // file: internal/server/batch_poller_aiscan_test.go
-// version: 1.1.1
 // guid: 4a008296-7c1f-4478-bfaa-bbcba3a27e55
-// last-edited: 2026-11-09
 
 package server
 

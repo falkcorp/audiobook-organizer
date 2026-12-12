@@ -1,7 +1,5 @@
 // file: internal/books/store/storage_format_test.go
-// version: 2.1.3
 // guid: 8a965f29-0efc-4a0a-9fb9-bdc400520fd4
-// last-edited: 2026-11-09
 
 package store
 

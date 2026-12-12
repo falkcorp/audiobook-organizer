@@ -1,7 +1,5 @@
 // file: internal/server/metadata_fetch_dedupe_test.go
-// version: 1.0.0
 // guid: 6c1e9a47-2d05-4b83-a9f6-1e7b3d5c0a28
-// last-edited: 2026-11-28
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/internal/sdnotify/sdnotify.go
-// version: 2.2.0
 // guid: 96427de2-bc6f-4a85-9a35-774bdfed9ee7
-// last-edited: 2026-11-13
 
 // Package sdnotify implements the systemd notify protocol (sd_notify(3)) with
 // the standard library only.

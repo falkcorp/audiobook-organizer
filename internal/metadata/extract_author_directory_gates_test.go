@@ -1,7 +1,5 @@
 // file: internal/metadata/extract_author_directory_gates_test.go
-// version: 1.1.0
 // guid: 5c81b0e6-42fa-4d19-8b73-0a6d92e4f157
-// last-edited: 2026-09-01
 
 package metadata
 

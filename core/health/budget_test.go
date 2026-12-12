@@ -1,7 +1,5 @@
 // file: core/health/budget_test.go
-// version: 1.0.2
 // guid: 2b8f4d6e-9c13-4a57-8e0d-1f7c3a5b9d28
-// last-edited: 2026-11-13
 
 package health
 

@@ -1,7 +1,5 @@
 // file: internal/metafetch/write_file_tags_verify_test.go
-// version: 1.0.0
 // guid: 6e3b0a94-7d15-4c28-b9f6-12a8d5c40e73
-// last-edited: 2026-10-11
 
 package metafetch
 

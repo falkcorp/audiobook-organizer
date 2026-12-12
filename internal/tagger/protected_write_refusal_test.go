@@ -1,7 +1,5 @@
 // file: internal/tagger/protected_write_refusal_test.go
-// version: 1.0.0
 // guid: 5c9a2e17-4d83-4f6b-a1e0-8b3d7c6f2a94
-// last-edited: 2026-09-13
 
 package tagger
 

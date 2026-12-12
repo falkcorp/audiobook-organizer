@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-metadata.md -->
-<!-- version: 1.13.7 -->
 <!-- guid: 0d8ae2ec-73b0-4d41-b6e5-1531122e991c -->
-<!-- last-edited: 2026-12-05 -->
 
 # 05 — Metadata providers, `providerhttp`, and the integration-instance base
 

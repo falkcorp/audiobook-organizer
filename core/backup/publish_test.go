@@ -1,7 +1,5 @@
 // file: core/backup/publish_test.go
-// version: 1.0.2
 // guid: 12ec280e-1941-42c2-966e-f694e2ff48ae
-// last-edited: 2026-11-12
 
 package backup_test
 

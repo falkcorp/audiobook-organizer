@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_tiers.go
-// version: 1.2.1
 // guid: 7b1e5c2a-4d3f-4a86-9e0b-2f6c8d1a5e47
-// last-edited: 2026-11-09
 
 package store
 

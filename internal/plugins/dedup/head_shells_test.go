@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/head_shells_test.go
-// version: 1.0.2
 // guid: 1a7c3e95-8b24-4f6d-9e01-c5b2d8f4a637
-// last-edited: 2026-12-07
 
 package dedup
 

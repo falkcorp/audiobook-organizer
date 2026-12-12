@@ -1,7 +1,5 @@
 // file: core/auth/invites.go
-// version: 1.3.1
 // guid: 50c00e01-9428-42af-bc4e-b9e9aee83e64
-// last-edited: 2026-11-19
 
 package auth
 

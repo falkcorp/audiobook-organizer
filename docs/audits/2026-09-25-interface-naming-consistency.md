@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-09-25-interface-naming-consistency.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: da39b08f-e676-4ca1-82f0-41bcf6fd8059 -->
-<!-- last-edited: 2026-09-25 -->
 
 # External interface naming consistency review (2026-09-25)
 

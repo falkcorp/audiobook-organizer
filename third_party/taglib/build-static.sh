@@ -1,6 +1,5 @@
 #!/bin/bash
 # file: third_party/taglib/build-static.sh
-# version: 1.0.0
 #
 # Cross-compiles TagLib 2.0.2 + zlib as static libraries for musl-linux-amd64.
 # Requires: brew install filosottile/musl-cross/musl-cross cmake

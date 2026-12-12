@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-19-shutdown-escape-hatch.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7afb30fd-c2ee-4994-8704-edf9ff35a64a -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-19 — Shutdown escape-hatch + Registry.Shutdown goroutine-tracking fix (SYS-1 / BUG-2)
 

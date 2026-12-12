@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/mappings_test.go
-// version: 1.0.0
 // guid: b3f0a6d2-71e4-49c8-8a15-d6e24c97b013
-// last-edited: 2026-11-19
 
 package m6_test
 

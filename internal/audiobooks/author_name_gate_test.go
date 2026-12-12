@@ -1,7 +1,5 @@
 // file: internal/audiobooks/author_name_gate_test.go
-// version: 1.3.3
 // guid: 706fca22-946e-4028-b4d1-f6d7c0bbcbb7
-// last-edited: 2026-11-09
 
 package audiobooks
 

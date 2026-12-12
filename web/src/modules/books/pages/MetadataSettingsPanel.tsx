@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/MetadataSettingsPanel.tsx
-// version: 0.1.0
 // guid: 6f8a8844-6c64-4f49-a551-d4f9833c2cf8
-// last-edited: 2026-11-21
 
 // The Metadata tab.
 

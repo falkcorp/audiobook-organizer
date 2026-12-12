@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-18-series-writers-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: f3b8d246-5e19-4a70-8c2d-b41e7a96d058 -->
-<!-- last-edited: 2026-11-18 -->
 
 # Three ways a book could lose its series by accident are closed
 

@@ -1,7 +1,5 @@
 // file: internal/catalog/search.go
-// version: 1.0.1
 // guid: ade6e71f-3758-49c4-8e63-b67b55abb6e8
-// last-edited: 2026-11-09
 //
 // Read side of the author catalog for the metadata search: the Candidates
 // view's "Search again" by author (and optionally part of a title) answers

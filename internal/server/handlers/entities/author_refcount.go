@@ -1,7 +1,5 @@
 // file: internal/server/handlers/entities/author_refcount.go
-// version: 1.1.1
 // guid: 2bde50e3-abc9-4f90-ba06-db303a3776f2
-// last-edited: 2026-11-09
 
 package entities
 

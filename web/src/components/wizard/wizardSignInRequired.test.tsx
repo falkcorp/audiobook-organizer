@@ -1,7 +1,5 @@
 // file: web/src/components/wizard/wizardSignInRequired.test.tsx
-// version: 0.1.0
 // guid: d3642724-31d4-4ea6-b5a1-92a4e4b01435
-// last-edited: 2026-11-22
 
 // SEC5-8 in the first-run wizard: under auth-off core refuses POST /tools/:name/install, so the
 // Tools step says "Turn on sign-in to do this" and Complete Setup saves the setup but installs

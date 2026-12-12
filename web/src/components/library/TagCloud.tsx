@@ -1,7 +1,5 @@
 // file: web/src/components/library/TagCloud.tsx
-// version: 1.6.1
 // guid: 7e6c9a1d-3f2b-4c8e-9a5d-1b6f8e2c4d9a
-// last-edited: 2026-10-21
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import {

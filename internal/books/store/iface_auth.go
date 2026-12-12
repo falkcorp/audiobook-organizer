@@ -1,7 +1,5 @@
 // file: internal/books/store/iface_auth.go
-// version: 1.4.1
 // guid: 8be16e9f-22a9-45ca-a13c-1cca96721f90
-// last-edited: 2026-11-09
 
 package store
 

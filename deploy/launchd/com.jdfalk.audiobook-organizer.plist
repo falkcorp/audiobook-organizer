@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- file: deploy/launchd/com.jdfalk.audiobook-organizer.plist -->
-<!-- version: 2.1.0 -->
 <!-- guid: 1f2e3d4c-5b6a-4789-90ab-cdef12345678 -->
-<!-- last-edited: 2026-11-18 -->
 <!--
   macOS launchd plist for audiobook-organizer
 

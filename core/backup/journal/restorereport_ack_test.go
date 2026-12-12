@@ -1,7 +1,5 @@
 // file: core/backup/journal/restorereport_ack_test.go
-// version: 0.1.0
 // guid: 89dac62b-341e-48f9-8583-895ebaaa25c3
-// last-edited: 2026-11-21
 
 package journal
 

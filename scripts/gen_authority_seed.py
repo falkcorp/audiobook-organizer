@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/gen_authority_seed.py
-# version: 1.1.1
 # guid: dff4675b-1040-403a-a41d-de92bbf943e7
-# last-edited: 2026-10-20
 
 """Generate the authority-list seed from an Audible library export.
 

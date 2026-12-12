@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-execution-manifest.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: 11f6e9cc-9c04-4da8-89aa-090f0408cb42 -->
-<!-- last-edited: 2026-08-22 -->
 
 # Execution Manifest — 2026-07-10 remaining-work planning packages
 

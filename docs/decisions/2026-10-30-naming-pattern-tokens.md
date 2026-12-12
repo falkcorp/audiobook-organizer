@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-naming-pattern-tokens.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9d4e7a31-5c28-4f6b-a1e0-3b72c8d95f14 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Naming-pattern token list: backend is the source of truth
 

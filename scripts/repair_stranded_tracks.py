@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/repair_stranded_tracks.py
-# version: 1.0.1
 # guid: 4d7a1e93-58c6-4b02-a71f-6c3e90b8d245
-# last-edited: 2026-10-20
 
 """Recover audio stranded inside directories the path-construction bug created.
 

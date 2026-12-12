@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/relink_report.go
-// version: 2.7.2
 // guid: a1000022-0000-0000-0000-000000000022
-// last-edited: 2026-09-12
 
 package jobs
 

@@ -1,7 +1,5 @@
 // file: core/version/version.go
-// version: 1.0.0
 // guid: 5694ba4f-8a17-496c-ac5e-9a22029c98a7
-// last-edited: 2026-11-07
 
 // Package version holds core's own version.
 //

@@ -1,7 +1,5 @@
 // file: internal/organizer/inplace_collision_test.go
-// version: 1.6.3
 // guid: 99027475-b084-4603-adf4-4061987f30b0
-// last-edited: 2026-12-12
 
 package organizer
 

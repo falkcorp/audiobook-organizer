@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer_filehash_test.go
-// version: 1.0.0
 // guid: 5e37b0c9-4a12-4d68-91f7-0b6c2ad83e14
-// last-edited: 2026-09-01
 
 package itunesservice
 

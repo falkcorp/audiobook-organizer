@@ -1,7 +1,5 @@
 // file: internal/server/index_queue.go
-// version: 2.0.0
 // guid: 5d2e4f3a-7b5a-4a70-b8c5-3d7e0f1b9a79
-// last-edited: 2026-10-13
 //
 // The search index queue: a bounded channel the store's ChangeObserver
 // (serverChangeObserver, search_observer.go) feeds with the IDs of books whose

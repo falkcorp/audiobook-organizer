@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/runitems_concurrency_test.go
-// version: 1.2.2
 // guid: 0e8c4a72-5b1d-4f39-9a6e-c2d7b3f81a45
-// last-edited: 2026-12-06
 
 package acoustid
 

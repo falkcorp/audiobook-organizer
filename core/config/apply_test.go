@@ -1,7 +1,5 @@
 // file: core/config/apply_test.go
-// version: 1.1.0
 // guid: 5f60ccc8-90a9-456e-8065-47814de5ed19
-// last-edited: 2026-11-19
 
 package config_test
 

@@ -1,7 +1,5 @@
 // file: internal/authorname/placeholder_title.go
-// version: 1.0.0
 // guid: 70b276f9-2e24-480c-8fc2-071fc018b71e
-// last-edited: 2026-09-27
 
 package authorname
 

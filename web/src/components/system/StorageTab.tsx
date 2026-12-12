@@ -1,7 +1,5 @@
 // file: web/src/components/system/StorageTab.tsx
-// version: 1.4.2
 // guid: 9e0f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b
-// last-edited: 2026-08-19
 import { useState, useEffect } from 'react';
 import {
   Box,

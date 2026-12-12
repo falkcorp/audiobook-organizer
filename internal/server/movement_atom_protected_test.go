@@ -1,7 +1,5 @@
 // file: internal/server/movement_atom_protected_test.go
-// version: 1.0.2
 // guid: 7f2c4b18-e9a3-4d65-b1f0-38c6a5e2d947
-// last-edited: 2026-12-12
 
 package server
 

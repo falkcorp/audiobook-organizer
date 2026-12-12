@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/handler_batch_hard_delete_permission_test.go
-// version: 1.3.1
 // guid: e8602b33-8ac7-4a49-ab67-bc5184d0e660
-// last-edited: 2026-12-12
 
 package audiobookshandler_test
 

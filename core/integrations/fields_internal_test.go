@@ -1,7 +1,5 @@
 // file: core/integrations/fields_internal_test.go
-// version: 1.5.1
 // guid: dfaab137-5259-4293-befc-1800491e6971
-// last-edited: 2026-11-11
 
 package integrations
 

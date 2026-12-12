@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/fix_author_narrator_swap.go
-// version: 2.6.0
 // guid: a1000003-0000-0000-0000-000000000003
-// last-edited: 2026-11-18
 
 package jobs
 

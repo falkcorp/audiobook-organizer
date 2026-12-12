@@ -1,7 +1,5 @@
 # file: core/Makefile
-# version: 1.6.2
 # guid: 9ab46d35-36d2-4a7e-8b04-cddc8030d483
-# last-edited: 2026-12-05
 
 # core's own Makefile (12 §12.3.11). It must run from an export of core/ alone
 # (12 SC4) and, after the split, the core repo has nothing else, so every

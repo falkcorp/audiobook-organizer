@@ -1,7 +1,5 @@
 # file: scripts/tests/test_check_module_skew.py
-# version: 1.1.0
 # guid: e83babbf-1aa1-41f1-a19f-c43cf2c891fa
-# last-edited: 2026-11-07
 """Tests for scripts/ci/check_module_skew.py (03 §3.2 item 6; 12 SC4(c)).
 
 Each case builds a temp tree (core/go.sum present or not) and feeds the

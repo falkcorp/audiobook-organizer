@@ -1,7 +1,5 @@
 // file: core/library/guardedfs_test.go
-// version: 1.1.0
 // guid: 3a1d8f5c-92b4-4c7e-8a35-6f0e9b2d41c8
-// last-edited: 2026-11-11
 
 package library
 

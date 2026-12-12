@@ -1,7 +1,5 @@
 // file: internal/searchcache/cache_patch_cap_metric_test.go
-// version: 1.1.1
 // guid: 3f0b6a2e-9d41-4c77-8e15-b2a6c9d07e43
-// last-edited: 2026-11-07
 
 package searchcache
 

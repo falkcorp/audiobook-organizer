@@ -1,7 +1,5 @@
 // file: core/storage/checkpoint_copy_test.go
-// version: 1.0.0
 // guid: 6431fe2d-5069-4d2f-ad1a-20c8f5b91baf
-// last-edited: 2026-11-08
 
 package storage
 

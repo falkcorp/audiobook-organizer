@@ -1,7 +1,5 @@
 // file: internal/metafetch/apply_fields.go
-// version: 1.1.0
 // guid: e3dc3bd1-0410-4e52-9d69-c900a119c5ea
-// last-edited: 2026-09-12
 
 package metafetch
 

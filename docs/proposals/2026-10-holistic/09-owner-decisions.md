@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/09-owner-decisions.md -->
-<!-- version: 1.9.0 -->
 <!-- guid: 3b9e6f2a-71c4-4d0e-a8b5-9f1c2e7d4a60 -->
-<!-- last-edited: 2026-10-25 -->
 
 # 09: Owner decisions on the holistic roadmap
 

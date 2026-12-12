@@ -1,7 +1,5 @@
 // file: internal/server/handlers/system/interfaces.go
-// version: 1.9.0
 // guid: 7a91ad40-5c96-4423-ad24-715acb791cf8
-// last-edited: 2026-11-19
 
 // Narrow dependency interfaces for the system domain handlers (health, status,
 // announcements, storage, logs, activity-log, config

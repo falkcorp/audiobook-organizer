@@ -1,6 +1,5 @@
 #!/bin/bash
 # file: scripts/create-issue-update-library.sh
-# version: 2.0.1
 # guid: 4a81c3e0-5f7b-4e2a-b92d-6c8a7c1d3e5f
 #
 # Enhanced Library for creating GitHub issue update files with enhanced timestamp format v2.0

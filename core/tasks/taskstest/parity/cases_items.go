@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/parity/cases_items.go
-// version: 1.0.1
 // guid: 92cfb06e-8600-4325-be67-d4878707e637
-// last-edited: 2026-11-10
 
 package parity
 

@@ -1,7 +1,5 @@
 // file: internal/seqnum/stated.go
-// version: 1.3.2
 // guid: ef7d6ebc-a3a1-4738-bc60-512ed593d8eb
-// last-edited: 2026-11-18
 
 package seqnum
 

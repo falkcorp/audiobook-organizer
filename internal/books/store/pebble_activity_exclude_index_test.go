@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_exclude_index_test.go
-// version: 1.1.1
 // guid: 5b1f3c0e-7a42-4d8e-9c6a-2e0f81d4b7a3
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/redact.go
-// version: 2.3.0
 // guid: 8397d44b-b492-4bf1-aa16-cf162225a337
-// last-edited: 2026-11-12
 
 package providerhttp
 

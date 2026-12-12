@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/layout/operationProgress.ts
-// version: 0.1.0
 // guid: 7c3a9e15-2d84-4b60-8f1e-a5d0b4c7e293
-// last-edited: 2026-11-21
 
 // The progress line the operations bell shows. It was split out of ABO's
 // operationsFormat.ts (which keeps the books' op labels) because it names no

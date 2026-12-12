@@ -1,7 +1,5 @@
 // file: internal/dedup/ann_reconcile_test.go
-// version: 1.0.4
 // guid: b41e9a6b-d62b-4ab5-97f2-4498e245117b
-// last-edited: 2026-12-12
 
 package dedup
 

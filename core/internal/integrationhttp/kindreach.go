@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/kindreach.go
-// version: 0.1.0
 // guid: b8e24c71-6d3f-4a95-9c10-47f5a2d8e603
-// last-edited: 2026-11-28
 
 package integrationhttp
 

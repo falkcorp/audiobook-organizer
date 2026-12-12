@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-08-progress-merge-policy.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: ab744439-38c6-4f9c-9202-fbe0e3295da1 -->
-<!-- last-edited: 2026-09-25 -->
 
 # TASK-08 — Pure progress-merge policy package (ABS-SYNC, Phase 6 foundation)
 

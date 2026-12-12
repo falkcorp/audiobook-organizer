@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_bookmarks.go
-// version: 1.3.1
 // guid: 35844383-1823-4889-9735-b64bceb2ab17
-// last-edited: 2026-11-09
 
 // Package database: named-bookmark keyspace.
 //

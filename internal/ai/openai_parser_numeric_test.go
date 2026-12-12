@@ -1,7 +1,5 @@
 // file: internal/ai/openai_parser_numeric_test.go
-// version: 1.1.2
 // guid: 5f0c2e7a-8d41-4b6e-9a3c-2e7d1b4f6a90
-// last-edited: 2026-10-20
 
 package ai
 

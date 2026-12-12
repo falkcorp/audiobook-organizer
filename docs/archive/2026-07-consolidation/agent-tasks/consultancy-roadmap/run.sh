@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/consultancy-roadmap/run.sh
-# version: 1.0.0
 # guid: 45e1a238-4e66-4de8-8f9b-6011f45243d4
-# last-edited: 2026-07-03
 #
 # Thin wrapper over ../run-sweep.sh for the consultancy-roadmap workstream.
 # See orchestration.md for wave order (many tasks share files and must serialize).

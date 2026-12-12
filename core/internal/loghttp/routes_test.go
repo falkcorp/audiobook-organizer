@@ -1,7 +1,5 @@
 // file: core/internal/loghttp/routes_test.go
-// version: 1.1.0
 // guid: 4f2d8893-327e-408f-a295-2ed2d43c6397
-// last-edited: 2026-11-18
 
 package loghttp
 

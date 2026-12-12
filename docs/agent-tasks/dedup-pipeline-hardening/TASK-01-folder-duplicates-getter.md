@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-pipeline-hardening/TASK-01-folder-duplicates-getter.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 73d9d6dc-a06d-4d60-98aa-ed6555716259 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-01 — Implement GetFolderDuplicatesCore on both backends; revive dedup tier 2 (INIT-2 T1)
 

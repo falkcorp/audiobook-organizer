@@ -1,7 +1,5 @@
 // file: web/src/components/collections/BookPicker.tsx
-// version: 1.1.0
 // guid: 5fdbda04-5379-4733-a2fe-2a59e4bb747d
-// last-edited: 2026-10-18
 
 import { useEffect, useRef, useState } from 'react';
 import {

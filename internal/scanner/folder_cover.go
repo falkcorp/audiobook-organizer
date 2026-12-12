@@ -1,7 +1,5 @@
 // file: internal/scanner/folder_cover.go
-// version: 1.0.1
 // guid: 2a7c9e14-5d3b-4f60-8b21-9e4d7f1c6a38
-// last-edited: 2026-11-09
 
 package scanner
 

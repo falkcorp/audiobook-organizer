@@ -1,7 +1,5 @@
 // file: internal/applygate/title_gate_matrix_test.go
-// version: 2.2.0
 // guid: 9a1e4c73-5d2b-4f08-b6a1-3c7e0d58f924
-// last-edited: 2026-11-17
 
 package applygate
 

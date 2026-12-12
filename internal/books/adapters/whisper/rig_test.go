@@ -1,7 +1,5 @@
 // file: internal/books/adapters/whisper/rig_test.go
-// version: 0.1.0
 // guid: e809b23f-210c-4e61-8aff-3119ff338623
-// last-edited: 2026-11-21
 
 package whisper
 

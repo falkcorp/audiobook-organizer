@@ -1,7 +1,5 @@
 // file: internal/server/itunes_writeback_cleanup_test.go
-// version: 1.0.4
 // guid: 7c7579b1-af5d-495e-93cf-b375de7d2837
-// last-edited: 2026-12-12
 
 package server
 

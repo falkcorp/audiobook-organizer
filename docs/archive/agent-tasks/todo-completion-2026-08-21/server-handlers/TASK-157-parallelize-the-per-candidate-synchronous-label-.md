@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server-handlers/TASK-157-parallelize-the-per-candidate-synchronous-label-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 90e73564-73df-47e0-ac1e-7b5b98bcdddb -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-157 — Parallelize the per-candidate synchronous label/breakdown refresh in DismissDedupCluster (TODO.md L10521)
 

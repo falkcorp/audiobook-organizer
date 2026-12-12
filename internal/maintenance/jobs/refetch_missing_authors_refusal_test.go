@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/refetch_missing_authors_refusal_test.go
-// version: 1.0.0
 // guid: b470331b-0526-4b25-a898-b69aa208f906
-// last-edited: 2026-11-19
 
 package jobs_test
 

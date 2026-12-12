@@ -1,7 +1,5 @@
 // file: internal/operations/registry/scan_standdown_checkpoint_test.go
-// version: 1.0.2
 // guid: 1f6a9c3e-8b27-4d05-9e41-7c2d0a5b8f63
-// last-edited: 2026-09-30
 
 package registry_test
 

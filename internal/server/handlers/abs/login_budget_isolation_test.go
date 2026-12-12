@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/login_budget_isolation_test.go
-// version: 1.3.2
 // guid: c465aeef-af62-4e03-afc5-818c97f4bb37
-// last-edited: 2026-12-12
 
 package abs_test
 

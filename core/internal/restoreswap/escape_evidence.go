@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/escape_evidence.go
-// version: 0.1.0
 // guid: 4b8e2c71-9a3d-4f06-b5c8-7d1e0a6f3c92
-// last-edited: 2026-11-29
 
 package restoreswap
 

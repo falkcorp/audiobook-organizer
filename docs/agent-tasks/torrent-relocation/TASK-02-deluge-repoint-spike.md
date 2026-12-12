@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/torrent-relocation/TASK-02-deluge-repoint-spike.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b8e8c07b-9780-47ac-9f2e-349cbd302e1e -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-02 — Real-Deluge re-point spike + UpdateStoragePath implementation (INIT-5 T2) [⚠ review-critical]
 

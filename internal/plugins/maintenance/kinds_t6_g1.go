@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g1.go
-// version: 1.2.1
 // guid: 4494039c-1a79-4b3b-9872-ecea118f76ad
-// last-edited: 2026-12-07
 
 package maintenance
 

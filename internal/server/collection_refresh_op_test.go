@@ -1,7 +1,5 @@
 // file: internal/server/collection_refresh_op_test.go
-// version: 1.2.1
 // guid: 9a4e1c27-5d83-4b60-8f12-0c7b3d6e9a58
-// last-edited: 2026-11-09
 
 package server
 

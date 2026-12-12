@@ -1,7 +1,5 @@
 // file: internal/server/handlers/system/config_handler_test.go
-// version: 1.3.0
 // guid: 9c2d7e41-0b58-4f36-8a1d-3e6f5a90c274
-// last-edited: 2026-11-19
 
 package system_test
 

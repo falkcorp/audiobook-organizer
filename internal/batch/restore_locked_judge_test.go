@@ -1,7 +1,5 @@
 // file: internal/batch/restore_locked_judge_test.go
-// version: 1.1.2
 // guid: 0f6c2b8e-4d19-4a73-9b5e-6a1d3c7e8f24
-// last-edited: 2026-11-09
 
 package batch
 

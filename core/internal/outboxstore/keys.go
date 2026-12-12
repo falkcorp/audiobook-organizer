@@ -1,7 +1,5 @@
 // file: core/internal/outboxstore/keys.go
-// version: 1.1.2
 // guid: 47a4a283-dcad-4da8-b454-90f24d1d624d
-// last-edited: 2026-11-15
 
 // Package outboxstore is the key layout, the record formats and the raw
 // staging of core's durable outbox, the c/outbox/ keyspace (05-events §5E.5.2).

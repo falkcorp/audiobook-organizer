@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_version_guard.go
-// version: 1.1.0
 // guid: 3c8e1f5a-9d27-4b60-a4e3-7f1b2c9d6e58
-// last-edited: 2026-10-28
 
 package audiobooks
 

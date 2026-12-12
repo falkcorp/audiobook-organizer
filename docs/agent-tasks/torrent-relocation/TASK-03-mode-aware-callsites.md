@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/torrent-relocation/TASK-03-mode-aware-callsites.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 24555bb0-70bd-48fe-a144-dd60b36da894 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-03 — Route the MoveStorage call sites through mode-aware relocation (INIT-5 T3) [⚠ review-critical]
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/handler_force_rescan_test.go
-// version: 1.2.0
 // guid: 8e2b4a17-6c3d-4f9a-b105-7d2e4f8c6a03
-// last-edited: 2026-12-03
 
 // Tests for ForceRescanAudiobook, the only per-book forced re-read that is
 // precise.

@@ -1,7 +1,5 @@
 # file: .github/workflows/lint-trial.yml
-# version: 1.3.0
 # guid: 6b0e4f9a-2c71-4d85-b3a6-9e1f7c5d0a42
-# last-edited: 2026-12-06
 
 # TRIAL, NOT REQUIRED. A GitHub-hosted twin of Woodpecker's `checks-lint`
 # (staticcheck over `.` and `core`), run beside it so the two verdicts can be

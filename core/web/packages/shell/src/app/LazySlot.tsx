@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/LazySlot.tsx
-// version: 0.1.0
 // guid: 9f7ae224-3625-408e-9d64-4af2e68c39d6
-// last-edited: 2026-11-22
 
 import { lazy, Suspense, type ComponentType } from 'react';
 import type { Lazy } from '../types';

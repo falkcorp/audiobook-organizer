@@ -1,7 +1,5 @@
 // file: core/storage/datastep_test.go
-// version: 1.0.1
 // guid: 9d690ab6-4cc9-4fd9-b3c2-6b3dc81a8f23
-// last-edited: 2026-11-10
 
 package storage
 

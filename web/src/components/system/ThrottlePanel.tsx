@@ -1,7 +1,5 @@
 // file: web/src/components/system/ThrottlePanel.tsx
-// version: 1.0.1
 // guid: 7d2f4c1e-3b9a-4e68-a5c0-91f6d8b2e473
-// last-edited: 2026-12-06
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {

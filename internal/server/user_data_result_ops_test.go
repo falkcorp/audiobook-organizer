@@ -1,7 +1,5 @@
 // file: internal/server/user_data_result_ops_test.go
-// version: 1.0.2
 // guid: 9e2b6c41-7a05-4d38-b1f6-4c8d0a35e927
-// last-edited: 2026-12-07
 
 package server
 

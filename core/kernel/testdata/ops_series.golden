@@ -1,7 +1,5 @@
 # file: core/kernel/testdata/ops_series.golden
-# version: 1.0.0
 # guid: 5c19e8a3-72d0-4b4f-9a61-e30d8f2b7c15
-# last-edited: 2026-11-22
 #
 # The series of the ops scope the kernel builds with the executor
 # (05-metrics §5 item 5, 05-tasks 5T.11): family<TAB>type<TAB>labels, checked

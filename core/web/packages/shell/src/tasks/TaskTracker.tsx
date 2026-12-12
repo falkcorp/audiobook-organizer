@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/tasks/TaskTracker.tsx
-// version: 0.1.0
 // guid: 77ce9687-ad40-49a1-a03f-2457a3508711
-// last-edited: 2026-11-20
 
 // useTask / useTaskError (07 §7.4.2): the state of a task run, polled through
 // the shared store of the nearest <TaskTrackerProvider>. Realtime push wiring

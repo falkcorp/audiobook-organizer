@@ -1,7 +1,5 @@
 // file: internal/server/handlers/scheduler_admin.go
-// version: 1.8.4
 // guid: c8cffbf7-1356-4211-ad0e-28307563161b
-// last-edited: 2026-12-12
 
 // TODO.md scheduler-config item (was line 4563 as of commit 46628240): the
 // task-scheduler endpoints (list/run/configure tasks) and the

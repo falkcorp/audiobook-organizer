@@ -1,7 +1,5 @@
 // file: internal/arch/auth_lifecycle_guard_test.go
-// version: 0.1.0
 // guid: 6c0e4b97-3a15-4d82-9f6b-e21a8d70c534
-// last-edited: 2026-11-22
 
 package arch
 

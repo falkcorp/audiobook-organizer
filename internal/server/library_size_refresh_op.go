@@ -1,7 +1,5 @@
 // file: internal/server/library_size_refresh_op.go
-// version: 1.2.2
 // guid: 9f1c2d3e-4b5a-6c7d-8e9f-0a1b2c3d4e5f
-// last-edited: 2026-12-07
 
 // library.size-refresh: walks the library root + import-path trees to
 // recompute physical on-disk sizes. Runs nightly via the maintenance

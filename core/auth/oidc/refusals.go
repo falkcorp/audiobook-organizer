@@ -1,7 +1,5 @@
 // file: core/auth/oidc/refusals.go
-// version: 1.0.0
 // guid: 6d1c0e84-2a57-4f93-b8e6-0c9d4a7f1b32
-// last-edited: 2026-11-11
 
 package oidc
 

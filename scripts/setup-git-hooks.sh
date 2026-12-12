@@ -1,8 +1,6 @@
 #!/bin/bash
 # file: scripts/setup-git-hooks.sh
-# version: 1.2.0
 # guid: e8c4b7a2-1f3d-44e7-9c5e-8f2d1b4a9e3c
-# last-edited: 2026-07-17
 # Set up git pre-commit hook to prevent accidentally committing .api-token
 #
 # Uses --git-common-dir (NOT --git-dir): in a linked worktree, --git-dir

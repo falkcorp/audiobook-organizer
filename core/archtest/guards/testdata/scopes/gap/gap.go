@@ -1,7 +1,5 @@
 // file: core/archtest/guards/testdata/scopes/gap/gap.go
-// version: 1.0.0
 // guid: c8a41e07-5b92-4f36-8d1a-27e0b9c4f5d3
-// last-edited: 2026-12-02
 
 // Package gap builds a foreign scope at run time, which go/types has no
 // constant value for: CoreScopesOnly cannot see it, and says so in its doc

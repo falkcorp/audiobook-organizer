@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_shims_test.go
-// version: 1.0.0
 // guid: 1a8ad02b-275a-4af1-9576-4fee91f72c79
-// last-edited: 2026-11-19
 
 // Test-only shims. The three HEAD-named entry points below used to be the
 // production path; F5-12 moved the work into the *Core functions both the HEAD

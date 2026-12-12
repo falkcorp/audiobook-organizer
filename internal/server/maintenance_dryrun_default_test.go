@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_dryrun_default_test.go
-// version: 2.2.2
 // guid: 6c1d84af-97b2-4e30-8f55-2b70e9c14d63
-// last-edited: 2026-11-12
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/batch/retired_shell_hard_delete_test.go
-// version: 1.0.1
 // guid: b14cac72-dfef-4461-8a91-97acbdcfe369
-// last-edited: 2026-11-09
 
 package batch
 

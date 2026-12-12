@@ -1,7 +1,5 @@
 // file: internal/metafetch/cover_embed_hash_test.go
-// version: 1.3.3
 // guid: 4d8b2f60-1a97-4e3c-8c52-b6e9a0d7f314
-// last-edited: 2026-12-12
 
 package metafetch
 

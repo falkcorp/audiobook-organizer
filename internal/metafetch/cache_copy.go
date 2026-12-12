@@ -1,7 +1,5 @@
 // file: internal/metafetch/cache_copy.go
-// version: 1.0.3
 // guid: 5b0f6c2e-9a41-4d7e-8c13-2e7a4f9d0b68
-// last-edited: 2026-11-09
 
 package metafetch
 

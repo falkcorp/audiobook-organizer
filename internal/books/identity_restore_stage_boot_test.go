@@ -1,7 +1,5 @@
 // file: internal/books/identity_restore_stage_boot_test.go
-// version: 0.1.0
 // guid: 729ff74e-2073-4be3-b71a-e5a4401e549c
-// last-edited: 2026-11-22
 
 package books
 

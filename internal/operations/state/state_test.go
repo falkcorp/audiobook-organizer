@@ -1,7 +1,5 @@
 // file: internal/operations/state/state_test.go
-// version: 1.0.0
 // guid: e21fad58-28c0-4247-986a-a964c0817c81
-// last-edited: 2026-10-10
 
 package state
 

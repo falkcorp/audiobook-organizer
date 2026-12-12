@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/theme/boot.ts
-// version: 0.1.0
 // guid: 3e9a7b15-6c42-4f08-a1d3-8b5e0c7f2a96
-// last-edited: 2026-11-20
 
 // Dependency-free on purpose: presets.test.mjs loads this file with Node's
 // type stripping and asserts the vite preset writes exactly this script.

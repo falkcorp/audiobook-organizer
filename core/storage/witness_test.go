@@ -1,7 +1,5 @@
 // file: core/storage/witness_test.go
-// version: 0.1.0
 // guid: 3c8f1a64-9d27-4b50-a3e8-6f0b2d7c9e15
-// last-edited: 2026-11-28
 
 package storage
 

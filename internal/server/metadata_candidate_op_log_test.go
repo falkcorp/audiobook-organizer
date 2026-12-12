@@ -1,7 +1,5 @@
 // file: internal/server/metadata_candidate_op_log_test.go
-// version: 1.4.1
 // guid: 42f7956b-7f83-42cb-adf4-96b00b38786d
-// last-edited: 2026-11-09
 
 package server
 

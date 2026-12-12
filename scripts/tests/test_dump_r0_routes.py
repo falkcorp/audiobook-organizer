@@ -1,7 +1,5 @@
 # file: scripts/tests/test_dump_r0_routes.py
-# version: 1.0.1
 # guid: c3e8a5d1-7b42-4f96-8a0d-2e6f9b1c4d73
-# last-edited: 2026-12-12
 """Tests for scripts/r2corpus/dump_r0_routes.py and its committed data (F4-07).
 
 The dump itself runs ``go test`` inside a checkout of the R0 commit, which these

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/deploy_generation_args.py
-# version: 0.1.0
 # guid: 1b45a9c9-bfe8-483e-bc20-32543afb8815
-# last-edited: 2026-11-20
 
 """What a deploy tells `install-staged binary` about the build it is installing.
 

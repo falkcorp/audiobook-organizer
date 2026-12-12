@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_store.go
-// version: 1.38.3
 // guid: d4e5f6a7-b8c9-0004-def0-000000000004
-// last-edited: 2026-11-09
 
 // Package database — PebbleDB-backed activity log store.
 //

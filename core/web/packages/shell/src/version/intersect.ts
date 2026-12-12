@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/version/intersect.ts
-// version: 0.1.0
 // guid: cb15e419-85ef-4e23-9279-5bdc3c5010d3
-// last-edited: 2026-11-20
 
 // The server-manifest intersection (07 §7.5.2): which of the compiled-in
 // modules, and which of their items, the server lets the shell mount.

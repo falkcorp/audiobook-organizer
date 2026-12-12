@@ -1,7 +1,5 @@
 // file: core/examples/hello/manifest_ts_test.go
-// version: 0.1.0
 // guid: 9f3b6c28-1d4e-4a75-8e09-b7c2d5a1f640
-// last-edited: 2026-11-20
 
 package hello
 

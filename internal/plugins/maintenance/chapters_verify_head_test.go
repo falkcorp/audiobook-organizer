@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/chapters_verify_head_test.go
-// version: 1.0.2
 // guid: 2ca0e4d8-34ae-41d3-b2e0-6ccd7fecfa66
-// last-edited: 2026-12-07
 
 package maintenance
 

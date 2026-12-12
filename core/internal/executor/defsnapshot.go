@@ -1,7 +1,5 @@
 // file: core/internal/executor/defsnapshot.go
-// version: 1.0.0
 // guid: 7c3d9e52-1a84-4f06-b2d7-5e9a8c4f1b30
-// last-edited: 2026-11-28
 
 package executor
 

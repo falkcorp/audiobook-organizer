@@ -1,7 +1,5 @@
 # file: core/kernel/testdata/kernel_families.golden
-# version: 1.0.1
 # guid: 38821bf4-ab7b-41a5-9d90-602a27710289
-# last-edited: 2026-11-07
 #
 # The kernel-emitted families a zero-module boot with core.storage.path set
 # serves on its Provider's Handler() (05-metrics §12

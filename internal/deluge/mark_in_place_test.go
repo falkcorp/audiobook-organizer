@@ -1,7 +1,5 @@
 // file: internal/deluge/mark_in_place_test.go
-// version: 1.1.1
 // guid: 40ec4d5f-fb5b-43c9-a2b5-718d5c2ebb77
-// last-edited: 2026-11-09
 
 package deluge
 

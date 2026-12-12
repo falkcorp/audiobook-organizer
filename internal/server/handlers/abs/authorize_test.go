@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/authorize_test.go
-// version: 1.0.1
 // guid: 2f6c8d31-94b7-4e05-a8c2-51db307ea9f6
-// last-edited: 2026-09-02
 
 package abs_test
 

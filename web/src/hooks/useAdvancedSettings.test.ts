@@ -1,7 +1,5 @@
 // file: web/src/hooks/useAdvancedSettings.test.ts
-// version: 2.0.0
 // guid: e7f8a9b0-c1d2-3456-efab-456789012344
-// last-edited: 2026-09-27
 
 import { renderHook, act } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';

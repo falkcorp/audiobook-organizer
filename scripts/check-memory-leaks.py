@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/check-memory-leaks.py
-# version: 1.3.2
 # guid: e3a10354-33b1-44e3-81ec-1fac6b119e85
-# last-edited: 2026-10-11
 """
 Detects common memory leak patterns in React/TypeScript code.
 Scans for:

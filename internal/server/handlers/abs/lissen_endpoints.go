@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/lissen_endpoints.go
-// version: 1.0.1
 // guid: 3b7d52e0-9a41-4c68-b1f5-6e2a8c04d917
-// last-edited: 2026-11-07
 
 package abs
 

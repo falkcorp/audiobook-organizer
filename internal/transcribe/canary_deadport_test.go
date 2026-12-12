@@ -1,7 +1,5 @@
 // file: internal/transcribe/canary_deadport_test.go
-// version: 1.0.0
 // guid: d36a51ab-655f-4fc0-b079-c840df29370a
-// last-edited: 2026-10-27
 
 package transcribe
 

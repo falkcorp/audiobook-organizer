@@ -1,7 +1,5 @@
 // file: internal/batch/series_deleted_test.go
-// version: 1.0.1
 // guid: 5b7c2e91-3d64-4f08-a1e6-92c4d80f7a13
-// last-edited: 2026-11-19
 
 package batch
 

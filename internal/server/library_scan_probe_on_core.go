@@ -1,7 +1,5 @@
 // file: internal/server/library_scan_probe_on_core.go
-// version: 1.0.2
 // guid: 2b6d8f41-9a3c-4e57-b1d0-7c4e5a9f2d83
-// last-edited: 2026-12-07
 
 package server
 

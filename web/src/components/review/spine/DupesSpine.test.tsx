@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/DupesSpine.test.tsx
-// version: 2.4.3
 // guid: 2b6d9e40-51c8-4a37-8f92-c704a1d5e836
-// last-edited: 2026-12-12
 //
 // Covers the signal chips on a dupes row, plus (Task 8) the dual-path display
 // wired into BookSide.

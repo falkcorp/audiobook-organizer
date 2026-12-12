@@ -1,7 +1,5 @@
 // file: internal/merge/combine_undo_restore_rule_test.go
-// version: 1.0.2
 // guid: 24aaf1dd-a2da-4467-a16b-aa81eaa00a53
-// last-edited: 2026-12-12
 
 package merge
 

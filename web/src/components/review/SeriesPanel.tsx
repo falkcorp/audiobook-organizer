@@ -1,7 +1,5 @@
 // file: web/src/components/review/SeriesPanel.tsx
-// version: 1.1.1
 // guid: e7b3a915-2c64-4d08-b1f7-90a5c8d3e426
-// last-edited: 2026-11-07
 
 /**
  * The Authors & series lane's Series sub-view: a rail, the series group spine,

@@ -1,7 +1,5 @@
 // file: internal/server/legacyauth/abs.go
-// version: 0.1.0
 // guid: 4d9b7e2c-1a68-4c35-8f0b-6e3a2d5c9f17
-// last-edited: 2026-11-20
 
 package legacyauth
 

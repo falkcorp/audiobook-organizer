@@ -1,7 +1,5 @@
 // file: internal/scanner/folder_evidence_test.go
-// version: 1.1.3
 // guid: 477ad146-9156-4328-bc92-4bad0d35ece0
-// last-edited: 2026-11-09
 
 package scanner
 

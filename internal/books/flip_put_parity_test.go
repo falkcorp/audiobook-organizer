@@ -1,7 +1,5 @@
 // file: internal/books/flip_put_parity_test.go
-// version: 1.0.0
 // guid: 7e2c5b91-3d46-4a08-b7f5-1c9a8e6d4f23
-// last-edited: 2026-11-20
 
 package books
 

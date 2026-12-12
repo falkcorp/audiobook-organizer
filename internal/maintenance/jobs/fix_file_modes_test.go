@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/fix_file_modes_test.go
-// version: 1.1.1
 // guid: 1f6e3a58-2d94-4c07-b8e5-9a3c7d1f4b62
-// last-edited: 2026-11-09
 
 //go:build unix
 

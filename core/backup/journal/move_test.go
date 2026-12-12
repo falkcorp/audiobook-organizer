@@ -1,7 +1,5 @@
 // file: core/backup/journal/move_test.go
-// version: 1.1.0
 // guid: 2e6b8d41-9a07-4c3f-b5e2-0c1d7f4a9e83
-// last-edited: 2026-11-19
 
 package journal
 

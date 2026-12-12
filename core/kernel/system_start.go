@@ -1,7 +1,5 @@
 // file: core/kernel/system_start.go
-// version: 1.0.0
 // guid: 5a9d2e71-6c43-4b18-8f0a-3d7e1c9b4a65
-// last-edited: 2026-11-28
 
 package kernel
 

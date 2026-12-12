@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 # file: .github/workflows/scripts/load_repository_config.py
-# version: 1.0.0
 # guid: load-repo-config-audiobook-organizer-001
 
 """Load repository configuration and emit workflow outputs."""

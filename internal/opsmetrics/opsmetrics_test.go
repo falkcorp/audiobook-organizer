@@ -1,7 +1,5 @@
 // file: internal/opsmetrics/opsmetrics_test.go
-// version: 1.5.2
 // guid: 91c2e7d5-3a48-4b0f-8e16-d5a70c3f2b84
-// last-edited: 2026-12-07
 
 package opsmetrics
 

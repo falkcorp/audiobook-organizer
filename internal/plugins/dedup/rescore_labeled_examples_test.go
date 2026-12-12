@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/rescore_labeled_examples_test.go
-// version: 1.1.3
 // guid: 6d2b8f14-3a97-4e05-9c81-7f0a5d3e2c68
-// last-edited: 2026-12-12
 
 // Tests for dedup.rescore-labeled-examples. A fake pairScorer stands in for the
 // real Engine so the persistence contract (below-band write, narrow write that

@@ -1,7 +1,5 @@
 // file: internal/metadata/audible_author_list.go
-// version: 1.3.0
 // guid: 6f2d9a14-3b7e-4c58-a1d0-8e5f7c2b9a63
-// last-edited: 2026-10-04
 
 package metadata
 

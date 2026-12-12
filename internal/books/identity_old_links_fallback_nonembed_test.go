@@ -1,9 +1,7 @@
 //go:build !embed_frontend
 
 // file: internal/books/identity_old_links_fallback_nonembed_test.go
-// version: 0.1.0
 // guid: f00526c9-be27-476f-aef5-fe8c99add820
-// last-edited: 2026-11-27
 
 package books
 

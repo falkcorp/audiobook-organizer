@@ -1,7 +1,5 @@
 // file: core/integrations/notify/deliver.go
-// version: 1.1.1
 // guid: 6b1e94d8-2f07-4c35-8a73-d5c0e91b2f48
-// last-edited: 2026-11-13
 
 package notify
 

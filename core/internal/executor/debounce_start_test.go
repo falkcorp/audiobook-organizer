@@ -1,7 +1,5 @@
 // file: core/internal/executor/debounce_start_test.go
-// version: 0.1.0
 // guid: 8c9eda89-beba-4268-bb93-0b6b7e93e767
-// last-edited: 2026-11-28
 
 package executor
 

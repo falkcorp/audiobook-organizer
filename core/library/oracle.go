@@ -1,7 +1,5 @@
 // file: core/library/oracle.go
-// version: 1.0.0
 // guid: 807f6dc1-f000-426c-8703-c39268bc03c3
-// last-edited: 2026-11-11
 
 package library
 

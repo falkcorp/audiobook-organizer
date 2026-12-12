@@ -1,7 +1,5 @@
 // file: internal/versions/ingest_link_cas_test.go
-// version: 1.2.2
 // guid: 91d19c19-e81f-4b9b-9706-59e4789058f3
-// last-edited: 2026-11-09
 
 package versions
 

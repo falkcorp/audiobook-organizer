@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/export_oidc_test.go
-// version: 1.0.0
 // guid: bf005499-fccb-4779-9b2d-bb67250b11e1
-// last-edited: 2026-10-19
 
 package abs
 

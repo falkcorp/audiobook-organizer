@@ -1,7 +1,5 @@
 // file: internal/undo/merge_carry_author.go
-// version: 1.0.0
 // guid: 7c41e0a9-5d2b-4e83-9b16-0f8a3d7e2c54
-// last-edited: 2026-12-03
 
 package undo
 

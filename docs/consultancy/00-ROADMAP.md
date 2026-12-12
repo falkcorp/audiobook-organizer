@@ -1,7 +1,5 @@
 <!-- file: docs/consultancy/00-ROADMAP.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 5c960e64-01d1-498e-8316-6bf5193c3deb -->
-<!-- last-edited: 2026-07-17 -->
 
 # Consultancy Evaluation — Roadmap (2026-07-02)
 

@@ -1,7 +1,5 @@
 // file: internal/books/identity_access.go
-// version: 0.1.0
 // guid: 8e2c5a17-d4b9-4f63-a1e8-3c7f09b6d254
-// last-edited: 2026-11-21
 
 package books
 

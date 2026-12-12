@@ -1,7 +1,5 @@
 // file: internal/server/handlers/cache_census_test.go
-// version: 1.0.2
 // guid: c670ed15-3169-4e19-8d06-5680b094bc8d
-// last-edited: 2026-11-07
 
 package handlers
 

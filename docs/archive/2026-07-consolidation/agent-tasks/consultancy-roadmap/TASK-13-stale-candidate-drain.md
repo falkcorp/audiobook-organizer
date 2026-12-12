@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-13-stale-candidate-drain.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 128d31ac-5703-4821-8766-f0ed9edaa08d -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-13 — Stale-candidate drain op (~384K importer-bug candidates, dry-run gated) (consultancy-roadmap: DEDUP-1 / DEDUP-5)
 

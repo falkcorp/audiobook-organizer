@@ -1,7 +1,5 @@
 // file: internal/books/roots/scan.go
-// version: 0.1.0
 // guid: ef0df0f9-0bbf-4ae7-90b1-ffae8730bfeb
-// last-edited: 2026-11-20
 
 package roots
 

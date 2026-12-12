@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/kinds_parity_test.go
-// version: 1.0.1
 // guid: 1b722993-2dfa-4f07-990a-6f812ee14726
-// last-edited: 2026-12-06
 
 package deluge
 

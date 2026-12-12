@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/hooks.go
-// version: 1.0.1
 // guid: 3a9e6d52-1f84-4c07-b2d3-8c5e7a1f0b94
-// last-edited: 2026-12-12
 
 package restoreswap
 

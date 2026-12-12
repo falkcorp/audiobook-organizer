@@ -1,7 +1,5 @@
 // file: web/src/pages/bookDetailUrl.ts
-// version: 1.0.0
 // guid: 2c8e5a71-b3d0-4f96-8a14-d7e90c6b3f52
-// last-edited: 2026-11-05
 //
 // What the book page accepts from its address bar. `?compare=` reaches the
 // server as `snapshot_ts`, which it parses as RFC3339 and answers 400 to

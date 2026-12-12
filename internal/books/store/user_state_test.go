@@ -1,7 +1,5 @@
 // file: internal/books/store/user_state_test.go
-// version: 1.1.3
 // guid: 5d9e2c1a-4b8f-4f70-a7c6-2e8d0f1b9a47
-// last-edited: 2026-11-09
 
 package store
 

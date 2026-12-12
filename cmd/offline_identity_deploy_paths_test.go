@@ -1,7 +1,5 @@
 // file: cmd/offline_identity_deploy_paths_test.go
-// version: 0.1.0
 // guid: 9c2d5e71-3f8a-4b06-a1d4-7e5b0c93f286
-// last-edited: 2026-11-28
 
 package cmd
 

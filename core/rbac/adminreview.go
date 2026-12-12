@@ -1,7 +1,5 @@
 // file: core/rbac/adminreview.go
-// version: 0.1.0
 // guid: f5015a54-bbcc-4964-a68d-06c2b207ba38
-// last-edited: 2026-11-21
 
 package rbac
 

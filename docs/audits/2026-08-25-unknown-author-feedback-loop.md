@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-25-unknown-author-feedback-loop.md -->
-<!-- version: 6.0.0 -->
 <!-- guid: 7a1c9e2f-4b83-4d16-9f52-c8e0a7d31b64 -->
-<!-- last-edited: 2026-08-25 -->
 
 # "Unknown Author" is a self-perpetuating author, not a placeholder
 

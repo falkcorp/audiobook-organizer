@@ -1,7 +1,5 @@
 // file: core/internal/scheduler/validate.go
-// version: 1.0.1
 // guid: f13c956a-820f-41e7-b966-672cd969eb3a
-// last-edited: 2026-11-11
 
 package scheduler
 

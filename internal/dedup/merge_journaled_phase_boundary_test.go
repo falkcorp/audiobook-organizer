@@ -1,7 +1,5 @@
 // file: internal/dedup/merge_journaled_phase_boundary_test.go
-// version: 1.0.0
 // guid: 91c5e7b2-4d08-4a63-b1f9-6e3a0d8c2b47
-// last-edited: 2026-11-17
 
 package dedup
 

@@ -1,7 +1,5 @@
 // file: internal/metadata/catalog_match.go
-// version: 1.0.0
 // guid: 7d1f4a52-3c8e-4b9a-a6d0-5e2b8c9f1a37
-// last-edited: 2026-10-12
 
 package metadata
 

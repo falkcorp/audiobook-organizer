@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/round4_test.go
-// version: 1.2.0
 // guid: 7c2e9a40-5d18-4b63-a0f7-1e94c6b83d25
-// last-edited: 2026-11-16
 
 package diagnostics_test
 

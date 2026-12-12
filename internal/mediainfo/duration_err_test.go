@@ -1,7 +1,5 @@
 // file: internal/mediainfo/duration_err_test.go
-// version: 1.0.0
 // guid: f887e2cd-a3a0-4243-8bbd-b87a475f4f35
-// last-edited: 2026-11-05
 
 package mediainfo
 

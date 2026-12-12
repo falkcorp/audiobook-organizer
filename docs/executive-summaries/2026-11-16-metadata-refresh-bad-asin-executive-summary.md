@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-16-metadata-refresh-bad-asin-executive-summary.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 7a1c9e34-5b82-4d06-b3f1-0e8d2a64c957 -->
-<!-- last-edited: 2026-11-17 -->
 
 # The metadata refresh stops failing on nearly every book it picks
 

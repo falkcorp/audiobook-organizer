@@ -1,7 +1,5 @@
 // file: internal/taskkit/items.go
-// version: 1.0.0
 // guid: 0db2dfaa-1758-4180-8c9f-20ab8814d5b4
-// last-edited: 2026-12-07
 
 package taskkit
 

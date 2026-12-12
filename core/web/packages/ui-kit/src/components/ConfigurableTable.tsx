@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/ConfigurableTable.tsx
-// version: 0.1.0
 // guid: d85488b3-f0ed-4a6f-b207-6c5996b7a50a
-// last-edited: 2026-11-21
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {

@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/07-design-decisions-and-modularity.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: 4ee6ac26-168e-466d-8c91-11d955e1487d -->
-<!-- last-edited: 2026-10-09 -->
 
 # 07. Design decisions and modularity
 

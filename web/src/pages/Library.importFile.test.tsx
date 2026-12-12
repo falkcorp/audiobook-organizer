@@ -1,7 +1,5 @@
 // file: web/src/pages/Library.importFile.test.tsx
-// version: 1.9.2
 // guid: 6f4a7b0d-9c9f-4f0b-8d85-1dd9e1ffb913
-// last-edited: 2026-12-12
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';

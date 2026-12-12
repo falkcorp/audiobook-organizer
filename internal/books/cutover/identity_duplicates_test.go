@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_duplicates_test.go
-// version: 1.0.0
 // guid: 107425a6-ce13-45ab-bcb9-bacaabd1f6d8
-// last-edited: 2026-11-12
 
 package cutover
 

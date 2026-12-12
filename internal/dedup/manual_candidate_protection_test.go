@@ -1,7 +1,5 @@
 // file: internal/dedup/manual_candidate_protection_test.go
-// version: 1.5.1
 // guid: 8c81c949-8a0f-4c52-9f6b-839b956d087d
-// last-edited: 2026-12-06
 
 package dedup
 

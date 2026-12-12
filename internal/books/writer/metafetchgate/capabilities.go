@@ -1,7 +1,5 @@
 // file: internal/books/writer/metafetchgate/capabilities.go
-// version: 1.1.0
 // guid: 5be0f2c9-71a4-4c38-9d6e-c2a41f0b7e83
-// last-edited: 2026-11-19
 
 package metafetchgate
 

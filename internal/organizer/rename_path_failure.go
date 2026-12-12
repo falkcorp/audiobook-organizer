@@ -1,7 +1,5 @@
 // file: internal/organizer/rename_path_failure.go
-// version: 1.2.0
 // guid: 3e8b1f52-9c47-4a06-b2d1-7f5c0e9a4d18
-// last-edited: 2026-09-14
 
 package organizer
 

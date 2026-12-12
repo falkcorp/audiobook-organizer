@@ -1,7 +1,5 @@
 // file: web/src/services/api.awaitPurgeResult.test.ts
-// version: 1.1.0
 // guid: 8f3c1b57-4a92-4d06-b5e8-0c7a9d2e6f13
-// last-edited: 2026-12-06
 
 // awaitPurgeResult against a stubbed fetch: a purge that ended cancelled,
 // failed or timed out still has a stored result (exact counts for the books

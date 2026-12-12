@@ -1,7 +1,5 @@
 // file: web/src/components/review/SelectionBar.tsx
-// version: 1.0.0
 // guid: 01e0fbea-db00-4998-908b-48f24aad9a5d
-// last-edited: 2026-10-06
 //
 // The metadata lane's selection controls, ALWAYS rendered.
 //

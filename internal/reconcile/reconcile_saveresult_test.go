@@ -1,7 +1,5 @@
 // file: internal/reconcile/reconcile_saveresult_test.go
-// version: 1.2.2
 // guid: 9a4e1c73-2b85-4f60-8d19-3e7c0a5b6f24
-// last-edited: 2026-11-18
 
 package reconcile
 

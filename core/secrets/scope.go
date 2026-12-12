@@ -1,7 +1,5 @@
 // file: core/secrets/scope.go
-// version: 1.0.1
 // guid: 260601d3-3d42-4bb6-bd05-ec43f4e9b477
-// last-edited: 2026-11-10
 
 package secrets
 

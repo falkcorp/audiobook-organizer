@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/providers/appStore.ts
-// version: 0.1.0
 // guid: 1d3c8a14-62c0-480f-ad05-a1697ef89c22
-// last-edited: 2026-11-22
 
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';

@@ -1,7 +1,5 @@
 <!-- file: internal/telemetrypolicy/testdata/client_golang_baseline.txt -->
-<!-- version: 1.0.2 -->
 <!-- guid: 7c1d4e5a-9b2f-4a60-8e3d-5f6a7b8c9d01 -->
-<!-- last-edited: 2026-11-07 -->
 # Ceiling for the number of client_golang metric families declared in non-test code
 # under internal/, pkg/ and cmd/. See ratchet_test.go (TestClientGolangConstructorRatchet).
 #

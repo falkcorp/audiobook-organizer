@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-06-22-repo-optimization-security-sweep.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7bcbf9bf-1e2c-4f19-8b3c-8c92c52a7c89 -->
-<!-- last-edited: 2026-08-14 -->
 
 # Repository Optimization, Reuse, Security, and Design Sweep
 

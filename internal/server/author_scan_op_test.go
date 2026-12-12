@@ -1,7 +1,5 @@
 // file: internal/server/author_scan_op_test.go
-// version: 1.1.1
 // guid: 5b0d7e32-9c41-4a86-b3f5-71e2a9c04d68
-// last-edited: 2026-11-09
 
 package server
 

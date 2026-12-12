@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/torrent-relocation/TASK-01-downloadclient-interface.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: cfa9fbdd-6e5e-434d-a51a-63df6abbb219 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-01 — Extend download.TorrentClient with UpdateStoragePath + fail-closed stubs (INIT-5 T1)
 

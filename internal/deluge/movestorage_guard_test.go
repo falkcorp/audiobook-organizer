@@ -1,7 +1,5 @@
 // file: internal/deluge/movestorage_guard_test.go
-// version: 1.1.2
 // guid: 9e3a7c15-4d28-4b6f-8a01-c5f2d7b30e64
-// last-edited: 2026-12-12
 //
 // D57 regression: with deluge_move_enabled=false (the copy model), nothing
 // that holds a torrent hash may send core.move_storage to Deluge.

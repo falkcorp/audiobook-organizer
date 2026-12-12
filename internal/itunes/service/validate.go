@@ -1,7 +1,5 @@
 // file: internal/itunes/service/validate.go
-// version: 1.1.3
 // guid: 9e3a7f2b-5d1c-4b8e-a6f0-3c8d5e7b9a1f
-// last-edited: 2026-09-12
 
 package itunesservice
 

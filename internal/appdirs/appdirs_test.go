@@ -1,7 +1,5 @@
 // file: internal/appdirs/appdirs_test.go
-// version: 1.2.0
 // guid: b4f2917d-30ec-4a68-85c1-6d9e0f27a3b5
-// last-edited: 2026-10-19
 
 package appdirs
 

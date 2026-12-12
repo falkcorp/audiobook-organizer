@@ -1,7 +1,5 @@
 // file: core/kernel/core_sections_validate.go
-// version: 1.1.1
 // guid: adedcea5-5d4b-4dd0-b8c2-12da76e1f988
-// last-edited: 2026-12-12
 
 package kernel
 

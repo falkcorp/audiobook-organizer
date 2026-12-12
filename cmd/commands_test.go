@@ -1,7 +1,5 @@
 // file: cmd/commands_test.go
-// version: 1.8.3
 // guid: 6f5b7d78-11d8-4c1a-a150-96d2c4a1a885
-// last-edited: 2026-11-18
 
 package cmd
 

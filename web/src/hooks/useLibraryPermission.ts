@@ -1,7 +1,5 @@
 // file: web/src/hooks/useLibraryPermission.ts
-// version: 1.2.1
 // guid: 1b4c472c-399a-43a3-8df5-25a5dbd4979e
-// last-edited: 2026-12-12
 
 import { useOptionalAuth } from '../contexts/AuthContext';
 import { BOOKS_PERMISSIONS } from '../generated/permissions';

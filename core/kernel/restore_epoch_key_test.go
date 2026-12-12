@@ -1,7 +1,5 @@
 // file: core/kernel/restore_epoch_key_test.go
-// version: 0.1.0
 // guid: 0b1f6d1a-7c3e-4e1c-9f1d-5a0c6b9a4d77
-// last-edited: 2026-11-21
 
 package kernel
 

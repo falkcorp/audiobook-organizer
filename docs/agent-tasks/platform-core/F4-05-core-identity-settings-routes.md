@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-05-core-identity-settings-routes.md -->
-<!-- version: 1.1.5 -->
 <!-- guid: cbdb5377-2585-4a6d-bc8d-b935127d7e1e -->
-<!-- last-edited: 2026-11-10 -->
 
 # F4-05 — Core identity and settings routes, dark: `internal/authhttp` (with the OIDC start and callback and the app hand-off), `internal/uihttp`, `internal/modulehttp`, `internal/storagehttp` (factory reset), the native settings, role and audit routes
 

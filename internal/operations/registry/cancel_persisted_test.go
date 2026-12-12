@@ -1,7 +1,5 @@
 // file: internal/operations/registry/cancel_persisted_test.go
-// version: 1.1.0
 // guid: 7e2c1b5a-4d3f-4a9e-8c6b-2f1d0e9a7b3c
-// last-edited: 2026-10-10
 
 package registry_test
 

@@ -1,7 +1,5 @@
 // file: internal/personname/composite.go
-// version: 1.0.0
 // guid: 51de0a2a-f4d4-4af3-ab21-5d89e6b4db19
-// last-edited: 2026-10-04
 
 package personname
 

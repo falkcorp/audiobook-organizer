@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_batch_parse_results_test.go
-// version: 1.3.0
 // guid: 7a3c9e51-2d84-4b06-b1f7-5e0a9c63d842
-// last-edited: 2026-10-11
 
 package scanner
 

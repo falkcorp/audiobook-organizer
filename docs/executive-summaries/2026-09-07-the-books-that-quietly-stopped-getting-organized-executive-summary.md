@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-07-the-books-that-quietly-stopped-getting-organized-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0c4a6d31-8f5b-4e2a-9d17-3b6e5a0c4712 -->
-<!-- last-edited: 2026-09-07 -->
 
 # The books that quietly stopped getting organized
 

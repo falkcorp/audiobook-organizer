@@ -1,7 +1,5 @@
 // file: internal/versions/serve_guard.go
-// version: 1.8.1
 // guid: b3e71d58-2a94-4c06-8f1e-5d9a07c4e621
-// last-edited: 2026-11-09
 
 package versions
 

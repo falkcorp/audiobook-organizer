@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/BookDetailVersionGroup.test.tsx
-// version: 1.1.0
 // guid: 72b1d821-56f4-46e5-8f78-10e8381cd3cb
-// last-edited: 2026-10-06
 
 /**
  * TASK-169: the "other versions of this book" link.

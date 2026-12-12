@@ -1,7 +1,5 @@
 // file: web/src/pages/TempLogin.tsx
-// version: 0.1.0
 // guid: 90840e19-587e-41b8-992c-4914ddf6b98a
-// last-edited: 2026-11-22
 
 // Public page behind an admin's temp-login or password-reset link: /login/temp#token=... (core's
 // link form, F4-08 B8). The token is read from the URL fragment once and the fragment is removed

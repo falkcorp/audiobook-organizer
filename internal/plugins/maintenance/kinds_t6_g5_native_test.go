@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g5_native_test.go
-// version: 1.5.5
 // guid: 6c1f0b7e-3a52-4d8c-9f40-b8e2a7d15c63
-// last-edited: 2026-12-07
 
 package maintenance
 

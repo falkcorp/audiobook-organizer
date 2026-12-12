@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/06-bleeding-edge/react-router-files.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c4a9e2b7-5f13-4d0a-8e6c-1b7d3f9a2e50 -->
-<!-- last-edited: 2026-10-08 -->
 
 # react-router 8 file list (appendix to 06, PR P10)
 

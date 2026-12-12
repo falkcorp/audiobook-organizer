@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_file_provenance_test.go
-// version: 1.0.3
 // guid: 5a3c7e21-8b40-4f96-a2d1-7c9e0b4f6835
-// last-edited: 2026-11-09
 
 package store
 

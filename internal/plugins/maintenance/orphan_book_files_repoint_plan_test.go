@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/orphan_book_files_repoint_plan_test.go
-// version: 1.2.3
 // guid: 7830431a-11dc-4bee-97c0-82047798cb98
-// last-edited: 2026-11-14
 
 package maintenance
 

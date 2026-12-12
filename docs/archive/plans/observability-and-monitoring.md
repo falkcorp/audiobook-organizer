@@ -1,7 +1,5 @@
 <!-- file: docs/plans/observability-and-monitoring.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: a6b7c8d9-e0f1-2a3b-4c5d-6e7f8a9b0c1d -->
-<!-- last-edited: 2026-01-31 -->
 
 # Observability and Monitoring
 

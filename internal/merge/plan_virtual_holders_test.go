@@ -1,7 +1,5 @@
 // file: internal/merge/plan_virtual_holders_test.go
-// version: 1.1.3
 // guid: 2dc80dae-a233-411b-ba47-721acf3d06b6
-// last-edited: 2026-11-09
 
 package merge
 

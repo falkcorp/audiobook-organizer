@@ -1,7 +1,5 @@
 <!-- file: docs/RECORDING_GUIDE.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e5f6a7b8-c9d0-e1f2-3a4b-5c6d7e8f9a0b -->
-<!-- last-edited: 2026-02-05 -->
 
 # Automated Demo Video Recording Guide
 

@@ -1,7 +1,5 @@
 // file: core/rbac/rbactest/storesuite.go
-// version: 1.4.0
 // guid: 3a7e5c1d-94b2-4f68-8d0e-2b6f1a9c7e43
-// last-edited: 2026-11-19
 
 // Package rbactest is the conformance kit of rbac.Store and rbac.Importer
 // (05-rbac §3.4, R4-1; 04 §8.1 F4): StoreSuite runs every case an

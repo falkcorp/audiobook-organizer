@@ -1,7 +1,5 @@
 // file: core/archtest/load_ignored_test.go
-// version: 1.0.0
 // guid: 2f9d4b86-1c37-4a50-9e84-7b3a6d0c5e12
-// last-edited: 2026-11-15
 
 package archtest
 

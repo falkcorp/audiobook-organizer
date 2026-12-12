@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_lookup.go
-// version: 1.10.2
 // guid: 5c9e1f27-0a3b-4d68-b4e2-7f1a90c36d84
-// last-edited: 2026-11-09
 
 package store
 

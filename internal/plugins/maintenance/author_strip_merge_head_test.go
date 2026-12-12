@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_strip_merge_head_test.go
-// version: 1.0.0
 // guid: bff414c5-89a7-4427-8824-04d286986149
-// last-edited: 2026-12-07
 
 package maintenance
 

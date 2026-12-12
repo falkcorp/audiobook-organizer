@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F6-04-outbox-operator-routes-dark.md -->
-<!-- version: 1.1.2 -->
 <!-- guid: 939e1586-1e99-43dd-b555-319f2d5b85cb -->
-<!-- last-edited: 2026-11-19 -->
 
 # F6-04 — Outbox operator routes, dark: `GET /api/core/v1/outbox/dead`, a dead letter's retry and discard, and a consumer's backlog purge, all audited with `core:system.manage`, the purge also interactive
 

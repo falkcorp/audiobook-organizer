@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/taglib_variants_test.go
-// version: 2.2.0
 // guid: 5a0d9c7e-2f41-4b86-9d3a-c1e8f7b20a64
-// last-edited: 2026-11-19
 
 package jobs_test
 

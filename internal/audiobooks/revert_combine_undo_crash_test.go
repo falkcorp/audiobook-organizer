@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_combine_undo_crash_test.go
-// version: 1.0.1
 // guid: 63945e51-9b1a-4083-92cc-94923d03df26
-// last-edited: 2026-11-09
 
 package audiobooks
 

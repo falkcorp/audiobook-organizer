@@ -1,7 +1,5 @@
 // file: internal/books/store/dedup_strict_read_test.go
-// version: 1.1.1
 // guid: 0f6b1d2a-7c43-4e5b-9a18-3d2e6c4b8f71
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: core/internal/jsonschemax/tags.go
-// version: 1.0.0
 // guid: 34130108-2c62-47fc-9987-bf1907794075
-// last-edited: 2026-11-06
 
 package jsonschemax
 

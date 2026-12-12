@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/label_refinement_head_test.go
-// version: 1.0.0
 // guid: f3b96f36-1c4b-4b7b-9e73-19048ad79cc3
-// last-edited: 2026-12-07
 
 // dedup.label-refinement is the parent op behind the scheduled label_refinement
 // task. It runs dedup.rebuild-gold-labels and then dedup.calibrate-composite as

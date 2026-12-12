@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-author-reclassify-undo-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5de4f9c6-ba69-4f25-99e2-3c6c8b56ba68 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Turning an author into a narrator can now be undone
 

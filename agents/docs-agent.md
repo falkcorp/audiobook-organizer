@@ -4,9 +4,7 @@ description: Reads code and writes or improves documentation. Checks for undocum
 ---
 
 <!-- file: agents/docs-agent.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 2b7d4f18-6c9a-4e03-b5d2-9a1f7c3e8d46 -->
-<!-- last-edited: 2026-12-12 -->
 
 # Documentation Agent
 

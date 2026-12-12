@@ -1,7 +1,5 @@
 // file: internal/metrics/sort_by_requested_test.go
-// version: 1.0.0
 // guid: 4f81c2d7-6a3e-4b95-b0c8-2e7d9a1f5c36
-// last-edited: 2026-09-11
 
 package metrics
 

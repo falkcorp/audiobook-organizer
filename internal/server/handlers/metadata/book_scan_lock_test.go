@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/book_scan_lock_test.go
-// version: 1.8.3
 // guid: 85df29b0-0d44-40e8-bbab-726ab6928927
-// last-edited: 2026-11-18
 
 package metadatahandler_test
 

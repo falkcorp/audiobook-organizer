@@ -1,7 +1,5 @@
 // file: core/config/metrics_test.go
-// version: 1.0.0
 // guid: 0e7a4c19-6b2d-4f85-a3c1-9d5e2b8f4a67
-// last-edited: 2026-11-10
 
 package config_test
 

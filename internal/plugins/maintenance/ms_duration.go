@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/ms_duration.go
-// version: 1.0.1
 // guid: 3f9a1d47-58c2-4e6b-9a03-7c41bd2e8f56
-// last-edited: 2026-11-09
 
 package maintenance
 

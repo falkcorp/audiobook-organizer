@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/createfs_test.go
-// version: 1.0.3
 // guid: ff1aae37-5f8d-4461-a1fe-d80e76ea662e
-// last-edited: 2026-11-08
 
 package restorejournal
 

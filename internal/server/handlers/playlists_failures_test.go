@@ -1,7 +1,5 @@
 // file: internal/server/handlers/playlists_failures_test.go
-// version: 1.1.1
 // guid: 8a3c5e91-4d27-4b60-9f18-e2b7d0c6a453
-// last-edited: 2026-11-09
 
 package handlers_test
 

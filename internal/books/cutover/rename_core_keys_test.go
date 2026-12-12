@@ -1,7 +1,5 @@
 // file: internal/books/cutover/rename_core_keys_test.go
-// version: 2.0.0
 // guid: 3a9d05c7-e218-4b6f-9d40-5f81c7a2b6e3
-// last-edited: 2026-11-18
 
 package cutover
 

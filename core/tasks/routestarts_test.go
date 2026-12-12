@@ -1,7 +1,5 @@
 // file: core/tasks/routestarts_test.go
-// version: 1.0.0
 // guid: 4a8d2e61-7c13-4b95-a0f2-9e5b3c6d1a87
-// last-edited: 2026-12-06
 
 package tasks_test
 

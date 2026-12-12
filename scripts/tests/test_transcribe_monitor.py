@@ -1,7 +1,5 @@
 # file: scripts/tests/test_transcribe_monitor.py
-# version: 1.1.0
 # guid: dfe7a9ce-87f7-43ec-a68b-293743361ffc
-# last-edited: 2026-10-18
 """Tests for scripts/transcribe_monitor.py's relaunch check (PR 05-PR9).
 
 transcribe-book-intros previews unless told dry_run=false. The monitor's

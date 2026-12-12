@@ -1,7 +1,5 @@
 // file: internal/merge/primary_handoff_test.go
-// version: 1.4.2
 // guid: 4c1e8b27-6a9f-4d53-b0e2-7f3a5d91c846
-// last-edited: 2026-12-12
 
 package merge
 

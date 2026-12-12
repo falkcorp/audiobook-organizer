@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/dedup/orchestration.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 4cccb504-0df8-46b3-b655-8d061a1bf917 -->
-<!-- last-edited: 2026-09-10 -->
 
 # Orchestration — dedup workstream (todo-completion-2026-09)
 

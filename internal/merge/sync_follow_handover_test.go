@@ -1,7 +1,5 @@
 // file: internal/merge/sync_follow_handover_test.go
-// version: 1.0.1
 // guid: 0c022c5f-dfcc-4f2b-a607-45bbb5837b7a
-// last-edited: 2026-11-09
 
 package merge
 

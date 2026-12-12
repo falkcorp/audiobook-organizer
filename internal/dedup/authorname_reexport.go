@@ -1,7 +1,5 @@
 // file: internal/dedup/authorname_reexport.go
-// version: 1.1.0
 // guid: add8e266-e06d-42ca-baeb-ede8df3f4716
-// last-edited: 2026-10-04
 
 package dedup
 

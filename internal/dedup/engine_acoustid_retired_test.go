@@ -1,7 +1,5 @@
 // file: internal/dedup/engine_acoustid_retired_test.go
-// version: 1.0.1
 // guid: 9d3e7a52-4b18-4c60-8e2f-1a6c05b9d374
-// last-edited: 2026-11-09
 
 package dedup
 

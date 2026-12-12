@@ -1,7 +1,5 @@
 // file: core/httpapi/perimeter/doc.go
-// version: 1.0.0
 // guid: bc23c03a-483d-432a-8feb-3cde74897213
-// last-edited: 2026-11-08
 
 // Package perimeter holds the black-box tests of core's HTTP perimeter: the
 // fixed stage chain of 05-http-api §4.2 that httpapi.Router.Build puts

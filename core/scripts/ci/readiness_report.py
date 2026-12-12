@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/readiness_report.py
-# version: 1.0.0
 # guid: 186aafab-4851-45e2-a368-2b19368a5094
-# last-edited: 2026-11-08
 """Fold the per-criterion results into the readiness report (12 §12.3.11; make -C core readiness).
 
 Reads sc1.json, sc5.json, sc6.json and sc9.json from the readiness directory

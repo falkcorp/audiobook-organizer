@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/problem.go
-// version: 1.1.2
 // guid: ccb2b806-3a12-47fa-8b5a-a89f4b2a7884
-// last-edited: 2026-12-07
 
 package taskhttp
 

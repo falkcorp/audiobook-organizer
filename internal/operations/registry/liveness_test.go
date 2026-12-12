@@ -1,7 +1,5 @@
 // file: internal/operations/registry/liveness_test.go
-// version: 1.0.1
 // guid: 8c41f7a2-6e05-4d93-b7a8-3f9d20c15e64
-// last-edited: 2026-09-02
 
 // Telling "never reported once" apart from "reported, then stopped".
 //

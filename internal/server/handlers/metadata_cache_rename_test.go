@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata_cache_rename_test.go
-// version: 1.0.0
 // guid: 91c4e7b2-6a35-4f08-b1d9-3e2a50c7d846
-// last-edited: 2026-12-04
 
 package handlers_test
 

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/tombstone_sweep_guard.go
-// version: 1.0.2
 // guid: 0e6a4d83-b15c-4f27-9c80-71d3a5e2f946
-// last-edited: 2026-11-09
 
 package audiobooks
 

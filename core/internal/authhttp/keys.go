@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/keys.go
-// version: 1.0.1
 // guid: 6f1a3c84-2e9d-4b07-a5c8-1d4e7b920a63
-// last-edited: 2026-11-11
 
 package authhttp
 

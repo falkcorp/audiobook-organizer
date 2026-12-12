@@ -1,7 +1,5 @@
 // file: core/kernel/backup_wire.go
-// version: 1.0.0
 // guid: b2e47a91-6d03-4f8c-a5e9-3c70d1f82b64
-// last-edited: 2026-11-22
 
 package kernel
 

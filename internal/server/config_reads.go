@@ -1,7 +1,5 @@
 // file: internal/server/config_reads.go
-// version: 1.1.0
 // guid: 6e2b9d47-1a83-4c5f-9e07-b3d8a4c61f29
-// last-edited: 2026-12-06
 
 package server
 

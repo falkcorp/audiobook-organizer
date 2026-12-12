@@ -1,7 +1,5 @@
 // file: internal/itunes/mhoh_encoding_table.go
-// version: 2.0.2
 // guid: a0dacfc4-01c3-4a83-9404-b510ca4d051a
-// last-edited: 2026-09-02
 
 // ITunesMhohEncoding is the authoritative per-hohmType encoding constant table
 // for mhoh string blocks in iTunes-authored .itl files.

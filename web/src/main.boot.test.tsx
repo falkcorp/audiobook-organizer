@@ -1,7 +1,5 @@
 // file: web/src/main.boot.test.tsx
-// version: 0.1.0
 // guid: 3e9a5c17-8d24-4f60-b1a7-c5d2e0f8a936
-// last-edited: 2026-11-21
 
 // The booted SPA (main.tsx itself, not a test harness) has a shell app ID, so
 // the shell's saved state works. Before it did, storageKey() threw inside the

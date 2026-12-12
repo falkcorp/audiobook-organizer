@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_apply_raw_batch_test.go
-// version: 1.0.2
 // guid: 7d3a1c52-8e94-4b6f-a0d2-5c19e7b48f36
-// last-edited: 2026-11-09
 
 package store
 

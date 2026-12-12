@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-06-search-dialog-batch-apply.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 0b6f3c1e-7d2a-4f58-9e41-5a8c2d7b3e90 -->
-<!-- last-edited: 2026-10-06 -->
 
 # Search Metadata dialog: stage picks, apply once on close, in the background
 

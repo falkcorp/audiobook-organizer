@@ -1,7 +1,5 @@
 // file: internal/books/startup_rows.go
-// version: 1.0.0
 // guid: 48814fc5-be34-4c08-b532-d4d4d21fb6ca
-// last-edited: 2026-12-08
 
 package books
 

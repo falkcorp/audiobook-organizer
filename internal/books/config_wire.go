@@ -1,7 +1,5 @@
 // file: internal/books/config_wire.go
-// version: 1.0.0
 // guid: 7a3d5f81-0c64-4e92-b8a7-1d9e2f6c4b05
-// last-edited: 2026-11-19
 
 package books
 

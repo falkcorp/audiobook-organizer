@@ -1,7 +1,5 @@
 // file: internal/telemetry/metric_otlp_test.go
-// version: 3.0.0
 // guid: 4c9e2a7d-1b63-4f08-a5d2-7e3b9c0f6a18
-// last-edited: 2026-11-08
 
 package telemetry
 

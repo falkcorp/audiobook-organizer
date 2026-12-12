@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/00-TEMPLATE.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: 5c1d9e2f-3b7a-4d86-9f0e-2a6c4b8d1e37 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Task brief template
 
@@ -9,9 +7,7 @@ One file per PR, named `<workstream>-<pr-id>.md` (for example `01-P1.md`, `07-C1
 
 ```markdown
 <!-- file: docs/proposals/2026-10-holistic/tasks/<ws>/<ws>-<id>.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: <uuid> -->
-<!-- last-edited: 2026-10-09 -->
 
 # <ws>-<id>: <one-line title>
 

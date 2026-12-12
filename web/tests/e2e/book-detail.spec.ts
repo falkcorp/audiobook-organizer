@@ -1,7 +1,5 @@
 // file: tests/e2e/book-detail.spec.ts
-// version: 1.14.2
 // guid: 2a3b4c5d-6e7f-8a9b-0c1d-2e3f4a5b6c7d
-// last-edited: 2026-12-12
 
 import { expect, test } from '@playwright/test';
 import { mockEventSource } from './utils/test-helpers';

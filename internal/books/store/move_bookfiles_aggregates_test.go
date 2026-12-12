@@ -1,7 +1,5 @@
 // file: internal/books/store/move_bookfiles_aggregates_test.go
-// version: 1.1.2
 // guid: 8b41d7e2-3f95-4c60-a1d8-6e0937b2c5f4
-// last-edited: 2026-11-09
 
 package store
 

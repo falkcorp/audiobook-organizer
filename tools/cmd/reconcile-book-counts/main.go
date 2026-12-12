@@ -1,7 +1,5 @@
 // file: tools/cmd/reconcile-book-counts/main.go
-// version: 1.0.1
 // guid: 065791f4-9161-4528-8528-4c3f11c765b2
-// last-edited: 2026-11-09
 
 // Command reconcile-book-counts is a READ-ONLY diagnostic for TODO.md's
 // "3,954-book gap" item: the store's ListBookIDs() (the true live-book-ID

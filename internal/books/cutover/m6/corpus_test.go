@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/corpus_test.go
-// version: 1.0.3
 // guid: 3f9e1b64-2c07-4a85-8d13-b6e0a7c45d92
-// last-edited: 2026-11-19
 
 package m6_test
 

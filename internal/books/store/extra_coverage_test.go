@@ -1,7 +1,5 @@
 // file: internal/books/store/extra_coverage_test.go
-// version: 2.2.2
 // guid: e1f2a3b4-c5d6-7890-abcd-ef0102030405
-// last-edited: 2026-11-09
 
 // Package database — extra tests to lift coverage of 0%-covered functions.
 // Covers: APIKeyToken helpers, PebbleStore book/tag/user/activity/metadata

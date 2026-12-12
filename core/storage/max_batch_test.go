@@ -1,7 +1,5 @@
 // file: core/storage/max_batch_test.go
-// version: 0.1.0
 // guid: 5f1b8d04-a2c7-4e93-b650-8d7e3a9c2f16
-// last-edited: 2026-11-28
 
 package storage
 

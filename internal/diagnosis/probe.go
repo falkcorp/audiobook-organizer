@@ -1,7 +1,5 @@
 // file: internal/diagnosis/probe.go
-// version: 1.1.1
 // guid: d1e2f3a4-b5c6-7d8e-9f0a-1b2c3d4e5f6a
-// last-edited: 2026-10-11
 
 // Package diagnosis probes audio files with available system tools (ffprobe,
 // mediainfo, file) to produce structured diagnostic data when fingerprinting

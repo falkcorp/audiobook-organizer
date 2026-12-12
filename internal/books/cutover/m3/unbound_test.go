@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/unbound_test.go
-// version: 1.0.0
 // guid: 77ca48e3-8216-4869-9b9b-940d27daedf4
-// last-edited: 2026-11-28
 
 package m3
 

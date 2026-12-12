@@ -1,7 +1,5 @@
 // file: core/module/deps.go
-// version: 1.6.1
 // guid: 04c2ba0c-0bfa-4d6b-9e91-bc7ba2db6894
-// last-edited: 2026-12-06
 
 package module
 

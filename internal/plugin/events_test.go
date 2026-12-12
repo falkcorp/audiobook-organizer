@@ -1,6 +1,4 @@
 // file: internal/plugin/events_test.go
-// version: 1.0.1
-// last-edited: 2026-09-02
 
 package plugin
 

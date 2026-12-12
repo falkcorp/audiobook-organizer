@@ -1,7 +1,5 @@
 // file: internal/server/force_rescan_scope_wiring_test.go
-// version: 1.1.0
 // guid: 4c1e7a93-5b20-4d68-8f3a-9e0d2b6c1f57
-// last-edited: 2026-12-03
 
 package server
 

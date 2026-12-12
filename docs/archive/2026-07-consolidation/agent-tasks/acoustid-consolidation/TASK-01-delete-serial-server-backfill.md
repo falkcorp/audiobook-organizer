@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/acoustid-consolidation/TASK-01-delete-serial-server-backfill.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: de88000b-3250-4beb-b47f-3b3bef4c218e -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-01 — Delete the serial server-side AcoustID backfill and route startup to the parallel plugin op (CONC-9)
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/ulid_order_test.go
-// version: 1.0.4
 // guid: 31364789-bcf5-4d20-bf45-120283862710
-// last-edited: 2026-11-09
 
 package store
 

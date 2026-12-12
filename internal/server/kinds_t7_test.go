@@ -1,7 +1,5 @@
 // file: internal/server/kinds_t7_test.go
-// version: 1.0.2
 // guid: 5d8c1f3e-72ab-4c0e-9b64-3a1e6f0d27c8
-// last-edited: 2026-12-07
 
 package server
 

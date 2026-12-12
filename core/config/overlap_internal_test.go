@@ -1,7 +1,5 @@
 // file: core/config/overlap_internal_test.go
-// version: 1.0.2
 // guid: 8b1d6e43-2a95-4f7c-9e60-d4c3a7b15f28
-// last-edited: 2026-11-12
 
 package config
 

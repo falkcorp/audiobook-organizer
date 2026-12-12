@@ -1,7 +1,5 @@
 // file: internal/dedup/author_leading_conjunction_test.go
-// version: 1.0.0
 // guid: 7c2d9e14-5b83-4a67-9f02-1d8e3a6b4c95
-// last-edited: 2026-08-14
 
 package dedup
 

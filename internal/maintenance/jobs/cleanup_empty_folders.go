@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/cleanup_empty_folders.go
-// version: 1.7.0
 // guid: a1000006-0000-0000-0000-000000000006
-// last-edited: 2026-08-30
 
 package jobs
 

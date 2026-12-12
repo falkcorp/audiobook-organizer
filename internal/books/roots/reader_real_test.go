@@ -1,7 +1,5 @@
 // file: internal/books/roots/reader_real_test.go
-// version: 0.1.0
 // guid: 0a9c1d77-52d4-4e7c-8f3b-1c6e5a4d9b02
-// last-edited: 2026-11-20
 
 package roots_test
 

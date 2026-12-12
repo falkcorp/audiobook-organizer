@@ -1,7 +1,5 @@
 // file: internal/books/store/pcache_rows_test.go
-// version: 1.0.1
 // guid: fa5307ff-b133-422e-9954-34ea42a9e692
-// last-edited: 2026-11-09
 
 package store
 

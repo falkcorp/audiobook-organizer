@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-19-reconcile-apply-followups-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 25af5895-85e0-42d7-abad-71c5d6836840 -->
-<!-- last-edited: 2026-11-19 -->
 
 # Re-pointing a book at its found file: the last gaps in the undo history and the "file already taken" check are closed
 

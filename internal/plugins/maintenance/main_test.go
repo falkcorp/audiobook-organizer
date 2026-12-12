@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/main_test.go
-// version: 1.1.0
 // guid: 75e031e2-0604-4780-b879-02e3ab356b59
-// last-edited: 2026-12-07
 
 package maintenance
 

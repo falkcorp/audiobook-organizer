@@ -1,7 +1,5 @@
 // file: internal/books/store/aggregate_caller_ext_test.go
-// version: 1.0.1
 // guid: 8f31d62c-0b74-4e95-a1d8-73c6f905e2b4
-// last-edited: 2026-11-09
 
 // Package database_test holds the caller-attribution tests that CANNOT live in
 // package store — see the comment on AggCallerExportedForTest for why an

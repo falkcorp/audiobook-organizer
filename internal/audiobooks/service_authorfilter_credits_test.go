@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_authorfilter_credits_test.go
-// version: 1.0.1
 // guid: 8725df66-7845-486e-a6be-da257c9b07e1
-// last-edited: 2026-11-09
 
 package audiobooks
 

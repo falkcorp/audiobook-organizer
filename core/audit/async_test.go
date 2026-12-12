@@ -1,7 +1,5 @@
 // file: core/audit/async_test.go
-// version: 1.0.2
 // guid: c4f8a1d7-6b32-4e95-8a0d-5f7e3b9c1d28
-// last-edited: 2026-12-12
 
 package audit
 

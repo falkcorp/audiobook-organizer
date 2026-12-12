@@ -1,7 +1,5 @@
 // file: internal/querygrammar/budget_test.go
-// version: 1.0.0
 // guid: d07d5b75-f7a4-4ae5-ac23-7644c50ade5c
-// last-edited: 2026-10-10
 
 package querygrammar
 

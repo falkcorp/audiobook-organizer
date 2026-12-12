@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-18-merge-cleanup-preview-executive-summary.md -->
-<!-- version: 1.4.0 -->
 <!-- guid: fea71315-0fbe-4b70-a41a-0174fad61b55 -->
-<!-- last-edited: 2026-11-19 -->
 
 # A new review list shows which merges look mistaken, and changes nothing
 

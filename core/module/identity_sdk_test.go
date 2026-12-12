@@ -1,7 +1,5 @@
 // file: core/module/identity_sdk_test.go
-// version: 0.1.0
 // guid: c9375f4a-06c8-41fb-8397-f24c920dd508
-// last-edited: 2026-11-21
 
 package module
 

@@ -1,7 +1,5 @@
 // file: internal/reconcile/merge_locks_test.go
-// version: 1.0.1
 // guid: 5a8c2f41-9e7d-4b36-8c1a-d2f6e0b4a793
-// last-edited: 2026-11-09
 
 package reconcile
 

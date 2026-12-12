@@ -1,7 +1,5 @@
 // file: internal/server/active_ops_on_core.go
-// version: 1.0.0
 // guid: 784e2ccc-df22-4749-a108-63482de1e558
-// last-edited: 2026-12-07
 
 package server
 

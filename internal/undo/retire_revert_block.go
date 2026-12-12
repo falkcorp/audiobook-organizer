@@ -1,7 +1,5 @@
 // file: internal/undo/retire_revert_block.go
-// version: 1.2.2
 // guid: 5b1d8e47-2c93-4fa6-9d0e-a3c7f6128b54
-// last-edited: 2026-12-12
 
 package undo
 

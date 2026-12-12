@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/logging-slog/ORCHESTRATION.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a7921cc8-41e7-45d6-a009-3f3afd5088af -->
-<!-- last-edited: 2026-07-01 -->
 
 # Orchestration — logging-slog
 

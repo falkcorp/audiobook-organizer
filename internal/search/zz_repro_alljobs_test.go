@@ -1,7 +1,5 @@
 // file: internal/search/zz_repro_alljobs_test.go
-// version: 1.0.1
 // guid: 4a1c7e93-0d62-4b58-9f31-6ad2c8b7e015
-// last-edited: 2026-10-26
 
 package search
 

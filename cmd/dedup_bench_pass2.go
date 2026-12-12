@@ -1,7 +1,5 @@
 // file: cmd/dedup_bench_pass2.go
-// version: 1.1.3
 // guid: 2b3c4d5e-6f7a-8901-bcde-222222222222
-// last-edited: 2026-12-12
 
 //go:build bench
 

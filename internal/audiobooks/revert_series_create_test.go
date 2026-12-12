@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_series_create_test.go
-// version: 1.3.0
 // guid: 5e1c8a37-d204-4b69-9f0a-7c3b82e6d915
-// last-edited: 2026-11-18
 
 package audiobooks
 

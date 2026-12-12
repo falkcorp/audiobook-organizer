@@ -1,7 +1,5 @@
 // file: web/src/components/review/evidence/types.ts
-// version: 2.2.1
 // guid: 8b3f1a94-6c02-4e7d-95a1-2f8e4d0c7b63
-// last-edited: 2026-12-12
 //
 // The evidence model behind the unified EvidencePanel.
 //

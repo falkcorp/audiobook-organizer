@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-108-add-the-review-rating-half-of-app-to-server-read.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: c1b1703f-aec6-432a-9c27-b8f07f845bd6 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-108 — Add the review/rating half of app-to-server reading-state sync (reading status half already exists) (TODO.md L8675)
 

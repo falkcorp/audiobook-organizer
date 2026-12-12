@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_gapfill_test.go
-// version: 1.0.2
 // guid: 28813d37-3158-4d74-b977-a1df6e7d55f9
-// last-edited: 2026-12-12
 
 package cutover
 

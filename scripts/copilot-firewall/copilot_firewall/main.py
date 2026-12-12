@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 # file: scripts/copilot-firewall/copilot_firewall/main.py
-# version: 1.0.0
 # guid: 9h0i1j2k-4c5d-6e7f-8g9h-0i1j2k3l4m5n
 
 """Main module for GitHub Copilot Firewall Allowlist Manager."""

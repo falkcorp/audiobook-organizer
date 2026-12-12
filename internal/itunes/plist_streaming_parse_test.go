@@ -1,7 +1,5 @@
 // file: internal/itunes/plist_streaming_parse_test.go
-// version: 1.0.0
 // guid: 2e8b0c47-9a13-4d65-8f72-6c41b9e35a08
-// last-edited: 2026-08-13
 
 package itunes
 

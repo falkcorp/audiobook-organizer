@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/parity/cases.go
-// version: 1.0.0
 // guid: 96ed053d-7591-4c1c-bda8-27ea1998cd6f
-// last-edited: 2026-11-10
 
 // Package parity ports HEAD's resume, cancel and shutdown test suites as
 // behaviour oracles for core's task executor. Each Case names the HEAD test

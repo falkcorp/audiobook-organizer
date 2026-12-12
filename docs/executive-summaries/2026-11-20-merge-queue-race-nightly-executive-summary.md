@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-20-merge-queue-race-nightly-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: d51fc831-aa0f-4f01-b14d-da44bbd5ad83 -->
-<!-- last-edited: 2026-11-20 -->
 
 # The merge queue gets faster, and the slow race checks move to the night
 

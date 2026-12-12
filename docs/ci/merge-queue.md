@@ -1,7 +1,5 @@
 <!-- file: docs/ci/merge-queue.md -->
-<!-- version: 0.2.0 -->
 <!-- guid: 19649fa2-e3bb-4301-be2a-7947ba2e4654 -->
-<!-- last-edited: 2026-12-05 -->
 
 # Merge queue: required checks and where the race detector runs
 

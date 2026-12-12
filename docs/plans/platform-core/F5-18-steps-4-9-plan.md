@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/F5-18-steps-4-9-plan.md -->
-<!-- version: 0.5.0 -->
 <!-- guid: 3e9b7c14-5a2d-4f86-b0c1-9d4e6a8f2b73 -->
-<!-- last-edited: 2026-12-06 -->
 
 # F5-18 steps 4 to 9: plan (for review before code)
 

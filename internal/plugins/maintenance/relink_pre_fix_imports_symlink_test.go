@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/relink_pre_fix_imports_symlink_test.go
-// version: 1.0.0
 // guid: 28071e7e-6a08-40fb-a5e3-761b92984437
-// last-edited: 2026-11-29
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/applygate/race_enabled_race_test.go
-// version: 1.0.0
 // guid: 62464ea6-d41e-45c8-9177-70dad37841ca
-// last-edited: 2026-11-17
 
 //go:build race
 

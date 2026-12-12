@@ -1,7 +1,5 @@
 // file: tools/cmd/orphan-nonprimary-census/main_test.go
-// version: 1.1.1
 // guid: 9d4b8a2e-1f6c-4a3d-8e5b-2c7f0a9d3e61
-// last-edited: 2026-09-02
 package main
 
 import (

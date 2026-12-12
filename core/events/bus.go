@@ -1,7 +1,5 @@
 // file: core/events/bus.go
-// version: 1.0.1
 // guid: f793adf3-caa6-43f6-8e78-c1fdab681980
-// last-edited: 2026-12-12
 
 package events
 

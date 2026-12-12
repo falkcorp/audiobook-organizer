@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/usersHost.tsx
-// version: 0.1.0
 // guid: fc0d7211-29fe-4148-8998-18e77a6597ad
-// last-edited: 2026-11-22
 
 import { useCallback, useState } from 'react';
 import { useGrants } from '../auth';

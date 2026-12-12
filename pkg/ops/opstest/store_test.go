@@ -1,7 +1,5 @@
 // file: pkg/ops/opstest/store_test.go
-// version: 1.0.5
 // guid: be635650-8d61-463e-b257-fce48c067cd3
-// last-edited: 2026-12-07
 
 package opstest
 

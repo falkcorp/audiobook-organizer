@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/03/03-README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: cdb39ed7-453e-43b4-a2b7-87f67b2f7642 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Workstream 03 task briefs: retire the old /dedup page (wave 2)
 

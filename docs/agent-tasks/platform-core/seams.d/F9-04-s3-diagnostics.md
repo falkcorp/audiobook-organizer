@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F9-04-s3-diagnostics.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 9ace089b-46b5-4271-b45b-d75944a618a2 -->
-<!-- last-edited: 2026-11-21 -->
 
 # F9-04 slice 3: Diagnostics (seams for F9-03)
 

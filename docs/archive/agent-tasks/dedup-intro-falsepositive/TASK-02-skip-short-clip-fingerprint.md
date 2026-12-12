@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-intro-falsepositive/TASK-02-skip-short-clip-fingerprint.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c6d8e0f2-4f60-4c8d-9e2f-5a7b9c1d3e5f -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-02 — Skip fingerprint compare on short clips (<60s)
 

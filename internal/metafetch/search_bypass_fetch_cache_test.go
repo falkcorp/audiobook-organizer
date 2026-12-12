@@ -1,7 +1,5 @@
 // file: internal/metafetch/search_bypass_fetch_cache_test.go
-// version: 1.2.2
 // guid: 3c7a9e51-2b84-4f06-9d1e-8a5c0f2b6d47
-// last-edited: 2026-12-12
 
 package metafetch
 

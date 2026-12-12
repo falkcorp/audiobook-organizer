@@ -1,7 +1,5 @@
 // file: internal/server/metadata_stores.go
-// version: 1.11.4
 // guid: b8e04c27-5a91-4f36-9d18-2c73e5a081f4
-// last-edited: 2026-12-12
 
 package server
 

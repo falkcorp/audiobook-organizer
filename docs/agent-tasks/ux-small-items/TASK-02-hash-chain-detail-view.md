@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ux-small-items/TASK-02-hash-chain-detail-view.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 326e76a4-b85c-475a-8f7b-59752e9fff45 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-02 — Show the file hash chain in the book-file detail view (HASH-CHAIN-2 / #1270)
 

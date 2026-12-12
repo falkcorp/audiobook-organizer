@@ -1,7 +1,5 @@
 // file: web/src/components/review/evidence/adapters.ts
-// version: 2.2.2
 // guid: e21a8c47-3f60-4b95-8d1e-7a4c0b6f2953
-// last-edited: 2026-12-12
 //
 // Lane payload -> Evidence. One adapter per lane, each choosing the evidence
 // kind that matches how that lane's number was actually computed.

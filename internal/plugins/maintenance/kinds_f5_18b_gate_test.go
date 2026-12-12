@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_f5_18b_gate_test.go
-// version: 1.1.0
 // guid: 91c3e5a7-2b04-4d68-a1f9-6e7d0c4b8325
-// last-edited: 2026-11-19
 
 package maintenance
 

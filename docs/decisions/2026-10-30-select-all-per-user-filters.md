@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-select-all-per-user-filters.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 1c77411d-f7e4-4deb-94c6-806f79c23d38 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Select-all honours per-user filters
 

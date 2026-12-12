@@ -1,7 +1,5 @@
 // file: internal/books/services.go
-// version: 0.3.0
 // guid: f7e34fd7-50ee-457e-93dc-7cc281bd2716
-// last-edited: 2026-12-06
 
 package books
 

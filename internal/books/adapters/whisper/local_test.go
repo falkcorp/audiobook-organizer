@@ -1,7 +1,5 @@
 // file: internal/books/adapters/whisper/local_test.go
-// version: 0.1.0
 // guid: 3c0d8d2e-5b0e-4a77-9a0a-6a3cbb7d7a4b
-// last-edited: 2026-11-21
 
 package whisper
 

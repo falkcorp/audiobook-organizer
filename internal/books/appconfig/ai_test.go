@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/ai_test.go
-// version: 1.0.1
 // guid: 5e1c8b3a-7d42-4f96-a0b8-3c9d2e647f15
-// last-edited: 2026-11-19
 
 package appconfig
 

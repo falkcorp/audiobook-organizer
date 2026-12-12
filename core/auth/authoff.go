@@ -1,7 +1,5 @@
 // file: core/auth/authoff.go
-// version: 1.0.0
 // guid: 5c18e7a4-92b3-4d60-8f1a-b7d3e04c6a29
-// last-edited: 2026-11-11
 
 package auth
 

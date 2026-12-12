@@ -1,7 +1,5 @@
 // file: internal/server/handlers/tools/tools_test.go
-// version: 1.0.0
 // guid: c5d6e7f8-a9b0-1234-cdef-234567890123
-// last-edited: 2026-06-15
 
 package toolshandler_test
 

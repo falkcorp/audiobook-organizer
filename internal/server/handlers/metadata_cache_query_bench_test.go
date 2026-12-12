@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata_cache_query_bench_test.go
-// version: 1.5.2
 // guid: b5d2c8e4-1f6a-4a37-9c08-7e4b3d2a6f91
-// last-edited: 2026-11-09
 
 package handlers
 

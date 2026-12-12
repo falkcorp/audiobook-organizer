@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/test_storage_format_guard.py
-# version: 2.3.2
 # guid: 75f5cdf5-6d94-4c67-a679-062b1e13e414
-# last-edited: 2026-12-12
 
 """Unit tests for scripts/storage_format_guard.py's decisions.
 

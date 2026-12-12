@@ -1,7 +1,5 @@
 // file: web/src/services/api.discardProgress.test.ts
-// version: 1.0.0
 // guid: 612a5895-ef0c-4633-9676-8944c126c8cd
-// last-edited: 2026-10-05
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, discardProgressAndPurge } from './api';

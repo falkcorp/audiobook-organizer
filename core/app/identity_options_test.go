@@ -1,7 +1,5 @@
 // file: core/app/identity_options_test.go
-// version: 0.1.0
 // guid: 3b6f1d84-92c7-4a05-b8e1-5d0a7c4f9e23
-// last-edited: 2026-11-21
 
 package app
 

@@ -1,7 +1,5 @@
 // file: internal/undo/user_book_state_test.go
-// version: 1.0.2
 // guid: 35f35ebb-9e54-4962-96ea-2558ca9f3a67
-// last-edited: 2026-11-09
 
 package undo
 

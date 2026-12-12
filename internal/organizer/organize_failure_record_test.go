@@ -1,7 +1,5 @@
 // file: internal/organizer/organize_failure_record_test.go
-// version: 1.0.2
 // guid: 6f13c8b0-4a72-49de-85c1-2b90e7d43a1f
-// last-edited: 2026-12-12
 
 package organizer
 

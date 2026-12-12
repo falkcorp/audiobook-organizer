@@ -1,7 +1,5 @@
 // file: core/integrations/ai/health.go
-// version: 1.2.1
 // guid: 6b2d9f40-7c15-4e83-a9d6-1f8e3b5a0c72
-// last-edited: 2026-11-19
 
 package ai
 

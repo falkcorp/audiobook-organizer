@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: docs/agent-tasks/todo-completion-2026-09/state/tools/build_matrix.py
-# version: 1.4.0
 # guid: 5d1f8b2c-3e7a-4a95-b6c0-7f2e9d4a1c83
-# last-edited: 2026-09-11
 """Build PRIORITY-MATRIX.md (risk-ordered + effort-ordered) from merged.json.
 
 Usage: build_matrix.py <state-dir> <out-md>

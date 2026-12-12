@@ -1,7 +1,5 @@
 // file: internal/books/store/narrator_credit_resolve.go
-// version: 1.0.0
 // guid: 5b8e2d94-0a3c-4f71-b6d5-8c1e4a7f9023
-// last-edited: 2026-12-04
 
 package store
 

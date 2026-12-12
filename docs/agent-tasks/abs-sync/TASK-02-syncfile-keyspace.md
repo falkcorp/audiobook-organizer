@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-02-syncfile-keyspace.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3960db09-098f-4376-91dc-a54a6248b908 -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-02 — `sync_file` keyspace: durable per-file IDs for ABS's `ino` (ABS-SYNC-ID-2)
 

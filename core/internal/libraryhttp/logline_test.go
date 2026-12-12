@@ -1,7 +1,5 @@
 // file: core/internal/libraryhttp/logline_test.go
-// version: 1.0.0
 // guid: e865b84b-b151-4d5b-a1e6-16414c415429
-// last-edited: 2026-11-12
 
 package libraryhttp
 

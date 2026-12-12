@@ -1,7 +1,5 @@
 // file: internal/seqnum/seqnum_test.go
-// version: 1.1.1
 // guid: 9e3c1f7b-2a6d-4c80-b5e4-1d8f0a7c3e92
-// last-edited: 2026-09-14
 
 package seqnum
 

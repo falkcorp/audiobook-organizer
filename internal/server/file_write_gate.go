@@ -1,7 +1,5 @@
 // file: internal/server/file_write_gate.go
-// version: 1.1.0
 // guid: d02fb725-e59d-4f45-8b4c-d21c5260a330
-// last-edited: 2026-09-13
 
 package server
 

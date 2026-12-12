@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/setup_mac_ai_worker.py
-# version: 1.1.1
 # guid: 3b8e6d21-7f4a-4c19-9e52-0a6d4f8c1b73
-# last-edited: 2026-10-27
 """Set up an Apple Silicon Mac as an AI worker for audiobook-organizer.
 
 It installs and configures three things:

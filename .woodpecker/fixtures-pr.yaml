@@ -1,7 +1,5 @@
 # file: .woodpecker/fixtures-pr.yaml
-# version: 1.0.0
 # guid: 72758a22-01e3-4fe5-86ae-b5c737e1de93
-# last-edited: 2026-12-08
 #
 # The fixture suite (`make test-fixtures`, every package whose tests skip
 # under -short, run without -short and with -race) for pull requests, on U1.

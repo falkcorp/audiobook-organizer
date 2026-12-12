@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/runs_test.go
-// version: 1.3.2
 // guid: 162c063a-7da8-4b81-a598-3e457d048c20
-// last-edited: 2026-11-09
 
 package opsv3
 

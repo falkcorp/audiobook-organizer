@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/LibraryPathStep.tsx
-// version: 0.1.0
 // guid: 9e1788e9-d6af-4978-902c-bab2c77f3f5f
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: books' first-run setup step "Library Path" (07 §7.11 SetupContribution.steps), moved verbatim from the WelcomeWizard.
 

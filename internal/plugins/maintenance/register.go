@@ -1,5 +1,4 @@
 // file: internal/plugins/maintenance/register.go
-// version: 2.1.0
 
 // Service registry registration for the maintenance UOS plugin (W5).
 //

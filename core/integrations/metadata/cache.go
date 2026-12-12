@@ -1,7 +1,5 @@
 // file: core/integrations/metadata/cache.go
-// version: 1.1.1
 // guid: 72d542b0-8df4-46f9-8c64-b7e589f09c1b
-// last-edited: 2026-11-11
 
 package metadata
 

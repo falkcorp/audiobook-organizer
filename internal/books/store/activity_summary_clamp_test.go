@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_summary_clamp_test.go
-// version: 1.1.1
 // guid: 21adeec8-3e0a-48f2-9a07-6a196e44026f
-// last-edited: 2026-11-09
 //
 // Guards the activity summary clamp. Prod's SQLite activity database (since
 // removed) reached 5.3 GB on 2026-09-07 with 5.48 GB of it in the summary

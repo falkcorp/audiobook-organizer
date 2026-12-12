@@ -1,7 +1,5 @@
 // file: internal/server/account_lifecycle_test.go
-// version: 0.1.0
 // guid: 7d3a0c5e-92b4-4e16-a8f7-0b61c4d9e285
-// last-edited: 2026-11-22
 
 package server
 

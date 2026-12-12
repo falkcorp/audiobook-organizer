@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_files.go
-// version: 1.0.1
 // guid: e3a7c1d4-58b2-4f96-9d0e-6b4a2c8f1e57
-// last-edited: 2026-11-09
 
 package audiobooks
 

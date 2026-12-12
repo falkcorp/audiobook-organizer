@@ -1,7 +1,5 @@
 // file: core/auth/bootwrites_labels_test.go
-// version: 0.1.0
 // guid: 3a15ad79-196d-4bb1-8bd8-0e6588736f21
-// last-edited: 2026-11-20
 
 package auth_test
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/version_link_lock_test.go
-// version: 1.1.0
 // guid: 1f6a9d38-2c4e-4b75-a8d1-7e3b5c0f9a62
-// last-edited: 2026-10-02
 
 package scanner
 

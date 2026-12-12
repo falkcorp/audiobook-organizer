@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/plans/2026-04-17-store-evaluation.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3418392a-9849-4ade-a89a-6828159ae1fb -->
-<!-- last-edited: 2026-04-16 -->
 
 # 4.7: Per-Workload Store Evaluation — Research Plan
 

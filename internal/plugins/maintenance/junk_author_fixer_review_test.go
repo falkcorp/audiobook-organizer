@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/junk_author_fixer_review_test.go
-// version: 1.13.1
 // guid: 0f4f7d0e-5a2b-4d63-9a51-3c9b8e2f6a14
-// last-edited: 2026-11-09
 
 package maintenance
 

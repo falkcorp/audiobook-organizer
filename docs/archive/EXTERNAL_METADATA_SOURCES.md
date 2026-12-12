@@ -1,7 +1,5 @@
 <!-- file: EXTERNAL_METADATA_SOURCES.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b1c2d3e4-f5a6-7890-bcde-1f2a3b4c5d6e -->
-<!-- last-edited: 2026-01-25 -->
 
 # External Metadata Sources - Current Implementation & Roadmap
 

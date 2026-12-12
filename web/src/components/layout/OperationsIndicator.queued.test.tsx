@@ -1,7 +1,5 @@
 // file: web/src/components/layout/OperationsIndicator.queued.test.tsx
-// version: 1.0.2
 // guid: c07b41e9-5a2d-4e83-9106-8f3d2a6b7c15
-// last-edited: 2026-12-12
 
 // A queued operation says how much work it is holding.
 //

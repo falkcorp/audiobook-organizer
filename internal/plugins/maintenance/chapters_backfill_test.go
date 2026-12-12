@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/chapters_backfill_test.go
-// version: 1.7.3
 // guid: 8a41c0e6-52b7-4d93-9f18-7c3ea05b61d4
-// last-edited: 2026-12-12
 
 package maintenance
 

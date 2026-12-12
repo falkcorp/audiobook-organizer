@@ -1,7 +1,5 @@
 // file: core/integrations/notify/publish_test.go
-// version: 1.0.1
 // guid: 7c3e1a95-d208-4b6f-8e41-a05f92d7c318
-// last-edited: 2026-11-13
 
 package notify_test
 

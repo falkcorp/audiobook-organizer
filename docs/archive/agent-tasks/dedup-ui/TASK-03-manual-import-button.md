@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-ui/TASK-03-manual-import-button.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4e5f6071-2738-4465-9a07-325364759627 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-03 — Manual-import button on the Library page (CONS-11)
 

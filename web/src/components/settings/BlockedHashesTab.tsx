@@ -1,5 +1,4 @@
 // file: web/src/components/settings/BlockedHashesTab.tsx
-// version: 1.0.2
 
 import { useEffect, useState } from 'react';
 import {

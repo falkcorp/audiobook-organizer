@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/batch_children_test.go
-// version: 0.1.1
 // guid: 2c8e61d7-4f0b-49a3-b5d9-7e13a0c4f862
-// last-edited: 2026-11-23
 
 package maintenance
 

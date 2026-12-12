@@ -1,7 +1,5 @@
 // file: internal/personname/names_credit_test.go
-// version: 1.0.0
 // guid: 0e1c7d93-eb85-4401-be70-489de22dcca7
-// last-edited: 2026-10-06
 
 package personname
 

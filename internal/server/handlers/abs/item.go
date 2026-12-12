@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/item.go
-// version: 1.4.2
 // guid: 9c8a2f60-1d75-4b38-a0e4-7f21b5c96d13
-// last-edited: 2026-11-09
 
 package abs
 

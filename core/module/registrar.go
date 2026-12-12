@@ -1,7 +1,5 @@
 // file: core/module/registrar.go
-// version: 1.2.0
 // guid: b007ae28-2b2a-42a1-aa5a-047aa14d3b77
-// last-edited: 2026-11-18
 
 package module
 

@@ -1,5 +1,4 @@
 // file: web/src/components/system/QuotaTab.tsx
-// version: 1.1.2
 // guid: 0f1a2b3c-4d5e-6f7a-8b9c-0d1e2f3a4b5c
 
 import { useEffect, useState } from 'react';

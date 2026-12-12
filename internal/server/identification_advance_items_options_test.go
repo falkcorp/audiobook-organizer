@@ -1,7 +1,5 @@
 // file: internal/server/identification_advance_items_options_test.go
-// version: 1.0.0
 // guid: 4c7e1a95-2b60-4f83-8d29-b0e5a1c3d746
-// last-edited: 2026-11-19
 
 package server
 

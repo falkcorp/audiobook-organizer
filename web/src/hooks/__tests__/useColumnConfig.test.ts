@@ -1,5 +1,4 @@
 // file: web/src/hooks/__tests__/useColumnConfig.test.ts
-// version: 1.0.0
 // guid: d4e5f6a7-b8c9-40d1-e2f3-a4b5c6d7e8f9
 
 // @vitest-environment jsdom

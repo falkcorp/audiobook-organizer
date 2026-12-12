@@ -1,7 +1,5 @@
 // file: internal/arch/filtered_getter_callers_test.go
-// version: 1.2.3
 // guid: 6c2f9d04-1b8e-4a73-85d6-e0a47b31c9f2
-// last-edited: 2026-12-06
 
 package arch
 

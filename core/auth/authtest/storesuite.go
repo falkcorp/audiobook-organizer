@@ -1,7 +1,5 @@
 // file: core/auth/authtest/storesuite.go
-// version: 1.2.0
 // guid: 8cf164e8-2a54-46de-8eed-b0912673891b
-// last-edited: 2026-11-21
 
 // Package authtest is the conformance kit of auth.Store and auth.Importer
 // (05-authn §3.4, §10 TestNativeStore_RoundTrip): StoreSuite runs every case

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/series_embedded_position_test.go
-// version: 1.2.1
 // guid: 7c41ba05-3e92-4d18-b6a7-51fd0e93c284
-// last-edited: 2026-11-18
 
 package maintenance
 

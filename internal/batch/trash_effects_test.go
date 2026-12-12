@@ -1,7 +1,5 @@
 // file: internal/batch/trash_effects_test.go
-// version: 1.1.1
 // guid: f183a58d-743d-4d9b-86cd-7f26999abaab
-// last-edited: 2026-11-09
 
 package batch
 

@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/03-architecture.md -->
-<!-- version: 1.17.1 -->
 <!-- guid: 8af6d935-7143-4d06-8562-b04a18504d81 -->
-<!-- last-edited: 2026-12-12 -->
 
 # 03 — Architecture
 

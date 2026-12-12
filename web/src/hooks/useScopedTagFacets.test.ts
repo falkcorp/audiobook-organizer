@@ -1,7 +1,5 @@
 // file: web/src/hooks/useScopedTagFacets.test.ts
-// version: 1.1.1
 // guid: 5e2a8c4d-7f1b-4d93-b6a0-3c9e1f7d2b46
-// last-edited: 2026-12-12
 
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

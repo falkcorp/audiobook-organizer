@@ -1,7 +1,5 @@
 // file: internal/server/handlers/versions_group_lock_test.go
-// version: 1.1.2
 // guid: 5b2e9c47-1d8a-4f36-b0e7-3c6a9d1f8e24
-// last-edited: 2026-11-09
 
 package handlers_test
 

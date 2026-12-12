@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/progress_write_test.go
-// version: 1.4.2
 // guid: 2b7f4e91-8a05-4c63-b1d8-70e396a5cf42
-// last-edited: 2026-11-09
 
 package abs_test
 

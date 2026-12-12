@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useMetadataLane.serverQuery.test.ts
-// version: 1.12.3
 // guid: 3b6f1d84-7c20-4a95-9e58-c1d70a2b4e63
-// last-edited: 2026-11-17
 //
 // The Review > Metadata lane's server-side query (view=page), the only way the
 // lane loads its queue since 02-PR19 retired the full-index mode.

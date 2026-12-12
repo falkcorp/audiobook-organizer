@@ -1,7 +1,5 @@
 // file: internal/metadata/eyed3_track_test.go
-// version: 1.0.0
 // guid: c4a81f3e-6b27-4d95-9e0a-2f7d5b1c8e43
-// last-edited: 2026-10-11
 
 package metadata
 

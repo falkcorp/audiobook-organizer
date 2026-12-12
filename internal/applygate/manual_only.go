@@ -1,7 +1,5 @@
 // file: internal/applygate/manual_only.go
-// version: 1.15.3
 // guid: a2f62ab5-314e-427a-8ca7-de28de936b75
-// last-edited: 2026-12-12
 
 package applygate
 

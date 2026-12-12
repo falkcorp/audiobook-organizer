@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_intro_reparse.go
-// version: 3.2.1
 // guid: 7d3a5e91-c2b4-4f08-a6e7-91b0d4c8f325
-// last-edited: 2026-12-07
 
 package maintenance
 

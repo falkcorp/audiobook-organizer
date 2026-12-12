@@ -1,7 +1,5 @@
 // file: internal/books/library_scan_periodic_test.go
-// version: 0.1.0
 // guid: 1d9e4b72-3c58-4a06-b8f1-7e2a5c90d43b
-// last-edited: 2026-11-21
 
 package books
 

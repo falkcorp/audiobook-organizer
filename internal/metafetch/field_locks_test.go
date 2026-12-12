@@ -1,7 +1,5 @@
 // file: internal/metafetch/field_locks_test.go
-// version: 1.1.1
 // guid: 552d8ccc-ffc7-41f3-8cef-f00ba6d70608
-// last-edited: 2026-11-09
 
 package metafetch
 

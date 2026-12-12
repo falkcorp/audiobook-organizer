@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/06-bleeding-edge/synctest-candidates.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: e7f30c58-2b9d-4a61-a4c2-90d5b8e1f6a3 -->
-<!-- last-edited: 2026-10-22 -->
 
 # synctest candidates (appendix to 06, PRs P14+)
 

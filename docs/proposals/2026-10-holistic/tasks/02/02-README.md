@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/02/02-README.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 7d3b9e1a-52c4-4f08-9a6e-3c1f0b8d2e47 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Workstream 02 task briefs: index
 

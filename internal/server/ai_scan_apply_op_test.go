@@ -1,7 +1,5 @@
 // file: internal/server/ai_scan_apply_op_test.go
-// version: 1.2.2
 // guid: 6b3d1e97-0c45-4a28-9f7e-d2a8c5416b03
-// last-edited: 2026-11-09
 
 package server
 

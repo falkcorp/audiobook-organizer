@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bug-techdebt/TASK-04-mock-freshness-glob.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9e6aa9f0-1e51-4e35-ac79-38299346c70b -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-04 — Fix the Mock-Freshness CI glob to cover nested mocks dirs (MOCK-FRESHNESS-GLOB-GAP, #1797)
 

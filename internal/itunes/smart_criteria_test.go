@@ -1,7 +1,5 @@
 // file: internal/itunes/smart_criteria_test.go
-// version: 2.0.0
 // guid: 0d8e9f7a-1b2c-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-09-13
 
 package itunes
 

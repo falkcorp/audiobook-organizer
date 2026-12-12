@@ -1,7 +1,5 @@
 // file: core/tools/staticcheck/go.mod
-// version: 1.0.0
 // guid: 70c4f09b-806f-413e-a40b-e538cdd7933a
-// last-edited: 2026-11-08
 
 // A copy of the root's tools/staticcheck/go.mod, so core's CI runs staticcheck
 // from an export of core/ alone (12 §12.3.11). It must resolve the same versions

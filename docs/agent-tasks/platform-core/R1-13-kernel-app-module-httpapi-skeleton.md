@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-13-kernel-app-module-httpapi-skeleton.md -->
-<!-- version: 1.1.8 -->
 <!-- guid: 49cec14b-15f1-4aaa-9773-e49334cd61a5 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-13 — Kernel, app, module and the httpapi skeleton, internal/openapi, and the examples/hello skeleton that emits core/openapi/core.json
 

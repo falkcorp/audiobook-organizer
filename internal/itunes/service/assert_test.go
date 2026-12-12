@@ -1,5 +1,4 @@
 // file: internal/itunes/service/assert_test.go
-// version: 1.0.1
 // guid: bdd01af3-56b2-4412-93b5-25c65ddb02ab
 
 package itunesservice_test

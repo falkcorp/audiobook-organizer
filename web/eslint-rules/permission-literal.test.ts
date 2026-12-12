@@ -1,7 +1,5 @@
 // file: web/eslint-rules/permission-literal.test.ts
-// version: 0.1.0
 // guid: 8b2f6c14-5e97-4a03-b1d8-0c63e7a94f25
-// last-edited: 2026-11-21
 
 // The permission-literal rule of 07 section 7.18, run through ESLint's own
 // engine: the fixtures below are source strings, so they sit outside `eslint .`

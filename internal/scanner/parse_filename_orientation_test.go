@@ -1,7 +1,5 @@
 // file: internal/scanner/parse_filename_orientation_test.go
-// version: 1.0.0
 // guid: 1fc4b119-f608-404a-9c62-e580bb5d51c0
-// last-edited: 2026-09-01
 
 package scanner
 

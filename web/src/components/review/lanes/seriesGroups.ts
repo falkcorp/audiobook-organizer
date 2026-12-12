@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/seriesGroups.ts
-// version: 1.0.0
 // guid: 3b7e91d4-a60c-4f58-8d12-c5e04f9a7b36
-// last-edited: 2026-10-13
 
 /**
  * The Series sub-view's model: what a same-name series group is, what a merge of

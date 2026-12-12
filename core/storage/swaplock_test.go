@@ -1,7 +1,5 @@
 // file: core/storage/swaplock_test.go
-// version: 1.0.0
 // guid: 38b05a8f-6477-410c-8f06-4f68a7d1580a
-// last-edited: 2026-11-09
 
 package storage
 

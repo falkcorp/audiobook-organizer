@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_continue_in_place_test.go
-// version: 1.1.1
 // guid: 2c9e5b70-8d14-4a63-b1f7-3e6a0d9c4f58
-// last-edited: 2026-11-09
 
 package server
 

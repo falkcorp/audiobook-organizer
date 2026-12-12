@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/routes.ts
-// version: 0.1.0
 // guid: 0c4f8b27-1e93-4a65-8d70-5b2e9c6a1f38
-// last-edited: 2026-11-20
 
 // The shell's own routes (07 §7.4.3). Their first segments are exactly Go's
 // ui.ReservedSegments() (reservedSegments.test.ts reads core/ui/leaf.go), so

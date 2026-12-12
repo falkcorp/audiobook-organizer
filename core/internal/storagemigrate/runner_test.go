@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/runner_test.go
-// version: 1.0.2
 // guid: f7ed22ee-8a79-4b95-9d02-ccbdad75c65c
-// last-edited: 2026-12-12
 
 package storagemigrate_test
 

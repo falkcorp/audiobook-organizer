@@ -1,5 +1,4 @@
 # file: .claude/skills/parallel-sweep-impl/scripts/test_rebase.py
-# version: 1.0.0
 # guid: 6b7c8d9e-0f1a-2b3c-4d5e-6f7a8b9c0d1e
 
 """Unit tests for rebase.py.

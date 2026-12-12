@@ -1,7 +1,5 @@
 // file: web/src/components/review/compare/CandidateCompareDrawer.tsx
-// version: 1.13.1
 // guid: a6f7b8c9-d0e1-2345-fabc-af6789012345
-// last-edited: 2026-11-07
 // CandidateCompareDrawer is a right-side Drawer that shows a full side-by-side
 // comparison of the two books in a dedup candidate, plus the score breakdown.
 // It fetches the breakdown data on open via GET /api/v1/dedup/candidates/:id/breakdown.

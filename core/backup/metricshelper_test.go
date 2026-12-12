@@ -1,7 +1,5 @@
 // file: core/backup/metricshelper_test.go
-// version: 1.0.0
 // guid: c4a8e2d6-9f13-4b70-a5d1-3e7b0f6c8a29
-// last-edited: 2026-11-12
 
 package backup_test
 

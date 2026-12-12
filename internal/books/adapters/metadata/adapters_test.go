@@ -1,7 +1,5 @@
 // file: internal/books/adapters/metadata/adapters_test.go
-// version: 0.1.0
 // guid: 5c59246f-a6f9-4c3f-a7be-3ee691171686
-// last-edited: 2026-11-20
 
 package metadata
 

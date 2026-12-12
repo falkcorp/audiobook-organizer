@@ -1,7 +1,5 @@
 // file: core/internal/confighttp/routes.go
-// version: 1.0.2
 // guid: a168e9f4-eec0-4f65-bc30-ad205a114b82
-// last-edited: 2026-12-12
 
 // Package confighttp is the HTTP surface of core's settings (05-config
 // §1.3.4, F4-05): GET /api/core/v1/settings/schema, GET

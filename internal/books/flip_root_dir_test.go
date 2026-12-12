@@ -1,7 +1,5 @@
 // file: internal/books/flip_root_dir_test.go
-// version: 0.1.0
 // guid: e904a857-d9ee-45b1-a58e-85b889d73e96
-// last-edited: 2026-11-21
 
 package books
 

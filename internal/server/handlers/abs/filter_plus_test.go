@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/filter_plus_test.go
-// version: 1.0.0
 // guid: 2f9c6e04-7b1a-4d83-95e2-c8a0b3d71f56
-// last-edited: 2026-09-25
 
 package abs_test
 

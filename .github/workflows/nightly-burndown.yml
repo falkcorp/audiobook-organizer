@@ -1,7 +1,5 @@
 # file: .github/workflows/nightly-burndown.yml
-# version: 2.10.3
 # guid: c9367168-6274-4714-a0f2-130595ff2453
-# last-edited: 2026-11-18
 name: Nightly burndown
 
 

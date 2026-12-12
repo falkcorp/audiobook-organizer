@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/transcription-matching/run.sh
-# version: 1.0.0
 # guid: 94b5c61d-8203-44c6-9d72-4d5e6f708192
-# last-edited: 2026-06-28
 #
 # Thin wrapper over ../run-sweep.sh for the transcription-matching workstream.
 # Prints the dependency wave order, then delegates worktree+prompt creation.

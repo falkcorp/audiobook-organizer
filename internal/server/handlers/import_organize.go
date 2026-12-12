@@ -1,7 +1,5 @@
 // file: internal/server/handlers/import_organize.go
-// version: 1.1.0
 // guid: 6c1f0e52-8a4b-4d7e-9b35-2f7d1a90c4e8
-// last-edited: 2026-12-06
 
 package handlers
 

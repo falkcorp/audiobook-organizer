@@ -1,5 +1,4 @@
 // file: internal/metadata/volume.go
-// version: 1.1.0
 // guid: 1b2c3d4e-5f6a-7b8c-9d0e-1f2a3b4c5d6e
 
 package metadata

@@ -1,7 +1,5 @@
 // file: internal/books/identity_key_clamp_boot_test.go
-// version: 0.1.0
 // guid: 7c2e9a41-3f58-4b6d-a1e0-5d84c9b27f13
-// last-edited: 2026-11-22
 
 package books
 

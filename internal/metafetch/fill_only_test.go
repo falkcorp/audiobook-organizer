@@ -1,7 +1,5 @@
 // file: internal/metafetch/fill_only_test.go
-// version: 1.3.1
 // guid: 4c8e1f27-9a6b-4d35-8e02-b7f1c3a9d640
-// last-edited: 2026-11-09
 
 package metafetch
 

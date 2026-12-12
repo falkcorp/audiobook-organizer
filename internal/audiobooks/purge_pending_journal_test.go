@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_pending_journal_test.go
-// version: 1.0.2
 // guid: 2e8a4c71-6d09-4b35-9f1a-c7d3b05e8a62
-// last-edited: 2026-12-12
 
 package audiobooks
 

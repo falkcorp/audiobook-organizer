@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-11-revocation-journal-integrity-reapply.md -->
-<!-- version: 1.0.3 -->
 <!-- guid: 9ad8da00-7eab-4236-a8f3-a0c03568e674 -->
-<!-- last-edited: 2026-11-08 -->
 
 # F4-11 — Revocation journal integrity and boot re-apply, dark: the authenticated journal format behind a derive-key seam, `backup.location.json` and `c/backup/served_boot`, the P4d step 2 re-apply and the P4d step 3 restore-hook runner as kernel functions F4-08 calls, the `revocation_journal_*` health tokens
 

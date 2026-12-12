@@ -1,7 +1,5 @@
 // file: core/internal/backuparchive/extract.go
-// version: 1.0.1
 // guid: 9772cca4-e04e-4fb0-b01e-8201936fa4f0
-// last-edited: 2026-11-12
 
 package backuparchive
 

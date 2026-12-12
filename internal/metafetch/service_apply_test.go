@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_apply_test.go
-// version: 1.7.3
 // guid: bc6eeacd-35fa-4d23-a051-ee09424676a9
-// last-edited: 2026-11-09
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/narrator_split_joined.go
-// version: 1.4.4
 // guid: b580d009-3cf0-45d9-bf1b-18f6e1f6c33d
-// last-edited: 2026-12-12
 
 package maintenance
 

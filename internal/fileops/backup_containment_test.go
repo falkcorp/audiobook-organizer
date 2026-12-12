@@ -1,7 +1,5 @@
 // file: internal/fileops/backup_containment_test.go
-// version: 1.1.1
 // guid: bf4ef376-6572-46ff-aeaf-d7d24fb2cc8d
-// last-edited: 2026-10-28
 
 package fileops
 

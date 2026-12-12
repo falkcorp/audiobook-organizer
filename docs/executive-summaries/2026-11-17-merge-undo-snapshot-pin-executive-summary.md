@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-17-merge-undo-snapshot-pin-executive-summary.md -->
-<!-- version: 1.6.0 -->
 <!-- guid: 6d2c9e41-0b7a-4f3d-8e15-a3c7b94d1f62 -->
-<!-- last-edited: 2026-11-17 -->
 
 # A merge the system made on its own can no longer lose its way back
 

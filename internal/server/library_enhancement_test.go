@@ -1,7 +1,5 @@
 // file: internal/server/library_enhancement_test.go
-// version: 1.2.2
 // guid: 0336376b-882f-41df-b8ab-7e27526cdb1d
-// last-edited: 2026-11-09
 
 package server
 

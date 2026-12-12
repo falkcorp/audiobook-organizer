@@ -1,7 +1,5 @@
 // file: internal/books/atoms_cutover_fixture_test.go
-// version: 1.0.0
 // guid: c9dfca45-cfb8-4671-b580-1ad0fdcf717b
-// last-edited: 2026-11-12
 
 package books
 

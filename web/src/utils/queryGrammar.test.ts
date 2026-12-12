@@ -1,7 +1,5 @@
 // file: web/src/utils/queryGrammar.test.ts
-// version: 1.3.0
 // guid: 5f9c3a28-1e6d-4b70-8c42-b7e0d4a9f163
-// last-edited: 2026-10-18
 
 import fs from 'node:fs';
 import path from 'node:path';

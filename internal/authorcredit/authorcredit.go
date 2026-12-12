@@ -1,7 +1,5 @@
 // file: internal/authorcredit/authorcredit.go
-// version: 1.5.4
 // guid: 7000d1fc-e16c-47e1-bb94-6180fe3ec1de
-// last-edited: 2026-11-19
 
 // Package authorcredit turns one author credit string ("J.N. Chaney, Jonathan
 // P. Brazee") into the author rows a book should be credited to, in order.

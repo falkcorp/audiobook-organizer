@@ -1,7 +1,5 @@
 // file: internal/server/handlers/review/itunes_refusal_test.go
-// version: 1.1.1
 // guid: 9b4d2e61-7c3a-4f85-b0e9-1d6a8c5f2e34
-// last-edited: 2026-11-09
 
 package reviewhandler_test
 

@@ -1,7 +1,5 @@
 // file: core/tasks/batch_policy_internal_test.go
-// version: 1.0.0
 // guid: 5fb8d631-cfcc-475b-a25a-1bb02c3735de
-// last-edited: 2026-11-10
 
 package tasks
 

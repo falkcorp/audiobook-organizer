@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/compact_activity_log.go
-// version: 2.1.6
 // guid: 3c8f5a92-6d1b-4e7a-9f04-8b2d6c1e5a37
-// last-edited: 2026-12-07
 
 package maintenance
 

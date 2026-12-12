@@ -1,7 +1,5 @@
 // file: internal/transcribe/errors.go
-// version: 1.3.2
 // guid: e630c83e-990b-47c4-ac80-dea9e41b20c5
-// last-edited: 2026-10-30
 
 package transcribe
 

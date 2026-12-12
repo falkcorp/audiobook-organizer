@@ -1,7 +1,5 @@
 // file: internal/transcribe/stuck_dispatch_test.go
-// version: 1.0.1
 // guid: 7e3a91c5-2b64-4d08-a5f7-1c9d0e8b6a32
-// last-edited: 2026-10-26
 
 package transcribe
 

@@ -1,7 +1,5 @@
 // file: core/outbox/retry_hint_test.go
-// version: 1.0.0
 // guid: 8b2f6d14-0a57-4c93-b1e8-3d7a5f09c2e6
-// last-edited: 2026-11-13
 
 package outbox_test
 

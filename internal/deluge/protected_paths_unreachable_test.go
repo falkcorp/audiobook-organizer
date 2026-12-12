@@ -1,7 +1,5 @@
 // file: internal/deluge/protected_paths_unreachable_test.go
-// version: 1.0.0
 // guid: 5f1c8e24-9b3a-4d67-a0e2-7c84b1d93f56
-// last-edited: 2026-09-14
 
 package deluge
 

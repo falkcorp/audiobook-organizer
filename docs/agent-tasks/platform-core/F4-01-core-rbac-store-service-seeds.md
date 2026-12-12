@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-01-core-rbac-store-service-seeds.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 59c67fbd-15a4-478a-a671-a3cd8a9542d5 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F4-01 — Core rbac, dark: `rbac.Store` native over `c/rbac/`, `rbac.Importer`, `rbactest`, `Service.Compile`, the four seed roles seeded by core, the ambient rule, `Require`
 

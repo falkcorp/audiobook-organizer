@@ -1,7 +1,5 @@
 // file: web/src/components/diagnostics/diagnosticsSplit.test.tsx
-// version: 0.1.0
 // guid: 14b353f9-b15d-4f65-9e4a-466f131a8294
-// last-edited: 2026-11-21
 
 // F9-04 slice 3: the Diagnostics page is split into the shell frame (heading and slot) and four
 // books pieces (the export/AI diagnostics, the AI jobs panel, the database health card and the

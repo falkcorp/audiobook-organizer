@@ -1,7 +1,5 @@
 // file: core/internal/logjournal/settings.go
-// version: 1.1.1
 // guid: 5a9e3d71-c204-4f8b-b6a0-8e1d7c3f9b52
-// last-edited: 2026-11-18
 
 package logjournal
 

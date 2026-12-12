@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/stage_hardening_test.go
-// version: 1.0.0
 // guid: a47d83fd-a048-4b46-beab-b333f3345a13
-// last-edited: 2026-11-08
 
 package restoreswap
 

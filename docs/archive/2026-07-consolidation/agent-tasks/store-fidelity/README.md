@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/store-fidelity/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8570de43-ebd1-4468-8c24-135ec1fa9a61 -->
-<!-- last-edited: 2026-07-05 -->
 
 # Workstream — store-getter fidelity unification (STOREFID)
 

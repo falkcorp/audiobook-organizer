@@ -1,7 +1,5 @@
 // file: internal/readstatus/readstatus_failclosed_test.go
-// version: 1.3.1
 // guid: 3e8b5d17-6a2c-4f91-8d40-c2a7e9f5b6d1
-// last-edited: 2026-11-09
 
 package readstatus
 

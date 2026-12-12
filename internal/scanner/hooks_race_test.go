@@ -1,7 +1,5 @@
 // file: internal/scanner/hooks_race_test.go
-// version: 1.0.1
 // guid: 9c4e1a70-6b83-4d52-bf19-0a7c35d8e264
-// last-edited: 2026-09-02
 
 // Pins the scanHooks global as safe for concurrent use.
 //

@@ -1,7 +1,5 @@
 // file: web/src/utils/commonFolder.test.ts
-// version: 1.0.0
 // guid: 6b0d4e83-2c75-4a19-9e38-d7f1a5c2b046
-// last-edited: 2026-10-26
 
 import { describe, expect, it } from 'vitest';
 import { commonFolder } from './commonFolder';

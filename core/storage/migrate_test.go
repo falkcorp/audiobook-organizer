@@ -1,7 +1,5 @@
 // file: core/storage/migrate_test.go
-// version: 1.0.3
 // guid: 25ec79a2-2c84-47a2-8cd6-89d5026a6925
-// last-edited: 2026-11-10
 
 package storage
 

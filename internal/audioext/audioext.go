@@ -1,7 +1,5 @@
 // file: internal/audioext/audioext.go
-// version: 1.1.1
 // guid: 1a53bbfc-4b40-45a6-9c37-135163864a11
-// last-edited: 2026-10-12
 
 // Package audioext owns the ONE list of file extensions that decide whether a
 // file on disk is part of this library.

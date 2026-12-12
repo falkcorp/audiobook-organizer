@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_dedupe_test.go
-// version: 2.0.0
 // guid: 9f2b6c41-7e30-4a58-b1d6-2c8e05f37a94
-// last-edited: 2026-08-23
 
 package server
 

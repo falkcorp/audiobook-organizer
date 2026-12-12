@@ -1,7 +1,5 @@
 // file: internal/books/roots/scan_test.go
-// version: 0.1.0
 // guid: 44165e43-3e03-4330-be9b-08363ce6c33c
-// last-edited: 2026-11-20
 
 package roots_test
 

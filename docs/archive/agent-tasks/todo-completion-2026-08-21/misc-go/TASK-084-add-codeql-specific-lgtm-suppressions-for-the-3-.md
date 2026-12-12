@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/misc-go/TASK-084-add-codeql-specific-lgtm-suppressions-for-the-3-.md -->
-<!-- version: 2.1.0 -->
 <!-- guid: d80aba87-7684-4893-b1c0-b3b7d4348862 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-084 — Dismiss the 3 already-justified go/disabled-certificate-check alerts via the code-scanning API (SEC-CODEQL-BACKLOG)
 

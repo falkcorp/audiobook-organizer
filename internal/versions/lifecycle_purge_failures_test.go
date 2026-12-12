@@ -1,7 +1,5 @@
 // file: internal/versions/lifecycle_purge_failures_test.go
-// version: 1.3.1
 // guid: 3d8a1f64-27c9-4b05-9e73-a1c5e0b84f29
-// last-edited: 2026-11-09
 
 package versions
 

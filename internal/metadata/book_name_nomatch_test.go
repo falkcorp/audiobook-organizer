@@ -1,7 +1,5 @@
 // file: internal/metadata/book_name_nomatch_test.go
-// version: 1.0.0
 // guid: 60025c82-bf73-40fd-a024-8a2df56a858b
-// last-edited: 2026-10-06
 
 package metadata
 

@@ -1,7 +1,5 @@
 // file: internal/applygate/owner_rejected.go
-// version: 1.0.1
 // guid: 92c7d027-0282-4730-a950-0ffe326f0c24
-// last-edited: 2026-10-10
 
 package applygate
 

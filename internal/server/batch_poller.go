@@ -1,7 +1,5 @@
 // file: internal/server/batch_poller.go
-// version: 1.16.2
 // guid: f8a1b2c3-d4e5-6789-abcd-0123456789ab
-// last-edited: 2026-12-12
 
 package server
 

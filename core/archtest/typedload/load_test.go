@@ -1,7 +1,5 @@
 // file: core/archtest/typedload/load_test.go
-// version: 1.0.0
 // guid: 5d0f1c2e-8a43-4c61-9b27-3e6a1f7d9c04
-// last-edited: 2026-11-21
 
 package typedload
 

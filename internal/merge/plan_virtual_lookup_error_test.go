@@ -1,7 +1,5 @@
 // file: internal/merge/plan_virtual_lookup_error_test.go
-// version: 1.0.1
 // guid: 34eec890-9285-4b3a-96ac-ea435703e5ee
-// last-edited: 2026-11-09
 
 package merge
 

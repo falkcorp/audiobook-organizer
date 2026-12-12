@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/torrent-relocation/TASK-04-reconcile-reflink-imports.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 51d13dc3-9be8-4d31-b074-cffd700d0081 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-04 — Reconcile the two import impls: make the plugin reflink real (INIT-5 T4)
 

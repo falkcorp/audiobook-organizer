@@ -1,7 +1,5 @@
 // file: web/src/pages/libraryUrl.test.ts
-// version: 1.0.0
 // guid: 1c6d4f80-93a5-4e2b-b8d7-5a0e3f7c9b12
-// last-edited: 2026-11-05
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

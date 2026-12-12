@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R0-02-apikey-lock-revoke-mint-fixes.md -->
-<!-- version: 1.1.2 -->
 <!-- guid: db4a0394-774e-4f4a-8a93-e57fc75b4bc1 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R0-02 — Early fixes 2, 3 and 6: every `apikey:` writer under `apiKeyMu`, a revoked key stays revoked on every path, a key with an empty effective set mints no key
 

@@ -1,7 +1,5 @@
 // file: web/src/components/review/compare/__tests__/FolderFilesChip.test.tsx
-// version: 1.1.1
 // guid: 9c2e7a41-5b80-4d63-8f19-3a6d1c5e2b47
-// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';

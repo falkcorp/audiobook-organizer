@@ -1,7 +1,5 @@
 // file: core/tasks/parallelism.go
-// version: 1.0.1
 // guid: d0dae22a-d03d-45de-8385-0c4532e7fd77
-// last-edited: 2026-11-10
 
 package tasks
 

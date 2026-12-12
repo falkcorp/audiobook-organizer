@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-engine/TASK-03-acoustidscan-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7fe1f5d6-e372-4aea-b82e-1a4c79970aab -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-03 — Parallelize AcoustIDScan's per-book loop with a bounded pool and guard its four shared maps (CONC-3)
 

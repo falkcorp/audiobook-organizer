@@ -1,7 +1,5 @@
 // file: internal/server/wire_library_routes.go
-// version: 1.17.7
 // guid: b2c3d4e5-f6a7-8901-bcde-f23456789012
-// last-edited: 2026-12-07
 
 package server
 

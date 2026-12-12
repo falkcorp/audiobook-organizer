@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-08-11-search-all-fields-design.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: 7c4e2a91-5d38-4b06-9e17-2f8a6b3c04d5 -->
-<!-- last-edited: 2026-08-11 -->
 
 # Search Across All Fields — Design
 

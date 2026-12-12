@@ -1,7 +1,5 @@
 // file: internal/config/ai_endpoints_routing_test.go
-// version: 1.0.1
 // guid: 960ae30e-e1b9-40b6-9dae-6b15a0307521
-// last-edited: 2026-12-12
 
 package config
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server-handlers/TASK-149-detect-multi-file-books-whose-synthesized-chapte.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: a82ae8a4-0357-4c9c-9878-79d00f59ccfd -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-149 — Detect multi-file books whose synthesized chapter timeline stops short of Book.Duration (per-file BookFile.Duration missing or wrong) (TODO.md L685)
 

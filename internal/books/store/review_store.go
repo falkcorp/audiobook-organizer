@@ -1,7 +1,5 @@
 // file: internal/books/store/review_store.go
-// version: 1.9.2
 // guid: 4f2c8a91-6b3d-4e57-9a02-8d1f5c7e3b40
-// last-edited: 2026-12-12
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_key_description_test.go
-// version: 0.1.0
 // guid: f4226951-ac48-4704-98e2-fdea128bc9cc
-// last-edited: 2026-11-22
 
 package cutover
 

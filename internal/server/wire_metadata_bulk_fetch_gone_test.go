@@ -1,7 +1,5 @@
 // file: internal/server/wire_metadata_bulk_fetch_gone_test.go
-// version: 1.0.2
 // guid: e3d3179f-4937-488d-9b70-a58146a3b10f
-// last-edited: 2026-11-09
 
 package server
 

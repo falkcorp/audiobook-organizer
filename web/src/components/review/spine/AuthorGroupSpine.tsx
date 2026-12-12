@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/AuthorGroupSpine.tsx
-// version: 1.2.0
 // guid: 2e8f6b04-d1a7-4c93-85e0-9b4c7a1f3d62
-// last-edited: 2026-10-13
 //
 // The Authors sub-view's renderer: one card per duplicate-author group.
 //

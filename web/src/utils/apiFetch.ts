@@ -1,7 +1,5 @@
 // file: web/src/utils/apiFetch.ts
-// version: 1.5.1
 // guid: c1d2e3f4-a5b6-7890-cdef-012345678901
-// last-edited: 2026-11-08
 
 // The transport errors, the login-page bounce check and the stale-build rule live
 // in @mediacore/api-client's runtime (07 §7.5.2, §7.8), moved there from this file

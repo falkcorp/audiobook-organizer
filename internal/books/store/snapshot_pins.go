@@ -1,7 +1,5 @@
 // file: internal/books/store/snapshot_pins.go
-// version: 1.2.1
 // guid: 4a7d1c93-e5b2-4f08-9c61-2d8f0b3a6e75
-// last-edited: 2026-12-12
 
 package store
 

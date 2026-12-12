@@ -1,7 +1,5 @@
 // file: core/kernel/health.go
-// version: 1.1.1
 // guid: c95c4573-5303-4883-ab14-5c79d5e895ea
-// last-edited: 2026-11-18
 
 package kernel
 

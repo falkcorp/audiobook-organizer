@@ -1,7 +1,5 @@
 // file: internal/books/reset_hook_test.go
-// version: 1.0.2
 // guid: 8ff8611d-2192-4368-9d9a-fbe5c21995ba
-// last-edited: 2026-12-12
 
 package books
 

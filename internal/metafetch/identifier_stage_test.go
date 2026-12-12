@@ -1,7 +1,5 @@
 // file: internal/metafetch/identifier_stage_test.go
-// version: 1.0.0
 // guid: 6d1f8b23-9e4a-4c57-a0b6-3f2e7c9d5a18
-// last-edited: 2026-11-30
 
 package metafetch
 

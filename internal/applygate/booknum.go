@@ -1,7 +1,5 @@
 // file: internal/applygate/booknum.go
-// version: 1.3.1
 // guid: 9d4f2c83-6a1e-4b57-8c09-e3b7a5d16f42
-// last-edited: 2026-11-18
 
 package applygate
 

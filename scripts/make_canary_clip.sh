@@ -1,8 +1,6 @@
 #!/bin/bash
 # file: scripts/make_canary_clip.sh
-# version: 1.0.0
 # guid: 05f5ccdc-fe39-44d2-8abd-62acd9e5b524
-# last-edited: 2026-10-26
 # Regenerate internal/transcribe/canary_clip.wav, the canary clip the dispatcher
 # sends a faulted machine (see internal/transcribe/canary.go). Needs espeak-ng
 # (its output is not covered by its licence) and ffmpeg. With eSpeak NG 1.52.0

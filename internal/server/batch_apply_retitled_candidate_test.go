@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_retitled_candidate_test.go
-// version: 1.0.0
 // guid: b3e71d58-4a02-4f96-8c1d-5e90a2f7c643
-// last-edited: 2026-10-10
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/metrics/provider.go
-// version: 1.0.3
 // guid: a82f67cc-87d5-45c3-a73b-811125fbe1cd
-// last-edited: 2026-11-07
 
 // Package metrics is one App's telemetry (05-metrics): a private Prometheus
 // registry, an OTel MeterProvider bound to it through the Prometheus exporter,

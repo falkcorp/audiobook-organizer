@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/dedup_books.go
-// version: 3.12.1
 // guid: a1000010-0000-0000-0000-000000000010
-// last-edited: 2026-11-09
 
 package jobs
 

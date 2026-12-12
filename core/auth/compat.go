@@ -1,7 +1,5 @@
 // file: core/auth/compat.go
-// version: 1.2.1
 // guid: 0b7e6f2d-83c4-4a19-b5d0-7e2a9c41f386
-// last-edited: 2026-12-12
 
 package auth
 

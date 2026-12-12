@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/activity.go
-// version: 1.4.0
 // guid: 5b1f8d36-c4a7-4e09-9d52-0a63e7b1c8f4
-// last-edited: 2026-11-18
 
 package m4
 

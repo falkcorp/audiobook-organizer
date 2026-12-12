@@ -1,7 +1,5 @@
 // file: core/storage/keyspace.go
-// version: 1.1.1
 // guid: 19622090-dcb6-4a27-9fdc-56c0a74d93af
-// last-edited: 2026-12-12
 
 package storage
 

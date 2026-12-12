@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/provenance-hash-chain/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 75820a85-e91b-4dd7-82c5-01b8d5d20783 -->
-<!-- last-edited: 2026-07-01 -->
 
 # Workstream — File provenance / hash chain
 

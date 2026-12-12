@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-13-mass-reorganize-duplicated-14tb-under-unknown-author.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: 3f6c1d84-7a92-4b5e-8c03-19d4e7b26af5 -->
-<!-- last-edited: 2026-08-13 -->
 
 # A re-organize run on 2026-08-11 duplicated the library under `Unknown Author/` — but the blocks are shared, not duplicated on disk
 

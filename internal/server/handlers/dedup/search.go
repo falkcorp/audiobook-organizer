@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/search.go
-// version: 1.2.0
 // guid: 5a2e8f31-9c47-4b06-8d1e-6f3a97c2b8d4
-// last-edited: 2026-10-30
 
 package deduphandler
 

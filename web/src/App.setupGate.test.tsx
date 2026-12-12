@@ -1,7 +1,5 @@
 // file: web/src/App.setupGate.test.tsx
-// version: 0.1.0
 // guid: 1007a7eb-2c02-4411-8b5a-132d56a92b51
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: the first-run wizard gate. The wizard shows exactly when the library has no root
 // directory and setup was never marked complete; when the config cannot be read, the stored

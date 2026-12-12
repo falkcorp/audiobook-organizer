@@ -1,7 +1,5 @@
 // file: scripts/r2corpus/r0config/edit_config.go.txt
-// version: 2.0.0
 // guid: 3c8e5a17-9d24-4f60-b1a7-6e0d2c4f8b93
-// last-edited: 2026-11-13
 //
 // A throwaway program, not part of the build: scripts/r2corpus/record_r0_reach.py
 // copies this file to a temporary name ending in .go and runs it with `go run`

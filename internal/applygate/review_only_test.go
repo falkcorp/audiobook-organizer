@@ -1,7 +1,5 @@
 // file: internal/applygate/review_only_test.go
-// version: 1.4.2
 // guid: c09f46a0-0fa5-4191-b572-ea43cc5ace8b
-// last-edited: 2026-11-09
 
 package applygate
 

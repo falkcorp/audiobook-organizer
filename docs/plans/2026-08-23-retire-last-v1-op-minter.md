@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-23-retire-last-v1-op-minter.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: 9bad0e56-17c8-4b14-8010-7a04f6e17c6f -->
-<!-- last-edited: 2026-08-23 -->
 
 # Retire the last v1 operation minter (`maintenance_dispatcher.go`)
 

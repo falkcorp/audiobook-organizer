@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/revert_actor_test.go
-// version: 1.0.1
 // guid: 1b6c8a4e-fe5c-436d-a9cc-dde22d9be34f
-// last-edited: 2026-11-09
 
 package operations_test
 

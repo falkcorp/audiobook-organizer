@@ -1,7 +1,5 @@
 // file: internal/dedup/engine_primary_gate_test.go
-// version: 1.2.3
 // guid: 2f7b4c19-6d83-4e50-9a12-7c5e0a8b3d46
-// last-edited: 2026-12-06
 
 // Regression guard for DEDUP-CANDIDATE-EXPLOSION-2026-06-18: the exact-family
 // emitters must never produce a candidate that involves a NON-primary version-group

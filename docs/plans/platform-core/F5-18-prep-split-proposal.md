@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/F5-18-prep-split-proposal.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 7d1e4c52-3b8a-4f60-9a27-c5e0b4d86f13 -->
-<!-- last-edited: 2026-11-19 -->
 
 # F5-18 prep split: proposal
 

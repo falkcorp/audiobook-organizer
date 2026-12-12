@@ -1,7 +1,5 @@
 // file: core/coretest/client.go
-// version: 1.0.1
 // guid: ddea14bb-6f93-4fb8-9a3f-12504f5d67f7
-// last-edited: 2026-12-12
 
 package coretest
 

@@ -1,7 +1,5 @@
 // file: internal/itunes/service/fs_regroup_booklength_test.go
-// version: 1.0.0
 // guid: a2f464e2-f0d6-478e-a1f5-e3831ba95b30
-// last-edited: 2026-08-05
 
 package itunesservice
 

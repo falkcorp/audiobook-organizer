@@ -1,7 +1,5 @@
 // file: internal/fileops/allow_resolved_test.go
-// version: 1.0.0
 // guid: fe4a9da8-c6b4-4a6a-9a14-3a803c38be5c
-// last-edited: 2026-11-29
 
 package fileops
 

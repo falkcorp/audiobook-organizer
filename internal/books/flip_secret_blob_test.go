@@ -1,7 +1,5 @@
 // file: internal/books/flip_secret_blob_test.go
-// version: 1.0.0
 // guid: 9e3b7a52-4d18-4c6f-a0e5-2b8d1f6c3a97
-// last-edited: 2026-11-19
 
 package books
 

@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-31-transcribe-flakes.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4f8a2d6c-9b13-4e57-a0c4-6d1e8b3f7a95 -->
-<!-- last-edited: 2026-11-03 -->
 
 # Transcribe test flakes: cancel after the gate, and the 10 ms probe timeout
 

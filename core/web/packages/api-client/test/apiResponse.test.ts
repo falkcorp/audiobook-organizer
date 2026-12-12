@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/test/apiResponse.test.ts
-// version: 0.1.0
 // guid: df377d0b-bad9-412e-b436-b80ccea208ce
-// last-edited: 2026-11-22
 
 // Pins apiResponse before F9-05 moves it to the api-client runtime: the moved
 // copy must pass this same table.

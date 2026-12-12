@@ -1,5 +1,4 @@
 // file: web/src/utils/withOptimisticOperation.ts
-// version: 1.0.0
 //
 // Wraps an async API call that creates a server-side operation so the bell
 // reflects the user's intent IMMEDIATELY — before the network round-trip

@@ -1,7 +1,5 @@
 // file: internal/metadata/split_authors_internal_test.go
-// version: 1.0.0
 // guid: 8e4b7d20-6f19-4c53-a2b8-3d9e5f7c1a06
-// last-edited: 2026-08-14
 
 package metadata
 

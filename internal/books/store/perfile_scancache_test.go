@@ -1,7 +1,5 @@
 // file: internal/books/store/perfile_scancache_test.go
-// version: 1.3.4
 // guid: e6e0e819-5a54-4dc7-9dd6-823894e21a75
-// last-edited: 2026-12-12
 
 package store
 

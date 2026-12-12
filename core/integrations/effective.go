@@ -1,7 +1,5 @@
 // file: core/integrations/effective.go
-// version: 1.3.1
 // guid: 4cea2446-663d-448f-b1e5-1ba9259adfc6
-// last-edited: 2026-11-11
 
 package integrations
 

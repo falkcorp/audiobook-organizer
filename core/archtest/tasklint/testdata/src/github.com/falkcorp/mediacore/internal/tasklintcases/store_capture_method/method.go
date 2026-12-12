@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/store_capture_method/method.go
-// version: 2.0.0
 // guid: 7e318b87-00f4-457e-9273-58fe640b24f8
-// last-edited: 2026-11-10
 
 // Package store_capture_method names a method as a body: its receiver is
 // captured when the definition is built.

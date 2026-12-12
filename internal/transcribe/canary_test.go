@@ -1,7 +1,5 @@
 // file: internal/transcribe/canary_test.go
-// version: 1.4.1
 // guid: d4812f1f-05db-470a-939d-c8a0a264f017
-// last-edited: 2026-10-27
 
 package transcribe
 

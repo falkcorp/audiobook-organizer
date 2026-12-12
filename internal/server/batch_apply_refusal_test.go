@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_refusal_test.go
-// version: 1.0.3
 // guid: 25c4fe3e-8309-4f4c-ae42-148ff9105880
-// last-edited: 2026-12-12
 //
 // metadata.batch-apply-cached remembers structural gate refusals and does not
 // re-offer a book whose inputs are unchanged. The tests drive the same three

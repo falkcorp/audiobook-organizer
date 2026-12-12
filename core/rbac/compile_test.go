@@ -1,7 +1,5 @@
 // file: core/rbac/compile_test.go
-// version: 1.1.3
 // guid: 8d3f1a64-2e7b-4c95-b6a0-9f4e2c7d1b58
-// last-edited: 2026-11-10
 
 package rbac_test
 

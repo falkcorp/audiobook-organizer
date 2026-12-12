@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/parity/excluded.go
-// version: 1.0.1
 // guid: 2e6c15fd-f841-48c5-9d9a-87cce95e157b
-// last-edited: 2026-11-10
 
 package parity
 

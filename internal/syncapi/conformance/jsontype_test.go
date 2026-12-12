@@ -1,7 +1,5 @@
 // file: internal/syncapi/conformance/jsontype_test.go
-// version: 1.0.0
 // guid: 0ef3b29e-4a78-4e1e-ba46-ff28f32e16a4
-// last-edited: 2026-07-29
 
 package conformance
 

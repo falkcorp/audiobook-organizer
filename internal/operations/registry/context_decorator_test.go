@@ -1,7 +1,5 @@
 // file: internal/operations/registry/context_decorator_test.go
-// version: 1.0.2
 // guid: 3d9f9e02-6b41-4a6b-9a2a-0e6a1b7f2c5d
-// last-edited: 2026-09-02
 
 package registry_test
 

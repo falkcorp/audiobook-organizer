@@ -1,7 +1,5 @@
 // file: tests/audiobooth-decode/Sources/AudioBoothModels/AppShims.swift
-// version: 1.0.0
 // guid: 8c1f4e27-5a93-4b60-9d7e-0b2a6f3c8e15
-// last-edited: 2026-09-25
 
 import Foundation
 

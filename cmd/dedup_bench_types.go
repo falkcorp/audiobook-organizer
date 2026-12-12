@@ -1,7 +1,5 @@
 // file: cmd/dedup_bench_types.go
-// version: 1.2.4
 // guid: b2c3d4e5-f6a7-8901-bcde-f23456789012
-// last-edited: 2026-11-09
 
 //go:build bench
 

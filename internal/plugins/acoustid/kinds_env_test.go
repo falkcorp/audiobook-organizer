@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/kinds_env_test.go
-// version: 1.0.1
 // guid: 30b2d5b5-74f3-4f62-9d7f-9a4f741e03c1
-// last-edited: 2026-12-06
 
 package acoustid
 

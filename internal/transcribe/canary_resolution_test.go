@@ -1,7 +1,5 @@
 // file: internal/transcribe/canary_resolution_test.go
-// version: 1.0.2
 // guid: 6c1d9e47-35a2-4b80-8f6e-0d7a2b93c154
-// last-edited: 2026-10-28
 
 package transcribe
 

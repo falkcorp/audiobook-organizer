@@ -1,7 +1,5 @@
 // file: internal/server/metadata_search_test.go
-// version: 1.0.2
 // guid: 7c8d9e0f-1a2b-3c4d-5e6f-7a8b9c0d1e2f
-// last-edited: 2026-11-09
 
 package server
 

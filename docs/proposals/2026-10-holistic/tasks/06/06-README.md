@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/06/06-README.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 4e8b2d71-5a39-4c06-b1f4-7d2a9c3e6f58 -->
-<!-- last-edited: 2026-10-09 -->
 
 # 06: bleeding-edge Go and Node, task briefs
 

@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/01-legacy-and-dead-code/D-frontend.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 20604b99-8696-4cf6-af3c-3a3e47003b07 -->
-<!-- last-edited: 2026-10-08 -->
 
 # Appendix D: Frontend dead code (knip 5)
 

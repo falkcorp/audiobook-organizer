@@ -1,7 +1,5 @@
 // file: internal/seqnum/seqnum.go
-// version: 1.4.3
 // guid: 5b0e7c2a-9d41-4f6e-8a13-c7d2e4f90b61
-// last-edited: 2026-11-18
 
 // Package seqnum extracts a volume / sequence number ("Big Cats 3", "Vol. III",
 // "02 - Title", "Book 1.5") from free text, so a bulk metadata apply can refuse

@@ -1,7 +1,5 @@
 <!-- file: docs/oauth-setup.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3b7e0c94-8a21-4d56-9f07-1a6c5b2e9d43 -->
-<!-- last-edited: 2026-07-26 -->
 
 # OAuth2 / OIDC SSO + Cloudflare Access — setup
 

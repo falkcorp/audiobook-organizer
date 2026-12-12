@@ -1,7 +1,5 @@
 // file: internal/merge/itunes_transfer.go
-// version: 1.1.1
 // guid: 888ac9c0-035e-4ee6-af7e-2584ce3269b9
-// last-edited: 2026-11-09
 
 package merge
 

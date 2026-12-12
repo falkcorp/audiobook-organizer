@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/store_capture/capture.go
-// version: 2.0.0
 // guid: e2cfd53d-17ac-4105-8c89-1df3557fad92
-// last-edited: 2026-11-10
 
 // Package store_capture captures the wide store in definition bodies.
 package store_capture

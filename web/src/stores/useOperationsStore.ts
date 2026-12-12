@@ -1,7 +1,5 @@
 // file: web/src/stores/useOperationsStore.ts
-// version: 4.0.0
 // guid: 2a3b4c5d-6e7f-8a9b-0c1d-2e3f4a5b6c7d
-// last-edited: 2026-12-06
 
 import { create } from 'zustand';
 import * as api from '../services/api';

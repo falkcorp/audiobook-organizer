@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/defineModule.ts
-// version: 0.1.0
 // guid: 3a7e1c95-6d20-4f48-b9c3-2e8f0a5d7b16
-// last-edited: 2026-11-20
 
 import type { ModuleManifest, ModuleUI, ModuleUIInput, NavContribution } from './types';
 

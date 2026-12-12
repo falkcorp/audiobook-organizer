@@ -1,7 +1,5 @@
 // file: web/src/utils/__tests__/pathAliases.test.ts
-// version: 1.2.0
 // guid: 2f1c9a55-6d84-4b0e-9a37-8e5b0c14d7a2
-// last-edited: 2026-08-21
 
 import { describe, it, expect } from 'vitest';
 import { renderPath, hasSchemeHandler } from '../pathAliases';

@@ -1,7 +1,5 @@
 // file: internal/scanner/placeholder_author_gate_decorated_test.go
-// version: 1.0.1
 // guid: 4f1b7c02-9d63-4a18-8e57-2c6b0af39d41
-// last-edited: 2026-11-09
 
 package scanner
 

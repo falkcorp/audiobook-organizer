@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/rewrite_path_prefix_reason_test.go
-// version: 1.0.0
 // guid: 5f2a86c1-3de4-4b79-8a05-91c7d3e64b2f
-// last-edited: 2026-09-20
 
 package maintenance
 

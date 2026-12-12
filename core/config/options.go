@@ -1,7 +1,5 @@
 // file: core/config/options.go
-// version: 1.1.2
 // guid: 8e9c571c-9236-40b5-8f6f-60cdc5d93911
-// last-edited: 2026-12-12
 
 package config
 

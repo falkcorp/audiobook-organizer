@@ -1,7 +1,5 @@
 // file: web/src/pages/libraryUrl.ts
-// version: 1.0.0
 // guid: 7e3b9a52-4d18-4c6f-a0b7-2f91c5d8e346
-// last-edited: 2026-11-05
 
 /**
  * The query keys the Library page owns: the ones it reads from the address bar and

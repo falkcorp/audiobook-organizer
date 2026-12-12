@@ -1,7 +1,5 @@
 <!-- file: docs/process/executive-summaries.md -->
-<!-- version: 1.4.0 -->
 <!-- guid: b608794a-eac5-44bc-95b9-643872bd0ca8 -->
-<!-- last-edited: 2026-09-12 -->
 
 # Executive Summary Convention
 

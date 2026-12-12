@@ -1,7 +1,5 @@
 // file: internal/server/diagnostics_export_access_test.go
-// version: 1.3.2
 // guid: 6a2f8c15-9d43-4e70-b1a8-3c5d7e0f92b4
-// last-edited: 2026-12-06
 
 package server
 

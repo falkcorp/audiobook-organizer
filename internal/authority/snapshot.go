@@ -1,7 +1,5 @@
 // file: internal/authority/snapshot.go
-// version: 1.1.0
 // guid: 678e6da9-151e-45a7-a8d7-d77a71ac98ce
-// last-edited: 2026-10-05
 
 package authority
 

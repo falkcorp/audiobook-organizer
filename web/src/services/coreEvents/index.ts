@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/index.ts
-// version: 0.1.0
 // guid: 7d837d93-c9ea-4dfa-ad43-2cdba85eb90a
-// last-edited: 2026-11-19
 
 // Public surface of the core event-stream client (F6-03 SPA pre-slice).
 // Wired by the F6-03 flip, which replaced eventSourceManager.

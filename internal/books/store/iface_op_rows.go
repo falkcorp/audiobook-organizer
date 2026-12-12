@@ -1,7 +1,5 @@
 // file: internal/books/store/iface_op_rows.go
-// version: 1.0.5
 // guid: afe6c0bf-64dc-4200-9150-d9262fe2a512
-// last-edited: 2026-11-09
 
 package store
 

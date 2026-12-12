@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/rebuild.go
-// version: 1.0.4
 // guid: 8e6dc1c5-df80-4fdf-80a8-bc517a0ac0f6
-// last-edited: 2026-12-12
 
 package bleveindex
 

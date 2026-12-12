@@ -1,7 +1,5 @@
 // file: internal/franchise/matchall_bench_test.go
-// version: 1.0.1
 // guid: 9755db70-11fe-4b9c-a143-46d07225899b
-// last-edited: 2026-12-12
 
 package franchise
 

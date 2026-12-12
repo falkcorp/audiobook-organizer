@@ -1,7 +1,5 @@
 // file: core/auth/restore_epoch_test.go
-// version: 0.2.0
 // guid: 3d5b3d3e-6b0a-4c77-a0a4-9b4fd2f6a1c2
-// last-edited: 2026-11-21
 
 package auth_test
 

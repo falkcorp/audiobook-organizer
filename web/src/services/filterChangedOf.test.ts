@@ -1,7 +1,5 @@
 // file: web/src/services/filterChangedOf.test.ts
-// version: 1.0.0
 // guid: 2b7e4c19-5d83-4a6f-9e02-8c1f3a6d7b45
-// last-edited: 2026-10-06
 
 import { describe, expect, it } from 'vitest';
 import { ApiError, filterChangedOf } from './api';

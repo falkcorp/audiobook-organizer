@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-25-itunes-2way-sync-phase2-metadata-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: ac62187b-29cd-4132-9ea0-a8fec4725e6c -->
-<!-- last-edited: 2026-07-25 -->
 
 # iTunes 2-Way Sync — Phase 2: Bidirectional Metadata Sync (Design)
 

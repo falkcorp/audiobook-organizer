@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/docs/TASK-057-phase-8-write-the-abs-topology-runbook-and-migra.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 0f67a290-3f24-4857-902d-b361b4d39047 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-057 — Phase 8 — write the ABS topology, runbook, and migration guide (Cloudflare Access ordering, cover/image bypass, client compat matrix) (ABS-SYNC-Phase8)
 

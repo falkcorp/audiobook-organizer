@@ -1,7 +1,5 @@
 // file: core/archtest/guards/testdata/scopes/fail/fail.go
-// version: 1.0.0
 // guid: 4b7e1a93-6c20-4d58-9e3f-a1d05b8c7e24
-// last-edited: 2026-12-02
 
 // Package fail names a scope outside the core namespace in every form
 // CoreScopesOnly reports. Batman names only.

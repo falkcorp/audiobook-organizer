@@ -1,7 +1,5 @@
 // file: core/library/reserved.go
-// version: 1.2.1
 // guid: f5dd1d5d-73ad-4667-bbb4-561193fd1163
-// last-edited: 2026-11-11
 
 package library
 

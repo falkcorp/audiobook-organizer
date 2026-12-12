@@ -1,7 +1,5 @@
 // file: internal/server/search_reconciler.go
-// version: 1.4.2
 // guid: 7c2bb743-3521-45cf-8815-32a1bb927cca
-// last-edited: 2026-11-09
 //
 // Reconciles the Bleve search index against the DB after dropped updates.
 //

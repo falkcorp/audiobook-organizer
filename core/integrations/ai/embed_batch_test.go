@@ -1,7 +1,5 @@
 // file: core/integrations/ai/embed_batch_test.go
-// version: 0.1.0
 // guid: 5b0f7c2e-93a4-4d68-b1e7-2c8a4f6d9e13
-// last-edited: 2026-11-22
 
 package ai_test
 

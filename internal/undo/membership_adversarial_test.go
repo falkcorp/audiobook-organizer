@@ -1,7 +1,5 @@
 // file: internal/undo/membership_adversarial_test.go
-// version: 1.2.2
 // guid: 4a9d17c3-e605-4b82-8f31-c27d5b09e164
-// last-edited: 2026-12-12
 
 package undo
 

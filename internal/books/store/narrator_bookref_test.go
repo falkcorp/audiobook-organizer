@@ -1,7 +1,5 @@
 // file: internal/books/store/narrator_bookref_test.go
-// version: 1.0.3
 // guid: b32d6c74-f0e6-45be-ba7c-52dae7be0ce2
-// last-edited: 2026-11-09
 
 package store
 

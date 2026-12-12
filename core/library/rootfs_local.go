@@ -1,7 +1,5 @@
 // file: core/library/rootfs_local.go
-// version: 1.8.0
 // guid: cfc2969c-52ad-41ef-9e76-85efd9ec2a3e
-// last-edited: 2026-11-12
 
 package library
 

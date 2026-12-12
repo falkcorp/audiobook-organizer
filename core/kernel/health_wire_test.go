@@ -1,7 +1,5 @@
 // file: core/kernel/health_wire_test.go
-// version: 1.0.0
 // guid: ddcc8dff-6174-49a3-99cf-f5b3a1d695a4
-// last-edited: 2026-12-08
 
 package kernel
 

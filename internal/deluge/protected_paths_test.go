@@ -1,7 +1,5 @@
 // file: internal/deluge/protected_paths_test.go
-// version: 1.1.2
 // guid: e6c9f3b2-4d0a-5187-c8e5-2b9f4e1c0d74
-// last-edited: 2026-10-30
 
 package deluge
 

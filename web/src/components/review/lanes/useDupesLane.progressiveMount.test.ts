@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useDupesLane.progressiveMount.test.ts
-// version: 1.0.0
 // guid: 3f8b1d64-9e27-4c05-b3a1-7d20e6c85f49
-// last-edited: 2026-09-01
 //
 // Pins the progressive mount added to useDupesLane, and -- more importantly --
 // pins the safety property it could have broken.

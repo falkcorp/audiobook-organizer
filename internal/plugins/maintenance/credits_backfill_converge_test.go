@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/credits_backfill_converge_test.go
-// version: 1.2.3
 // guid: 7d1f0c52-3a9e-4b6c-8e04-5f2a9c6b1d73
-// last-edited: 2026-12-12
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/activity_digest_aggregates_test.go
-// version: 1.0.1
 // guid: 9aeeb003-2207-4edc-b631-05185533f65f
-// last-edited: 2026-11-09
 
 package handlers
 

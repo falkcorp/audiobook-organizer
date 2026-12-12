@@ -1,7 +1,5 @@
 // file: core/ui/leaf_test.go
-// version: 1.0.0
 // guid: f2a1b729-8570-404a-a916-9cf103451517
-// last-edited: 2026-11-06
 
 package ui
 

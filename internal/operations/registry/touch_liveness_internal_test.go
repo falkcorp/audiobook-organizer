@@ -1,7 +1,5 @@
 // file: internal/operations/registry/touch_liveness_internal_test.go
-// version: 1.0.0
 // guid: bb461090-e1ae-4b69-9097-d0fbc692c976
-// last-edited: 2026-09-13
 
 package registry
 

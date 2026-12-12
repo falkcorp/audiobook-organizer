@@ -1,7 +1,5 @@
 // file: web/src/components/review/ActionBar.tsx
-// version: 1.7.0
 // guid: 5a91c73e-2d48-4b06-9f15-8c3e0a7b6d29
-// last-edited: 2026-10-19
 //
 // The bulk-action footer: Apply Selected, Apply High Confidence, Apply Page,
 // Skip All Unmatched.

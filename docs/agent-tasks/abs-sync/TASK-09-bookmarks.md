@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-09-bookmarks.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 395459c2-fef1-498c-8ad1-fea120312b6b -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-09 — Bookmarks CRUD, server-persisted (ABS-SYNC, Phase 6 foundation)
 

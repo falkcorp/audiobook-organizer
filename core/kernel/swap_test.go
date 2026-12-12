@@ -1,7 +1,5 @@
 // file: core/kernel/swap_test.go
-// version: 1.0.10
 // guid: e61f321a-b5df-40c7-9f12-074b36c11a97
-// last-edited: 2026-12-12
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: core/audit/restore_hook.go
-// version: 1.1.1
 // guid: e19562d3-4a41-481f-afb2-7fdc551fac2c
-// last-edited: 2026-12-12
 
 package audit
 

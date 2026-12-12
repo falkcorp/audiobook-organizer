@@ -1,7 +1,5 @@
 // file: internal/merge/service_concurrent_test.go
-// version: 1.4.1
 // guid: 5c8a1f42-9d6b-4e73-8a10-2b4c6d9e0f13
-// last-edited: 2026-11-09
 
 package merge
 

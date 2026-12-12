@@ -1,7 +1,5 @@
 // file: internal/boilerplate/patterns.go
-// version: 1.0.1
 // guid: e8d1c3a7-4b62-4f90-9a15-2c7e6b0d4f38
-// last-edited: 2026-09-02
 
 // Package boilerplate holds the compiled-in list of publisher intro/outro
 // "titles" that are not real books, plus a pure matcher over that list. It is a

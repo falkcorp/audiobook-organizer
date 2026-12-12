@@ -1,7 +1,5 @@
 <!-- file: docs/plans/itunes-integration.md -->
-<!-- version: 2.1.0 -->
 <!-- guid: c2d3e4f5-a6b7-8c9d-0e1f-2a3b4c5d6e7f -->
-<!-- last-edited: 2026-02-01 -->
 
 # iTunes Integration
 

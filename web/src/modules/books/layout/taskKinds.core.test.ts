@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/taskKinds.core.test.ts
-// version: 0.2.0
 // guid: 9e1c4a07-3b52-4d68-8f20-c5a7d0b3e619
-// last-edited: 2026-11-21
 
 // The books taskKinds against the kind-rename table. The Go source is the oracle,
 // as core/web/packages/shell/test/taskRuns.core.test.ts does for the run states:

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/progress.go
-// version: 1.11.2
 // guid: 4f0a7d21-9c63-4b58-8e17-52d9a0b3fc84
-// last-edited: 2026-11-09
 
 package abs
 

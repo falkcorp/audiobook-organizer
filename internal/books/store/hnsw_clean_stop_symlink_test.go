@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_clean_stop_symlink_test.go
-// version: 1.0.3
 // guid: 0fb79c76-6605-4679-9533-bd55a17f694d
-// last-edited: 2026-12-12
 
 package store
 

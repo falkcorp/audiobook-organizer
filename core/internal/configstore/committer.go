@@ -1,7 +1,5 @@
 // file: core/internal/configstore/committer.go
-// version: 1.0.1
 // guid: ae4a8ee2-7f9c-4f18-869f-dc29b76840eb
-// last-edited: 2026-11-10
 
 package configstore
 

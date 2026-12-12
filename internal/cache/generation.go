@@ -1,7 +1,5 @@
 // file: internal/cache/generation.go
-// version: 1.0.0
 // guid: 018cc7fe-8212-4cb8-95be-59b65e2b7ede
-// last-edited: 2026-08-11
 
 package cache
 

@@ -1,7 +1,5 @@
 // file: core/storage/datamigrate/datamigrate.go
-// version: 1.1.0
 // guid: 1796b752-c949-4f2a-9ec8-9f61fcf89823
-// last-edited: 2026-12-07
 
 // Package datamigrate declares data migrations: rewrites too large for one
 // batch, run in chunks over a persisted shard plan with persisted shard

@@ -1,7 +1,5 @@
 // file: internal/server/metadata_candidate_op.go
-// version: 3.24.3
 // guid: 3f7e2c91-b4a0-4d8e-9c5f-1a6b7d8e0f23
-// last-edited: 2026-12-07
 //
 // Registers the metadata.candidate-fetch v2 OperationDef. Pure params
 // type moved to internal/metabatch.FetchOpParams.

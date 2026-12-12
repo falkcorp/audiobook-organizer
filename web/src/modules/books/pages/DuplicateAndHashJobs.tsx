@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/DuplicateAndHashJobs.tsx
-// version: 0.1.0
 // guid: 0f62ee3f-baed-494c-933e-a09be65c9553
-// last-edited: 2026-11-21
 
 // Books half of the Maintenance tab: the SHA duplicate, AcoustID coverage and metadata-hash jobs, keeping their legacy api calls (F9-04 slice 1).
 

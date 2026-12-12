@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/scanner/TASK-124-reuse-internal-ai-s-existing-typed-openai-error-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3fd5deec-0a8c-4b8a-a4de-c474c09db312 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-124 — Reuse internal/ai's existing typed OpenAI error classification in scanner.isPermanentAIFailure instead of re-parsing error text (TODO.md L4852)
 

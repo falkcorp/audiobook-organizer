@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_metrics_test.go
-// version: 1.0.6
 // guid: c27e5a90-4d13-4b68-8f0e-9a1b6d3c5e74
-// last-edited: 2026-11-09
 
 package store
 

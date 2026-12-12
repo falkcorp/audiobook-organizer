@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/handler_trash_progress_test.go
-// version: 1.5.2
 // guid: 410c4eb2-df80-4e6c-9f17-d88025337957
-// last-edited: 2026-11-09
 
 package audiobookshandler_test
 

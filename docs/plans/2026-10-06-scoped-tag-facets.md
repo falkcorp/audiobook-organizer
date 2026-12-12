@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-06-scoped-tag-facets.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 5b1e7c2a-9d3f-4e8a-b6c1-2f0a7d9e4c31 -->
-<!-- last-edited: 2026-10-06 -->
 
 # Scoped tag facets for the Library "Browse by Tag" panel
 

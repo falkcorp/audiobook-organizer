@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/list_flight.go
-// version: 1.1.0
 // guid: e5a1c7d3-4b28-4f9e-8c60-2d9b7f1e3a54
-// last-edited: 2026-10-06
 
 package audiobookshandler
 

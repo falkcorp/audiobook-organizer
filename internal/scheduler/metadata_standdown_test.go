@@ -1,7 +1,5 @@
 // file: internal/scheduler/metadata_standdown_test.go
-// version: 1.1.1
 // guid: e5b40d97-3a1c-4f28-b6e0-9d7c2a18f453
-// last-edited: 2026-11-09
 
 package scheduler
 

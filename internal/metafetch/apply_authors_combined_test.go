@@ -1,7 +1,5 @@
 // file: internal/metafetch/apply_authors_combined_test.go
-// version: 1.1.2
 // guid: 4cc97c58-fb54-465a-bc6d-5358ffddf182
-// last-edited: 2026-11-09
 
 package metafetch
 

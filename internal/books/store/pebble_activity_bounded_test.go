@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_bounded_test.go
-// version: 1.1.2
 // guid: 7f2a1c5e-9b34-4d61-8a70-2c6e5b91d403
-// last-edited: 2026-11-09
 
 // Package database — regression suite for the BOUNDED activity query path.
 //

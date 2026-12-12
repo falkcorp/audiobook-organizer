@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/rescore_op_preview_test.go
-// version: 1.0.1
 // guid: 8d2f4a61-3c9e-4b75-a1d8-5e7c0b9f2a34
-// last-edited: 2026-11-09
 
 package dedup
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/reading_user_state_lock_test.go
-// version: 1.0.1
 // guid: 1b1689c7-8d0a-41db-af90-d643d4648337
-// last-edited: 2026-11-09
 
 package handlers
 

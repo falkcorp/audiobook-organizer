@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/kinds_backfill.go
-// version: 1.0.0
 // guid: 9e1c5b73-3d82-4a6f-a7c0-4b8e6d2f1a94
-// last-edited: 2026-11-19
 
 package acoustid
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/metadata_cache_asin_stamp_test.go
-// version: 1.0.4
 // guid: 9c3f1a7e-52d8-4b6a-8e0f-d41b7c2a9e53
-// last-edited: 2026-11-09
 
 package store
 

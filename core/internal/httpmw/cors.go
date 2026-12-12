@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/cors.go
-// version: 1.0.0
 // guid: 344601db-fffb-4a53-bb14-6fdf0fa65114
-// last-edited: 2026-11-08
 
 package httpmw
 

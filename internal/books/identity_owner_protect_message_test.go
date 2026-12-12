@@ -1,7 +1,5 @@
 // file: internal/books/identity_owner_protect_message_test.go
-// version: 1.0.0
 // guid: 0e4a9c61-d3b7-4f28-8a15-6c2f7b9e1d43
-// last-edited: 2026-11-29
 
 package books
 

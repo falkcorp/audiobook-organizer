@@ -1,6 +1,5 @@
 #!/bin/bash
 # file: scripts/create-test-audiobooks.sh
-# version: 1.0.0
 # guid: f1e2d3c4-b5a6-7980-1234-567890abcdef
 # description: Create M4B and M4A test audiobook files from existing MP3 files
 

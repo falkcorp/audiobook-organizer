@@ -1,7 +1,5 @@
 // file: internal/server/server_queue_test.go
-// version: 2.1.2
 // guid: b1c2d3e4-f5a6-7890-bcde-f01234567890
-// last-edited: 2026-12-12
 
 package server
 

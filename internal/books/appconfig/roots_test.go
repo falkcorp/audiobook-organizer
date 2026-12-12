@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/roots_test.go
-// version: 0.1.0
 // guid: c65fd2ed-c37e-476d-9ae8-7e04eb814273
-// last-edited: 2026-11-21
 
 package appconfig
 

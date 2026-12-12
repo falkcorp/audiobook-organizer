@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/dupesClusters.ts
-// version: 1.1.0
 // guid: 3c8e5a91-7d24-4f60-b1a9-2e6d0f4c8b73
-// last-edited: 2026-10-12
 //
 // Connected components of the loaded page's candidate pairs: the "Clusters"
 // view of the Duplicates lane.

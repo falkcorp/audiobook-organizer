@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/FilterTagBar.tsx
-// version: 0.1.0
 // guid: 59c2abeb-0011-4236-951e-6effb11e9e90
-// last-edited: 2026-11-21
 
 import { Box, Button, Chip, Stack, Typography } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';

@@ -1,7 +1,5 @@
 // file: core/events/register.go
-// version: 1.0.0
 // guid: e015b69c-34e9-4839-985a-0aa9828dbb39
-// last-edited: 2026-11-10
 
 package events
 

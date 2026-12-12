@@ -1,7 +1,5 @@
 // file: core/integrations/notify/metrics.go
-// version: 1.0.2
 // guid: 91d4c7a2-5e08-4b3f-a6d1-0f83e2b7c5a4
-// last-edited: 2026-11-13
 
 package notify
 

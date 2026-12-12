@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-29-react-router-8-import-swap.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: ce2b7186-99af-4660-bb86-0490806511db -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-29 — react-router-dom 7 to react-router 8 with the declarative BrowserRouter unchanged: an import swap only
 

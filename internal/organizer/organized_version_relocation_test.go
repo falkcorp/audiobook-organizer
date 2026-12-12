@@ -1,7 +1,5 @@
 // file: internal/organizer/organized_version_relocation_test.go
-// version: 1.0.0
 // guid: 7d3e91a4-5c28-4f6b-b0e7-2a8c14d96f35
-// last-edited: 2026-12-08
 
 package organizer
 

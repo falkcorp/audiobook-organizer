@@ -1,7 +1,5 @@
 // file: core/storage/index/index.go
-// version: 1.0.2
 // guid: a0a113b9-331b-46fd-beef-f6cb060b8e0c
-// last-edited: 2026-12-12
 
 // Package index is core's full-text index contract (05-storage §5S.3.8): the
 // declaration of a named index a module owns, the engine-neutral query

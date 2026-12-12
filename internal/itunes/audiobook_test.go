@@ -1,5 +1,4 @@
 // file: internal/itunes/audiobook_test.go
-// version: 1.1.1
 // guid: e5f6a7b8-9c0d-1e2f-3a4b-5c6d7e8f9a0b
 
 package itunes

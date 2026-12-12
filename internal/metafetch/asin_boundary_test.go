@@ -1,7 +1,5 @@
 // file: internal/metafetch/asin_boundary_test.go
-// version: 1.1.0
 // guid: c3a7f1e8-52d4-4b09-9e61-8d0b4a27f5c3
-// last-edited: 2026-11-16
 
 package metafetch
 

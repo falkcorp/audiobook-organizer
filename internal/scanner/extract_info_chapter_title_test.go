@@ -1,7 +1,5 @@
 // file: internal/scanner/extract_info_chapter_title_test.go
-// version: 1.8.1
 // guid: 1887ad95-0bf8-4bb7-87f5-cf52026d1289
-// last-edited: 2026-11-09
 
 package scanner
 

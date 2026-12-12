@@ -1,7 +1,5 @@
 // file: internal/syncapi/conformance/normalize.go
-// version: 1.2.0
 // guid: ed9387e2-9e6a-46d7-912a-28c96d442d0d
-// last-edited: 2026-08-12
 
 package conformance
 

@@ -1,7 +1,5 @@
 // file: internal/books/shaped_generator_test.go
-// version: 0.1.0
 // guid: 3c9e7b52-8a14-4d06-b2f1-5e6d0a9c4b17
-// last-edited: 2026-11-28
 
 package books
 

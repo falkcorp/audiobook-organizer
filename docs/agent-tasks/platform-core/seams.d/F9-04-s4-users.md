@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F9-04-s4-users.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: dbf848cc-ce6c-4431-9622-f2d497da7ffc -->
-<!-- last-edited: 2026-11-21 -->
 
 # F9-04 slice 4: Users (seams for F9-03)
 

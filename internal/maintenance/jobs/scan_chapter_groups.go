@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/scan_chapter_groups.go
-// version: 1.7.0
 // guid: a1000019-0000-0000-0000-000000000019
-// last-edited: 2026-09-19
 
 package jobs
 

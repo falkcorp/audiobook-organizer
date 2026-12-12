@@ -1,7 +1,5 @@
 // file: core/tasks/doc.go
-// version: 1.0.0
 // guid: 5cd900ae-ddea-4a10-bb78-ad268c0f6904
-// last-edited: 2026-11-10
 
 // Package tasks is core's one durable background-work system (05-tasks): the
 // definition types Task, Batch and Fixer, the declared Parallelism every loop

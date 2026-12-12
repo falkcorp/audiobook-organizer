@@ -1,6 +1,4 @@
 // file: web/src/utils/searchParser.ts
-// version: 1.7.5
-// last-edited: 2026-10-26
 // guid: ADC8CF65-5107-463A-891C-CABE8C1D74CF
 
 /**

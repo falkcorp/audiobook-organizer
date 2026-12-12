@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-book-edit-join-stripe-executive-summary.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 1c7f3b82-95ad-4e60-b2d4-0a8e61f7c539 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Editing a book can no longer lose or scramble its author and narrator credits
 

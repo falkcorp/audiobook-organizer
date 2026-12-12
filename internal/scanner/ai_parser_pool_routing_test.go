@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_parser_pool_routing_test.go
-// version: 1.0.1
 // guid: e9120432-ec54-4a19-8a0d-2833cdaafa40
-// last-edited: 2026-12-12
 
 package scanner
 

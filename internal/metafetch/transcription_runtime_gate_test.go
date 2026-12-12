@@ -1,7 +1,5 @@
 // file: internal/metafetch/transcription_runtime_gate_test.go
-// version: 1.0.4
 // guid: 5b0c1e7e-39f4-4d0e-9a53-6c1d2f8a4b17
-// last-edited: 2026-11-17
 
 package metafetch
 

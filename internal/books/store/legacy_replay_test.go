@@ -1,7 +1,5 @@
 // file: internal/books/store/legacy_replay_test.go
-// version: 1.0.1
 // guid: 3c9e5a71-4d2b-4f86-b1e0-8a7d6c2f5b49
-// last-edited: 2026-11-09
 
 package store
 

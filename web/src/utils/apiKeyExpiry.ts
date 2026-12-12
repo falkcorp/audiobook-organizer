@@ -1,7 +1,5 @@
 // file: web/src/utils/apiKeyExpiry.ts
-// version: 1.0.1
 // guid: b55142f1-0389-400b-9e31-818583595581
-// last-edited: 2026-12-12
 
 export {
   API_KEY_CUSTOM_EXPIRY,

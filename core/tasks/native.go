@@ -1,7 +1,5 @@
 // file: core/tasks/native.go
-// version: 1.1.1
 // guid: b82512e6-4c65-4b2a-b347-85d82bd5b3c7
-// last-edited: 2026-12-12
 
 package tasks
 

@@ -1,7 +1,5 @@
 // file: core/module/module.go
-// version: 1.0.2
 // guid: 3e79e4b4-4709-49f9-9193-d1023779795d
-// last-edited: 2026-11-18
 
 // Package module is what an app's module implements and what the kernel
 // hands it (06 §6.4.1-§6.4.4, §6.4.7): the Module interface, its Manifest,

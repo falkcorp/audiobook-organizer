@@ -1,7 +1,5 @@
 // file: internal/metadata/chapter_title_test.go
-// version: 1.9.1
 // guid: 0cc97d6f-e2ee-42d6-8233-ed4cec61f5ab
-// last-edited: 2026-10-12
 
 package metadata
 

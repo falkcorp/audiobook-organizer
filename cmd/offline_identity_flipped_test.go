@@ -1,7 +1,5 @@
 // file: cmd/offline_identity_flipped_test.go
-// version: 0.1.0
 // guid: 4b7e1c93-5a0d-4f2e-9c86-d3a1f5e07b28
-// last-edited: 2026-11-28
 
 package cmd
 

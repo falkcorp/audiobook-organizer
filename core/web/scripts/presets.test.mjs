@@ -1,7 +1,5 @@
 // file: core/web/scripts/presets.test.mjs
-// version: 0.1.0
 // guid: 4e9b1d73-6a20-4c58-8f37-b0d2e5a9c164
-// last-edited: 2026-11-20
 
 // 07 §7.18 presets.test.mjs (FE8-1): the presets are unbuilt source every
 // config loads; from a clean core/web (no dist/) api-client, ui-kit and shell

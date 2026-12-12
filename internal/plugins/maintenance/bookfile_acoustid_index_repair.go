@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/bookfile_acoustid_index_repair.go
-// version: 1.2.5
 // guid: 8b4e1d27-5f90-4c63-a2d8-e07c91b3f5a4
-// last-edited: 2026-12-07
 
 package maintenance
 

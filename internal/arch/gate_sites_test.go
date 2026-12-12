@@ -1,7 +1,5 @@
 // file: internal/arch/gate_sites_test.go
-// version: 1.0.0
 // guid: 7e21c9d4-5b08-4a73-9f16-c3d8e0a4b592
-// last-edited: 2026-11-28
 
 package arch
 

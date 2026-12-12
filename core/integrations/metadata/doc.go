@@ -1,7 +1,5 @@
 // file: core/integrations/metadata/doc.go
-// version: 1.0.0
 // guid: eec3b0c6-c798-4a11-ae07-5b6d0ce3b0d9
-// last-edited: 2026-11-11
 
 // Package metadata is the generic metadata-provider contract of 05-metadata
 // M3: Provider[Q, R] (the query and result types are the app's), the

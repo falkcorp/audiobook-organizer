@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/recover_missing_files_test.go
-// version: 1.9.3
 // guid: c1f6a2d8-7b40-4e93-9a5c-6d81e0f4b72a
-// last-edited: 2026-11-18
 
 package maintenance
 

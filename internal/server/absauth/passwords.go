@@ -1,7 +1,5 @@
 // file: internal/server/absauth/passwords.go
-// version: 1.0.0
 // guid: f51a51bd-89f0-464f-8eb4-d8a7cf9581fb
-// last-edited: 2026-11-10
 
 package absauth
 

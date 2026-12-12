@@ -1,7 +1,5 @@
 // file: core/internal/executor/start_rule_test.go
-// version: 0.1.1
 // guid: 3b8e5d27-91c4-4f60-a2d8-7e1c0f94b6a5
-// last-edited: 2026-12-07
 
 package executor
 

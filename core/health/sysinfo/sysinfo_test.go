@@ -1,7 +1,5 @@
 // file: core/health/sysinfo/sysinfo_test.go
-// version: 1.0.1
 // guid: e5f2b8a4-3c71-4d96-b0e8-9a4d6c1f7b35
-// last-edited: 2026-11-13
 
 package sysinfo
 

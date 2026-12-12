@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-17-missing-file-repair-sequencing.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3c9e5a71-8d24-4b16-9f03-6ae2b7d5c481 -->
-<!-- last-edited: 2026-08-17 -->
 
 # Missing-file repair — recommended sequencing
 

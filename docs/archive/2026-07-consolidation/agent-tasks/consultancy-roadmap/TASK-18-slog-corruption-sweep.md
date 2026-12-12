@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-18-slog-corruption-sweep.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c139ec52-9bbb-4ece-809f-bce1de4b3e77 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-18 — Repo-wide slog-corruption sweep: duplicate keys, `"value0"` literals, dropped args, `!BADKEY` (QUAL-1/BUG-4)
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-06-core-version-checkpoints-readiness.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: 3f616e9b-4602-4e36-8503-c2d539986fac -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-06 — Core version checks, checkpoints and split readiness: check_core_version.py, the core-checkpoint job, the readiness target and its SC scripts with the nightly fold-in job
 

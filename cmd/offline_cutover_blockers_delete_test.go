@@ -1,7 +1,5 @@
 // file: cmd/offline_cutover_blockers_delete_test.go
-// version: 1.0.0
 // guid: 07825557-241c-4152-93fa-fd6e34415657
-// last-edited: 2026-11-28
 
 package cmd
 

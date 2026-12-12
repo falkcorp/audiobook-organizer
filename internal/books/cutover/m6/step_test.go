@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/step_test.go
-// version: 1.0.0
 // guid: 1d6f0a83-5c27-4b9e-8a14-e3b7c92d05f6
-// last-edited: 2026-11-19
 
 package m6_test
 

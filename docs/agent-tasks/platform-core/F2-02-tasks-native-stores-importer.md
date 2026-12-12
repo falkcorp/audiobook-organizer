@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-02-tasks-native-stores-importer.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: c6364d76-4e03-4695-8c99-5d7af9d23802 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-02 — `tasks.Stores` native over `c/tasks/`, `tasks.Importer`, and `taskstest.StoresSuite` with its importer cases
 

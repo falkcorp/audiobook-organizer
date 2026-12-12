@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/specs/2026-05-19-fingerprint-library-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: df0f0c38-33b2-4d04-8bc3-b242d1808d99 -->
-<!-- last-edited: 2026-08-22 -->
 
 # Fingerprint Library Design
 

@@ -1,7 +1,5 @@
 // file: web/src/components/dashboard/dashboardSplit.test.tsx
-// version: 0.1.0
 // guid: 0a33106a-e384-4089-8309-7e2473a60f25
-// last-edited: 2026-11-21
 
 // F9-04 slice 2: the Dashboard is split into the shell frame (heading, announcement banner, widget
 // slot) and books' LibraryHomeWidget. pages/Dashboard.test.tsx pins the composed page's behaviour

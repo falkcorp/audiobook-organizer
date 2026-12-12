@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_apply_transcription_test.go
-// version: 1.1.1
 // guid: 7d4c8f5a-23e6-4d91-a38f-97b5a6c2e1d0
-// last-edited: 2026-11-09
 
 package metafetch
 

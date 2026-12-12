@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-pipeline-hardening/TASK-03-exact-explosion-gates-drain-parity.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c264f155-355b-454f-9f10-a65a7a8bd660 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-03 — Exact-layer explosion #1512: verify/close emission gates, drain-gate parity, drain flag v2 (INIT-2 T3) [⚠ review-critical]
 

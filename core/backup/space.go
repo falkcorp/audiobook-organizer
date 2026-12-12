@@ -1,7 +1,5 @@
 // file: core/backup/space.go
-// version: 1.0.2
 // guid: c4a7e19d-6b25-4f83-a0d1-3e9b7c52f860
-// last-edited: 2026-11-12
 
 package backup
 

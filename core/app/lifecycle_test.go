@@ -1,7 +1,5 @@
 // file: core/app/lifecycle_test.go
-// version: 1.0.3
 // guid: 7e3a9c51-2f8b-4d06-b1c4-5a9e0d7f3b28
-// last-edited: 2026-12-12
 
 package app
 

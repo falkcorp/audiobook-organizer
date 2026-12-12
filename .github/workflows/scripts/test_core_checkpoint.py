@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: .github/workflows/scripts/test_core_checkpoint.py
-# version: 1.0.0
 # guid: 7fa0e3aa-9656-4b8c-83c2-5649dd289161
-# last-edited: 2026-11-08
 
 """Tests for core_checkpoint.py, the script of release-prod.yml's core-checkpoint job.
 

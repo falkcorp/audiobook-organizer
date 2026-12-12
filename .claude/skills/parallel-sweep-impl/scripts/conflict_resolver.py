@@ -1,5 +1,4 @@
 # file: .claude/skills/parallel-sweep-impl/scripts/conflict_resolver.py
-# version: 1.0.0
 # guid: 8d9e0f1a-2b3c-4d5e-6f7a-8b9c0d1e2f3a
 
 """Conflict-resolver helpers for /parallel-sweep — trivial-conflict path.

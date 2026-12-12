@@ -1,7 +1,5 @@
 // file: core/internal/logjournal/tap.go
-// version: 1.0.0
 // guid: b3c8f4a2-1d76-4e59-9a0b-6f2e8d1c7a34
-// last-edited: 2026-11-13
 
 package logjournal
 

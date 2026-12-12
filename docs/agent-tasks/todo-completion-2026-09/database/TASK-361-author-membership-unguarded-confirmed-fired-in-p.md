@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/database/TASK-361-author-membership-unguarded-confirmed-fired-in-p.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 65d4758c-865d-570e-be02-852660207d29 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-361 — AUTHOR-MEMBERSHIP-UNGUARDED — CONFIRMED FIRED IN PROD 2026-08-24 05:00 UTC, not just a filed risk (TODO.md:5163)
 

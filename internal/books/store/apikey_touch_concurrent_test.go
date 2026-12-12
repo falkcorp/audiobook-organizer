@@ -1,7 +1,5 @@
 // file: internal/books/store/apikey_touch_concurrent_test.go
-// version: 1.0.4
 // guid: 7d4a9e02-5b81-4c37-a6f0-2e9c8b31d570
-// last-edited: 2026-11-09
 
 package store
 

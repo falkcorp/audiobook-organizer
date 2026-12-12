@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/01-legacy-and-dead-code/A-method-and-totals.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: f0f01f26-8eb9-4e63-9a68-4673d7f3a25b -->
-<!-- last-edited: 2026-10-08 -->
 
 # Appendix A: Method, commands and measured totals
 

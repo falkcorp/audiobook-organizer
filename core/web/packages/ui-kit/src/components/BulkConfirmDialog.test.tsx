@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/BulkConfirmDialog.test.tsx
-// version: 0.1.0
 // guid: 8550c49b-8a24-45af-873a-c78a245d85af
-// last-edited: 2026-11-21
 
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/react';

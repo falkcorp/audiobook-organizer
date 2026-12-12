@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/apply_key_collision_test.go
-// version: 1.0.0
 // guid: 4b8e2d97-0c15-4f63-a7d9-e3a61f05c8b2
-// last-edited: 2026-12-04
 
 package opsv3
 

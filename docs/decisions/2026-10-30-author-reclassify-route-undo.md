@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-author-reclassify-route-undo.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 94e6b7c3-983a-49c0-a4f0-adb2b12a0a2b -->
-<!-- last-edited: 2026-10-30 -->
 
 # AUTHOR-RECLASSIFY-ROUTE-UNDO: run the reclassify route as an operation
 

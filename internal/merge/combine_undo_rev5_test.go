@@ -1,7 +1,5 @@
 // file: internal/merge/combine_undo_rev5_test.go
-// version: 1.0.9
 // guid: 5c1e8f47-2a9d-4b63-9e07-d84f3a6b21c9
-// last-edited: 2026-11-09
 
 package merge
 

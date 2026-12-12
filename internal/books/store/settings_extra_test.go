@@ -1,7 +1,5 @@
 // file: internal/books/store/settings_extra_test.go
-// version: 1.0.3
 // guid: 60e4b0a3-7c08-4a29-9d0f-9a3c6c5a2c77
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: web/src/hooks/useLibrarySelection.ts
-// version: 1.1.4
 // guid: e5f6a7b8-c9d0-1234-ef01-234567890104
-// last-edited: 2026-10-26
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import React from 'react';

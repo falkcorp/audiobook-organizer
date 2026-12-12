@@ -1,7 +1,5 @@
 // file: internal/usermerge/owner_same_email_test.go
-// version: 0.1.0
 // guid: eeef5ee0-9b78-4634-a9bb-4f9f683b0c15
-// last-edited: 2026-11-21
 
 package usermerge
 

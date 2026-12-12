@@ -1,7 +1,5 @@
 // file: core/internal/outboxhttp/routes.go
-// version: 1.1.2
 // guid: 53094039-febd-4731-bc69-141f4e2fb456
-// last-edited: 2026-11-19
 
 // Package outboxhttp is the operator surface of core's outbox (05-events
 // §5E.11, F6-04): the dead letters (list, retry one, discard one), a

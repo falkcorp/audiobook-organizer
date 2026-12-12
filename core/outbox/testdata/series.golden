@@ -1,7 +1,5 @@
 # file: core/outbox/testdata/series.golden
-# version: 1.0.1
 # guid: ec86813c-c72b-4e1a-a9b0-fd4eca0c8ede
-# last-edited: 2026-11-12
 #
 # The mediacore.outbox scope's series (05-events §5E.10, 05-metrics §6 item 5):
 # family<TAB>type<TAB>labels, checked by metricstest.AssertSeries in

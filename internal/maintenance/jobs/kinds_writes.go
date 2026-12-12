@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/kinds_writes.go
-// version: 2.0.2
 // guid: 6d1a4e9c-2b7f-4c35-9e80-a3f5c7d1b284
-// last-edited: 2026-11-19
 
 package jobs
 

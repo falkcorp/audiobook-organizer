@@ -1,7 +1,5 @@
 // file: internal/books/store/store_width_test.go
-// version: 1.5.3
 // guid: 7d1b6c2e-4a93-4f58-9e0d-3c8a52b7f1e4
-// last-edited: 2026-11-17
 
 package store
 

@@ -1,7 +1,5 @@
 // file: core/auth/merge_atomic_test.go
-// version: 0.1.0
 // guid: 108f5076-8b6e-45a8-9b16-984d4f54a4ca
-// last-edited: 2026-11-21
 
 package auth_test
 

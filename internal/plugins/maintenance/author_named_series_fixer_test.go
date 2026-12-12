@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_named_series_fixer_test.go
-// version: 1.2.5
 // guid: aa736089-b4ed-43cf-b00e-426629a38cb7
-// last-edited: 2026-12-12
 
 package maintenance
 

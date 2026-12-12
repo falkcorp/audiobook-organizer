@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/backfill_ops_test.go
-// version: 1.1.1
 // guid: 7d8e9f0a-1b2c-3d4e-5f6a-7b8c9d0e1f2a
-// last-edited: 2026-10-30
 
 // Package maintenance tests for T09 (C2/H7): proves runExternalIDBackfill,
 // runMalformedM4BRemux, and runMalformedM4BTranscode thread the op reporter's

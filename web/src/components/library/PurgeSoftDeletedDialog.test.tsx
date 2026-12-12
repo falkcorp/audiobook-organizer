@@ -1,7 +1,5 @@
 // file: web/src/components/library/PurgeSoftDeletedDialog.test.tsx
-// version: 1.0.0
 // guid: 2f9a6c04-7d83-4e15-b0a8-4c1e5d9b3f72
-// last-edited: 2026-10-26
 
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

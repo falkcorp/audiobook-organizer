@@ -1,7 +1,5 @@
 // file: internal/dedup/ann_mirror_diverged_test.go
-// version: 1.0.2
 // guid: e493295b-c503-4981-9c08-97312169a02c
-// last-edited: 2026-11-09
 
 package dedup
 

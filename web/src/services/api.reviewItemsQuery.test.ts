@@ -1,7 +1,5 @@
 // file: web/src/services/api.reviewItemsQuery.test.ts
-// version: 1.0.0
 // guid: 5e8c2f41-7b93-4d06-a1e5-3c7f0b9d6a28
-// last-edited: 2026-09-01
 //
 // getReviewItems builds a URL. These tests assert on THAT URL.
 //

@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/reach_perkind_f709_test.go
-// version: 0.1.0
 // guid: 5c1d8e37-92a4-4b60-a3f8-0e6b7d2c41a9
-// last-edited: 2026-11-28
 
 package integrationhttp
 

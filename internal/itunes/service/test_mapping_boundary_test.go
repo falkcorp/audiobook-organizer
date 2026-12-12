@@ -1,7 +1,5 @@
 // file: internal/itunes/service/test_mapping_boundary_test.go
-// version: 1.0.0
 // guid: 4b8d2e60-7c1a-4f95-b3e8-06a9f5c2d71e
-// last-edited: 2026-09-12
 
 package itunesservice
 

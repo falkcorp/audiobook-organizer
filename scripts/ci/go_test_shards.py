@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/go_test_shards.py
-# version: 1.5.1
 # guid: 3b8e6d21-7c4f-4a90-b1e5-9f2d0c7a6e48
-# last-edited: 2026-11-09
 """Run Go test packages split into shards, then merge their coverage.
 
 `go test` runs packages in parallel but each package's tests in one process,

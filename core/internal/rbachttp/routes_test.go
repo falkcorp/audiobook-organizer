@@ -1,7 +1,5 @@
 // file: core/internal/rbachttp/routes_test.go
-// version: 1.0.2
 // guid: 695e783a-feeb-4b32-97d7-a73f62a146d2
-// last-edited: 2026-11-19
 
 package rbachttp
 

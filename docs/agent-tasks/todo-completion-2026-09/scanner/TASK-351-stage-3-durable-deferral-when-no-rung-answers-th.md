@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/scanner/TASK-351-stage-3-durable-deferral-when-no-rung-answers-th.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 870fa415-865b-51ce-9319-3cdbec81b670 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-351 — Stage 3 — durable deferral — When no rung answers, the candidates are currently just left unparsed (TODO.md:3842)
 

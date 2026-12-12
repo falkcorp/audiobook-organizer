@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-10-bug-techdebt-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 00935dd1-999e-4d0d-bae0-ae7a6d1a68e6 -->
-<!-- last-edited: 2026-07-10 -->
 
 # Bug + Tech-Debt Cluster (INIT-9) — Design Spec
 

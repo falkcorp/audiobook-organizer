@@ -1,7 +1,5 @@
 // file: core/auth/reapply_test.go
-// version: 1.0.0
 // guid: 5b8c3e17-9d02-4a64-b1f5-e7a02c9d6318
-// last-edited: 2026-11-11
 
 package auth_test
 

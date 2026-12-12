@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_batch_phase.go
-// version: 1.11.0
 // guid: dc72fe25-f58e-4135-88f4-7f842e7e9a7a
-// last-edited: 2026-10-30
 
 package scanner
 

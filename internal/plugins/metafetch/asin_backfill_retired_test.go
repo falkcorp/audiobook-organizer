@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/asin_backfill_retired_test.go
-// version: 1.0.2
 // guid: c41f6a82-5d93-4e07-8b1a-6f2d9e0a3b57
-// last-edited: 2026-12-06
 
 package metafetch
 

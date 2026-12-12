@@ -1,7 +1,5 @@
 // file: internal/books/flip_quiesce_test.go
-// version: 1.0.0
 // guid: 8b918de1-0796-40a3-ae28-2517600c7b46
-// last-edited: 2026-11-21
 
 package books
 

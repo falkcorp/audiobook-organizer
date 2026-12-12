@@ -1,7 +1,5 @@
 // file: cmd/permsgen/main.go
-// version: 0.1.0
 // guid: d023cb64-054a-48a2-8ce4-df976951d055
-// last-edited: 2026-11-21
 
 // Command permsgen writes web/src/generated/permissions.ts from books' atom
 // table (internal/books/atoms.go), so the SPA never types a permission string

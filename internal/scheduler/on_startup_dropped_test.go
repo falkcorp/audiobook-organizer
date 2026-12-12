@@ -1,7 +1,5 @@
 // file: internal/scheduler/on_startup_dropped_test.go
-// version: 1.0.0
 // guid: 5d1e8b73-9a42-4c06-8f37-2b6c0a94e1d8
-// last-edited: 2026-11-20
 
 package scheduler
 

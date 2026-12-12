@@ -1,7 +1,5 @@
 // file: internal/auth/seed.go
-// version: 1.3.1
 // guid: 2e8f4a1d-7c3b-4f60-b9d5-1c6e0f2b9a57
-// last-edited: 2026-11-09
 //
 // Seed roles — idempotent upsert of the canonical roles (admin,
 // editor, viewer, fp-worker) with their permission sets. Called at

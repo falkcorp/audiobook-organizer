@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-bookfile-acoustid-seg-keys.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c7e2a5b9-4d13-4f86-9a0e-2b5d8f1c6e37 -->
-<!-- last-edited: 2026-10-30 -->
 
 # TODO-BF-ACOUSTID-SEG-KEYS-NOT-PERSISTED: index only what the row stores
 

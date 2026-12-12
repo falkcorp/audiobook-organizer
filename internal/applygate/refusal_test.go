@@ -1,7 +1,5 @@
 // file: internal/applygate/refusal_test.go
-// version: 1.0.0
 // guid: 1686cc61-ec00-47d3-a8ac-5f54f9190aed
-// last-edited: 2026-10-30
 
 package applygate
 

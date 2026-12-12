@@ -1,7 +1,5 @@
 // file: core/kernel/restore_derive.go
-// version: 0.1.0
 // guid: 0e5b7c24-9a31-4d68-b6f2-81c4d0a73e95
-// last-edited: 2026-11-21
 
 package kernel
 

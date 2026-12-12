@@ -1,7 +1,5 @@
 // file: core/kernel/realtime.go
-// version: 0.1.0
 // guid: 7427b3b5-a5cf-4213-92c6-125a0ad9f645
-// last-edited: 2026-11-20
 
 package kernel
 

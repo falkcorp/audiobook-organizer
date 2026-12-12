@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server/TASK-128-fix-enableratelimit-false-not-actually-disabling.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 5456542c-1ac0-4bd3-9840-8c86fe5bf0a9 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-128 — Fix EnableRateLimit=false not actually disabling rate limiting (CFG-AUDIT)
 

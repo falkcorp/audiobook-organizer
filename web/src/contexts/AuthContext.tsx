@@ -1,7 +1,5 @@
 // file: web/src/contexts/AuthContext.tsx
-// version: 1.3.2
 // guid: 2b3c4d5e-6f70-4819-a2b3-c4d5e6f70819
-// last-edited: 2026-12-12
 
 import {
   createContext,

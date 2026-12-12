@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/whisper_strike_policy_test.go
-// version: 1.0.2
 // guid: 7e1b94d2-3a65-4c80-9f17-d2a8b6c05e34
-// last-edited: 2026-11-09
 
 package maintenance
 

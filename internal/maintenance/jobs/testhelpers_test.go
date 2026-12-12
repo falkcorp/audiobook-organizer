@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/testhelpers_test.go
-// version: 1.0.0
 // guid: c8d9e0f1-a2b3-4567-cdef-890123456789
-// last-edited: 2026-05-05
 
 // Package jobs_test shared test helpers.
 // This file is the single source of truth for shared test helpers used by all

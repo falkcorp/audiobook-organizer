@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/fold_secret_ref_test.go
-// version: 1.0.0
 // guid: 6f2d8b14-c5a9-4e37-90b1-7d3e0a4c8f56
-// last-edited: 2026-11-29
 
 package appconfig
 

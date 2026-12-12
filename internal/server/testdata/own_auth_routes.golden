@@ -1,7 +1,5 @@
 # file: internal/server/testdata/own_auth_routes.golden
-# version: 1.0.1
 # guid: b304ad2a-94d4-454f-84c4-4c6d6a4c6bae
-# last-edited: 2026-11-07
 POST /api/authorize books.abs
 GET /api/authors/:id books.abs
 GET /api/authors/:id/image books.abs

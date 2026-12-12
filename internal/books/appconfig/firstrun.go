@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/firstrun.go
-// version: 1.0.0
 // guid: 3c8a1f57-b2d4-4e69-9a07-5d1e6f8c2b43
-// last-edited: 2026-11-19
 
 package appconfig
 

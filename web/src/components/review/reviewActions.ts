@@ -1,7 +1,5 @@
 // file: web/src/components/review/reviewActions.ts
-// version: 1.14.0
 // guid: 5c9e0a37-1b84-4d26-9f03-7a1e6c8b2d54
-// last-edited: 2026-11-03
 //
 // Every action a reviewer can take, across every lane, as one discriminated
 // union.

@@ -1,7 +1,5 @@
 // file: internal/server/file_io_pool_test.go
-// version: 1.1.3
 // guid: 9d4e2a8f-1b6c-4f70-a3d1-7e5b9c2f8a04
-// last-edited: 2026-11-18
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_named_series_fixer.go
-// version: 1.3.1
 // guid: 51518f40-1a71-43e8-bb8c-bb056522bedd
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,8 +1,6 @@
 #!/bin/sh
 # file: deploy/rollback-helpers/cutover-blockers-apply
-# version: 0.1.0
 # guid: 590f95c2-f670-4360-83c3-f70dec669182
-# last-edited: 2026-11-22
 #
 # cutover-blockers-apply (no arguments), as root: the one fix or delete request file in export_dir, applied by the service-user cutover-blockers command.
 # The service must already be stopped; this stub never stops or starts it. The

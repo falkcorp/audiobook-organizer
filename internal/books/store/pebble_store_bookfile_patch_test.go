@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_bookfile_patch_test.go
-// version: 1.0.2
 // guid: 1a7e4c92-8d35-4b6f-9e20-6f3b8a5d1c47
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/04/04-README.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: f21a806b-d540-4258-8215-42ad144e2775 -->
-<!-- last-edited: 2026-10-09 -->
 
 # 04: Operations census task briefs, index
 

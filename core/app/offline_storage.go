@@ -1,7 +1,5 @@
 // file: core/app/offline_storage.go
-// version: 1.1.0
 // guid: 8fbea565-1376-4d4b-a491-c6078aa8e4db
-// last-edited: 2026-11-19
 
 package app
 

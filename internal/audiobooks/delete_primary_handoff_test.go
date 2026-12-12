@@ -1,7 +1,5 @@
 // file: internal/audiobooks/delete_primary_handoff_test.go
-// version: 1.0.1
 // guid: 1e6b9d42-7c38-4a05-b2f1-8d4e6a3c9b70
-// last-edited: 2026-12-12
 
 package audiobooks
 

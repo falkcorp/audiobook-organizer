@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-14-production-shaped-store-boot-time.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 5062c77e-999c-4b26-b5e1-1a0f6f399bdd -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-14 — Production-shaped store generated at the P1 counts and sizes, run on `unit-lifecycle`'s triggers and nightly, with the boot-time measurement per migration step
 

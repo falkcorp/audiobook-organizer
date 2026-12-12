@@ -1,7 +1,5 @@
 // file: internal/server/identity_state.go
-// version: 0.1.0
 // guid: 1b6d3f84-9a52-4c07-8e1d-0f4a7c25b963
-// last-edited: 2026-11-21
 
 package server
 

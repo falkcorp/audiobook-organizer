@@ -1,7 +1,5 @@
 // file: internal/audiobooks/organize_preview.go
-// version: 2.1.2
 // guid: f1a2b3c4-d5e6-7890-abcd-ef1234567890
-// last-edited: 2026-11-09
 //
 // Thin forwarding layer — the real implementation now lives in
 // internal/organizer/preview.go. This file provides type aliases and

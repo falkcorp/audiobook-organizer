@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/library-ui/TASK-02-saved-filter-presets.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: aa72b1d8-eacd-4f03-a6a6-26e30bb89ed8 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-02 — Save current filter set as a named preset (USER-QUICK-FILTERS)
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_opchange_list_index.go
-// version: 1.0.3
 // guid: 5d0a7e13-9c24-4b6f-8a51-3f7e2c9b40d8
-// last-edited: 2026-11-09
 
 // The opchange_by_list: secondary index over the operation-change journal: the
 // carry rows of retired books into collections and playlists, filed by list.

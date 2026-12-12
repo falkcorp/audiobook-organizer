@@ -1,7 +1,5 @@
 // file: internal/linkintegrity/report_test.go
-// version: 1.0.1
 // guid: 6b2f81ac-540d-4e37-a9c1-73e5920bd48f
-// last-edited: 2026-09-02
 
 package linkintegrity
 

@@ -1,7 +1,5 @@
 // file: internal/watcher/supervisor.go
-// version: 1.1.0
 // guid: 6d1f4a08-5c93-4b27-9e10-72a8c4f3bd15
-// last-edited: 2026-08-11
 
 package watcher
 

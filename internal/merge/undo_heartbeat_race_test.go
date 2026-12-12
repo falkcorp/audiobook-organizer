@@ -1,7 +1,5 @@
 // file: internal/merge/undo_heartbeat_race_test.go
-// version: 1.1.1
 // guid: fa81dcd0-b54f-4e6e-b6c0-e3426100e477
-// last-edited: 2026-11-09
 
 package merge
 

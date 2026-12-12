@@ -1,7 +1,5 @@
 // file: core/archtest/schedparity_tag_test.go
-// version: 0.1.0
 // guid: 6c2e9b04-d813-4f57-b1a8-30e7c5d9f162
-// last-edited: 2026-11-28
 
 package archtest
 

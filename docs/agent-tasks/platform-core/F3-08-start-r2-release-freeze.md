@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F3-08-start-r2-release-freeze.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 359f047e-e7d4-4d0b-942d-47cb2c7363b7 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F3-08 — Record the pre-freeze tag in `ci/prefreeze_release.txt`, merged only after the owner set `RELEASE_FREEZE` to `R2`, with no release run in flight and the newest production release equal to the recorded tag
 

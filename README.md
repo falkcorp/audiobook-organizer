@@ -1,7 +1,5 @@
 <!-- file: README.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: e44084d2-8ca1-4e6a-9833-45d386939ff8 -->
-<!-- last-edited: 2026-12-12 -->
 
 # Audiobook Organizer
 

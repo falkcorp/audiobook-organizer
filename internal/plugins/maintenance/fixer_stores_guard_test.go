@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fixer_stores_guard_test.go
-// version: 1.2.0
 // guid: 91c6e2a7-3d84-4b05-a1f9-7e0c5d2b8a43
-// last-edited: 2026-11-12
 
 package maintenance
 

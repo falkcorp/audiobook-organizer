@@ -1,7 +1,5 @@
 // file: core/kernel/cutover_staged_test.go
-// version: 1.0.0
 // guid: deed49ec-623a-4b66-b715-b54a0a0fd765
-// last-edited: 2026-11-28
 
 package kernel
 

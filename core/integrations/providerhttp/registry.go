@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/registry.go
-// version: 1.4.0
 // guid: 76674dec-435f-4e2d-a9aa-515d33dd8a4c
-// last-edited: 2026-11-11
 
 package providerhttp
 

@@ -1,7 +1,5 @@
 // file: core/kernel/events_flip_binds_test.go
-// version: 1.0.0
 // guid: 5c2e8a17-93d4-4f60-b1a8-7e3d0c94f2b6
-// last-edited: 2026-12-08
 
 package kernel
 

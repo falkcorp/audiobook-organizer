@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/generator/generate.ts
-// version: 1.0.0
 // guid: ae78d0c2-63cf-4ad8-8913-8785a788dc85
-// last-edited: 2026-11-08
 
 // The generator (07 §7.8; 05-http-api §7): core's OpenAPI document in, the two
 // committed files of src/generated/ out.

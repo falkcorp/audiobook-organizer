@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/connection.ts
-// version: 0.1.0
 // guid: 3e8010f5-99ae-4c8d-b82e-a1f163b4ca4a
-// last-edited: 2026-11-19
 
 // One event stream: a fetch + ReadableStream reader over GET /api/core/v1/events
 // (05-realtime 4.8). It owns the reconnect loop for ONE server-side stream, i.e. one

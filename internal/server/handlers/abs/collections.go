@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/collections.go
-// version: 1.9.4
 // guid: 6b3d81f0-4a27-4e95-8c16-0d75be2439af
-// last-edited: 2026-12-12
 
 package abs
 

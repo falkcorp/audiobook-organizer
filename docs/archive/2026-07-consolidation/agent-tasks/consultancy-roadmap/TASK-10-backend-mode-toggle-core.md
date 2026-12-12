@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-10-backend-mode-toggle-core.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a43e97e3-2f83-4c92-bb60-3b0bdc738315 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-10 — Backend-mode toggle core (embedding + LLM mode enums, per-config LLM base URL)
 

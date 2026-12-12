@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/routes_test.go
-// version: 1.5.2
 // guid: c8a14f73-2d6b-4e90-b5a7-91f0e3d2864b
-// last-edited: 2026-12-05
 
 package integrationhttp
 

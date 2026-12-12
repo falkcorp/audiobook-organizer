@@ -1,7 +1,5 @@
 // file: web/src/components/CoverLightbox.tsx
-// version: 1.1.0
 // guid: 7f8e9a0b-1c2d-3e4f-5a6b-7c8d9e0f1a2b
-// last-edited: 2026-09-13
 //
 // Full-size cover viewer. Closes on Escape, on a backdrop click, on the close
 // button, and on a click on the image itself.

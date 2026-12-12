@@ -1,7 +1,5 @@
 // file: core/backup/journal/location.go
-// version: 1.2.0
 // guid: 8f35a1c2-5d4e-4b7a-9c63-2e1f0d8a7b54
-// last-edited: 2026-11-19
 
 package journal
 

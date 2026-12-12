@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/regroup_apply_undo_test.go
-// version: 1.2.1
 // guid: 6a2d9e51-0c47-4f83-b16e-2e9f7c34d0a8
-// last-edited: 2026-11-09
 
 package maintenance
 

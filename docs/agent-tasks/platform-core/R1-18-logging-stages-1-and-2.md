@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-18-logging-stages-1-and-2.md -->
-<!-- version: 1.1.8 -->
 <!-- guid: 0af0f945-e47e-4822-ac2b-f63544c667ad -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-18 — 05-logging stage 1 (the second slog.SetDefault, log.SetOutput and setupFileLogging deleted, the activity Writer fed by a books Logging.Tap, core file output) and stage 2 (the books logger shim)
 

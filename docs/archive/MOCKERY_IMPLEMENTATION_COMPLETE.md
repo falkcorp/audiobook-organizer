@@ -1,7 +1,5 @@
 <!-- file: MOCKERY_IMPLEMENTATION_COMPLETE.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c1d2e3f4-a5b6-7890-cdef-123456789012 -->
-<!-- last-edited: 2026-01-22 -->
 
 # Mockery Implementation - COMPLETE ✅
 

@@ -1,7 +1,5 @@
 // file: core/kernel/core_schedule_defaults.go
-// version: 1.0.1
 // guid: 3ade25b9-c939-402e-b9cb-3e6919618c11
-// last-edited: 2026-12-12
 
 package kernel
 

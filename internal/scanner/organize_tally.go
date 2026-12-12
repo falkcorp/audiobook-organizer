@@ -1,7 +1,5 @@
 // file: internal/scanner/organize_tally.go
-// version: 1.2.0
 // guid: 3e7b9c14-5a2d-4f86-b1c0-9d4e8a6f2b71
-// last-edited: 2026-09-12
 
 package scanner
 

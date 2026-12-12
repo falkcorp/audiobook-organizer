@@ -1,7 +1,5 @@
 // file: internal/undo/writer_modify.go
-// version: 1.0.1
 // guid: 21f48e3d-4986-407f-9fd4-0f6a666384bd
-// last-edited: 2026-11-09
 
 package undo
 

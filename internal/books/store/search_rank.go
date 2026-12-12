@@ -1,7 +1,5 @@
 // file: internal/books/store/search_rank.go
-// version: 1.3.4
 // guid: a46bc2cf-3cc2-4402-b32f-c2fba2c7c95c
-// last-edited: 2026-11-09
 
 package store
 

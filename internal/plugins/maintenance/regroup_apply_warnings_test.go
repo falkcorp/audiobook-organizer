@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/regroup_apply_warnings_test.go
-// version: 1.0.2
 // guid: c9891cd1-04b0-4b90-aab1-2d7d410fce64
-// last-edited: 2026-11-09
 
 package maintenance
 

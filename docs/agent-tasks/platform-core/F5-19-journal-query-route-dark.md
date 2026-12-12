@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F5-19-journal-query-route-dark.md -->
-<!-- version: 1.0.5 -->
 <!-- guid: 4142bda4-22ac-4f63-8d52-07a0db51b22d -->
-<!-- last-edited: 2026-11-05 -->
 
 # F5-19 — The journal's query route, dark: `GET /api/core/v1/system/logs` with `core:system.manage` in a capability route package, the other-user rule and the route half of `TestJournal_RequiresSystemManage`
 

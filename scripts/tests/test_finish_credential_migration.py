@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/tests/test_finish_credential_migration.py
-# version: 1.0.2
 # guid: 7a41f9c3-6b28-4e15-93d7-c05a8ef21b46
-# last-edited: 2026-10-20
 
 """Tests for scripts/finish_credential_migration.py.
 

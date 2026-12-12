@@ -1,7 +1,5 @@
 // file: internal/operations/registry/run_items_label_order_test.go
-// version: 1.0.0
 // guid: eb5d8e94-51b8-4da9-aa2d-39810406f9d5
-// last-edited: 2026-10-04
 
 package registry_test
 

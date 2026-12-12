@@ -1,7 +1,5 @@
 // file: core/auth/service.go
-// version: 1.9.0
 // guid: ca90483b-e984-4a46-b126-bc0bb9aba4a5
-// last-edited: 2026-11-19
 
 package auth
 

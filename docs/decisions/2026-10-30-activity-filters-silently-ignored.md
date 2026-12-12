@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-activity-filters-silently-ignored.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5e2a9c14-7b30-4d68-a1f5-90c3d8e6b472 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Two filters the endpoint accepted and ignored
 

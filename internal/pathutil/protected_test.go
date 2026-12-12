@@ -1,7 +1,5 @@
 // file: internal/pathutil/protected_test.go
-// version: 1.3.2
 // guid: 5c0d7e92-3b84-4f1a-9a6e-2d18c4b7e063
-// last-edited: 2026-12-12
 
 package pathutil
 

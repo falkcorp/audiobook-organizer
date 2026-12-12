@@ -1,7 +1,5 @@
 // file: internal/server/identity_merge_permanent_test.go
-// version: 0.1.0
 // guid: 109002f3-250c-4a28-ae49-d992f32a43b2
-// last-edited: 2026-11-21
 
 package server
 

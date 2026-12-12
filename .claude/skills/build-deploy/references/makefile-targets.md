@@ -1,7 +1,5 @@
 <!-- file: .claude/skills/build-deploy/references/makefile-targets.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b8e341ee-3b43-44b1-8c1a-ac1c3fc27a1f -->
-<!-- last-edited: 2026-11-10 -->
 
 # Makefile Targets Reference
 

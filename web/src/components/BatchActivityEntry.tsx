@@ -1,5 +1,4 @@
 // file: web/src/components/BatchActivityEntry.tsx
-// version: 1.2.2
 // guid: 7e3a1f9c-4b82-4d5e-a6c8-2f0d8e7b3a91
 
 import React, { useState } from 'react';

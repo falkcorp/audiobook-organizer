@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/operationGrouping.test.ts
-// version: 0.1.0
 // guid: 3ab6d5f9-2c66-4e88-a86c-9c457693aa09
-// last-edited: 2026-11-21
 
 // Moved from ABO's web/src/stores/operationGrouping.test.ts; the rows are the
 // shell's GroupableOperation instead of ABO's ActiveOperation, and the fixtures

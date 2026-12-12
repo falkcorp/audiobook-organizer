@@ -1,7 +1,5 @@
 // file: web/src/services/api.wrapTriggerIds.core.test.ts
-// version: 1.0.0
 // guid: 17e4c9a2-5b80-4d36-a1f9-3c6d08b2e7a5
-// last-edited: 2026-11-21
 
 // Every operation id api.ts hands wrapTrigger is a registered def. wrapTrigger inserts
 // the bell's optimistic placeholder under that id, and the bell labels the placeholder

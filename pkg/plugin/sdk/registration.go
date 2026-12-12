@@ -1,7 +1,5 @@
 // file: pkg/plugin/sdk/registration.go
-// version: 1.0.0
 // guid: a7b8c9d0-e1f2-3456-0123-456789abcdef
-// last-edited: 2026-05-06
 
 package sdk
 

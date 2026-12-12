@@ -1,7 +1,5 @@
 // file: internal/itunes/service/title_fallback_test.go
-// version: 1.0.1
 // guid: 5a3c1f8b-2e74-4d09-b6a1-7c8e0f2d4b69
-// last-edited: 2026-09-11
 
 package itunesservice
 

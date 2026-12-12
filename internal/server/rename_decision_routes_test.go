@@ -1,7 +1,5 @@
 // file: internal/server/rename_decision_routes_test.go
-// version: 1.0.0
 // guid: a47e19c3-5b82-4d06-9e31-c80f26d7b954
-// last-edited: 2026-12-04
 
 package server
 

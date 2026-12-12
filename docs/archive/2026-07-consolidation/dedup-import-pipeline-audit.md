@@ -1,7 +1,5 @@
 <!-- file: docs/dedup-import-pipeline-audit.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d95f6a1c-45d5-4c5d-b9c7-0b479ae25c0a -->
-<!-- last-edited: 2026-06-21 -->
 
 # Dedup + Import Pipeline Audit — Recurrence Prevention & Optimization
 

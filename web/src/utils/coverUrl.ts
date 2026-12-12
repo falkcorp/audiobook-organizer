@@ -1,7 +1,5 @@
 // file: web/src/utils/coverUrl.ts
-// version: 1.0.0
 // guid: 4b1e7c2a-9d3f-4e58-a6b0-2c7f1d8e5a93
-// last-edited: 2026-09-13
 
 // Amazon/Audible image URLs carry a size directive between the image id and the
 // extension -- `…/I/51abc._SL500_.jpg`, `…/I/51abc._SX342_.jpg`,

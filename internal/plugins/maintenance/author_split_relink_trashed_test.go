@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_split_relink_trashed_test.go
-// version: 1.2.4
 // guid: 3b8d5e72-0c4f-4a91-9e26-d71f84a3c6b0
-// last-edited: 2026-12-07
 
 package maintenance
 

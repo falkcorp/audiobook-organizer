@@ -1,7 +1,5 @@
 // file: internal/metadata/write_backup_ctx_test.go
-// version: 1.4.1
 // guid: 8f385b95-1f2d-4e61-9a15-32b784f3abc7
-// last-edited: 2026-11-12
 
 package metadata
 

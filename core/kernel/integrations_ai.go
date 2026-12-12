@@ -1,7 +1,5 @@
 // file: core/kernel/integrations_ai.go
-// version: 0.1.0
 // guid: 4b7efa65-b9df-44ce-83b4-d9c074b6dff9
-// last-edited: 2026-11-22
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/tombstone_file_stamp.go
-// version: 1.0.1
 // guid: 5b0e7c92-3d14-4a68-b1f7-92c4e8a06d35
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: web/src/hooks/__tests__/useImportFolderHandlers.test.ts
-// version: 1.1.0
 // guid: 6cf220b3-e190-4e01-b7ba-d4c96eeb6f85
-// last-edited: 2026-09-12
 
 import type { SetStateAction } from 'react';
 import { renderHook } from '@testing-library/react';

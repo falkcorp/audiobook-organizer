@@ -1,7 +1,5 @@
 // file: core/internal/executor/debounce_origin_test.go
-// version: 0.1.1
 // guid: 5d2b7e94-1c68-4a3f-9e07-b83a6f4c1d25
-// last-edited: 2026-12-07
 
 package executor
 

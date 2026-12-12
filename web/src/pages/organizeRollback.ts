@@ -1,7 +1,5 @@
 // file: web/src/pages/organizeRollback.ts
-// version: 1.0.0
 // guid: 62e85661-aa7e-4e16-af81-c50ccf37d970
-// last-edited: 2026-10-04
 
 import * as api from '../services/api';
 import type { Audiobook } from '../types';

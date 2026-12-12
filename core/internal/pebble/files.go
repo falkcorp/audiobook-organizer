@@ -1,7 +1,5 @@
 // file: core/internal/pebble/files.go
-// version: 1.0.0
 // guid: 3a692be2-5dec-4747-8fb2-6bbba06b9e72
-// last-edited: 2026-11-07
 
 package pebble
 

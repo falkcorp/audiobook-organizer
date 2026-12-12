@@ -1,7 +1,5 @@
 // file: tools/deadcode/go.mod
-// version: 1.0.0
 // guid: 8c3f61d2-7a94-4e05-b1d8-5f2a09c7e413
-// last-edited: 2026-10-11
 
 module github.com/falkcorp/audiobook-organizer/tools/deadcode
 

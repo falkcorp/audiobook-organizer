@@ -1,7 +1,5 @@
 // file: core/library/reserved_identity_test.go
-// version: 1.0.0
 // guid: 4e5aadd7-d117-487a-a72a-c5113d1fbce7
-// last-edited: 2026-11-11
 
 package library
 

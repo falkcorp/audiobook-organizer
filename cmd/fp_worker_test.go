@@ -1,7 +1,5 @@
 // file: cmd/fp_worker_test.go
-// version: 1.0.1
 // guid: 7e2d4c1a-9b3f-4f6e-a8d0-5c2b1e9f4a73
-// last-edited: 2026-12-12
 
 package cmd
 

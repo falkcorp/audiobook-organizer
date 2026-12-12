@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F3-02-config-env-grammar-failclosed-retired.md -->
-<!-- version: 1.1.2 -->
 <!-- guid: 8aaa153a-536e-4d8d-9361-4796ae3f6beb -->
-<!-- last-edited: 2026-11-05 -->
 
 # F3-02 — Config env and file grammar, the fail-closed rule, strict decoding, retired-name refusal and `config check`
 

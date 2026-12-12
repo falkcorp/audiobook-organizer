@@ -1,7 +1,5 @@
 // file: internal/audioutil/timeline.go
-// version: 1.0.1
 // guid: 4a87c956-6abc-4362-a3ac-578108f0387d
-// last-edited: 2026-10-12
 
 package audioutil
 

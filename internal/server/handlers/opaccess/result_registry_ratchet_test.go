@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opaccess/result_registry_ratchet_test.go
-// version: 1.0.2
 // guid: 4e9a2c76-1d58-4b03-a7f4-3c6b0e8d5a19
-// last-edited: 2026-12-07
 
 package opaccess
 

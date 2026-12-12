@@ -1,7 +1,5 @@
 // file: internal/metrics/pipeline_metrics.go
-// version: 1.3.1
 // guid: 1bafd1d0-de42-4e6d-a079-b28e4ea4858b
-// last-edited: 2026-10-19
 
 package metrics
 

@@ -1,7 +1,5 @@
 // file: internal/itunes/xml_library_test.go
-// version: 1.0.0
 // guid: 5d1a9e64-27bf-4c38-a0e5-93b6c8f21a70
-// last-edited: 2026-08-10
 
 package itunes
 

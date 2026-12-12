@@ -1,7 +1,5 @@
 // file: web/src/App.deeplinks.test.tsx
-// version: 1.2.2
 // guid: d2b84e61-3a07-4c5f-9e18-7f0a5c3b1d26
-// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';

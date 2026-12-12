@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/rebuild_gold_labels_resume_test.go
-// version: 1.0.0
 // guid: 3e9a6c12-7f45-4d08-b2e1-8c0d5a4f6b97
-// last-edited: 2026-12-08
 
 package dedup
 

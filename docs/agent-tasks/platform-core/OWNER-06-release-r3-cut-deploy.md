@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/OWNER-06-release-r3-cut-deploy.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 87ccaa3f-5e58-4c9c-8d6f-888ce821b84e -->
-<!-- last-edited: 2026-11-05 -->
 
 # OWNER-06 — Release R3: confirm the keyring export and the off-host `.encryption_key` kept with every pre-R2 archive, cut the R3 production release, deploy, optional smoke run
 

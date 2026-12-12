@@ -1,7 +1,5 @@
 // file: internal/transcribe/segments_test.go
-// version: 1.0.0
 // guid: c41e7a58-2d90-4f36-b8a3-6e0f9d1b5c27
-// last-edited: 2026-12-03
 
 package transcribe
 

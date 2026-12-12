@@ -1,7 +1,5 @@
 // file: internal/metafetch/owed_sources_test.go
-// version: 1.2.0
 // guid: 7d2e9a40-3b15-4c86-a1f7-0e5c9d84b263
-// last-edited: 2026-11-17
 
 package metafetch
 

@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/08-integrated-roadmap.md -->
-<!-- version: 1.1.2 -->
 <!-- guid: f3d3677e-6cfb-45d6-a87e-a81fdbaaaefa -->
-<!-- last-edited: 2026-10-09 -->
 
 # 08: Integrated roadmap
 

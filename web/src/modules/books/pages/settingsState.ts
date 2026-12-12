@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/settingsState.ts
-// version: 0.1.0
 // guid: 697d7308-8b25-4baa-bc15-2ce0d2d9dd20
-// last-edited: 2026-11-21
 
 // The Settings page's form state, shared by every books panel, the save bar and the
 // settings hooks.

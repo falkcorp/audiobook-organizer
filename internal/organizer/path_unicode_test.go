@@ -1,7 +1,5 @@
 // file: internal/organizer/path_unicode_test.go
-// version: 1.0.1
 // guid: 5c1e9a73-2d84-4f16-b0a7-9e3c25d8f401
-// last-edited: 2026-09-02
 
 // Path construction against non-ASCII metadata.
 //

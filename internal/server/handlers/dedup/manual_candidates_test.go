@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/manual_candidates_test.go
-// version: 1.1.2
 // guid: 3f2b9c1e-6a47-4d8e-b5c0-9e1d7a4f2c68
-// last-edited: 2026-11-09
 
 package deduphandler_test
 

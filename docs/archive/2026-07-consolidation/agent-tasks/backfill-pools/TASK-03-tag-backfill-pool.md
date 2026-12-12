@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/backfill-pools/TASK-03-tag-backfill-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 83b91700-d0a5-456e-9020-0123e40ff682 -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-03 — Parallelize the tag-backfill ExtractMetadata loop with a CPU-sized pool (CONC-7)
 

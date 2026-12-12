@@ -1,7 +1,5 @@
 // file: core/config/env_test.go
-// version: 1.0.2
 // guid: 675a9bc4-c085-4c7d-96e2-ab783574cba4
-// last-edited: 2026-12-12
 
 package config_test
 

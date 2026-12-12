@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/KeyboardShortcutsDialog.tsx
-// version: 0.1.0
 // guid: 20b99b84-7f27-4ed7-9012-f1c2aed3bb94
-// last-edited: 2026-11-21
 
 import React from 'react';
 import {

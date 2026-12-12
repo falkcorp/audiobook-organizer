@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/filtering-search/TASK-03-batch-hydrate-hits.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c4faf724-a580-4c57-b87b-ef5316ac0896 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-03 — Batch-hydrate Bleve hits via GetBooksByIDs (INIT-4 T3)
 

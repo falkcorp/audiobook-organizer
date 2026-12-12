@@ -1,7 +1,5 @@
 // file: internal/server/config_engine_test.go
-// version: 1.1.0
 // guid: 7e1b9d34-5a28-4c60-8f13-b2d4a6c90e57
-// last-edited: 2026-11-19
 
 package server
 

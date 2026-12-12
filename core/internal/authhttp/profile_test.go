@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/profile_test.go
-// version: 0.1.0
 // guid: 2f6a9d41-8e37-4b50-a7c2-90d3b1e5f846
-// last-edited: 2026-11-20
 
 package authhttp
 

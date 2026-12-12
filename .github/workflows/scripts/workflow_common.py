@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 # file: .github/workflows/scripts/workflow_common.py
-# version: 1.0.0
 # guid: 6310ec6e-4513-4e0e-9f9b-5a100a305266
 
 """Shared helpers for GitHub workflow scripts."""

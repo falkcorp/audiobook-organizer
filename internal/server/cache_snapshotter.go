@@ -1,7 +1,5 @@
 // file: internal/server/cache_snapshotter.go
-// version: 1.0.2
 // guid: b2c3d4e5-f6a7-8901-bcde-f01234567890
-// last-edited: 2026-11-09
 
 // Rescued from cache_handlers.go during Phase 2 handler extraction.
 // These helpers support the background cache-stats snapshotter goroutine

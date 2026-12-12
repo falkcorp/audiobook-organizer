@@ -1,7 +1,5 @@
 // file: internal/ai/dedup_review.go
-// version: 2.3.2
 // guid: b2e7c3d1-4a58-4f96-9e0b-7d3a1c8f5b24
-// last-edited: 2026-12-12
 
 package ai
 

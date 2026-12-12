@@ -1,7 +1,5 @@
 // file: core/backup/journal/chain.go
-// version: 1.4.0
 // guid: 1da2b496-21d3-4218-8a94-2e19379880f4
-// last-edited: 2026-11-19
 
 package journal
 

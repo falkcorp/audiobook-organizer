@@ -1,7 +1,5 @@
 // file: internal/operations/freshness/freshness.go
-// version: 1.1.0
 // guid: f1e2d3c4-b5a6-7890-abcd-ef1234567890
-// last-edited: 2026-10-16
 
 // Package freshness provides per-item freshness stamps for background operations.
 //

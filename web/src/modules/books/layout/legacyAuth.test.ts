@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/legacyAuth.test.ts
-// version: 0.1.0
 // guid: 9e4b7a26-1d83-4f50-a6c2-b8f0d3e5c719
-// last-edited: 2026-11-21
 
 import { describe, expect, it, vi } from 'vitest';
 import { toShellAuth } from './legacyAuth';

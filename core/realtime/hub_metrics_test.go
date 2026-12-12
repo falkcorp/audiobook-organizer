@@ -1,7 +1,5 @@
 // file: core/realtime/hub_metrics_test.go
-// version: 1.0.0
 // guid: 6d2f8b41-9c35-4a7e-b0d9-3e1a5c7f2846
-// last-edited: 2026-11-11
 
 package realtime_test
 

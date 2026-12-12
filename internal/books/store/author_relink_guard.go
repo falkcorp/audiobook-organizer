@@ -1,7 +1,5 @@
 // file: internal/books/store/author_relink_guard.go
-// version: 1.0.2
 // guid: 8d41c2e7-5b39-4f0a-a6e2-1c7b93f05d48
-// last-edited: 2026-11-09
 
 package store
 

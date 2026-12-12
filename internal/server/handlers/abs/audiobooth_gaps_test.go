@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/audiobooth_gaps_test.go
-// version: 1.0.1
 // guid: 7c9e5b89-8301-444c-bb5d-386530b87351
-// last-edited: 2026-11-09
 
 package abs_test
 

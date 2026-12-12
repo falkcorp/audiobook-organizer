@@ -1,7 +1,5 @@
 // file: internal/ai/register_test.go
-// version: 2.2.2
 // guid: 7e1a4c9b-2d3f-4b8e-a6c5-0f9d8e7b6a51
-// last-edited: 2026-11-09
 
 package ai
 

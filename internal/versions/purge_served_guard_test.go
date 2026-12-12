@@ -1,7 +1,5 @@
 // file: internal/versions/purge_served_guard_test.go
-// version: 1.7.3
 // guid: 7d2c9e41-5b8a-4f36-a1d0-c4e83b6f9a25
-// last-edited: 2026-12-12
 
 package versions
 

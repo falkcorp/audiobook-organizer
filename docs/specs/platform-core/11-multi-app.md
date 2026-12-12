@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/11-multi-app.md -->
-<!-- version: 1.11.2 -->
 <!-- guid: 74ed9015-8ae0-4b4b-8049-4c09cfbba343 -->
-<!-- last-edited: 2026-11-04 -->
 
 # 11 — Several apps in one binary (lowest priority)
 

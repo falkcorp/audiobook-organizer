@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/BooksSettingsFloatingSave.tsx
-// version: 0.1.0
 // guid: f5f369fa-0ce9-49b0-a898-42f376b888cc
-// last-edited: 2026-11-21
 
 // The floating Discard / Save panel, visible only while there are unsaved changes.
 

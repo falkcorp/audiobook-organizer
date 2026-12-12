@@ -1,7 +1,5 @@
 // file: core/kernel/restore_archive_files_unix_test.go
-// version: 1.0.0
 // guid: 5b9e2d83-1c64-4a07-8f3a-d02e76b1c495
-// last-edited: 2026-11-12
 
 //go:build unix
 

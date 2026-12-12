@@ -1,7 +1,5 @@
 // file: core/config/permissions.go
-// version: 0.1.0
 // guid: a14e6c0b-5d27-4f83-8b9e-72c1d03f6a58
-// last-edited: 2026-11-21
 
 package config
 

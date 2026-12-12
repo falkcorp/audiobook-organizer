@@ -1,7 +1,5 @@
 // file: internal/books/identity_owner_routes_boot_test.go
-// version: 0.1.0
 // guid: 96e43590-a010-41c0-a434-6eabd7f2a695
-// last-edited: 2026-11-22
 
 package books
 

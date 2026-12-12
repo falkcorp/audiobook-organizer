@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/misc-go/TASK-082-fix-the-go-zipslip-finding-on-the-backup-restore.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 0fd14248-8491-4d27-af85-e3cbf501b08a -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-082 — Fix the go/zipslip finding on the backup-restore extraction path (SEC-CODEQL-BACKLOG)
 

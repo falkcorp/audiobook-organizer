@@ -1,7 +1,5 @@
 // file: internal/transcribe/canary_held_drops_test.go
-// version: 1.0.0
 // guid: 82aa7014-9683-4ef7-9977-e5c5f5325624
-// last-edited: 2026-10-28
 
 package transcribe
 

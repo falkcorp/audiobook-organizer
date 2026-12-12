@@ -1,7 +1,5 @@
 // file: internal/server/metadata_scan_standdown.go
-// version: 1.1.0
 // guid: 6e0a4c28-9d71-4b3f-bc5e-81f7a2d34c96
-// last-edited: 2026-09-30
 
 package server
 

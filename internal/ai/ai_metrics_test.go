@@ -1,7 +1,5 @@
 // file: internal/ai/ai_metrics_test.go
-// version: 1.0.0
 // guid: 2b8e4a16-93d5-4f7c-8e0a-6c41d5b7a9f2
-// last-edited: 2026-10-10
 
 package ai
 

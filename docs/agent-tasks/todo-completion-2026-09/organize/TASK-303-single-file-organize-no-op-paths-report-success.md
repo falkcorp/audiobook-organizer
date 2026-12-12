@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/organize/TASK-303-single-file-organize-no-op-paths-report-success.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 410607bb-e6e3-4819-8eb2-01a2769667a0 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-303 — Single-file organize no-op paths report success without ever stat-verifying the file, unlike the directory path's explicit post-copy check (SF-01)
 

@@ -1,7 +1,5 @@
 // file: internal/playlist/evaluator_per_user_values_test.go
-// version: 1.1.0
 // guid: 7d1f4b62-3a95-4c08-b6e1-90a5c2d8f314
-// last-edited: 2026-10-30
 
 package playlist
 

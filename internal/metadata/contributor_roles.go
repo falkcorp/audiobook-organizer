@@ -1,7 +1,5 @@
 // file: internal/metadata/contributor_roles.go
-// version: 1.0.0
 // guid: 150f76bd-87b2-4ef6-bec0-5d1593f3becc
-// last-edited: 2026-09-13
 
 package metadata
 

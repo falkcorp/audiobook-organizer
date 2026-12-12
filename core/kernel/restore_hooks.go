@@ -1,7 +1,5 @@
 // file: core/kernel/restore_hooks.go
-// version: 1.5.0
 // guid: b84e1f27-6c93-4d05-8a7e-2f1d9c3b5e60
-// last-edited: 2026-11-21
 
 package kernel
 

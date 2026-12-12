@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/stagedMetadataApply.ts
-// version: 1.2.0
 // guid: 2c7a9e14-5b3f-4d81-a6e0-9f1b8d3c7e52
-// last-edited: 2026-10-07
 //
 // The Search Metadata dialogs' staged picks and the detached background
 // applies that run them when a dialog closes: one pick (MetadataSearchDialog)

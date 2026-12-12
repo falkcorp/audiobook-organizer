@@ -1,7 +1,5 @@
 // file: core/integrations/ai/openai/adapter_test.go
-// version: 1.0.1
 // guid: 7d3a9c52-1e86-4f07-b4a9-2c5e8d0f6b31
-// last-edited: 2026-12-12
 
 package openai
 

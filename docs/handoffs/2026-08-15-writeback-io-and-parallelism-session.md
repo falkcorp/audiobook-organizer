@@ -1,7 +1,5 @@
 <!-- file: docs/handoffs/2026-08-15-writeback-io-and-parallelism-session.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 2d84f0a6-7e13-4b95-8c02-6f1a9d3e5b74 -->
-<!-- last-edited: 2026-08-15 -->
 
 # Handoff — 2026-08-15 (overnight write-back + parallelism session)
 

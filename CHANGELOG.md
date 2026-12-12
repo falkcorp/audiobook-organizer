@@ -1,7 +1,5 @@
 <!-- file: CHANGELOG.md -->
-<!-- version: 3.183.1 -->
 <!-- guid: 8c5a02ad-7cfe-4c6d-a4b7-3d5f92daabc1 -->
-<!-- last-edited: 2026-12-12 -->
 
 # Changelog
 

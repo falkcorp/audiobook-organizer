@@ -1,7 +1,5 @@
 // file: web/src/components/review/ReplaceConfirmDialog.tsx
-// version: 1.0.0
 // guid: c3cb9eb4-fd1b-4979-97c5-d2c603abbd38
-// last-edited: 2026-09-27
 //
 // The one prompt a Replace-mode bulk apply shows (it replaced a bare
 // window.confirm). Owner request 2026-09-27: "add a don't show me this again

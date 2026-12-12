@@ -1,7 +1,5 @@
 // file: internal/chaptershape/folderrule/folderrule.go
-// version: 1.0.0
 // guid: 2f6b9d84-3c1e-4a57-8e0b-91d7c45a6e23
-// last-edited: 2026-12-03
 
 // Package folderrule is the one decision "these files are the chapters of one
 // book" for a folder whose files each carry a title of their own:

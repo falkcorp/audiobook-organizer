@@ -1,7 +1,5 @@
 // file: web/src/pages/organizeRollback.test.ts
-// version: 1.0.0
 // guid: bedb3166-a95a-4995-a253-9de934aeb33c
-// last-edited: 2026-10-04
 
 import { describe, expect, it, vi } from 'vitest';
 import { runOrganizeRollback } from './organizeRollback';

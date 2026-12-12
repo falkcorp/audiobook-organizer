@@ -1,7 +1,5 @@
 // file: internal/metafetch/ladder_rung_write_test.go
-// version: 1.0.0
 // guid: 4b7e2c91-5d3a-4f68-a0c2-8e1f6d9b3a57
-// last-edited: 2026-11-30
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/safekeys.go
-// version: 1.1.0
 // guid: 2f6a9d13-c8e4-4b70-9a15-d3e7b0c41f68
-// last-edited: 2026-11-16
 
 package diagnostics
 

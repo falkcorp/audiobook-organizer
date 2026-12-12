@@ -1,7 +1,5 @@
 <!-- file: docs/pd3-prod-verification.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 9f1b0c2a-6ebd-43b8-94e9-8d2d1c4b5f7a -->
-<!-- last-edited: 2026-07-17 -->
 
 # PD-3 / Post-deploy verification — plan + results capture
 

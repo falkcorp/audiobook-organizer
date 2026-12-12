@@ -1,7 +1,5 @@
 // file: core/tasks/runpayload_internal_test.go
-// version: 0.1.0
 // guid: 5a8e2c71-3f94-4d06-b7a2-9c1e6d0f4b38
-// last-edited: 2026-11-20
 
 package tasks
 

@@ -1,6 +1,4 @@
 <!-- file: docs/SESSION_PROGRESS.md -->
-<!-- version: 2.0.0 -->
-<!-- last-edited: 2026-01-31 -->
 
 # Session Progress — 2026-01-31
 

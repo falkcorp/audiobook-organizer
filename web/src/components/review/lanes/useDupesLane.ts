@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useDupesLane.ts
-// version: 1.21.0
 // guid: 5e9c1a74-0d38-4b62-9f15-6c2a8d4b7e31
-// last-edited: 2026-11-05
 
 import {
   startTransition,

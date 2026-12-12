@@ -1,7 +1,5 @@
 // file: internal/dedup/unified/score_json_golden_test.go
-// version: 0.1.0
 // guid: 3f0c8a52-6d17-4b9e-a1c4-7e52d9b60f18
-// last-edited: 2026-11-21
 
 package unified
 

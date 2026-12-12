@@ -1,7 +1,5 @@
 // file: internal/server/invite_gate_test.go
-// version: 1.29.5
 // guid: a4acf753-a843-41d6-8769-4d28540be7e1
-// last-edited: 2026-12-12
 
 package server
 

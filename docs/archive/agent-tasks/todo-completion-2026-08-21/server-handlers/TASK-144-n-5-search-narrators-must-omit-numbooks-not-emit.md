@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server-handlers/TASK-144-n-5-search-narrators-must-omit-numbooks-not-emit.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: d32a4de6-524e-4998-844f-3c41a0472678 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-144 — N-5: /search narrators must omit numBooks, not emit 0 (ABS-N5)
 

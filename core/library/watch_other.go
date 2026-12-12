@@ -1,7 +1,5 @@
 // file: core/library/watch_other.go
-// version: 1.0.0
 // guid: f2def277-7f18-4c90-8a31-dfae002acdb1
-// last-edited: 2026-11-11
 
 //go:build !linux && !darwin
 

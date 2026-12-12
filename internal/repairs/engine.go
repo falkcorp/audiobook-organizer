@@ -1,7 +1,5 @@
 // file: internal/repairs/engine.go
-// version: 1.28.2
 // guid: 9b3e7f40-2d15-4a86-9c1f-6e0a4d8b7c25
-// last-edited: 2026-12-07
 
 package repairs
 

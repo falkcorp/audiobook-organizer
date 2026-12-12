@@ -1,7 +1,5 @@
 // file: core/internal/authstore/rewrite_test.go
-// version: 1.0.0
 // guid: 91c4e7a2-5b38-4d06-a8f3-2e7d0b6c1f59
-// last-edited: 2026-11-11
 
 package authstore
 

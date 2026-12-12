@@ -1,7 +1,5 @@
 // file: web/src/pages/Authors.actions.test.tsx
-// version: 0.1.0
 // guid: c47e1f82-9b36-4a5d-8e03-6d2b7a1f9c58
-// last-edited: 2026-11-20
 
 // WEB-06 (Vitest half): the Authors page's irreversible actions. Single delete
 // must call deleteAuthor for the row clicked, rename must send the new name, and

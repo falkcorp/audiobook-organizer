@@ -1,7 +1,5 @@
 // file: core/kernel/start_corequirements_test.go
-// version: 1.2.0
 // guid: 0e6c3a85-9b17-4d42-a8f3-1d5b7e2c9f40
-// last-edited: 2026-12-06
 
 package kernel
 

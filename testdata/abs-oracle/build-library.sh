@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: testdata/abs-oracle/build-library.sh
-# version: 1.0.0
 # guid: 3f1c9e2a-8b47-4d1e-9c62-7a5f0d3b8e14
-# last-edited: 2026-07-29
 #
 # Arranges the repo's existing LibriVox testdata into an Audiobookshelf-shaped
 # library for the reference oracle. Output is gitignored derived data.

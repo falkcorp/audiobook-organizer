@@ -1,7 +1,5 @@
 // file: internal/server/catalog_harvest_op_test.go
-// version: 1.1.6
 // guid: 2d7e9b41-5c3a-4f86-9e10-4b8a6c2d1f57
-// last-edited: 2026-12-12
 
 package server
 

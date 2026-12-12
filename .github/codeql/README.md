@@ -1,7 +1,5 @@
 <!-- file: .github/codeql/README.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: 303b26f9-5786-4834-906e-ad57c12ff434 -->
-<!-- last-edited: 2026-12-05 -->
 
 # CodeQL configuration and sanitizer models
 

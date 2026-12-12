@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/issue_manager.py
-# version: 1.0.2
 # guid: eff97164-e8dd-4ff0-b737-5e32aebc2117
-# last-edited: 2026-10-20
 
 """
 Unified GitHub issue management script.

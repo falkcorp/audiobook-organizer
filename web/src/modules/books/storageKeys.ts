@@ -1,7 +1,5 @@
 // file: web/src/modules/books/storageKeys.ts
-// version: 0.1.0
 // guid: e32e1399-b894-45be-a7ba-31d83ccb6d05
-// last-edited: 2026-11-21
 
 /**
  * The audiobook module's localStorage keys. The VALUES are what browsers

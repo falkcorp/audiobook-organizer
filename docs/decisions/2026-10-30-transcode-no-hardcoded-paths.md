@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-transcode-no-hardcoded-paths.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1a882187-9084-4ef6-9031-24796e602370 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Transcode pass: no hardcoded permanently-unfixable paths
 

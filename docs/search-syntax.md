@@ -1,7 +1,5 @@
 <!-- file: docs/search-syntax.md -->
-<!-- version: 1.8.1 -->
 <!-- guid: 9e7d007e-cca4-43e3-b1d5-777054e59d29 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Search syntax
 

@@ -1,7 +1,5 @@
 // file: core/internal/executor/errors.go
-// version: 1.4.2
 // guid: ee118157-68ed-4213-be77-f44028207038
-// last-edited: 2026-12-07
 
 package executor
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/save_book_to_database_test.go
-// version: 2.0.4
 // guid: 0f1e2d3c-4b5a-6978-8899-aabbccddeeff
-// last-edited: 2026-12-12
 
 // NOTE(fable5 T022): Ported from SQLiteStore to PebbleStore.
 

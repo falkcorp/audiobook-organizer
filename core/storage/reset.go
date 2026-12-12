@@ -1,7 +1,5 @@
 // file: core/storage/reset.go
-// version: 1.0.0
 // guid: 0d8e3a51-7c2b-4f6e-9a14-5b2d8c6e1f73
-// last-edited: 2026-11-08
 
 package storage
 

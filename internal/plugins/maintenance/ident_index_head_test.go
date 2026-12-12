@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/ident_index_head_test.go
-// version: 1.0.0
 // guid: fb22a898-e72a-4e70-99b9-738f0f8314f9
-// last-edited: 2026-12-07
 
 package maintenance
 

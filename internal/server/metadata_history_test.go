@@ -1,7 +1,5 @@
 // file: internal/server/metadata_history_test.go
-// version: 1.2.1
 // guid: 5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-11-09
 
 package server
 

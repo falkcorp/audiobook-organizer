@@ -1,7 +1,5 @@
 // file: internal/legacyoauth/resolve_verified_email_test.go
-// version: 2.1.2
 // guid: b7d1909a-d742-41fb-b8cf-25bdae5ca124
-// last-edited: 2026-11-11
 
 package legacyoauth
 

@@ -1,7 +1,5 @@
 // file: web/src/components/layout/OperationsIndicator.cap.test.tsx
-// version: 1.0.2
 // guid: 4c1e7a92-3b58-4d06-9a2f-e8b5d0c36f17
-// last-edited: 2026-12-12
 
 // The bell's Completed list is capped at the newest 15 rows, with a link to the
 // Activity page for the rest. Running and queued rows are never capped.

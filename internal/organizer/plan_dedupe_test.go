@@ -1,7 +1,5 @@
 // file: internal/organizer/plan_dedupe_test.go
-// version: 1.0.1
 // guid: 7a3a046f-53d2-4b05-9d4a-628af64326c9
-// last-edited: 2026-11-09
 
 // Tests for the duplicate-path collapse added to planTargetPaths (DUPROW-1).
 //

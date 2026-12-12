@@ -1,7 +1,5 @@
 // file: core/module/tasks_sdk_test.go
-// version: 1.0.0
 // guid: 5d0c7b84-31ea-4f69-b2a7-9e46c1d83f05
-// last-edited: 2026-11-22
 
 package module
 

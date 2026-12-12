@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/booksig_recovery_audit_head_test.go
-// version: 1.0.0
 // guid: ff7c2afe-0fa4-47ce-847a-2263d12fd6b1
-// last-edited: 2026-12-07
 
 package maintenance
 

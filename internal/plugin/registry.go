@@ -1,7 +1,5 @@
 // file: internal/plugin/registry.go
-// version: 1.2.4
 // guid: 73ed97c1-8466-4a1b-bc07-cb81ce34c502
-// last-edited: 2026-11-08
 
 package plugin
 

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/detail_read_fresh_test.go
-// version: 1.0.1
 // guid: 1b5bf471-f635-478e-bf3f-1cd0837c914d
-// last-edited: 2026-11-09
 
 package audiobooks_test
 

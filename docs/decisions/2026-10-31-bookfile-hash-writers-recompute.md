@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-31-bookfile-hash-writers-recompute.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7d2c4e91-3a58-4b6f-8e0d-5f1a9c3b7e26 -->
-<!-- last-edited: 2026-10-31 -->
 
 # TODO-BF-HASH-WRITERS-RECOMPUTE: when a hash write recomputes its book
 

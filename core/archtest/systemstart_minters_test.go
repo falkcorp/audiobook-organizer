@@ -1,7 +1,5 @@
 // file: core/archtest/systemstart_minters_test.go
-// version: 1.0.0
 // guid: d6a2f850-7c19-4e3b-8b04-5f1e9c3a7d28
-// last-edited: 2026-11-28
 
 package archtest
 

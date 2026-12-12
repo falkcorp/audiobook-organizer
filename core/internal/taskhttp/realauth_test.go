@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/realauth_test.go
-// version: 1.0.1
 // guid: 1c23dc07-9b8c-4a77-8e20-f236f992bf02
-// last-edited: 2026-12-12
 
 package taskhttp
 

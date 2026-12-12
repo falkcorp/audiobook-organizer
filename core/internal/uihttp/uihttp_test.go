@@ -1,7 +1,5 @@
 // file: core/internal/uihttp/uihttp_test.go
-// version: 1.0.1
 // guid: 4d9f1b27-8c3a-4e56-b7d0-2a6e5c8f1b93
-// last-edited: 2026-11-11
 
 package uihttp
 

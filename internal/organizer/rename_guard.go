@@ -1,7 +1,5 @@
 // file: internal/organizer/rename_guard.go
-// version: 1.2.0
 // guid: 2b8f4d61-7c3e-4a95-b1d0-9e6a5c38f147
-// last-edited: 2026-10-30
 
 package organizer
 

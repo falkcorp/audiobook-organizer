@@ -1,7 +1,5 @@
 // file: internal/transcribe/identity_compare_test.go
-// version: 1.0.0
 // guid: 0f4a7c92-3e58-4b16-9d20-b5c8e1a6f379
-// last-edited: 2026-11-17
 
 package transcribe
 

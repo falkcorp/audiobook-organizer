@@ -1,7 +1,5 @@
 // file: internal/server/movement_atom_resume_test.go
-// version: 1.0.2
 // guid: 117ace2e-1939-411e-8876-5015c7e30f68
-// last-edited: 2026-12-12
 
 package server
 

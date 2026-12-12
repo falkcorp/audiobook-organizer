@@ -1,7 +1,5 @@
 # file: scripts/tests/test_cutover_blockers_offhost.py
-# version: 0.1.0
 # guid: a2e65d90-4c17-4f38-8b0d-71f3c9e2a564
-# last-edited: 2026-11-22
 
 """Tests for scripts/cutover_blockers_offhost.py, the Mac side of
 `make cutover-blockers-list` and `make cutover-blockers-apply`.

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/storage_format_guard.py
-# version: 2.6.0
 # guid: 35696d63-9d8e-4fc3-b6a8-9c9770cd798c
-# last-edited: 2026-11-18
 
 """The store guard of `make rollback` and `make rollback-restore`.
 

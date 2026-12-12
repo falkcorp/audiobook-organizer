@@ -1,7 +1,5 @@
 // file: core/auth/oidc/system_user_test.go
-// version: 0.1.0
 // guid: 9a52c7d1-6e3b-4f80-84d9-0b1f7a3e5c62
-// last-edited: 2026-11-22
 
 package oidc
 

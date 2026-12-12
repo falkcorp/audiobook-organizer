@@ -1,7 +1,5 @@
 <!-- file: CRITICAL_BUGS_TO_FIX.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: bugs-critical-fixes-needed -->
-<!-- last-edited: 2026-01-27 -->
 
 # Critical Bugs to Fix - Manual Testing Results
 

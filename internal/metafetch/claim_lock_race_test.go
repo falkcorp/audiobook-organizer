@@ -1,7 +1,5 @@
 // file: internal/metafetch/claim_lock_race_test.go
-// version: 1.0.1
 // guid: 7e4a1c52-93d8-4b6f-a0c5-2f81d6b3e947
-// last-edited: 2026-11-09
 
 package metafetch
 

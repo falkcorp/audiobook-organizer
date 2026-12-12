@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/metadata_cache_reap_test.go
-// version: 1.1.6
 // guid: 2f7a5c81-9de3-4b06-8c14-a35f7e290bd6
-// last-edited: 2026-12-07
 
 package maintenance
 

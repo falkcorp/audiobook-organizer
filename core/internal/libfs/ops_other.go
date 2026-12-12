@@ -1,7 +1,5 @@
 // file: core/internal/libfs/ops_other.go
-// version: 1.3.0
 // guid: a83c203b-ea72-45f4-acb5-0a216009d1da
-// last-edited: 2026-11-11
 
 //go:build !unix
 

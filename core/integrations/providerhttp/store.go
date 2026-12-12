@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/store.go
-// version: 1.2.0
 // guid: ec22f9ca-2b95-466e-b63c-1d0ae214f66c
-// last-edited: 2026-11-11
 
 package providerhttp
 

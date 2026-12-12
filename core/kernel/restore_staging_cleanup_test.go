@@ -1,7 +1,5 @@
 // file: core/kernel/restore_staging_cleanup_test.go
-// version: 0.1.0
 // guid: 03e16f2b-6d6b-4280-8160-87d99fc248f5
-// last-edited: 2026-11-21
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/user_credentials.go
-// version: 1.0.1
 // guid: dfbcd913-98ce-4d11-bcc4-3eb6d9cbdf7d
-// last-edited: 2026-11-09
 
 package handlers
 

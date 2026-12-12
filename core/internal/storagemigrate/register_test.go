@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/register_test.go
-// version: 1.0.1
 // guid: 2643f46e-58b4-4549-bafb-c31f2264aa0b
-// last-edited: 2026-12-12
 
 package storagemigrate_test
 

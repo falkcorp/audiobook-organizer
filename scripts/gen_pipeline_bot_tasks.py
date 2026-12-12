@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/gen_pipeline_bot_tasks.py
-# version: 1.0.3
 # guid: 2e2a3779-57b4-4f8c-8c09-7b94bb1a03a2
-# last-edited: 2026-11-09
 
 """Generate the 23 bot-task files for the dedup pipeline spec.
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/database/TASK-039-add-transcribe-status-to-the-book-summary-list-p.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 368a50ef-d1fb-5073-8866-90471973d647 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-039 — Add transcribe_status to the book-summary list projection and a frontend quality filter control (TODO.md L10728)
 

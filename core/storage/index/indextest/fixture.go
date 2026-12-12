@@ -1,7 +1,5 @@
 // file: core/storage/index/indextest/fixture.go
-// version: 1.0.0
 // guid: 6bcc9f39-42a4-4a2b-9908-42f1ccfa498f
-// last-edited: 2026-11-11
 
 // Package indextest is the test support of storage/index: a store booted the
 // way the kernel boots one (storage.Open, Prepare, Migrate) with a module that

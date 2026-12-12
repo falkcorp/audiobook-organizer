@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_plan_legacy.go
-// version: 1.3.1
 // guid: 4d13d697-8014-4ff8-83c0-766ee1b5acd8
-// last-edited: 2026-11-09
 
 package store
 

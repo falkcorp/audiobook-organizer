@@ -1,7 +1,5 @@
 // file: core/backup/retention.go
-// version: 1.0.2
 // guid: b3a64e29-f8d1-4c07-9e4a-5a0d7c28b1f3
-// last-edited: 2026-11-12
 
 package backup
 

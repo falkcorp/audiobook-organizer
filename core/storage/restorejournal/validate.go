@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/validate.go
-// version: 1.0.0
 // guid: 2636a2ca-7d1d-4041-9c90-1a77996a3dcd
-// last-edited: 2026-11-07
 
 package restorejournal
 

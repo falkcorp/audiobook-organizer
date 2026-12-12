@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/handler_applycap_test.go
-// version: 1.1.2
 // guid: b41e7c93-2a58-4f0d-8c6b-3e9a1d7f5028
-// last-edited: 2026-12-12
 
 package metadatahandler_test
 

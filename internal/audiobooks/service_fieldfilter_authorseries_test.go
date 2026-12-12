@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_fieldfilter_authorseries_test.go
-// version: 1.0.2
 // guid: 7d4c2e91-8a3f-4b6d-9e5c-1f2a3b4c5d6e
-// last-edited: 2026-11-09
 
 package audiobooks
 

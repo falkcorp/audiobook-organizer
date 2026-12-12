@@ -1,7 +1,5 @@
 // file: core/auth/password/password_test.go
-// version: 1.0.0
 // guid: 579aa651-6f40-4fe7-a01e-2758245ff9c6
-// last-edited: 2026-11-10
 
 package password
 

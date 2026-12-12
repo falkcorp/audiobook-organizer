@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/handler_batch_delete_events_test.go
-// version: 1.1.0
 // guid: 35f9b812-6b97-4f1b-a43a-63f30d01e7df
-// last-edited: 2026-10-29
 
 package audiobookshandler_test
 

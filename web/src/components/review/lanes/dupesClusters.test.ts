@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/dupesClusters.test.ts
-// version: 1.0.0
 // guid: 8b2f6d14-5a07-4c93-9e81-0d3a7c5e1f46
-// last-edited: 2026-10-12
 
 import { describe, expect, it } from 'vitest';
 import type { Book, DedupCandidate } from '../../../services/api';

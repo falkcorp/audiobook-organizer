@@ -1,7 +1,5 @@
 // file: internal/decisions/resolve.go
-// version: 1.0.2
 // guid: 5d03b7a8-6c1e-4f92-b0a4-e28f91c3d576
-// last-edited: 2026-12-12
 
 package decisions
 

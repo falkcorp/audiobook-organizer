@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/relocation_consumer.go
-// version: 0.1.0
 // guid: 495dc1bb-4fc7-4b3e-b17e-41224256517c
-// last-edited: 2026-11-20
 
 package deluge
 

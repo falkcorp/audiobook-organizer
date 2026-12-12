@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/invalid_filter_value_test.go
-// version: 1.0.0
 // guid: 0e7b3d52-8a19-4c6f-b2d4-5f1a9c3e7d68
-// last-edited: 2026-10-06
 
 package audiobookshandler_test
 

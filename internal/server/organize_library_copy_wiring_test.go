@@ -1,7 +1,5 @@
 // file: internal/server/organize_library_copy_wiring_test.go
-// version: 1.0.5
 // guid: 96b14120-70fb-45b5-93bd-c9e1c9449b82
-// last-edited: 2026-11-18
 
 package server
 

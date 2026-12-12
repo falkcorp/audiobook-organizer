@@ -1,6 +1,4 @@
 // file: internal/transcode/transcode_coverage_test.go
-// version: 1.3.1
-// last-edited: 2026-11-09
 
 package transcode
 

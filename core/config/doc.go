@@ -1,7 +1,5 @@
 // file: core/config/doc.go
-// version: 1.2.0
 // guid: e74dba99-865d-4688-bd81-8e7ca26610c8
-// last-edited: 2026-11-10
 
 // Package config is core's configuration engine (05-config §1.3). A module or
 // the kernel declares a section as a typed value (Section[T], Define and its

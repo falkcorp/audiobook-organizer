@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-165-review-the-17-apifetch-callers-catch-handlers-fo.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 48fab227-4013-4104-807f-47b4027c44e3 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-165 — Review the 17 apiFetch-callers' catch handlers for session-expiry messaging (TODO.md L2486)
 

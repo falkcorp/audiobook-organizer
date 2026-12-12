@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-label-quality/TASK-06-scheduled-refinement-loop.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: fd327f39-dc24-4fda-8dbc-e4f398d1c7fe -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-06 — Scheduled label-refinement loop, built-in-DISABLED (INIT-1 T6)
 

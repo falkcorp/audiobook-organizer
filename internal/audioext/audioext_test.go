@@ -1,7 +1,5 @@
 // file: internal/audioext/audioext_test.go
-// version: 1.0.1
 // guid: 2c5f1959-a0d9-45e7-8b2d-0420aff37b6e
-// last-edited: 2026-10-12
 
 package audioext
 

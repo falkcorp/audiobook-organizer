@@ -1,7 +1,5 @@
 // file: internal/server/middleware/credential_guard.go
-// version: 1.2.0
 // guid: 562599c5-5135-460b-8cd9-1ea9f91081f6
-// last-edited: 2026-10-09
 
 package middleware
 

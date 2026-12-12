@@ -1,7 +1,5 @@
 // file: core/backup/journal/lock_flock.go
-// version: 1.2.0
 // guid: 75a49a61-111f-44fd-a9f3-316c5c6ebe2a
-// last-edited: 2026-11-11
 
 //go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly
 

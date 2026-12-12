@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/route_patterns_test.go
-// version: 1.0.0
 // guid: 5b1e7c34-92a6-4d08-b3f1-6a0d8e2c7f49
-// last-edited: 2026-11-16
 
 package diagnostics
 

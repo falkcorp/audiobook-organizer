@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-05-taskhttp-hello-count-coretest.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 47990117-cfa7-4261-af4a-d76cf77ed7da -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-05 — `internal/taskhttp` (native `/api/core/v1/tasks` routes, `RedactRunView`) and `hello.count`'s TaskSpec on `tasks.NativeStores`
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/03-layering-guard.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 54977ca8-da36-4f09-9ae4-44a249ab4e6d -->
-<!-- last-edited: 2026-11-03 -->
 
 # 03 - Layering guard (`internal/arch/layering_test.go`) verification
 

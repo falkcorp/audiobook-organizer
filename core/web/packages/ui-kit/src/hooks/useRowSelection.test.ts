@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/hooks/useRowSelection.test.ts
-// version: 0.1.0
 // guid: 158389b4-d7d2-415a-93c4-d5fb6c7f2cb7
-// last-edited: 2026-11-21
 
 import type React from 'react';
 import { act, renderHook } from '@testing-library/react';

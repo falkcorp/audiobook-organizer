@@ -1,7 +1,5 @@
 // file: web/src/utils/mediaFormat.ts
-// version: 1.0.0
 // guid: 5b1e9c30-7a42-4d68-9f0c-2e6b3d8a1c74
-// last-edited: 2026-07-26
 
 // Shared human-readable formatters for media file metadata (byte sizes, durations).
 // Extracted from the dedup compare view so the review-queue cards render identical

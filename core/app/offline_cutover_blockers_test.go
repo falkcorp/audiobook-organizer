@@ -1,7 +1,5 @@
 // file: core/app/offline_cutover_blockers_test.go
-// version: 1.0.1
 // guid: 5e0b93a7-d1c4-4a68-9f25-b3c8e7a014d6
-// last-edited: 2026-12-12
 
 package app
 

@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-31-test-fixtures-wait-for-memdb-serving.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 72f1304e-ddd9-4cab-ac10-0f6c1cde6e81 -->
-<!-- last-edited: 2026-10-31 -->
 
 # Test fixtures wait for memdb to serve
 

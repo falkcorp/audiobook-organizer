@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/resetmoved_test.go
-// version: 1.0.1
 // guid: b1d38611-602f-4c12-beb2-452f0b65bc7c
-// last-edited: 2026-11-08
 
 package restoreswap
 

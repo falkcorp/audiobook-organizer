@@ -1,7 +1,5 @@
 # file: core/health/testdata/series.golden
-# version: 1.0.0
 # guid: d4a1c7e3-5f28-4b96-8c0d-7e3b9a2f6d51
-# last-edited: 2026-11-13
 #
 # The health, diagnostics and shutdown core scopes' series (05-health §5H.8):
 # family<TAB>type<TAB>labels, checked by TestHealthSeries_Golden. Core fixes a

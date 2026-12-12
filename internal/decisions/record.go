@@ -1,7 +1,5 @@
 // file: internal/decisions/record.go
-// version: 1.1.0
 // guid: 91d4e7b2-6a03-4c58-b1f9-0e5d28a7c463
-// last-edited: 2026-10-21
 
 // Package decisions is the durable store of owner decisions about proposals:
 // every reject, approve, apply and undo is kept as a labelled example (an

@@ -1,7 +1,5 @@
 // file: internal/server/metadata_batch_fetch_stale_test.go
-// version: 1.0.1
 // guid: 94517ca9-634c-4760-83e5-5b98eecf127a
-// last-edited: 2026-11-09
 
 package server
 

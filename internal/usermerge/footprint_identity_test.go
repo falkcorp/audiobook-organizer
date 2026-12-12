@@ -1,7 +1,5 @@
 // file: internal/usermerge/footprint_identity_test.go
-// version: 0.1.0
 // guid: 9e3b71d8-4c26-4f05-a8d1-52b7c0e9f314
-// last-edited: 2026-11-22
 
 package usermerge
 

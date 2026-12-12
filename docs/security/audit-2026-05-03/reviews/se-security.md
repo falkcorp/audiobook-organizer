@@ -1,7 +1,5 @@
 <!-- file: docs/security/audit-2026-05-03/reviews/se-security.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b7e4c3a1-9f28-4d5e-8b0c-2a6f1e3d7c9b -->
-<!-- last-edited: 2026-05-03 -->
 
 # Independent Security Review — SE:Security Persona
 

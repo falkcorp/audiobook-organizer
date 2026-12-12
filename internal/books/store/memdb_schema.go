@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_schema.go
-// version: 1.3.4
 // guid: a1b2c3d4-mema-aaaa-aaaa-000000000002
-// last-edited: 2026-12-12
 
 package store
 

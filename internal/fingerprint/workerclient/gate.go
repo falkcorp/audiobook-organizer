@@ -1,7 +1,5 @@
 // file: internal/fingerprint/workerclient/gate.go
-// version: 1.3.0
 // guid: 35b498ed-d496-4677-81eb-adf09304d580
-// last-edited: 2026-09-21
 
 package workerclient
 

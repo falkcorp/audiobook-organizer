@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/run.go
-// version: 1.2.0
 // guid: 98f094d6-2e4a-420d-b36c-e26822f5cc4d
-// last-edited: 2026-12-07
 
 package storagemigrate
 

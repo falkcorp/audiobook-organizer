@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/identity_core.go
-// version: 0.1.0
 // guid: 3b8d5a71-c9e2-4f60-a147-8d2e6b0c9f35
-// last-edited: 2026-11-21
 
 package abs
 

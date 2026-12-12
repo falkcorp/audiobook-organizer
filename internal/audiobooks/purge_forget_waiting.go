@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_forget_waiting.go
-// version: 1.0.2
 // guid: a46786b9-1f13-4259-bd41-49644680434d
-// last-edited: 2026-11-09
 
 package audiobooks
 

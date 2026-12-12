@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/maps.go
-// version: 1.0.1
 // guid: ae55952e-4dad-4774-a3ae-22d7a560ba34
-// last-edited: 2026-11-19
 
 package m6
 

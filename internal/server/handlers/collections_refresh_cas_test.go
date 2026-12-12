@@ -1,7 +1,5 @@
 // file: internal/server/handlers/collections_refresh_cas_test.go
-// version: 2.0.1
 // guid: 8c41e0b9-6d27-4a53-b1f8-2e9d7a35c640
-// last-edited: 2026-11-09
 
 package handlers_test
 

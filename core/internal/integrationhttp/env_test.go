@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/env_test.go
-// version: 1.3.1
 // guid: 6d2e8b40-a7c3-4f19-95e1-0c3b7a48d256
-// last-edited: 2026-11-19
 
 package integrationhttp
 

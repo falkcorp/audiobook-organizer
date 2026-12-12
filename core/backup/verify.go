@@ -1,7 +1,5 @@
 // file: core/backup/verify.go
-// version: 1.0.6
 // guid: d41f0c73-7b2e-4e88-a6d5-0c9e3b1f5a27
-// last-edited: 2026-12-12
 
 package backup
 

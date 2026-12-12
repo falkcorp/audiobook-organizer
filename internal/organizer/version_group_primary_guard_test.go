@@ -1,7 +1,5 @@
 // file: internal/organizer/version_group_primary_guard_test.go
-// version: 1.0.2
 // guid: 7c41b8d6-2e59-4a03-b18f-6d0a3e95c247
-// last-edited: 2026-11-09
 
 // Regression tests for the surplus-primary defect found 2026-08-13.
 //

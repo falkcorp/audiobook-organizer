@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_stale_path_fixer.go
-// version: 1.4.1
 // guid: 2b2165f1-de86-4181-9a6d-4ed73bb98fbc
-// last-edited: 2026-12-07
 
 // Repairs-lane fixer "stale-itunes-path": clear an itunes_path that no iTunes
 // track backs (plan: docs/plans/2026-10-07-stale-itunes-path.md).

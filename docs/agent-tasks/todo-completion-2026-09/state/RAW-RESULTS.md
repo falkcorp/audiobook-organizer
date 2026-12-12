@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/state/RAW-RESULTS.md -->
-<!-- version: 1.9.0 -->
 <!-- guid: 9b4e6d21-7f3a-4c58-a1d2-5e8f0b9c3d74 -->
-<!-- last-edited: 2026-09-10 -->
 
 # Raw results ledger — burndown re-evaluation 2026-09-10
 

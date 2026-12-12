@@ -1,7 +1,5 @@
 // file: internal/server/login_throttle_key_test.go
-// version: 1.1.2
 // guid: 5a1f9c7e-62b8-4d03-9e4a-b7c2d8e1f063
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 # file: internal/books/cutover/kindrename/testdata/head_tombstones.golden
-# version: 1.0.0
 # guid: 10674325-cedd-4aa6-a502-e2600befe3f6
-# last-edited: 2026-12-06
 #
 # FROZEN at the F5-18 flip (step 4a, 2026-12-06): the keys of HEAD's
 # internal/opscatalog.Tombstones, the op-ID ledger IDs that resolve to no op.

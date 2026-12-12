@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_intro_timeout_test.go
-// version: 1.6.2
 // guid: 3a7d1f58-c2e6-4b09-8d41-6f0b9e2a7c35
-// last-edited: 2026-11-09
 
 package store
 

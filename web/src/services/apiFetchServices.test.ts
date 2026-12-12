@@ -1,7 +1,5 @@
 // file: web/src/services/apiFetchServices.test.ts
-// version: 1.0.0
 // guid: f593c4bb-dba7-4dab-91c1-5cf4cf6fcdc9
-// last-edited: 2026-10-10
 
 // versionApi, playlistApi and fileOpsApi used to call raw fetch, so an expired
 // session was read as a successful (HTML) response. They go through apiFetch now.

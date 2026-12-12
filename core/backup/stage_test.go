@@ -1,7 +1,5 @@
 // file: core/backup/stage_test.go
-// version: 1.0.3
 // guid: 6c1f9a3e-2b84-4d70-a5e9-8f3b0d7c4a12
-// last-edited: 2026-12-12
 
 package backup_test
 

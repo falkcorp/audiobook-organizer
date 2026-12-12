@@ -1,7 +1,5 @@
 // file: core/internal/loghttp/permissions_test.go
-// version: 1.4.0
 // guid: fcea5e18-897d-4f58-8688-b96d12f281ea
-// last-edited: 2026-11-19
 
 package loghttp
 

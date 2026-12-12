@@ -1,7 +1,5 @@
 // file: core/kernel/health_backup.go
-// version: 0.1.0
 // guid: 7d2c9e41-6b05-4a38-9f17-c3e8a50d2b64
-// last-edited: 2026-11-21
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/chapterverify/pool_test.go
-// version: 1.0.0
 // guid: 5a2c8e14-7d90-4b36-a1f7-c3e0d9b82f65
-// last-edited: 2026-12-03
 
 package chapterverify
 

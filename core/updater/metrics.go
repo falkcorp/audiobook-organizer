@@ -1,7 +1,5 @@
 // file: core/updater/metrics.go
-// version: 1.0.0
 // guid: 4e9a1c37-6d02-48b5-b3f1-0a7d5c28e964
-// last-edited: 2026-11-18
 
 package updater
 

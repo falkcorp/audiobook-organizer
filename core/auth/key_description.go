@@ -1,7 +1,5 @@
 // file: core/auth/key_description.go
-// version: 0.1.0
 // guid: e0a87903-82de-4cac-8579-840b631b1554
-// last-edited: 2026-11-22
 
 package auth
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/organize.go
-// version: 1.13.3
 // guid: b3c4d5e6-f7a8-9012-bcde-f01234567890
-// last-edited: 2026-11-18
 
 // Package handlers — OrganizeHandler covers the organize-preview and
 // single-book organize HTTP endpoints.

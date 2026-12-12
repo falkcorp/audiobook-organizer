@@ -1,7 +1,5 @@
 // file: web/src/components/review/DupesLabelsView.tsx
-// version: 1.2.1
 // guid: 9a4e1c83-6d27-4b05-b3f8-2c7d0e5a6914
-// last-edited: 2026-11-07
 //
 // The Duplicates lane's Labels and Suspicious sub-views: the Gold Labels page
 // (pages/DedupLabels.tsx) rendered inside the lane. Rendering only -- every

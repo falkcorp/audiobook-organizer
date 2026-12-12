@@ -1,7 +1,5 @@
 // file: internal/books/operator_layers_enumeration_test.go
-// version: 1.0.0
 // guid: 3b7e5d21-9c48-4a06-8f1d-62e0a4c97b35
-// last-edited: 2026-11-28
 
 package books
 

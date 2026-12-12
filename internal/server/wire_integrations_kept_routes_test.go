@@ -1,7 +1,5 @@
 // file: internal/server/wire_integrations_kept_routes_test.go
-// version: 0.1.0
 // guid: 2f8c6b14-d7a3-4e90-b5c1-6a9e03d4f782
-// last-edited: 2026-11-28
 
 package server
 

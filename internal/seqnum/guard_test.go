@@ -1,7 +1,5 @@
 // file: internal/seqnum/guard_test.go
-// version: 2.0.0
 // guid: 5a91c3e7-2b6d-4f08-8e14-d70b9a3c6f52
-// last-edited: 2026-11-18
 
 package seqnum
 

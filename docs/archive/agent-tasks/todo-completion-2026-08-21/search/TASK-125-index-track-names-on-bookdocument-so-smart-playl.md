@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/search/TASK-125-index-track-names-on-bookdocument-so-smart-playl.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 007f87dc-2353-44fc-81f6-953321fda301 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-125 — Index track names on BookDocument so smart playlists can match them (TODO.md L618)
 

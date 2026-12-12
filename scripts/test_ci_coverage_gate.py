@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/test_ci_coverage_gate.py
-# version: 1.0.1
 # guid: 5e0d8c2a-7b3f-4f61-8c9e-1a2b4d6f8e03
-# last-edited: 2026-10-20
 
 """Unit tests for scripts/ci_coverage_gate.py (no network).
 

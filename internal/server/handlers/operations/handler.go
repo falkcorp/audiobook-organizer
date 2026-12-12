@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/handler.go
-// version: 1.27.9
 // guid: 1b7fbd86-cdda-4921-b2d0-786f5cadb438
-// last-edited: 2026-12-07
 
 // Package operations hosts the background-operation HTTP handlers extracted
 // from the server package: the long-running scan / organize / optimize /

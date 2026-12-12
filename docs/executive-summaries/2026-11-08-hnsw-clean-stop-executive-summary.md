@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-08-hnsw-clean-stop-executive-summary.md -->
-<!-- version: 1.1.14 -->
 <!-- guid: 42dae9c5-6b36-4000-91ca-af79a8cacdbf -->
-<!-- last-edited: 2026-11-09 -->
 
 # The duplicate finder's index no longer stays wrong after a crash
 

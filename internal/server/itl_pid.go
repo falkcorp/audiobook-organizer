@@ -1,7 +1,5 @@
 // file: internal/server/itl_pid.go
-// version: 1.5.0
 // guid: d6b1f048-3e29-4a75-9c81-0f2a7b4c6e93
-// last-edited: 2026-10-18
 //
 // book_file iTunes-PID integrity endpoint. /pid-integrity is a read-only census
 // of duplicate PIDs (a PID must identify exactly one book_file). The matching

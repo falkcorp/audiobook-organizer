@@ -1,7 +1,5 @@
 // file: internal/server/identity_owner_gate_test.go
-// version: 0.1.0
 // guid: 72ee70a3-9f93-4b91-ba64-a6d4625eb749
-// last-edited: 2026-11-21
 
 package server
 

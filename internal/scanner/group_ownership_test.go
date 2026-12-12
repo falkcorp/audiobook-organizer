@@ -1,7 +1,5 @@
 // file: internal/scanner/group_ownership_test.go
-// version: 1.0.0
 // guid: 6b0e4a8f-3f52-4d0c-9b71-1e2a7c5d9f30
-// last-edited: 2026-12-03
 
 package scanner
 

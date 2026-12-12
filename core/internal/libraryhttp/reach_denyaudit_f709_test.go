@@ -1,7 +1,5 @@
 // file: core/internal/libraryhttp/reach_denyaudit_f709_test.go
-// version: 1.0.0
 // guid: 8b2f6c14-3e07-4a95-9d71-f0a5c3b8e426
-// last-edited: 2026-11-28
 
 package libraryhttp
 

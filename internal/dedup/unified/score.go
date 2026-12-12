@@ -1,7 +1,5 @@
 // file: internal/dedup/unified/score.go
-// version: 1.6.2
 // guid: e12361d1-96ea-4301-919d-3fdb51e12f8f
-// last-edited: 2026-12-12
 
 // Package unified provides the scoring core for the unified deduplication
 // pipeline (SPEC 1, fable5). It is intentionally pure: no I/O, no storage

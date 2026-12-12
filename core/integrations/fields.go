@@ -1,7 +1,5 @@
 // file: core/integrations/fields.go
-// version: 1.4.1
 // guid: cbc1be32-ff91-4789-be1d-70da64f29e97
-// last-edited: 2026-11-11
 
 package integrations
 

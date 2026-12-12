@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-updater.md -->
-<!-- version: 1.13.8 -->
 <!-- guid: 87f3821c-d9b3-427d-b91f-dad6de16aef8 -->
-<!-- last-edited: 2026-11-18 -->
 
 # 05 — Updater (`core/updater`)
 

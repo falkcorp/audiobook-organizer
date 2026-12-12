@@ -1,5 +1,4 @@
 // file: internal/ai/metadata_scorer_test.go
-// version: 1.2.0
 // guid: f38c92ad-67f7-4820-b5d5-a1d25d7426b8
 
 // Lives in package ai_test (black-box) so it can import the

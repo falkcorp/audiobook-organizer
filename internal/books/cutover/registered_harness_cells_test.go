@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_harness_cells_test.go
-// version: 0.1.0
 // guid: 2a9e5734-630d-4f1a-a35f-dbfa7206c1af
-// last-edited: 2026-11-22
 
 package cutover_test
 

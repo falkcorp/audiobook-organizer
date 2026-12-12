@@ -1,7 +1,5 @@
 // file: web/tests/e2e/settings-configuration.spec.ts
-// version: 1.4.0
 // guid: ab83d28e-beb5-4288-821f-7bf82704f4b9
-// last-edited: 2026-11-19
 
 import { test, expect, type Page } from '@playwright/test';
 import {

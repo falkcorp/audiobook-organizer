@@ -1,7 +1,5 @@
 // file: core/backup/journal/restorereport.go
-// version: 0.1.0
 // guid: 91c3e5a7-2d48-4b06-8f1a-6e0d7b24c953
-// last-edited: 2026-11-21
 
 package journal
 

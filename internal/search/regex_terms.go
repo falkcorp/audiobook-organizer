@@ -1,7 +1,5 @@
 // file: internal/search/regex_terms.go
-// version: 1.0.2
 // guid: da97759e-e2f6-4dd3-b387-5920768c88ee
-// last-edited: 2026-10-26
 
 package search
 

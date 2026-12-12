@@ -1,7 +1,5 @@
 // file: internal/books/logging.go
-// version: 1.1.2
 // guid: bed10864-095d-4c93-8263-f11300b314b9
-// last-edited: 2026-11-08
 
 package books
 

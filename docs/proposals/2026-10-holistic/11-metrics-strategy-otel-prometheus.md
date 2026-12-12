@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/11-metrics-strategy-otel-prometheus.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: b7aecfb3-f5ea-482f-80e4-3e5cc0453ff1 -->
-<!-- last-edited: 2026-10-19 -->
 
 # 11: Metrics strategy, OTel and Prometheus (decision D14d)
 

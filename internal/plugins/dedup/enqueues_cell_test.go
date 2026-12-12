@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/enqueues_cell_test.go
-// version: 0.1.0
 // guid: 2b6f8d14-93a7-4e05-8c1d-5a7e30b9f2c6
-// last-edited: 2026-11-28
 
 package dedup
 

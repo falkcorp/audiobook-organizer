@@ -1,7 +1,5 @@
 // file: core/backup/catalogue.go
-// version: 1.0.7
 // guid: 0e5a7d12-41c8-4b6f-8d33-9c1ab2e07f65
-// last-edited: 2026-12-12
 
 package backup
 

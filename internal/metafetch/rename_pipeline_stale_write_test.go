@@ -1,7 +1,5 @@
 // file: internal/metafetch/rename_pipeline_stale_write_test.go
-// version: 1.2.2
 // guid: 4a7c2e91-6b3d-4f08-9d15-e8b0c6a3f752
-// last-edited: 2026-11-18
 
 package metafetch
 

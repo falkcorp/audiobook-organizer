@@ -1,7 +1,5 @@
 // file: internal/operations/registry/touch_liveness_watchdog_test.go
-// version: 1.1.0
 // guid: 71cc2550-6e84-41cd-b891-7bacda5384db
-// last-edited: 2026-10-03
 
 package registry_test
 

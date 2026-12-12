@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/org-migration/consolidate-actions.py
-# version: 1.0.2
 # guid: 7444eba2-0f96-4642-806c-e56f0a50d0e9
-# last-edited: 2026-10-20
 
 """Phase 1: Write consolidated action.yml files for 5 gha-release-* repos.
 

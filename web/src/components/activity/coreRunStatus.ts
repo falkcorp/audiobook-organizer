@@ -1,7 +1,5 @@
 // file: web/src/components/activity/coreRunStatus.ts
-// version: 0.2.0
 // guid: b9c0893d-46a9-4c9c-b58f-e275c6e82ecd
-// last-edited: 2026-12-06
 
 // Not yet bound (F9-03 prep). What a core task-run state means to the Activity
 // frame, expressed as the frame's own status vocabulary, so F9-03 can hand the

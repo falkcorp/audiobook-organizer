@@ -1,7 +1,5 @@
 // file: internal/books/writer/metafetchgate/store.go
-// version: 1.0.2
 // guid: 7a1d93e6-48c2-4f5b-b0e7-3d9c15a8f264
-// last-edited: 2026-11-19
 
 // Package metafetchgate gates the store writes of metafetch's apply.
 //

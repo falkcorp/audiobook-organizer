@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/added_at_backfill_fixer.go
-// version: 1.1.1
 // guid: 9c3e5a71-2f4b-4d86-b1e0-7a58c2d94f13
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/outcomes/archive.go
-// version: 1.0.1
 // guid: 2c7e4b91-5d08-4e3f-9a16-b3f0d8a1c457
-// last-edited: 2026-11-29
 
 package outcomes
 

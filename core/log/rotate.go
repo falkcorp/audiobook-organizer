@@ -1,7 +1,5 @@
 // file: core/log/rotate.go
-// version: 1.0.0
 // guid: 69ffdce2-9713-4cde-a0a7-376e9bc42449
-// last-edited: 2026-11-07
 
 package log
 

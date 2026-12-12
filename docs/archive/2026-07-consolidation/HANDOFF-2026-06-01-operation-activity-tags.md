@@ -1,7 +1,5 @@
 <!-- file: docs/HANDOFF-2026-06-01-operation-activity-tags.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8b7fd2db-4f3c-4f24-8e33-d25399c6a8b7 -->
-<!-- last-edited: 2026-06-01 -->
 
 # Operation Activity + Tag Handoff
 

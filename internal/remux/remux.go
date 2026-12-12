@@ -1,7 +1,5 @@
 // file: internal/remux/remux.go
-// version: 1.9.2
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-12-07
 
 package remux
 

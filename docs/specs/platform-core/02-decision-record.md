@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/02-decision-record.md -->
-<!-- version: 1.15.0 -->
 <!-- guid: cd524ddf-51e6-46ad-b7fe-f6fc8b6d9dc9 -->
-<!-- last-edited: 2026-11-05 -->
 
 # 02 — Platform-core decision record (supersedes 2026-09-18)
 

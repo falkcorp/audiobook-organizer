@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-fixture-shard-weights.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a41d7c3e-92b6-4f08-b5e1-7d3c0a68e2f9 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Fixture-shard weights from measured CI times (2026-10-30)
 

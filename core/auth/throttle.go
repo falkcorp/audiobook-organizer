@@ -1,7 +1,5 @@
 // file: core/auth/throttle.go
-// version: 3.1.0
 // guid: 3f9a1c86-2d57-4e0b-b843-9c60e5a7f218
-// last-edited: 2026-11-10
 
 package auth
 

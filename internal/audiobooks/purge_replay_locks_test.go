@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_replay_locks_test.go
-// version: 1.0.2
 // guid: 6371d518-2425-4a76-af03-de3aeb5ea7d3
-// last-edited: 2026-12-12
 
 package audiobooks
 

@@ -1,7 +1,5 @@
 // file: internal/transcribe/journal_test.go
-// version: 1.2.1
 // guid: 971eb805-72d8-4757-83dd-d7e9da270afb
-// last-edited: 2026-12-12
 
 package transcribe
 

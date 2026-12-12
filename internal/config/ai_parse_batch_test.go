@@ -1,7 +1,5 @@
 // file: internal/config/ai_parse_batch_test.go
-// version: 1.1.0
 // guid: 4a1e77b2-9c30-4d6f-b8a5-1e29c4f0d7e6
-// last-edited: 2026-09-09
 
 package config
 

@@ -1,7 +1,5 @@
 // file: internal/metadata/track_disc_test.go
-// version: 1.0.0
 // guid: c4f8a1d2-7b39-4e60-8a51-2f6c9b0e3d74
-// last-edited: 2026-06-20
 
 package metadata
 

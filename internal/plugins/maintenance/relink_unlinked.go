@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/relink_unlinked.go
-// version: 1.8.6
 // guid: c17b493a-8d02-4f65-b9e1-604a8f2371cd
-// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.relink-unlinked-books.
 //

@@ -1,7 +1,5 @@
 // file: core/realtime/hub_taskview_test.go
-// version: 1.0.0
 // guid: 5b0d7e32-8c41-4f6a-9d17-3e2a6c8b4f01
-// last-edited: 2026-12-08
 
 package realtime_test
 

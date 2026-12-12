@@ -1,7 +1,5 @@
 // file: internal/fingerprint/fpcalc.go
-// version: 3.8.3
 // guid: b1c2d3e4-f5a6-7b8c-9d0e-1f2a3b4c5d6e
-// last-edited: 2026-12-12
 
 // Package fingerprint generates AcoustID-compatible acoustic fingerprints for
 // audio files. It supports two backends:

@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_summaries_topk_test.go
-// version: 1.0.2
 // guid: 3e175204-dc65-4425-b1c7-449ca72070af
-// last-edited: 2026-12-12
 
 package store
 

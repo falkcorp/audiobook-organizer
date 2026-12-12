@@ -1,7 +1,5 @@
 // file: internal/versions/rename_noreplace.go
-// version: 1.0.0
 // guid: 7d2f4a91-3c68-4e05-b1a7-5e9c0d3f8a26
-// last-edited: 2026-10-28
 
 package versions
 

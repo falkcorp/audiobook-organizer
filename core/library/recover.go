@@ -1,7 +1,5 @@
 // file: core/library/recover.go
-// version: 1.2.0
 // guid: 806040d6-fa0f-435b-bd89-14287546fc22
-// last-edited: 2026-11-11
 
 package library
 

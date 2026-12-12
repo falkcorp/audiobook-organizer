@@ -1,7 +1,5 @@
 // file: internal/audioutil/duration.go
-// version: 1.3.1
 // guid: 03399668-0f87-4d27-b118-8315b574ef23
-// last-edited: 2026-12-02
 
 // Package audioutil holds small, dependency-free helpers shared by the audio
 // processing packages (internal/mediainfo, internal/fingerprint,

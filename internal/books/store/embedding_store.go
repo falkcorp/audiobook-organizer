@@ -1,6 +1,4 @@
 // file: internal/books/store/embedding_store.go
-// version: 2.30.3
-// last-edited: 2026-12-12
 // guid: 7c4a9b2e-d831-4f5c-a07e-3b8d6e1f9c42
 
 package store

@@ -1,7 +1,5 @@
 // file: core/auth/gates_test.go
-// version: 1.0.0
 // guid: ee01bbff-d4fe-4a64-9053-998f722fa081
-// last-edited: 2026-11-11
 
 package auth_test
 

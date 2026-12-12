@@ -1,7 +1,5 @@
 // file: internal/metadata/folder_parser_log_injection_test.go
-// version: 1.0.0
 // guid: 291657dd-e98c-40f1-a25a-738e1b8c444c
-// last-edited: 2026-12-02
 
 package metadata_test
 

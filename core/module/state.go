@@ -1,7 +1,5 @@
 // file: core/module/state.go
-// version: 0.1.0
 // guid: 2c7e9b14-3f08-4a5d-b6e1-91d4a07c58f3
-// last-edited: 2026-11-22
 
 package module
 

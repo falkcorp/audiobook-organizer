@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/intro_transcribe_preview_behaviour_test.go
-// version: 1.3.2
 // guid: f479366b-0525-4f2f-a944-65aa99b39977
-// last-edited: 2026-12-12
 
 package maintenance
 

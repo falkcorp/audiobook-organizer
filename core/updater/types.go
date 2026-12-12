@@ -1,7 +1,5 @@
 // file: core/updater/types.go
-// version: 1.0.0
 // guid: 7b2d9e41-3c68-4f0a-a5d7-1e6c0b84f3a2
-// last-edited: 2026-11-18
 
 package updater
 

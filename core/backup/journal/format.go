@@ -1,7 +1,5 @@
 // file: core/backup/journal/format.go
-// version: 1.2.1
 // guid: 3327485a-f95b-499f-bda1-dca7958d7feb
-// last-edited: 2026-12-12
 
 package journal
 

@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/analyzer.go
-// version: 2.4.0
 // guid: 48295d11-35d4-4ecf-b2e5-cb82b9451d3d
-// last-edited: 2026-11-11
 
 // Package tasklint is the type-aware go/analysis check of core/tasks
 // definitions (05-tasks §5T.8.4), moved from ABO's tools/cmd/oplint (04 §8.2).

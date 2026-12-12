@@ -1,7 +1,5 @@
 // file: core/kernel/identity_health_test.go
-// version: 0.1.0
 // guid: 2d7a3e91-5c04-4b68-a1f3-9e8b60c4d725
-// last-edited: 2026-11-21
 
 package kernel
 

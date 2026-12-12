@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/BookOutcomesSection.tsx
-// version: 1.0.0
 // guid: 8d3a5f12-6c47-4e90-b2a8-1f7e9c04d635
-// last-edited: 2026-11-29
 //
 // "History / last failures" on the book page: what the pipeline last did for this
 // book at each stage (metadata search, apply, tag write, cover embed, read-back

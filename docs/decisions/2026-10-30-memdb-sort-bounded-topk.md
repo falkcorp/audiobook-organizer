@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-memdb-sort-bounded-topk.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: fcbdc00c-ffe7-4b21-ae42-6b05fd326c16 -->
-<!-- last-edited: 2026-10-30 -->
 
 # memdb unindexed sort: bounded top-k over pointers
 

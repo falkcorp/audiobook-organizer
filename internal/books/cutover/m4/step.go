@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/step.go
-// version: 1.12.0
 // guid: a9d5f13e-7c02-4b68-8e41-35b0c6d7e2f8
-// last-edited: 2026-12-07
 
 // Package m4 is books' cutover step M4, Tasks (03 §3.8 row M4; 05-tasks
 // §5T.8.3; F5-16): HEAD's operation families into core's task store through

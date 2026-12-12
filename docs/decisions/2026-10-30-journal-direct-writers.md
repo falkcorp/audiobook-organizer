@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-journal-direct-writers.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2d7b6f41-8a93-4c5e-b017-e4f3a96d1c28 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Journal direct writers and the classification check
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/credits_backfill_class_lists_test.go
-// version: 1.0.5
 // guid: b4d81e07-93c2-4a5f-8e16-5f0c2a7d9e38
-// last-edited: 2026-11-14
 
 package maintenance
 

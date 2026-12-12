@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-29-restore-system-status-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 3f9b2d71-8c4e-4a65-b07d-e1a6c58f2d94 -->
-<!-- last-edited: 2026-11-29 -->
 
 # Restoring a backup now checks every account, including ones marked "system"
 

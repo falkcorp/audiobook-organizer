@@ -1,7 +1,5 @@
 // file: internal/search/field_routing.go
-// version: 1.4.5
 // guid: 4e8a1d27-9b5c-4f63-a0d2-7c3b6e9f1a54
-// last-edited: 2026-12-12
 
 package search
 

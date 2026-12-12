@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/filtering-search/TASK-06-heavy-filter-pushdown.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b126c7b2-5c40-486c-9b54-27c57c8b817c -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-06 — Parity-lock the shipped heavy-filter pushdown + narrow its fetch-all fallback (INIT-4 T6) [⚠ review-critical]
 

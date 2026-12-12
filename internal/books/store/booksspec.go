@@ -1,7 +1,5 @@
 // file: internal/books/store/booksspec.go
-// version: 1.0.4
 // guid: 8d814793-7285-4757-ae8a-aabc89f7a006
-// last-edited: 2026-11-09
 
 package store
 

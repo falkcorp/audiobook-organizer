@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/test_bump_release_headers.py
-# version: 1.0.0
 # guid: 9a3e5c71-2d48-4b06-8f1c-7e2b4d9a6c58
-# last-edited: 2026-12-08
 """Unit tests for scripts/bump_release_headers.py (stdlib unittest, real git)."""
 
 import importlib.util

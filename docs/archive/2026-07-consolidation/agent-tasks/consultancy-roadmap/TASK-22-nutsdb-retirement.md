@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-22-nutsdb-retirement.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 065970de-8d58-4ac9-9021-6682a4ac19d4 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-22 — NutsDB retirement (activity dual-write cutover + metrics to Pebble)
 

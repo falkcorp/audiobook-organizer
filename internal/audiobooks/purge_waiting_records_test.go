@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_waiting_records_test.go
-// version: 1.0.2
 // guid: c27a90d3-61e4-4b58-8f0a-d3e19b6a7c42
-// last-edited: 2026-11-09
 
 package audiobooks
 

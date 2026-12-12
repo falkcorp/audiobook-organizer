@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-19-server-store-narrowing-worklist.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3c9f61b8-4a72-4de5-9c81-7b0e2d54a913 -->
-<!-- last-edited: 2026-08-19 -->
 
 # Narrowing `Server.Store()` — the worklist, measured
 

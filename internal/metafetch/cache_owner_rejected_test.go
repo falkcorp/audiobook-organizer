@@ -1,7 +1,5 @@
 // file: internal/metafetch/cache_owner_rejected_test.go
-// version: 1.1.0
 // guid: 136b04d6-60b7-4d76-b95d-cb923cdc36b6
-// last-edited: 2026-10-10
 
 package metafetch
 

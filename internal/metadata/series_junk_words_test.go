@@ -1,7 +1,5 @@
 // file: internal/metadata/series_junk_words_test.go
-// version: 1.0.0
 // guid: 2f90c4b7-d518-4a3e-9c62-e07b1a584d93
-// last-edited: 2026-11-17
 
 package metadata
 

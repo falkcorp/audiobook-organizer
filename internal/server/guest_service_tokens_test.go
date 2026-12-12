@@ -1,7 +1,5 @@
 // file: internal/server/guest_service_tokens_test.go
-// version: 1.1.4
 // guid: 4d8a2f63-7b19-4c50-a3e8-1f6c9b0d5e27
-// last-edited: 2026-12-12
 
 package server
 

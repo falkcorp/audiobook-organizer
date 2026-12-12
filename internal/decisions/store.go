@@ -1,7 +1,5 @@
 // file: internal/decisions/store.go
-// version: 1.4.3
 // guid: 0f7b3a91-d542-4e86-a1c3-78e9b60d2f15
-// last-edited: 2026-12-12
 
 package decisions
 

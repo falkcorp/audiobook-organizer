@@ -1,7 +1,5 @@
 // file: internal/repairs/writer_provenance.go
-// version: 1.0.0
 // guid: 037e6aad-9346-4c8e-8645-c04ac0954b1f
-// last-edited: 2026-10-29
 
 package repairs
 

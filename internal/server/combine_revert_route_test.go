@@ -1,7 +1,5 @@
 // file: internal/server/combine_revert_route_test.go
-// version: 1.1.1
 // guid: 3c8a5f12-7e46-4d91-b0a3-9f2e6d17c548
-// last-edited: 2026-11-09
 
 package server
 

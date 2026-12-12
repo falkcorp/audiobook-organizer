@@ -1,5 +1,4 @@
 // file: internal/metadata/volume_test.go
-// version: 1.1.0
 // guid: 5c4d3e2f-1a0b-9c8d-7e6f-5a4b3c2d1e0f
 
 package metadata

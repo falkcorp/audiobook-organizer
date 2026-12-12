@@ -1,7 +1,5 @@
 // file: core/internal/backuparchive/limits.go
-// version: 1.0.1
 // guid: 5bb5bf41-6a4b-4ad1-85be-b441f0967ac1
-// last-edited: 2026-11-12
 
 package backuparchive
 

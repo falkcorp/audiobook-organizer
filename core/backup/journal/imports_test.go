@@ -1,7 +1,5 @@
 // file: core/backup/journal/imports_test.go
-// version: 1.0.0
 // guid: 6e1b8d42-7a3c-4f59-9c2d-0b5e8a7f3d16
-// last-edited: 2026-11-10
 
 // An external test package: archtest imports rbac, which imports
 // backup/journal (rbac.Deps.Revocations is a journal.RevocationJournal,

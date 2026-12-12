@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/kinds_native_test.go
-// version: 1.0.1
 // guid: d7a40c58-31be-4e29-8f6a-b2c5917e03d4
-// last-edited: 2026-12-06
 
 package metafetch
 

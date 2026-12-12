@@ -1,7 +1,5 @@
 // file: web/src/components/review/reviewActions.test.ts
-// version: 1.7.0
 // guid: 9d4a7e21-05c8-4b63-a19f-3e8b2c60d475
-// last-edited: 2026-10-13
 
 import { describe, expect, it } from 'vitest';
 import {

@@ -1,7 +1,5 @@
 // file: internal/server/bootstrap_gate.go
-// version: 2.0.0
 // guid: df3037e5-6d7d-452f-9474-a8d0b051a31b
-// last-edited: 2026-11-10
 
 package server
 

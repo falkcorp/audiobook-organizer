@@ -1,7 +1,5 @@
 // file: internal/catalog/scope_names_test.go
-// version: 1.1.0
 // guid: 8b4e1c63-2d7f-4a95-b0e8-6f3a9c1d5e27
-// last-edited: 2026-10-05
 
 package catalog
 

@@ -1,7 +1,5 @@
 // file: internal/applygate/title_whole_title_repro_test.go
-// version: 1.0.0
 // guid: 5c2d8e47-1a9b-4f36-b0d5-7e3a9c1f4b62
-// last-edited: 2026-11-17
 
 package applygate
 

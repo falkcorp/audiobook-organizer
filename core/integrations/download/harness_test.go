@@ -1,7 +1,5 @@
 // file: core/integrations/download/harness_test.go
-// version: 1.0.1
 // guid: e73fd165-bbea-420c-b1e0-e9822c051be7
-// last-edited: 2026-11-19
 
 package download_test
 

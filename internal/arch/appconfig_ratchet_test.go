@@ -1,7 +1,5 @@
 // file: internal/arch/appconfig_ratchet_test.go
-// version: 1.0.3
 // guid: c41e7a92-6d05-4b38-8f1c-2a9d70e5b643
-// last-edited: 2026-12-08
 
 package arch
 

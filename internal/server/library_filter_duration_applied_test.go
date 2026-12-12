@@ -1,7 +1,5 @@
 // file: internal/server/library_filter_duration_applied_test.go
-// version: 1.0.1
 // guid: 5f2c8b73-1d9e-4a06-b7c4-3e8a0d6f2b91
-// last-edited: 2026-11-09
 
 package server
 

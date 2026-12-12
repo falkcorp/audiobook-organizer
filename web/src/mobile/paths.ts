@@ -1,7 +1,5 @@
 // file: web/src/mobile/paths.ts
-// version: 1.0.0
 // guid: e5d1545e-8383-47ef-b1f9-16e5c8776838
-// last-edited: 2026-12-06
 //
 // Path helpers for the /m mobile admin shell, kept out of MobileApp.tsx so
 // App.tsx can test a path without pulling the lazy mobile chunk into the main

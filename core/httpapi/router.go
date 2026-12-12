@@ -1,7 +1,5 @@
 // file: core/httpapi/router.go
-// version: 1.3.2
 // guid: 592b4b18-11e9-41ab-b2a5-23b0c23383c2
-// last-edited: 2026-12-02
 
 package httpapi
 

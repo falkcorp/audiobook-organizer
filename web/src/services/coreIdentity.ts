@@ -1,7 +1,5 @@
 // file: web/src/services/coreIdentity.ts
-// version: 0.1.0
 // guid: 8fd9bad9-c93f-4b8f-89a8-6784ad83471a
-// last-edited: 2026-11-22
 
 // ABO's identity calls on core's native routes under /api/core/v1 (F4-08 B8):
 // sign-in, sign-up, the caller's own profile and password, user and

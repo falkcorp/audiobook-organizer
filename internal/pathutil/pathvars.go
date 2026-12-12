@@ -1,7 +1,5 @@
 // file: internal/pathutil/pathvars.go
-// version: 1.0.3
 // guid: 4a7d2e91-3c58-4b06-9f2a-1d8e6b07c534
-// last-edited: 2026-10-12
 
 // Package pathutil holds the filesystem path helpers shared across the server:
 // the named library roots (PathVars) and splitting a path against them

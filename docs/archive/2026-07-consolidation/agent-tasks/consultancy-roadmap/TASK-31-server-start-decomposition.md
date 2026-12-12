@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-31-server-start-decomposition.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3b6372c5-9f85-417d-badc-16d3949e7f28 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-31 — Decompose Server.Start + single lifecycle authority (SYS-2 / SYS-4)
 

@@ -1,7 +1,5 @@
 // file: internal/config/install.go
-// version: 1.0.1
 // guid: 0c7e9b52-3d61-4a8f-b1e4-6f2a9d4c8e07
-// last-edited: 2026-11-19
 
 package config
 

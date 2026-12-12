@@ -1,6 +1,4 @@
 // file: internal/server/user_handlers_test.go
-// version: 1.2.1
-// last-edited: 2026-11-09
 
 package server
 

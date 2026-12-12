@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/metadata_cache_reap.go
-// version: 1.3.5
 // guid: 6b1f9d47-3c82-4e05-9a71-d84c2f60e5b3
-// last-edited: 2026-12-07
 
 // Package maintenance — REAPER for metadata_cache rows whose book is gone.
 //

@@ -1,7 +1,5 @@
 // file: core/kernel/startup_steps_guard_test.go
-// version: 1.0.0
 // guid: 7c3e1a95-4b2d-4f80-a6e9-0d5b82c4f173
-// last-edited: 2026-12-09
 
 package kernel
 

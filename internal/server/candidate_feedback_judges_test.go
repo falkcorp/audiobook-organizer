@@ -1,7 +1,5 @@
 // file: internal/server/candidate_feedback_judges_test.go
-// version: 1.0.1
 // guid: 8e3d1a47-2c90-4b6f-a1d5-7f04c9be3a62
-// last-edited: 2026-11-09
 
 package server
 

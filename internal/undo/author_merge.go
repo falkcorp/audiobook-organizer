@@ -1,7 +1,5 @@
 // file: internal/undo/author_merge.go
-// version: 1.1.2
 // guid: b7d21f94-3a68-4e05-9c1b-5f8e0a3d7c26
-// last-edited: 2026-12-12
 
 package undo
 

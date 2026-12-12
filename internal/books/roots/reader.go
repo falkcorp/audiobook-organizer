@@ -1,7 +1,5 @@
 // file: internal/books/roots/reader.go
-// version: 0.1.0
 // guid: 651d0286-f7dc-4831-8a5a-f92d8d4b8f0b
-// last-edited: 2026-11-20
 
 package roots
 

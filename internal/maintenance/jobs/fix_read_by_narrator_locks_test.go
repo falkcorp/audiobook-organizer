@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/fix_read_by_narrator_locks_test.go
-// version: 1.0.0
 // guid: 5f1c7e0a-93d4-4b6e-8a21-c47d9e3b6f58
-// last-edited: 2026-11-18
 
 package jobs_test
 

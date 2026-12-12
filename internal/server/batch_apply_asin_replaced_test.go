@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_asin_replaced_test.go
-// version: 1.0.1
 // guid: 1f6d3b82-9a47-4e05-b2c8-6e0a7d4f1c95
-// last-edited: 2026-10-20
 
 package server
 

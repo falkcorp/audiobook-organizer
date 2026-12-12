@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/normalize_primary_flags.go
-// version: 1.3.1
 // guid: 4b8e2d19-7c5a-4f60-9d3b-1e6a8c4f2b07
-// last-edited: 2026-11-09
 
 package jobs
 

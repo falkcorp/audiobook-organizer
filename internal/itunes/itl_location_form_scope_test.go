@@ -1,7 +1,5 @@
 // file: internal/itunes/itl_location_form_scope_test.go
-// version: 1.1.0
 // guid: 1f8c3a72-5b94-4d60-8e17-2c6b5a0e9d43
-// last-edited: 2026-07-24
 
 package itunes
 

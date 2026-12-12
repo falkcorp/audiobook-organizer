@@ -1,7 +1,5 @@
 // file: internal/usermerge/service_test.go
-// version: 1.1.4
 // guid: b17d4c90-3e62-4a85-9d0f-4c8a2e6b7153
-// last-edited: 2026-12-07
 
 package usermerge
 

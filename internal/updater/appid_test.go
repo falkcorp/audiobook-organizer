@@ -1,7 +1,5 @@
 // file: internal/updater/appid_test.go
-// version: 1.1.0
 // guid: e7f9a1b3-4d6c-4e80-8f25-3b4c5d6e7f80
-// last-edited: 2026-11-18
 
 package updater_test
 

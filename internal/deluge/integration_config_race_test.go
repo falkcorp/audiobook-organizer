@@ -1,7 +1,5 @@
 // file: internal/deluge/integration_config_race_test.go
-// version: 1.0.0
 // guid: 7b3e9c52-4d18-4f6a-a0c7-2e91d5b8f364
-// last-edited: 2026-12-03
 
 package deluge
 

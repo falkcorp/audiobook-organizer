@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-10-drm-detection.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 90b35453-76c6-495f-821f-79aa6a9afeac -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-10 — DRM detection (Audible AAX/AAXC) → unplayable-with-reason (abs-sync Phase 4)
 

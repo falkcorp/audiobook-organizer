@@ -1,7 +1,5 @@
 // file: internal/server/handlers/status_users_identity_test.go
-// version: 0.1.0
 // guid: 3e9b6f12-8c47-4d05-a1e3-5f20c7d84b96
-// last-edited: 2026-11-27
 
 package handlers_test
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/tests/test_ci_concurrency.py
-# version: 1.0.0
 # guid: 4971b345-feea-4f48-ab71-e0d0b32f9b37
-# last-edited: 2026-11-28
 
 """ci.yml's concurrency rule, evaluated per event.
 

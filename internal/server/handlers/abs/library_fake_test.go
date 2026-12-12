@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/library_fake_test.go
-// version: 1.27.5
 // guid: 1d4a67f2-0c85-4f39-9b6e-3a71c5d0e824
-// last-edited: 2026-12-12
 
 package abs_test
 

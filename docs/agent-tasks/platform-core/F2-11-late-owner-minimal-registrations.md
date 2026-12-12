@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-11-late-owner-minimal-registrations.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 6c13340d-6da2-494d-bec0-60353aaa03cf -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-11 — Minimal owner registrations of the three late-owner kinds over one-method interim interfaces: `providerhttp.InterimHolds`, `ai.InterimPoll`, `diagnostics.InterimExport`
 

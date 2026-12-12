@@ -1,7 +1,5 @@
 // file: internal/server/wire_catalog_routes.go
-// version: 2.0.0
 // guid: 8f4a2d61-0c7b-4e39-a5d2-6e1b9c3f8a07
-// last-edited: 2026-10-18
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/dedup_triage_head_test.go
-// version: 1.0.0
 // guid: ef814fd6-9750-4102-a02b-716f9a1ec15e
-// last-edited: 2026-12-07
 
 package maintenance
 

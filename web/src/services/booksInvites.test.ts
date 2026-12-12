@@ -1,7 +1,5 @@
 // file: web/src/services/booksInvites.test.ts
-// version: 0.1.0
 // guid: cc81aa84-684c-4f7a-9414-4f2808e58324
-// last-edited: 2026-11-22
 
 // The books invite list and revoke (F4-08 B10sq): the row keeps no link secret, drops empty
 // optional fields, and the revoke goes to the books route by id.

@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_rescan_preserve_test.go
-// version: 1.4.3
 // guid: 65fa9323-39c2-4f89-a480-e74c18c02036
-// last-edited: 2026-11-09
 
 package store
 

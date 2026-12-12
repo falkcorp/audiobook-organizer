@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/credits_mock_shim_test.go
-// version: 1.0.1
 // guid: 3b7d9e12-58a4-4f0c-9c61-2e8a5d704b13
-// last-edited: 2026-11-19
 
 package maintenance
 

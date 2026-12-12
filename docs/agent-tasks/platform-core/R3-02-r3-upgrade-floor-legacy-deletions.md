@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R3-02-r3-upgrade-floor-legacy-deletions.md -->
-<!-- version: 1.1.8 -->
 <!-- guid: c967232d-f699-4787-8455-5badc8f3fca6 -->
-<!-- last-edited: 2026-12-12 -->
 
 # R3-02 — The R3 floor: UpgradeFloor{InstallFirst: <R2 tag>}, books' legacy steps 1..66 and the code only they call, the HEAD-format readers and internal/books/cutover deleted (TestR0OpensR1Store went in F4-08; TestR0RefusesPostFlipStore stays), and together tools/cmd/opsgen, web/src/generated/ops.ts and internal/operations/state
 

@@ -1,7 +1,5 @@
 // file: internal/books/adapters/metadata/adapters.go
-// version: 0.1.0
 // guid: 22f8603e-ab2b-4e24-a253-62da22c40a9c
-// last-edited: 2026-11-20
 
 // Package metadata is books' six metadata adapters for the integrations flip
 // (F7-09 T5): books.audible, books.audnexus, books.google-books,

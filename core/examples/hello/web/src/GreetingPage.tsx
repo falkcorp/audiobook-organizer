@@ -1,7 +1,5 @@
 // file: core/examples/hello/web/src/GreetingPage.tsx
-// version: 0.1.0
 // guid: 2b5d8f73-1e46-4a09-9c27-7a0e3b6d4f18
-// last-edited: 2026-11-20
 
 import { useEffect, useRef, useState } from 'react';
 import { Box, Button, Stack, TextField, Typography } from '@mui/material';

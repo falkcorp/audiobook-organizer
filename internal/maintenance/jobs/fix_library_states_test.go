@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/fix_library_states_test.go
-// version: 2.0.0
 // guid: e2f3a4b5-c6d7-8901-efab-234567890567
-// last-edited: 2026-09-10
 
 // Package jobs_test pins the ABSENCE of the retired `fix-library-states`
 // maintenance job.

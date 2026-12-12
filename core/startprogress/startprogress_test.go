@@ -1,7 +1,5 @@
 // file: core/startprogress/startprogress_test.go
-// version: 1.0.0
 // guid: 1f8c3d0e-6b53-4c6e-a2b1-9a3f5e0d4c21
-// last-edited: 2026-11-22
 
 package startprogress
 

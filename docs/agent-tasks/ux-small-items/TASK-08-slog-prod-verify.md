@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ux-small-items/TASK-08-slog-prod-verify.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4db4a6c0-616f-474d-ae90-b6183458a25f -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-08 — SLOG-PROD-VERIFY: smoke-test the op-ID chain on prod, read-only by default (Lane B write path AskUserQuestion-gated) (#1255) — NOT AGENT WORK
 

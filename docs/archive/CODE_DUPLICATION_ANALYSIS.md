@@ -1,5 +1,4 @@
 <!-- file: docs/CODE_DUPLICATION_ANALYSIS.md -->
-<!-- version: 1.0.0 -->
 
 # Code Duplication Analysis & Refactoring Recommendations
 

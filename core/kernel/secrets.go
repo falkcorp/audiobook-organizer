@@ -1,7 +1,5 @@
 // file: core/kernel/secrets.go
-// version: 1.0.2
 // guid: 77d1e3c5-0f7d-4832-9d4c-79a5db3dd150
-// last-edited: 2026-11-19
 
 package kernel
 

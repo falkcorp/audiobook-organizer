@@ -1,7 +1,5 @@
 // file: core/coretest/crashmatrix/kit_test.go
-// version: 1.0.9
 // guid: 67d91a53-bcd6-4094-acf4-c145ba475897
-// last-edited: 2026-11-19
 
 package crashmatrix
 

@@ -1,7 +1,5 @@
 // file: internal/search/mapping_version_test.go
-// version: 1.0.0
 // guid: 6b1f83d7-4e29-4c05-9a3b-27d6c8e10f45
-// last-edited: 2026-08-13
 
 package search
 

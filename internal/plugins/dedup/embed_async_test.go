@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/embed_async_test.go
-// version: 1.0.2
 // guid: c1d2e3f4-a5b6-7890-cdef-012345678901
-// last-edited: 2026-12-06
 
 // Tests for the dedup.embed-async op retirement.
 //

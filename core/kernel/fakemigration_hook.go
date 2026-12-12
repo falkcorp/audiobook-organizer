@@ -1,7 +1,5 @@
 // file: core/kernel/fakemigration_hook.go
-// version: 1.0.0
 // guid: 3082bc6e-96eb-4f32-a0c1-5312f06af38c
-// last-edited: 2026-11-09
 
 //go:build unitlifecycle
 

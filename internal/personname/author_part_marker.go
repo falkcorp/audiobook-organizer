@@ -1,7 +1,5 @@
 // file: internal/personname/author_part_marker.go
-// version: 1.5.1
 // guid: 3d0f6a52-8b1e-4c77-9a4e-5e61c2f0b9d3
-// last-edited: 2026-12-12
 
 package personname
 

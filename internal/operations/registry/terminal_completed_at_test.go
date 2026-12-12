@@ -1,7 +1,5 @@
 // file: internal/operations/registry/terminal_completed_at_test.go
-// version: 1.3.0
 // guid: 65ef6402-0192-4d0d-ac5a-0314f463137c
-// last-edited: 2026-10-11
 
 package registry_test
 

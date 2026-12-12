@@ -1,7 +1,5 @@
 // file: internal/books/writer/rows.go
-// version: 1.0.2
 // guid: c4e91a73-0b58-4d26-9f3a-71d5e2a86b04
-// last-edited: 2026-11-19
 
 package writer
 

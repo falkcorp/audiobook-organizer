@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-04-scheduler-schedule-parity-harness.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 150263db-02f3-457c-9fd5-39a0970861c8 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-04 — `core/internal/scheduler` written fresh, `core.window.nightly` declared in `core/tasks`, every F2 schedule key and the `core.tasks` config keys, and the schedule-parity harness
 

@@ -1,7 +1,5 @@
 <!-- file: .github/prompts/abs-implementation-completion.prompt.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 6b41f0a8-93de-4c57-8e12-a0d75c3fb914 -->
-<!-- last-edited: 2026-12-12 -->
 
 # Prompt: finish the AudiobookShelf server implementation
 

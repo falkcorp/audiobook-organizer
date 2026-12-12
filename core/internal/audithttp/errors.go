@@ -1,7 +1,5 @@
 // file: core/internal/audithttp/errors.go
-// version: 1.0.1
 // guid: 4cf6fc79-4e74-4c40-b8b8-2ee55a7b9b47
-// last-edited: 2026-12-12
 
 package audithttp
 

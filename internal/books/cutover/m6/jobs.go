@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/jobs.go
-// version: 1.0.2
 // guid: 8f23f612-3a1b-415d-8bc4-11836c3c671e
-// last-edited: 2026-11-19
 
 package m6
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/auth/AuthProvider.tsx
-// version: 0.1.0
 // guid: 793aacc6-6d14-4a75-bc3a-0f5e047c9905
-// last-edited: 2026-11-20
 
 import { isAuthRedirectError } from '@mediacore/api-client';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';

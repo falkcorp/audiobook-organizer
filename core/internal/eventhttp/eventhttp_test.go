@@ -1,7 +1,5 @@
 // file: core/internal/eventhttp/eventhttp_test.go
-// version: 1.0.1
 // guid: 0f4c9a27-83d1-4e5b-b6a2-91c7d3e8f054
-// last-edited: 2026-11-12
 
 package eventhttp
 

@@ -1,7 +1,5 @@
 // file: internal/server/books_t7_deps_test.go
-// version: 0.1.0
 // guid: 2119b7c9-d4c0-4587-88be-03125142a50a
-// last-edited: 2026-12-06
 
 package server
 

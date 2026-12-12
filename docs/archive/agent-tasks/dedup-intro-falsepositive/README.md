@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-intro-falsepositive/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a4b6c8e0-2d4f-4a6b-8c0d-3e5f7a9b1c3d -->
-<!-- last-edited: 2026-06-28 -->
 
 # Workstream C — Kill Audible intro/outro dedup false positives
 

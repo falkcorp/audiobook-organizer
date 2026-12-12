@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/OWNER-03-release-r1-cut-deploy.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: dcd841c3-d463-456c-9860-5243f9a1dc22 -->
-<!-- last-edited: 2026-11-05 -->
 
 # OWNER-03 — Release R1: P12 disk headroom read, cut the R1 production release with its release-note lines, deploy, optional one-day smoke run
 

@@ -1,7 +1,5 @@
 // file: internal/versions/lifecycle.go
-// version: 1.18.4
 // guid: 5a3b4c0d-6e7f-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-11-09
 //
 // Version lifecycle operations (spec 3.1 task 6).
 //

@@ -1,7 +1,5 @@
 // file: internal/undo/junk_author.go
-// version: 1.2.2
 // guid: afd8a648-29e9-471a-aa53-2dbf60224fdf
-// last-edited: 2026-11-09
 
 package undo
 

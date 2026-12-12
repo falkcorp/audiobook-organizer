@@ -1,7 +1,5 @@
 // file: core/integrations/notify/mail/email.go
-// version: 1.2.0
 // guid: a9d25e71-4c08-4b36-8e1f-37f0c6a2d584
-// last-edited: 2026-11-19
 
 package mail
 

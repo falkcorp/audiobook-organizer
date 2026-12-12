@@ -1,7 +1,5 @@
 // file: internal/server/entities_ops.go
-// version: 1.19.2
 // guid: 3f7e2a91-b4c6-4d85-9e13-7a2f10c84d32
-// last-edited: 2026-12-07
 
 // entities_ops registers the UOS-02 OperationDefs for author entity
 // operations: author-merge and resolve-production-author. Production stopped

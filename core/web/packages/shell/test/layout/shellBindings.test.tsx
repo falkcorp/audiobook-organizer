@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/shellBindings.test.tsx
-// version: 0.1.0
 // guid: 8d3e5a71-0c29-4f64-b6a8-e2f9c1d47b05
-// last-edited: 2026-11-21
 
 // The shell's own bindings of the layout frames: the operations bell over the
 // shell store and core's run states, and the user menu over useAuth. Gotham runs,

@@ -1,7 +1,5 @@
 // file: core/kernel/core_topics_test.go
-// version: 0.1.0
 // guid: c41e86d0-5a73-4f2b-b9d8-0e63a1f7c258
-// last-edited: 2026-11-20
 
 package kernel
 

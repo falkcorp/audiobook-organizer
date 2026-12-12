@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/metadata-matching/TASK-03-scoring-settings-ui.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 04bc1077-94ae-472f-bb7a-e677a0eef8c6 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-03 — Settings UI for the new metadata scoring knobs (INIT-3-T1 frontend)
 

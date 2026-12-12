@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g3_paths_test.go
-// version: 1.0.9
 // guid: d41c7b92-6a35-4e08-9f1d-83b5e2a07c64
-// last-edited: 2026-12-07
 
 package maintenance
 

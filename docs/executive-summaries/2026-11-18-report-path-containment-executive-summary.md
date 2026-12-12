@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-18-report-path-containment-executive-summary.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 0b6f2c1e-7a34-4d58-9e21-c5a8d3f40b97 -->
-<!-- last-edited: 2026-11-19 -->
 
 # Maintenance reports can only be written into the report folder
 

@@ -1,7 +1,5 @@
 // file: internal/arch/auth_refresh_guard_test.go
-// version: 0.1.0
 // guid: e8b2f6a4-90d3-4c17-a5e8-3f7d1b46c092
-// last-edited: 2026-11-21
 
 package arch
 

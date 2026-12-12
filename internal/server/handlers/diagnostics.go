@@ -1,7 +1,5 @@
 // file: internal/server/handlers/diagnostics.go
-// version: 1.32.1
 // guid: 14e70c44-73ca-456a-bc67-8dc6ba6e5736
-// last-edited: 2026-12-07
 
 // DiagnosticsHandler hosts the diagnostics HTTP endpoints extracted from the
 // server package: ZIP export start/download, AI batch submit + results, applying

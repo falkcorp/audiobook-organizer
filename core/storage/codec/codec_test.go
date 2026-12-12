@@ -1,7 +1,5 @@
 // file: core/storage/codec/codec_test.go
-// version: 1.0.0
 // guid: 87b982b4-27e1-482a-bc84-b348e2963527
-// last-edited: 2026-11-07
 
 package codec
 

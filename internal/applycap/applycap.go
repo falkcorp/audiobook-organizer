@@ -1,7 +1,5 @@
 // file: internal/applycap/applycap.go
-// version: 1.4.0
 // guid: 4c1e8f2a-9b7d-4e63-a5c0-2f8d6b1e9a37
-// last-edited: 2026-10-19
 //
 // Package applycap is the fail-safe ceiling on how many books one bulk APPLY
 // may touch. It exists because several apply surfaces (metadata review, review

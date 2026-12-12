@@ -1,7 +1,5 @@
 // file: internal/readstatus/readstatus.go
-// version: 3.0.2
 // guid: 6e2f8a1d-4c5b-4f70-a9c7-2d8e0f1b9a57
-// last-edited: 2026-11-09
 //
 // RecomputeUserBookStateLocked derives a UserBookState from the current
 // UserPosition rows for a given (user, book), honoring the

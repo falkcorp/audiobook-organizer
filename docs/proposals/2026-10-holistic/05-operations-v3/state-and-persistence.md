@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/05-operations-v3/state-and-persistence.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 0acb837b-8274-4594-b101-9a6a064ff2dc -->
-<!-- last-edited: 2026-10-30 -->
 
 # Operations v3 — run state machine and persisted state
 

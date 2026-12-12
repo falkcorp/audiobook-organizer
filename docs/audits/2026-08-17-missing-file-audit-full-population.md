@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-17-missing-file-audit-full-population.md -->
-<!-- version: 1.5.0 -->
 <!-- guid: 75babbdd-5bf3-41e9-a8ba-5281df2898f9 -->
-<!-- last-edited: 2026-08-17 -->
 
 # Missing-file audit, full population — and why the approved repair must NOT run
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/optimize.go
-// version: 1.10.7
 // guid: d4e5f6a7-b8c9-0123-4567-890123456789
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/audit/helpers_test.go
-// version: 1.0.0
 // guid: 3b6d2f0e-4a1c-4d7b-9e58-6c0f1a2b7d93
-// last-edited: 2026-11-10
 
 package audit
 

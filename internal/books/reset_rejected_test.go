@@ -1,7 +1,5 @@
 // file: internal/books/reset_rejected_test.go
-// version: 1.0.1
 // guid: 0cc6cf83-979a-477f-804b-19c1bb765953
-// last-edited: 2026-12-12
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/server/abs_session_backfill_test.go
-// version: 1.0.1
 // guid: d1fc921f-b28d-416b-840d-a23c93b17c6c
-// last-edited: 2026-11-09
 
 package server
 

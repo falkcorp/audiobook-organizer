@@ -1,7 +1,5 @@
 // file: core/auth/credential.go
-// version: 1.0.0
 // guid: a945d114-9800-4a9d-8de2-e3962ca06406
-// last-edited: 2026-11-11
 
 package auth
 

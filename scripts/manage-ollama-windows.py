@@ -1,7 +1,5 @@
 # file: scripts/manage-ollama-windows.py
-# version: 1.0.2
 # guid: c4d6e8f0-a2b4-4c6d-8e0f-2a4b6c8d0e2f
-# last-edited: 2026-10-20
 #
 # /// script
 # requires-python = ">=3.11"

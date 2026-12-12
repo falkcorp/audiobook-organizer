@@ -1,7 +1,5 @@
 // file: internal/server/candidate_identifier_reask_test.go
-// version: 1.0.0
 // guid: 1c7e3a95-8d2b-4f60-b4a1-5e9f2c8d6a37
-// last-edited: 2026-11-30
 
 package server
 

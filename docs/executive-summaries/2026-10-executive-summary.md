@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-executive-summary.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 58ff982a-a61e-482f-a7a8-a64578984407 -->
-<!-- last-edited: 2026-10-28 -->
 
 # October 2026 — Monthly Executive Summary
 

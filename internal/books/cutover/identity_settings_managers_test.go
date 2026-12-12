@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_settings_managers_test.go
-// version: 1.0.0
 // guid: 2d6f9a14-8c37-4b50-a1e8-5c0b73d9f426
-// last-edited: 2026-11-28
 
 package cutover
 

@@ -1,7 +1,5 @@
 // file: internal/organizer/organized_copy_credits_test.go
-// version: 1.0.0
 // guid: 9b1e4d62-8a37-4c05-b7f3-1d6a2e8c5f90
-// last-edited: 2026-12-04
 
 package organizer
 

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/reporter_progress_shape_internal_test.go
-// version: 1.1.0
 // guid: 1c83eead-be8d-4ff8-a4e4-b82ead2a022e
-// last-edited: 2026-10-04
 
 package registry
 

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-30-asin-isbn-search-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 9b4e2c71-5d8a-4f36-a1c9-7e3d6b0f2a85 -->
-<!-- last-edited: 2026-11-30 -->
 
 # Books are now also looked up by the catalog numbers in their names
 

@@ -1,7 +1,5 @@
 // file: web/src/components/review/repairs/RepairsGroupedView.tsx
-// version: 1.2.0
 // guid: 1b25c3ed-d0f6-4bba-b8d6-48e102e77e18
-// last-edited: 2026-11-05
 
 /**
  * Grouped by fix: the page's rows grouped by class and reason (the same

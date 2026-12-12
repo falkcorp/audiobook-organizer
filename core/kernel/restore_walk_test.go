@@ -1,7 +1,5 @@
 // file: core/kernel/restore_walk_test.go
-// version: 0.1.0
 // guid: d7b001ed-9b93-4fac-a039-cb92a0341fb7
-// last-edited: 2026-11-21
 
 package kernel
 

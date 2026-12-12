@@ -1,7 +1,5 @@
 // file: core/tasks/writer_test.go
-// version: 1.0.0
 // guid: 8e1b6d34-2f07-4a9c-b5d8-6c3a90e47f12
-// last-edited: 2026-11-19
 
 package tasks_test
 

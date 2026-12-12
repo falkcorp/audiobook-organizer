@@ -1,7 +1,5 @@
 // file: core/auth/oidc/idp_test.go
-// version: 1.0.1
 // guid: da23338d-077f-4650-8c03-f55456b48940
-// last-edited: 2026-11-11
 
 package oidc
 

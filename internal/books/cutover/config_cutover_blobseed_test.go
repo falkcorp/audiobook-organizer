@@ -1,7 +1,5 @@
 // file: internal/books/cutover/config_cutover_blobseed_test.go
-// version: 1.3.0
 // guid: aee11d6f-716a-4548-9d59-27fef2b342e7
-// last-edited: 2026-11-12
 
 package cutover
 

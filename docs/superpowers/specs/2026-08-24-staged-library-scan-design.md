@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/specs/2026-08-24-staged-library-scan-design.md -->
-<!-- version: 5.0.0 -->
 <!-- guid: c7f76dfd-5447-4c73-a9a6-b77f62db8736 -->
-<!-- last-edited: 2026-08-24 -->
 
 # Staged Library Scan — Design
 

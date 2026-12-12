@@ -1,7 +1,5 @@
 # file: docs/proposals/2026-10-holistic/04-operations-census/tools/emit.py.txt
-# version: 1.0.0
 # guid: 16cf830d-c888-43df-98dc-e401fb10832c
-# last-edited: 2026-10-08
 import json,csv,os,sys
 D=os.path.join(os.environ.get('REPO', '.'), 'docs/proposals/2026-10-holistic/04-operations-census')
 rows=[r for r in json.load(open('rows.json')) if r['id']!='maintenance.orphan-row-blocking-probe']

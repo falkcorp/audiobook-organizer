@@ -1,7 +1,5 @@
 // file: core/internal/rbachttp/errors.go
-// version: 1.1.0
 // guid: 69b1d61d-585a-4f6f-b17d-d80d01b620cc
-// last-edited: 2026-11-19
 
 package rbachttp
 

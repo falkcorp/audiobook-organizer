@@ -1,7 +1,5 @@
 // file: internal/nameident/nameident.go
-// version: 1.0.0
 // guid: 5b0e7c3a-91d4-4f2e-a6b8-2d7f1c9e4a60
-// last-edited: 2026-11-30
 
 // Package nameident reads book identifiers (an ASIN, an ISBN) out of the
 // names of a book's files and folder. What it finds is EVIDENCE, not the

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-30-pebble-store-split.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: cf0a92e5-002a-41d8-84d2-4150c3eae799 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-30 — Split `pebble_store.go` into per-domain files (consultancy SYS-5)
 

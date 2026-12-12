@@ -1,7 +1,5 @@
 // file: internal/server/handlers/system/config_handler.go
-// version: 1.3.0
 // guid: 5b8e1c63-2f47-4d90-a6c1-7e3d09b4f825
-// last-edited: 2026-11-19
 
 package system
 

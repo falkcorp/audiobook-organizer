@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/grammar_test.go
-// version: 2.1.0
 // guid: 7ebf2f9c-4978-464b-9c4c-c768027dd6ce
-// last-edited: 2026-11-17
 
 package seriesdenumber
 

@@ -1,7 +1,5 @@
 // file: internal/versionprimary/incumbent.go
-// version: 1.1.1
 // guid: a10a4338-0d70-498e-aa2f-5f8db63bf26d
-// last-edited: 2026-11-09
 
 package versionprimary
 

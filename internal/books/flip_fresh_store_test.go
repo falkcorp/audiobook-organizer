@@ -1,7 +1,5 @@
 // file: internal/books/flip_fresh_store_test.go
-// version: 0.1.0
 // guid: b37d8afc-3f17-470e-aaad-eb39c4bbef9f
-// last-edited: 2026-11-21
 
 package books
 

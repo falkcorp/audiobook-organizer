@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/intro_transcribe_journal_test.go
-// version: 1.3.2
 // guid: 0b42d884-b844-4201-ba60-046bfb995928
-// last-edited: 2026-12-07
 
 package maintenance
 

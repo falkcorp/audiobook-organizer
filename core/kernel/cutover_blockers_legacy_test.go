@@ -1,7 +1,5 @@
 // file: core/kernel/cutover_blockers_legacy_test.go
-// version: 1.0.0
 // guid: 940460f7-b264-498b-980d-2699cfcb0d04
-// last-edited: 2026-11-28
 
 package kernel
 

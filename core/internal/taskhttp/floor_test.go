@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/floor_test.go
-// version: 1.0.0
 // guid: 2d8b5e19-7f46-4a3c-9b02-6e1d4c8f3a75
-// last-edited: 2026-12-06
 
 package taskhttp
 

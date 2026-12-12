@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_filesig_unix_test.go
-// version: 1.0.1
 // guid: 8e3c6a19-2f7b-4d05-b9a4-1c6e8f3d7a52
-// last-edited: 2026-10-21
 
 //go:build linux || darwin
 

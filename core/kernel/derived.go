@@ -1,7 +1,5 @@
 // file: core/kernel/derived.go
-// version: 0.1.0
 // guid: 8f2a6d41-3c97-4b15-a0e8-d5b7c19e4f62
-// last-edited: 2026-11-28
 
 package kernel
 

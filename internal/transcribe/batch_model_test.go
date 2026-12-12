@@ -1,7 +1,5 @@
 // file: internal/transcribe/batch_model_test.go
-// version: 1.0.1
 // guid: a47c0e92-6d18-4f35-b2a9-5e1f83d7c046
-// last-edited: 2026-11-17
 
 package transcribe
 

@@ -1,7 +1,5 @@
 <!-- file: docs/process/status-reports.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3cbd8de8-4d8e-442d-958e-fc04662bc325 -->
-<!-- last-edited: 2026-07-17 -->
 
 # Status Report Convention
 

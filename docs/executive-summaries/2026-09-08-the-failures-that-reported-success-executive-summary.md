@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-08-the-failures-that-reported-success-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7e2b48d1-05fc-4a93-b6e0-3c81df97a624 -->
-<!-- last-edited: 2026-09-08 -->
 
 # The failures that reported success
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/ci/run_production_shaped_store_r2.sh
-# version: 0.2.0
 # guid: 4f9a1d63-8e27-4b05-a6c8-2d7e50b3f19a
-# last-edited: 2026-12-07
 #
 # The body of the `production-shaped-store-r2` job, shared by extraction-gates.yml
 # (on the same triggers as production-shaped-store) and nightly.yml (every night)

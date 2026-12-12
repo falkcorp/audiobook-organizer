@@ -1,7 +1,5 @@
 # file: scripts/tests/test_export_offhost.py
-# version: 0.1.0
 # guid: 7d2c9e41-5b83-4f06-a1d7-3e8b6c0f2a95
-# last-edited: 2026-11-22
 
 """Unit tests for scripts/export_offhost.py, the Mac side of `make export-keyring`
 and `make export-install-secrets`. The end-to-end runs (the real recipe, the

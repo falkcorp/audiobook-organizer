@@ -1,5 +1,4 @@
 // file: web/src/components/audiobooks/BulkRatingDialog.tsx
-// version: 1.0.2
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
 
 import React, { useState } from 'react';

@@ -1,7 +1,5 @@
 // file: web/src/stores/useOperationsStore.labels.test.ts
-// version: 1.0.1
 // guid: 6a1f3d82-c4e9-4b07-95a2-7e08d1b3f56c
-// last-edited: 2026-11-21
 
 // The toast text startPolling and beginOptimistic build from an operation's type comes
 // from the def-id label table the bell uses (operationDisplayName), not from a copy of

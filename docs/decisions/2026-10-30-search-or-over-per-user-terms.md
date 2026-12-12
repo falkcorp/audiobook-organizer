@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-search-or-over-per-user-terms.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 932e5775-5fc6-4cea-881e-77138eb9ab56 -->
-<!-- last-edited: 2026-10-30 -->
 
 # OR and grouped NOT over per-user terms
 

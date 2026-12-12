@@ -1,7 +1,5 @@
 // file: internal/undo/current.go
-// version: 1.2.3
 // guid: 2e7b4c19-8d3a-4f60-9b15-c6a0e8d2f473
-// last-edited: 2026-11-09
 
 package undo
 

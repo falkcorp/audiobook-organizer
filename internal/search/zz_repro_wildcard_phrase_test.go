@@ -1,7 +1,5 @@
 // file: internal/search/zz_repro_wildcard_phrase_test.go
-// version: 1.2.1
 // guid: 8c4d1f06-2b93-4a57-91e8-73f5a0c6d284
-// last-edited: 2026-10-26
 
 package search
 

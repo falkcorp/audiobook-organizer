@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/auth/LoginPage.tsx
-// version: 0.1.0
 // guid: 2615b290-2719-45a9-b6a0-ebb68fb9dc4a
-// last-edited: 2026-11-20
 
 import { DataState } from '@mediacore/ui-kit';
 import { Alert, Button, Checkbox, FormControlLabel, Stack, TextField } from '@mui/material';

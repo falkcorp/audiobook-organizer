@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/regroup.ts
-// version: 1.0.0
 // guid: 8e05b71c-3f62-4a08-9d54-1c7f2b6a0e39
-// last-edited: 2026-08-20
 
 import type { LaneDescriptor } from './types';
 

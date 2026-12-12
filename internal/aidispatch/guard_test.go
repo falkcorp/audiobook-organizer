@@ -1,7 +1,5 @@
 // file: internal/aidispatch/guard_test.go
-// version: 1.1.4
 // guid: 978462ae-b706-482d-b878-4b12387747d8
-// last-edited: 2026-12-12
 
 package aidispatch
 

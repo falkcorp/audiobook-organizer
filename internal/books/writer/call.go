@@ -1,7 +1,5 @@
 // file: internal/books/writer/call.go
-// version: 0.1.0
 // guid: 0c6a4e81-5f23-4d97-b8a0-3e71d9c2f564
-// last-edited: 2026-11-22
 
 package writer
 

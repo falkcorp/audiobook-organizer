@@ -1,7 +1,5 @@
 // file: internal/audioutil/chapters.go
-// version: 1.0.0
 // guid: 69dd107e-d06d-429a-9a3b-3c85551edf7e
-// last-edited: 2026-07-29
 
 package audioutil
 

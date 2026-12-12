@@ -1,7 +1,5 @@
 // file: internal/organizer/stamp_library_state_test.go
-// version: 1.2.2
 // guid: 6d2b8f04-3a71-4e59-b8c2-1f7a09e4d35c
-// last-edited: 2026-11-09
 
 package organizer
 

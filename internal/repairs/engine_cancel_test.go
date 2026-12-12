@@ -1,7 +1,5 @@
 // file: internal/repairs/engine_cancel_test.go
-// version: 1.2.5
 // guid: e2567da4-edf5-4121-ae72-9a5d4d295154
-// last-edited: 2026-12-07
 
 package repairs
 

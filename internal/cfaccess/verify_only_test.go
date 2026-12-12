@@ -1,7 +1,5 @@
 // file: internal/cfaccess/verify_only_test.go
-// version: 1.0.0
 // guid: 5c248abd-9ec8-48a8-8b13-a1231ba45a7f
-// last-edited: 2026-11-28
 
 package cfaccess
 

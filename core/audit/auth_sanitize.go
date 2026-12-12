@@ -1,7 +1,5 @@
 // file: core/audit/auth_sanitize.go
-// version: 1.0.1
 // guid: 5d7ab1b1-eb09-4602-8324-5a3f06413949
-// last-edited: 2026-11-10
 
 package audit
 

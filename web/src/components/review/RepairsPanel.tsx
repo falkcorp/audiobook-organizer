@@ -1,7 +1,5 @@
 // file: web/src/components/review/RepairsPanel.tsx
-// version: 1.40.0
 // guid: 9c4f1a73-2e58-4b06-a9d1-6e3b8c7f0d52
-// last-edited: 2026-11-19
 
 /**
  * The repairs lane's surface: a rail of fixers and the selected fixer's trial.

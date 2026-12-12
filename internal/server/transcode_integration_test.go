@@ -1,7 +1,5 @@
 // file: internal/server/transcode_integration_test.go
-// version: 1.1.2
 // guid: cc5127fa-27ba-490a-b347-bbac0a472878
-// last-edited: 2026-12-12
 
 //go:build integration
 

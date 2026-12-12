@@ -1,7 +1,5 @@
 <!-- file: docs/archive/2026-07-11-remaining-work-execution.md -->
-<!-- version: 1.0.3 -->
 <!-- guid: 8877ac6a-c413-408f-b4b3-fd48a6ece32a -->
-<!-- last-edited: 2026-09-12 -->
 
 # Status — Remaining-Work Execution Wave (2026-07-10 – 2026-07-11)
 

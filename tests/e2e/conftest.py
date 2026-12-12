@@ -1,5 +1,4 @@
 # file: tests/e2e/conftest.py
-# version: 1.0.2
 # guid: 3f2e1d4c-5b6a-7c8d-9e0f-1a2b3c4d5e6f
 
 import os

@@ -1,7 +1,5 @@
 // file: internal/reconcile/reconcile_hash_test.go
-// version: 1.1.0
 // guid: 5a9c2e74-8b13-4d6f-9027-1e4c8a35d9b2
-// last-edited: 2026-10-14
 
 package reconcile
 

@@ -1,7 +1,5 @@
 // file: core/kernel/identity_health_unix_test.go
-// version: 0.1.0
 // guid: 7e3c9a15-8b42-4d60-b5f1-0a6d2e94c837
-// last-edited: 2026-11-21
 
 //go:build unix
 

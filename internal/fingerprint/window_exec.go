@@ -1,7 +1,5 @@
 // file: internal/fingerprint/window_exec.go
-// version: 1.2.1
 // guid: 06d35c35-707c-4690-9bdb-eb99cb5f2002
-// last-edited: 2026-10-03
 
 package fingerprint
 

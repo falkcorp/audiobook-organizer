@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-dedup-candidates-author-name.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3e9b5733-5fe2-4426-9fdb-42f08f9249d7 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Dedup candidate endpoints send author_name
 

@@ -1,7 +1,5 @@
 // file: internal/cfaccess/owner_guard_test.go
-// version: 1.0.0
 // guid: ae1a808d-30fe-4c2f-ab52-e016ba38611b
-// last-edited: 2026-11-11
 
 package cfaccess
 

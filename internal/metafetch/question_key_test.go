@@ -1,7 +1,5 @@
 // file: internal/metafetch/question_key_test.go
-// version: 1.2.1
 // guid: 8c41f0d7-2a6e-4b93-b5d8-61e7a9c3f2b4
-// last-edited: 2026-12-12
 
 package metafetch
 

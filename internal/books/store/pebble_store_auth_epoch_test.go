@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_auth_epoch_test.go
-// version: 1.3.2
 // guid: da259f0d-609e-4d78-8f4f-d1d0071a7291
-// last-edited: 2026-11-09
 
 package store
 

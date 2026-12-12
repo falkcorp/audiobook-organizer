@@ -1,7 +1,5 @@
 // file: internal/audiobooks/filter_per_user_values_test.go
-// version: 1.1.3
 // guid: 2d8f4a67-b1c3-4e90-85a6-7c0e3d9f1b52
-// last-edited: 2026-11-09
 
 package audiobooks
 

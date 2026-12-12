@@ -1,7 +1,5 @@
 // file: core/archtest/releaseholds_native.go
-// version: 0.1.0
 // guid: 5c7e1a93-d204-4b68-9f3a-86e0b2c1d475
-// last-edited: 2026-11-28
 
 package archtest
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/pcache_stats.go
-// version: 1.0.1
 // guid: c53d70fc-2f66-45db-9cd2-239e74f3580d
-// last-edited: 2026-11-09
 
 package handlers
 

@@ -1,7 +1,5 @@
 // file: web/src/services/api.openlibraryEnvelope.test.ts
-// version: 1.0.0
 // guid: 5d1e8a37-2c4b-4f90-9e6a-0b7c3f2d81a4
-// last-edited: 2026-12-06
 
 // The Open Library handlers answer inside the {data: …} envelope. Until
 // 2026-12-06 the client returned the raw body, so the settings panel read

@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/lsh_index_build.go
-// version: 1.7.2
 // guid: e61b955e-93bf-4ea6-bb1f-7acd30491fdb
-// last-edited: 2026-12-07
 
 package dedup
 

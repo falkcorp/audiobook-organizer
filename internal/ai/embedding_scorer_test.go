@@ -1,7 +1,5 @@
 // file: internal/ai/embedding_scorer_test.go
-// version: 2.1.2
 // guid: 9c3e5b17-6f8a-4d2e-b091-5a7c8d4e2f6a
-// last-edited: 2026-11-09
 
 package ai
 

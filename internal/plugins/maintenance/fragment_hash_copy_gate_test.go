@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_hash_copy_gate_test.go
-// version: 1.1.2
 // guid: 3e8b1c47-9a52-4d06-8f73-c5d2a9e04b16
-// last-edited: 2026-11-09
 
 package maintenance
 

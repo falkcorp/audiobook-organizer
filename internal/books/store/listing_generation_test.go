@@ -1,7 +1,5 @@
 // file: internal/books/store/listing_generation_test.go
-// version: 1.1.0
 // guid: 8d41c6a7-52fb-4e0a-a3d9-7b6e1f90c284
-// last-edited: 2026-12-04
 
 package store
 

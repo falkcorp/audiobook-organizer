@@ -1,7 +1,5 @@
 <!-- file: deploy/grafana/TRACING-RUNBOOK.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: 327a1efc-1be7-4428-b607-07958c03abb6 -->
-<!-- last-edited: 2026-10-03 -->
 
 # Tracing runbook: Grafana Tempo next to the Loki + Alloy stack
 

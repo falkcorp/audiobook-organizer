@@ -1,7 +1,5 @@
 // file: internal/usermerge/journal_summary_test.go
-// version: 0.1.0
 // guid: 3f0526db-44bb-40cc-83c9-a7c126af2007
-// last-edited: 2026-11-22
 
 package usermerge
 

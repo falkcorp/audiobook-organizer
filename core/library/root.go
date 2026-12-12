@@ -1,7 +1,5 @@
 // file: core/library/root.go
-// version: 1.0.1
 // guid: d4890dba-7685-4e14-8535-91e4d166edd9
-// last-edited: 2026-11-11
 
 package library
 

@@ -1,7 +1,5 @@
 // file: internal/server/middleware/abs_caller_key_test.go
-// version: 1.0.2
 // guid: 8b3e1d47-2c95-4f60-a7d8-5e9c0b1f6a23
-// last-edited: 2026-11-11
 
 package middleware
 

@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/02-filter-identification-pipeline/D-review-filtering-memory.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 2e7b4c19-8d5a-4f63-a1e0-6c9d3b7f2a58 -->
-<!-- last-edited: 2026-10-09 -->
 
 # D36: Review filtering, browser memory and server-side queries
 

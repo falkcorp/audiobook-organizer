@@ -1,7 +1,5 @@
 // file: web/src/components/ChangeLog.test.tsx
-// version: 1.3.1
 // guid: 6e2f1a4c-9b3d-4e7a-8c1f-5d2b6a9e0f3c
-// last-edited: 2026-12-12
 
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

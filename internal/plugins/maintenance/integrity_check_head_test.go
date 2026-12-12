@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/integrity_check_head_test.go
-// version: 1.0.0
 // guid: caad8633-4809-4d12-940f-9874b6f06bbc
-// last-edited: 2026-12-07
 
 package maintenance
 

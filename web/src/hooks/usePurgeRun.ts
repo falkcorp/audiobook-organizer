@@ -1,7 +1,5 @@
 // file: web/src/hooks/usePurgeRun.ts
-// version: 1.0.0
 // guid: c41e7a92-5b08-4d3f-9a6e-2f8d0b7c1e35
-// last-edited: 2026-10-26
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../services/api';

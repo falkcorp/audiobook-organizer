@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/scan_composer_tags_store_test.go
-// version: 1.0.1
 // guid: e2e71f78-ac3c-49ec-92c1-d078851eff2d
-// last-edited: 2026-12-12
 
 package jobs_test
 

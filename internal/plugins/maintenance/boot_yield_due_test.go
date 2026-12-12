@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/boot_yield_due_test.go
-// version: 1.0.0
 // guid: 2c9d5e17-8a40-4b63-b1f7-6e03a4d8c925
-// last-edited: 2026-11-15
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/batch/action_grants_test.go
-// version: 1.0.1
 // guid: 7b0c5f3e-91a4-4d2b-8c6e-2f1a9d4e5b73
-// last-edited: 2026-10-26
 
 package batch
 

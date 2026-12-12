@@ -1,7 +1,5 @@
 // file: internal/books/store/standalone_swap_test.go
-// version: 1.0.3
 // guid: 96b69961-40ee-480a-8fb1-be5e87dbe976
-// last-edited: 2026-12-12
 
 package store
 

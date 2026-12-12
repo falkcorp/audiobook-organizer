@@ -1,7 +1,5 @@
 // file: core/httpapi/bind.go
-// version: 1.0.3
 // guid: 9ce63bfe-21b4-463d-ac55-8db492ac4b2c
-// last-edited: 2026-11-07
 
 package httpapi
 

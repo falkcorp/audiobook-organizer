@@ -1,7 +1,5 @@
 // file: core/auth/bootstrap_limit.go
-// version: 1.0.0
 // guid: 9a3c550c-d848-4f99-b68b-ba0675acdf12
-// last-edited: 2026-11-10
 
 package auth
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/activity_partial_test.go
-// version: 1.1.1
 // guid: 768e4939-c876-45fc-9357-b2d6303dfa42
-// last-edited: 2026-11-09
 
 package handlers_test
 

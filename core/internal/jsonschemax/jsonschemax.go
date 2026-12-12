@@ -1,7 +1,5 @@
 // file: core/internal/jsonschemax/jsonschemax.go
-// version: 1.0.1
 // guid: 6bd61d18-b410-4f45-9106-70a9efcae5a3
-// last-edited: 2026-11-10
 
 // Package jsonschemax is core's one JSON Schema reflector (05-config §1.10.2):
 // a thin wrapper over github.com/google/jsonschema-go that adds the tag pass

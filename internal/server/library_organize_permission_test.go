@@ -1,7 +1,5 @@
 // file: internal/server/library_organize_permission_test.go
-// version: 1.0.0
 // guid: 7e41c5a2-93d0-4b8e-a6f7-0c2d58b1e394
-// last-edited: 2026-12-03
 
 package server
 

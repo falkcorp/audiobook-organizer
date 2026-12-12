@@ -1,7 +1,5 @@
 // file: web/src/components/library/LibrarySoftDeletedSection.tsx
-// version: 1.4.1
 // guid: 26804E8D-51BA-462C-9BBE-45ED69E17B9F
-// last-edited: 2026-10-28
 
 import { useState } from 'react';
 import {

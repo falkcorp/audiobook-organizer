@@ -1,7 +1,5 @@
 // file: internal/config/protected_paths_boundary_test.go
-// version: 1.0.0
 // guid: 9b3f2a61-d4c8-47e0-a519-6e2d8c0b7f34
-// last-edited: 2026-09-12
 
 package config
 

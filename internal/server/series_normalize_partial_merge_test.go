@@ -1,7 +1,5 @@
 // file: internal/server/series_normalize_partial_merge_test.go
-// version: 1.0.1
 // guid: b17e5c40-92d3-4a68-8f01-6c4d7a3e2b95
-// last-edited: 2026-11-17
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/auth/lifecycle_test.go
-// version: 0.1.0
 // guid: 8a6c1e47-2d03-4b95-9f7e-c15d0a38e264
-// last-edited: 2026-11-22
 
 package auth_test
 

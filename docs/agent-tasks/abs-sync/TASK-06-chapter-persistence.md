@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-06-chapter-persistence.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3f556180-72f6-4cb5-8a23-9a255e6673d7 -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-06 — Persisted `Chapter` type + Pebble keyspace + store methods (abs-sync Phase 4)
 

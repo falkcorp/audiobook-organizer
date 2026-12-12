@@ -1,7 +1,5 @@
 // file: internal/reconcile/apply_file_rows_followup_test.go
-// version: 1.1.0
 // guid: 5b0e7c3a-91d4-4f62-a8c7-3e1d6b9f0a24
-// last-edited: 2026-11-19
 
 package reconcile
 

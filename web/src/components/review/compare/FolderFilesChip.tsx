@@ -1,7 +1,5 @@
 // file: web/src/components/review/compare/FolderFilesChip.tsx
-// version: 1.3.0
 // guid: 4a1c8e92-6d35-4b70-9f28-1e7a5c3d2b69
-// last-edited: 2026-10-10
 
 // FolderFilesChip shows a small "Files" chip on a dedup candidate card. Clicking
 // it opens a popover that lazily fetches the book's file list (getBookFiles) and

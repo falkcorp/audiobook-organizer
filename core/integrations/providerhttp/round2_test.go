@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/round2_test.go
-// version: 1.0.0
 // guid: 47bd634f-44b8-41a2-a318-a75606c71e2f
-// last-edited: 2026-11-11
 
 package providerhttp_test
 

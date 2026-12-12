@@ -1,7 +1,5 @@
 // file: core/library/metrics_test.go
-// version: 1.1.0
 // guid: fa77b784-221e-4881-bda2-c8d0709a3569
-// last-edited: 2026-11-11
 
 package library
 

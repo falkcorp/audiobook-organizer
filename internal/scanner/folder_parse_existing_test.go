@@ -1,7 +1,5 @@
 // file: internal/scanner/folder_parse_existing_test.go
-// version: 1.2.3
 // guid: dc6ba60e-80dc-4e3a-97c9-2b0fcadcf86c
-// last-edited: 2026-12-12
 
 package scanner
 

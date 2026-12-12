@@ -1,7 +1,5 @@
 // file: core/library/boundedcall.go
-// version: 1.1.1
 // guid: 2593968b-b7d3-4939-9ff5-351fd51fbf7b
-// last-edited: 2026-11-07
 
 // This file: Call runs a call that cannot be interrupted (a blocking
 // syscall on a stuck mount, a WASM tag parser) with a time bound, abandoning

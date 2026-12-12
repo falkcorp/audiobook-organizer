@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations_v2_file_move_test.go
-// version: 1.0.0
 // guid: 0b6f3a92-d814-4c57-a3e0-7f19c85b2d46
-// last-edited: 2026-12-04
 
 // The generic v2 start routes judge a start of the write-back ops against what
 // its params ask for. The ops declare library.edit_metadata only; moving or

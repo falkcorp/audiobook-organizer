@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-08-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8b5837bb-9743-41d0-b054-66fb7e84f636 -->
-<!-- last-edited: 2026-09-12 -->
 
 # August 2026 — Monthly Executive Summary
 

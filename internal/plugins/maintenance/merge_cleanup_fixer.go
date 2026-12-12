@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/merge_cleanup_fixer.go
-// version: 1.7.4
 // guid: 0e4c7d58-a1b3-4f26-8c19-6d5a3e7f9b02
-// last-edited: 2026-12-07
 
 package maintenance
 

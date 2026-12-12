@@ -1,7 +1,5 @@
 # file: .github/workflows/hard-burndown.yml
-# version: 1.2.3
 # guid: 5354d3d2-6721-49eb-a4e3-3a8d1befe764
-# last-edited: 2026-11-18
 name: Hard burndown (failed-batch retry)
 
 

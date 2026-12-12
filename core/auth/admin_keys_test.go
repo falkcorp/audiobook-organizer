@@ -1,7 +1,5 @@
 // file: core/auth/admin_keys_test.go
-// version: 0.1.0
 // guid: 6c4f2a83-9e17-4b5d-8f02-3a7d1e6b95c8
-// last-edited: 2026-11-22
 
 package auth_test
 

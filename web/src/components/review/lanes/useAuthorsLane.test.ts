@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useAuthorsLane.test.ts
-// version: 1.3.1
 // guid: a5d29e61-7c04-4b8f-93e2-1f6a80c4b573
-// last-edited: 2026-11-04
 
 /**
  * Tests for the Authors lane's data layer.

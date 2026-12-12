@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_result_bridge_test.go
-// version: 1.3.0
 // guid: 412f096a-5425-4739-b76e-41cc5089d2d4
-// last-edited: 2026-09-19
 
 package server
 

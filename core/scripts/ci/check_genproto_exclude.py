@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/check_genproto_exclude.py
-# version: 1.0.0
 # guid: 48375226-bc0f-48cc-a72d-c365f2e7c9e9
-# last-edited: 2026-11-05
 """The genproto exclude check, core mode (03 §3.2 item 1; make -C core exclude-check).
 
 cockroachdb/errors v1.14.0 (the latest release) still requires the monolithic

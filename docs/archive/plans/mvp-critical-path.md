@@ -1,7 +1,5 @@
 <!-- file: docs/plans/mvp-critical-path.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: b1c2d3e4-f5a6-7b8c-9d0e-1f2a3b4c5d6e -->
-<!-- last-edited: 2026-01-31 -->
 
 # MVP Critical Path
 

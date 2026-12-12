@@ -1,7 +1,5 @@
 // file: core/auth/sessions.go
-// version: 1.3.1
 // guid: 587ac104-093e-402c-80f7-30ea7e13591d
-// last-edited: 2026-12-12
 
 package auth
 

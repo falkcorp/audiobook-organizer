@@ -1,7 +1,5 @@
 // file: internal/books/backup_flip.go
-// version: 1.0.0
 // guid: 28d23db5-bde6-47c0-bb6d-8dae20c4beb9
-// last-edited: 2026-12-08
 
 package books
 

@@ -1,7 +1,5 @@
 // file: core/ui/leaf.go
-// version: 1.0.1
 // guid: b1325c94-e130-487d-a1a1-f928cc9aba2a
-// last-edited: 2026-12-12
 
 // Package ui is the Go side of core's UI shell (07 §7.6): the embedded
 // bundle (Bundle, FromFS), the SPA handler with its CSP policy (Handler) and

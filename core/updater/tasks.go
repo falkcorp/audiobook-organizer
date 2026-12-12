@@ -1,7 +1,5 @@
 // file: core/updater/tasks.go
-// version: 1.0.1
 // guid: 8a3c6e21-d594-4f07-b2e8-1f90a7c35d46
-// last-edited: 2026-11-18
 
 package updater
 

@@ -1,7 +1,5 @@
 // file: core/internal/executor/module_client_test.go
-// version: 1.0.3
 // guid: 3f8a2d61-95b7-4e0c-a4d3-6c1e7b905a28
-// last-edited: 2026-12-07
 
 package executor
 

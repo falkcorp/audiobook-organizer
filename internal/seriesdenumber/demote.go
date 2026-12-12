@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/demote.go
-// version: 3.0.0
 // guid: 609bfb39-82de-4bb5-b398-b84db96913fa
-// last-edited: 2026-11-17
 
 // Package seriesdenumber holds the pure decisions behind the
 // maintenance.series-denumber op: which de-numbering plans may be applied

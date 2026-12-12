@@ -1,7 +1,5 @@
 // file: internal/books/store/metadata_field_locks.go
-// version: 1.6.2
 // guid: 0d1a2cd0-a75c-4990-bb1f-bac01864e50c
-// last-edited: 2026-11-09
 
 package store
 

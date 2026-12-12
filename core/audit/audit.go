@@ -1,7 +1,5 @@
 // file: core/audit/audit.go
-// version: 1.0.1
 // guid: 868e4187-08f4-4ee4-8747-ba40f7c9e404
-// last-edited: 2026-11-10
 
 // Package audit is core's audit log (05-rbac §3.5, §7; G13): who did what to
 // which entity, with what outcome. Synchronous records (Record, RecordIn)

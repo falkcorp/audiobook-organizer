@@ -1,7 +1,5 @@
 <!-- file: testdata/abs-fixtures/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0e7d3b96-5a28-4c14-8f7b-91c6a04e2d53 -->
-<!-- last-edited: 2026-07-29 -->
 
 # ABS Golden Fixtures
 

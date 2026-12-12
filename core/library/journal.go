@@ -1,7 +1,5 @@
 // file: core/library/journal.go
-// version: 1.3.0
 // guid: 643a2716-2f53-438c-aa2c-943654d74242
-// last-edited: 2026-11-12
 
 package library
 

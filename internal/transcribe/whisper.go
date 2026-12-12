@@ -1,7 +1,5 @@
 // file: internal/transcribe/whisper.go
-// version: 2.0.0
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-03
 
 // Package transcribe extracts and transcribes the opening seconds of an audio
 // file.

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ux-small-items/TASK-07-slog-w13-sweep.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5628dca6-e82f-4aff-a03c-04b9a04feed0 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-07 — SLOG-W13: wire op-context raw slog calls to logging.* (#1254) — /parallel-sweep
 

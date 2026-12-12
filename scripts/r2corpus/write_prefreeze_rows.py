@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/write_prefreeze_rows.py
-# version: 1.1.0
 # guid: 5e8b2d14-9a7c-4f03-b6e1-2c4d8f0a7b39
-# last-edited: 2026-11-10
 """Write a few rows into a corpus copy with the pre-freeze release's binary (F2-15).
 
 Design rule 10 of F2-15: production upgrades to R2 from a store the pre-freeze

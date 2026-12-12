@@ -1,7 +1,5 @@
 // file: internal/server/handlers/collections.go
-// version: 2.1.8
 // guid: 3e81c47a-95d2-4b06-a1f8-6c025d9b7413
-// last-edited: 2026-11-09
 
 package handlers
 

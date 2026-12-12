@@ -1,7 +1,5 @@
 // file: core/integrations/ai/openai/wire_errors_test.go
-// version: 1.0.0
 // guid: b4e81f60-3a97-4d25-8c1e-7f02a5d9c643
-// last-edited: 2026-11-12
 
 package openai
 

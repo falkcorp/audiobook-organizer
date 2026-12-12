@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/db_census_exact_head_test.go
-// version: 1.0.0
 // guid: d36428bf-3b09-4ed9-85c8-8e14e28a65a5
-// last-edited: 2026-12-07
 
 package maintenance
 

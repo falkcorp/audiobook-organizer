@@ -1,7 +1,5 @@
 // file: core/kernel/index_rebuild_log.go
-// version: 0.1.0
 // guid: 6e0b2a97-4d13-4c58-b8f4-1c9a7d5e3f20
-// last-edited: 2026-11-28
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/server/owner_rejected_rerank.go
-// version: 1.1.2
 // guid: f8c8e21e-cb61-4f38-900e-80bbda768cca
-// last-edited: 2026-11-09
 
 package server
 

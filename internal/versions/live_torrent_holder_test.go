@@ -1,7 +1,5 @@
 // file: internal/versions/live_torrent_holder_test.go
-// version: 1.0.1
 // guid: 98d6eb3e-9cc5-4ca2-8c9e-b947eb184761
-// last-edited: 2026-11-09
 
 package versions
 

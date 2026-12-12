@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/purge_legacy_fp_test.go
-// version: 1.4.3
 // guid: 9e4b7f3a-2c1d-4e8b-b6a5-0d7c9e2f5b8a
-// last-edited: 2026-12-06
 
 // Table-driven tests for the dedup.purge-legacy-fp-candidates op (T015).
 //

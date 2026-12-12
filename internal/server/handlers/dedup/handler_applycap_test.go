@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/handler_applycap_test.go
-// version: 1.3.2
 // guid: 7a4f1d92-3c6e-4b58-8e07-d5b2a9c1f684
-// last-edited: 2026-12-12
 
 package deduphandler_test
 

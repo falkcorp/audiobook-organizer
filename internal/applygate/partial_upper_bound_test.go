@@ -1,7 +1,5 @@
 // file: internal/applygate/partial_upper_bound_test.go
-// version: 1.1.4
 // guid: 8b4e1d27-5c93-4a60-b7f2-0d6a9e3c1f58
-// last-edited: 2026-11-09
 
 package applygate
 

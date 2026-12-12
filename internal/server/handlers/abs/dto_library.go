@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/dto_library.go
-// version: 1.3.0
 // guid: c471e9a0-5b83-4d16-92fe-08a7c35d1b6e
-// last-edited: 2026-09-19
 
 package abs
 

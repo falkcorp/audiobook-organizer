@@ -1,7 +1,5 @@
 // file: internal/transcribe/path_test.go
-// version: 1.4.1
 // guid: 4d8b0e62-91c7-4a35-b6f0-3e5a7c21d984
-// last-edited: 2026-12-12
 
 package transcribe
 

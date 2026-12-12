@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/activity/TASK-333-isbatchable-s-tier-gate-silently-routes-only-tie.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 88ddf15e-a84e-478e-846c-9adfeef798bb -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-333 — isBatchable's Tier gate silently routes only tier=debug high-volume entries through the batcher; a caller that emits the same Type at tier=change (e.g. after the writer.go tier-upgrade rule for warn/error) falls back to one full ActivityEntry per line instead of being coalesced (DA-04)
 

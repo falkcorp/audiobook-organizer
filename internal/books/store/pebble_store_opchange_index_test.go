@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_opchange_index_test.go
-// version: 1.8.6
 // guid: 9e202853-2ab3-4f8f-b567-6c435e5bebb3
-// last-edited: 2026-11-12
 
 package store
 

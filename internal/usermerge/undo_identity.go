@@ -1,7 +1,5 @@
 // file: internal/usermerge/undo_identity.go
-// version: 0.1.0
 // guid: 3c8f1a65-b2d4-4e97-9a0c-7d5e6f184b23
-// last-edited: 2026-11-22
 
 package usermerge
 

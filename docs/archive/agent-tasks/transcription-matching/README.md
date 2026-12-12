@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/transcription-matching/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2d4f6a80-1b3c-4e5f-9a0b-7c8d9e0f1a2b -->
-<!-- last-edited: 2026-06-28 -->
 
 # Workstream B — Wire transcription into matching (TOP PRIORITY)
 

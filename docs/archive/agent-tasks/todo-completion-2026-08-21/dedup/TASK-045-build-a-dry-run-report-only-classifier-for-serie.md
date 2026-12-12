@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/dedup/TASK-045-build-a-dry-run-report-only-classifier-for-serie.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: aa6df42b-8bcf-47e9-ae26-fee95c833487 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-045 — Build a dry-run report-only classifier for series that look like they were minted from a book title (TODO.md L4304)
 

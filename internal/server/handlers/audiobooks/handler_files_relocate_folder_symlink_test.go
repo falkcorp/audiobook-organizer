@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/handler_files_relocate_folder_symlink_test.go
-// version: 1.0.0
 // guid: 3f8f4f0e-1d0b-4d3e-8c58-5a2b0b7a9e14
-// last-edited: 2026-11-29
 
 package audiobookshandler_test
 

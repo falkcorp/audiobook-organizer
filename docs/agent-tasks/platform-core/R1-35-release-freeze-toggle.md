@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-35-release-freeze-toggle.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: bf19256e-7fc8-4e37-8626-fe90279aff33 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-35 — Release-freeze switch: prerelease.yml's promote and notice steps read the repository variable `RELEASE_FREEZE` (D15), with a post-merge wait for earlier release runs
 

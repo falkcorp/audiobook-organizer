@@ -1,7 +1,5 @@
 // file: core/backup/manifest.go
-// version: 1.0.3
 // guid: 2b0f3a62-7c1e-4a6e-9a0b-4f7d6b3c1e55
-// last-edited: 2026-11-12
 
 package backup
 

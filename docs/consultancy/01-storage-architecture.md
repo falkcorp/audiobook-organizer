@@ -1,7 +1,5 @@
 <!-- file: docs/consultancy/01-storage-architecture.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 8eda33bd-6c97-42bd-95bd-98f2f8e81e12 -->
-<!-- last-edited: 2026-07-17 -->
 
 # Consultancy Evaluation — Storage & Architecture (2026-07-02)
 

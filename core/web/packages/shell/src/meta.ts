@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/meta.ts
-// version: 0.1.0
 // guid: 7f1d3a68-9c45-4e02-a6b8-1e0c7d3f5a92
-// last-edited: 2026-11-20
 
 // Readers of the preset's metas (07 §7.7, §7.10). The build-ID meta has one
 // reader, the api-client's readPageBuildId.

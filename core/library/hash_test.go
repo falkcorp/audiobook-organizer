@@ -1,7 +1,5 @@
 // file: core/library/hash_test.go
-// version: 1.1.0
 // guid: efbd1161-5225-460f-a129-0d983b1cf9f2
-// last-edited: 2026-11-11
 
 package library
 

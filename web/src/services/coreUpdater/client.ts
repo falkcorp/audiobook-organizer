@@ -1,7 +1,5 @@
 // file: web/src/services/coreUpdater/client.ts
-// version: 0.1.0
 // guid: 0daff21b-1ac9-4021-9463-08a563b7613a
-// last-edited: 2026-11-20
 
 // The core updater client: status, check, apply and rollback over /api/core/v1/updater*
 // (05-updater 5U.10). Check, apply and rollback only enqueue a task and answer 202

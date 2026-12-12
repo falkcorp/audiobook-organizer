@@ -1,7 +1,5 @@
 // file: core/storage/fresh_sidecar_order_test.go
-// version: 0.1.0
 // guid: be0a30cb-c649-409e-983c-8f6ad32f8403
-// last-edited: 2026-11-22
 
 package storage
 

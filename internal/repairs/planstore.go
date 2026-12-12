@@ -1,7 +1,5 @@
 // file: internal/repairs/planstore.go
-// version: 1.4.1
 // guid: 8885f927-1097-4448-a36b-4a903c887c6d
-// last-edited: 2026-11-09
 
 package repairs
 

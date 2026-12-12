@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/DupesClusterSpine.test.tsx
-// version: 1.1.1
 // guid: 0f9c2e68-4b17-4d53-a8e0-7c1d5b3a9e24
-// last-edited: 2026-11-07
 //
 // The Clusters view of the Duplicates lane: cards, primary choice, the three
 // cluster verbs, the other-pages line, what the counts open, and the card

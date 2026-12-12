@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g1_drift_test.go
-// version: 1.0.2
 // guid: 6e2f9b84-0d17-4a53-b8c6-1f5a3d90e7b2
-// last-edited: 2026-12-06
 
 package maintenance_test
 

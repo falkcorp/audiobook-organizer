@@ -1,7 +1,5 @@
 // file: internal/merge/trash_restore_retired_test.go
-// version: 1.1.2
 // guid: 7a1e5d93-2c48-4f06-b3a9-0d6c82f1e574
-// last-edited: 2026-11-09
 
 package merge
 

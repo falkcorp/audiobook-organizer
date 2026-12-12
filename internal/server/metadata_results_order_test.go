@@ -1,7 +1,5 @@
 // file: internal/server/metadata_results_order_test.go
-// version: 1.0.1
 // guid: 3f8e2a71-6c4d-4b19-a5e0-9d7b1c2f4e86
-// last-edited: 2026-11-09
 
 package server
 

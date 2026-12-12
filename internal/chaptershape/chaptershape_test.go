@@ -1,7 +1,5 @@
 // file: internal/chaptershape/chaptershape_test.go
-// version: 1.2.0
 // guid: 0b7e3d91-4c2f-4a86-9e15-6f8a2d0c7b34
-// last-edited: 2026-09-12
 
 package chaptershape
 

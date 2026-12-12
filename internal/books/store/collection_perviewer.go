@@ -1,7 +1,5 @@
 // file: internal/books/store/collection_perviewer.go
-// version: 1.1.2
 // guid: 7c2e5a91-3d48-4b06-8f1a-e4b9d0c63a57
-// last-edited: 2026-11-09
 
 package store
 

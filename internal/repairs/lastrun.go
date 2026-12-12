@@ -1,7 +1,5 @@
 // file: internal/repairs/lastrun.go
-// version: 1.1.1
 // guid: 0d6b94e2-7a3f-4c18-b5e0-2f91c8a47d36
-// last-edited: 2026-11-09
 
 package repairs
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/rename_aibackend_parity_test.go
-// version: 1.0.0
 // guid: 91B7C3E4-2D58-4F06-A1E9-5C7D0B3F8A62
-// last-edited: 2026-11-19
 
 package cutover
 

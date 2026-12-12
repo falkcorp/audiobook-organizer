@@ -1,7 +1,5 @@
 // file: internal/tools/config_types_test.go
-// version: 1.0.0
 // guid: d4e5f6a7-b8c9-0123-defa-123456789012
-// last-edited: 2026-06-15
 
 package tools_test
 

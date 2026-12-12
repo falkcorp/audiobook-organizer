@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-08-05-duplicate-detect-version-group-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b4df2a8c-aeae-4969-ba81-5368a61332c3 -->
-<!-- last-edited: 2026-08-05 -->
 
 > ⚠️ **UNVERIFIED DRAFT — symbols not grep-checked.** This document was authored by
 > an agent on 2026-08-05 but the adversarial verification pass (which grep-verifies

@@ -1,7 +1,5 @@
 // file: internal/metrics/metrics.go
-// version: 1.22.0
 // guid: 9f8e7d6c-5b4a-3210-9fed-cba876543210
-// last-edited: 2026-11-07
 
 package metrics
 

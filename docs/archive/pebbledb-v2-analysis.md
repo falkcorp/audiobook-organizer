@@ -1,7 +1,5 @@
 <!-- file: docs/pebbledb-v2-analysis.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a2b3c4d5-e6f7-8901-2345-6789abcdef01 -->
-<!-- last-edited: 2026-02-25 -->
 
 # PebbleDB v2 Upgrade Analysis
 

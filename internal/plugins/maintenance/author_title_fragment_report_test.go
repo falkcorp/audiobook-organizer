@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_title_fragment_report_test.go
-// version: 1.0.1
 // guid: 06a545b9-43a8-4225-b093-be21b4311373
-// last-edited: 2026-11-09
 
 package maintenance
 

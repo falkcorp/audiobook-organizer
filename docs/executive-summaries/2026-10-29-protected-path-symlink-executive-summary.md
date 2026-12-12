@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-29-protected-path-symlink-executive-summary.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 33552e57-ccc8-45c9-95a3-eafe9d145b0e -->
-<!-- last-edited: 2026-10-30 -->
 
 # A file reached through a shortcut can no longer slip past the iTunes protection
 

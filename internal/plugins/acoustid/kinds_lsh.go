@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/kinds_lsh.go
-// version: 1.0.1
 // guid: 1424c98c-df69-4ed6-b47b-b008743b5cb1
-// last-edited: 2026-12-07
 
 package acoustid
 

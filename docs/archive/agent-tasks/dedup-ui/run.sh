@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/dedup-ui/run.sh
-# version: 1.0.0
 # guid: 82930415-6172-4809-9e41-769708192061
-# last-edited: 2026-06-28
 #
 # Thin wrapper over ../run-sweep.sh for the dedup-ui workstream.
 # All five tasks are independent — one wave.

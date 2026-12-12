@@ -1,7 +1,5 @@
 // file: core/kernel/logfile_test.go
-// version: 1.0.1
 // guid: 5e0b7f3a-2c4d-4a61-9b8e-71d3c2f40a96
-// last-edited: 2026-12-12
 
 package kernel
 

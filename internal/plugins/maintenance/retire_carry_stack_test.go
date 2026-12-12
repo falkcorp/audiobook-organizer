@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retire_carry_stack_test.go
-// version: 1.4.3
 // guid: 5b2d7e91-3c46-4a08-9f15-e6a0d83c7b24
-// last-edited: 2026-12-12
 
 package maintenance
 

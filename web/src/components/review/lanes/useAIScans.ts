@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useAIScans.ts
-// version: 1.2.0
 // guid: 0d71b3e9-6a25-4c84-b9f0-c4e82a5d1736
-// last-edited: 2026-10-13
 
 /**
  * The Authors & series lane's AI scans sub-view: the scan history, one scan's

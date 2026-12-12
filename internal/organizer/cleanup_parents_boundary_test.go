@@ -1,7 +1,5 @@
 // file: internal/organizer/cleanup_parents_boundary_test.go
-// version: 1.0.0
 // guid: 4e1b7c92-6a3d-4f05-b8e2-9d0c5a7f13b8
-// last-edited: 2026-09-12
 
 package organizer
 

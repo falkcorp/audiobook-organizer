@@ -1,7 +1,5 @@
 <!-- file: docs/concurrency-parallelization/00-ROADMAP.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 334fbe0c-c953-40ef-99fc-90053336cb1f -->
-<!-- last-edited: 2026-07-05 -->
 
 # Concurrency Parallelization — Roadmap
 

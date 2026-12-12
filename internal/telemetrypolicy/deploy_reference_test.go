@@ -1,7 +1,5 @@
 // file: internal/telemetrypolicy/deploy_reference_test.go
-// version: 1.1.1
 // guid: 3dc4dda0-b7db-4683-8b0c-2541cea06869
-// last-edited: 2026-11-07
 
 package telemetrypolicy
 

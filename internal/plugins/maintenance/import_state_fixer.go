@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/import_state_fixer.go
-// version: 1.0.1
 // guid: 8d3f6a21-5c47-4e90-b2a8-71e0c94d5b36
-// last-edited: 2026-12-07
 
 package maintenance
 

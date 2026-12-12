@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-29-allow-list-resolves-links-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: df6408a4-85e5-4909-8dee-1146cb1df4d1 -->
-<!-- last-edited: 2026-11-29 -->
 
 # Folder and file checks now follow shortcuts to where they really lead
 

@@ -1,7 +1,5 @@
 // file: core/internal/outboxhttp/routes_test.go
-// version: 1.1.4
 // guid: b91b2c32-bee4-4aac-a400-6fb0e871d709
-// last-edited: 2026-12-02
 
 package outboxhttp
 

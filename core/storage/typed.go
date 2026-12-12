@@ -1,7 +1,5 @@
 // file: core/storage/typed.go
-// version: 1.0.0
 // guid: 4111de47-5477-4b19-bfe4-27ff4d9cca19
-// last-edited: 2026-11-07
 
 package storage
 

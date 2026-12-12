@@ -1,7 +1,5 @@
 # file: scripts/tests/test_build_overlay.py
-# version: 1.1.0
 # guid: 4e8b1f27-6c3a-4d95-a0e2-9b7c5d1f3a86
-# last-edited: 2026-11-10
 """Tests for scripts/r2corpus/overlay/build_overlay.py and the stage-2 corpus (F2-13).
 
 The driver's CASES, the Go program's case lists and the committed manifest must

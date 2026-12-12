@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/doc.go
-// version: 1.0.1
 // guid: eee335d6-866d-40e3-a22b-ad99e4920fa0
-// last-edited: 2026-11-08
 
 // Package restoreswap is the one journaled swap (05-backup §5B.3.4,
 // 05-storage §5S.3.15, §5S.3.16 machine 1): restores of every kind and the

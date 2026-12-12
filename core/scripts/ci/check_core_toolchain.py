@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/check_core_toolchain.py
-# version: 1.0.0
 # guid: 86ca4be5-f5f5-4bc6-9a5b-4ba3fbb9b4d3
-# last-edited: 2026-11-05
 """Check core's own copies of the Go toolchain pin (12 §12.3.11, 13 §13.2.2; make -C core toolchain-check).
 
 The copies core carries, and so the copies that stay meaningful in the core

@@ -1,7 +1,5 @@
 // file: internal/books/store/test_deadline_selftest_test.go
-// version: 1.1.4
 // guid: a3232db7-10d7-425f-865c-cb905b10b5c3
-// last-edited: 2026-12-12
 
 package store
 

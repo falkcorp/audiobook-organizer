@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/tests/test_config_cow_codemod.py
-# version: 0.1.0
 # guid: 7f3a2c58-91d4-4e6b-b2a0-6d9e1c4f8b37
-# last-edited: 2026-11-22
 """Tests for scripts/config_cow_codemod.py (stdlib unittest).
 
 The pure-Python parts (edit application, SetForTest folding, de-duplication,

@@ -1,5 +1,4 @@
 // file: internal/testutil/itunes_helpers.go
-// version: 1.0.0
 // guid: b2c3d4e5-f6a7-8901-bcde-234567890abc
 
 package testutil

@@ -1,7 +1,5 @@
 // file: internal/server/legacyauth/legacyauth_test.go
-// version: 0.1.0
 // guid: 7b1d5e38-9c62-4a04-8e7f-3d2a6c9b1f05
-// last-edited: 2026-11-20
 
 package legacyauth
 

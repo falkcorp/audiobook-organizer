@@ -1,6 +1,4 @@
 // file: internal/books/store/iface_itunes.go
-// version: 1.1.1
-// last-edited: 2026-11-09
 // guid: f3bad9f9-8dd9-47af-9148-e20545dc15f2
 
 package store

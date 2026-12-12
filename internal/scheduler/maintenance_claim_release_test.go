@@ -1,7 +1,5 @@
 // file: internal/scheduler/maintenance_claim_release_test.go
-// version: 1.0.0
 // guid: 7c3e5a19-2d4b-4a86-9f01-b6e8d0c47a52
-// last-edited: 2026-11-28
 
 // Cells for the claim-then-enqueue ordering and the release of a claim, driven
 // one checker tick at a time through runScheduledMaintenance. They use the

@@ -1,7 +1,5 @@
 // file: web/src/components/review/compare/__tests__/CandidateCompareDrawer.test.tsx
-// version: 2.4.2
 // guid: c4d5e6f7-a8b9-0123-cdef-cd4567890123
-// last-edited: 2026-12-12
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';

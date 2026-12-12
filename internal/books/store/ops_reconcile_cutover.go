@@ -1,7 +1,5 @@
 // file: internal/books/store/ops_reconcile_cutover.go
-// version: 0.2.0
 // guid: b3e7a5d2-91c4-4f68-a0d3-5c8e2f1b7a49
-// last-edited: 2026-12-07
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/remux/resume_test.go
-// version: 1.0.1
 // guid: da8f14cf-0bcb-4c90-af10-93aad72994d6
-// last-edited: 2026-12-12
 
 package remux
 

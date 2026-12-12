@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata_cache_query_test.go
-// version: 1.17.10
 // guid: 6c1f0e2a-9b47-4d35-8e60-2a7d4c9b1f38
-// last-edited: 2026-12-06
 
 package handlers
 

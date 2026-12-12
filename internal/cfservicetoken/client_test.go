@@ -1,7 +1,5 @@
 // file: internal/cfservicetoken/client_test.go
-// version: 1.0.1
 // guid: 8b2e6c14-9d70-4a35-b8f1-2c4d7e9a1f63
-// last-edited: 2026-10-23
 
 package cfservicetoken
 

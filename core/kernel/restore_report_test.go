@@ -1,7 +1,5 @@
 // file: core/kernel/restore_report_test.go
-// version: 0.1.0
 // guid: 6a2d9f81-c4e3-4b70-a5d8-1f93e7b0c256
-// last-edited: 2026-11-21
 
 package kernel
 

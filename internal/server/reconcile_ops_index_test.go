@@ -1,7 +1,5 @@
 // file: internal/server/reconcile_ops_index_test.go
-// version: 1.4.1
 // guid: 6d0a3c84-1b57-4e92-8f36-9c2e5a710db4
-// last-edited: 2026-11-09
 
 package server
 

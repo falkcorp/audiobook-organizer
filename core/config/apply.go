@@ -1,7 +1,5 @@
 // file: core/config/apply.go
-// version: 1.2.0
 // guid: dd5734d4-3c90-4ba8-9e83-8eb5778ff55a
-// last-edited: 2026-11-19
 
 package config
 

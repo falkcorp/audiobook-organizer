@@ -1,7 +1,5 @@
 // file: internal/server/middleware/cfbounce_test.go
-// version: 1.3.2
 // guid: e5c1a7d3-2f94-4b60-8d17-a3b9c6e04f28
-// last-edited: 2026-12-12
 
 package middleware
 

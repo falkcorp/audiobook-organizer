@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-03-booksig-recovery-audit.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 34f759cc-a00c-4e92-b4d4-fd132421fe0b -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-03 — BookSig/Description recovery audit from `book_ver:` snapshots (dry-run op)
 

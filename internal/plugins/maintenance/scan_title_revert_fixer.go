@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/scan_title_revert_fixer.go
-// version: 1.3.1
 // guid: beeafd36-1bf8-48f8-b62c-bd5e1be4135c
-// last-edited: 2026-12-07
 
 package maintenance
 

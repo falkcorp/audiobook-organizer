@@ -1,7 +1,5 @@
 // file: internal/server/listen_h3_shutdown_test.go
-// version: 1.0.0
 // guid: 8b3e5a17-6c20-4d94-b1f8-2a7d09c4e613
-// last-edited: 2026-12-08
 
 //go:build !windows
 

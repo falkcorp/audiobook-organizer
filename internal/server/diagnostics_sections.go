@@ -1,7 +1,5 @@
 // file: internal/server/diagnostics_sections.go
-// version: 1.0.0
 // guid: 6e2a9c47-1f83-4d5b-b0e6-27c4d8a13f95
-// last-edited: 2026-12-09
 
 package server
 

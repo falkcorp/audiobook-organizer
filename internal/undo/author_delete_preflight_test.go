@@ -1,7 +1,5 @@
 // file: internal/undo/author_delete_preflight_test.go
-// version: 1.0.2
 // guid: 0b7c2e94-5d31-4f8a-9e26-c3a1d8f47b05
-// last-edited: 2026-11-09
 
 package undo
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_batch_split_test.go
-// version: 1.0.1
 // guid: 5b0e7c2a-9d41-4f38-a6e2-3c8f1d7b2e90
-// last-edited: 2026-10-30
 
 package scanner
 

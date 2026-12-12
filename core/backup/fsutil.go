@@ -1,7 +1,5 @@
 // file: core/backup/fsutil.go
-// version: 1.0.1
 // guid: 8a2b1f7e-d3c4-45e6-9f10-2b7c5e8d1a90
-// last-edited: 2026-11-12
 
 package backup
 

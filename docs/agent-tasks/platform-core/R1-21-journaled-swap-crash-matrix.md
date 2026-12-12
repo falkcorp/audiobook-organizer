@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-21-journaled-swap-crash-matrix.md -->
-<!-- version: 1.1.6 -->
 <!-- guid: 0d4840c7-333d-47fc-a23f-cbdf77a2bb4e -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-21 — The one journaled swap (core/internal/restoreswap, run by the kernel at P0a) and the crash-matrix kit coretest/crashmatrix with core's TestBootCrashMatrix over hello
 

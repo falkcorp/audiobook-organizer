@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/prune.go
-// version: 0.1.0
 // guid: 1f600abf-08d1-4d69-8985-8243ecfd9ef1
-// last-edited: 2026-11-20
 
 package diagnostics
 

@@ -1,7 +1,5 @@
 // file: internal/server/wire_repairs_routes.go
-// version: 1.18.5
 // guid: 4a9c1e62-3f75-4d08-b8a6-5e2d7c0b9f13
-// last-edited: 2026-12-07
 
 package server
 

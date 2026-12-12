@@ -1,7 +1,5 @@
 // file: internal/merge/hard_delete_keeping_state.go
-// version: 1.3.1
 // guid: 051a1636-d299-45a5-80d2-9b72255cffcf
-// last-edited: 2026-11-09
 
 package merge
 

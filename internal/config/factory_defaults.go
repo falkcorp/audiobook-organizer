@@ -1,7 +1,5 @@
 // file: internal/config/factory_defaults.go
-// version: 0.1.0
 // guid: 4c8e2a19-7b35-4d60-9f1e-a2d7c5b8e043
-// last-edited: 2026-11-21
 
 package config
 

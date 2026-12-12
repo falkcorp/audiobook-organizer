@@ -1,7 +1,5 @@
 // file: core/tasks/noglobals_test.go
-// version: 1.0.0
 // guid: 4339aade-dc3c-4590-8544-56fbf5a31cbb
-// last-edited: 2026-11-10
 
 package tasks_test
 

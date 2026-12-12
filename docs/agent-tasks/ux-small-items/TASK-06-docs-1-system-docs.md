@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ux-small-items/TASK-06-docs-1-system-docs.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4edcf540-ea65-48de-abf7-144e4e2cc8c2 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-06 — DOCS-1: comprehensive system documentation (#1276) — SINGLE-AGENT (strong model)
 

@@ -1,6 +1,5 @@
 #!/bin/bash
 # file: copilot/setup-repository.sh
-# version: 1.0.0
 # guid: 2e8f7a1b-4c9d-5e2f-8a1b-7e4c2e8f7a1b
 
 # Repository Setup Script

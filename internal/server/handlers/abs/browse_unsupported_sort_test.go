@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/browse_unsupported_sort_test.go
-// version: 2.3.0
 // guid: 2a9f4d13-8b07-4e56-91c2-5d3e08a7f6b4
-// last-edited: 2026-10-06
 
 package abs
 

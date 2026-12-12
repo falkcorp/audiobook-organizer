@@ -1,7 +1,5 @@
 // file: internal/trackseq/trackseq_test.go
-// version: 1.0.0
 // guid: b7f04c29-51ad-4e83-9a26-0c8d17b34f65
-// last-edited: 2026-08-24
 
 package trackseq
 

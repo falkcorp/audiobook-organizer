@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/missing_help/help.go
-// version: 2.1.0
 // guid: c6caa0bc-0d38-4c45-9831-bae708916c84
-// last-edited: 2026-11-10
 
 // Package missing_help declares kinds without Help.
 package missing_help

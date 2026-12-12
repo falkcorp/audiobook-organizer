@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-29-swap-stuck-recovery-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 693e173d-2d71-4264-a893-4b9413529bb2 -->
-<!-- last-edited: 2026-10-29 -->
 
 # A book whose version switch stopped half way can now be found and repaired
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F5-03-generic-ops-become-core-kinds.md -->
-<!-- version: 1.1.2 -->
 <!-- guid: 2f5272da-4bda-4339-a93b-a8c82404a125 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F5-03 — Conversion group T4: HEAD's generic ops become core kinds, dark
 

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/activity/useActivityFeed.ts
-// version: 0.1.0
 // guid: a8f3c6e1-2d59-4b70-9e84-1c7d5a0b3f92
-// last-edited: 2026-11-22
 
 import type { ActivityOpsFeed } from '../../../components/activity/activityFrameTypes';
 import { useOperationsStore } from '../../../stores/useOperationsStore';

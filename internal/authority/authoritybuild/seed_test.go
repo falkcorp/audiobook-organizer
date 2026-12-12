@@ -1,7 +1,5 @@
 // file: internal/authority/authoritybuild/seed_test.go
-// version: 1.1.0
 // guid: 8ac98f24-09ff-4862-bdb2-36d9269ae71a
-// last-edited: 2026-10-05
 
 package authoritybuild
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-12-sdk-leaf-types.md -->
-<!-- version: 1.1.5 -->
 <!-- guid: 399ee337-063e-4053-bb5f-a69a8711c119 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-12 — SDK leaf types: the rbac leaf (Permission, Requirement, Need, AllOf, AnyOf, Public, AnyAuthenticated, Delegated, LegacyAtom, LegacyCheck, Checker, RoleName), the auth leaf, the ui leaf, internal/jsonschemax
 

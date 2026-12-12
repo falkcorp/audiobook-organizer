@@ -1,7 +1,5 @@
 // file: core/tasks/withnotify_test.go
-// version: 0.1.0
 // guid: 2c7e9a14-5f3b-4d86-b0e1-8a64d2f9c357
-// last-edited: 2026-12-07
 
 package tasks_test
 

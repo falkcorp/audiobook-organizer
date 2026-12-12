@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/itunes/TASK-064-add-a-part-disc-chapter-track-filename-parser-so.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 856ad3b1-f713-493c-96eb-c5122c33aade -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-064 — Add a Part->disc / Chapter->track filename parser so 'P0-C0'-style folders stop falling to ambiguous (REGROUP-PARTCHAPTER-PARSER)
 

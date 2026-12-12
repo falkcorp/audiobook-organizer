@@ -1,7 +1,5 @@
 // file: core/integrations/metadata/concurrency_internal_test.go
-// version: 0.1.0
 // guid: 3f8b2d95-6e41-4a07-9c5d-b1e7a0d36c82
-// last-edited: 2026-11-22
 
 package metadata
 

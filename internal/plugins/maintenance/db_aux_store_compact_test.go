@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/db_aux_store_compact_test.go
-// version: 1.0.2
 // guid: 7e3a91c4-2b58-4d06-9f1a-c4d82b6e0a37
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/archtest/backuphttp_register_callers_test.go
-// version: 1.0.0
 // guid: 68efc5b3-c718-43ff-a8be-ac589c8c51ee
-// last-edited: 2026-11-29
 
 package archtest
 

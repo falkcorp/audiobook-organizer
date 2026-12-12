@@ -1,7 +1,5 @@
 // file: core/integrations/ai/openai/adapter.go
-// version: 1.0.0
 // guid: 92a5e3f7-6c18-4b04-8d2a-1f7b9c4e0a63
-// last-edited: 2026-11-12
 
 // Package openai is the OpenAI-compatible adapter (core.openai_compat) of the ai
 // kind (05-ai section 3): the client half of HEAD's OpenAIParser and

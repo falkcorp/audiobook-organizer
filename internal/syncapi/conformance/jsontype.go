@@ -1,7 +1,5 @@
 // file: internal/syncapi/conformance/jsontype.go
-// version: 1.0.0
 // guid: 3d768e0c-5b1f-4adf-9205-a0d7c5b1e959
-// last-edited: 2026-07-29
 
 // Package conformance diffs this server's Audiobookshelf-compatible API
 // responses against golden fixtures captured from a real Audiobookshelf

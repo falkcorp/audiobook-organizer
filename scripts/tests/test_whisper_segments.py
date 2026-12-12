@@ -1,7 +1,5 @@
 # file: scripts/tests/test_whisper_segments.py
-# version: 1.0.0
 # guid: 3f6a1d92-8c07-4b5e-a41d-9e2b7c053f68
-# last-edited: 2026-12-03
 #
 # Tests for the timed path job: a job that carries "offset" (cut the clip that many
 # seconds into the file) and "segments": true (answer the timestamped segments of the

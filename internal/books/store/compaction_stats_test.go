@@ -1,7 +1,5 @@
 // file: internal/books/store/compaction_stats_test.go
-// version: 1.0.2
 // guid: 747d69ee-99f8-4907-9b97-47bdd0b4b7ac
-// last-edited: 2026-11-09
 
 package store
 

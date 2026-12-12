@@ -1,7 +1,5 @@
 // file: internal/books/store/book_file_unless_path_held_test.go
-// version: 1.0.1
 // guid: 3e8a51c4-7d02-4f96-b1a8-c40d9e27f653
-// last-edited: 2026-11-19
 
 package store
 

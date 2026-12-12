@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/transcription-matching/TASK-05-dedup-tiebreaker.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7293a40b-6081-43a4-bc50-2b3c4d5e6f70 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-05 — Dedup tiebreaker via transcription
 

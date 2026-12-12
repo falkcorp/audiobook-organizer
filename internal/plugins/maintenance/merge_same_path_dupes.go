@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/merge_same_path_dupes.go
-// version: 1.6.8
 // guid: 31a21313-3b7f-41b3-919c-9fd48feebd6e
-// last-edited: 2026-11-18
 
 // Package maintenance — MERGE repair for duplicate book records that point at the
 // exact same audio file.

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/session_local_all.go
-// version: 1.10.1
 // guid: fcff98d1-5709-4c26-a345-d79231c02527
-// last-edited: 2026-11-09
 
 package abs
 

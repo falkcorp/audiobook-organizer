@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/12-cross-cutting.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d8e3826c-e00b-4336-8019-0197f42069f9 -->
-<!-- last-edited: 2026-11-03 -->
 
 # 12 - Cross-cutting subsystems inventory
 

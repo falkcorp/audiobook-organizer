@@ -1,7 +1,5 @@
 // file: internal/server/catalog_coverage_op_head_test.go
-// version: 1.0.0
 // guid: 03f3e3b8-c6fb-4585-83e0-9ca3adc92651
-// last-edited: 2026-12-07
 //
 // Registers catalog.coverage-report, the read-only measurement that precedes
 // the local-catalog matching stage (02-filter-identification-pipeline.md

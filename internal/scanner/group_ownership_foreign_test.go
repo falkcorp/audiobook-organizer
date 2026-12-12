@@ -1,7 +1,5 @@
 // file: internal/scanner/group_ownership_foreign_test.go
-// version: 1.0.0
 // guid: 8d3f6a21-5c7e-4b90-a2f4-71e0c9b5d386
-// last-edited: 2026-12-04
 
 package scanner
 

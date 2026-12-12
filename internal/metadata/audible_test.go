@@ -1,7 +1,5 @@
 // file: internal/metadata/audible_test.go
-// version: 1.4.1
 // guid: b8c7d6e5-f4a3-2b1c-0d9e-8f7a6b5c4d3e
-// last-edited: 2026-12-12
 
 package metadata
 

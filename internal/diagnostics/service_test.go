@@ -1,7 +1,5 @@
 // file: internal/diagnostics/service_test.go
-// version: 1.7.2
 // guid: d1a9n0st-1cs0-t3st-s3rv-1c3t3st0001
-// last-edited: 2026-12-12
 
 package diagnostics
 

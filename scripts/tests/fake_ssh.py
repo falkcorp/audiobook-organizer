@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/tests/fake_ssh.py
-# version: 1.3.0
 # guid: e299f5fd-6b61-4552-a861-35f0c11b511d
-# last-edited: 2026-11-18
 
 """A fake deploy host for the deploy and rollback recipes' tests.
 

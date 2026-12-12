@@ -1,7 +1,5 @@
 // file: internal/aiscan/keep_test.go
-// version: 1.0.3
 // guid: 0b7e4d19-6c82-4f35-9a1d-83e5c7f2a604
-// last-edited: 2026-11-09
 
 package aiscan
 

@@ -1,7 +1,5 @@
 // file: internal/metastate/metastate.go
-// version: 1.0.0
 // guid: 3a7e5c81-9d24-4f60-b8e3-1c6a2b9d4f07
-// last-edited: 2026-09-01
 
 // Package metastate owns the on-disk representation of per-book metadata
 // state: the user-preference KEY a book's state is stored under, and the

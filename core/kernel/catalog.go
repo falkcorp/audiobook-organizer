@@ -1,7 +1,5 @@
 // file: core/kernel/catalog.go
-// version: 1.0.0
 // guid: 0cc15150-0c21-450f-b103-0790a3fd30b8
-// last-edited: 2026-11-10
 
 package kernel
 

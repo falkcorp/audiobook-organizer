@@ -1,7 +1,5 @@
 // file: internal/server/asin_backfill_on_core_test.go
-// version: 1.0.1
 // guid: 7d3e9b25-6f41-4a8c-b2e7-90c5a1f4d368
-// last-edited: 2026-12-06
 
 package server
 

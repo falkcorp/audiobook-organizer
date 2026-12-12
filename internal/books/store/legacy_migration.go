@@ -1,7 +1,5 @@
 // file: internal/books/store/legacy_migration.go
-// version: 1.1.2
 // guid: a1b2c3d4-e5f6-1234-abcd-ef0123456789
-// last-edited: 2026-11-09
 
 package store
 

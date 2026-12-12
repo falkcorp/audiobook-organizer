@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_duplicate_merge_head_test.go
-// version: 1.0.0
 // guid: d82291e8-774b-488f-9416-4743d94ec513
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/cutoverlist.go
-// version: 1.0.1
 // guid: 40719d00-78c0-4106-a0ca-975c1aa4405a
-// last-edited: 2026-11-19
 
 package cutover
 

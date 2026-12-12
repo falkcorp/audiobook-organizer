@@ -1,7 +1,5 @@
 // file: internal/server/handlers/ai.go
-// version: 1.15.5
 // guid: 6ccf0c64-9654-46c5-aed0-584943acb1c5
-// last-edited: 2026-11-09
 
 // AIHandler hosts the AI HTTP endpoints extracted from the server package:
 // filename parsing, OpenAI / metadata-source connection tests, per-book AI

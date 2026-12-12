@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_abssession_sliding_test.go
-// version: 1.1.2
 // guid: 3a8617fc-1971-4c2c-96c2-a40298b4675e
-// last-edited: 2026-11-09
 
 package store
 

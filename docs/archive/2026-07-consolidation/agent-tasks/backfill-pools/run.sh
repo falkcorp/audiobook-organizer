@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/backfill-pools/run.sh
-# version: 1.0.0
 # guid: 17bc126c-0360-4359-a775-a929959c44fa
-# last-edited: 2026-07-05
 #
 # Thin wrapper for the backfill-pools workstream. See orchestration.md for wave order
 # (some tasks share files and must serialize).

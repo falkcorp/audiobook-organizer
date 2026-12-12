@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_ops_v3.go
-// version: 1.16.0
 // guid: e48755db-c26d-42a2-a232-49daf9732335
-// last-edited: 2026-12-07
 
 // pebble_store_ops_v3 implements OpsV3Store for PebbleDB. Key schema (all
 // prefixed with "opv3:"; state-and-persistence.md section 2):

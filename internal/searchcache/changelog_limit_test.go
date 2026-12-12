@@ -1,7 +1,5 @@
 // file: internal/searchcache/changelog_limit_test.go
-// version: 1.0.0
 // guid: 4b7e1d92-6c3a-4f58-9a20-d8e5b1c7f403
-// last-edited: 2026-09-26
 
 package searchcache
 

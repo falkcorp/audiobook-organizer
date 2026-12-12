@@ -1,7 +1,5 @@
 // file: core/app/config_boot_test.go
-// version: 1.0.2
 // guid: 5d0c7b3e-2a41-4f9a-8c66-91e4b7a2d3f8
-// last-edited: 2026-11-19
 
 package app
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/examples/hello/testdata/specblocks/regen.py
-# version: 1.0.0
 # guid: f5df7c64-7c04-4501-b33b-01f06e7155f8
-# last-edited: 2026-11-07
 """Snapshot the hello example's Go blocks out of the platform-core SDK spec.
 
 TestSpecGoBlocksCompile (06 §6.10, COR-16) compiles and boots the hello

@@ -1,7 +1,5 @@
 // file: core/integrations/errors_test.go
-// version: 1.0.0
 // guid: f3b555ad-d764-471b-8793-931f7b032e28
-// last-edited: 2026-11-11
 
 package integrations_test
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/manual_only_followups_test.go
-// version: 1.2.8
 // guid: 414c97a5-21fa-425f-81df-a00e9bf95fd6
-// last-edited: 2026-12-07
 
 package maintenance
 

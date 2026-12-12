@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/run_redaction_wire_test.go
-// version: 1.0.0
 // guid: 2f8a6c1d-9b34-4e75-a0d8-5c3e7b12f946
-// last-edited: 2026-12-08
 
 package taskhttp
 

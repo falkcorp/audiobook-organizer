@@ -1,7 +1,5 @@
 // file: internal/server/handlers/repairs/owner_apply_test.go
-// version: 1.8.0
 // guid: 4c8a1e57-3b29-4d6f-a0e4-6f2d9b7c1a83
-// last-edited: 2026-11-14
 
 package repairs
 

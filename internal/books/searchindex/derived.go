@@ -1,7 +1,5 @@
 // file: internal/books/searchindex/derived.go
-// version: 0.1.0
 // guid: c633544f-c659-4b7e-a73f-c5c4bf192078
-// last-edited: 2026-11-20
 
 package searchindex
 

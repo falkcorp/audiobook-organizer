@@ -1,7 +1,5 @@
 // file: internal/server/stophook_budget_test.go
-// version: 1.0.5
 // guid: 877b968e-c9c6-4cac-b2e9-06bc892394d0
-// last-edited: 2026-11-18
 
 package server
 

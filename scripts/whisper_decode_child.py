@@ -1,7 +1,5 @@
 # file: scripts/whisper_decode_child.py
-# version: 2.4.1
 # guid: 5d0c8e7a-3b94-4a62-9f1e-b7a4c2d81e56
-# last-edited: 2026-12-12
 #
 # A killable decode child for the non-Mac Whisper worker (scripts/whisper_server.py).
 #

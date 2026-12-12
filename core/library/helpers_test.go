@@ -1,7 +1,5 @@
 // file: core/library/helpers_test.go
-// version: 1.1.0
 // guid: 34ac2131-b6fb-47d9-b049-9f60d823773c
-// last-edited: 2026-11-11
 
 package library
 

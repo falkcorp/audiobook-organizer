@@ -1,7 +1,5 @@
 // file: core/integrations/metadata/chain.go
-// version: 1.0.1
 // guid: 31d931b3-d892-48d9-a8cb-e32e85abbb79
-// last-edited: 2026-12-12
 
 package metadata
 

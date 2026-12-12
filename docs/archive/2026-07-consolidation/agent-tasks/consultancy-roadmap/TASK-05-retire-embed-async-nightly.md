@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-05-retire-embed-async-nightly.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9c5baaa3-5a2e-40b8-8c2a-b4fcd1a3f5ba -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-05 — Retire/gate nightly `dedup.embed-async` (quota-dead OpenAI Batch API)
 

@@ -1,7 +1,5 @@
 // file: internal/util/transcript_match_test.go
-// version: 2.2.3
 // guid: 0b6d3e92-4f18-4a7c-8e51-c2a7f9d0b364
-// last-edited: 2026-10-30
 
 package util
 

@@ -1,7 +1,5 @@
 // file: core/coretest/logcapture/logcapture.go
-// version: 1.1.0
 // guid: 155a2aa9-906e-487e-8f5d-2be349726953
-// last-edited: 2026-11-07
 
 // Package logcapture records the slog records a logger writes, for tests.
 // It is a leaf: it imports only the standard library, so the internal

@@ -1,7 +1,5 @@
 // file: internal/books/adapters/whisper/common.go
-// version: 0.1.0
 // guid: 82d29612-5cfa-417d-b09e-5c9f08236c94
-// last-edited: 2026-11-21
 
 package whisper
 

@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-claim-lock-race.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2e09eb32-aeb8-4484-ab5c-69c195abb58a -->
-<!-- last-edited: 2026-10-30 -->
 
 # Hand-picked apply claims repair locks inside the commit's stripe hold
 

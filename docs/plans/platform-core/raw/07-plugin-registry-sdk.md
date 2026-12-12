@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/07-plugin-registry-sdk.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 88aa18a9-6806-4b37-ab0b-de6dbf132c87 -->
-<!-- last-edited: 2026-11-03 -->
 
 # 07 - Plugin / registry / SDK inventory
 

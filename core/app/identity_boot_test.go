@@ -1,7 +1,5 @@
 // file: core/app/identity_boot_test.go
-// version: 0.1.0
 // guid: dd591d24-14d7-4273-8101-0cd969f70a0d
-// last-edited: 2026-11-21
 
 package app
 

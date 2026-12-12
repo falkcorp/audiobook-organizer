@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-112-build-the-first-aid-orchestrator-frontend-trigge.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7239745d-fe85-44ed-b362-6ada21a14512 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-112 — Build the First Aid orchestrator + frontend trigger button (dry-run by default, no schedule) (TODO.md L8890)
 

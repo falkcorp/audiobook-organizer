@@ -1,7 +1,5 @@
 // file: core/kernel/identity.go
-// version: 0.1.0
 // guid: b99ab8e0-7b93-4938-99c1-1ece504234d8
-// last-edited: 2026-11-20
 
 package kernel
 

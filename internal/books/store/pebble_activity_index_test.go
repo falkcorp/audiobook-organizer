@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_index_test.go
-// version: 1.5.1
 // guid: 7f2a91c4-6b3d-4a52-9c18-2d0e5b7a4e31
-// last-edited: 2026-11-09
 
 // Package database — regression suite for activity secondary-index deletion.
 //

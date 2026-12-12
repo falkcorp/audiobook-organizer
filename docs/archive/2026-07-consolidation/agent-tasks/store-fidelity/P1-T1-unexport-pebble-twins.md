@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/store-fidelity/P1-T1-unexport-pebble-twins.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a66fa6cd-34fb-4f2c-86e9-02e1d74c870f -->
-<!-- last-edited: 2026-07-05 -->
 
 # P1-T1 — Unexport the zero-caller `_Pebble` full-fallback twins
 

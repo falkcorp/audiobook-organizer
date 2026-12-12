@@ -1,7 +1,5 @@
 // file: internal/applygate/sequence_unconfirmed_test.go
-// version: 1.2.0
 // guid: 5d0b7e43-92c1-4a68-b3f7-0e8a1c64d2b9
-// last-edited: 2026-11-17
 
 package applygate
 

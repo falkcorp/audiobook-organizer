@@ -1,7 +1,5 @@
 // file: internal/syncapi/conformance/realfixture_test.go
-// version: 1.0.0
 // guid: 1a27b9b3-fd95-4105-a378-4f45aefc0a98
-// last-edited: 2026-07-29
 
 package conformance
 

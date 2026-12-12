@@ -1,7 +1,5 @@
 // file: internal/taskkit/progress.go
-// version: 1.0.1
 // guid: 8d4e2a61-7b39-4c05-9f1e-3a6c8b2d7e54
-// last-edited: 2026-12-06
 
 package taskkit
 

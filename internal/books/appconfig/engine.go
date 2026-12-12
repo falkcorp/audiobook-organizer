@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/engine.go
-// version: 1.4.0
 // guid: 6c2f8a4d-9e13-4b75-a1c0-d4e7f3b82a59
-// last-edited: 2026-11-19
 
 package appconfig
 

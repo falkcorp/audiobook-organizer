@@ -1,7 +1,5 @@
 // file: internal/operations/registry/liveness_contract_test.go
-// version: 1.0.1
 // guid: c4e91a37-8b02-4d65-9f18-6a30de75b2c1
-// last-edited: 2026-09-02
 
 package registry_test
 

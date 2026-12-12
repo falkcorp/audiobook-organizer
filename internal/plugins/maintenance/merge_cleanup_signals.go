@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/merge_cleanup_signals.go
-// version: 1.3.0
 // guid: 67839bc7-cc2f-4877-afbc-e2646b549e49
-// last-edited: 2026-11-18
 
 package maintenance
 

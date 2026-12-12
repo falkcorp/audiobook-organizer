@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/export_test.go
-// version: 1.0.0
 // guid: 0b6c7d1e-4f92-4a38-8e15-d2a9c3b7f640
-// last-edited: 2026-10-11
 
 package audiobookshandler
 

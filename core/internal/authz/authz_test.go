@@ -1,7 +1,5 @@
 // file: core/internal/authz/authz_test.go
-// version: 1.0.3
 // guid: 25ae54fc-a0cc-4987-aa9e-3573a03acd0a
-// last-edited: 2026-12-12
 
 package authz
 

@@ -1,7 +1,5 @@
 // file: core/internal/confighttp/env_test.go
-// version: 1.0.2
 // guid: aee43407-160f-4883-ad9b-997aadb09143
-// last-edited: 2026-11-19
 
 package confighttp
 

@@ -1,7 +1,5 @@
 // file: core/outbox/relay_nudge_origin_test.go
-// version: 0.1.0
 // guid: 5a9d2e61-b378-4c04-8f1d-02e6c7a4b9d3
-// last-edited: 2026-11-28
 
 package outbox_test
 

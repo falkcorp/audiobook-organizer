@@ -1,7 +1,5 @@
 // file: core/kernel/ui_test.go
-// version: 0.1.0
 // guid: 4c8e1a73-9d25-4f60-b3e7-2a5d0f9c6b18
-// last-edited: 2026-11-20
 
 package kernel
 

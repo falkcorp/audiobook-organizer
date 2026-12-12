@@ -1,7 +1,5 @@
 // file: core/auth/oidc/roleclaim_test.go
-// version: 1.2.0
 // guid: 7e4b1a93-c5d2-4f68-9a07-3b8d6e1f4c25
-// last-edited: 2026-11-19
 
 package oidc
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/apt_watchdog.py
-# version: 1.1.0
 # guid: 5e1b9c47-2a83-4d6f-8b0e-91c7f3a4d256
-# last-edited: 2026-11-18
 
 """Run a command and kill it when a directory stops growing fast enough.
 

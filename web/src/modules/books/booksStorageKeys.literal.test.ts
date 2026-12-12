@@ -1,7 +1,5 @@
 // file: web/src/modules/books/booksStorageKeys.literal.test.ts
-// version: 0.1.0
 // guid: c9dd12e0-bd73-4cc7-a8e9-4f26c9a48272
-// last-edited: 2026-11-21
 
 // F9-05: the books keys keep the literal values they had before the split. A
 // browser holds user state under these names (saved page size, filters, review

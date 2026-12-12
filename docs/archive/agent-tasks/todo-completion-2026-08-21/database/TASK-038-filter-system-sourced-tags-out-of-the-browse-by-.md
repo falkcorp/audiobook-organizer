@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/database/TASK-038-filter-system-sourced-tags-out-of-the-browse-by-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 0c3440bd-1f9a-4a93-b4aa-3e0ece62781d -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-038 — Filter system-sourced tags out of the Browse-by-Tag cloud (TODO.md L10526)
 

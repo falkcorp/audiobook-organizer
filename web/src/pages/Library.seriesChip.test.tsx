@@ -1,7 +1,5 @@
 // file: web/src/pages/Library.seriesChip.test.tsx
-// version: 1.2.2
 // guid: c84a2f6e-1b3d-4e97-8a50-6f2d9b1c7e03
-// last-edited: 2026-12-12
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';

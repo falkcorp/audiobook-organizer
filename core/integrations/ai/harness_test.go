@@ -1,7 +1,5 @@
 // file: core/integrations/ai/harness_test.go
-// version: 1.1.1
 // guid: 3a6f9c18-d4e2-4b75-8e01-c7b25f6a9d34
-// last-edited: 2026-11-19
 
 package ai_test
 

@@ -1,5 +1,4 @@
 <!-- file: docs/specs/fable5-review-findings.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3f2b8c1d-9e4a-4f6b-8a2c-5d7e9f0a1b2c -->
 
 # FINDINGS: Security & Bugs — Fable 5 Full-System Review (2026-06-09)

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-18-ci-lint-wiring-audit.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: 2f6b8d43-9c15-4e70-a8b2-51d037e9c4a8 -->
-<!-- last-edited: 2026-10-21 -->
 
 # CI lint wiring — what actually runs today
 

@@ -1,7 +1,5 @@
 // file: internal/ai/reply_failure_metrics_test.go
-// version: 1.0.0
 // guid: 7c2e9a41-5b3d-4f68-a1d0-3e8b6f9c2a57
-// last-edited: 2026-11-20
 
 package ai
 

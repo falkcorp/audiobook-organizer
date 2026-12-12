@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_owner_test.go
-// version: 0.1.0
 // guid: 9d4e7b32-5a18-4c6f-b2e0-71f3a8c95d46
-// last-edited: 2026-11-22
 
 package cutover_test
 

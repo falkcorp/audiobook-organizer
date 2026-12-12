@@ -1,7 +1,5 @@
 // file: internal/server/metadata_results_cache.go
-// version: 2.1.1
 // guid: 65b9ee5d-b3df-43ed-95a3-b393bb0532a7
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/server/wire_library_gone_test.go
-// version: 1.1.5
 // guid: 4a4124a6-9e47-439e-bf24-3e5da4f68289
-// last-edited: 2026-12-07
 
 package server
 

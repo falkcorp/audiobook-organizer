@@ -1,7 +1,5 @@
 // file: internal/organizer/mockstore_modifybook_test.go
-// version: 1.1.1
 // guid: 3f6b1c2e-7d84-4b5a-9e01-c2a5d8f4b716
-// last-edited: 2026-11-09
 
 package organizer
 

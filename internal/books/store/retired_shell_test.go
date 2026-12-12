@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_shell_test.go
-// version: 1.1.1
 // guid: 0f7e3a19-6c2b-4d85-a914-b8e5c1d02f73
-// last-edited: 2026-11-09
 
 package store
 

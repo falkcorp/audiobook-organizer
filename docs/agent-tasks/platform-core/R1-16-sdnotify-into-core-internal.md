@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-16-sdnotify-into-core-internal.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 16c6bd67-7abe-40f4-ad12-2d2cfbca9f76 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-16 — internal/sdnotify into core/internal/sdnotify, with all five ABO importers rewired (the kernel owns READY/STATUS/STOPPING; app.ExtendStart; module.Deps.ExtendStart; lifecycle.NotifySocketEnv)
 

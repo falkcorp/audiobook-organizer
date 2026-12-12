@@ -1,7 +1,5 @@
 // file: internal/transcribe/classify_test.go
-// version: 1.0.1
 // guid: 5e82c1b7-4d09-42fa-96c3-8b71e0d5a2f9
-// last-edited: 2026-08-07
 
 package transcribe
 

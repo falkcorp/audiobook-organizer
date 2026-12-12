@@ -1,7 +1,5 @@
 // file: internal/server/series_prune_phase2_test.go
-// version: 1.2.1
 // guid: 8f3d21c6-47ba-4e09-95d1-6c027ea3b4d8
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/archtest/guards/testdata/par/zero/zero.go
-// version: 1.0.1
 // guid: 5aeb8513-a6a3-443a-902a-f54534d2c227
-// last-edited: 2026-11-10
 
 // Package zero is 05-tasks §5T.9's R7 pair, flagged half: a
 // tasks.Parallelism{} literal, a zero var, Sequential("") and Fixed(n, ""),

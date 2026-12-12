@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_claims.go
-// version: 1.4.2
 // guid: 0c6a9e42-7d1b-4f83-a5e2-9b3f1d7c4e60
-// last-edited: 2026-11-17
 
 package server
 

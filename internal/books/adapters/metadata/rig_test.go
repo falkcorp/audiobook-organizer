@@ -1,7 +1,5 @@
 // file: internal/books/adapters/metadata/rig_test.go
-// version: 0.1.0
 // guid: e593bcf8-019b-49e6-b6bf-b776551cb81b
-// last-edited: 2026-11-20
 
 package metadata
 

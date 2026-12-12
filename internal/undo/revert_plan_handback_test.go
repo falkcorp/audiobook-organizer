@@ -1,7 +1,5 @@
 // file: internal/undo/revert_plan_handback_test.go
-// version: 1.0.1
 // guid: c41e7a9d-6b25-4f03-8d1a-92e5b07f3c68
-// last-edited: 2026-11-09
 
 package undo
 

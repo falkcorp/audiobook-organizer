@@ -1,7 +1,5 @@
 // file: core/internal/executor/end_ladder.go
-// version: 0.1.0
 // guid: 6a1f4c93-2e75-4b08-a3d6-c8e07b915d42
-// last-edited: 2026-11-28
 
 package executor
 

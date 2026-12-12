@@ -1,7 +1,5 @@
 // file: cmd/offline.go
-// version: 1.1.0
 // guid: deab4331-88da-46d1-b820-c48adf25a336
-// last-edited: 2026-11-19
 
 package cmd
 

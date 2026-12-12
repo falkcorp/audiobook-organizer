@@ -1,7 +1,5 @@
 // file: core/app/offline_accounts.go
-// version: 1.0.0
 // guid: 8efb209c-c179-485c-84e9-2a5c130b137b
-// last-edited: 2026-11-28
 
 package app
 

@@ -1,7 +1,5 @@
 // file: internal/server/file_io_pool_shutdown_test.go
-// version: 1.0.1
 // guid: 6afc6fa0-a6da-44ed-a974-2584e955bc4d
-// last-edited: 2026-11-18
 //
 // Shutdown-safety tests for FileIOPool. Both tests are written to FAIL against
 // the pre-2026-09-07 implementation, which guarded submission with a bare

@@ -1,7 +1,5 @@
 // file: core/kernel/wants_store_test.go
-// version: 0.1.0
 // guid: c813fb90-464d-4cc2-9a76-fc785bd890ef
-// last-edited: 2026-11-21
 
 package kernel
 

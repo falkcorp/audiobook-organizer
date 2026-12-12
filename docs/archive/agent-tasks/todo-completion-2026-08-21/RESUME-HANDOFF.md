@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/RESUME-HANDOFF.md -->
-<!-- version: 2.1.0 -->
 <!-- guid: 7c1f0f6e-2b7a-4f0e-9a6d-3d1b2c9e8a41 -->
-<!-- last-edited: 2026-09-02 -->
 
 # Resume handoff — planning package (paused 2026-08-22 ~00:15 EDT by owner's 20-minute shutdown)
 

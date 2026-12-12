@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-finish-without-resuming.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b7d2e9f4-3c61-4a85-9e0b-5f18a3c47d62 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Finish without resuming (05-PR5-FINISH-ON-DECLINE)
 

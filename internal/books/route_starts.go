@@ -1,7 +1,5 @@
 // file: internal/books/route_starts.go
-// version: 1.0.0
 // guid: 2d7f4b93-5e18-4c6a-9b02-8a3e1f6c7d45
-// last-edited: 2026-12-06
 
 package books
 

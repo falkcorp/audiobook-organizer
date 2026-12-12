@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: docs/plans/platform-core/tools/check_waves.py
-# version: 1.1.1
 # guid: 70c618d9-ad53-44e1-a46a-c1b8f03fe864
-# last-edited: 2026-12-12
 """Mechanical checks over inventory.json.
 
 Usage: python3 -I check_waves.py <inventory.json> <spec dir (docs/specs/platform-core)>

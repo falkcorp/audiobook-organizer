@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/fix_author_narrator_swap_locks_test.go
-// version: 1.0.0
 // guid: 1070c36a-61ac-42e9-bea3-d242f8c8ec5f
-// last-edited: 2026-11-18
 
 package jobs_test
 

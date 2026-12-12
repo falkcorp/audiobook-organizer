@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/torrent-relocation/TASK-05-qbit-transmission-adapters.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7297cb01-2675-4ab5-ac85-c5cbe2d503f6 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-05 — qBittorrent re-point + Transmission client in internal/download (INIT-5 T5)
 

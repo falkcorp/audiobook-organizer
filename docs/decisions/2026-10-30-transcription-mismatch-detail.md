@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-transcription-mismatch-detail.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c477b298-c258-45e0-9fbe-69a3f513180a -->
-<!-- last-edited: 2026-10-30 -->
 
 # transcription_mismatch refusal detail
 

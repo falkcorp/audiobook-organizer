@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: deploy/owner/service-stop.sh
-# version: 0.1.0
 # guid: 5691ef34-c12b-4a67-86ce-656676bedf2c
-# last-edited: 2026-11-28
 #
 # R2 runbook, Step 0: stop ONLY the audiobook-organizer service, and wait until
 # it is stopped (inactive, or failed).

@@ -1,7 +1,5 @@
 // file: internal/matcher/fuzzy_equivalence_test.go
-// version: 1.0.1
 // guid: e0ff10db-d313-422f-b511-cc1598ccdccf
-// last-edited: 2026-12-12
 
 package matcher
 

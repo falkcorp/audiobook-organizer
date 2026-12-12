@@ -1,7 +1,5 @@
 // file: core/httpapi/corequirement_kind_test.go
-// version: 1.0.0
 // guid: 3a91c5d8-7e24-4b60-9f1d-e08b62a7c453
-// last-edited: 2026-12-02
 
 package httpapi
 

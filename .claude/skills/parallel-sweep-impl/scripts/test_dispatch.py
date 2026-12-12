@@ -1,5 +1,4 @@
 # file: .claude/skills/parallel-sweep-impl/scripts/test_dispatch.py
-# version: 1.0.0
 # guid: 1c2d3e4f-5a6b-7c8d-9e0f-1a2b3c4d5e6f
 
 """Unit tests for dispatch.py.

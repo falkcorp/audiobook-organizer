@@ -1,7 +1,5 @@
 <!-- file: docs/consultancy/02-dedup.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: eb002776-8824-40c5-915b-67f4f146e852 -->
-<!-- last-edited: 2026-07-17 -->
 
 # Consultancy Evaluation — Dedup Engine & Strategy (2026-07-02)
 

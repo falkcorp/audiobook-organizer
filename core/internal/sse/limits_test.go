@@ -1,7 +1,5 @@
 // file: core/internal/sse/limits_test.go
-// version: 0.1.0
 // guid: 5c1f9d3e-8a2b-4e67-b0d4-7f3a6e91c2b8
-// last-edited: 2026-11-20
 
 package sse_test
 

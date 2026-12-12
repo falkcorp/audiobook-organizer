@@ -1,7 +1,5 @@
 // file: core/auth/methodclass_test.go
-// version: 0.1.0
 // guid: 3e7a9b52-0d16-4c84-b2f9-6a1c8e45d037
-// last-edited: 2026-11-22
 
 package auth
 

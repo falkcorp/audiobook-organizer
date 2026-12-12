@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/online_lookup.go
-// version: 1.8.1
 // guid: 6e7f8091-a2b3-c4d5-e6f7-08192a3b4c5d
-// last-edited: 2026-12-06
 
 package acoustid
 

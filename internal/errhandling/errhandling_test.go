@@ -1,7 +1,5 @@
 // file: internal/errhandling/errhandling_test.go
-// version: 1.1.2
 // guid: 21b860a5-1a53-4ed1-8cc2-d62c8862bea9
-// last-edited: 2026-10-18
 
 package errhandling
 

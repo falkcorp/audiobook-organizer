@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/t6g6_head_fixtures_test.go
-// version: 1.0.1
 // guid: 5f0c9a3e-7d41-4b86-9e52-3a1c8d6f2b70
-// last-edited: 2026-11-14
 
 package maintenance
 

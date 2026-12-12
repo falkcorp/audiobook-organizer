@@ -1,7 +1,5 @@
 // file: web/tests/smoke/routes.mjs
-// version: 1.0.1
 // guid: 18d11aa3-09de-42e9-9350-eb5fe5660c2f
-// last-edited: 2026-10-15
 //
 // Per-route bundle smoke test. Loads every route against a running server and
 // fails on any uncaught page error.

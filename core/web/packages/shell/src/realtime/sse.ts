@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/realtime/sse.ts
-// version: 0.1.0
 // guid: 64367fa9-f6aa-4b02-9c5d-531f5cad98c4
-// last-edited: 2026-11-20
 
 // The text/event-stream line parser of the fetch-based reader (07 §7.9.2,
 // 05-realtime §4.2). The native stream has no `event:` line and no named

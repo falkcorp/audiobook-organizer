@@ -1,7 +1,5 @@
 // file: core/kernel/journal_prune_parity_test.go
-// version: 0.1.0
 // guid: e73acc3d-d676-47ee-bbaf-60c5e857f446
-// last-edited: 2026-11-21
 
 package kernel
 

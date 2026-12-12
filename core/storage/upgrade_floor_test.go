@@ -1,7 +1,5 @@
 // file: core/storage/upgrade_floor_test.go
-// version: 0.1.0
 // guid: 5d83a2c6-0e14-4b97-a6f1-7c29e8b0d435
-// last-edited: 2026-11-21
 
 package storage
 

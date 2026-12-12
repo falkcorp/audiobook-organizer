@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-engine/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 368ccd37-d50a-47db-8b66-318b3b454e9b -->
-<!-- last-edited: 2026-07-05 -->
 
 # Workstream — dedup engine scan concurrency
 

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-purge-guard-symlink-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f0500b1a-d04a-4a76-9491-9d387618b6bc -->
-<!-- last-edited: 2026-10-30 -->
 
 # The trash purge can no longer delete a file that another book plays through a shortcut
 

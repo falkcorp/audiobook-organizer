@@ -1,7 +1,5 @@
 // file: web/tests/e2e/dashboard.spec.ts
-// version: 1.4.1
 // guid: f6e23777-438b-4931-88d9-d2c6d2225a00
-// last-edited: 2026-12-12
 
 import { test, expect, type Page } from '@playwright/test';
 import {

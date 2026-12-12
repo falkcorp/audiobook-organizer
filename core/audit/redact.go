@@ -1,7 +1,5 @@
 // file: core/audit/redact.go
-// version: 1.0.0
 // guid: ea6e37e7-8f3b-43c2-8d07-962dc40143f4
-// last-edited: 2026-11-10
 
 package audit
 

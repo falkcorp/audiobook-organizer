@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/build_folder_book_files_test.go
-// version: 1.0.6
 // guid: b1896d34-1538-4a3f-a3f0-469871f9ca8c
-// last-edited: 2026-12-07
 
 package maintenance
 

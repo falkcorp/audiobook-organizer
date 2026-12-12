@@ -1,7 +1,5 @@
 // file: web/src/pages/bookDetailUrl.test.ts
-// version: 1.0.0
 // guid: 7a14c9e2-5d38-4b60-92f1-0e3b8c6d5a74
-// last-edited: 2026-11-05
 
 import { describe, expect, it } from 'vitest';
 import { parseSnapshotTs } from './bookDetailUrl';

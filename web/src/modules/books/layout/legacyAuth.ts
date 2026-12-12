@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/legacyAuth.ts
-// version: 0.1.0
 // guid: 0b5d8f31-9c64-4a27-8e1d-f3a7c2b9d406
-// last-edited: 2026-11-21
 
 import type { AuthState } from '@mediacore/shell';
 

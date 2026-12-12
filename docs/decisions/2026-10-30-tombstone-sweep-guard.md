@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-tombstone-sweep-guard.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 2f8d1c64-a057-4e93-b6c1-83d7e0a94b52 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Tombstone sweep: guarded file removal
 

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/BooksSettingsBanners.tsx
-// version: 0.1.0
 // guid: 53eceafa-d32f-41a4-b2a6-c0f04bfbf000
-// last-edited: 2026-11-21
 
 // The "saved" and "imported" notices shown above the settings tabs.
 

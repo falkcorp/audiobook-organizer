@@ -1,7 +1,5 @@
 <!-- file: changelog.d/README.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 8d3a1f26-4c7b-4e59-b0a2-6f1d9c8e5a34 -->
-<!-- last-edited: 2026-11-06 -->
 
 # Changelog fragments (`changelog.d/`)
 

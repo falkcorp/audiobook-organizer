@@ -1,7 +1,5 @@
 // file: internal/metabatch/upgrade_transcription_runtime_test.go
-// version: 1.0.2
 // guid: 0c6a9e14-7d52-4b38-a1f6-93e2b5d80c47
-// last-edited: 2026-11-09
 
 package metabatch
 

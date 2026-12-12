@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/transcribe_monitor.py
-# version: 1.4.0
 # guid: 2f7c4a91-8b03-4d6e-9a52-1c6e8f0b3d47
-# last-edited: 2026-10-22
 """Transcription progress monitor + alerter.
 
 Polls the audiobook-organizer transcribe-stats aggregate

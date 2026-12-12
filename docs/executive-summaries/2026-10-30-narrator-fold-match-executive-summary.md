@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-narrator-fold-match-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0611bce5-25cd-4ec9-aeaa-f41c3603b024 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Rescans no longer create a second copy of a narrator's name
 

@@ -1,7 +1,5 @@
 // file: core/kernel/taskconfig.go
-// version: 1.1.0
 // guid: 5b0c9d52-6f3a-4a8e-9c47-2e1d8b7a4f60
-// last-edited: 2026-11-19
 
 package kernel
 

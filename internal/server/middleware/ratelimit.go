@@ -1,7 +1,5 @@
 // file: internal/server/middleware/ratelimit.go
-// version: 1.10.2
 // guid: 1331705a-85cb-4158-92f5-5ce203d8a0e7
-// last-edited: 2026-12-12
 
 package middleware
 

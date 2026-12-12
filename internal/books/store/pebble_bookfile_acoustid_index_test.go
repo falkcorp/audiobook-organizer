@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_bookfile_acoustid_index_test.go
-// version: 1.0.1
 // guid: 5d8c2f61-3a97-4b04-8e15-c0f7a9d2b346
-// last-edited: 2026-11-09
 
 package store
 

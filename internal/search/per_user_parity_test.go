@@ -1,7 +1,5 @@
 // file: internal/search/per_user_parity_test.go
-// version: 1.0.0
 // guid: 9e4c1a7b-0d35-4f82-a6b9-5c3e8f1d7a20
-// last-edited: 2026-10-26
 
 package search_test
 

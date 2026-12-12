@@ -1,7 +1,5 @@
 # file: scripts/tests/test_record_r0_answers.py
-# version: 1.2.0
 # guid: 0317d881-99be-4394-8279-b5df7ce3cfa7
-# last-edited: 2026-11-10
 """Tests for scripts/r2corpus/record_r0_answers.py and its committed answers (F2-12).
 
 Every answer file manifest.json names must exist, parse and record its requests,

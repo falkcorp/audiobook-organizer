@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/ownerRejected.test.ts
-// version: 1.0.0
 // guid: 4d7a1c93-5e28-4b60-9f14-2a8c6e3b7d05
-// last-edited: 2026-11-20
 
 import { describe, it, expect } from 'vitest';
 import type { MetadataCandidate } from '../../services/api';

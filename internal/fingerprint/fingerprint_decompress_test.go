@@ -1,7 +1,5 @@
 // file: internal/fingerprint/fingerprint_decompress_test.go
-// version: 1.0.0
 // guid: feab9e1d-b0c5-4e5a-bad1-297a66a82688
-// last-edited: 2026-09-19
 
 package fingerprint
 

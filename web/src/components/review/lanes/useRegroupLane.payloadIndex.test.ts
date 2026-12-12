@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useRegroupLane.payloadIndex.test.ts
-// version: 1.5.1
 // guid: 2e7a4c19-5d80-4b36-91af-6c3e08d5b724
-// last-edited: 2026-10-18
 //
 // A regroup row's `payload` arrives as a JSON STRING, and three places want it
 // parsed: the lane's search index, the lane's actionFor, and the spine's row

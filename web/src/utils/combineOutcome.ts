@@ -1,7 +1,5 @@
 // file: web/src/utils/combineOutcome.ts
-// version: 1.0.3
 // guid: 5b8e2d71-c0a4-4f36-9e18-7a3d6f1b9c42
-// last-edited: 2026-10-27
 
 /** The book-combine operation's result payload (GET operation result). */
 export interface BookCombineOpResult {

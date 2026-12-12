@@ -1,7 +1,5 @@
 // file: internal/deluge/unfinished_test.go
-// version: 1.0.0
 // guid: d4a7e0b3-9158-4c26-b3f9-e60a1c8d5927
-// last-edited: 2026-12-02
 
 package deluge
 

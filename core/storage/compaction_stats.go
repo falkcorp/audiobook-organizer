@@ -1,7 +1,5 @@
 // file: core/storage/compaction_stats.go
-// version: 1.0.0
 // guid: 78bf89aa-6938-499d-94b4-fdede2a62b60
-// last-edited: 2026-11-07
 
 package storage
 

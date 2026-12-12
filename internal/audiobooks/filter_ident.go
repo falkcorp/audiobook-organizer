@@ -1,7 +1,5 @@
 // file: internal/audiobooks/filter_ident.go
-// version: 1.0.4
 // guid: 181ccbf7-b0ca-4392-83cf-f054eb73e20d
-// last-edited: 2026-11-09
 
 package audiobooks
 

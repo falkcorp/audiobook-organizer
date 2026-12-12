@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/check_changelog_scriv.py
-# version: 1.0.0
 # guid: 3e8b6f41-9a2d-4c57-b0e3-7d1f5a92c864
-# last-edited: 2026-09-12
 
 """Fail when the next release's `scriv collect` would refuse CHANGELOG.md.
 

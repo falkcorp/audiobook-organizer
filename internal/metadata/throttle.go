@@ -1,7 +1,5 @@
 // file: internal/metadata/throttle.go
-// version: 1.3.4
 // guid: 589d6eef-182c-4245-9722-d24bbd3dcf06
-// last-edited: 2026-11-09
 
 package metadata
 

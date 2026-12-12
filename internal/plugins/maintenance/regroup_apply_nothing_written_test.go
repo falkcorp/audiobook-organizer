@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/regroup_apply_nothing_written_test.go
-// version: 1.2.3
 // guid: 0b7f3e52-9a14-4d68-b3c1-6e2a85d9f470
-// last-edited: 2026-12-07
 
 package maintenance
 

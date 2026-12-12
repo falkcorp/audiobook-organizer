@@ -1,7 +1,5 @@
 // file: internal/catalog/normalize.go
-// version: 1.1.0
 // guid: 2c8e5a17-9f43-4b6d-8e20-7d1a3c5f9b42
-// last-edited: 2026-10-01
 
 // Package catalog is the author catalog (design
 // .claude/notes/catalog-wanted-requests-design-2026-10-01.md, phase P1): the

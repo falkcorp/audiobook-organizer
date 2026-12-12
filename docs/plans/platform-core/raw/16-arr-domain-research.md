@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/16-arr-domain-research.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1c8c22b5-d320-4821-9f81-9dad5586555b -->
-<!-- last-edited: 2026-11-03 -->
 
 # 16 - *arr domain research (Sonarr / Radarr / Prowlarr / Seerr family / Bazarr / Readarr)
 

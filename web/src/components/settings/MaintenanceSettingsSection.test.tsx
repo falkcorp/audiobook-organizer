@@ -1,7 +1,5 @@
 // file: web/src/components/settings/MaintenanceSettingsSection.test.tsx
-// version: 1.0.1
 // guid: d6e5f4a3-b2c1-0987-defa-b09876543210
-// last-edited: 2026-08-19
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';

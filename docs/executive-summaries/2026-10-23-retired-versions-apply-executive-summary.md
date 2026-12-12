@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-23-retired-versions-apply-executive-summary.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: b7e34a18-52c9-4f60-9d1b-8a63c0e5f247 -->
-<!-- last-edited: 2026-10-29 -->
 
 # The trashed-duplicates clean-up can now actually run, behind an off switch
 

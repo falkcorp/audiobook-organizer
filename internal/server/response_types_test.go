@@ -1,7 +1,5 @@
 // file: internal/server/response_types_test.go
-// version: 1.2.0
 // guid: 8a9b0c1d-2e3f-4a5b-6c7d-8e9f0a1b2c3d
-// last-edited: 2026-05-01
 
 package server
 

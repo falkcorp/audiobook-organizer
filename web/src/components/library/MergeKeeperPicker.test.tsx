@@ -1,7 +1,5 @@
 // file: web/src/components/library/MergeKeeperPicker.test.tsx
-// version: 1.0.0
 // guid: 8e1b5d72-3a09-4c64-9f27-6d0a4b8c1e53
-// last-edited: 2026-10-26
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';

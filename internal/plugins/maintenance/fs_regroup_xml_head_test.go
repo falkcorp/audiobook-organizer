@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fs_regroup_xml_head_test.go
-// version: 1.0.0
 // guid: 659df362-5214-4dfd-a8e2-0278f3af30b4
-// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.fs-regroup-xml.
 //

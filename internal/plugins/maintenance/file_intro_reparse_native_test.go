@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_intro_reparse_native_test.go
-// version: 1.0.0
 // guid: ece2b5a2-c895-4442-be09-1b0e30c3894e
-// last-edited: 2026-12-06
 
 package maintenance
 

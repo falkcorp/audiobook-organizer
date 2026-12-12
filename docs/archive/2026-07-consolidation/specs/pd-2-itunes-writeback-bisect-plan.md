@@ -1,7 +1,5 @@
 <!-- file: docs/specs/pd-2-itunes-writeback-bisect-plan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6a4b0f1c-9e2d-4b5a-9c7e-3d8b2f5e1a04 -->
-<!-- last-edited: 2026-05-29 -->
 
 # PD-2 — iTunes write-back library corruption: bisect plan
 

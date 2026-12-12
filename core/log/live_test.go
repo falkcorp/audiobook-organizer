@@ -1,7 +1,5 @@
 // file: core/log/live_test.go
-// version: 0.1.0
 // guid: 5d0c7a2e-43b8-4f19-9a66-0e1d3c8b7f52
-// last-edited: 2026-11-21
 
 package log
 

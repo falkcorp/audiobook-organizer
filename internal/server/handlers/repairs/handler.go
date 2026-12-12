@@ -1,7 +1,5 @@
 // file: internal/server/handlers/repairs/handler.go
-// version: 1.17.1
 // guid: 1d8e4c73-5a26-4b9f-8e03-7c2b9f6a1d58
-// last-edited: 2026-12-06
 
 // Package repairs serves the Repairs lane of /review (/api/v1/repairs/*):
 // list the fixers, start a plan, page a stored plan's rows, and start an

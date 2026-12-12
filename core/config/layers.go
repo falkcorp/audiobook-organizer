@@ -1,7 +1,5 @@
 // file: core/config/layers.go
-// version: 1.1.0
 // guid: 8f38706d-6653-47f3-8d73-4f397c9b3604
-// last-edited: 2026-11-10
 
 package config
 

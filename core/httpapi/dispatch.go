@@ -1,7 +1,5 @@
 // file: core/httpapi/dispatch.go
-// version: 1.1.1
 // guid: 6a494f53-6f15-4cca-bfe7-f575ea6913a4
-// last-edited: 2026-11-10
 
 package httpapi
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/web/TASK-217-evidence-panel-explain-a-missing-score-derivatio.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 4b13e80f-e016-5ada-94b2-0a8c13cd9560 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-217 — Evidence panel: explain a missing score derivation in plain language and offer re-search inline (REV-EMPTY-3)
 

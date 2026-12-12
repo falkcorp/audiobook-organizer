@@ -1,7 +1,5 @@
 // file: internal/undo/series_row.go
-// version: 1.0.1
 // guid: 3b8e1f64-a207-4d59-9c3e-52d0b7a1e8f3
-// last-edited: 2026-11-16
 
 package undo
 

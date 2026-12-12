@@ -1,7 +1,5 @@
 // file: web/src/lib/storageKeys.ts
-// version: 1.6.1
 // guid: 5c8a3d7b-2e1f-4a9c-b3d5-1e8f2a9c7d4b
-// last-edited: 2026-12-12
 
 import { BOOKS_STORAGE_KEYS } from '../modules/books/storageKeys';
 

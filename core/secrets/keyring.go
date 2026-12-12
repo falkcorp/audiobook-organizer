@@ -1,7 +1,5 @@
 // file: core/secrets/keyring.go
-// version: 1.1.0
 // guid: 019b2e61-2abe-476e-9ba0-b5fe3f908bb0
-// last-edited: 2026-11-19
 
 package secrets
 

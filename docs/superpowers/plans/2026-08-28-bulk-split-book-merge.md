@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/plans/2026-08-28-bulk-split-book-merge.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 17c3ddd7-c7e5-47dd-8d98-8618f8509b53 -->
-<!-- last-edited: 2026-08-28 -->
 
 # Bulk Split-Book Merge Implementation Plan
 

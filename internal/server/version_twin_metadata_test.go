@@ -1,7 +1,5 @@
 // file: internal/server/version_twin_metadata_test.go
-// version: 1.1.1
 // guid: 8b7da4e2-27d6-48df-af29-a925a2f8338e
-// last-edited: 2026-11-09
 
 package server
 

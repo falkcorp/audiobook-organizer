@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/crash_test.go
-// version: 1.0.1
 // guid: e2a74c19-5b60-4d83-8f1e-0c9d3b6a7e45
-// last-edited: 2026-11-19
 
 package m6_test
 

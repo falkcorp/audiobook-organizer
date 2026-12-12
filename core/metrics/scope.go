@@ -1,7 +1,5 @@
 // file: core/metrics/scope.go
-// version: 1.0.1
 // guid: fc9abe1f-d731-4202-9cdf-0f1e54c27c2b
-// last-edited: 2026-11-07
 
 package metrics
 

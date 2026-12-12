@@ -1,7 +1,5 @@
 // file: internal/dedup/author_prefilter_test.go
-// version: 1.2.2
 // guid: 3f9c21ad-7e40-4b62-9c85-1d6a0f3b8e74
-// last-edited: 2026-10-17
 
 package dedup
 

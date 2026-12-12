@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-091-remove-dead-expanded-state-in-tagcomparison.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 6f6ab571-3e7b-4608-ad24-22cbfd956a3a -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-091 — Remove dead expanded state in TagComparison (TODO.md L5736)
 

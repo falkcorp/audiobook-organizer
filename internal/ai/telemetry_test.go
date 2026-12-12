@@ -1,7 +1,5 @@
 // file: internal/ai/telemetry_test.go
-// version: 1.4.3
 // guid: 5d0b3f7e-6c1a-4e48-9a52-0f1b7c9d2e31
-// last-edited: 2026-11-07
 
 package ai
 

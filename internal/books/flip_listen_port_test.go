@@ -1,7 +1,5 @@
 // file: internal/books/flip_listen_port_test.go
-// version: 0.1.0
 // guid: b17702ee-1c11-4dfa-8f85-22eb9e667236
-// last-edited: 2026-11-22
 
 package books
 

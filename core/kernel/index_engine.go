@@ -1,7 +1,5 @@
 // file: core/kernel/index_engine.go
-// version: 0.1.0
 // guid: 3b7d1c52-9e48-4a06-8f2d-5c1a7e90b634
-// last-edited: 2026-11-28
 
 package kernel
 

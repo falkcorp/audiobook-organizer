@@ -1,7 +1,5 @@
 // file: internal/applygate/titlecompare_scan_test.go
-// version: 1.3.0
 // guid: 0c4e8a71-d395-4b26-9f17-6a8b3e5d2c40
-// last-edited: 2026-11-18
 
 package applygate
 

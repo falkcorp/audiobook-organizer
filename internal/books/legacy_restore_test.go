@@ -1,7 +1,5 @@
 // file: internal/books/legacy_restore_test.go
-// version: 1.0.2
 // guid: 5d0b8a63-1e47-4c92-b7f5-3a6c9e2d8f14
-// last-edited: 2026-12-12
 
 package books
 

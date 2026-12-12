@@ -1,7 +1,5 @@
 // file: internal/server/server_metadata.go
-// version: 1.5.3
 // guid: 588350bc-83db-47ed-9590-2b6513aadcda
-// last-edited: 2026-11-09
 
 package server
 

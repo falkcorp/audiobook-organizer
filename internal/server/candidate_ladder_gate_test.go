@@ -1,7 +1,5 @@
 // file: internal/server/candidate_ladder_gate_test.go
-// version: 1.0.0
 // guid: 7e2b94a1-3c5d-4f08-b6a7-d1e8f0c92a35
-// last-edited: 2026-11-29
 
 package server
 

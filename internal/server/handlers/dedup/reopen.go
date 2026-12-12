@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/reopen.go
-// version: 1.0.2
 // guid: 6c1e9a47-2f3b-4d58-8e07-b4a5d91c3f62
-// last-edited: 2026-12-07
 
 package deduphandler
 

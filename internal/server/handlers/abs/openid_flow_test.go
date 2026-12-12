@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/openid_flow_test.go
-// version: 1.9.3
 // guid: 4f0b6c2e-9a71-4d38-b5e2-7c1d93a8f046
-// last-edited: 2026-11-11
 
 package abs_test
 

@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/rowState.test.ts
-// version: 1.7.0
 // guid: a80c5f34-7d16-4e92-b503-6c1f9a27e408
-// last-edited: 2026-11-17
 
 import { describe, expect, it } from 'vitest';
 import {

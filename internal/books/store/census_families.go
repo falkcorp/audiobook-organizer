@@ -1,7 +1,5 @@
 // file: internal/books/store/census_families.go
-// version: 1.4.2
 // guid: c3f3063e-7a83-4402-9443-4ec19031525d
-// last-edited: 2026-11-09
 
 package store
 

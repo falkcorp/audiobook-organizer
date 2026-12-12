@@ -1,7 +1,5 @@
 // file: internal/repairs/main_test.go
-// version: 1.0.1
 // guid: 721ccd8a-2fde-4c2a-8ce8-e5f22df5803b
-// last-edited: 2026-11-07
 
 package repairs
 

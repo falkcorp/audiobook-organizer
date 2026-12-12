@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-11-verification.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 003698b4-0609-45cc-9eaa-45406b90c9ae -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 11: verification of the round-10 fixes
 

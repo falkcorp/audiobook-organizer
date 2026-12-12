@@ -1,7 +1,5 @@
 // file: core/httpapi/basicgate.go
-// version: 1.2.0
 // guid: 49fa9648-7658-42df-8e5f-edbfdb58bbf8
-// last-edited: 2026-11-19
 
 package httpapi
 

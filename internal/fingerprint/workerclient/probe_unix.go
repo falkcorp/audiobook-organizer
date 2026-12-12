@@ -1,7 +1,5 @@
 // file: internal/fingerprint/workerclient/probe_unix.go
-// version: 1.0.0
 // guid: 6fa959be-aea1-4221-842d-83a5bc2d5a72
-// last-edited: 2026-09-19
 
 //go:build unix
 

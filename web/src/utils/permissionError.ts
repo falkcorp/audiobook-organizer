@@ -1,7 +1,5 @@
 // file: web/src/utils/permissionError.ts
-// version: 1.0.0
 // guid: 5e441a67-d40e-49c5-8349-7855239acc07
-// last-edited: 2026-10-25
 
 import { ApiError } from '../services/api';
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_blocklist.go
-// version: 1.0.1
 // guid: 0099e818-3f11-41d4-850e-e44e387f9f00
-// last-edited: 2026-11-09
 
 package store
 

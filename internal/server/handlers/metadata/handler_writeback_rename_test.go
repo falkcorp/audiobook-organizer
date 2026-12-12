@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/handler_writeback_rename_test.go
-// version: 1.1.2
 // guid: 9a4c6e8b-0d2f-4b1a-8e3c-5f7a9b1d3e25
-// last-edited: 2026-11-18
 
 package metadatahandler_test
 

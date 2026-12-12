@@ -1,7 +1,5 @@
 // file: internal/server/handlers/repairs/core_lane.go
-// version: 1.0.2
 // guid: 2a7c5e91-4d08-4b63-9f1a-8e3b6d0c7f45
-// last-edited: 2026-12-06
 
 package repairs
 

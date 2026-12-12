@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-357-sec-backup-abspath-decide-whether-the-backup-res.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 517602b6-c778-50bb-a76e-90e8770cee75 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-357 — SEC-BACKUP-ABSPATH — Decide whether the backup restore path should *reject* absolute tar en (TODO.md:4726)
 

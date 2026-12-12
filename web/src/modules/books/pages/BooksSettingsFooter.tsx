@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/BooksSettingsFooter.tsx
-// version: 0.1.0
 // guid: d859f684-c38e-419b-b121-c3d8817dda70
-// last-edited: 2026-11-21
 
 // The sticky Export / Import / Reset / Save bar under the tab panels.
 

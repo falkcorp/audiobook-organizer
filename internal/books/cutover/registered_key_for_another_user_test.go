@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_key_for_another_user_test.go
-// version: 0.1.0
 // guid: 9b4d1565-8bdc-41b8-9617-73b2899abaaf
-// last-edited: 2026-11-22
 
 package cutover_test
 

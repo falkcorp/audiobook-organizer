@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/restrict_ids_handler_test.go
-// version: 1.0.0
 // guid: 2e6b8d40-9c15-4a73-bf28-5d31e70a9c64
-// last-edited: 2026-08-25
 
 package audiobookshandler_test
 

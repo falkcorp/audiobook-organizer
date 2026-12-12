@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/CoverTextPanel.tsx
-// version: 1.0.0
 // guid: 8c3e1f74-2a9d-4b50-9e67-4d1b8f0a2c93
-// last-edited: 2026-09-26
 import { useEffect, useState } from 'react';
 import {
   Accordion,

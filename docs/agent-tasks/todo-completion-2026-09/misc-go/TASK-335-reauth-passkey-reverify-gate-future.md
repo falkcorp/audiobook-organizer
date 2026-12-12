@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-335-reauth-passkey-reverify-gate-future.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 78e369ae-af69-5ce8-b430-730397980ab4 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-335 — Reauth / passkey reverify gate (future) (TODO.md:1045)
 

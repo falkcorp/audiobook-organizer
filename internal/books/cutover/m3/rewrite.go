@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/rewrite.go
-// version: 1.0.0
 // guid: 21647e7f-8845-41b7-a0a1-e13cda9c0d6b
-// last-edited: 2026-11-12
 
 package m3
 

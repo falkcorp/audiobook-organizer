@@ -1,7 +1,5 @@
 // file: internal/server/login_budget_isolation_test.go
-// version: 1.1.4
 // guid: 4d59a407-dbd7-4beb-9b1b-344f246c9fbd
-// last-edited: 2026-12-12
 
 package server
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/database/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d2a6d188-3275-417a-885b-0f4a2bc43c05 -->
-<!-- last-edited: 2026-08-21 -->
 
 # Orchestration — database workstream (todo-completion)
 

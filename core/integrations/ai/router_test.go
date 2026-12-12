@@ -1,7 +1,5 @@
 // file: core/integrations/ai/router_test.go
-// version: 1.0.1
 // guid: 7d2b5e81-4c36-4a90-b8f3-1e9a6c0d4f27
-// last-edited: 2026-12-12
 
 package ai_test
 

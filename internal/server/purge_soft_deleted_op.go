@@ -1,7 +1,5 @@
 // file: internal/server/purge_soft_deleted_op.go
-// version: 1.2.2
 // guid: 2e7a9c41-5d08-4b63-8f1a-6c3d0b9e4a72
-// last-edited: 2026-12-07
 
 package server
 

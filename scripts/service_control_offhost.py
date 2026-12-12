@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/service_control_offhost.py
-# version: 0.1.0
 # guid: ad7aec98-2722-4d65-bcd3-5917d710bc0b
-# last-edited: 2026-11-28
 
 """`make service-stop` and `make service-start`: stop or start ONLY the
 audiobook-organizer service on DEPLOY_HOST, with a check before and a wait

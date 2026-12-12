@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-pipeline-hardening/TASK-05-emit-mutex-sharding.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5b095845-8df6-4e37-9f88-7085ebc88bb9 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-05 — CONC-3: shard the full-scan emit() off its single global mutex; -race proof (INIT-2 T5) [⚠ review-critical]
 

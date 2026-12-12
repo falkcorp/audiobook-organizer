@@ -1,7 +1,5 @@
 // file: internal/server/identity_sites_test.go
-// version: 0.1.0
 // guid: 5e8b3a17-0c92-4d64-a7f1-2b6d9c4e8a05
-// last-edited: 2026-11-21
 
 package server
 

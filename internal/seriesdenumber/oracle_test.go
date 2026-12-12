@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/oracle_test.go
-// version: 1.0.0
 // guid: 7d2e9b14-3a60-4c85-8f1d-b5e07a926c43
-// last-edited: 2026-11-17
 
 package seriesdenumber
 

@@ -1,7 +1,5 @@
 <!-- file: docs/TESTING.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4e5f6a7b-8c9d-0e1f-2a3b-4c5d6e7f8a9b -->
-<!-- last-edited: 2026-11-08 -->
 
 # Two-Phase E2E Testing Guide
 

@@ -1,7 +1,5 @@
 // file: internal/server/itunes_error_test.go
-// version: 1.6.0
 // guid: b2c3d4e5-f6a7-8901-2345-678901abcdef
-// last-edited: 2026-10-07
 
 package server
 

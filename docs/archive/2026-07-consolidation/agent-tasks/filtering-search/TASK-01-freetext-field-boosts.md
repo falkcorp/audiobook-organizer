@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/filtering-search/TASK-01-freetext-field-boosts.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 401efac1-0e75-4114-ae52-f8d164ec7fa5 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-01 — Apply free-text field boosts at query time (INIT-4 T1)
 

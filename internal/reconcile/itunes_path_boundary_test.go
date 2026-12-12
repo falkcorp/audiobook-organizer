@@ -1,7 +1,5 @@
 // file: internal/reconcile/itunes_path_boundary_test.go
-// version: 1.0.0
 // guid: b8db9817-68dc-47c0-8997-12a3c3c587b1
-// last-edited: 2026-09-12
 
 package reconcile
 

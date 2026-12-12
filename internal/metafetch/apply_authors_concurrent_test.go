@@ -1,7 +1,5 @@
 // file: internal/metafetch/apply_authors_concurrent_test.go
-// version: 1.0.2
 // guid: 5d2e9b41-7a3c-4f18-b6d0-2c8e4f1a9b73
-// last-edited: 2026-11-09
 
 package metafetch
 

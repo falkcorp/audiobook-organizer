@@ -1,7 +1,5 @@
 // file: core/kernel/swap.go
-// version: 1.0.14
 // guid: 2fd2ee78-9c6b-4e9f-82de-80def73f26d5
-// last-edited: 2026-11-19
 
 package kernel
 

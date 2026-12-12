@@ -1,7 +1,5 @@
 // file: internal/books/searchindex/document.go
-// version: 0.1.0
 // guid: 55528791-664a-4539-ba05-93eabfce931b
-// last-edited: 2026-11-20
 
 package searchindex
 

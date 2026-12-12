@@ -1,7 +1,5 @@
 // file: web/src/utils/namingPatternPreview.test.ts
-// version: 1.1.0
 // guid: db7d305a-aade-47b0-908a-3431d55562a2
-// last-edited: 2026-10-30
 
 import { describe, expect, it } from 'vitest';
 import {

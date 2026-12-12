@@ -1,7 +1,5 @@
 // file: core/internal/executor/mount_5077_test.go
-// version: 1.0.1
 // guid: 45d3b83f-832b-4cec-9c6e-cf6892ca5375
-// last-edited: 2026-12-06
 
 package executor
 

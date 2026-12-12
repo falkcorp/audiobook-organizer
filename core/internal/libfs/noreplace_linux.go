@@ -1,7 +1,5 @@
 // file: core/internal/libfs/noreplace_linux.go
-// version: 1.0.0
 // guid: 0c3a5a2b-0f4e-4d1c-8a53-6f1d7e9b2c40
-// last-edited: 2026-11-11
 
 //go:build linux
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/database/TASK-359-series-merge-unguarded-denominator-was-trashed-r.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 329383fd-e0d1-58dc-a52a-c06983855dd9 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-359 — SERIES-MERGE-UNGUARDED-DENOMINATOR — (was `…-TRASHED-ROWS-RESIDUAL` (TODO.md:5018)
 

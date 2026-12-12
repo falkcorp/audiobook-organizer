@@ -1,7 +1,5 @@
 // file: internal/scanner/folder_book_gates_test.go
-// version: 1.0.0
 // guid: 2f6b1c93-5d07-4a8e-b4e2-90c7a13d58f1
-// last-edited: 2026-12-03
 
 package scanner
 

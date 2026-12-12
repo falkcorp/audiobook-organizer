@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/assemble_todo.py
-# version: 1.3.1
 # guid: af7ef324-6c69-411e-b1a9-98c9ba2b31e3
-# last-edited: 2026-10-20
 
 """Assemble TODO.md from per-task fragment files in todo.d/.
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/folder_book.go
-// version: 1.0.1
 // guid: db69758a-cdfe-41ca-9d2b-d8eb9895b392
-// last-edited: 2026-12-05
 
 package scanner
 

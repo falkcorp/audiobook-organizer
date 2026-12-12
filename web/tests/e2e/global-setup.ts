@@ -1,7 +1,5 @@
 // file: tests/e2e/global-setup.ts
-// version: 1.2.0
 // guid: 2f7b4e91-8c05-4d63-a1f2-6b98e0c473da
-// last-edited: 2026-08-14
 
 import { execFileSync } from 'child_process';
 import { readFileSync, statSync } from 'fs';

@@ -1,7 +1,5 @@
 // file: core/internal/backuparchive/codec.go
-// version: 1.0.0
 // guid: bdd292e7-b0bd-4696-8a55-34c110675c5e
-// last-edited: 2026-11-12
 
 // Package backuparchive is the archive layer under core/backup (05-backup
 // §5B.3.3, §5B.10): the codecs (gzip, zstd, none, sniffed by magic bytes), a

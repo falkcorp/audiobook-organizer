@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/cleanup_head_test.go
-// version: 1.0.0
 // guid: 25f801bd-7712-49e4-ad0d-7610759814a2
-// last-edited: 2026-12-07
 
 package maintenance
 

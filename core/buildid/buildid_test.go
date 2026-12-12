@@ -1,7 +1,5 @@
 // file: core/buildid/buildid_test.go
-// version: 1.0.0
 // guid: 45e59a78-eaba-496a-b705-c5b0056a694d
-// last-edited: 2026-11-05
 
 package buildid
 

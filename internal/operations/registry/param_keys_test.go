@@ -1,7 +1,5 @@
 // file: internal/operations/registry/param_keys_test.go
-// version: 1.0.0
 // guid: d3a7b1f8-5e20-4c69-9a4b-27f0c8e51d63
-// last-edited: 2026-12-04
 
 package registry
 

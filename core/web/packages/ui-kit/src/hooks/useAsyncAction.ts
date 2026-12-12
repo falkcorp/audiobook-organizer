@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/hooks/useAsyncAction.ts
-// version: 0.1.0
 // guid: 15f944a1-6c10-4a10-8d98-68266626f6b7
-// last-edited: 2026-11-21
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 

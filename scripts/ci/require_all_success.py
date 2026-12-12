@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/require_all_success.py
-# version: 0.1.0
 # guid: d59cb5da-6ecd-4ead-b15c-b3ca42ce8f52
-# last-edited: 2026-12-02
 """Fail unless every named job result is `success`.
 
 Usage: require_all_success.py NAME=RESULT [NAME=RESULT ...]

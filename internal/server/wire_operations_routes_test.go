@@ -1,7 +1,5 @@
 // file: internal/server/wire_operations_routes_test.go
-// version: 1.0.0
 // guid: e2b4944d-3a48-4ca4-adcf-5388b511dedc
-// last-edited: 2026-08-22
 
 package server
 

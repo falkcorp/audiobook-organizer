@@ -1,7 +1,5 @@
 // file: core/kernel/reset_online.go
-// version: 0.1.0
 // guid: 5d2e9a47-1c68-4b03-9f7e-a3b8c40d6e15
-// last-edited: 2026-11-21
 
 package kernel
 

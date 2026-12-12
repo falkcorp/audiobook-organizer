@@ -1,7 +1,5 @@
 // file: internal/matcher/prepared.go
-// version: 1.0.0
 // guid: 786dca59-41da-4f49-b735-a0d61851f1a6
-// last-edited: 2026-10-30
 
 package matcher
 

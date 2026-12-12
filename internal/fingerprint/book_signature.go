@@ -1,7 +1,5 @@
 // file: internal/fingerprint/book_signature.go
-// version: 2.1.0
 // guid: 7f8e9d0c-1b2a-3f4e-5d6c-7e8f9a0b1c2d
-// last-edited: 2026-09-19
 
 package fingerprint
 

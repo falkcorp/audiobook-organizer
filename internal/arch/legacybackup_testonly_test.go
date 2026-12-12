@@ -1,7 +1,5 @@
 // file: internal/arch/legacybackup_testonly_test.go
-// version: 1.0.0
 // guid: 47143461-a529-402b-bb2b-625ac0b70a3a
-// last-edited: 2026-12-08
 
 package arch
 

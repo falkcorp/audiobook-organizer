@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-13-r2-corpus-stage2-overlay-blockers.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 22564994-b4e2-44fd-8ac9-918ced1613a1 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-13 — R2 fixture corpus, stage 2: the labelled hand-built overlay (a program built at the R0 tag against that tag's `internal/database`) and the separate identity-blocker and unfinished-merge corpus
 

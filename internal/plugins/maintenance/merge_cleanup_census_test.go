@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/merge_cleanup_census_test.go
-// version: 1.0.0
 // guid: 6c9d0e41-27b8-4a53-b1f6-e84a3d09c5f7
-// last-edited: 2026-11-18
 
 package maintenance
 

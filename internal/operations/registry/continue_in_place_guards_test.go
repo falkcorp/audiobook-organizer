@@ -1,7 +1,5 @@
 // file: internal/operations/registry/continue_in_place_guards_test.go
-// version: 1.0.1
 // guid: 0b7e4d92-3c51-4a86-8e1f-6d2a9c5b7f13
-// last-edited: 2026-11-09
 
 package registry_test
 

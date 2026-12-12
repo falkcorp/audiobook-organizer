@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-17-orphan-destination-rows-root-cause.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6b21d4e8-90fa-4c37-a5e2-8d3419cb70f1 -->
-<!-- last-edited: 2026-08-17 -->
 
 # Where the orphan destination rows come from
 

@@ -1,7 +1,5 @@
 // file: core/tasks/definition_test.go
-// version: 1.1.1
 // guid: 1173dc91-1e44-4449-bd9f-f6ef42138906
-// last-edited: 2026-12-12
 
 package tasks_test
 

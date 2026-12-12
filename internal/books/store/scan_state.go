@@ -1,7 +1,5 @@
 // file: internal/books/store/scan_state.go
-// version: 1.2.3
 // guid: 4a846cd3-3757-482a-b4df-71e02cb47292
-// last-edited: 2026-11-09
 
 package store
 

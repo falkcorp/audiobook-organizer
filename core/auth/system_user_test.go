@@ -1,7 +1,5 @@
 // file: core/auth/system_user_test.go
-// version: 0.1.0
 // guid: 3d8e6b14-92a7-4c05-b1f3-6a40c7e9d258
-// last-edited: 2026-11-22
 
 package auth_test
 

@@ -1,6 +1,5 @@
 #!/bin/bash
 # file: copilot/update-copilot-instructions.sh
-# version: 1.0.0
 # guid: 3f9e8a2c-5d0e-6f3f-9a2c-8f5d3f9e8a2c
 
 # Update Copilot Instructions

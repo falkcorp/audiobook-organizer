@@ -1,7 +1,5 @@
 // file: core/library/placeholder.go
-// version: 1.0.0
 // guid: e32a84be-9156-4dcd-911a-707f4e977cbc
-// last-edited: 2026-11-11
 
 package library
 

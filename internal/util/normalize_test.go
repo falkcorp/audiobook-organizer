@@ -1,7 +1,5 @@
 // file: internal/util/normalize_test.go
-// version: 1.2.0
 // guid: b4e8f3a2-0c5d-4f9b-a7e1-3d6c8b2e4f0a
-// last-edited: 2026-10-30
 
 package util_test
 

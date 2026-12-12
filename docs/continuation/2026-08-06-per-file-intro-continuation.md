@@ -1,7 +1,5 @@
 <!-- file: docs/continuation/2026-08-06-per-file-intro-continuation.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9b52e738-1c40-4af6-8d29-63105ea7f8b1 -->
-<!-- last-edited: 2026-08-06 -->
 
 # Continuation prompt — per-file intro transcription (tasks #21 → #24)
 

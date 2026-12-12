@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/markers.go
-// version: 1.1.0
 // guid: b4e81d27-6c3f-4a90-8d52-1f07a9c6e3b5
-// last-edited: 2026-12-06
 
 package m4
 

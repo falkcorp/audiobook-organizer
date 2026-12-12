@@ -1,7 +1,5 @@
 // file: internal/chapterreview/table.go
-// version: 1.0.0
 // guid: d41a9c06-72e5-4b3f-8a17-6c0e5f2b94d8
-// last-edited: 2026-12-04
 
 package chapterreview
 

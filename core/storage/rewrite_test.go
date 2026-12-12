@@ -1,7 +1,5 @@
 // file: core/storage/rewrite_test.go
-// version: 1.0.0
 // guid: 61b37f0c-b4a2-43ad-be51-e6dc6d233e3f
-// last-edited: 2026-11-11
 
 package storage
 

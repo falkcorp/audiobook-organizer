@@ -1,7 +1,5 @@
 // file: internal/books/config_residual.go
-// version: 1.0.0
 // guid: 2d7f9a41-6b83-4e05-b1c2-8a4e0d6f3c97
-// last-edited: 2026-11-19
 
 package books
 

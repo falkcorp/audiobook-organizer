@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-intro-falsepositive/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f9a1b3c5-7293-4f10-9b52-8d0e2f406182 -->
-<!-- last-edited: 2026-06-28 -->
 
 # Orchestration — dedup-intro-falsepositive workstream
 

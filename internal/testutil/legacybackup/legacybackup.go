@@ -1,7 +1,5 @@
 // file: internal/testutil/legacybackup/legacybackup.go
-// version: 1.0.0
 // guid: 930d7f23-54f5-4e24-b367-01fbe7163a75
-// last-edited: 2026-12-08
 
 // Package legacybackup is HEAD's backup writer (format legacy-abo/0), kept as
 // test fixture code only. Production stopped writing this format at the F8

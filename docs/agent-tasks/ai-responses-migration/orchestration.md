@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ai-responses-migration/orchestration.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 28d2a50b-9953-4c55-897b-4cc5a0b5d79f -->
-<!-- last-edited: 2026-08-11 -->
 
 # Orchestration — ai-responses-migration workstream
 

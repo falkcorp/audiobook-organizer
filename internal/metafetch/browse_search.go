@@ -1,7 +1,5 @@
 // file: internal/metafetch/browse_search.go
-// version: 1.0.5
 // guid: 5bc1837f-3fbc-42c0-ad1c-7faf383b5983
-// last-edited: 2026-11-16
 //
 // BrowseSearch is the Candidates view's "Search again": a free search by what
 // the reviewer typed, not a search for the book's own identity.

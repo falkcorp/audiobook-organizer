@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/shellRoutes.ts
-// version: 0.1.0
 // guid: 16cc5677-4b93-497f-b758-5a7dedf788a5
-// last-edited: 2026-11-28
 
 // The routes the shell's client calls, shared by the tests that pin them
 // (clientOperations.equivalence.test.ts) and the tests that hold their error

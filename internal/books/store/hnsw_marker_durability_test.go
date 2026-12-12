@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_marker_durability_test.go
-// version: 1.0.2
 // guid: 4e5bb1cc-11e8-4ef8-b8b5-1f68f38a572f
-// last-edited: 2026-11-09
 
 package store
 

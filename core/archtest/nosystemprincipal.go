@@ -1,7 +1,5 @@
 // file: core/archtest/nosystemprincipal.go
-// version: 1.0.1
 // guid: 52d501bd-71ec-4932-95f3-f768c7011020
-// last-edited: 2026-11-10
 
 package archtest
 

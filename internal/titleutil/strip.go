@@ -1,7 +1,5 @@
 // file: internal/titleutil/strip.go
-// version: 1.2.0
 // guid: 7e2a1b3c-4d5e-6f7a-8b9c-0d1e2f3a4b5c
-// last-edited: 2026-06-19
 
 // Package titleutil provides shared helpers for normalising book titles.
 package titleutil

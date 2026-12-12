@@ -1,7 +1,5 @@
 // file: internal/books/identity_access_sameemail_boot_test.go
-// version: 0.1.0
 // guid: 8d3f5a17-2c64-4b90-a1e8-6f07b94c3d52
-// last-edited: 2026-11-22
 
 package books
 

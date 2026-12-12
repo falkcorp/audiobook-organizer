@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/events_test.go
-// version: 1.6.2
 // guid: 38f6d698-9487-485c-acea-303202e6d6eb
-// last-edited: 2026-11-09
 
 package opsv3
 

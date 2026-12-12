@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-27-library-reliability-current-status.md -->
-<!-- version: 1.4.0 -->
 <!-- guid: 6c884144-c4fe-4f5a-bbdc-1a103cd5aa13 -->
-<!-- last-edited: 2026-08-28 -->
 
 # Library reliability current status
 

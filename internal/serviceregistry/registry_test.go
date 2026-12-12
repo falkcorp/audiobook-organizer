@@ -1,6 +1,4 @@
 // file: internal/serviceregistry/registry_test.go
-// version: 1.2.0
-// last-edited: 2026-11-08
 
 package serviceregistry
 

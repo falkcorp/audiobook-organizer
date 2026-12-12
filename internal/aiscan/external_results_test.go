@@ -1,7 +1,5 @@
 // file: internal/aiscan/external_results_test.go
-// version: 1.1.3
 // guid: f4ecec1d-b082-499e-8c29-8fe9a8f99043
-// last-edited: 2026-11-09
 
 package aiscan
 

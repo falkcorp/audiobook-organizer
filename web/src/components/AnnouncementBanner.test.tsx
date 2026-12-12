@@ -1,7 +1,5 @@
 // file: web/src/components/AnnouncementBanner.test.tsx
-// version: 1.2.0
 // guid: f7313ac4-8fc8-49db-a24e-4902b36b8f3b
-// last-edited: 2026-10-10
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

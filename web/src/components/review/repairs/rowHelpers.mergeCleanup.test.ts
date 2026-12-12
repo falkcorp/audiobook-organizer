@@ -1,7 +1,5 @@
 // file: web/src/components/review/repairs/rowHelpers.mergeCleanup.test.ts
-// version: 1.1.0
 // guid: 6b0e3c18-7f42-4d95-8a61-c2d4f9e07b35
-// last-edited: 2026-11-18
 
 /**
  * The merge-cleanup preview lists three row classes, a "no verdict" class and

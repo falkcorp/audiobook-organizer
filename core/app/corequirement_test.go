@@ -1,7 +1,5 @@
 // file: core/app/corequirement_test.go
-// version: 1.0.0
 // guid: 5c0e7a42-9d1b-4f63-a8e5-2b7d3c9f1a64
-// last-edited: 2026-12-02
 
 package app
 

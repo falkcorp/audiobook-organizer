@@ -1,7 +1,5 @@
 // file: internal/server/quarantine_known_bad.go
-// version: 1.4.0
 // guid: d4e5f6a7-b8c9-0d1e-2f3a-4b5c6d7e8f9a
-// last-edited: 2026-10-15
 
 package server
 

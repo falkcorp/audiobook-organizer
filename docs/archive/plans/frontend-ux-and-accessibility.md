@@ -1,7 +1,5 @@
 <!-- file: docs/plans/frontend-ux-and-accessibility.md -->
-<!-- version: 2.1.0 -->
 <!-- guid: c8d9e0f1-a2b3-4c5d-6e7f-8a9b0c1d2e3f -->
-<!-- last-edited: 2026-02-01 -->
 
 # Frontend, UX, and Accessibility
 

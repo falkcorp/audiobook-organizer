@@ -1,7 +1,5 @@
 // file: core/backup/legacy_staged_test.go
-// version: 0.1.0
 // guid: ec3e04fe-fc67-47e7-9f75-dfc7fce40c15
-// last-edited: 2026-11-22
 
 package backup_test
 

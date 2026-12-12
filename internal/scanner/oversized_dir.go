@@ -1,7 +1,5 @@
 // file: internal/scanner/oversized_dir.go
-// version: 1.2.2
 // guid: f7c8efaa-7942-41b9-b42d-5a5bb1e2d51f
-// last-edited: 2026-11-07
 
 package scanner
 

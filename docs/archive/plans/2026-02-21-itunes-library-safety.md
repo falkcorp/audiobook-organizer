@@ -1,5 +1,4 @@
 <!-- file: docs/plans/2026-02-21-itunes-library-safety.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b5c6d7e8-f9a0-1b2c-3d4e-5f6a7b8c9d0e -->
 
 # iTunes Library Safety Implementation Plan

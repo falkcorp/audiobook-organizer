@@ -1,7 +1,5 @@
 // file: web/src/components/settings/DedupSettingsSection.tsx
-// version: 1.4.0
 // guid: b2c3d4e5-f6a7-8901-bcde-f12345678901
-// last-edited: 2026-11-19
 
 import { useEffect, useState } from 'react';
 import {

@@ -1,7 +1,5 @@
 // file: internal/pathutil/linktarget_test.go
-// version: 1.0.0
 // guid: c8d2e5a1-3f64-4b79-9e0a-5d7b1c4f8a23
-// last-edited: 2026-11-29
 
 package pathutil
 

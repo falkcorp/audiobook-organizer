@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/combined_author_fixer.go
-// version: 1.4.1
 // guid: 5c0f4a3e-2b7d-4e61-9a8c-3f1d6b2e7a90
-// last-edited: 2026-12-07
 
 package maintenance
 

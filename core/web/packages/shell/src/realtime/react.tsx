@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/realtime/react.tsx
-// version: 0.1.0
 // guid: a6104402-2cc1-4d8a-94fa-dddefe599058
-// last-edited: 2026-11-20
 
 // RealtimeProvider, useTopic and useResync (07 §7.4.2 signatures). The provider
 // consumes a RealtimeSource (the real client, or @mediacore/shell/testing's

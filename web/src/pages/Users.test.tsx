@@ -1,7 +1,5 @@
 // file: web/src/pages/Users.test.tsx
-// version: 1.6.1
 // guid: 26b39541-b8d3-4fc8-b131-190f15f5a5ab
-// last-edited: 2026-12-12
 
 // The Users page on core's native identity routes (F4-08 B8): the list, disable and enable,
 // the merged-away marker and the one-time reset link; invitations (list, revoke, resend, create),

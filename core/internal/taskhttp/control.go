@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/control.go
-// version: 1.1.1
 // guid: 13b7c60a-c524-4e3b-bb06-f9180a83fc7e
-// last-edited: 2026-12-06
 
 package taskhttp
 

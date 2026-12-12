@@ -1,6 +1,4 @@
 // file: tools/cmd/reconcile-paths/main.go
-// version: 1.5.2
-// last-edited: 2026-12-12
 //
 // reconcile-paths is a READ-ONLY dry-run CLI tool that identifies audiobooks
 // whose FilePath no longer exists on disk and finds their candidate location

@@ -1,7 +1,5 @@
 // file: internal/server/backup_retention_wiring_test.go
-// version: 1.0.1
 // guid: 6a2f9c13-8e47-4b05-a1d6-3c7e50b92f84
-// last-edited: 2026-12-12
 
 package server
 

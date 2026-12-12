@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/stamps_test.go
-// version: 1.1.0
 // guid: e17a94c3-5b60-4d28-8f0a-c3d62e91b7a4
-// last-edited: 2026-12-06
 
 package m4_test
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/reservedSegments.test.ts
-// version: 0.1.0
 // guid: 6e1a9c47-2d58-4f03-b7e6-0c9f4a2d8b13
-// last-edited: 2026-11-20
 
 // 07 §7.18: the shell route table equals Go's ui.ReservedSegments() (read
 // from core/ui/leaf.go, the one Go list), and there is no /logout page.

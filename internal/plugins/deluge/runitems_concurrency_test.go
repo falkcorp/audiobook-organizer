@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/runitems_concurrency_test.go
-// version: 1.2.2
 // guid: 7a3d9c15-8e42-4b60-a1f7-d5e2c8b94f03
-// last-edited: 2026-12-06
 
 package deluge
 

@@ -1,5 +1,4 @@
 // file: internal/server/middleware/cfaccess_earlyout_test.go
-// version: 1.0.2
 // guid: 2c9e0b74-6a31-4d58-8f07-1b5a6c2e9d43
 
 package middleware

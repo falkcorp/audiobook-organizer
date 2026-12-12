@@ -1,7 +1,5 @@
 // file: internal/tools/downloader.go
-// version: 1.0.0
 // guid: d0e1f2a3-b4c5-6789-defa-789012345678
-// last-edited: 2026-06-15
 
 package tools
 

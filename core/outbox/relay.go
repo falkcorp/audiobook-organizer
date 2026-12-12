@@ -1,7 +1,5 @@
 // file: core/outbox/relay.go
-// version: 1.0.9
 // guid: 77b6d1de-9cf2-4c52-8f0b-7e9a5c2b6d11
-// last-edited: 2026-11-15
 
 package outbox
 

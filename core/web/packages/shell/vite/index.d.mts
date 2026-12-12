@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/vite/index.d.mts
-// version: 0.1.0
 // guid: 7c2e9a40-6b15-4d83-a0f7-1d5b8e3c9f26
-// last-edited: 2026-11-20
 
 import type { UserConfig } from 'vite';
 

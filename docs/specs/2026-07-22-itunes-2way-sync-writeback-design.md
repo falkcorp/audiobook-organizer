@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-22-itunes-2way-sync-writeback-design.md -->
-<!-- version: 0.4.0 -->
 <!-- guid: 193a875e-d0ca-4bc5-b34f-6461e03a0edb -->
-<!-- last-edited: 2026-07-22 -->
 
 # iTunes 2-Way Sync Writeback — Design Spec (DRAFT)
 

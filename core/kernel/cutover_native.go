@@ -1,7 +1,5 @@
 // file: core/kernel/cutover_native.go
-// version: 0.1.0
 // guid: 4d9e2b71-6a05-4f3c-8c1e-b7a3d5f09e62
-// last-edited: 2026-11-22
 
 package kernel
 

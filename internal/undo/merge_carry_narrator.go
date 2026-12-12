@@ -1,7 +1,5 @@
 // file: internal/undo/merge_carry_narrator.go
-// version: 1.0.0
 // guid: c2d7a4e8-6b13-4f95-8a0e-3d5b9f1c7e26
-// last-edited: 2026-12-04
 
 package undo
 

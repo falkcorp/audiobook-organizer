@@ -1,7 +1,5 @@
 <!-- file: READY_FOR_MVP.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e1f2a3b4-c5d6-7890-efgh-i1234567890j -->
-<!-- last-edited: 2026-01-25 -->
 
 # 🎉 READY FOR MVP RELEASE!
 

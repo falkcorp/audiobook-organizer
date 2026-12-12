@@ -1,7 +1,5 @@
 // file: core/internal/executor/route_test.go
-// version: 1.0.1
 // guid: 6f2c8a41-3d95-4e70-b8a6-1e4d9c7b2f53
-// last-edited: 2026-12-07
 
 package executor
 

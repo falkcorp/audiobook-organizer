@@ -1,7 +1,5 @@
 // file: internal/dedup/unified/cover_text_signal_test.go
-// version: 1.0.0
 // guid: 7b2e5d91-0c4f-4a38-9e16-3f8a6c2d1b57
-// last-edited: 2026-09-26
 
 package unified
 

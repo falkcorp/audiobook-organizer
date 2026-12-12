@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/clocks.go
-// version: 1.1.0
 // guid: 0f6b3a92-d417-4e85-9c2a-7b18e5d03f64
-// last-edited: 2026-12-06
 
 package m4
 

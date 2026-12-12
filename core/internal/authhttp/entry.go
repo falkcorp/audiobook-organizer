@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/entry.go
-// version: 1.0.2
 // guid: 2f6a8c41-9e03-4b75-a7d8-1c5b0e93f4a6
-// last-edited: 2026-11-11
 
 package authhttp
 

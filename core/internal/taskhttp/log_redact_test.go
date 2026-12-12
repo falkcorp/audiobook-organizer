@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/log_redact_test.go
-// version: 0.1.0
 // guid: 0e5b7a93-6d42-4c1f-9a38-b7c2d4e61f85
-// last-edited: 2026-11-20
 
 package taskhttp
 

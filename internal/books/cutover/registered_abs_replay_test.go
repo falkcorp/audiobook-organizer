@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_abs_replay_test.go
-// version: 0.1.0
 // guid: 7c4e1b92-3d58-4a60-9f27-b81e6a05d4c3
-// last-edited: 2026-11-22
 
 package cutover_test
 

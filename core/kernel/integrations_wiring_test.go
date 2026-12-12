@@ -1,7 +1,5 @@
 // file: core/kernel/integrations_wiring_test.go
-// version: 0.1.0
 // guid: 243d14e4-e2b2-4c49-ac0e-90c33c79c95e
-// last-edited: 2026-11-28
 
 package kernel
 

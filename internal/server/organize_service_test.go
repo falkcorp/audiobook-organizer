@@ -1,7 +1,5 @@
 // file: internal/server/organize_service_test.go
-// version: 1.3.4
 // guid: d4e5f6a7-b8c9-d0e1-f2a3-b4c5d6e7f8a9
-// last-edited: 2026-12-12
 
 package server
 

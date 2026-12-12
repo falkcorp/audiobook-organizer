@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_filter_index.go
-// version: 1.9.1
 // guid: 419286ad-e5d1-42f3-8085-b930b8834c0b
-// last-edited: 2026-11-09
 
 // Pebble activity store — secondary indexes for the source, type and level
 // filters, the query planner that uses them, and the backfill that builds them

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/ci/fetch_r0.sh
-# version: 1.0.1
 # guid: 2f6b8d41-9c3a-4e75-a1d0-7b4e5c8a3f92
-# last-edited: 2026-12-12
 #
 # Put the R0 release binary where internal/books' TestR0RefusesPostFlipStore finds it,
 # without that test touching the network. The archive is restored from

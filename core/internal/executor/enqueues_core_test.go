@@ -1,7 +1,5 @@
 // file: core/internal/executor/enqueues_core_test.go
-// version: 0.1.1
 // guid: 7d3a9e02-5b68-4c41-a0f7-2e1b8c6d4f93
-// last-edited: 2026-12-07
 
 package executor
 

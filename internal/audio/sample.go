@@ -1,7 +1,5 @@
 // file: internal/audio/sample.go
-// version: 1.0.1
 // guid: c1d2e3f4-a5b6-7c8d-9e0f-1a2b3c4d5e6f
-// last-edited: 2026-09-02
 
 package audio
 

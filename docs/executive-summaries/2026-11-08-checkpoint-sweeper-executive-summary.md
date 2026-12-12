@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-08-checkpoint-sweeper-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e24cf04e-003b-49a3-b59f-da723d7c8df2 -->
-<!-- last-edited: 2026-11-08 -->
 
 # Upgrade safety copies of the database are now deleted after 7 days
 

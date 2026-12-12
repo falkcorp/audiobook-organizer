@@ -1,7 +1,5 @@
 # file: core/integrations/ai/testdata/series.golden
-# version: 1.0.0
 # guid: 9b2e5d70-3a84-4c16-8e0f-4d7a1c6b2f35
-# last-edited: 2026-11-12
 #
 # The "ai" scope's series (05-ai section 8): family<TAB>type<TAB>labels,
 # checked by metricstest.AssertSeries in TestAISeries_Golden. Histograms carry

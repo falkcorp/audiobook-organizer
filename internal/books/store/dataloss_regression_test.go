@@ -1,7 +1,5 @@
 // file: internal/books/store/dataloss_regression_test.go
-// version: 1.0.1
 // guid: b7c8d9e0-1f2a-3b4c-5d6e-regression0001
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/server/diagnostics_export_isolation_test.go
-// version: 1.0.2
 // guid: 5d2c8e41-7a93-4f06-b1d8-0e6a9c3f7b52
-// last-edited: 2026-12-06
 
 // What one account's diagnostics bundle may share with another's: the
 // credential scope recorded on the operations it lists.

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/logging-slog/TASK-01-writeback-isbn.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5e43ad09-2ace-43cf-aaef-c8ff4512065a -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-01 — Wire logging.Info(ctx) into ISBN enrichment (SLOG-W13a)
 

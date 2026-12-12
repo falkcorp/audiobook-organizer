@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_progress_test.go
-// version: 1.0.1
 // guid: 4d7c1e92-6b3a-4f58-a0c4-9e2b7d5f1a83
-// last-edited: 2026-11-09
 
 package store
 

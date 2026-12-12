@@ -1,7 +1,5 @@
 // file: internal/server/handlers/diagnostics_download_check_test.go
-// version: 1.0.2
 // guid: 8e3b7c24-1d56-4f90-a2b8-6c0d4e9f1a73
-// last-edited: 2026-12-12
 
 package handlers_test
 

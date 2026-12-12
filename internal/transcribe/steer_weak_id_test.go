@@ -1,7 +1,5 @@
 // file: internal/transcribe/steer_weak_id_test.go
-// version: 1.0.0
 // guid: 5c1e7b94-2d0a-4f38-9a6e-b1f3d8c40e72
-// last-edited: 2026-10-27
 
 package transcribe
 

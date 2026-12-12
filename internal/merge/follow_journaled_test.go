@@ -1,7 +1,5 @@
 // file: internal/merge/follow_journaled_test.go
-// version: 1.0.1
 // guid: 9aa51106-7c96-4240-b74e-f49c0d7d7213
-// last-edited: 2026-11-09
 
 package merge
 

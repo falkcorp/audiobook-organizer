@@ -1,7 +1,5 @@
 // file: internal/search/per_user_values.go
-// version: 1.2.2
 // guid: 5b7d2c1e-84a3-4f60-9e1d-2a6c0b9f3d47
-// last-edited: 2026-12-12
 
 package search
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-21-metrics-scrape-alerting.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: aede36e2-91a9-4adc-a985-7f25769fa3b8 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-21 — Scrape /metrics + minimal alerting (OPS-4, OPS-5)
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g6_head_test.go
-// version: 1.0.5
 // guid: 8c1d4e72-3b95-4a60-b2f8-6e0a9d5c1347
-// last-edited: 2026-12-12
 
 package maintenance
 

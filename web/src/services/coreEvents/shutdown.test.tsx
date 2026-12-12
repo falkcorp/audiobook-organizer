@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/shutdown.test.tsx
-// version: 0.1.0
 // guid: c99d2748-e849-40ed-a488-502700448e8b
-// last-edited: 2026-11-20
 
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

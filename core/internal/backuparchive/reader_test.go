@@ -1,7 +1,5 @@
 // file: core/internal/backuparchive/reader_test.go
-// version: 1.0.0
 // guid: 74c0a451-3c59-4bed-9f7c-df423afd22fa
-// last-edited: 2026-11-12
 
 package backuparchive_test
 

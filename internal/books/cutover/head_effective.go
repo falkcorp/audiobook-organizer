@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_effective.go
-// version: 1.0.0
 // guid: 269f11a2-59b2-4c5e-8f24-679a255ac834
-// last-edited: 2026-11-11
 
 // FROZEN COPY of HEAD (748fd787a) post-decode config normalisation (normalizeLogRetentionDays, normalizeChapterConsolidationThreshold, restoreNilSliceDefaults, MigrateMaintenanceWindow); read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 

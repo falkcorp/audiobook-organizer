@@ -1,7 +1,5 @@
 // file: core/storage/spec_derived_test.go
-// version: 1.0.0
 // guid: 5e8b0d3a-7c41-4f29-b6a2-d19e3c70f485
-// last-edited: 2026-11-19
 
 package storage
 

@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/unregistered_kind_nolist/nolist.go
-// version: 2.0.2
 // guid: 9f0307f0-44c6-40e8-9910-3bb995d26b79
-// last-edited: 2026-11-10
 
 // Package unregistered_kind_nolist builds a kind and has neither a
 // Registrar.Tasks call nor a list function.

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/setupWizard.tsx
-// version: 0.1.0
 // guid: e63b0b58-a8b7-4c25-b2f9-0341412ea815
-// last-edited: 2026-11-22
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Step, StepLabel, Stepper, Typography } from '@mui/material';

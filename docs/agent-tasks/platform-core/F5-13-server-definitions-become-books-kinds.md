@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F5-13-server-definitions-become-books-kinds.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 5ddc5a9e-9799-4f31-ba15-61c981edd016 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F5-13 — Conversion group T7, server definitions: the `internal/server` `*_op*.go` definitions and `scheduler.metadata-upgrade` become books kinds, dark
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_book_aggregates.go
-// version: 1.8.1
 // guid: 7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d
-// last-edited: 2026-11-09
 
 // Package database — book aggregate recomputation from BookFiles.
 //

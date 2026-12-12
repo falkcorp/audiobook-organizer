@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F7-04-download-contract-deluge-adapter.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 8ecb5fb3-8574-4b87-94e6-110557990756 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F7-04 — Core download contract and the Deluge adapter core.deluge with Pool, dark
 

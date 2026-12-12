@@ -1,7 +1,5 @@
 // file: internal/books/store/author_creation_gate_test.go
-// version: 1.0.1
 // guid: 5a2e7c14-93b8-4d6f-a1e0-7b4c9d2f8e36
-// last-edited: 2026-11-09
 
 package store
 

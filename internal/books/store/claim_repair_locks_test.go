@@ -1,7 +1,5 @@
 // file: internal/books/store/claim_repair_locks_test.go
-// version: 1.0.1
 // guid: c1b8f6a3-52e7-4d90-8a14-6e3d97f0b258
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_sync_alias_use.go
-// version: 1.2.1
 // guid: d69a8939-cf20-4007-a46e-2e439f5957e1
-// last-edited: 2026-11-09
 
 // Package database: sync_alias_use keyspace. It records which merge-loser
 // libraryItemIds (aliases) each user's ABS client has actually addressed.

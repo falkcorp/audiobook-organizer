@@ -1,7 +1,5 @@
 // file: internal/sweep/backup_cleanup.go
-// version: 1.1.0
 // guid: 4d7a1e92-6b35-4c08-9e1f-a2c8d5b03f76
-// last-edited: 2026-10-13
 
 package sweep
 

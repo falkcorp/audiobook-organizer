@@ -1,7 +1,5 @@
 // file: internal/operations/registry/reliability_fixes_test.go
-// version: 1.2.0
 // guid: 8f1c2a3b-4d5e-6f70-8192-a3b4c5d6e7f8
-// last-edited: 2026-10-11
 
 package registry_test
 

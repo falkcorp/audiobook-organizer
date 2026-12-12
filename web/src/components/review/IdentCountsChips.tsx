@@ -1,7 +1,5 @@
 // file: web/src/components/review/IdentCountsChips.tsx
-// version: 1.0.1
 // guid: 37a831ee-09bb-4ffc-9928-cdb1e49ca3ca
-// last-edited: 2026-11-07
 
 /**
  * The identification state counts (`ident_counts` in the review summary), as

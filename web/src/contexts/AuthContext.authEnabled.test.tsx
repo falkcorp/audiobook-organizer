@@ -1,7 +1,5 @@
 // file: web/src/contexts/AuthContext.authEnabled.test.tsx
-// version: 1.0.0
 // guid: 7c1e5a42-93d8-4b6f-a0e1-5d2f8b3c9a74
-// last-edited: 2026-10-18
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';

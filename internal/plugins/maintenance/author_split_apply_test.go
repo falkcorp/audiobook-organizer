@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_split_apply_test.go
-// version: 1.1.6
 // guid: 4e8a1c73-b5d2-49f6-8a0e-d37c9f12b6a5
-// last-edited: 2026-12-07
 
 package maintenance
 

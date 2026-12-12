@@ -1,7 +1,5 @@
 // file: internal/aiscan/pipeline_durable_test.go
-// version: 1.7.2
 // guid: e3808e03-3f51-4f6d-83b8-9621db7b7f15
-// last-edited: 2026-11-09
 
 package aiscan
 

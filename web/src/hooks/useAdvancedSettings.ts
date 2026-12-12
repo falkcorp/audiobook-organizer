@@ -1,7 +1,5 @@
 // file: web/src/hooks/useAdvancedSettings.ts
-// version: 2.0.0
 // guid: e7f8a9b0-c1d2-3456-efab-456789012345
-// last-edited: 2026-09-27
 //
 // The global "Show advanced settings" switch.
 //

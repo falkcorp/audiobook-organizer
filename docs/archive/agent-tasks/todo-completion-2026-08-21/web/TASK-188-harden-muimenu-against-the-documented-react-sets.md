@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-188-harden-muimenu-against-the-documented-react-sets.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: be353f02-56e8-4ad0-aa9f-41caf2bcee71 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-188 — Harden MuiMenu against the documented React setState-drop defect (exit:0 -> exit:false), given the root-cause research is already extensively recorded at HEAD and remains unresolved (TODO.md L1727)
 

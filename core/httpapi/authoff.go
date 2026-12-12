@@ -1,7 +1,5 @@
 // file: core/httpapi/authoff.go
-// version: 0.1.0
 // guid: 5e7d1c2a-93b4-4f60-8a1e-b2c6d0f4a739
-// last-edited: 2026-11-22
 
 package httpapi
 

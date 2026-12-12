@@ -1,7 +1,5 @@
 // file: core/kernel/identity_seam.go
-// version: 0.1.0
 // guid: 3f8a1c5e-7d24-4b96-a0e3-5c9b72d41f08
-// last-edited: 2026-11-21
 
 package kernel
 

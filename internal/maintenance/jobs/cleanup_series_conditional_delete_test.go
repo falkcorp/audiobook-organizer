@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/cleanup_series_conditional_delete_test.go
-// version: 1.3.0
 // guid: 11f4d28a-ab07-4fe7-97c6-9d5d2854e15d
-// last-edited: 2026-11-18
 
 package jobs
 

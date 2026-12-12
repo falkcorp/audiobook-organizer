@@ -1,7 +1,5 @@
 // file: internal/dedup/engine_filehash_holders_test.go
-// version: 1.0.2
 // guid: 5b8e2d71-9c40-4f13-a6d8-3e7a0c1b9f52
-// last-edited: 2026-12-06
 
 package dedup
 

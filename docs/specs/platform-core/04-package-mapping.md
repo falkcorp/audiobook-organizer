@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/04-package-mapping.md -->
-<!-- version: 1.17.0 -->
 <!-- guid: a52b0af6-8e36-41c8-a78d-94859f6cac27 -->
-<!-- last-edited: 2026-11-05 -->
 
 # 04 — Package mapping
 

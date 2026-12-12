@@ -1,7 +1,5 @@
 <!-- file: docs/specs/post-deploy-2026-05-29-verification.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 91c1b234-8d12-4b21-a01f-9c2b5e7d4f17 -->
-<!-- last-edited: 2026-05-29 -->
 
 # Post-Deploy Verification — 2026-05-29 sweep
 

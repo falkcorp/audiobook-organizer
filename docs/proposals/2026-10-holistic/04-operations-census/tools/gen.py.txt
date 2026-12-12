@@ -1,7 +1,5 @@
 # file: docs/proposals/2026-10-holistic/04-operations-census/tools/gen.py.txt
-# version: 1.0.0
 # guid: f45f6380-f14f-4609-901d-05cbd700e3d8
-# last-edited: 2026-10-08
 import json,re,os,subprocess,collections
 W=os.environ.get('REPO', '.')  # repo root
 S=os.path.dirname(os.path.abspath(__file__))

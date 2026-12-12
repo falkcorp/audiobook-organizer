@@ -1,7 +1,5 @@
 // file: core/examples/hello/cmd/hello/main_test.go
-// version: 1.0.0
 // guid: c14a83a3-9b72-41fa-8f32-5ceb73536a02
-// last-edited: 2026-11-07
 
 package main
 

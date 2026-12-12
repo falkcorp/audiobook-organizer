@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/inviteaccept.go
-// version: 0.1.0
 // guid: 7f3a92d6-0b4e-4c18-a5d7-1e68b2c04f93
-// last-edited: 2026-11-22
 
 package m3
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/duration_backfill_slots_test.go
-// version: 1.0.2
 // guid: 971a9404-c6e2-4b74-9aa9-4ba77e70ac10
-// last-edited: 2026-11-09
 
 package maintenance
 

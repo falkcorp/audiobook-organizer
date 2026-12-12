@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F3-05-basic-gate-core-perimeter-stage8.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 178fe6db-0b0b-4bd3-b26b-8306e5d130de -->
-<!-- last-edited: 2026-11-19 -->
 
 # F3-05 — The Basic gate as core perimeter stage 8, dark: HEAD's exempt set, `core.http.basic_gate.enabled` fail-closed, an enabled gate with no password refuses
 

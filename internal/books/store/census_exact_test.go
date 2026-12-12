@@ -1,7 +1,5 @@
 // file: internal/books/store/census_exact_test.go
-// version: 1.0.5
 // guid: 855ae87b-f3ac-4536-b212-083ff3eba047
-// last-edited: 2026-11-09
 
 package store
 

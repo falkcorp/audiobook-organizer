@@ -1,7 +1,5 @@
 // file: internal/ai/embedding_client_retry_test.go
-// version: 1.2.0
 // guid: d4e5f6a7-b8c9-0123-defa-345678901234
-// last-edited: 2026-09-11
 
 package ai
 

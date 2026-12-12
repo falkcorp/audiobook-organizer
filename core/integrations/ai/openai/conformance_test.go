@@ -1,7 +1,5 @@
 // file: core/integrations/ai/openai/conformance_test.go
-// version: 1.0.0
 // guid: 6a3f8d21-9b47-4c05-b2e8-1d7c5a0f3e96
-// last-edited: 2026-11-12
 
 package openai
 

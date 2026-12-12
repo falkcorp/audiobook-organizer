@@ -1,7 +1,5 @@
 // file: web/src/utils/apiKeyDescription.ts
-// version: 0.1.0
 // guid: 84cc6509-a3be-4cf7-a7ba-c1748b7aad7f
-// last-edited: 2026-11-22
 
 /**
  * The longest API key description core stores, in characters

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-5-ops-rollback.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1aad4702-a9f3-4932-ba7e-2d7a7a1c28b2 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 5: ops, rollback and incremental delivery (lens OPS5)
 

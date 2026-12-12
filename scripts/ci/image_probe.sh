@@ -1,8 +1,6 @@
 #!/bin/sh
 # file: scripts/ci/image_probe.sh
-# version: 1.0.3
 # guid: 2a1411e8-5147-4bcd-981d-3d653bf58b0d
-# last-edited: 2026-12-12
 #
 # Probe a running audiobook-organizer container (the docker-image PR job, 09 §9.4 R1).
 #

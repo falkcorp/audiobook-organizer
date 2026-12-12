@@ -1,7 +1,5 @@
 // file: internal/metafetch/search_title_variants_test.go
-// version: 3.7.2
 // guid: 5b1c7d0e-3a4f-4e8b-9c2d-7f6a1e0b9d31
-// last-edited: 2026-11-09
 
 package metafetch
 

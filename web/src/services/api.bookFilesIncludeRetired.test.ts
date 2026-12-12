@@ -1,7 +1,5 @@
 // file: web/src/services/api.bookFilesIncludeRetired.test.ts
-// version: 1.0.0
 // guid: 91c4e7d2-3a58-4b06-8f1d-7e2a5c60b9d3
-// last-edited: 2026-10-23
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getBookFiles } from './api';

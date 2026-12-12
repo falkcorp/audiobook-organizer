@@ -1,7 +1,5 @@
 // file: internal/books/store/role_store_test.go
-// version: 1.0.3
 // guid: 4d8a2e1f-5c3b-4f80-a9d6-2f7e0c1b9a48
-// last-edited: 2026-11-09
 
 package store
 

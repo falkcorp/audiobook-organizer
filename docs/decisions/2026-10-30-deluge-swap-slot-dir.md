@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-deluge-swap-slot-dir.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: df30686e-f82c-4757-8b73-c9c804b11036 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Deluge swap notify: leaving version slot folder
 

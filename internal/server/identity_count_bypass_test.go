@@ -1,7 +1,5 @@
 // file: internal/server/identity_count_bypass_test.go
-// version: 0.1.0
 // guid: 6d2f8b41-9a37-4c05-b8e2-1f74c0a95d36
-// last-edited: 2026-11-28
 
 package server
 

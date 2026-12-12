@@ -1,7 +1,5 @@
 // file: core/storage/checkpoint_journalseq_test.go
-// version: 0.1.0
 // guid: 5f0d7c3e-9b1a-4e62-8d47-2a6c1e9f3b58
-// last-edited: 2026-11-21
 
 package storage
 

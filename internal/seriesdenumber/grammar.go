@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/grammar.go
-// version: 2.1.1
 // guid: 5e2c7a91-3b48-4d06-9a1f-c70d8e3b6f24
-// last-edited: 2026-11-17
 
 package seriesdenumber
 

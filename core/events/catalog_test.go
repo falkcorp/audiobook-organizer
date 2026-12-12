@@ -1,7 +1,5 @@
 // file: core/events/catalog_test.go
-// version: 1.0.1
 // guid: 5bfb5801-39f4-4425-9ac3-dc5734ba40dd
-// last-edited: 2026-11-12
 
 package events_test
 

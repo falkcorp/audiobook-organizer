@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/report.go
-// version: 1.0.0
 // guid: b5c91d38-7e24-4a06-8f1b-d3a6e02c97f4
-// last-edited: 2026-11-16
 
 package seriesdenumber
 

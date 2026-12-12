@@ -1,7 +1,5 @@
 // file: internal/server/kinds_t7_atoms_test.go
-// version: 1.0.0
 // guid: 00005d1a-c664-43f7-80ab-012e2890c554
-// last-edited: 2026-11-18
 
 package server_test
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_failure_test.go
-// version: 1.3.0
 // guid: 6b3d81e0-5a29-4c74-9e18-7f2a0c46bd35
-// last-edited: 2026-09-12
 
 package scanner
 

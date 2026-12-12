@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/parity/cases_resume.go
-// version: 1.0.0
 // guid: 5ba76151-aef1-416e-8653-81c6225b4897
-// last-edited: 2026-11-10
 
 package parity
 

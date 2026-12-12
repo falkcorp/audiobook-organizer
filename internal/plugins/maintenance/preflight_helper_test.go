@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/preflight_helper_test.go
-// version: 1.0.0
 // guid: c19bc824-d5da-47e4-9303-88031a22e15d
-// last-edited: 2026-10-25
 
 package maintenance
 

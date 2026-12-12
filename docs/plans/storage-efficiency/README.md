@@ -1,7 +1,5 @@
 <!-- file: docs/plans/storage-efficiency/README.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: dbffee11-8cb8-403f-86a9-d887ac6f38dc -->
-<!-- last-edited: 2026-10-03 -->
 
 # Storage efficiency, Release A: task briefs
 

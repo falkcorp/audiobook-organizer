@@ -1,7 +1,5 @@
 // file: internal/books/writer/call_test.go
-// version: 0.1.0
 // guid: 7a1d5c36-e082-4b94-9f27-6c3b0e8d4a51
-// last-edited: 2026-11-22
 
 package writer_test
 

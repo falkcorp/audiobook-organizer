@@ -1,7 +1,5 @@
 // file: core/internal/executor/log_redaction_test.go
-// version: 1.0.0
 // guid: 8539fd40-9c26-4f85-b34d-8060e1349227
-// last-edited: 2026-12-08
 
 package executor
 

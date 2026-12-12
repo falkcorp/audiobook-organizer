@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/junk_author_fixer_targets_test.go
-// version: 1.4.0
 // guid: 5b0e6c1f-8d0a-4c55-9f7e-2a61d3c4b9e8
-// last-edited: 2026-10-21
 
 package maintenance
 

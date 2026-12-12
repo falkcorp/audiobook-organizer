@@ -1,7 +1,5 @@
 // file: internal/server/identity_merge_unavailable_test.go
-// version: 0.1.0
 // guid: 4f6a1d83-b0c7-49e2-8a15-d3e7c92b60f4
-// last-edited: 2026-11-21
 
 package server
 

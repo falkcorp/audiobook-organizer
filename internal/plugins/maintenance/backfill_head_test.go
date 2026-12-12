@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/backfill_head_test.go
-// version: 1.0.0
 // guid: a63dd4e9-e22f-4172-a23d-718fbf2f7b3d
-// last-edited: 2026-12-07
 
 package maintenance
 

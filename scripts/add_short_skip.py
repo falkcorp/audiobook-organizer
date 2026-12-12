@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/add_short_skip.py
-# version: 1.0.2
 # guid: c99b33b9-4a04-4018-835a-6605dd438591
-# last-edited: 2026-11-09
 
 """Add `if testing.Short() { t.Skip(...) }` to the top of every TestProp_*
 function in the listed slow property-test files. Idempotent — re-runs leave

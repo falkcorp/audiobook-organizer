@@ -1,7 +1,5 @@
 // file: internal/server/legacyauth/gin_test.go
-// version: 0.1.0
 // guid: 5a3f8d27-4e19-4c6b-b2d0-9f7e1a4c8d36
-// last-edited: 2026-11-20
 
 package legacyauth
 

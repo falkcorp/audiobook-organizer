@@ -4,9 +4,7 @@ description: Reviews existing database queries, migrations, and index choices. C
 ---
 
 <!-- file: agents/schema-auditor.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 7a4e2f90-5c1b-4d83-a6e7-2b9d0c4f8e15 -->
-<!-- last-edited: 2026-10-03 -->
 
 # Schema Auditor
 

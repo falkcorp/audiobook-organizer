@@ -1,7 +1,5 @@
 // file: core/archtest/noinit.go
-// version: 1.1.0
 // guid: 05405fb7-8ce9-4818-b74e-b1b61cbd6cf7
-// last-edited: 2026-11-06
 
 package archtest
 

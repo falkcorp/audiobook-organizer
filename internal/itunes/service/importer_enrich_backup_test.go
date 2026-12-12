@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer_enrich_backup_test.go
-// version: 1.0.1
 // guid: 13467322-3d42-4906-96a6-f205648e8c09
-// last-edited: 2026-11-17
 
 package itunesservice
 

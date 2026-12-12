@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/fake.go
-// version: 1.0.1
 // guid: 1e34b09c-9bdb-4abe-aef8-4d7c6678f250
-// last-edited: 2026-12-12
 
 package taskstest
 

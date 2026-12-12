@@ -1,7 +1,5 @@
 // file: core/tasks/runview_redactor.go
-// version: 1.0.1
 // guid: aba34e3c-c895-4d96-b194-68e0e676fe4d
-// last-edited: 2026-12-12
 
 package tasks
 

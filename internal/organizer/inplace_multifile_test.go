@@ -1,7 +1,5 @@
 // file: internal/organizer/inplace_multifile_test.go
-// version: 1.1.4
 // guid: 6c2a9e4d-7b13-4f58-a0d2-3e9b1c5f8a47
-// last-edited: 2026-12-12
 
 package organizer
 

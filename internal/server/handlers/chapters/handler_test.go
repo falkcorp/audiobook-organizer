@@ -1,7 +1,5 @@
 // file: internal/server/handlers/chapters/handler_test.go
-// version: 1.0.0
 // guid: e5c18a42-0b7d-4f93-a216-7d9f3b4c8e05
-// last-edited: 2026-12-03
 
 package chaptershandler_test
 

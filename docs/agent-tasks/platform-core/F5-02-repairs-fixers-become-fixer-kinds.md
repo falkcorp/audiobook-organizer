@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F5-02-repairs-fixers-become-fixer-kinds.md -->
-<!-- version: 1.1.2 -->
 <!-- guid: bbc45161-5107-41fe-8e3e-77b95ed3dadb -->
-<!-- last-edited: 2026-11-05 -->
 
 # F5-02 — Conversion group T3: the 24 repairs fixers become `tasks.Fixer` kinds `books.repairs.<fixer-id>`, dark
 

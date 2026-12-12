@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-advisor-dispositions.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d1629c3d-8ce8-449d-b026-0e4d72bc6633 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec advisor review — dispositions
 

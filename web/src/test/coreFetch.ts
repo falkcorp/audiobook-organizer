@@ -1,7 +1,5 @@
 // file: web/src/test/coreFetch.ts
-// version: 0.1.0
 // guid: 34ffe0fe-c9f6-4ed3-a71c-0401771acfb7
-// last-edited: 2026-11-22
 
 // Test helpers for pages that talk to core's native routes (/api/core/v1) through
 // @mediacore/api-client: the generated client calls fetch(Request), so a stub reads the

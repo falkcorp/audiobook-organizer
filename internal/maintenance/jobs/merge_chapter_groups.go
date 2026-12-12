@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/merge_chapter_groups.go
-// version: 1.20.3
 // guid: a1000020-0000-0000-0000-000000000020
-// last-edited: 2026-11-09
 
 package jobs
 

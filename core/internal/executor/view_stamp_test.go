@@ -1,7 +1,5 @@
 // file: core/internal/executor/view_stamp_test.go
-// version: 1.0.0
 // guid: 4c7e2b95-1d08-4a63-b5f9-0e3a8d6c2f71
-// last-edited: 2026-11-28
 
 package executor
 

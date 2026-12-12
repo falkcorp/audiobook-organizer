@@ -1,7 +1,5 @@
 // file: internal/books/taskmanage_dark_test.go
-// version: 0.2.0
 // guid: 3b8d2c61-7a4e-4f19-9c05-e1a6d7f20b84
-// last-edited: 2026-12-06
 
 package books
 

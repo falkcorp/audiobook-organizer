@@ -1,7 +1,5 @@
 # file: scripts/tests/test_whisper_server_cpu.py
-# version: 2.6.0
 # guid: c3e91a60-2f5d-4b87-a4c2-7d0b6e18f953
-# last-edited: 2026-11-17
 #
 # Tests for scripts/whisper_server.py, the non-Mac Whisper worker: device
 # selection (auto | cpu | cuda and the CPU fallback), configuration parsing, the

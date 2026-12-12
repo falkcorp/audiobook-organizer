@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/05-operations-v3.md -->
-<!-- version: 1.3.1 -->
 <!-- guid: fe9f7129-1fc9-41d5-9d0c-1fec611d8147 -->
-<!-- last-edited: 2026-10-09 -->
 
 # 05 — Operations v3
 

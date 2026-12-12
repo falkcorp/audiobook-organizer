@@ -1,7 +1,5 @@
 // file: web/src/test/e2eEventStreamGuard.test.ts
-// version: 1.0.0
 // guid: 8b2e6d41-3a97-4c05-b1f8-d04a7e9c5623
-// last-edited: 2026-12-08
 
 // Guard for the e2e specs' event streams (F6-03 flip). The app's main stream is a fetch of
 // GET /api/core/v1/events, which Playwright's route.fulfill cannot hold open and a

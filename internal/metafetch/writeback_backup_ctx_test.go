@@ -1,7 +1,5 @@
 // file: internal/metafetch/writeback_backup_ctx_test.go
-// version: 1.2.2
 // guid: f164b316-5969-47b6-ba84-173a926a536b
-// last-edited: 2026-11-18
 
 package metafetch
 

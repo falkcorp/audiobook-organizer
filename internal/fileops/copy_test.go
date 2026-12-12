@@ -1,7 +1,5 @@
 // file: internal/fileops/copy_test.go
-// version: 1.2.2
 // guid: 7d4b0c19-5e83-4a26-9f10-2b6ce8417d3a
-// last-edited: 2026-10-12
 
 package fileops
 

@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/require_test.go
-// version: 1.0.0
 // guid: f18d56ac-1b31-4d45-a853-4f2d46364e0a
-// last-edited: 2026-12-09
 
 package diagnostics_test
 

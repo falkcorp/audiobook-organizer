@@ -1,7 +1,5 @@
 // file: internal/undo/credits_backfill_test.go
-// version: 1.1.3
 // guid: 13d57ee7-2dda-4c77-b02f-ecdf96215b72
-// last-edited: 2026-12-12
 
 package undo
 

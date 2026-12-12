@@ -1,7 +1,5 @@
 // file: internal/books/store/migration065_test.go
-// version: 1.3.1
 // guid: e5ee898b-db8a-404e-9646-fac05de9b33d
-// last-edited: 2026-11-09
 
 package store
 

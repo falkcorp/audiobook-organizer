@@ -1,7 +1,5 @@
 // file: internal/server/server_lifecycle_boot_ops_test.go
-// version: 1.6.1
 // guid: 5b9e2a74-1c6d-4f38-8a07-3d4e6f2b9c18
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/coretest/metrics_test.go
-// version: 0.1.0
 // guid: 6c1e9a47-2d8b-4f35-a0c6-3b7e5d914f28
-// last-edited: 2026-11-20
 
 package coretest_test
 

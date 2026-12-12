@@ -1,7 +1,5 @@
 // file: cmd/boot_inputs_test.go
-// version: 1.0.0
 // guid: 0b7e5d14-93a6-4c28-b1f0-4d86a2e7c915
-// last-edited: 2026-11-20
 
 package cmd
 

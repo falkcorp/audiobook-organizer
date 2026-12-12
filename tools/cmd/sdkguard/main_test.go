@@ -1,7 +1,5 @@
 // file: tools/cmd/sdkguard/main_test.go
-// version: 1.0.1
 // guid: 9b4d1e37-6a02-45c8-bf19-8e73a5c0d264
-// last-edited: 2026-11-09
 
 package main
 

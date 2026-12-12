@@ -1,7 +1,5 @@
 // file: internal/search/per_user_alternation_test.go
-// version: 1.0.1
 // guid: d92f6a18-3b75-4c0e-8a41-6e5b1c9d7f03
-// last-edited: 2026-11-09
 
 package search
 

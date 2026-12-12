@@ -1,7 +1,5 @@
 // file: internal/organizer/rename.go
-// version: 2.0.1
 // guid: e5f6a7b8-c9d0-e1f2-a3b4-c5d6e7f8a9b0
-// last-edited: 2026-11-09
 
 package organizer
 

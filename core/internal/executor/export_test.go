@@ -1,7 +1,5 @@
 // file: core/internal/executor/export_test.go
-// version: 0.1.0
 // guid: c679a658-c16a-4717-9b18-cdd22e40d612
-// last-edited: 2026-11-28
 
 package executor
 

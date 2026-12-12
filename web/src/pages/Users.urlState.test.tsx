@@ -1,7 +1,5 @@
 // file: web/src/pages/Users.urlState.test.tsx
-// version: 1.0.2
 // guid: 5c8e2d17-90b3-4a46-8f2e-1d7b63a04c95
-// last-edited: 2026-12-12
 
 /**
  * Users deep link: `?footprint=<userId>` opens that user's sign-ins-and-data

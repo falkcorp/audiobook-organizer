@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/02-import-graph-hotspots.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3c1a1ed7-f8ea-4a88-b727-a980e9322668 -->
-<!-- last-edited: 2026-11-03 -->
 
 # 02 - Import-graph coupling hotspots
 

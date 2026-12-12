@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_atpath_markers_bench_test.go
-// version: 1.0.3
 // guid: c3d81f5a-6e24-4b97-a0f2-1d9e7b45c8a0
-// last-edited: 2026-11-09
 
 package store
 

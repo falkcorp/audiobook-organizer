@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-2-dispositions.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: ea867699-2dbf-4044-a247-06e303f7a81b -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 2 — dispositions
 

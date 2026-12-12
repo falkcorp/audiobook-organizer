@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_series_rename_roundtrip_test.go
-// version: 1.1.3
 // guid: 9f41c6ab-2d78-4e03-b5c9-6e1a7d84f3b2
-// last-edited: 2026-11-09
 
 package audiobooks_test
 

@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/sseParser.ts
-// version: 0.1.0
 // guid: 06141206-d18a-4914-a6a9-4f3b315305c1
-// last-edited: 2026-11-19
 
 // Incremental parser for a text/event-stream byte stream (WHATWG HTML, "Server-sent
 // events", section 9.2.6). It exists because the core stream is read with fetch and a

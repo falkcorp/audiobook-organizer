@@ -1,6 +1,4 @@
 // file: internal/books/store/ai_scan_store.go
-// version: 2.21.1
-// last-edited: 2026-11-09
 // guid: a7b3c9d1-4e5f-6a7b-8c9d-0e1f2a3b4c5d
 
 package store

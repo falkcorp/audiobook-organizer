@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/errors.go
-// version: 1.0.3
 // guid: 4e91b6c3-0d27-4a58-9f3e-b8c71d5a2e04
-// last-edited: 2026-11-19
 
 package authhttp
 

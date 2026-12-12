@@ -1,7 +1,5 @@
 // file: internal/server/series_prune_held_test.go
-// version: 1.0.1
 // guid: 010f0a3d-2158-471b-8424-64e39fbdf9c5
-// last-edited: 2026-11-09
 
 package server
 

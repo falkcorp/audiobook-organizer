@@ -1,7 +1,5 @@
 // file: core/integrations/metrics_test.go
-// version: 1.0.1
 // guid: 6470e005-c798-4bff-a592-f6c0acba60de
-// last-edited: 2026-11-11
 
 package integrations_test
 

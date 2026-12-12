@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_repoint_index_test.go
-// version: 1.1.1
 // guid: 5c2e8a41-7d93-4b6f-9e0a-3f1b6d8c2a74
-// last-edited: 2026-11-09
 
 package audiobooks
 

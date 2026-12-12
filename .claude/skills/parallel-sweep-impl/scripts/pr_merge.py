@@ -1,5 +1,4 @@
 # file: .claude/skills/parallel-sweep-impl/scripts/pr_merge.py
-# version: 1.0.0
 # guid: 3e4f5a6b-7c8d-9e0f-1a2b-3c4d5e6f7a8b
 
 """PR + merge pipeline for /parallel-sweep.

@@ -1,7 +1,5 @@
 // file: web/src/pages/BookDetail.rejections.test.tsx
-// version: 1.2.1
 // guid: 08d30ca0-aa74-4eed-b3f2-8140090d67ca
-// last-edited: 2026-11-07
 
 // The rejection-history load goes through apiFetch: a login page answered for
 // the /api/ URL must not be parsed as data, and a real JSON answer still renders.

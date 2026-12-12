@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-32-log-redactor-and-span-redaction.md -->
-<!-- version: 1.0.6 -->
 <!-- guid: 7dce556b-315e-476c-899c-10d184f05c10 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-32 — log.Redactor in core/log, the one redaction type of 05-logging §3, and metrics.Options.Redactor with TestTrace_NoApikeyInSpanAttributes
 

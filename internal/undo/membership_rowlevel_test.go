@@ -1,7 +1,5 @@
 // file: internal/undo/membership_rowlevel_test.go
-// version: 1.3.1
 // guid: 7e98c6d5-ae02-4209-a3b4-306133edd303
-// last-edited: 2026-11-09
 
 package undo
 

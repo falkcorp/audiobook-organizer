@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/journal_and_delete_book_files_test.go
-// version: 1.1.3
 // guid: 9a4d6c1e-2b57-4f0a-8c3e-7e1d5b9a0f42
-// last-edited: 2026-11-09
 
 package maintenance
 

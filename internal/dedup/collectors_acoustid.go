@@ -1,7 +1,5 @@
 // file: internal/dedup/collectors_acoustid.go
-// version: 1.5.2
 // guid: a7b3c841-d9e2-4f15-88a0-5bc12e347f6d
-// last-edited: 2026-11-09
 
 // Package dedup — acoustic-ID collector family (fable5 T013).
 //

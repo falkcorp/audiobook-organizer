@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/playlists_write.go
-// version: 1.3.1
 // guid: 6ddbf78d-bfe3-47a7-946a-c677d6f16821
-// last-edited: 2026-11-09
 
 package abs
 

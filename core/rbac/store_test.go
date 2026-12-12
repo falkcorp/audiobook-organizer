@@ -1,7 +1,5 @@
 // file: core/rbac/store_test.go
-// version: 1.1.2
 // guid: 2a7d4e19-6f3b-4c80-b5e2-8d1c9f4a7b63
-// last-edited: 2026-11-10
 
 package rbac_test
 

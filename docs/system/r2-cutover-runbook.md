@@ -1,7 +1,5 @@
 <!-- file: docs/system/r2-cutover-runbook.md -->
-<!-- version: 0.2.1 -->
 <!-- guid: f41a3172-cd47-4776-9adf-e478758564c7 -->
-<!-- last-edited: 2026-12-05 -->
 
 > **DRAFT (R2-01b, second cut, 2026-11-22).** It records what the F3-07 deploy of 2026-11-22 taught us. The closing PR
 > (R2-01c, after F8-04b) fills the `<...>` placeholders that still need a measured number or a release tag. Do not

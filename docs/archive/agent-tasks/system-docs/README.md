@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/system-docs/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 93041526-7283-491a-9f52-87a819203172 -->
-<!-- last-edited: 2026-06-28 -->
 
 # Workstream E — Comprehensive system documentation (DOCS-1)
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/rescan_preserve_test.go
-// version: 1.0.6
 // guid: b2f4c6a8-1d3e-4f50-9a7b-2c6e8d0f1a34
-// last-edited: 2026-12-12
 
 package scanner
 

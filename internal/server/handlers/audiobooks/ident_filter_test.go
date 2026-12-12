@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/ident_filter_test.go
-// version: 1.0.1
 // guid: 7a275abf-d4f2-4303-b515-c05d00c6d023
-// last-edited: 2026-11-09
 
 package audiobookshandler_test
 

@@ -1,7 +1,5 @@
 // file: core/kernel/restore_broken_test.go
-// version: 1.1.1
 // guid: 9a4d6c28-3f71-4e05-b8d2-c15e7a0f3b49
-// last-edited: 2026-11-12
 
 package kernel
 

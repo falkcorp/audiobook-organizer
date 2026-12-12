@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/purge_legacy_fp_head_test.go
-// version: 1.0.0
 // guid: f04d6bca-c91b-450e-87fd-f902db3ca2d1
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.purge-legacy-fp-candidates (T015, SPEC 1 §8 step 2).
 //

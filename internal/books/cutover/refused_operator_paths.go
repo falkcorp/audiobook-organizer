@@ -1,7 +1,5 @@
 // file: internal/books/cutover/refused_operator_paths.go
-// version: 1.0.0
 // guid: 5b8e2d94-7c31-4f0a-a6e5-1d9c0b3f7a28
-// last-edited: 2026-11-28
 
 package cutover
 

@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/candidateLoader.ts
-// version: 1.2.0
 // guid: 88122df6-96ce-4289-bd2b-f18276f10984
-// last-edited: 2026-10-07
 //
 // The Candidates view's request discipline, kept out of the components so it
 // can be tested without rendering.

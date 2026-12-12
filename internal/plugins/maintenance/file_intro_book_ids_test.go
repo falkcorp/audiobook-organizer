@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_intro_book_ids_test.go
-// version: 1.0.0
 // guid: 6f2d8a41-3c9b-4e7a-9d15-2b8e7c4a0f63
-// last-edited: 2026-12-08
 
 package maintenance
 

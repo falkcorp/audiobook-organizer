@@ -1,7 +1,5 @@
 // file: internal/operations/registry/run_items_resume_test.go
-// version: 1.0.0
 // guid: 6d1f8a27-4c30-4b9e-9a55-71e2c8d40b93
-// last-edited: 2026-08-17
 
 package registry_test
 

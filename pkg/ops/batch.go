@@ -1,7 +1,5 @@
 // file: pkg/ops/batch.go
-// version: 1.1.1
 // guid: d9e5b5a9-3c58-4d74-aac9-55d6b89b6410
-// last-edited: 2026-10-14
 
 package ops
 

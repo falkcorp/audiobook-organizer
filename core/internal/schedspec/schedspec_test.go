@@ -1,7 +1,5 @@
 // file: core/internal/schedspec/schedspec_test.go
-// version: 1.0.0
 // guid: 9e41c0d2-6f3a-4b85-8c17-2a5d7e0b4f68
-// last-edited: 2026-11-11
 
 package schedspec
 

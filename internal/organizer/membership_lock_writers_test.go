@@ -1,7 +1,5 @@
 // file: internal/organizer/membership_lock_writers_test.go
-// version: 1.2.1
 // guid: 9c4f7a26-3b8e-4d19-a6c5-0e2d8b1f7a43
-// last-edited: 2026-11-09
 
 package organizer
 

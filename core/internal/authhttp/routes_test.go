@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/routes_test.go
-// version: 1.0.1
 // guid: 3a7e19c5-d204-4f8b-86a1-0b5c7d92e418
-// last-edited: 2026-11-11
 
 package authhttp
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-19-pebblestore-struct-split-decision.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: f85db4dd-286a-4361-8bdb-1189236f1fd4 -->
-<!-- last-edited: 2026-08-19 -->
 
 # Splitting the PebbleStore struct — the decision, costed
 

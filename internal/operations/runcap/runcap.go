@@ -1,7 +1,5 @@
 // file: internal/operations/runcap/runcap.go
-// version: 1.0.0
 // guid: 5ab67c37-186a-487a-8b52-415b3f946b6d
-// last-edited: 2026-12-08
 
 // Package runcap keeps a run-size cap (a "limit" or "max" param that an
 // operator sets as a canary or a sample) at the count the operator approved

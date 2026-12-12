@@ -1,7 +1,5 @@
 // file: internal/undo/revert_plan.go
-// version: 1.14.0
 // guid: 7c3e9a51-2f84-4b6d-a0e7-5d1c8b4f2e96
-// last-edited: 2026-11-18
 
 package undo
 

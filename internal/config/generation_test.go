@@ -1,7 +1,5 @@
 // file: internal/config/generation_test.go
-// version: 1.0.0
 // guid: d858cf4c-5ceb-4497-892a-3cefc92f03c9
-// last-edited: 2026-10-11
 
 package config
 

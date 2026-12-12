@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-09-apikey-rotation-expiry.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 771afe2f-e822-48a4-884f-7422cdd498c0 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-09 — API-key rotation + expiry for bootstrap-issued keys (SEC-1 / PROC-6)
 

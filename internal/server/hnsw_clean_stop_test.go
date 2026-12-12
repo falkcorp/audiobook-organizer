@@ -1,7 +1,5 @@
 // file: internal/server/hnsw_clean_stop_test.go
-// version: 1.0.7
 // guid: aeaaf5c1-04d2-4e80-9cdd-1edb60bf8015
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/search/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6570f365-68df-4853-8771-61534e2a6b0a -->
-<!-- last-edited: 2026-08-21 -->
 
 # Workstream — search (todo-completion)
 

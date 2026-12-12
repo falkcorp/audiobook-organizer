@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/bundle_keys_test.go
-// version: 1.2.0
 // guid: 8d2f4a61-7c03-4e95-b1a8-3f6e0c9d5b72
-// last-edited: 2026-11-16
 
 package diagnostics
 

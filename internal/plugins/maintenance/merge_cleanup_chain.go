@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/merge_cleanup_chain.go
-// version: 1.1.0
 // guid: 0b5cec7d-63b6-41db-ac42-7e4f46aea8ed
-// last-edited: 2026-11-18
 
 package maintenance
 

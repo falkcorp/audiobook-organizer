@@ -1,7 +1,5 @@
 <!-- file: docs/research/2026-06-15-tool-lifecycle-and-workflow-system.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c9e1f2a3-4b5c-6d7e-8f90-a1b2c3d4e5f6 -->
-<!-- last-edited: 2026-06-15 -->
 
 # Managed Tool Lifecycle + Pluggable Workflow System — Research & Devil's Advocate
 

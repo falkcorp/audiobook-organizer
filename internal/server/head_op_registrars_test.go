@@ -1,7 +1,5 @@
 // file: internal/server/head_op_registrars_test.go
-// version: 1.0.0
 // guid: 97593f2e-2eb9-4c8a-a428-1c8f72890056
-// last-edited: 2026-12-07
 
 // head_op_registrars_test registers the server's adapted v2 op defs (the t7
 // shells) for this package's HEAD-mode test fixtures only. Production stopped

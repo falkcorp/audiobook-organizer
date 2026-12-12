@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_versiongroup_backfill.go
-// version: 1.5.1
 // guid: 9f3b7c21-6d84-4a5e-b0c9-2e7fa1d85b36
-// last-edited: 2026-11-09
 // PERF-VERSIONS: one-time backfill that writes the
 // book:versiongroup:<gid>:<id> secondary index for every existing book
 // that has a VersionGroupID. Without this, /audiobooks/:id/versions

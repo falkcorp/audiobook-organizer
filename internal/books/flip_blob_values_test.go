@@ -1,7 +1,5 @@
 // file: internal/books/flip_blob_values_test.go
-// version: 1.0.0
 // guid: 7d3b1e96-52a8-4c07-b9f4-1e60a85c3d27
-// last-edited: 2026-11-20
 
 package books
 

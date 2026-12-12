@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bug-techdebt/TASK-01-cfg2-retire-flat-remap.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a670638a-624e-4866-adf3-6227d8f1c6ff -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-01 — Retire the CFG-2 flat-key compat shim (CFG-2 Phase D, #1536/CONS-13)
 

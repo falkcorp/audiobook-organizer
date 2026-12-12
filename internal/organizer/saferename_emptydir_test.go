@@ -1,7 +1,5 @@
 // file: internal/organizer/saferename_emptydir_test.go
-// version: 1.0.3
 // guid: e12d01fe-5747-4d06-98b6-ac7563d9621b
-// last-edited: 2026-12-12
 
 // Directory moves onto an existing destination.
 //

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/FINAL-ANALYSIS-2026-09-10.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3c9f2a8e-6b4d-4f17-9e2a-8d5c1b7f0e46 -->
-<!-- last-edited: 2026-09-10 -->
 
 # Final analysis — burndown 2026-09-10 (todo-completion-2026-09)
 

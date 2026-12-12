@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server/TASK-206-split-or-speed-up-the-internal-server-test-packa.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 791c34cb-1733-43c6-8202-c450c775b5bb -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-206 — Split or speed up the internal/server test package -- migrate call sites to a lighter newTestServer helper (TODO-SRVTIMEOUT)
 

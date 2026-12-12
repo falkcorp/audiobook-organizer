@@ -1,7 +1,5 @@
 // file: core/integrations/ai/classify.go
-// version: 1.0.0
 // guid: 3c8e5a17-9d24-4f60-b1a7-5e0f2c9d8b36
-// last-edited: 2026-11-12
 
 package ai
 

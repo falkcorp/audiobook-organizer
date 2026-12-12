@@ -1,7 +1,5 @@
 # file: .github/workflows/race-nightly-watch.yml
-# version: 0.1.0
 # guid: 1f32203a-11f9-4752-a738-53dec04b2a7f
-# last-edited: 2026-11-20
 
 # Morning check of the nightly race-detector run (.woodpecker/race-nightly.yaml).
 #

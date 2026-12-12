@@ -1,7 +1,5 @@
 // file: core/storage/import_errors.go
-// version: 1.0.0
 // guid: 79312b45-aa12-4865-a02d-f6ec53748b51
-// last-edited: 2026-11-10
 
 package storage
 

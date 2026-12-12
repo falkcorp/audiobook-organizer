@@ -1,7 +1,5 @@
 // file: internal/httputil/respond_redact_test.go
-// version: 1.1.0
 // guid: 0a4e7c12-8b35-4d6f-9e21-5c7b3f1a9d40
-// last-edited: 2026-10-22
 
 package httputil
 

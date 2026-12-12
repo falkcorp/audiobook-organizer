@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/fix_version_groups.go
-// version: 3.6.2
 // guid: a1000004-0000-0000-0000-000000000004
-// last-edited: 2026-11-09
 
 package jobs
 

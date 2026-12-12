@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_summarize_grouping_test.go
-// version: 1.1.5
 // guid: d4544dd5-4577-4b7b-8e9c-59e9fdfba58b
-// last-edited: 2026-11-09
 
 package store
 

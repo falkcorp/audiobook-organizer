@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R3-04-r3-release-note.md -->
-<!-- version: 1.0.7 -->
 <!-- guid: 9333a60d-0082-4464-a9b9-c1a2d1cf879b -->
-<!-- last-edited: 2026-11-17 -->
 
 # R3-04 — The R3 release note: the upgrade floor (install the R2 release, by its tag, first; exit 78, launchd's 60 s sleep), the `.encryption_key` deletion with the macOS and Docker notes, `library.bleve`'s deletion and the removed `--db-type` and SQLite flags
 

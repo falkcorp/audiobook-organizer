@@ -1,7 +1,5 @@
 // file: internal/books/boot.go
-// version: 1.0.2
 // guid: 8d3f6a21-5c4e-4b9a-9e17-2f6c0b8d4a53
-// last-edited: 2026-12-12
 
 package books
 

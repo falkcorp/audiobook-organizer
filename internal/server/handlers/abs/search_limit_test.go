@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/search_limit_test.go
-// version: 1.0.0
 // guid: 10053598-c905-49f2-81c3-654a372db5b5
-// last-edited: 2026-09-08
 //
 // ABS search takes a `limit` and does NOT paginate — there is no second page to
 // recover a dropped hit from. So the load-bearing property is not "the list is

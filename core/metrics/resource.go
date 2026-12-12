@@ -1,7 +1,5 @@
 // file: core/metrics/resource.go
-// version: 1.0.0
 // guid: 3ffbaeec-e5d8-4cb0-8d79-73350b4a3e57
-// last-edited: 2026-11-07
 
 package metrics
 

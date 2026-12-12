@@ -1,7 +1,5 @@
 // file: core/realtime/stream.go
-// version: 1.2.0
 // guid: 296e9d57-e9d7-4a07-895f-152672e4463d
-// last-edited: 2026-11-12
 
 package realtime
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/realtime/backoff.ts
-// version: 0.1.0
 // guid: 7ce90452-7d23-4e59-88d4-bd7edf2d8a67
-// last-edited: 2026-11-20
 
 // Reconnect timing (07 §7.9.2: "3 s doubling to 60 s", today's
 // eventSourceManager.ts:25-29; 05-realtime §4.8 item 3: "and jitter, and never

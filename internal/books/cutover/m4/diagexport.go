@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m4/diagexport.go
-// version: 1.0.0
 // guid: 7c3e9a15-2d48-4b6f-a0e1-5f8b2d4c6e93
-// last-edited: 2026-11-28
 
 package m4
 

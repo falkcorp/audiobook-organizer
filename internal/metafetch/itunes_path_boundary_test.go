@@ -1,7 +1,5 @@
 // file: internal/metafetch/itunes_path_boundary_test.go
-// version: 1.0.1
 // guid: 97a68338-ac91-49eb-8baf-da896bf5aa31
-// last-edited: 2026-12-12
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/moves_test.go
-// version: 1.0.0
 // guid: 5e088bbd-043c-44d1-bf72-4165bf7f6cf8
-// last-edited: 2026-11-07
 
 package restorejournal
 

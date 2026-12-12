@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/verify_log_test.go
-// version: 0.1.0
 // guid: 7e9bfb98-dd8b-4d53-a8c3-6a69585aeb65
-// last-edited: 2026-11-28
 
 package storagemigrate_test
 

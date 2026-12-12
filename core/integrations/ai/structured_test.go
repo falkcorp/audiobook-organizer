@@ -1,7 +1,5 @@
 // file: core/integrations/ai/structured_test.go
-// version: 1.0.0
 // guid: c5e8a3b1-7d49-4f26-91a0-4b6e2d8f3c57
-// last-edited: 2026-11-12
 
 package ai_test
 

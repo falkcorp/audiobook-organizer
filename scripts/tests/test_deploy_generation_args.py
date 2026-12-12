@@ -1,7 +1,5 @@
 # file: scripts/tests/test_deploy_generation_args.py
-# version: 0.1.0
 # guid: d99797f9-23dc-4c27-bf9f-9c586594c042
-# last-edited: 2026-11-20
 
 """Tests for scripts/deploy_generation_args.py.
 

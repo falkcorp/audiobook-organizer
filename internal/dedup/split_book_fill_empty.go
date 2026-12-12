@@ -1,7 +1,5 @@
 // file: internal/dedup/split_book_fill_empty.go
-// version: 1.0.2
 // guid: 668a8c6b-8d6c-4b88-a86b-aa3127cfc705
-// last-edited: 2026-11-18
 
 package dedup
 

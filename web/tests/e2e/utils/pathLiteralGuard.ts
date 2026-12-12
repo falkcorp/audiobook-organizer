@@ -1,7 +1,5 @@
 // file: web/tests/e2e/utils/pathLiteralGuard.ts
-// version: 0.1.0
 // guid: d8f4d414-6ada-45fe-8dd4-1a076ab85ca3
-// last-edited: 2026-11-22
 
 // Finds page-path literals that a spec spells out instead of taking from
 // ./paths: a string starting with `/` (or `**/`) as an argument of `goto`,

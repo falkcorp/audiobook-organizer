@@ -1,7 +1,5 @@
 // file: internal/server/handlers/diagnostics_traces_test.go
-// version: 1.1.1
 // guid: 22bc0bf7-bcbc-4384-892c-2156b00b3718
-// last-edited: 2026-11-07
 
 package handlers
 

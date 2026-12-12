@@ -1,7 +1,5 @@
 // file: internal/applygate/transcribed_own_title_test.go
-// version: 1.1.0
 // guid: 5b7e2d94-0a13-4c68-9f5e-2d8c61a4b7e3
-// last-edited: 2026-11-29
 
 package applygate
 
