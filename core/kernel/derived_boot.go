@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/internal/executor"
@@ -72,6 +74,26 @@ func (k *Kernel) derivedStartable() map[tasks.Kind]bool {
 		}
 	}
 	return out
+}
+
+// derivedRunWhilePaused is the executor's RunWhilePaused (F7-09 ruling R24),
+// sorted: the build kind of every enabled module's derived index, and core's
+// full-text rebuild when the index engine is built (the one case in which it
+// is a registered kind; a RebuiltBy registration names that same kind, so it
+// adds nothing). A derived-index build and core's full-text rebuild are system
+// upkeep that readiness and search wait on, which HEAD ran outside its task
+// system (memdb's warmup at open, the search backfill as a goroutine), so an
+// operator pause, which is for user-facing jobs, does not hold them. The set
+// comes from the registrations, never from matching a kind's name.
+func (k *Kernel) derivedRunWhilePaused() []tasks.Kind {
+	kinds := map[tasks.Kind]bool{}
+	if k.index != nil {
+		kinds[bleveindex.RebuildKind] = true
+	}
+	for kind := range k.derivedBuildsByKind() {
+		kinds[kind] = true
+	}
+	return slices.Sorted(maps.Keys(kinds))
 }
 
 // derivedStage is step (3a)'s entry in stageServices: nil when no enabled

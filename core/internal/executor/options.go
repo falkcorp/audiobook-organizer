@@ -146,6 +146,17 @@ type Options struct {
 	// refuses an entry that is not AllOf over at least one scope or that names
 	// no definition.
 	StartCoRequirements map[tasks.Kind]rbac.Requirement
+	// RunWhilePaused are the kinds the operator pause does not hold (F7-09
+	// ruling R24; 05-tasks §5T.3.2 "What the operator pause holds"): system
+	// upkeep that readiness waits on, which HEAD ran outside its task system
+	// and so ran on a paused install. The kernel passes its derived-index
+	// build kinds ("<module>.derived.<name>.build") and core.index.rebuild,
+	// read from the registrations (kernel derivedRunWhilePaused), never
+	// matched by name. Such a run is claimed while the executor is paused, and
+	// its items pass the pause gate (tasks.RC.AwaitUnpaused) without parking;
+	// every other kind still waits for Unpause. New refuses an entry that
+	// names no definition.
+	RunWhilePaused []tasks.Kind
 
 	// Health is the readiness registry dispatch waits on (Common.Ready);
 	// nil: every signal counts as ready.

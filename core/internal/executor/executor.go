@@ -147,6 +147,10 @@ type executor struct {
 	// deb is the debounce window engine's state (debounce.go); it has no kind,
 	// and the goroutine is not started, unless a definition declares Debounce.
 	deb *debouncer
+	// whilePaused are Options.RunWhilePaused: kinds the pause gate does not
+	// hold (F7-09 R24, dispatch.go gate and attempt.AwaitUnpaused). Built once
+	// in New and never written after, so it is read without e.mu.
+	whilePaused map[tasks.Kind]bool
 	// flushStart is the one seam that says who a debounce flush's run is
 	// (debounce.go): flushRunStart unless a test replaced it.
 	flushStart flushStarter
@@ -241,6 +245,11 @@ func New(opts Options) (tasks.Executor, error) {
 		return nil, err
 	}
 	e.floors = maps.Clone(opts.StartCoRequirements)
+	whilePaused, err := pauseExempt(opts.RunWhilePaused, e.defs)
+	if err != nil {
+		return nil, err
+	}
+	e.whilePaused = whilePaused
 	e.deb = newDebouncer(e.defs)
 	e.flushStart = opts.flushStart
 	if e.flushStart == nil {
