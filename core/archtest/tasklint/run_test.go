@@ -426,8 +426,8 @@ func TestAnalyze_WholeProgram(t *testing.T) {
 		return out
 	}
 	got := run(false, "owner", "kernel", "stray")
-	if len(got) != 2 || !strings.HasPrefix(got[0], "stray.go:15 tasks.Task definition in Forgotten is not registered: no Registrar call in any loaded package") ||
-		!strings.HasPrefix(got[1], "stray.go:18 definition built by Build in Lost is not registered") {
+	if len(got) != 2 || !strings.HasPrefix(got[0], "stray.go:13 tasks.Task definition in Forgotten is not registered: no Registrar call in any loaded package") ||
+		!strings.HasPrefix(got[1], "stray.go:16 definition built by Build in Lost is not registered") {
 		t.Errorf("owner+kernel+stray: %q, want Forgotten and Lost only", got)
 	}
 	if got := run(false, "owner"); len(got) != 3 {
