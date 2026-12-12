@@ -55,7 +55,7 @@ import (
 //     before the store closes; closeCore closes the services in reverse.
 //
 // Later flip stages hook in here: M6 (stage 2) reads the importers bound at
-// P4b and needs the dry run (dryrun_wire.go) to bind them too; the search
+// P4b, which the dry run binds too (dryrun_wire.go bindIntegrations); the search
 // stage (3) registers books' derived indexes, which needs runDerived at Run
 // step (3a) with a start path for the books.derived.<name>.build kinds; the
 // AI stage (4) switches books' callers onto Deps.AI.

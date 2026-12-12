@@ -201,6 +201,64 @@ func TestDryRunMatchesLiveRun(t *testing.T) {
 	}
 }
 
+// TestDryRunRunsThePreviews (F7-09 ruling R15): a preview runs in the Bind
+// slot, after Bind and before any step, over the scratch copy's legacy range
+// of its owner, and its lines print before the step reports; a preview whose
+// step --id leaves out does not run, and a failing preview is reported without
+// stopping the run.
+func TestDryRunRunsThePreviews(t *testing.T) {
+	rows := cutoverRows(6, 1)
+	h, c := dryRunHost(t, rows)
+	bound := false
+	var sawBound bool
+	var seen int
+	dh, dsf := &cutoverHandles{}, &fakeSealer{}
+	opt := DryRunOptions{
+		Migrations: []datamigrate.DataMigration{cutoverMigration(dh)},
+		Sealer:     func(string) (storage.QuarantineSealer, error) { return dsf, nil },
+		Bind: func(db *storage.DB) error {
+			dh.ks, _ = db.Keyspace("gcpd")
+			dsf.db = db
+			bound = true
+			return nil
+		},
+		Previews: []DryRunPreview{
+			{ID: "gcpd.case-files", Owner: "gcpd", Run: func(ctx context.Context, legacy storage.Reader) ([]string, error) {
+				sawBound = bound
+				for _, err := range legacy.Scan(ctx, storage.ScanOptions{Start: []byte("case:"), End: []byte("case;")}) {
+					if err != nil {
+						return nil, err
+					}
+					seen++
+				}
+				return []string{"case files: 7 rows would move"}, nil
+			}},
+			{ID: "gcpd.case-files", Owner: "gcpd", Run: func(context.Context, storage.Reader) ([]string, error) {
+				return nil, errors.New("the Riddler took the ledger")
+			}},
+			{ID: "gcpd.not-in-the-run", Owner: "gcpd", Run: func(context.Context, storage.Reader) ([]string, error) {
+				t.Error("a preview of a step the run does not cover ran")
+				return nil, nil
+			}},
+		},
+	}
+	rep, err := DryRun(h.ctx, c, opt)
+	if err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if !sawBound || seen != len(rows) {
+		t.Errorf("the preview ran before Bind (%v) or read %d of the %d legacy rows", !sawBound, seen, len(rows))
+	}
+	if len(rep.Previews) != 2 || rep.Previews[0].Err != "" || rep.Previews[1].Err == "" {
+		t.Fatalf("previews = %+v, want one with lines and one failed", rep.Previews)
+	}
+	lines := strings.Join(rep.Lines(), "\n")
+	pi, si := strings.Index(lines, "case files: 7 rows would move"), strings.Index(lines, "\nstep gcpd.case-files:")
+	if pi < 0 || si < 0 || pi > si || !strings.Contains(lines, "preview of step gcpd.case-files failed: the Riddler took the ledger") {
+		t.Errorf("report lines do not print the previews before the steps:\n%s", lines)
+	}
+}
+
 // TestDryRunRefusesAnUnknownID: --id naming no data migration of this
 // build is refused before any scratch copy, with a non-zero exit and the
 // registered IDs named, rather than reporting a clean run of nothing; M8's

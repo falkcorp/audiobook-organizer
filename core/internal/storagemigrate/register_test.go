@@ -121,6 +121,9 @@ func TestDataMigrationRegistration(t *testing.T) {
 		"preflight": {func(m *datamigrate.DataMigration) {
 			m.Preflight = func(context.Context, storage.Reader) ([]datamigrate.Blocker, error) { return nil, nil }
 		}, "Preflight is for Cutover"},
+		"preview": {func(m *datamigrate.DataMigration) {
+			m.Preview = func(context.Context, storage.Reader) ([]string, error) { return nil, nil }
+		}, "Preview is for Cutover"},
 		"no source":       {func(m *datamigrate.DataMigration) { m.Source = nil }, "no Source"},
 		"empty range":     {func(m *datamigrate.DataMigration) { m.Source = []storage.Range{keyRange("m/gotham/b", "m/gotham/a")} }, "empty or unbounded"},
 		"unbounded range": {func(m *datamigrate.DataMigration) { m.Source = []storage.Range{{Start: []byte("m/gotham/a")}} }, "empty or unbounded"},

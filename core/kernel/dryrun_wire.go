@@ -42,6 +42,14 @@ import (
 //     (migrateStorage's two bind calls). AllowKeyRegen is
 //     core.secrets.allow_key_regen as the operator layers resolve it, false
 //     with the gate off, which is what the live boot hands the steps.
+//   - With the integrations switch (F7-09) Bind also builds the audit store
+//     over the scratch copy (P4a's, which writes nothing until a record is
+//     staged) and binds Importers.Integrations, AIJobs and Notify through
+//     migrateStorage's own bindIntegrationImporters, over a validation
+//     Registry Release closes; M6 then runs over the scratch copy as it would
+//     at P4b.
+//   - Previews are the migrations' DataMigration.Preview (ruling R15), which
+//     DryRun runs after Bind.
 //
 // The scratch keyring itself is opened with AllowKeyRegen set whatever the
 // configuration says: it is new and throw-away, so a copy that already holds
@@ -63,6 +71,12 @@ func WireDryRun(ctx context.Context, c Config, opt DryRunOptions) (DryRunOptions
 		migs = append(migs, manifestMigrations(e.man, w.imp)...)
 	}
 	opt.Migrations, opt.Rewrite = migs, k.rewriteStep()
+	opt.Previews = nil
+	for _, m := range migs {
+		if m.Preview != nil {
+			opt.Previews = append(opt.Previews, DryRunPreview{ID: m.ID, Owner: m.Owner, Run: m.Preview})
+		}
+	}
 	// The live boot seals into the secret store (storageOptions).
 	opt.Sealer, opt.Bind, opt.Release = w.sealer, w.bind(ctx), w.release
 	return opt, nil
@@ -80,7 +94,10 @@ type dryRunWiring struct {
 	scratch string         // the dry run's directory, learned from Sealer
 	cb      *configBoot    // the scratch config store's layered half
 	sec     *kernelSecrets // the throw-away keyring's secret store
-	closed  bool
+	// closeInteg releases the validation Registry the integrations importers
+	// were bound over (bindIntegrationImporters); nil when none was built.
+	closeInteg func()
+	closed     bool
 }
 
 // sealer is DryRun's Options.Sealer: it learns the scratch directory, where
@@ -103,8 +120,34 @@ func (w *dryRunWiring) bind(ctx context.Context) func(*storage.DB) error {
 			return err
 		}
 		w.imp.bindLegacy(db, allowRegen)
-		return bindNativeImporters(w.imp, db)
+		if err := bindNativeImporters(w.imp, db); err != nil {
+			return err
+		}
+		return w.bindIntegrations(ctx, db)
 	}
+}
+
+// bindIntegrations is migrateStorage's bindIntegrationImporters over the
+// scratch store, with the audit store P4a would have built over it; without
+// the integrations switch, or without a secret store (the gate off), nothing.
+func (w *dryRunWiring) bindIntegrations(ctx context.Context, db *storage.DB) error {
+	k := w.k
+	if !k.integrationsOn() || k.sec == nil {
+		return nil
+	}
+	a, err := buildAudit(ctx, db, k.coreLog("audit"), bootClock(ctx))
+	if err != nil {
+		return fmt.Errorf("kernel: dry run: the audit store: %w", err)
+	}
+	k.audit = a
+	closeInteg, err := k.bindIntegrationImporters(ctx, db)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	w.closeInteg = closeInteg
+	w.mu.Unlock()
+	return nil
 }
 
 // bindCoreStores is the dry run's bindCoreStores (config_boot.go) over the
@@ -166,6 +209,9 @@ func (w *dryRunWiring) release() error {
 		return nil
 	}
 	w.closed = true
+	if w.closeInteg != nil {
+		w.closeInteg()
+	}
 	var errs []error
 	if w.sec != nil {
 		if err := w.sec.close(); err != nil {
