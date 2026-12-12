@@ -153,6 +153,9 @@ type Writer struct {
 func NewWriter(acc ConfigStore) *Writer { return &Writer{acc: acc} }
 
 func (w *Writer) update(ctx context.Context, a coreconfig.Actor, f func([]library.RootSpec) ([]library.RootSpec, error)) error {
+	if w == nil || w.acc == nil {
+		return ErrNotInstalled
+	}
 	specs, err := CurrentRoots(w.acc)
 	if err != nil {
 		return err

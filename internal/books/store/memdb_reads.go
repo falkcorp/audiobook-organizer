@@ -5,6 +5,7 @@ package store
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -55,23 +56,6 @@ func (m *MemStore) GetAllAuthors() ([]Author, error) {
 		out = append(out, *(obj.(*Author)))
 	}
 	sortByLowerName(out, func(v Author) string { return v.Name }, func(v Author) int { return v.ID })
-	return out, nil
-}
-
-// GetAllImportPaths returns every ImportPath sorted by Name.
-func (m *MemStore) GetAllImportPaths() ([]ImportPath, error) {
-	txn := m.db.Txn(false)
-	defer txn.Abort()
-
-	iter, err := txn.Get(memTableImportPaths, memIdxID)
-	if err != nil {
-		return nil, fmt.Errorf("memdb import_paths scan: %w", err)
-	}
-	var out []ImportPath
-	for obj := iter.Next(); obj != nil; obj = iter.Next() {
-		out = append(out, *(obj.(*ImportPath)))
-	}
-	sortByLowerName(out, func(v ImportPath) string { return v.Name }, func(v ImportPath) int { return v.ID })
 	return out, nil
 }
 
@@ -1160,7 +1144,7 @@ func (m *MemStore) CountBooksByPathPrefix(prefix string) (int, error) {
 // had to be filled in by the caller from the Pebble book_file_errors_by_book:
 // index, but that index has no live writer and always reported 0; the Missing
 // flag, populated by maintenance.mark-missing-files, is the real source.)
-func (m *MemStore) ComputeLibraryStats(rootDir string, importPaths []ImportPath) (*LibraryStats, error) {
+func (m *MemStore) ComputeLibraryStats(rootDir string, importPaths []roots.ImportRoot) (*LibraryStats, error) {
 	txn := m.db.Txn(false)
 	defer txn.Abort()
 

@@ -353,24 +353,6 @@ func (m *MemStore) WarmFromPebble(ctx context.Context, p *PebbleStore) error {
 		scanned[memTableNarrators] = keys
 	}
 
-	// ImportPaths: import_path:<id> (skip import_path:path:* index)
-	if n, keys, err := warm("import_path:", memTableImportPaths, func(key string, val []byte) (bool, error) {
-		if strings.Contains(key, ":path:") {
-			return false, nil
-		}
-		var ip ImportPath
-		if err := json.Unmarshal(val, &ip); err != nil {
-			lose(memTableImportPaths, key, "undecodable row", err)
-			return false, nil
-		}
-		return safeInsert(memTableImportPaths, &ip, key)
-	}); err != nil {
-		return fmt.Errorf("warmup import_paths: %w", err)
-	} else {
-		counts[memTableImportPaths] = n
-		scanned[memTableImportPaths] = keys
-	}
-
 	// AuthorAliases: author_alias:<id>, skipping the two index families that
 	// share the prefix.
 	//
@@ -475,7 +457,6 @@ func (m *MemStore) WarmFromPebble(ctx context.Context, p *PebbleStore) error {
 		"book_authors", counts[memTableBookAuthors],
 		"book_narrators", counts[memTableBookNarrators],
 		"narrators", counts[memTableNarrators],
-		"import_paths", counts[memTableImportPaths],
 		"author_aliases", counts[memTableAuthorAliases],
 		"blocked_hashes", counts[memTableBlockedHashes],
 		"skipped_total", sumInts(skips),
@@ -578,7 +559,6 @@ func emitMemdbSizeTelemetry(ctx context.Context, m *MemStore, counts map[string]
 		{memTableBookAuthors, memIdxID, counts[memTableBookAuthors]},
 		{memTableBookNarrators, memIdxID, counts[memTableBookNarrators]},
 		{memTableNarrators, memIdxID, counts[memTableNarrators]},
-		{memTableImportPaths, memIdxID, counts[memTableImportPaths]},
 		{memTableAuthorAliases, memIdxID, counts[memTableAuthorAliases]},
 		{memTableBlockedHashes, memIdxID, counts[memTableBlockedHashes]},
 	}
