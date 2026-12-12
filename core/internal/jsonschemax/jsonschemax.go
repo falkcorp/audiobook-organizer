@@ -17,6 +17,8 @@
 package jsonschemax
 
 import (
+	"encoding"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"time"
@@ -56,7 +58,14 @@ func For[T any](o Overrides) (*jsonschema.Schema, error) {
 
 // ForType is For for a type known only at run time (httpapi.HandleRaw's
 // RawDoc names its bodies by reflect.Type).
+//
+// A type that encoding/json writes through its encoding.TextMarshaler (one
+// that implements it by value, and not json.Marshaler) renders as
+// a plain "string", as it is on the wire, unless o names it: jsonschema-go
+// reflects such a type by its kind, so an int enum with a text form (library's
+// Role) would otherwise be an "integer" no stored value satisfies.
 func ForType(t reflect.Type, o Overrides) (*jsonschema.Schema, error) {
+	o = withTextTypes(t, o)
 	s, err := jsonschema.ForType(t, &jsonschema.ForOptions{TypeSchemas: o})
 	if err != nil {
 		return nil, fmt.Errorf("jsonschemax: %w", err)
@@ -81,4 +90,68 @@ func cloneSchema(s *jsonschema.Schema) *jsonschema.Schema {
 		return nil
 	}
 	return s.CloneSchemas()
+}
+
+// marshalsAsText reports whether encoding/json writes a value of t as the
+// JSON string of its MarshalText.
+func marshalsAsText(t reflect.Type) bool {
+	jsonMarshaler := reflect.TypeFor[json.Marshaler]()
+	pt := reflect.PointerTo(t)
+	if t.Implements(jsonMarshaler) || pt.Implements(jsonMarshaler) {
+		return false
+	}
+	// A MarshalText on the pointer alone is used only when the value is
+	// addressable (marshalled through a pointer), so its JSON form depends on
+	// the caller: such a type is left to jsonschema-go.
+	return t.Implements(reflect.TypeFor[encoding.TextMarshaler]())
+}
+
+// withTextTypes is o plus a plain-string schema for every type reachable from
+// t (through exported struct fields, pointers, slices, arrays and map values)
+// that marshals as text and o does not name. o itself is not modified; with
+// nothing to add it is returned as is.
+func withTextTypes(t reflect.Type, o Overrides) Overrides {
+	var add Overrides
+	seen := map[reflect.Type]bool{}
+	var visit func(reflect.Type)
+	visit = func(t reflect.Type) {
+		if seen[t] {
+			return
+		}
+		seen[t] = true
+		if _, named := o[t]; named {
+			return
+		}
+		if t.Kind() != reflect.Pointer && t.Kind() != reflect.Interface && marshalsAsText(t) {
+			if add == nil {
+				add = Overrides{}
+			}
+			add[t] = &jsonschema.Schema{Type: "string"}
+			return
+		}
+		switch t.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array:
+			visit(t.Elem())
+		case reflect.Map:
+			visit(t.Elem())
+		case reflect.Struct:
+			for _, f := range reflect.VisibleFields(t) {
+				if f.IsExported() && !f.Anonymous {
+					visit(f.Type)
+				}
+			}
+		}
+	}
+	visit(t)
+	if add == nil {
+		return o
+	}
+	out := make(Overrides, len(o)+len(add))
+	for k, v := range o {
+		out[k] = v
+	}
+	for k, v := range add {
+		out[k] = v
+	}
+	return out
 }
