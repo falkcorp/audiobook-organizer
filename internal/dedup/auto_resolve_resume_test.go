@@ -1,7 +1,5 @@
 // file: internal/dedup/auto_resolve_resume_test.go
-// version: 1.0.0
 // guid: 516e7407-2078-4e08-a249-85c9087728a3
-// last-edited: 2026-12-08
 
 package dedup
 

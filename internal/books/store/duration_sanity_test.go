@@ -1,7 +1,5 @@
 // file: internal/books/store/duration_sanity_test.go
-// version: 1.1.3
 // guid: c4e7a1b9-3d62-4f08-8a15-6b9e2c0f7d43
-// last-edited: 2026-12-12
 
 package store
 

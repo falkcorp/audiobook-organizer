@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-31-lsh-backfill-cancel-guard.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5b8e2a14-6c37-4d90-9f1a-3e7c0d24b869 -->
-<!-- last-edited: 2026-10-31 -->
 
 # acoustid.lsh-backfill: cancel handling and the flaky cancel test
 

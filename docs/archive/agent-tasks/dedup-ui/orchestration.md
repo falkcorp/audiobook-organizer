@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-ui/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 71829304-5061-4798-9d30-658697081950 -->
-<!-- last-edited: 2026-06-28 -->
 
 # Orchestration — dedup-ui workstream
 

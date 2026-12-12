@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-10-ops-rollback.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e5a2fe0f-4dc9-40b3-938f-e3eb42c7cbca -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 10 — ops, rollback and incremental delivery
 

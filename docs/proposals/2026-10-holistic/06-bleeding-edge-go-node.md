@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/06-bleeding-edge-go-node.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 3f6e0b52-6c1a-4d77-9b0e-5a2d8c41e906 -->
-<!-- last-edited: 2026-10-09 -->
 
 # 06: Bleeding-edge Go and Node features
 

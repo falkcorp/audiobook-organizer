@@ -1,7 +1,5 @@
 // file: core/archtest/ai_sdk.go
-// version: 1.0.0
 // guid: 5b0d7e92-3c41-4a86-9f1e-d2a8c6b04713
-// last-edited: 2026-11-12
 
 package archtest
 

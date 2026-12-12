@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: core/scripts/ci/check-interface-width.sh
-# version: 1.0.0
 # guid: 641c2e73-3ca5-43c6-b1c2-aa2fa65ec312
-# last-edited: 2026-11-06
 #
 # Ratchet on the number of `interfacebloat` findings in the core module: core's
 # own copy of scripts/check-interface-width.sh with its own baseline,

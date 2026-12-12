@@ -1,7 +1,5 @@
 // file: core/auth/templogin_test.go
-// version: 1.1.1
 // guid: c5b74eb3-61fb-41c9-8574-c5f1f428e944
-// last-edited: 2026-11-11
 
 package auth_test
 

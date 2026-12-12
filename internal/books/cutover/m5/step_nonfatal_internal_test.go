@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m5/step_nonfatal_internal_test.go
-// version: 0.1.0
 // guid: d9e5faf8-4036-44d1-bd7e-33927916f934
-// last-edited: 2026-11-22
 
 package m5
 

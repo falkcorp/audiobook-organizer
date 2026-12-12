@@ -1,7 +1,5 @@
 // file: internal/books/searchindex/translate_internal_test.go
-// version: 0.1.0
 // guid: 2c7e91d4-5b08-4f36-a1d9-6e4b0c8f3a57
-// last-edited: 2026-11-28
 
 package searchindex
 

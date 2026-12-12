@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer_organize_parallel_test.go
-// version: 1.2.1
 // guid: 3f9a1c7e-2b6d-4a58-9e0f-7c1d5b8a4e2f
-// last-edited: 2026-11-09
 
 package itunesservice
 

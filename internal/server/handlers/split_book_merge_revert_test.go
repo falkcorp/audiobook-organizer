@@ -1,7 +1,5 @@
 // file: internal/server/handlers/split_book_merge_revert_test.go
-// version: 1.0.2
 // guid: 6a1d9e53-2f74-4c08-8b6e-d30f5a72c194
-// last-edited: 2026-11-09
 
 package handlers
 

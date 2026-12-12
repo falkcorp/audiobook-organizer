@@ -1,7 +1,5 @@
 // file: internal/quarantine/service.go
-// version: 1.11.2
 // guid: e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-11-09
 
 package quarantine
 

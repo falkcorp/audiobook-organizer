@@ -1,7 +1,5 @@
 // file: internal/batch/lost_update_test.go
-// version: 1.0.1
 // guid: af201c82-ca1b-42f1-8c4e-2733940375e8
-// last-edited: 2026-11-09
 
 package batch
 

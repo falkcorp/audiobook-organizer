@@ -1,7 +1,5 @@
 // file: internal/books/notify_parity.go
-// version: 0.1.0
 // guid: 7e3a1c58-2b94-4f06-9d17-c5a8e0b4f263
-// last-edited: 2026-12-07
 
 package books
 

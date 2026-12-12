@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_search.go
-// version: 1.47.0
 // guid: bcba782a-8ed4-4285-be91-2af3eddc90e3
-// last-edited: 2026-12-06
 
 package metafetch
 

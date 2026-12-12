@@ -1,7 +1,5 @@
 // file: pprof_guard_test.go
-// version: 1.0.1
 // guid: 0e6b3f9a-8d24-4c71-a5b8-61f2d7c94e03
-// last-edited: 2026-11-08
 
 package main
 

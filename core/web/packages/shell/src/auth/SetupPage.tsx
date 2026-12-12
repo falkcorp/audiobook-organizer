@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/auth/SetupPage.tsx
-// version: 0.1.0
 // guid: bb1c119e-ab47-40c1-88e3-601bb77918c6
-// last-edited: 2026-11-20
 
 import { DataState } from '@mediacore/ui-kit';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';

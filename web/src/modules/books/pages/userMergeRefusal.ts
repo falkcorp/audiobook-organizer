@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/userMergeRefusal.ts
-// version: 0.1.0
 // guid: f2af55b4-7d4d-4047-9166-2211a4ab6508
-// last-edited: 2026-11-22
 
 // F4-08 B10p: the codes the account-merge undo and resume routes refuse with,
 // in words. The server answers 409 with a problem body ({error, code, status}) whose `code`

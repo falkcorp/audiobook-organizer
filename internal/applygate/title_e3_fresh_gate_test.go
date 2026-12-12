@@ -1,7 +1,5 @@
 // file: internal/applygate/title_e3_fresh_gate_test.go
-// version: 1.0.0
 // guid: 4c7e1a95-2d38-4b60-9f14-e08b6a3d5c27
-// last-edited: 2026-11-17
 
 package applygate
 

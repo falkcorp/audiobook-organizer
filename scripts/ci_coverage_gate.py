@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci_coverage_gate.py
-# version: 1.0.1
 # guid: 0b6f2f0e-6d0c-4d5e-9a1b-3c7e2d9f4a61
-# last-edited: 2026-10-20
 
 """Woodpecker coverage gate: the `coverage-check-short` step of `make ci`,
 computed across the parallel test workflows in .woodpecker/.

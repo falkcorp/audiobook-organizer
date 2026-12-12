@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F9-04-s6-settings.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: aa96d82f-3ee9-48d5-a377-ed79f59ee3ad -->
-<!-- last-edited: 2026-11-21 -->
 
 # F9-04 slice 6: Settings (seams for F9-03)
 

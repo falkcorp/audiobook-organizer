@@ -1,7 +1,5 @@
 // file: core/internal/rbacstore/store.go
-// version: 1.6.1
 // guid: 6f1c9a3e-28d4-4b7e-a5f0-93e1d27c4b85
-// last-edited: 2026-11-19
 
 // Package rbacstore is core's one implementation of rbac.Store and
 // rbac.Importer (05-rbac §3.4, §6.3 "Native store"): roles kept in the core

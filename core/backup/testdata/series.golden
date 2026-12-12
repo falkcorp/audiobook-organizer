@@ -1,7 +1,5 @@
 # file: core/backup/testdata/series.golden
-# version: 1.0.0
 # guid: af62546b-7452-4a91-930b-790b5e010523
-# last-edited: 2026-11-12
 #
 # The mediacore.backup scope's series (05-backup §5B.8): family<TAB>type<TAB>labels,
 # checked by metricstest.AssertSeries in TestBackupSeriesGolden. The two

@@ -1,7 +1,5 @@
 // file: cmd/dedup_bench_runner.go
-// version: 1.1.2
 // guid: d4e5f6a7-b8c9-0123-defa-456789012345
-// last-edited: 2026-10-19
 
 //go:build bench
 

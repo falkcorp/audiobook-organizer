@@ -1,7 +1,5 @@
 // file: internal/transcribe/canary_refusal_test.go
-// version: 1.0.1
 // guid: a3d90261-5960-4067-ab7e-f4d536051b69
-// last-edited: 2026-10-27
 
 package transcribe
 

@@ -1,7 +1,5 @@
 // file: core/httpapi/ownerwhenset_test.go
-// version: 0.1.0
 // guid: a648b186-96b5-427b-8666-affcb3189c8f
-// last-edited: 2026-11-22
 
 package httpapi
 

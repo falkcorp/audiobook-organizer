@@ -1,7 +1,5 @@
 # file: scripts/tests/test_deluge_stranded_preview.py
-# version: 1.0.0
 # guid: 4a2f8c63-1e9d-4b75-8d06-3c7a5e2b9f18
-# last-edited: 2026-12-01
 """Tests for scripts/deluge_stranded_preview.py (read-only stranded report)."""
 
 from __future__ import annotations

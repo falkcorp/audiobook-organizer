@@ -1,7 +1,5 @@
 // file: internal/server/entities_ops_retired_test.go
-// version: 1.1.1
 // guid: 7733bb72-345a-4ee6-8a06-e0268bf4721e
-// last-edited: 2026-11-18
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/importer/folder_test.go
-// version: 1.0.0
 // guid: ac01c392-af32-44c9-8ff7-b82f3f33fc7c
-// last-edited: 2026-11-29
 
 package importer
 

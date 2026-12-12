@@ -1,7 +1,5 @@
 // file: core/tasks/corequirement_test.go
-// version: 1.0.0
 // guid: 9a3d6f28-4c71-4e05-b8a2-7f1e5c0d9b63
-// last-edited: 2026-12-06
 
 package tasks_test
 

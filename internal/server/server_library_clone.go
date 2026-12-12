@@ -1,7 +1,5 @@
 // file: internal/server/server_library_clone.go
-// version: 1.1.1
 // guid: 3f7c2a91-5d4e-4b8a-9c61-0e2d7f4a8b35
-// last-edited: 2026-11-09
 
 package server
 
@@ -14,6 +12,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -125,7 +124,7 @@ func (s *Server) CloneBookIntoLibrary(book *database.Book, files []database.Book
 		return "", fmt.Errorf("landing is in place; refusing to version %s", book.ID)
 	}
 	if err := freshLanding(landing, planned); err != nil {
-		left := removeCreated(landing.Created, config.AppConfig.RootDir)
+		left := removeCreated(landing.Created, libroot.Dir())
 		if len(left) > 0 {
 			return "", fmt.Errorf("%w; could not remove %v", err, left)
 		}

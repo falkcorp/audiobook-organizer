@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-10-07-stale-itunes-path.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 5f4fc883-f6c3-41f4-9539-c1c4ae4d3485 -->
-<!-- last-edited: 2026-10-07 -->
 
 # Plan: clear stale iTunes paths, then retire the proven library copies
 

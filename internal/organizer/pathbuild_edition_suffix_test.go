@@ -1,7 +1,5 @@
 // file: internal/organizer/pathbuild_edition_suffix_test.go
-// version: 1.0.0
 // guid: d4902b3b-9c42-42c1-8561-d349bff5821d
-// last-edited: 2026-09-12
 
 package organizer
 

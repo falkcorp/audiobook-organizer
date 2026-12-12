@@ -1,7 +1,5 @@
 // file: core/kernel/audit.go
-// version: 1.0.3
 // guid: e2c47a96-3b18-4f5d-a07e-8d1b6c9f3a24
-// last-edited: 2026-12-02
 
 package kernel
 

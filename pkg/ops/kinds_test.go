@@ -1,7 +1,5 @@
 // file: pkg/ops/kinds_test.go
-// version: 1.0.6
 // guid: d3536389-9d87-4f21-b694-6ce022e230a8
-// last-edited: 2026-12-12
 
 package ops
 

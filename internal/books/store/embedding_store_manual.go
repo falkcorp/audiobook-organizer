@@ -1,7 +1,5 @@
 // file: internal/books/store/embedding_store_manual.go
-// version: 1.3.1
 // guid: e91eddf1-7da1-4f28-a63f-8fe992e52838
-// last-edited: 2026-11-09
 
 package store
 

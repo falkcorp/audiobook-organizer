@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/fold_test.go
-// version: 1.0.0
 // guid: 6f2a9d17-3c84-4b60-a5e1-b8d4c0e73f19
-// last-edited: 2026-11-19
 
 package appconfig
 

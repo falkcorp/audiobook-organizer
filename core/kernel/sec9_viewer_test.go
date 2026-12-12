@@ -1,7 +1,5 @@
 // file: core/kernel/sec9_viewer_test.go
-// version: 0.1.0
 // guid: affe9706-087a-4d44-a099-b91bf510b3ef
-// last-edited: 2026-11-28
 
 package kernel
 

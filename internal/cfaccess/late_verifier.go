@@ -1,7 +1,5 @@
 // file: internal/cfaccess/late_verifier.go
-// version: 0.1.0
 // guid: 6d2f9a14-8b73-4e05-a3c1-70e5b4d96f28
-// last-edited: 2026-11-21
 
 package cfaccess
 

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/AiSetupStep.tsx
-// version: 0.1.0
 // guid: 508dc5d9-c18a-49fe-bf22-7c4ee2d06efb
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: books' first-run setup step "AI Setup (Optional)" (07 §7.11 SetupContribution.steps), moved verbatim from the WelcomeWizard.
 

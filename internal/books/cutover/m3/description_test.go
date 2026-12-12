@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/description_test.go
-// version: 0.1.0
 // guid: 15f71c2e-47bb-41f5-a3fc-47b4b40f8a64
-// last-edited: 2026-11-22
 
 package m3
 

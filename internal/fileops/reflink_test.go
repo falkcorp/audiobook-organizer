@@ -1,7 +1,5 @@
 // file: internal/fileops/reflink_test.go
-// version: 1.1.0
 // guid: f3c4cfb5-9506-4f5a-b176-95cccb39a4e1
-// last-edited: 2026-09-01
 
 package fileops
 

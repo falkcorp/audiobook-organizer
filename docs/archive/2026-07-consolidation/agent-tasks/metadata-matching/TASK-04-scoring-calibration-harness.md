@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/metadata-matching/TASK-04-scoring-calibration-harness.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 86cd8415-e3a2-425c-b37a-de2d59d50df0 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-04 — Read-only metadata-scoring calibration harness op (INIT-3-T1 harness)
 

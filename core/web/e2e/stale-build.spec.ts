@@ -1,7 +1,5 @@
 // file: core/web/e2e/stale-build.spec.ts
-// version: 0.1.0
 // guid: 9e4b1d70-2f63-4a85-b7c9-5d0a8e3f6b12
-// last-edited: 2026-11-20
 
 // stale-build.spec.ts, core half (07 §7.18, §7.5.2): the server's X-App-Build
 // equals the page's mediacore-build meta, so no banner shows; when an API

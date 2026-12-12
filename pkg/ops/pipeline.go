@@ -1,7 +1,5 @@
 // file: pkg/ops/pipeline.go
-// version: 1.0.0
 // guid: e46aa4c4-ffd1-4655-92af-579ca577163d
-// last-edited: 2026-10-13
 
 package ops
 

@@ -1,5 +1,4 @@
 <!-- file: docs/perf-audit-2026-05-29-g5-title-mismatch.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8c1f4d2a-9b3e-4a7c-8d5e-1f0a2b3c4d5e -->
 
 # MAYDEPLOY-G5 — Title-from-wrong-file mismatch

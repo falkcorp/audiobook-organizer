@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-indexer.md -->
-<!-- version: 1.9.1 -->
 <!-- guid: 5e2d5cda-5f98-4db2-87b1-b4c8d6519ec7 -->
-<!-- last-edited: 2026-11-04 -->
 
 # 05 — Indexers (`integrations/indexer`)
 

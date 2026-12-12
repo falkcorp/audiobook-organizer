@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/roots.go
-// version: 1.0.2
 // guid: 5c6b9d2a-5df4-4e1e-9d64-7a0f3a1c1b52
-// last-edited: 2026-11-19
 
 package m6
 

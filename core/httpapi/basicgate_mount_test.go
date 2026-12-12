@@ -1,7 +1,5 @@
 // file: core/httpapi/basicgate_mount_test.go
-// version: 1.2.0
 // guid: 5d3a7c1e-92b4-4f08-a6d1-7e0c2b9f4a13
-// last-edited: 2026-11-19
 
 package httpapi
 

@@ -1,7 +1,5 @@
 // file: core/internal/authstore/store.go
-// version: 1.2.0
 // guid: a7b06243-983e-42c3-9979-3aacdb3d3374
-// last-edited: 2026-11-21
 
 // Package authstore is core's one implementation of auth.Store and
 // auth.Importer (05-authn §3.4, §11 "Native store"): every identity record in

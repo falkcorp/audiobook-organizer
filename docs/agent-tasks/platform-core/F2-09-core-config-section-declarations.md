@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-09-core-config-section-declarations.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 7243a8e0-4333-4d9f-afec-3c56f5b47d24 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-09 — Every core config section declared with its owner's key table, on the kernel's core-section list, dark
 

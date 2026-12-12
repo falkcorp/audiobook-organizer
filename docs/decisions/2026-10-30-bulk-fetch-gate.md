@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-bulk-fetch-gate.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 461533cd-8ba5-4503-9889-263eedac183e -->
-<!-- last-edited: 2026-10-30 -->
 
 # BULK-FETCH-NO-GATE: retire the endpoint, do not gate it
 

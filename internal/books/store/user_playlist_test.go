@@ -1,7 +1,5 @@
 // file: internal/books/store/user_playlist_test.go
-// version: 1.0.4
 // guid: 8b1e2c4d-6f5a-4a70-b8c5-3d7e0f1b9a59
-// last-edited: 2026-11-09
 
 package store
 

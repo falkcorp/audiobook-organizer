@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/scan_duration_mismatch.go
-// version: 1.4.0
 // guid: a1000018-0000-0000-0000-000000000018
-// last-edited: 2026-08-17
 
 package jobs
 

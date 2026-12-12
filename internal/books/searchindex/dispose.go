@@ -1,7 +1,5 @@
 // file: internal/books/searchindex/dispose.go
-// version: 0.1.0
 // guid: 5e0a8c3b-2f64-4d19-9b7e-84c1d6a3f205
-// last-edited: 2026-11-28
 
 package searchindex
 

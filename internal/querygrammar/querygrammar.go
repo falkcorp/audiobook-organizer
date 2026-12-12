@@ -1,7 +1,5 @@
 // file: internal/querygrammar/querygrammar.go
-// version: 1.8.1
 // guid: 9b2e4c71-0f3a-4d6e-8a15-7c3d9e2f1b40
-// last-edited: 2026-10-20
 
 // Package querygrammar is the ONE value grammar behind the Library search bar
 // and the Review → Metadata Title filter (owner decision 2026-10-06: one

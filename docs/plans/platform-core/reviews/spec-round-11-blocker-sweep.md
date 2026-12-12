@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-11-blocker-sweep.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d503ba0b-e5ba-4fd1-9f09-6cfd51e079eb -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 11: whole-spec blocker sweep
 

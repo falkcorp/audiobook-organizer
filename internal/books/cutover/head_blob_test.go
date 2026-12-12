@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_blob_test.go
-// version: 1.0.0
 // guid: 35db8787-c9e5-4623-ab45-c5df7dab19d0
-// last-edited: 2026-11-11
 
 package cutover
 

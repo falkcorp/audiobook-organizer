@@ -1,7 +1,5 @@
 // file: core/internal/libraryhttp/stream_test.go
-// version: 1.1.0
 // guid: 0c47be12-6d3a-4e18-b0f2-83a51d9ce7a4
-// last-edited: 2026-11-11
 
 package libraryhttp
 

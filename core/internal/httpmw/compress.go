@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/compress.go
-// version: 1.0.1
 // guid: 1dcc991f-5931-42a7-be22-5dc86cf39509
-// last-edited: 2026-11-08
 
 package httpmw
 

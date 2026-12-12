@@ -1,7 +1,5 @@
 // file: core/integrations/env_test.go
-// version: 1.1.1
 // guid: 08e48a33-e0c4-4f6d-8167-db3c1f261851
-// last-edited: 2026-11-19
 
 package integrations_test
 

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/v3_writer_evidence_test.go
-// version: 2.1.2
 // guid: 3ebbf9a7-49e9-4226-b8b5-535c23956b47
-// last-edited: 2026-11-09
 
 package registry
 

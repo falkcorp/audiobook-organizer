@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/bridge_sites_helpers_test.go
-// version: 0.1.0
 // guid: 8aaf9777-02f4-4e61-a169-b102286939f3
-// last-edited: 2026-11-21
 
 package opsv3
 

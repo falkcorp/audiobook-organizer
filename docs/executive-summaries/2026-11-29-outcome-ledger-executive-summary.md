@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-29-outcome-ledger-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: e47b1a93-5c02-4d68-b1f7-9a3d60c8e254 -->
-<!-- last-edited: 2026-11-29 -->
 
 # Every book now remembers what went wrong, and the review counts match the Library
 

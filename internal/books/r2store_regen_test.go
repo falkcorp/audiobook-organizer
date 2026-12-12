@@ -1,9 +1,7 @@
 //go:build regen_r2fixture
 
 // file: internal/books/r2store_regen_test.go
-// version: 0.1.0
 // guid: d6e08b37-5a42-4c19-9f7e-31b8c4a05e92
-// last-edited: 2026-11-22
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/metabatch/fetch_ops_index.go
-// version: 1.4.1
 // guid: 8c1d4f60-2a97-4e35-b8d1-6f0e3a7c95b2
-// last-edited: 2026-11-09
 
 package metabatch
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_whitespace_collision_report_test.go
-// version: 1.0.2
 // guid: 153134ba-aa4f-4a82-ae54-9e54490af6c5
-// last-edited: 2026-11-09
 
 package maintenance
 

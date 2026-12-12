@@ -1,7 +1,5 @@
 // file: internal/books/store/race_enabled_race_test.go
-// version: 1.0.1
 // guid: 7bbd594b-a40f-42cf-a07f-4835fd1c8058
-// last-edited: 2026-11-09
 
 //go:build race
 

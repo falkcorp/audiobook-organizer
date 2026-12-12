@@ -1,7 +1,5 @@
 // file: internal/metabatch/upgrade_retired_test.go
-// version: 1.0.1
 // guid: 5b7e1d93-4c28-4a60-b1f5-8e3a9c0d2f47
-// last-edited: 2026-11-17
 
 package metabatch
 

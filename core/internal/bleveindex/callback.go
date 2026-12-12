@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/callback.go
-// version: 1.0.0
 // guid: 3e1d7c10-8a3b-4a8e-9a53-6d0c2f5b7a11
-// last-edited: 2026-11-11
 
 package bleveindex
 

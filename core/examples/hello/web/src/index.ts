@@ -1,7 +1,5 @@
 // file: core/examples/hello/web/src/index.ts
-// version: 0.1.0
 // guid: 6f2a9e41-0c75-4b38-9d16-e4b7c1a3f580
-// last-edited: 2026-11-20
 
 import { defineModule } from '@mediacore/shell';
 import WavingHandIcon from '@mui/icons-material/WavingHand';

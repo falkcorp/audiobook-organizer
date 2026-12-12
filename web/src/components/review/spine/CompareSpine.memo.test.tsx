@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/CompareSpine.memo.test.tsx
-// version: 1.4.0
 // guid: 3f6c8b25-7d41-4e93-a052-9c1b7e4a0d68
-// last-edited: 2026-10-09
 //
 // Ticking one checkbox must re-render ONE row, not the whole page.
 //

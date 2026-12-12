@@ -1,7 +1,5 @@
 // file: internal/titleutil/number_leading.go
-// version: 1.0.0
 // guid: c221f6dd-df76-430b-be42-1a55d8faec16
-// last-edited: 2026-10-03
 
 package titleutil
 

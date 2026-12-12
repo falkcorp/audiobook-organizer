@@ -1,7 +1,5 @@
 // file: internal/server/handlers/review/apply_notices_test.go
-// version: 1.0.2
 // guid: cf6332c7-7866-4c55-aded-862c8ab7215d
-// last-edited: 2026-11-09
 
 package reviewhandler_test
 

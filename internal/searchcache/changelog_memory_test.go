@@ -1,7 +1,5 @@
 // file: internal/searchcache/changelog_memory_test.go
-// version: 1.2.0
 // guid: 5c8e2a17-4b6d-4f93-a1d0-9e7b3c6f2d48
-// last-edited: 2026-09-26
 
 package searchcache
 

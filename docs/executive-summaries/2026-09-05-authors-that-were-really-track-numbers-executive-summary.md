@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-05-authors-that-were-really-track-numbers-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5b8e2c4f-7a19-4d63-b0e5-2f9c1a7d3e84 -->
-<!-- last-edited: 2026-09-05 -->
 
 # Authors that were really track numbers
 

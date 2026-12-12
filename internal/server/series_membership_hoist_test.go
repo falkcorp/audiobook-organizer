@@ -1,7 +1,5 @@
 // file: internal/server/series_membership_hoist_test.go
-// version: 1.0.1
 // guid: 8c4e2a19-6b3d-4f70-9e15-a2d7c80b3f64
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_parser_chain_test.go
-// version: 1.1.1
 // guid: 2f6a8d13-b47c-4e90-a5d2-81c3f7b09e46
-// last-edited: 2026-12-12
 
 package scanner
 

@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-11-silent-failure-error-discards.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3f0b6a41-9c2d-4e17-b8a3-6d51c7e04a92 -->
-<!-- last-edited: 2026-08-11 -->
 
 # Silent-failure audit — discarded errors across the Go backend
 

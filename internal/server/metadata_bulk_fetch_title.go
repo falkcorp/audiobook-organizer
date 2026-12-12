@@ -1,7 +1,5 @@
 // file: internal/server/metadata_bulk_fetch_title.go
-// version: 1.6.2
 // guid: a88b51d9-3878-41d2-b50e-c04f1ff6793e
-// last-edited: 2026-12-12
 //
 // The title the bulk metadata fetch searches a book by, for a book whose own
 // title is not worth searching.

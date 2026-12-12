@@ -1,7 +1,5 @@
 // file: web/src/test/fullServiceMockGuard.test.ts
-// version: 0.1.0
 // guid: da002804-75bf-4f86-b834-e0514c238289
-// last-edited: 2026-11-21
 
 // A hand-written full mock of services/api broke Library (#4910) and 28 App tests (#4920) when an
 // export was added. This keeps the class out: no test may give services/api (or a services/*Api

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/itunes-import/TASK-01-organize-imported-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d8cb07c6-f159-4357-b42e-2e151ee3e019 -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-01 — Parallelize organizeImportedBooks file-organize + UpdateBook over imported books (CONC-10)
 

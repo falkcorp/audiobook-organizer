@@ -1,6 +1,4 @@
 // file: web/src/pages/BookDetail.files-history.test.tsx
-// version: 1.1.3
-// last-edited: 2026-11-07
 // guid: e6be4c8c-534d-44aa-bcb7-9089a8796df4
 
 import { render, screen, waitFor } from '@testing-library/react';

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_replay_boot.go
-// version: 1.0.0
 // guid: 8d4a6f13-2b95-4e07-a1c8-3f6e9b0d5c72
-// last-edited: 2026-10-26
 
 package audiobooks
 
@@ -10,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // ReplayPendingFileRemovalsOnBoot carries out the file removals an earlier
@@ -51,7 +49,7 @@ func (svc *AudiobookService) ReplayPendingFileRemovalsOnBoot(ctx context.Context
 		if pending == 0 {
 			return 0, nil, nil
 		}
-		lastRootErr = svc.libraryRootReady(config.Snapshot().RootDir)
+		lastRootErr = svc.libraryRootReady(libroot.Dir())
 		if lastRootErr == nil {
 			removed, errs = svc.replayPendingFileRemovals(ctx)
 			return removed, errs, nil

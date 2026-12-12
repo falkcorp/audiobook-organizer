@@ -1,5 +1,4 @@
 <!-- file: docs/superpowers/plans/2026-04-17-store-interface-segregation.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 46d32d6c-606d-473b-89a7-f32ee81b3231 -->
 
 # Store Interface Segregation — Implementation Plan

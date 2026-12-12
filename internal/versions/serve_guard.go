@@ -1,7 +1,5 @@
 // file: internal/versions/serve_guard.go
-// version: 1.8.1
 // guid: b3e71d58-2a94-4c06-8f1e-5d9a07c4e621
-// last-edited: 2026-11-09
 
 package versions
 
@@ -13,7 +11,7 @@ import (
 	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
@@ -404,7 +402,7 @@ func (g *servedGuard) other(bookID string) (*otherBook, error) {
 // by a book whose FilePath is X.
 func pathAndAncestors(p string) []string {
 	libRoot := ""
-	if root := config.Snapshot().RootDir; root != "" {
+	if root := libroot.Dir(); root != "" {
 		libRoot = canonPath(root)
 	}
 	out := []string{p}

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/torrent-relocation/TASK-07-undo-repoint-closure.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 5e71a077-8fcd-49f0-a768-93e27b9244b4 -->
-<!-- last-edited: 2026-09-12 -->
 
 # TASK-07 — Close the deferred undo re-point item: mode-matrix cells in the EXISTING suites (INIT-5 T7)
 

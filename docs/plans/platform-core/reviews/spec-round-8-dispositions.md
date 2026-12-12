@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-8-dispositions.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 113c9d53-fabe-4b4a-a685-422b0da96105 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 8 — dispositions
 

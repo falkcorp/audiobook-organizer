@@ -1,7 +1,5 @@
 // file: web/src/stores/useLibraryCache.ts
-// version: 1.1.0
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-07-03
 
 import { create } from 'zustand';
 import type { Audiobook } from '../types';

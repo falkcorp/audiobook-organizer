@@ -1,7 +1,5 @@
 // file: internal/util/narrator_credit_test.go
-// version: 1.1.0
 // guid: 2de4c360-8fcb-4097-8ecd-6150b1dd6090
-// last-edited: 2026-10-27
 
 package util
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ai-responses-migration/TASK-02-openai-parser.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d8ae2062-d520-4565-bdb1-d03508cb3653 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-02 — Migrate openai_parser.go single-shot calls (6 sites) (AI-RESP-B)
 

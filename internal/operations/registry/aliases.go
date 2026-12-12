@@ -1,7 +1,5 @@
 // file: internal/operations/registry/aliases.go
-// version: 1.1.1
 // guid: 3e8b1f47-6c2a-4d95-a0e3-7b5f9c2d8e14
-// last-edited: 2026-10-20
 
 package registry
 

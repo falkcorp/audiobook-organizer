@@ -1,7 +1,5 @@
 // file: core/kernel/integrations_flip.go
-// version: 0.1.0
 // guid: f0cb8e45-ce22-46fa-b116-ef567592f49a
-// last-edited: 2026-11-22
 
 package kernel
 
@@ -38,7 +36,13 @@ import (
 //   - storageOwners: append integrationsOwners()...;
 //   - P5, after the events bus and the outbox exist: buildIntegrations(ctx,
 //     in) once. Its in.Catalog and in.Publisher are lazy, so it may run before
-//     P7 declares topics;
+//     P7 declares topics; in.Stager is a lateStager (integrations_stager.go)
+//     that P7 binds to the executor right after constructTasks, and
+//     in.LegacyRoutes is c.IntegrationLegacyRoutes;
+//   - P4b: lateImporters.bindIntegrations with core's integrations, AI job and
+//     notify importers, so Importers.Integrations, AIJobs and Notify stop
+//     refusing (the reads M6 also takes, PassthroughValues, SecretNames,
+//     SecretValue and Lookup, are already bound there);
 //   - P6: registerAdapters("core", ...) is already done by buildIntegrations
 //     for in.Adapters; each enabled module's Registrar.Adapter goes through
 //     registerAdapters(moduleID, ...), then load(ctx, overlay) once, then
@@ -54,7 +58,8 @@ import (
 //     s.library, release-holds and batch-poll are the D1 definitions;
 //   - the router's core group: mountIntegrationRoutes(r.CoreGroup(), s) and
 //     mountLibraryRoutes(r.CoreGroup(), s.library, log), with
-//     describeIntegrationRoutes(r) for Describe and OpenAPI;
+//     describeIntegrationRoutes(r, c.IntegrationLegacyRoutes) for Describe and
+//     OpenAPI;
 //   - stop: s.close(ctx), which closes in the reverse of the build order.
 //
 // The app, not this file, names ABO: its adapters, its operator instances and
@@ -165,6 +170,9 @@ type integrationsInputs struct {
 	// with origin "core". OperatorInstances is the app's M1.10 table.
 	Adapters          []integrations.Descriptor
 	OperatorInstances map[integrations.Ref]integrations.AdapterID
+	// LegacyRoutes is Config.IntegrationLegacyRoutes: the app's routes that
+	// still serve a probe the integration routes do not answer for a kind.
+	LegacyRoutes IntegrationLegacyRoutes
 	// Overlay is the operator overlay load reads when its own is nil.
 	Overlay iter.Seq2[config.Path, config.OperatorValue]
 

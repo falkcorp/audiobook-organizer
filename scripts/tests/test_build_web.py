@@ -1,7 +1,5 @@
 # file: scripts/tests/test_build_web.py
-# version: 1.0.1
 # guid: 8bca5383-6b49-4790-a24d-3799d152898c
-# last-edited: 2026-12-12
 """Tests for the one web-dependency entry point, scripts/ci/build_web.sh (R1-05;
 platform-core 07 §7.3.2), the ``make web-deps`` stamp target behind it, and the
 rule that no other build site runs ``npm ci`` itself.

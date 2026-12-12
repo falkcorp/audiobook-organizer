@@ -1,7 +1,5 @@
 // file: core/backup/legacy_bind_internal_test.go
-// version: 0.1.0
 // guid: 6b2f9e47-1c3a-4d85-9e0f-7a4c2b8d1e63
-// last-edited: 2026-11-20
 
 package backup
 

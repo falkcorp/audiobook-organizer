@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-ops-dirtyset-compare-and-delete.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6a4e1b97-3d28-4c5f-8e70-b91f2c0d7a46 -->
-<!-- last-edited: 2026-10-30 -->
 
 # OPS-DIRTYSET-CAS: compare-and-delete for the v3 DirtySet source
 

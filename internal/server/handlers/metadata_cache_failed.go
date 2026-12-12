@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata_cache_failed.go
-// version: 1.0.0
 // guid: 7c3e9b05-1d82-4a46-b9f7-e5a0c2d84b19
-// last-edited: 2026-11-29
 
 package handlers
 

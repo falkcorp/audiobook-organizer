@@ -1,7 +1,5 @@
 // file: internal/personname/personname.go
-// version: 1.8.2
 // guid: 8c3f6a15-2e94-4d78-b1a0-5f7e2c9d3b48
-// last-edited: 2026-10-20
 
 // Package personname answers "does this string look like a human author's
 // name, rather than a title or a structural marker?" -- the heuristic that

@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/export_test.go
-// version: 1.0.1
 // guid: 30ae4396-483e-4f17-8a56-f86c654a2cd3
-// last-edited: 2026-12-12
 
 package storagemigrate
 

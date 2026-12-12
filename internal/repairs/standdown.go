@@ -1,7 +1,5 @@
 // file: internal/repairs/standdown.go
-// version: 1.2.2
 // guid: 0f6d3b82-9e14-4c7a-b25d-7a1e8c4f9d03
-// last-edited: 2026-12-07
 
 package repairs
 

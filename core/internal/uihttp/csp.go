@@ -1,7 +1,5 @@
 // file: core/internal/uihttp/csp.go
-// version: 1.0.0
 // guid: c3e8a1d5-7f20-4b69-9d34-0a5b6e2f8c71
-// last-edited: 2026-11-10
 
 package uihttp
 

@@ -1,7 +1,5 @@
 // file: internal/reconcile/itunes_heal.go
-// version: 1.19.2
 // guid: 7f3a1b2c-4d5e-6f7a-8b9c-0d1e2f3a4b5c
-// last-edited: 2026-11-14
 
 package reconcile
 
@@ -26,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -984,7 +983,7 @@ func RunITunesHealVia(ctx context.Context, env HealEnv, cp ITunesHealParams) err
 	if cfg.LibraryReadPath == "" {
 		return fmt.Errorf("itunes.library_read_path not configured")
 	}
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 	if rootDir == "" {
 		return fmt.Errorf("root_dir not configured")
 	}

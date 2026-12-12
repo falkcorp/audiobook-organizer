@@ -1,7 +1,5 @@
 // file: internal/repairs/writer_userstate_test.go
-// version: 1.2.1
 // guid: 02326bb6-8739-47c5-92ed-341f000b2900
-// last-edited: 2026-11-09
 
 package repairs
 

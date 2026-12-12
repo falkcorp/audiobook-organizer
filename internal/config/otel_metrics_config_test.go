@@ -1,7 +1,5 @@
 // file: internal/config/otel_metrics_config_test.go
-// version: 1.0.1
 // guid: 8d1f5b3c-2e74-4a96-b0c8-6f3a9e1d7c52
-// last-edited: 2026-12-12
 
 package config
 

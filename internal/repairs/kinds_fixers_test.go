@@ -1,7 +1,5 @@
 // file: internal/repairs/kinds_fixers_test.go
-// version: 1.2.0
 // guid: 9e5b2d71-4a8c-4e03-b6f9-1d3c7a0e5b84
-// last-edited: 2026-11-18
 
 package repairs_test
 

@@ -1,7 +1,5 @@
 // file: core/auth/identities.go
-// version: 0.1.0
 // guid: 1d490109-f639-4607-96b7-07cdb9d2b11e
-// last-edited: 2026-11-21
 
 package auth
 

@@ -1,7 +1,5 @@
 // file: internal/server/movement_atom_cleanup.go
-// version: 1.11.1
 // guid: c2d3e4f5-a6b7-8c9d-0e1f-2a3b4c5d6e7f
-// last-edited: 2026-12-12
 
 package server
 
@@ -16,7 +14,7 @@ import (
 	"sync/atomic"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -79,7 +77,7 @@ func (s *Server) stripMovementAtoms(ctx context.Context, opts ...walkresume.Opti
 		return movementAtomCleanupResult{Completed: true, AlreadyDone: true}
 	}
 
-	root := config.Snapshot().RootDir
+	root := libroot.Dir()
 	if root == "" {
 		slog.Warn("stripMovementAtoms RootDir not configured, skipping")
 		return movementAtomCleanupResult{}

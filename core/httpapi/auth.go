@@ -1,7 +1,5 @@
 // file: core/httpapi/auth.go
-// version: 0.1.1
 // guid: 7fcabdc3-44d5-41a0-b723-ba043b5d00e0
-// last-edited: 2026-12-02
 
 package httpapi
 

@@ -1,5 +1,4 @@
 // file: internal/itunes/parser_test.go
-// version: 1.1.0
 // guid: ba52e249-9f83-4b59-9494-c68465e5d1f9
 
 package itunes

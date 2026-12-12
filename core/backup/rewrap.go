@@ -1,7 +1,5 @@
 // file: core/backup/rewrap.go
-// version: 1.0.2
 // guid: 1c7e9a64-5b3f-4d28-a0e1-8d4c6f2b9e17
-// last-edited: 2026-11-12
 
 package backup
 

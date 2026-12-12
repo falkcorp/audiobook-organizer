@@ -1,7 +1,5 @@
 // file: core/health/metrics.go
-// version: 1.0.1
 // guid: 0f0f4a3c-6d8b-4b7e-9c58-2f8d0b8a4e11
-// last-edited: 2026-11-13
 
 package health
 

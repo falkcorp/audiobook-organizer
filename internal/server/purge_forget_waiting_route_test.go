@@ -1,7 +1,5 @@
 // file: internal/server/purge_forget_waiting_route_test.go
-// version: 1.0.1
 // guid: 7d1c9e42-5b08-4f63-a2e7-c3f40b8a9d15
-// last-edited: 2026-12-12
 
 package server
 

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/ChapterConsolidationCard.tsx
-// version: 0.1.0
 // guid: 3e20f582-f045-4e1b-aa65-3eebb33f8897
-// last-edited: 2026-11-21
 
 // A books system widget (placement "system", 07 §7.11): chapter consolidation (F9-04 slice 1).
 

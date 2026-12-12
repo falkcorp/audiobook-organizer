@@ -1,7 +1,5 @@
 // file: internal/operations/registry/retry_test.go
-// version: 1.4.1
 // guid: 7c2e9f14-5b3a-4d86-a1f0-3e8b6c9d2a47
-// last-edited: 2026-11-09
 
 package registry_test
 

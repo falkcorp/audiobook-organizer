@@ -1,7 +1,5 @@
 <!-- file: docs/design/2026-10-03-storage-efficiency-design.md -->
-<!-- version: 1.4.1 -->
 <!-- guid: 332dcbd9-73e2-4814-b1a0-723afa60e605 -->
-<!-- last-edited: 2026-10-04 -->
 
 # Storage efficiency redesign: store changes, not copies
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations_v2_timeline_test.go
-// version: 1.4.2
 // guid: 7f3c1a94-2e6b-4d58-9a71-c0d4e8b52f36
-// last-edited: 2026-11-09
 
 // Behaviour tests for GET /api/v1/operations/timeline's def_id and limit
 // parameters, and for the scope fields the response reports about itself.

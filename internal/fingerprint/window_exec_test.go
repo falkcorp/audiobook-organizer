@@ -1,7 +1,5 @@
 // file: internal/fingerprint/window_exec_test.go
-// version: 1.1.0
 // guid: 6cf5cc21-cb7b-42bc-9d2f-c6838d6a621d
-// last-edited: 2026-10-03
 
 package fingerprint
 

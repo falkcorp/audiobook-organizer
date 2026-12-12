@@ -1,7 +1,5 @@
 // file: internal/transcribe/inflight.go
-// version: 2.0.1
 // guid: 55d73cef-7ffe-4cc4-bc48-434789153386
-// last-edited: 2026-10-23
 
 package transcribe
 

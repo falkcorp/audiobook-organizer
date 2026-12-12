@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-1-modules-build.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 330f6e31-f067-42f6-8195-4e6d8cd6e697 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 1 — lens: Go modules, dependencies and build (MOD)
 

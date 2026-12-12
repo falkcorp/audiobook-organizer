@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_undo_data_test.go
-// version: 1.3.4
 // guid: 9a4c2e71-5d3b-4f80-b1e6-7c0d8f2a5b39
-// last-edited: 2026-11-09
 
 package audiobooks
 

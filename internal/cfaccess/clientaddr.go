@@ -1,7 +1,5 @@
 // file: internal/cfaccess/clientaddr.go
-// version: 0.1.0
 // guid: 3e8c1b47-9a52-4d06-b7f1-05d2a6c9e8f3
-// last-edited: 2026-11-21
 
 package cfaccess
 

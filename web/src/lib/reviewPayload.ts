@@ -1,7 +1,5 @@
 // file: web/src/lib/reviewPayload.ts
-// version: 1.2.0
 // guid: 2f9c7b41-6d38-4a05-8e17-0b3d5c9a2e68
-// last-edited: 2026-08-20
 
 // Parsing + shaping for a review-queue item's JSON payload. Kept out of the
 // ReviewQueue component file so these pure helpers are unit-testable and don't trip

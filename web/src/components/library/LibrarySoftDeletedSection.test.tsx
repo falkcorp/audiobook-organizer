@@ -1,7 +1,5 @@
 // file: web/src/components/library/LibrarySoftDeletedSection.test.tsx
-// version: 1.2.0
 // guid: 48522977-5b92-481c-896b-a80b826f7b2e
-// last-edited: 2026-10-26
 
 import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent, within } from '@testing-library/react';

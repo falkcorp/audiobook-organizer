@@ -1,7 +1,5 @@
 // file: internal/audiobooks/delete_owned_files_lock_test.go
-// version: 1.7.3
 // guid: c41e7a92-6d05-4b38-8e1f-2a9d5b073c64
-// last-edited: 2026-12-12
 
 package audiobooks
 

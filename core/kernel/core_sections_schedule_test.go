@@ -1,7 +1,5 @@
 // file: core/kernel/core_sections_schedule_test.go
-// version: 1.1.1
 // guid: 142497a5-74e7-4e83-b386-0ab3ddd41c0b
-// last-edited: 2026-12-12
 
 package kernel
 

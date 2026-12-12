@@ -1,7 +1,5 @@
 // file: internal/books/firstboot_test.go
-// version: 1.1.0
 // guid: 2f7c9e14-8b3a-4d61-a5e2-0c6d1b9f4a73
-// last-edited: 2026-12-06
 
 package books
 

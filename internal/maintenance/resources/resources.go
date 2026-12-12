@@ -1,7 +1,5 @@
 // file: internal/maintenance/resources/resources.go
-// version: 1.1.10
 // guid: 511262bb-c287-4138-a7ee-7566c9543e3b
-// last-edited: 2026-12-06
 
 // Package resources is the ONE method-to-resource table of the native
 // maintenance kinds: for a store (or writer) method name, everything that method

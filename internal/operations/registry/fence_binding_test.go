@@ -1,7 +1,5 @@
 // file: internal/operations/registry/fence_binding_test.go
-// version: 1.0.1
 // guid: 7d2a4c1e-9b63-4f08-a5d1-3e6c8b0f2a97
-// last-edited: 2026-10-13
 
 package registry_test
 

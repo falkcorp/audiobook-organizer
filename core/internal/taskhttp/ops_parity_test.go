@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/ops_parity_test.go
-// version: 0.1.1
 // guid: 5d0b7e31-4c2a-4f8e-9a61-2e7c9f3b8d14
-// last-edited: 2026-12-07
 
 package taskhttp
 

@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/reconcile_test.go
-// version: 1.0.3
 // guid: b19af4f8-02b3-4c02-b3db-ef84ad3df329
-// last-edited: 2026-12-12
 
 package bleveindex
 

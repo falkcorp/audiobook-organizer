@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/write_back_backup_test.go
-// version: 1.0.0
 // guid: ad057a17-f426-4cea-852a-7bef7ec836ee
-// last-edited: 2026-10-10
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/backup/journal/file.go
-// version: 2.4.1
 // guid: b701597d-6d06-4dd4-af78-0e0d6a9983ca
-// last-edited: 2026-11-19
 
 package journal
 

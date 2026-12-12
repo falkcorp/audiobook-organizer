@@ -1,7 +1,5 @@
 // file: internal/scanner/process_file_timeout_test.go
-// version: 1.1.1
 // guid: 60f4711a-799e-4583-8b12-21b77ce2bc3d
-// last-edited: 2026-09-02
 
 package scanner
 

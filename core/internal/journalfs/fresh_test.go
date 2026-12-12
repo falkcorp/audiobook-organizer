@@ -1,7 +1,5 @@
 // file: core/internal/journalfs/fresh_test.go
-// version: 1.0.0
 // guid: b3e70c58-1d94-4a2f-8c6b-5f0a9d2e7143
-// last-edited: 2026-11-19
 
 package journalfs_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/release-packaging-and-devops.md -->
-<!-- version: 2.1.0 -->
 <!-- guid: a2b3c4d5-e6f7-8a9b-0c1d-2e3f4a5b6c7d -->
-<!-- last-edited: 2026-01-31 -->
 
 # Release, Packaging, and DevOps
 

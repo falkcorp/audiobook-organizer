@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_syncid.go
-// version: 1.11.1
 // guid: 5b9bd4e0-2ee2-436d-ac81-16b93de80eb3
-// last-edited: 2026-11-09
 
 // Package database: sync_item keyspace — durable ABS `libraryItemId` identity.
 //

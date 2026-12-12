@@ -1,7 +1,5 @@
 // file: core/app/offline_secrets.go
-// version: 1.0.2
 // guid: 8c1d4e7a-2b95-4f30-a6e8-d07c3b9f5a14
-// last-edited: 2026-11-19
 
 package app
 

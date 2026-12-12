@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/master_list_import_fixer_test.go
-// version: 1.3.4
 // guid: 91c3d7e5-0a48-4b6f-8e12-d5f7a3b9c640
-// last-edited: 2026-12-12
 
 package maintenance
 

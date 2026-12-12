@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_scoring_breakdown_test.go
-// version: 1.1.3
 // guid: 9a4d7f21-5e83-4c06-b1d7-3f8092ac5e14
-// last-edited: 2026-11-16
 
 package metafetch
 

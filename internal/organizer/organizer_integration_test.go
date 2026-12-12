@@ -1,5 +1,4 @@
 // file: internal/organizer/organizer_integration_test.go
-// version: 1.0.1
 // guid: d4e5f6a7-b8c9-0123-defa-456789012bcd
 
 package organizer

@@ -1,7 +1,5 @@
 // file: tools/deadcode/surface/main.go
-// version: 1.0.0
 // guid: 3c7e9a14-52d8-4b60-a1f3-8e0d6b24c957
-// last-edited: 2026-11-07
 
 // Command surface writes a synthetic `main` package that references a module's
 // public Go API. scripts/deadcode-ratchet.py copies core/ to a scratch

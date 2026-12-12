@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server-handlers/TASK-339-there-is-no-delete-one-op-endpoint.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3c7f9aee-1636-5edb-b211-71fb7fcc43c4 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-339 — There is no delete-one-op endpoint (TODO.md:1366)
 

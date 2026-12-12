@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/02-filter-identification-pipeline/A-stage-inventory.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 3b8e1f52-6c0a-4d97-a2f4-9e7d1c5b8a30 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix A: stage inventory at HEAD `f7211eb39`
 

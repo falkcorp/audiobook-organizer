@@ -1,7 +1,5 @@
 <!-- file: docs/operations/cloudflare-guest-service-tokens.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 3a9d6f21-8c74-4e15-b0a2-6d1f4c8e7b95 -->
-<!-- last-edited: 2026-11-07 -->
 
 # Per-guest Cloudflare service tokens (phone-app access for guests)
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_census.go
-// version: 1.2.1
 // guid: 1e761a4e-5430-4277-ab3b-531d3b193ad1
-// last-edited: 2026-11-09
 
 package store
 

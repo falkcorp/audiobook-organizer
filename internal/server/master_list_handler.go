@@ -1,7 +1,5 @@
 // file: internal/server/master_list_handler.go
-// version: 1.2.2
 // guid: 7d1e8a40-2b63-4c59-9f0a-5e3c6b7d8a12
-// last-edited: 2026-12-12
 
 package server
 

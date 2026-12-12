@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/system-docs/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1b829304-5061-4182-973a-586970 -->
-<!-- last-edited: 2026-06-28 -->
 
 # Orchestration — system-docs workstream
 

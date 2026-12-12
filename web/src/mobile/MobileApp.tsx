@@ -1,7 +1,5 @@
 // file: web/src/mobile/MobileApp.tsx
-// version: 1.0.0
 // guid: 54220891-10fe-401a-bfe1-962fad49ae70
-// last-edited: 2026-12-06
 //
 // The phone-first admin shell mounted at /m (docs/plans/2026-12-06-mobile-admin-pwa.md).
 // It renders OUTSIDE MainLayout: no desktop drawer, a bottom tab bar instead,

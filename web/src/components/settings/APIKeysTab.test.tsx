@@ -1,7 +1,5 @@
 // file: web/src/components/settings/APIKeysTab.test.tsx
-// version: 1.0.1
 // guid: 7e3a9c51-2b6d-4f80-a1c4-5d9e0b3f7a26
-// last-edited: 2026-12-12
 
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

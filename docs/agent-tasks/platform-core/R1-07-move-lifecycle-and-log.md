@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-07-move-lifecycle-and-log.md -->
-<!-- version: 1.1.5 -->
 <!-- guid: 10fc0787-73a0-42ba-9753-7796bb4c7ace -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-07 — Move internal/lifecycle to core/lifecycle and internal/logging (with internal/config's log_retention.go) to core/log
 

@@ -1,7 +1,5 @@
 // file: internal/server/invite_guest_access_identity_test.go
-// version: 0.1.0
 // guid: 41dc9fa1-e1db-4c60-a1a8-79ee36057a7f
-// last-edited: 2026-11-22
 
 package server
 

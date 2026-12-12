@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_f5_18b_blindspots_test.go
-// version: 1.2.0
 // guid: d2a8f419-6c70-4e35-b1a2-0f94e7c3a561
-// last-edited: 2026-11-19
 
 package maintenance
 

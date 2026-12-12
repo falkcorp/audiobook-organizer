@@ -1,7 +1,5 @@
 <!-- file: docs/evidence-panel-audit.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 4e8b2f65-9a13-47d0-8c52-6b0f1d94a3e7 -->
-<!-- last-edited: 2026-08-20 -->
 
 # Evidence panel audit — can each lane explain itself?
 

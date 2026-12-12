@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/label_capture.go
-// version: 1.4.1
 // guid: 7c1d9e42-3a8b-4f60-9c21-5e0a7b2d6f48
-// last-edited: 2026-11-09
 
 package deduphandler
 

@@ -1,7 +1,5 @@
 // file: web/src/modules/books/module.tsx
-// version: 0.1.0
 // guid: 30ff53b3-c280-42cd-8e7c-8dcddc43e243
-// last-edited: 2026-11-22
 
 // booksModule: everything the audiobook app contributes to the shell, bound to the manifest
 // (07 §7.4.2, §7.11). DARK: nothing in the running app imports this file; main.tsx still

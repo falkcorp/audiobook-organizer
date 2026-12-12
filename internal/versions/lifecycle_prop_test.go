@@ -1,7 +1,5 @@
 // file: internal/versions/lifecycle_prop_test.go
-// version: 1.3.1
 // guid: d4c4cd2b-c578-4a11-8229-83a516271b1b
-// last-edited: 2026-11-09
 
 // Property-based tests for BookVersion lifecycle transitions (spec 4.5 task 6).
 //
@@ -13,7 +11,6 @@
 // lifecycle primitives (PurgeVersion, UpdateBookVersion)
 // directly rather than going through the HTTP layer — the handlers are thin
 // wrappers that delegate to those primitives after parameter parsing.
-// last-edited: 2026-09-02
 
 package versions
 

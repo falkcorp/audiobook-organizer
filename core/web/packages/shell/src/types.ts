@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/types.ts
-// version: 0.1.0
 // guid: 5d9b3f60-2e81-4a47-bc15-8f0a6c2e7d93
-// last-edited: 2026-11-20
 
 // The extension API types of 07 §7.4.2, copied verbatim from the spec. The
 // hooks and entry points it declares live beside their implementations and

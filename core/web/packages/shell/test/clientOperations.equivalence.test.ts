@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/clientOperations.equivalence.test.ts
-// version: 0.1.0
 // guid: b5c8f8a7-9250-4584-8cad-34ecc7d38903
-// last-edited: 2026-11-22
 
 // What the shell's client must keep doing when its hand-typed operation table
 // (api/interim.ts, now deleted) is replaced by the generated one: every route the shell calls

@@ -1,7 +1,5 @@
 // file: web/src/components/settings/SettingsFrame.tsx
-// version: 0.1.0
 // guid: aeb5c965-f1b8-471d-95cf-f8fcd3c023c6
-// last-edited: 2026-11-21
 
 // The shell half of the Settings page: the heading, the browser-local "Show advanced
 // settings" switch, the tab strip (kept in `?tab=<id>`, with the older `#<id>` form

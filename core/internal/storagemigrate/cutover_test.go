@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/cutover_test.go
-// version: 1.0.1
 // guid: 13f484bd-b5ea-4a6c-9a4b-5f5c3b2727e3
-// last-edited: 2026-11-10
 
 package storagemigrate_test
 

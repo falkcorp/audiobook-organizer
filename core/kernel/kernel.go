@@ -1,7 +1,5 @@
 // file: core/kernel/kernel.go
-// version: 1.4.0
 // guid: 2f2f54dc-093c-4cea-9ec3-7078e672dc38
-// last-edited: 2026-12-07
 
 // Package kernel is core's boot machinery (06 §6.4.6): the boot-phase runner
 // of 06 §6.5.1, the Registrar and Deps of each module, the collision checks
@@ -72,6 +70,11 @@ type Config struct {
 	TasksBoot bool
 	// Interim are the late-owner kinds' backends, read only with TasksBoot.
 	Interim InterimBackends
+	// IntegrationLegacyRoutes is app.Options.IntegrationLegacyRoutes: per
+	// integration kind, the app's route that serves a health or test probe
+	// core's integration routes do not answer yet. Read by no boot phase until
+	// F7-09's flip mounts those routes.
+	IntegrationLegacyRoutes IntegrationLegacyRoutes
 	// DiagnosticsRoots are the app's library roots (app.Options), which the
 	// diagnostics bundle and the health route's detail text write as
 	// "<root:NAME>" (diagnostics.PathRoot). Called once when the identity
@@ -683,6 +686,7 @@ func (k *Kernel) catalog(describe bool) error {
 	probs = append(probs, ledgerProblems(k.entries)...)
 	probs = append(probs, dataMigrationProblems(k.entries, k.importers())...)
 	probs = append(probs, settingsProblems(k.entries)...)
+	probs = append(probs, requirementProblems(k.entries)...)
 	probs = append(probs, rewriteProblems(k.entries)...)
 	return joined(probs)
 }

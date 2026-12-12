@@ -1,7 +1,5 @@
 // file: internal/applygate/title_owner_review_pins_test.go
-// version: 1.1.0
 // guid: 4e7a91d3-2b58-4c06-a9f1-0d63b8e5c274
-// last-edited: 2026-11-17
 
 package applygate
 

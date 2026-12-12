@@ -1,7 +1,5 @@
 // file: web/src/components/review/QueueRail.tsx
-// version: 1.21.1
 // guid: 4f8c2b96-7a15-4e30-9d82-6b0e5a3c1f74
-// last-edited: 2026-12-12
 //
 // The left rail: everything that decides WHICH candidates are in front of the
 // reviewer, plus a queue overview of the ones that made it through.

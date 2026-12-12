@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/ci/free_runner_disk.sh
-# version: 1.1.0
 # guid: 8c3f1a6e-2d94-4b57-a0e8-6f1b9d4c2e73
-# last-edited: 2026-11-07
 #
 # Frees disk on a GitHub-hosted ubuntu runner before a job restores the Go
 # cache. The image leaves about 14 GB free. The shared Go cache is about

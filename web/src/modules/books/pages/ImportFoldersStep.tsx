@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/ImportFoldersStep.tsx
-// version: 0.1.0
 // guid: e8dabb19-5690-48d2-82c4-331280cb9757
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: books' first-run setup step "Import Folders" (07 §7.11 SetupContribution.steps), moved verbatim from the WelcomeWizard.
 

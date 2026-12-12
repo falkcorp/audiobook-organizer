@@ -1,7 +1,5 @@
 // file: internal/transcribe/canary.go
-// version: 1.8.0
 // guid: 85242dc9-bee7-4bee-9854-d4965e925162
-// last-edited: 2026-11-17
 
 package transcribe
 

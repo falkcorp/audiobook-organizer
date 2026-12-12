@@ -1,7 +1,5 @@
 // file: internal/books/store/user_state_lock.go
-// version: 1.7.1
 // guid: d3079a7f-dd6e-4d4f-8f7d-f9f740ba41e0
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/server/diagnostics_core_runs_test.go
-// version: 1.0.0
 // guid: ae45006c-c15f-465c-abe3-7507adcba1d6
-// last-edited: 2026-12-07
 
 package server
 

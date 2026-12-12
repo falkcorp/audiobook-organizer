@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bug-techdebt/TASK-02-staticcheck-burndown.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b0b6d4db-131c-4c41-802c-b230e024496e -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-02 — Drain the staticcheck backlog to green (STATICCHECK-BURNDOWN, #1796)
 

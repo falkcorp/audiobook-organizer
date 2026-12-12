@@ -1,7 +1,5 @@
 // file: internal/opsmetrics/opsmetrics.go
-// version: 1.5.3
 // guid: 0b6e9c35-18d4-4f7a-b2c1-6a93e5d07f48
-// last-edited: 2026-12-07
 
 // Package opsmetrics holds the OTel instruments for operation runs (spec 11
 // §3.5 and §3.7). One meter, telemetry.Meter("operations"); every instrument

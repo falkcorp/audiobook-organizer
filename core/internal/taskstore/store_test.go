@@ -1,7 +1,5 @@
 // file: core/internal/taskstore/store_test.go
-// version: 1.1.2
 // guid: 2d78def0-3849-42b2-8b19-419c3bee7249
-// last-edited: 2026-12-12
 
 package taskstore
 

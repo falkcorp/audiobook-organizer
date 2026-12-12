@@ -1,7 +1,5 @@
 // file: internal/books/store/change_type_class.go
-// version: 1.1.0
 // guid: 7e1c4d52-93a8-4f60-b2d7-5a0e6c18f3b4
-// last-edited: 2026-11-16
 
 package store
 

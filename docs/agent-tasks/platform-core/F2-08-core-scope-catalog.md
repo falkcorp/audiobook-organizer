@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-08-core-scope-catalog.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 4cc96c6b-103a-4ffe-91ed-1c8cfd0c4973 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-08 — The full `core:*` scope catalog, declared by the kernel: every scope any flip, seed role or atom-table row names
 

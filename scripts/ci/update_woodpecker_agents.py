@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/update_woodpecker_agents.py
-# version: 1.1.0
 # guid: 2de0d1a6-b52b-44d0-b941-2e05d9911c94
-# last-edited: 2026-11-03
 """Upgrade the native woodpecker-agent binaries to the server's version.
 
 U1 and llm1 run the agent as a plain binary with the local backend (U1 under

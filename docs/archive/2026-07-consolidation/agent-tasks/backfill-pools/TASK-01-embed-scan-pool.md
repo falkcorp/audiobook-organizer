@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/backfill-pools/TASK-01-embed-scan-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: dcbc32b2-3c0a-4df3-963d-324b108d376a -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-01 — Parallelize dedup.embed-scan sync path with a rate-limited worker pool (CONC-5)
 

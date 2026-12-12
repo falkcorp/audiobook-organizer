@@ -1,9 +1,7 @@
 {
   "_header": {
     "file": "internal/books/testdata/r2corpus/manifest.json",
-    "version": "1.0.4",
-    "guid": "d808d644-1404-4e9f-b549-f20bbbb939bd",
-    "last-edited": "2026-11-10"
+    "guid": "d808d644-1404-4e9f-b549-f20bbbb939bd"
   },
   "r0_tag": "v0.223.0",
   "r0_binary_sha256": "6f33d9dd7e41c2e43c3aa80342ed2c5b940df749ae6fdd6773bce9053837dc6f",

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/storage-efficiency/TASK-A3.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 2dde370d-4e23-41f2-8820-7ef7d8c7e189 -->
-<!-- last-edited: 2026-10-03 -->
 
 # TASK-A3: db-health and `/cache/stats` read the census; safe prefix bounds
 

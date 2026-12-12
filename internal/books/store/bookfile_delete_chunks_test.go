@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfile_delete_chunks_test.go
-// version: 1.0.1
 // guid: 8d41c6a7-3e0b-4f5a-9c72-b1f6e5a0d934
-// last-edited: 2026-11-09
 
 package store
 

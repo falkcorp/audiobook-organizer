@@ -1,7 +1,5 @@
 // file: internal/books/writer/metafetchgate/store_forward_test.go
-// version: 1.1.0
 // guid: 8802cdeb-4160-44e4-a64f-f7fa9983a421
-// last-edited: 2026-11-19
 
 package metafetchgate_test
 

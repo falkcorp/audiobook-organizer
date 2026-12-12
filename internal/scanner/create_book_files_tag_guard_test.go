@@ -1,7 +1,5 @@
 // file: internal/scanner/create_book_files_tag_guard_test.go
-// version: 1.1.2
 // guid: 91ef8708-fbbd-4341-9dcd-4b994c0456c9
-// last-edited: 2026-12-12
 
 package scanner
 

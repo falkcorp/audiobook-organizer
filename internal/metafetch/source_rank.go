@@ -1,7 +1,5 @@
 // file: internal/metafetch/source_rank.go
-// version: 1.4.0
 // guid: c2618c2e-2a64-4761-bc76-c9bbd65b3792
-// last-edited: 2026-10-12
 //
 // The one table that says which metadata provider is better than which.
 // Owner decision 2026-09-27: the nightly metadata upgrade REPLACES a book's

@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/07/07-README.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: f1ed0a96-1c52-4ef9-8d4f-1a8e87cbcc76 -->
-<!-- last-edited: 2026-10-13 -->
 
 # Task briefs from doc 07 (design decisions and modularity) and X2/X3 from the coordinator
 

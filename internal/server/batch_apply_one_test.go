@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_one_test.go
-// version: 1.23.2
 // guid: 9d2b71fa-30c8-4e57-a614-8b5e0c7f2d93
-// last-edited: 2026-11-18
 //
 // Regression tests for applying ONE book's cached metadata candidate.
 //

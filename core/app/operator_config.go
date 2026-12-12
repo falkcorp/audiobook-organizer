@@ -1,7 +1,5 @@
 // file: core/app/operator_config.go
-// version: 0.1.0
 // guid: e6a2f9c4-3b17-4d58-9c0e-71d4b8a5f2c3
-// last-edited: 2026-11-20
 
 package app
 

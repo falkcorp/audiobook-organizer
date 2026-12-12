@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/database/TASK-326-dual-write-activity-migration-the-secondary-sqli.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 9a9adb87-d630-4fe4-838c-e7a0371d9487 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-326 — Dual-write activity migration: the secondary (SQLite) backend receives every write immediately but Prune/Summarize/CompactByDay run only against the ACTIVE backend until the read flip, so the secondary accumulates unbounded rows for the entire migration window (OPS-02)
 

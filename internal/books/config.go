@@ -1,7 +1,5 @@
 // file: internal/books/config.go
-// version: 1.1.0
 // guid: 1f5450cc-b423-4507-8227-57791d3c26ec
-// last-edited: 2026-12-06
 
 package books
 

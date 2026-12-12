@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/fake_test.go
-// version: 1.3.0
 // guid: 2a6d8f14-7c39-4e51-9b0a-e3f5c1d7a862
-// last-edited: 2026-11-19
 
 package appconfig
 

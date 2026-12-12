@@ -1,7 +1,5 @@
 // file: web/build-id.test.ts
-// version: 1.0.0
 // guid: e06d367e-5dd9-4c38-8a54-3b0762672030
-// last-edited: 2026-11-08
 
 // The UI build ID rule of 07 §7.6.3, branch by branch, and the plugin that
 // writes it into index.html.

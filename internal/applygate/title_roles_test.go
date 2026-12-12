@@ -1,7 +1,5 @@
 // file: internal/applygate/title_roles_test.go
-// version: 1.0.1
 // guid: 3f8a21c6-7d54-4e09-b1a3-c5e96d20f748
-// last-edited: 2026-11-17
 
 package applygate
 

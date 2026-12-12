@@ -1,7 +1,5 @@
 // file: core/integrations/ai/jobstore_test.go
-// version: 1.0.0
 // guid: 5f8c2a7d-9e14-4b63-a1d5-7c0e3b9f6a28
-// last-edited: 2026-11-12
 
 package ai_test
 

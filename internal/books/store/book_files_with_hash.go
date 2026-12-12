@@ -1,7 +1,5 @@
 // file: internal/books/store/book_files_with_hash.go
-// version: 1.0.4
 // guid: 3c8e1f47-5a2b-4d96-b0e7-8f14a6d2c953
-// last-edited: 2026-11-09
 
 package store
 

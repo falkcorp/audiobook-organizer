@@ -1,7 +1,5 @@
 // file: core/auth/epoch_test.go
-// version: 1.0.1
 // guid: 7b3e9d51-2c84-4a06-b1f7-5e9a0c4d8326
-// last-edited: 2026-12-12
 
 package auth_test
 

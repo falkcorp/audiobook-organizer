@@ -4,9 +4,7 @@ description: Keep the API contract (Go DTO structs and generated TypeScript type
 disable-model-invocation: true
 ---
 <!-- file: .claude/skills/api-doc/SKILL.md -->
-<!-- version: 2.0.1 -->
 <!-- guid: 5b0e4d1c-8a37-4c52-9f6e-2d7a1c3b9e48 -->
-<!-- last-edited: 2026-10-19 -->
 
 # Update the API Contract
 

@@ -1,7 +1,5 @@
 // file: web/src/services/readingApi.ts
-// version: 1.5.0
 // guid: 6b4c5d0e-7f8a-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-10-09
 
 import { apiFetch } from '../utils/apiFetch';
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/synth_pins_test.go
-// version: 0.1.1
 // guid: c41e6b27-9d03-4f58-b2a1-6e7f30d5a984
-// last-edited: 2026-12-07
 
 package m6
 

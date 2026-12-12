@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/settings/SettingsSection.tsx
-// version: 0.1.0
 // guid: 6058aee3-231b-42e3-82ce-82fb12bf2fe5
-// last-edited: 2026-11-20
 
 import { DataState } from '@mediacore/ui-kit';
 import { useEffect, useState } from 'react';

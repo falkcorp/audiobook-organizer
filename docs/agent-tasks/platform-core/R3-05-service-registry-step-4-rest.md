@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R3-05-service-registry-step-4-rest.md -->
-<!-- version: 1.0.6 -->
 <!-- guid: de826053-df6e-496f-99df-94bcc804a0ba -->
-<!-- last-edited: 2026-12-12 -->
 
 # R3-05 — Service registry step 4, the rest: constructors replace the remaining clusters (work, audiobook, organize, quarantine, scan, merge, importpath, batch, itunes) and their `Get[T]` sites, and the server construction `Register` does moves into start hooks, so books' `ServiceDefs` list is empty
 

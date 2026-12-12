@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/nav/navModel.ts
-// version: 0.1.0
 // guid: 4b9e2d71-0a36-4c85-9f13-6d7a8e2c5b04
-// last-edited: 2026-11-20
 
 import type { ModuleManifest, ModuleUI, NavContribution } from '../types';
 import type { Grants } from '../auth/hooks';

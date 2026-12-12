@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g5_lease_test.go
-// version: 1.1.0
 // guid: 7b3e5d92-1c48-4f6a-a0d7-5e92c3b1f846
-// last-edited: 2026-11-15
 
 package maintenance
 

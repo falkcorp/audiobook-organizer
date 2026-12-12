@@ -1,7 +1,5 @@
 // file: internal/versionprimary/rank.go
-// version: 1.1.3
 // guid: c2a14de5-3125-41f3-a4e8-e0126c71293f
-// last-edited: 2026-11-09
 
 // Package versionprimary is the ONE rule for which member of a version group
 // is its primary. Before 2026-09-24 four places answered that question with

@@ -1,7 +1,5 @@
 // file: internal/dedup/collectors_window_test.go
-// version: 1.2.3
 // guid: 2d6f9a43-b8e1-4c07-9f52-1a3e7b0c5d96
-// last-edited: 2026-12-06
 
 package dedup
 

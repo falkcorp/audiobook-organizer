@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F4-08-refresh.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 0b808901-8ffd-4527-b276-65f7de3728b5 -->
-<!-- last-edited: 2026-11-20 -->
 
 # auth.Service.Refresh (added by F6-03 E4, for F4-08 to keep)
 

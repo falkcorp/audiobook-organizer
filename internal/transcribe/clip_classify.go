@@ -1,7 +1,5 @@
 // file: internal/transcribe/clip_classify.go
-// version: 1.0.0
 // guid: 3d7b9e25-6a41-4c80-b3f2-8e1a5d0c7946
-// last-edited: 2026-11-17
 
 package transcribe
 

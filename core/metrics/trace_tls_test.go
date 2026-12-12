@@ -1,7 +1,5 @@
 // file: core/metrics/trace_tls_test.go
-// version: 1.1.1
 // guid: a4d2f7c8-6e13-4b95-9c0a-3e58d1b7f642
-// last-edited: 2026-11-07
 
 package metrics
 

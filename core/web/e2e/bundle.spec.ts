@@ -1,7 +1,5 @@
 // file: core/web/e2e/bundle.spec.ts
-// version: 0.1.0
 // guid: 0a7c3e59-4d18-4b92-8f60-c2e9b1d7a345
-// last-edited: 2026-11-20
 
 // The bundle check (07 §7.18, FE-18): /login with an empty cache fetches no
 // shell-page or module-page chunk, and the entry and mui chunks stay under

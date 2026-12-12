@@ -1,7 +1,5 @@
 // file: internal/server/handlers/itunes.go
-// version: 1.10.3
 // guid: d4e5f6a7-b8c9-0123-defa-123456789012
-// last-edited: 2026-12-07
 
 package handlers
 

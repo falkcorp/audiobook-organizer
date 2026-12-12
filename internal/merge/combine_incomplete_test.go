@@ -1,7 +1,5 @@
 // file: internal/merge/combine_incomplete_test.go
-// version: 1.3.1
 // guid: 3d698376-7775-4e75-b18b-bdb85372ac0e
-// last-edited: 2026-11-09
 
 package merge
 

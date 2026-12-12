@@ -1,7 +1,5 @@
 // file: internal/repairs/owner.go
-// version: 1.3.3
 // guid: 7a3d5f81-2c94-4e0b-b6a7-1f8e3c2d9b54
-// last-edited: 2026-11-04
 
 package repairs
 

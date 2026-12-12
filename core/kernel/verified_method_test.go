@@ -1,7 +1,5 @@
 // file: core/kernel/verified_method_test.go
-// version: 0.1.0
 // guid: c5e83a17-0b9d-4f26-8a41-7d3f19e6b2c0
-// last-edited: 2026-11-21
 
 package kernel
 

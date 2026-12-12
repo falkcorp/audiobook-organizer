@@ -1,7 +1,5 @@
 // file: core/internal/libraryhttp/routes.go
-// version: 1.0.1
 // guid: 40eef632-2b59-493d-b892-c4c759f7412a
-// last-edited: 2026-12-12
 
 // Package libraryhttp is the native HTTP surface of core's library: one route,
 // GET /api/core/v1/library/browse, a directory picker over the registered

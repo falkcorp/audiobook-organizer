@@ -1,7 +1,5 @@
 // file: internal/pathutil/root.go
-// version: 1.1.1
 // guid: b80aa1d4-2163-4b47-b76d-27c524672a3c
-// last-edited: 2026-10-12
 
 package pathutil
 

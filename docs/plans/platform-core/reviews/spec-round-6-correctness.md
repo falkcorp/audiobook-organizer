@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-6-correctness.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 122c3554-ef86-4681-81e7-ddaf71055099 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 6: correctness and contracts
 

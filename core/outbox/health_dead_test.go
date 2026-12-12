@@ -1,7 +1,5 @@
 // file: core/outbox/health_dead_test.go
-// version: 1.5.1
 // guid: b584e6da-2910-4648-aa3d-af25cc239b55
-// last-edited: 2026-11-19
 
 package outbox_test
 

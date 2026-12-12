@@ -1,7 +1,5 @@
 // file: core/auth/lastadmin_roleguard_wrap_test.go
-// version: 1.5.0
 // guid: 8e2c4a17-3b95-4d60-a1f8-5c70d9e3b246
-// last-edited: 2026-11-19
 
 package auth_test
 

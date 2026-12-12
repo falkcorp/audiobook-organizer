@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/link_guard.go
-// version: 1.2.2
 // guid: 6a7c81b3-f45d-4156-a464-2cae0ff48561
-// last-edited: 2026-11-09
 
 package deduphandler
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_filter_index_restart_test.go
-// version: 1.0.3
 // guid: 7c1e4a92-5d38-4b6f-a2e0-9f83d1c5b740
-// last-edited: 2026-11-09
 
 package store
 

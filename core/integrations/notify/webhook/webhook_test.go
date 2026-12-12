@@ -1,7 +1,5 @@
 // file: core/integrations/notify/webhook/webhook_test.go
-// version: 1.0.3
 // guid: c41d8e07-5a92-4f36-b0e8-72a9d3f15b86
-// last-edited: 2026-11-19
 
 package webhook_test
 

@@ -1,7 +1,5 @@
 // file: internal/deluge/protected_paths_boundary_test.go
-// version: 1.0.0
 // guid: 9e3b1f72-6a0c-4d58-b2e4-7f1c8a5d3e90
-// last-edited: 2026-09-12
 
 package deluge
 

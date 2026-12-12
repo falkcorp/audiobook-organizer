@@ -1,7 +1,5 @@
 <!-- file: docs/port-inventory.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 3e7b2f18-64a0-4c95-b1d7-8f2e5c0a9b43 -->
-<!-- last-edited: 2026-08-20 -->
 
 # Port inventory — `MetadataReviewDialog` → `CompareSpine` + workspace
 

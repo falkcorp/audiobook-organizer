@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bulk-ops-pools/TASK-02-batch-update-import-metadata-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9c7ce743-1bf7-45af-9813-f72078de64df -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-02 — Parallelize BatchUpdateMetadata and ImportMetadata per-item DB round-trips (CONC-13)
 

@@ -1,7 +1,5 @@
 // file: core/kernel/reset_freshrows_test.go
-// version: 0.1.0
 // guid: 444d4337-48fb-43c3-91af-b4786bd633e9
-// last-edited: 2026-11-20
 
 package kernel
 

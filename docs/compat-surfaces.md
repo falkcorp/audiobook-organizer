@@ -1,7 +1,5 @@
 <!-- file: docs/compat-surfaces.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: c3d4e5f6-7890-abcd-ef12-345678901234 -->
-<!-- last-edited: 2026-10-09 -->
 
 # Backward-Compatibility Surfaces
 

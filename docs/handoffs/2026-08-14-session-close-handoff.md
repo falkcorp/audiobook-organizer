@@ -1,7 +1,5 @@
 <!-- file: docs/handoffs/2026-08-14-session-close-handoff.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2e9c7b53-4f18-4d0a-b6e2-8a51d3c97f26 -->
-<!-- last-edited: 2026-08-14 -->
 
 # Session-close handoff — 2026-08-14 (~14:15 EDT)
 

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/shutdown_cause_test.go
-// version: 1.0.0
 // guid: 9e110f01-b4d6-431d-9e4d-9f0bbec837e5
-// last-edited: 2026-09-19
 
 package registry_test
 

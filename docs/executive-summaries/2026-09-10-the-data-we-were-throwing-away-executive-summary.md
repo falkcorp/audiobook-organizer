@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-10-the-data-we-were-throwing-away-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2c7f4a91-6b83-4d05-9e12-7a4c8f3b6a05 -->
-<!-- last-edited: 2026-09-10 -->
 
 # The data we were throwing away
 

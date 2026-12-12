@@ -1,7 +1,5 @@
 // file: core/internal/libfs/libfs_test.go
-// version: 1.0.2
 // guid: 1f6e7a3c-52b8-4a6e-9d0b-3c8f4e5a6b71
-// last-edited: 2026-11-11
 
 package libfs
 

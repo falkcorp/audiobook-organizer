@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/openid_core_identity_test.go
-// version: 0.1.0
 // guid: 7c2e9d54-1a68-4b3f-8e05-9d4a6f1b3c27
-// last-edited: 2026-11-21
 
 package abs_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-18-updater-move-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2bbd9c34-fa59-491f-9943-fd06fa02de5f -->
-<!-- last-edited: 2026-11-18 -->
 
 # Rolling back across a big upgrade now fetches the right old version for you
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/regroup_shattered_ai.go
-// version: 1.14.7
 // guid: 8b3e6d21-4f97-4c05-a1d8-2e7b9c0f5a63
-// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.regroup-shattered-ai (PR-B1).
 //

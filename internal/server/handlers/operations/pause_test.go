@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/pause_test.go
-// version: 1.1.1
 // guid: 94ae9a81-a763-45fb-b24a-f9ede23037aa
-// last-edited: 2026-11-09
 
 package operations_test
 

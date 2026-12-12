@@ -1,7 +1,5 @@
 // file: internal/scanner/duration_rescan_outcome_test.go
-// version: 1.0.2
 // guid: 3a0c6d3e-6b0a-4f0e-9a58-0f6c2c1d7e41
-// last-edited: 2026-12-12
 
 package scanner
 

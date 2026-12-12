@@ -1,7 +1,5 @@
 // file: internal/server/handlers/activity_repairs_access_test.go
-// version: 1.1.3
 // guid: c7d2f9a1-3b84-4e60-91a5-0d6e8f2b4c37
-// last-edited: 2026-12-07
 
 package handlers
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-33-stop-settings-outside-unit.md -->
-<!-- version: 1.0.4 -->
 <!-- guid: b2d0c031-dfd0-4ae2-b924-b3c0f628deee -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-33 — Stop settings outside the unit: docker-compose.yml's stop_grace_period 60s with ABO_CORE_SHUTDOWN_BUDGET=25s, the launchd plist's ExitTimeOut 60, and ABO reading ABO_CORE_SHUTDOWN_BUDGET into app.Options.R1Values
 

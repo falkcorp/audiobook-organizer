@@ -1,7 +1,5 @@
 // file: internal/usermerge/permanent_service_test.go
-// version: 0.1.0
 // guid: 813c824d-e2b3-4009-b803-694b187d50ca
-// last-edited: 2026-11-21
 
 package usermerge
 

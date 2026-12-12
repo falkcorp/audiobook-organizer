@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/aiScanReads.ts
-// version: 1.1.0
 // guid: 5c2e8a14-b7d3-4f69-91a0-3e6d84c2f7b5
-// last-edited: 2026-10-13
 //
 // The AI scans sub-view's reads, each taking an AbortSignal and a deadline.
 //

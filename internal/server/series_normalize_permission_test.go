@@ -1,7 +1,5 @@
 // file: internal/server/series_normalize_permission_test.go
-// version: 1.0.0
 // guid: 5d2e8a14-7b30-4c96-a1f5-9e03b6c7d482
-// last-edited: 2026-12-04
 
 package server
 

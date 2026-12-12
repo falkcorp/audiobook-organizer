@@ -1,7 +1,5 @@
 // file: internal/itunes/smart_criteria_translator.go
-// version: 2.0.0
 // guid: 9c7d8e6f-0a1b-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-09-13
 //
 // Translates parsed iTunes Smart Criteria rules into our DSL query
 // string. Used during the one-time iTunes dynamic playlist migration

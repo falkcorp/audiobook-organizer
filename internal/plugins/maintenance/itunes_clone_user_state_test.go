@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_clone_user_state_test.go
-// version: 1.1.3
 // guid: 25096c43-be96-4bd4-8926-6b0af7861373
-// last-edited: 2026-12-07
 
 package maintenance
 

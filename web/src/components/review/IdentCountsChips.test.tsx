@@ -1,7 +1,5 @@
 // file: web/src/components/review/IdentCountsChips.test.tsx
-// version: 1.0.1
 // guid: cb9fda36-028f-4113-b148-679501a502f3
-// last-edited: 2026-11-07
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

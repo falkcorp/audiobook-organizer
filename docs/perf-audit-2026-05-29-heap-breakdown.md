@@ -1,5 +1,4 @@
 <!-- file: docs/perf-audit-2026-05-29-heap-breakdown.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: a1b2c3d4-perf-d4-2026-05-29-heap-breakdown -->
 
 # Heap breakdown audit — post-#1152 strip (MAYDEPLOY-D4)

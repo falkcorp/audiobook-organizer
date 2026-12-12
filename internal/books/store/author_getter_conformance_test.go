@@ -1,7 +1,5 @@
 // file: internal/books/store/author_getter_conformance_test.go
-// version: 1.2.1
 // guid: 5b3e9f47-2a81-4c06-b9d3-7e14a8c02f65
-// last-edited: 2026-11-09
 
 package store
 

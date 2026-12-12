@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-02-28-phase1a-fix-multiple-authors.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f1e2d3c4-b5a6-7890-abcd-ef1234567891 -->
-<!-- last-edited: 2026-02-28 -->
 
 # Phase 1A: Fix Multiple Authors Display & AI Parse
 

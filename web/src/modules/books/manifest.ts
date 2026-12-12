@@ -1,7 +1,5 @@
 // file: web/src/modules/books/manifest.ts
-// version: 0.1.0
 // guid: aa8ba615-e4e1-4563-969d-3a4ef003a9d4
-// last-edited: 2026-11-22
 
 // Books' client-side manifest: the IDs of everything the books module contributes to the
 // shell (07 §7.4.1), in the shape of core/module.UIDescriptor. The server declares the same

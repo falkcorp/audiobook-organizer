@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_labels_test.go
-// version: 1.0.0
 // guid: 5b7e2c90-1d4a-4f63-8a1e-c3d9f0a27b64
-// last-edited: 2026-11-15
 
 package maintenance
 

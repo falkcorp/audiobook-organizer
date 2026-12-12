@@ -1,7 +1,5 @@
 // file: internal/fileops/service.go
-// version: 1.2.5
 // guid: b8c9d0e1-f2a3-4b5c-6d7e-8f9a0b1c2d3e
-// last-edited: 2026-12-02
 
 package fileops
 
@@ -16,7 +14,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/mediacore/library"
@@ -55,8 +53,8 @@ func allowListPrefixes(importPaths []database.ImportPath) []string {
 	allowed := make([]string, 0, len(defaultBrowseAllowPrefixes)+len(importPaths)+1)
 	allowed = append(allowed, defaultBrowseAllowPrefixes...)
 
-	if config.AppConfig.RootDir != "" {
-		allowed = append(allowed, config.AppConfig.RootDir)
+	if libroot.Dir() != "" {
+		allowed = append(allowed, libroot.Dir())
 	}
 
 	for _, importPath := range importPaths {

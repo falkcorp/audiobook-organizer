@@ -1,7 +1,5 @@
 // file: core/app/offline_open_test.go
-// version: 1.0.5
 // guid: 050b91d4-5e16-41df-8591-df020d8ac71b
-// last-edited: 2026-11-18
 
 package app
 

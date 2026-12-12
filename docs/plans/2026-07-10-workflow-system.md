@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-workflow-system.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8233e0fe-4f62-420f-ab7e-8317a5640194 -->
-<!-- last-edited: 2026-07-10 -->
 
 # Pluggable Workflow System (WF-2..WF-6) Implementation Plan — STUB
 

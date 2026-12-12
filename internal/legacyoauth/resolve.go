@@ -1,7 +1,5 @@
 // file: internal/legacyoauth/resolve.go
-// version: 1.5.3
 // guid: 6b0d3f81-9a27-4c54-8e16-2a5c7b9e0d43
-// last-edited: 2026-11-11
 
 package legacyoauth
 

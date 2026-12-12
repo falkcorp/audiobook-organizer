@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/organize/TASK-119-replace-the-size-equality-heuristic-in-organizeb.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 919f5b2a-f84a-41e1-951d-0ff7479a4d72 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-119 — Replace the size-equality heuristic in OrganizeBookDirectory's destination-adoption check with a content hash (F5)
 

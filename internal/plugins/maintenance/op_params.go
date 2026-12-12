@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/op_params.go
-// version: 1.2.0
 // guid: 89996e05-3a09-42d5-866b-67006fe7787f
-// last-edited: 2026-09-19
 
 package maintenance
 

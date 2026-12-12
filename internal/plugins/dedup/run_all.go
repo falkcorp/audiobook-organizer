@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/run_all.go
-// version: 1.5.4
 // guid: 428d4a76-207e-4f6e-8b0a-5f4d939690f2
-// last-edited: 2026-12-07
 
 // dedup.run-all is the Review page's one-button "Find all duplicates" run: every
 // duplicate check, in order, as ONE server-side operation. Until 2026-09-28 the

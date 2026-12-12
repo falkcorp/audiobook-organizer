@@ -1,7 +1,5 @@
 // file: core/kernel/restore_staging_sweep_test.go
-// version: 0.1.0
 // guid: 9a4e7c12-5b3d-4e68-8f21-c07d3a96b5e4
-// last-edited: 2026-11-21
 
 package kernel
 

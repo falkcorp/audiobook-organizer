@@ -1,7 +1,5 @@
 // file: internal/metafetch/cover_embed_no_import_test.go
-// version: 1.0.0
 // guid: 2c7f4a91-6e3b-4d58-b1a0-8f5d3e2c9b16
-// last-edited: 2026-09-14
 
 package metafetch
 

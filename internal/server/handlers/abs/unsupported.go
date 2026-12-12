@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/unsupported.go
-// version: 1.0.0
 // guid: cab80f73-9963-4b9d-9810-0f6c1f26a599
-// last-edited: 2026-09-19
 
 package abs
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-4-data-migration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 78401e26-f0e8-4728-b297-bf15bfa5bc8e -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 4: DATA, STORAGE AND MIGRATION (`DATA4-*`)
 

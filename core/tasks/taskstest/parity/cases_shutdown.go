@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/parity/cases_shutdown.go
-// version: 1.0.0
 // guid: 6cad6633-01f2-443b-a782-255b8bf3e4e5
-// last-edited: 2026-11-10
 
 package parity
 

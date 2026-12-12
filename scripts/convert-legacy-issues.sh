@@ -1,6 +1,5 @@
 #!/bin/bash
 # file: scripts/convert-legacy-issues.sh
-# version: 1.0.0
 # guid: 9a8b7c6d-5e4f-3a2b-1c9d-8e7f6a5b4c3d
 #
 # Convert legacy named issue update files to GUID format

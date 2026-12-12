@@ -1,5 +1,4 @@
 // file: internal/ai/priority_marker_test.go
-// version: 1.4.1
 // guid: 8f370c63-462a-4dfa-b899-a5e715e210b0
 
 package ai

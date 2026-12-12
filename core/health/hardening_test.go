@@ -1,7 +1,5 @@
 // file: core/health/hardening_test.go
-// version: 1.0.1
 // guid: 2e6a9d41-7b35-4c80-9f1d-5a3c8e0b7d62
-// last-edited: 2026-11-13
 
 package health
 

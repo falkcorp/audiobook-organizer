@@ -1,7 +1,5 @@
 // file: internal/books/store/single_owner_index_lock_test.go
-// version: 1.2.3
 // guid: b4e07d19-6a3c-4825-9f71-3d8c05e2a916
-// last-edited: 2026-11-19
 
 package store
 

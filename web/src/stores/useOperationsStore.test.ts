@@ -1,7 +1,5 @@
 // file: web/src/stores/useOperationsStore.test.ts
-// version: 3.0.0
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-12-06
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { IDLE_POLL_MS, LIVE_POLL_MS, useOperationsStore } from './useOperationsStore';

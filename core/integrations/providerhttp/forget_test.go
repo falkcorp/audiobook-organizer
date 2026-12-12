@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/forget_test.go
-// version: 1.1.0
 // guid: ae91cda8-42d5-49c4-8dd7-b672dca0337f
-// last-edited: 2026-11-11
 
 package providerhttp_test
 

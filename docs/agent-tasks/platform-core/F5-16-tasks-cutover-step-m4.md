@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F5-16-tasks-cutover-step-m4.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: 8fcf5409-cd73-4f80-ab41-6d71c96ea327 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F5-16 — Books' tasks step M4, built dark: runs, rows, marks, states, clocks, markers, buckets and stamps through `tasks.Importer`, with the generated kind-rename map applied to runs and the `act:*` families
 

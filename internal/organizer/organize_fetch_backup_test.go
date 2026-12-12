@@ -1,7 +1,5 @@
 // file: internal/organizer/organize_fetch_backup_test.go
-// version: 1.0.1
 // guid: 5b8e2f41-9c6d-4a37-b0e5-7d1f3a9c2e68
-// last-edited: 2026-11-09
 
 package organizer
 

@@ -1,7 +1,5 @@
 // file: internal/server/reach_head_refusals_test.go
-// version: 1.0.0
 // guid: ba9283a8-0b01-4f78-9c59-08653ba87539
-// last-edited: 2026-11-14
 
 package server
 

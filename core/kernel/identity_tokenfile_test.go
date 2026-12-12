@@ -1,7 +1,5 @@
 // file: core/kernel/identity_tokenfile_test.go
-// version: 0.1.0
 // guid: b3e81f46-9d27-4c5a-8e10-6a4d2c97f3b5
-// last-edited: 2026-11-21
 
 package kernel
 

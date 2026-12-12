@@ -1,7 +1,5 @@
 // file: internal/books/store/bookcore_test.go
-// version: 1.1.1
 // guid: b2d9a610-4f37-4a8e-9c15-bookcoretest01
-// last-edited: 2026-11-09
 
 package store
 

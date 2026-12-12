@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/restorejournaltest/probe.go
-// version: 1.0.0
 // guid: 9738fa4d-d83f-4f29-bc1f-2f63232106ca
-// last-edited: 2026-11-08
 
 // Package restorejournaltest is restorejournal's test kit: a Probe that
 // models a second filesystem on a test host's one. Test support only.

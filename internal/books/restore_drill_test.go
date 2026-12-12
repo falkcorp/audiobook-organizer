@@ -1,7 +1,5 @@
 // file: internal/books/restore_drill_test.go
-// version: 1.1.2
 // guid: 2c7e9a41-5f08-4d3b-b916-8e4a0d6c1f75
-// last-edited: 2026-12-06
 
 package books
 
@@ -370,7 +368,7 @@ func describe(v any) string {
 // shape resolves to its tag, and a file with no tag line or two fails.
 func TestPrefreezeTagResolver(t *testing.T) {
 	script := filepath.Join(r2RepoRoot(t), "scripts", "ci", "fetch_prefreeze_binary.sh")
-	header := "# file: ci/prefreeze_release.txt\n# version: 1.0.0\n# guid: 00000000-0000-4000-8000-000000000000\n# last-edited: 2026-11-10\n"
+	header := "# file: ci/prefreeze_release.txt\n# guid: 00000000-0000-4000-8000-000000000000\n"
 	for name, tc := range map[string]struct {
 		body string
 		tag  string // "" = must fail

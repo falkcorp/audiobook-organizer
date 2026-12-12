@@ -1,7 +1,5 @@
 # file: scripts/tests/test_go_cache_gc.py
-# version: 0.1.2
 # guid: 2dff6793-6f38-40bd-8eac-fa13100a534e
-# last-edited: 2026-12-03
 """Tests for scripts/ci/go_cache_gc.py: which cache ids each selection may
 delete, the budget verdict, and the shell side of the
 closed-PR cleanup run against a fake gh."""

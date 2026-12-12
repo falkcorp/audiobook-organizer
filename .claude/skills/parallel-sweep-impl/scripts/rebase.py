@@ -1,5 +1,4 @@
 # file: .claude/skills/parallel-sweep-impl/scripts/rebase.py
-# version: 1.0.0
 # guid: 5a6b7c8d-9e0f-1a2b-3c4d-5e6f7a8b9c0d
 
 """Sibling rebase loop for /parallel-sweep.

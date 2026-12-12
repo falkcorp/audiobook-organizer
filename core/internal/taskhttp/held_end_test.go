@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/held_end_test.go
-// version: 0.1.1
 // guid: 7e2d9a40-15bc-4f83-a6e7-0b4c8d1f3925
-// last-edited: 2026-12-06
 
 package taskhttp
 

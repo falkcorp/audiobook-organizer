@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/recover.go
-// version: 1.0.1
 // guid: 502a11e1-d109-4b9b-945d-2f4bc6b0851c
-// last-edited: 2026-11-08
 
 package httpmw
 

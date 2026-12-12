@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-3-data-migration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 86fa9584-23ce-40a4-9168-389a30fc1201 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 3: DATA, STORAGE AND MIGRATION (`DATA3-*`)
 

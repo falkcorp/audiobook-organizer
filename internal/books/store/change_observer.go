@@ -1,7 +1,5 @@
 // file: internal/books/store/change_observer.go
-// version: 1.1.1
 // guid: 53e053ef-f45a-4f3a-9ddd-ae18779c3d50
-// last-edited: 2026-11-09
 
 package store
 

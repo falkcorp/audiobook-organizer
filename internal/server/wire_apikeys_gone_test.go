@@ -1,7 +1,5 @@
 // file: internal/server/wire_apikeys_gone_test.go
-// version: 1.1.2
 // guid: 2e7b9d04-5c18-4a63-9f2a-b8d1c6e40a57
-// last-edited: 2026-11-09
 
 package server
 

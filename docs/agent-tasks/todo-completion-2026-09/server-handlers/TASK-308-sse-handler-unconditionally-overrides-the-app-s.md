@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server-handlers/TASK-308-sse-handler-unconditionally-overrides-the-app-s.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 5d6955e4-6260-4f2c-bb7e-2c50838eb864 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-308 — SSE handler unconditionally overrides the app's restrictive CORS policy with Access-Control-Allow-Origin: * (SV-03)
 

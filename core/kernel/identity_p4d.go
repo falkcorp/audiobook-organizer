@@ -1,7 +1,5 @@
 // file: core/kernel/identity_p4d.go
-// version: 0.1.0
 // guid: 3d8a51f2-6c07-4b9e-a1d4-7e20c5b98f63
-// last-edited: 2026-11-21
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_reads_test.go
-// version: 1.9.2
 // guid: a1b2c3d4-mema-aaaa-aaaa-000000000007
-// last-edited: 2026-11-09
 
 package store
 

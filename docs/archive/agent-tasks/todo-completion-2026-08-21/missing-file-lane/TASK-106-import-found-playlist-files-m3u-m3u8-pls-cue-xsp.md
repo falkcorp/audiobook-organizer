@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-106-import-found-playlist-files-m3u-m3u8-pls-cue-xsp.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: cc0df523-ea1b-4bc3-ad80-b31404327fb5 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-106 — Import found playlist files (.m3u/.m3u8/.pls/.cue/.xspf) during scan, resolving entries to book_file rows (TODO.md L8646)
 

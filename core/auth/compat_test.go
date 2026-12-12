@@ -1,7 +1,5 @@
 // file: core/auth/compat_test.go
-// version: 1.1.0
 // guid: 3d9a1f58-7c02-4be6-a1d4-82e5b0c9f713
-// last-edited: 2026-11-11
 
 package auth_test
 

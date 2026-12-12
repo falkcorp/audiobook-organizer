@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/routes_test.go
-// version: 1.1.1
 // guid: ef0e55e6-6121-4380-9813-14e66641663b
-// last-edited: 2026-12-07
 
 package taskhttp
 

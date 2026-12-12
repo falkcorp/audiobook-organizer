@@ -1,7 +1,5 @@
 // file: internal/metadata/audible_identity_test.go
-// version: 1.0.0
 // guid: 5d0b7e23-9c41-4a8f-b6e2-7f13a9c4d861
-// last-edited: 2026-10-01
 
 package metadata
 

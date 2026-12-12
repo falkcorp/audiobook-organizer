@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-retired-reject-route.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: fe2cdd1b-7939-4fa9-8765-3bb3d6f589a5 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Retired-versions reject: taxonomy and store-level pins now, the route with Universal Reject
 

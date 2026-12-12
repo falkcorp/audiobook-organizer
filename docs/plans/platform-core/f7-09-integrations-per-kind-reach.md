@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/f7-09-integrations-per-kind-reach.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 7d3a9e41-5c82-4f06-b1d7-2e8a60c4f915 -->
-<!-- last-edited: 2026-11-28 -->
 
 # F7-09 integrations: per-kind reach table (PR #5084 round 2)
 

@@ -1,7 +1,5 @@
 // file: internal/pathutil/versions_dir.go
-// version: 1.0.2
 // guid: b5145e37-5347-4308-b396-dcb2bbd4c873
-// last-edited: 2026-12-12
 
 package pathutil
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/dedup_bench_submit.py
-# version: 1.1.1
 # guid: 3b9e1c5a-7d2f-4e8b-a6c1-9f4d0e2b8a53
-# last-edited: 2026-10-20
 """Submit dedup benchmark batch jobs to OpenAI.
 
 Fetches author data from a remote server, builds test configurations,

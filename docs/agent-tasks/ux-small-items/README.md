@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ux-small-items/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: be3ba324-0237-4822-af55-3646e16fbb80 -->
-<!-- last-edited: 2026-07-10 -->
 
 # Workstream — INIT-10 Small Open UX/Feature Items
 

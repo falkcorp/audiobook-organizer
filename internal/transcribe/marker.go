@@ -1,7 +1,5 @@
 // file: internal/transcribe/marker.go
-// version: 1.0.1
 // guid: 5a2d9e04-7b1c-4f83-a6d0-c3e81f4b7295
-// last-edited: 2026-11-17
 
 package transcribe
 

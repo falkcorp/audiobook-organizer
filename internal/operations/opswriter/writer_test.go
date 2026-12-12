@@ -1,7 +1,5 @@
 // file: internal/operations/opswriter/writer_test.go
-// version: 1.9.2
 // guid: 1ec011de-862f-44e4-b916-1cdd06721d91
-// last-edited: 2026-12-12
 
 package opswriter
 

@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/oidc_test.go
-// version: 1.0.0
 // guid: 5e2b8d03-7a16-4c94-b0f7-93d1a46c8e27
-// last-edited: 2026-11-10
 
 package authhttp
 

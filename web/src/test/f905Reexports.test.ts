@@ -1,7 +1,5 @@
 // file: web/src/test/f905Reexports.test.ts
-// version: 0.1.0
 // guid: e0d3d1e2-8064-4802-abc3-a3941f286fe7
-// last-edited: 2026-11-21
 
 // F9-05: the old web paths of the moved hooks and operation grouping are
 // re-exports of the packages' code, not copies. A copy that crept back would

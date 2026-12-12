@@ -1,7 +1,5 @@
 // file: web/src/services/api.repairs.test.ts
-// version: 1.2.1
 // guid: 6f2d9a58-1b74-4c3e-8a06-d7e5b2c4f913
-// last-edited: 2026-12-06
 //
 // The repairs client against a stubbed fetch, asserting on the request that
 // actually leaves the browser.

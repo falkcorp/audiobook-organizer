@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-torrent-relocation.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4a413eb3-a477-4204-8ac2-a5ac66398784 -->
-<!-- last-edited: 2026-09-12 -->
 
 # INIT-5 Torrent Hardening + Client-Agnostic Relocation — Implementation Plan
 

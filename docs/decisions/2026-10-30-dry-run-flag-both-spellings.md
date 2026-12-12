@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-dry-run-flag-both-spellings.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c52a7e19-4f3b-4d08-9a61-2be85d7f10c3 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Decision log: both spellings of the dry-run flag on every op
 

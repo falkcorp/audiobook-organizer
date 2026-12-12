@@ -1,7 +1,5 @@
 // file: internal/server/handlers/openai_validate.go
-// version: 1.0.0
 // guid: f02610a7-f033-47cc-b457-d097778bd858
-// last-edited: 2026-09-10
 
 package handlers
 

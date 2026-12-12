@@ -1,7 +1,5 @@
 // file: core/storage/inspect.go
-// version: 1.0.0
 // guid: 6f3b8c14-92d5-4e07-b1a8-3c5e7d0a4f92
-// last-edited: 2026-11-12
 
 package storage
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server-handlers/TASK-148-re-capture-the-series-abs-fixture-against-a-popu.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 328dfae3-d3d4-454c-a330-5a32d57be05b -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-148 — Re-capture the series ABS fixture against a populated library (it currently contains zero series) (TODO.md L491)
 

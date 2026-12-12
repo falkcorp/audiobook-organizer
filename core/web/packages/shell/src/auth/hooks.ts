@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/auth/hooks.ts
-// version: 0.1.0
 // guid: 87721002-3daa-48ae-96b9-7a70e61ebdf7
-// last-edited: 2026-11-20
 
 import { useContext, useMemo } from 'react';
 import type { AuthState } from '../contracts';

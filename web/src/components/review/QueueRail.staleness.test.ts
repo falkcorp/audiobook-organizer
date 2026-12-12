@@ -1,7 +1,5 @@
 // file: web/src/components/review/QueueRail.staleness.test.ts
-// version: 1.0.0
 // guid: 7e3f10a4-2c68-4b91-85d7-a0c9e21f4b36
-// last-edited: 2026-08-20
 
 /**
  * The per-row stale marker.

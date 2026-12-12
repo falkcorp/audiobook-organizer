@@ -1,7 +1,5 @@
 // file: internal/fingerprint/tool_equivalence.go
-// version: 1.0.0
 // guid: 2777d0a1-f26f-48e4-88fd-4795787a94b5
-// last-edited: 2026-09-19
 
 package fingerprint
 

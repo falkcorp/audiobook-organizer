@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/kinds_test.go
-// version: 1.0.3
 // guid: 12a92dd8-393d-4645-83f1-f2143d4d0e31
-// last-edited: 2026-12-07
 
 package deluge
 

@@ -1,7 +1,5 @@
 // file: internal/importer/bookfile_on_import_test.go
-// version: 1.1.2
 // guid: 5c1e93a7-4f28-4b60-a8d3-e29b7c046f51
-// last-edited: 2026-12-12
 
 package importer
 

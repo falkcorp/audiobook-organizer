@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/holdtable.go
-// version: 1.3.1
 // guid: 5e7ac18e-dc95-4438-b438-0ad09045a2f0
-// last-edited: 2026-11-12
 
 package providerhttp
 

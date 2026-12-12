@@ -1,7 +1,5 @@
 // file: internal/operations/registry/run_items_test.go
-// version: 1.0.0
 // guid: b3c4d5e6-f7a8-9012-bcde-f34567890123
-// last-edited: 2026-06-22
 
 package registry_test
 

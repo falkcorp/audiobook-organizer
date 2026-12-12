@@ -1,7 +1,5 @@
 // file: internal/server/handlers/diagnostics_locks_test.go
-// version: 1.2.1
 // guid: 7d2e5b1a-4c8f-4e93-a6b0-2f9d3c7e8a15
-// last-edited: 2026-11-09
 
 package handlers_test
 

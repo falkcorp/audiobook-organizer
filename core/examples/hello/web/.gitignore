@@ -1,7 +1,5 @@
 # file: core/examples/hello/web/.gitignore
-# version: 0.1.0
 # guid: 2c7f0e94-8b36-4a15-9d2e-6f1a3c8b5e70
-# last-edited: 2026-11-20
 # The built SPA ui_embed.go embeds; made by `make -C core hello-web`, never committed.
 dist/
 *.tsbuildinfo

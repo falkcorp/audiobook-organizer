@@ -1,7 +1,5 @@
 // file: core/secrets/record.go
-// version: 1.0.1
 // guid: 0283d1b3-ef8d-4434-91ba-fe49f9ce7a85
-// last-edited: 2026-11-10
 
 package secrets
 

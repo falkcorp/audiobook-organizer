@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/metadata_upgrade_removed_test.go
-// version: 1.0.0
 // guid: 7a41c9e2-5d38-4b06-a1f7-2e9c8b3d6f15
-// last-edited: 2026-09-27
 
 package maintenance
 

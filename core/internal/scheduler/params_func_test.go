@@ -1,7 +1,5 @@
 // file: core/internal/scheduler/params_func_test.go
-// version: 0.1.0
 // guid: 4a7c2e91-6d3b-4f08-9c15-b8e0d2a6f753
-// last-edited: 2026-11-21
 
 package scheduler
 

@@ -1,7 +1,5 @@
 // file: core/library/quarantine_test.go
-// version: 1.0.0
 // guid: b8d3bbde-6baa-4aa5-90a8-b24bb68fba35
-// last-edited: 2026-11-11
 
 package library
 

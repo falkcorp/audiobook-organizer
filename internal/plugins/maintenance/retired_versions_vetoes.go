@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_versions_vetoes.go
-// version: 1.1.5
 // guid: d3a96b50-1e87-4f2c-8a64-b05c7e19f3d2
-// last-edited: 2026-11-12
 
 package maintenance
 

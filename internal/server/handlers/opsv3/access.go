@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/access.go
-// version: 1.1.2
 // guid: 2f6c1b9e-7a43-4d85-b0e1-93c5a8d47f20
-// last-edited: 2026-11-09
 
 package opsv3
 

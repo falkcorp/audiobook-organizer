@@ -1,7 +1,5 @@
 // file: internal/activity/task_log_mirror_test.go
-// version: 1.0.0
 // guid: bd0ae4df-d73e-476d-9725-005968be64fa
-// last-edited: 2026-12-07
 
 package activity
 

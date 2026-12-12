@@ -1,7 +1,5 @@
 // file: internal/books/cutover/kindrename/map_test.go
-// version: 1.0.2
 // guid: 2f9d5b30-71e8-4a6c-8c03-b4e1d7a95c28
-// last-edited: 2026-12-04
 
 package kindrename_test
 
@@ -44,7 +42,7 @@ func TestKindRenameMap_UpToDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Fatalf("%s is stale: run go generate ./internal/books/cutover/kindrename/ (and bump gen.HeaderVersion and gen.HeaderEdited when the map changed)", gen.OutputPath)
+		t.Fatalf("%s is stale: run go generate ./internal/books/cutover/kindrename/", gen.OutputPath)
 	}
 }
 

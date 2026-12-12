@@ -1,7 +1,5 @@
 // file: internal/metadata/cover.go
-// version: 1.12.2
 // guid: 4efaa7b8-e29a-47f3-84f7-39b46bfc9a01
-// last-edited: 2026-11-11
 
 package metadata
 

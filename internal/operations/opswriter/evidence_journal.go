@@ -1,7 +1,5 @@
 // file: internal/operations/opswriter/evidence_journal.go
-// version: 1.1.3
 // guid: 3d79460b-a54c-4691-ba04-dc81be729043
-// last-edited: 2026-11-09
 
 package opswriter
 

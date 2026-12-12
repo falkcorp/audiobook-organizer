@@ -1,7 +1,5 @@
 // file: internal/aidispatch/classify.go
-// version: 1.0.0
 // guid: ebee4a76-0f9a-4549-8b18-55826f23b822
-// last-edited: 2026-09-13
 
 package aidispatch
 

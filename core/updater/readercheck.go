@@ -1,7 +1,5 @@
 // file: core/updater/readercheck.go
-// version: 1.0.0
 // guid: 5d2a9c06-f817-4b3e-a4d1-7c80e5b92f34
-// last-edited: 2026-11-18
 
 package updater
 

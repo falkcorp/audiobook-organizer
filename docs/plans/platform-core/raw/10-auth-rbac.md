@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/10-auth-rbac.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 89ce6c2e-f9aa-4f8b-831e-42a31bc38edb -->
-<!-- last-edited: 2026-11-03 -->
 
 # 10 - Authentication and authorization (as built today)
 

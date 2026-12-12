@@ -1,7 +1,5 @@
 // file: core/examples/hello/state_hook_test.go
-// version: 0.1.0
 // guid: e8a14f62-0b3d-47c9-9a5e-3d71b2c860f4
-// last-edited: 2026-11-22
 
 package hello_test
 

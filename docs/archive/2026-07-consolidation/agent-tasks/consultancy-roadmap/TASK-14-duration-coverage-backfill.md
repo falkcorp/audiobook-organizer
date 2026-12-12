@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-14-duration-coverage-backfill.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 38ef7e96-6bb2-498f-91df-c01f795cb219 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-14 — Duration-coverage backfill to unblock `not_dup` catchers (DEDUP-4)
 

@@ -1,8 +1,5 @@
 // file: internal/merge/combine_test.go
-// version: 1.2.1
 // guid: 2c8e4d1a-9f3b-4e6a-8b7c-1d2e3f4a5b6c
-// last-edited: 2026-11-09
-// last-edited: 2026-11-09
 
 package merge
 

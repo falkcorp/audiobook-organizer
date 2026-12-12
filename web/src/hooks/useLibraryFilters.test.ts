@@ -1,7 +1,5 @@
 // file: web/src/hooks/useLibraryFilters.test.ts
-// version: 1.2.1
 // guid: 6b2d9f14-3a7c-4e80-9c51-2f8e0d413a6b
-// last-edited: 2026-12-12
 
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';

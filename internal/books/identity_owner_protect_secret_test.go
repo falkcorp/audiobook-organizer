@@ -1,7 +1,5 @@
 // file: internal/books/identity_owner_protect_secret_test.go
-// version: 1.0.0
 // guid: 0d8f3a62-b1e7-4c59-8a04-7e5c2f9d1b36
-// last-edited: 2026-11-29
 
 package books
 

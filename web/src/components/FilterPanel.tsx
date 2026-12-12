@@ -1,7 +1,5 @@
 // file: web/src/components/FilterPanel.tsx
-// version: 1.3.0
 // guid: 5c7d8e9f-0a1b-2c3d-4e5f-6a7b8c9d0e1f
-// last-edited: 2026-10-06
 
 import React from 'react';
 import { Box, IconButton, Tooltip } from '@mui/material';

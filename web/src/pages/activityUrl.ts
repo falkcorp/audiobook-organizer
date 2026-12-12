@@ -1,7 +1,5 @@
 // file: web/src/pages/activityUrl.ts
-// version: 1.1.1
 // guid: 45954b0f-cd73-4c48-9acd-b356d25b83b2
-// last-edited: 2026-12-12
 //
 // The bound version of the Activity URL contract (F9-05). The mapping itself is
 // components/activity/activityUrlCore.ts, which takes the event types `?type=`

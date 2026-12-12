@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/head_shells_test.go
-// version: 1.0.1
 // guid: 5b7e1c94-2d38-4a6f-8e05-c9a3f1d6b27e
-// last-edited: 2026-12-07
 
 package deluge
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/handler.go
-// version: 1.42.0
 // guid: 51fac747-9478-4075-8621-9da4bbdedc37
-// last-edited: 2026-12-03
 
 // Package audiobookshandler hosts the main library list / CRUD HTTP handlers
 // extracted from the server package's audiobooks_handlers.go: book listing
@@ -65,8 +63,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -1593,11 +1591,11 @@ func (h *Handler) ServeAudiobookCover(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "invalid book id")
 		return
 	}
-	if config.AppConfig.RootDir == "" {
+	if libroot.Dir() == "" {
 		httputil.RespondWithInternalError(c, "root_dir not configured")
 		return
 	}
-	coverPath := metadata.CoverPathForBook(config.AppConfig.RootDir, id)
+	coverPath := metadata.CoverPathForBook(libroot.Dir(), id)
 	if coverPath == "" {
 		httputil.RespondWithNotFound(c, "cover art", id)
 		return

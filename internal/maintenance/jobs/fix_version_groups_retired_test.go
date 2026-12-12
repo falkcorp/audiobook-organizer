@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/fix_version_groups_retired_test.go
-// version: 1.0.2
 // guid: 8e3c1b57-4a92-4d06-b7f1-2c5d9a60e417
-// last-edited: 2026-11-09
 
 package jobs
 

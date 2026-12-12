@@ -1,7 +1,5 @@
 // file: web/src/stores/operationsLive.test.ts
-// version: 1.0.0
 // guid: 7e91c40a-2db5-4863-9f27-1a5c8e30b6d4
-// last-edited: 2026-09-08
 
 // liveOperations exists because activeOperations does not mean what its name
 // says: it is every op in the loaded 24-hour window, finished ones included.

@@ -1,7 +1,5 @@
 // file: internal/tools/embed_queue.go
-// version: 1.0.0
 // guid: b4c5d6e7-f8a9-0123-bcde-123456789012
-// last-edited: 2026-06-15
 
 package tools
 

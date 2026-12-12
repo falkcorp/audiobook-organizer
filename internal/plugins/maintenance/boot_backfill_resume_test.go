@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/boot_backfill_resume_test.go
-// version: 1.0.3
 // guid: 579d9a65-c4dd-4668-8bd0-c8fb6914b259
-// last-edited: 2026-12-12
 
 package maintenance
 

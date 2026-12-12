@@ -1,6 +1,4 @@
 // file: internal/metafetch/lifecycle.go
-// version: 1.7.0
-// last-edited: 2026-10-11
 
 // Lifecycle methods on *metafetch.Service that the serviceregistry
 // container picks up via interface satisfaction. PostInit wires the

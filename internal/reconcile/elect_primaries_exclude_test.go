@@ -1,7 +1,5 @@
 // file: internal/reconcile/elect_primaries_exclude_test.go
-// version: 1.2.0
 // guid: 1c6f0b2a-5d83-4a71-9f2c-7b4e83d1a905
-// last-edited: 2026-09-24
 
 package reconcile
 

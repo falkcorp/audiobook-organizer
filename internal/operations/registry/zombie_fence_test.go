@@ -1,7 +1,5 @@
 // file: internal/operations/registry/zombie_fence_test.go
-// version: 1.5.5
 // guid: 2bc00ec8-5dde-4047-bac7-1fe9b4d5ba53
-// last-edited: 2026-11-04
 
 package registry_test
 

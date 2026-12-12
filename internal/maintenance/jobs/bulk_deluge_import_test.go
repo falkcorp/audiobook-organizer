@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/bulk_deluge_import_test.go
-// version: 1.6.2
 // guid: ffab1405-9fb5-45b7-ac8a-8baf146cb3c3
-// last-edited: 2026-12-12
 
 // package jobs, not jobs_test: bulkDelugeImportJob is unexported, so the test
 // has to live inside the package to construct it directly. That is also why

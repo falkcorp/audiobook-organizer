@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/plan.go
-// version: 1.0.0
 // guid: 4a8e0c1b-7d63-4f2a-9b85-2c1e6f0d3a47
-// last-edited: 2026-11-19
 
 package m6
 

@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-read-status-alternation.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5c1e8a3f-7b24-4d96-a0e1-3f8d29b6c471 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Library filters= read_status alternation
 

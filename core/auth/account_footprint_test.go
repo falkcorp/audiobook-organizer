@@ -1,7 +1,5 @@
 // file: core/auth/account_footprint_test.go
-// version: 0.1.0
 // guid: 0b6a7c52-3f1d-4e89-a4c7-9d2e5f81b630
-// last-edited: 2026-11-22
 
 package auth_test
 

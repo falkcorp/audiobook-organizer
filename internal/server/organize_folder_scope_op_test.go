@@ -1,7 +1,5 @@
 // file: internal/server/organize_folder_scope_op_test.go
-// version: 1.0.1
 // guid: 68a4ccb3-bf07-4543-afe9-e41ff5d49960
-// last-edited: 2026-11-09
 
 package server
 

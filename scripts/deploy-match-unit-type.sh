@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/deploy-match-unit-type.sh
-# version: 2.0.0
 # guid: 1d0e4dbc-b932-4379-a497-d08d32b6e0a9
-# last-edited: 2026-11-09
 #
 # Make the service's Type match the binary about to run on HOST, BEFORE the
 # restart. Usage: deploy-match-unit-type.sh HOST BINARY_PATH_ON_HOST

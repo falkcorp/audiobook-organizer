@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/worker_hub_calibration_roots_test.go
-// version: 1.0.0
 // guid: 0d2f1c6e-9a44-4c1b-8d7f-2b6e5a13c904
-// last-edited: 2026-09-21
 
 package acoustid
 

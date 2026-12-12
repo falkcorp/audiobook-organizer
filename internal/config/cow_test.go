@@ -1,7 +1,5 @@
 // file: internal/config/cow_test.go
-// version: 0.1.0
 // guid: 3e9b7c2d-5f14-4a86-b0d1-8c6e2f7a9b45
-// last-edited: 2026-11-22
 
 package config
 

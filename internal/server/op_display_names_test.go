@@ -1,7 +1,5 @@
 // file: internal/server/op_display_names_test.go
-// version: 1.0.2
 // guid: 8d4b2f61-3e07-4a95-b1c8-52e9a7d03f14
-// last-edited: 2026-12-06
 
 package server
 

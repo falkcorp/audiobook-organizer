@@ -1,7 +1,5 @@
 // file: core/internal/taskstore/reconcile_test.go
-// version: 0.1.0
 // guid: 4337c28e-25f0-4ebf-9bd3-e7e20c313e5e
-// last-edited: 2026-11-28
 
 package taskstore
 

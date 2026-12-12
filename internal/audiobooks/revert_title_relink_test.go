@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_title_relink_test.go
-// version: 1.0.2
 // guid: 6dda78bf-049e-4911-b7d4-eea7bb31d0b7
-// last-edited: 2026-11-09
 
 package audiobooks
 

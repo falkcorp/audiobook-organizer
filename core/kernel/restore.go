@@ -1,7 +1,5 @@
 // file: core/kernel/restore.go
-// version: 1.1.3
 // guid: df7b5c69-060a-442f-82e8-4d31243a2ea3
-// last-edited: 2026-12-12
 
 package kernel
 

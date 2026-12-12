@@ -1,7 +1,5 @@
 // file: core/auth/restore_runkey_test.go
-// version: 0.1.0
 // guid: 8a666e1e-c8a3-485d-8a20-49ad1e941dbd
-// last-edited: 2026-11-21
 
 package auth_test
 

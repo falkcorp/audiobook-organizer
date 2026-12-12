@@ -1,7 +1,5 @@
 // file: core/app/options_config_owner_test.go
-// version: 1.0.0
 // guid: 30dfc8b0-c215-4931-a3db-1421e7337bb4
-// last-edited: 2026-11-29
 
 package app
 

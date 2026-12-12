@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/refetch_missing_authors_combined_test.go
-// version: 1.1.2
 // guid: 9491d68a-a546-43db-9cd6-39abba52f631
-// last-edited: 2026-11-09
 
 package jobs
 

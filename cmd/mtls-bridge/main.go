@@ -1,5 +1,4 @@
 // file: cmd/mtls-bridge/main.go
-// version: 2.0.0
 
 package main
 

@@ -1,6 +1,4 @@
 // file: tools/cmd/merge-split-books/main.go
-// version: 1.0.0
-// last-edited: 2026-05-29
 //
 // merge-split-books is the operator-facing CLI for MAYDEPLOY-G2 + G4.
 // It triggers the split-book backfill scan on a running server, lists

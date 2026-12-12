@@ -1,7 +1,5 @@
 // file: internal/server/settle_disk_unix_test.go
-// version: 1.0.0
 // guid: 7c3e51a8-92d4-4b06-8f1a-d5e0b6a47c29
-// last-edited: 2026-11-22
 
 //go:build !windows
 

@@ -1,7 +1,5 @@
 // file: core/backup/service_test.go
-// version: 1.0.2
 // guid: b2c9d4e6-5a17-4e38-8f20-3d6b1a9c7e45
-// last-edited: 2026-12-12
 
 package backup_test
 

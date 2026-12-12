@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_isbn_index_test.go
-// version: 1.0.4
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-09
 
 // Tests for the book:isbn10:, book:isbn13:, and book:asin: secondary indexes.
 // Covers: create → index present, update ISBN → old row gone/new row present,

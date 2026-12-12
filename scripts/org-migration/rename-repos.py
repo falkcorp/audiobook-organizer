@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/org-migration/rename-repos.py
-# version: 1.0.1
 # guid: 386495ae-52d1-4a7a-935a-f6673b75c538
-# last-edited: 2026-10-20
 
 """
 Phase 2: Rename all in-scope repos within jdfalk personal account.

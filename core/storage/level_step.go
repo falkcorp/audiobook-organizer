@@ -1,7 +1,5 @@
 // file: core/storage/level_step.go
-// version: 1.0.0
 // guid: 22c6d5dc-c225-47db-bbf9-4a10643ca966
-// last-edited: 2026-11-10
 
 package storage
 

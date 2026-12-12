@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/core_ci_lib.py
-# version: 1.4.0
 # guid: d60ca7b1-bb62-4184-8eec-82dba792b0ec
-# last-edited: 2026-11-08
 """Shared helpers of core's version and readiness scripts (12 §12.3, §12.4).
 
 Not a script: check_core_version.py, core_api_gate.py, readiness_report.py and

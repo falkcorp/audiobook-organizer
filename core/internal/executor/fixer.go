@@ -1,7 +1,5 @@
 // file: core/internal/executor/fixer.go
-// version: 1.5.1
 // guid: 9689d192-751d-423a-b144-61fe27e2a8d1
-// last-edited: 2026-12-07
 
 package executor
 

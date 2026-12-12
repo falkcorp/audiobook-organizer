@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-02-organizing-two-books-into-one-path-executive-summary.md -->
-<!-- version: 3.2.0 -->
 <!-- guid: 6d2f8b41-3a9e-4c57-b8e1-9f0c2d7a5e63 -->
-<!-- last-edited: 2026-09-02 -->
 
 # Organizing two books into one path
 

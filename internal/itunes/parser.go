@@ -1,7 +1,5 @@
 // file: internal/itunes/parser.go
-// version: 1.3.1
 // guid: 9c3d7e51-2f84-4b60-ae91-d8c72b4f36e0
-// last-edited: 2026-10-30
 
 // Package itunes provides functionality for importing audiobooks from iTunes Library.xml files
 package itunes

@@ -1,5 +1,4 @@
 <!-- file: docs/superpowers/plans/2026-04-17-store-iface-sweep.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: bc332f80-16ea-44bd-afa9-a0634820909f -->
 
 # Store Interface Sweep — Follow-on Migration Plan

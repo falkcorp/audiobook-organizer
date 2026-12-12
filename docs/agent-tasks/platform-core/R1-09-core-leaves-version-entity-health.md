@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-09-core-leaves-version-entity-health.md -->
-<!-- version: 1.1.5 -->
 <!-- guid: f08cce47-0814-4819-8567-482be7830fb4 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-09 — Core leaves: version 0.1.0, entity, coretest's injected log capture, and the flight recorder rewritten into core/health on a *slog.Logger
 

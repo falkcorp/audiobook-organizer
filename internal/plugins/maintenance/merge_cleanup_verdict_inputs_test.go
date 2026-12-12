@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/merge_cleanup_verdict_inputs_test.go
-// version: 1.2.0
 // guid: 3b0c6a2e-5d71-4e0f-9a64-c1f2d8e7b905
-// last-edited: 2026-11-18
 
 package maintenance
 

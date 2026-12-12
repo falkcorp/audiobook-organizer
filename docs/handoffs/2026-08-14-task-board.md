@@ -1,7 +1,5 @@
 <!-- file: docs/handoffs/2026-08-14-task-board.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 8d2f6a41-3c97-4e58-b0d6-1a75c9e28f30 -->
-<!-- last-edited: 2026-08-14 -->
 
 # Task board — 2026-08-14
 

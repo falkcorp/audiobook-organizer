@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/13-frontend.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a6aa38c3-904f-4a72-be33-0020f6518b2f -->
-<!-- last-edited: 2026-11-03 -->
 
 # Raw findings 13: frontend (web/)
 

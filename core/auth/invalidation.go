@@ -1,7 +1,5 @@
 // file: core/auth/invalidation.go
-// version: 0.1.0
 // guid: 6e2a91c4-3f58-4d07-b8a1-9c45d0e7f312
-// last-edited: 2026-11-21
 
 package auth
 

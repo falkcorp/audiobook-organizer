@@ -1,7 +1,5 @@
 // file: internal/scheduler/cron.go
-// version: 1.1.2
 // guid: 7c2f9a14-5be3-4d68-9a07-e1b4c3d85f26
-// last-edited: 2026-10-20
 
 package scheduler
 

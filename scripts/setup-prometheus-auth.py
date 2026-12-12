@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/setup-prometheus-auth.py
-# version: 1.1.2
 # guid: 4d90a2f6-13bc-4e58-9071-8c25e6b3f0a7
-# last-edited: 2026-10-20
 
 """Point Prometheus at audiobook-organizer's now-authenticated /metrics.
 

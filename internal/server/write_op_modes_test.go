@@ -1,7 +1,5 @@
 // file: internal/server/write_op_modes_test.go
-// version: 1.2.0
 // guid: 96a36061-1106-45e7-8f9f-7bc530c6495e
-// last-edited: 2026-10-18
 
 package server
 

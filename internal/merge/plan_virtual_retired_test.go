@@ -1,7 +1,5 @@
 // file: internal/merge/plan_virtual_retired_test.go
-// version: 1.0.7
 // guid: 5d0b8e63-91a4-4c27-b6f3-7e2a1c9d4058
-// last-edited: 2026-11-09
 
 package merge
 

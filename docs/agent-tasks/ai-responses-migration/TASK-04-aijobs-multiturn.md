@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ai-responses-migration/TASK-04-aijobs-multiturn.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2a0de4bf-619a-4ba7-88c9-332b572756de -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-04 — Migrate aijobs.go multi-turn flows (add last_response_id) (AI-RESP-E)
 

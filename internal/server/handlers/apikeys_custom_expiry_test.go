@@ -1,7 +1,5 @@
 // file: internal/server/handlers/apikeys_custom_expiry_test.go
-// version: 0.1.0
 // guid: f9315ce2-3390-4ca5-99c8-194c5e37221e
-// last-edited: 2026-11-20
 
 package handlers_test
 

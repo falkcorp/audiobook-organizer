@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/outcome_record.go
-// version: 1.0.1
 // guid: 8e2b4c71-0a5d-4f93-b6e8-1d7c3a9f5e20
-// last-edited: 2026-11-29
 
 package metadatahandler
 

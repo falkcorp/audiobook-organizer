@@ -1,7 +1,5 @@
 // file: internal/server/op_dedupe_decision_test.go
-// version: 1.2.3
 // guid: bdbf6e2b-8b2f-472e-a712-ac607e5b2f16
-// last-edited: 2026-12-07
 
 // ENQ-DEDUP-1 per-def table test.
 //

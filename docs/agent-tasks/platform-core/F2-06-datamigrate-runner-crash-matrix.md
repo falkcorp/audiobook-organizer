@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-06-datamigrate-runner-crash-matrix.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: c1a6adbc-49de-4dd5-964f-59cfaafb845a -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-06 — `storage/datamigrate` and its runner `internal/storagemigrate` over `tasks.ForEach`: `BootBlocking`, chunked, resumable, with the chunk-boundary crash-matrix harness
 

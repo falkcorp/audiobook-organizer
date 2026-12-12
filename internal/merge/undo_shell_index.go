@@ -1,7 +1,5 @@
 // file: internal/merge/undo_shell_index.go
-// version: 1.0.1
 // guid: 3a8c5e72-1f94-4b06-9d3e-6c7a2b0f8e51
-// last-edited: 2026-11-09
 
 package merge
 

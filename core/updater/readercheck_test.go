@@ -1,7 +1,5 @@
 // file: core/updater/readercheck_test.go
-// version: 1.0.0
 // guid: f5a3c807-2e19-4d64-b0a8-91c6e3d52b70
-// last-edited: 2026-11-18
 
 //go:build unix
 

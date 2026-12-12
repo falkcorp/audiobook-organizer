@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/responses-api-migration/HOLD-STATUS.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 57553b85-8c60-4c39-b42e-5696271e2e61 -->
-<!-- last-edited: 2026-07-10 -->
 
 # HOLD-STATUS — OpenAI Responses API migration (AI-RESP-A..F)
 

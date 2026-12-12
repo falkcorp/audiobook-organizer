@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/legacy_defs/legacy.go
-// version: 1.0.0
 // guid: d57aff1a-5ffb-4d45-a17a-48a9b3d7b5c9
-// last-edited: 2026-11-10
 
 // Package legacy_defs holds an app's pre-core definitions, which -legacy-defs
 // makes writer-bypass and store-capture read as definition bodies.

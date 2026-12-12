@@ -1,7 +1,5 @@
 // file: core/coretest/mail.go
-// version: 1.1.0
 // guid: f9c4dc21-8e64-488e-9040-21beec4f10f5
-// last-edited: 2026-11-13
 
 package coretest
 

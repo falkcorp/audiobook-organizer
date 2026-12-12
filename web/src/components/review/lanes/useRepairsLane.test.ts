@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useRepairsLane.test.ts
-// version: 1.17.1
 // guid: 2e8c6b14-7f39-4a50-9d21-b4a7e3c9f615
-// last-edited: 2026-11-05
 //
 // The repairs lane's data layer against a mocked API.
 //

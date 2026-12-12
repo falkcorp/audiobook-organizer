@@ -1,7 +1,5 @@
 // file: internal/books/r2store_topup_test.go
-// version: 0.1.0
 // guid: 7c41e9a2-3d85-4b60-8e1f-a52d96b0c347
-// last-edited: 2026-11-22
 
 package books
 

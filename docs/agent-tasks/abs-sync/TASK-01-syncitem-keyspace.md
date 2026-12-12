@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-01-syncitem-keyspace.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 91f5eddf-74aa-4681-b720-5da23f785e02 -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-01 — `sync_item` keyspace: durable 36-char UUID identity for `libraryItemId` (ABS-SYNC-ID-1)
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/database/TASK-033-repoint-store-go-17-s-broken-doc-reference-to-th.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 6d59abcd-cebf-40a8-91d7-a5ffba7abc80 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-033 — Repoint store.go:17's broken doc reference to the archived design spec (TODO.md L4721)
 

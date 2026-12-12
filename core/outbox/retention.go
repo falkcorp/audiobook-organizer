@@ -1,7 +1,5 @@
 // file: core/outbox/retention.go
-// version: 1.0.2
 // guid: 6a1a7b3f-3f0e-4d9c-9b47-5f7a4c0f2b75
-// last-edited: 2026-11-12
 
 package outbox
 

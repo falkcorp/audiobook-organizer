@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/authorize_apikey_test.go
-// version: 1.0.2
 // guid: 9a3d6e12-7c48-4b5f-b0e9-2d81f4c6a573
-// last-edited: 2026-11-11
 
 package abs_test
 

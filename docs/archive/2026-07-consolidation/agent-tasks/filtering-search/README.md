@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/filtering-search/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2cb13fb3-db3f-4dda-962e-452f98423d8d -->
-<!-- last-edited: 2026-07-10 -->
 
 # Workstream — Filtering & Search Pipeline (INIT-4)
 

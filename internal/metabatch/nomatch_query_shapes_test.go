@@ -1,7 +1,5 @@
 // file: internal/metabatch/nomatch_query_shapes_test.go
-// version: 1.0.2
 // guid: 42692a27-c193-48c7-b76a-6bf2a21ef8e3
-// last-edited: 2026-12-12
 
 package metabatch
 

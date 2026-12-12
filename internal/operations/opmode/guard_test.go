@@ -1,7 +1,5 @@
 // file: internal/operations/opmode/guard_test.go
-// version: 1.5.2
 // guid: 4e03d07d-8575-4704-af45-0699789f2293
-// last-edited: 2026-12-07
 
 package opmode
 

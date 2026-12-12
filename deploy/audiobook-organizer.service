@@ -1,7 +1,5 @@
 # file: deploy/audiobook-organizer.service
-# version: 4.9.0
 # guid: f1e2d3c4-b5a6-9870-8765-4321fedcba98
-# last-edited: 2026-11-18
 #
 # systemd service unit for audiobook-organizer on Linux
 #

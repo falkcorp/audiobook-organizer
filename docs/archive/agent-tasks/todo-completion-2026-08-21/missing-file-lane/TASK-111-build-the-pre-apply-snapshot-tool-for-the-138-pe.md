@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/missing-file-lane/TASK-111-build-the-pre-apply-snapshot-tool-for-the-138-pe.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 0bf4f681-32db-4452-926c-502241ab31af -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-111 — Build the pre-apply snapshot tool for the 138 pending multidisc holds (TODO.md L8837)
 

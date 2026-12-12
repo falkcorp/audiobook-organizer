@@ -1,7 +1,5 @@
 // file: core/internal/libraryhttp/browse.go
-// version: 1.2.1
 // guid: 969840c6-2d7a-4a37-85c0-43a9e1298b2f
-// last-edited: 2026-11-12
 
 package libraryhttp
 

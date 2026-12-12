@@ -1,7 +1,5 @@
 // file: web/src/pages/TempLogin.test.tsx
-// version: 0.1.0
 // guid: b291dca4-886b-47d0-87e4-9d3b912fb9a0
-// last-edited: 2026-11-22
 
 // /login/temp#token=... (F4-08 B8): the fragment token is spent in one POST body; a reset link
 // (core answers the password-less call with a 400 and keeps the token) asks for a new password.

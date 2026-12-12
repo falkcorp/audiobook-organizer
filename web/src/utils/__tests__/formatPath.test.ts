@@ -1,7 +1,5 @@
 // file: web/src/utils/__tests__/formatPath.test.ts
-// version: 1.0.0
 // guid: c2f7a9e3-6b40-4d18-9a52-1e7c3d8b0f64
-// last-edited: 2026-06-19
 
 import { describe, it, expect } from 'vitest';
 import { formatPath, derivePathVars } from '../formatPath';

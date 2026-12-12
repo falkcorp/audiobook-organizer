@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/toast/ToastProvider.tsx
-// version: 0.1.0
 // guid: 7eeac4c0-948e-4671-878f-a70b5a79b786
-// last-edited: 2026-11-20
 
 // Toasts (07 §7.4.2 useToast): MUI Snackbar + Alert, queued, one at a time.
 // An error toast has no auto-hide: it stays until dismissed.

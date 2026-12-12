@@ -1,7 +1,5 @@
 // file: internal/server/itunes_test.go
-// version: 3.1.0
 // guid: 57e871fa-41b4-4fe6-9ed6-457ae78f0a07
-// last-edited: 2026-10-08
 
 package server
 

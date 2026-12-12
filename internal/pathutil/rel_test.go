@@ -1,7 +1,5 @@
 // file: internal/pathutil/rel_test.go
-// version: 1.0.0
 // guid: 0a3450d4-3fdd-4bc0-be8f-e3b9ca68d8ce
-// last-edited: 2026-10-11
 
 package pathutil
 

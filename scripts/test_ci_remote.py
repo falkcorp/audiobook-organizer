@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/test_ci_remote.py
-# version: 1.2.2
 # guid: b886cb9e-2020-4cfc-806d-6002504520df
-# last-edited: 2026-11-09
 
 """Unit tests for scripts/ci_remote.py: CI_NODES parsing, decode routing,
 sharding, scheduling, coverage merging and the generated remote scripts.

@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_apply_match4_versiongroup_test.go
-// version: 1.0.4
 // guid: 7669f76e-d58c-4ea7-9a18-44badb294ca5
-// last-edited: 2026-12-12
 
 package metafetch
 

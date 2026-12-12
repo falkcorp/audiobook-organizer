@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F6-03-events-flip-realtime-spa-client.md -->
-<!-- version: 1.1.8 -->
 <!-- guid: c4bebd8c-0dc9-4e78-a620-116332cca63d -->
-<!-- last-edited: 2026-11-19 -->
 
 # F6-03 — F6 flip, one PR: outbox and realtime wired, books publishers on typed topics, hub A and `/api/events` deleted, the SPA's `eventSourceManager` rewritten onto `/api/core/v1/events`, the Activity page on the stream
 

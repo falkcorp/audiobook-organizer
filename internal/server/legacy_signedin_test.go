@@ -1,7 +1,5 @@
 // file: internal/server/legacy_signedin_test.go
-// version: 1.0.0
 // guid: b7d24e90-5a1c-4f68-93e0-6c2a8f1d7b45
-// last-edited: 2026-11-27
 
 package server
 

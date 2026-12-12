@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-19-maintenance-review-followups-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e7ca9f10-f9d8-4ed9-9655-e339f35d7621 -->
-<!-- last-edited: 2026-11-19 -->
 
 # Follow-ups to the cleanup-job review: fewer half-finished edits
 

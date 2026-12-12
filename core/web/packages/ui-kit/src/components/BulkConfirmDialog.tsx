@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/BulkConfirmDialog.tsx
-// version: 0.1.0
 // guid: 060dbafa-99d4-4d10-b033-4596d1a2d2c3
-// last-edited: 2026-11-21
 
 /**
  * Confirmation for a destructive bulk action whose selection reaches past the

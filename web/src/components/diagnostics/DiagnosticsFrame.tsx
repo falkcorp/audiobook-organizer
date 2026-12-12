@@ -1,7 +1,5 @@
 // file: web/src/components/diagnostics/DiagnosticsFrame.tsx
-// version: 0.1.0
 // guid: 8917d928-20a3-4bea-922b-93f3f642833d
-// last-edited: 2026-11-21
 
 // F9-04 slice 3: the shell half of the Diagnostics page (07 §7.11: the `/system/diagnostics`
 // frame): the page heading and a slot for the modules' diagnostics widgets. It imports no books

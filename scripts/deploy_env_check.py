@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/deploy_env_check.py
-# version: 0.1.0
 # guid: c1b7e4a9-3d52-4f60-8a1e-9b2d6f0c4e73
-# last-edited: 2026-11-19
 
 """`make deploy-env-check`: refuse a deploy that cannot be rolled back, or
 that ships environment the new binary ignores.

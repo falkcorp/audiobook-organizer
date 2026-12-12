@@ -1,7 +1,5 @@
 // file: internal/arch/repairs_view_gate_test.go
-// version: 1.0.0
 // guid: ce54d748-951f-43b8-9704-3b2556d63bd1
-// last-edited: 2026-11-28
 
 package arch
 

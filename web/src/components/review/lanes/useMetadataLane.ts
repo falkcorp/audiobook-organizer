@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useMetadataLane.ts
-// version: 1.53.2
 // guid: 7c4e1a90-3b58-4d26-9a07-1e5a8b2c4f70
-// last-edited: 2026-11-17
 //
 // The metadata lane's data layer, LIFTED out of MetadataReviewDialog.
 //

@@ -1,7 +1,5 @@
 // file: internal/operations/opswriter/fence_test.go
-// version: 1.0.0
 // guid: 065bbf9a-83d2-4952-a1a0-1d4145b8868a
-// last-edited: 2026-10-13
 
 package opswriter
 

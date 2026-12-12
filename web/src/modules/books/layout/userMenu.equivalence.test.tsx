@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/userMenu.equivalence.test.tsx
-// version: 0.1.0
 // guid: 4f7a2c95-6d18-4e03-b9a1-0c3e8d5f7b62
-// last-edited: 2026-11-21
 
 // F9-02: the user menu behaves the same before and after it is cut into an
 // audiobook-free frame over the shell's auth shape. Expected values are written

@@ -1,5 +1,4 @@
 // file: internal/server/compute_itunes_path_test.go
-// version: 1.1.1
 // guid: d3e4f5a6-b7c8-d9e0-f1a2-itunes-path01
 
 package server

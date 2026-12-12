@@ -1,7 +1,5 @@
 // file: internal/repairs/writer_book_credits_test.go
-// version: 1.0.0
 // guid: 7c1e5d3a-92b4-4f08-a6d1-3e8b0f2c5a97
-// last-edited: 2026-12-04
 
 package repairs
 

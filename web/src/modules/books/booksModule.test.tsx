@@ -1,7 +1,5 @@
 // file: web/src/modules/books/booksModule.test.tsx
-// version: 0.1.0
 // guid: 8fd3ba31-18f6-4b30-9474-30099201b685
-// last-edited: 2026-11-22
 
 // F9-03 prep (A3): booksModule mounted on the real createShell in jsdom, against a mocked
 // core API. Nothing in the running app imports booksModule yet; this test is its only importer.

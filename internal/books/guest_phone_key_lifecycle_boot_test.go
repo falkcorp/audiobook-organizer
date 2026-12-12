@@ -1,7 +1,5 @@
 // file: internal/books/guest_phone_key_lifecycle_boot_test.go
-// version: 0.1.0
 // guid: 8c41e0a7-2f65-4b19-9d3a-5e07b6c8d124
-// last-edited: 2026-11-22
 
 package books
 

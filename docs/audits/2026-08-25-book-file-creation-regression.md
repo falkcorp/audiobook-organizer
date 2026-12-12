@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-25-book-file-creation-regression.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: 09f65679-4e03-4f95-89a2-07c015489f11 -->
-<!-- last-edited: 2026-08-25 -->
 
 # `book_file` row creation regressed between 2026-08-11 and 2026-08-14
 

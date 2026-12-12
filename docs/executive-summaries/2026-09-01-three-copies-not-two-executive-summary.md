@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-01-three-copies-not-two-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4e91d7b2-5c08-4a36-9f14-7b2e8a0c6d53 -->
-<!-- last-edited: 2026-09-01 -->
 
 # Three copies, not two — and the guard that let the bad one through
 

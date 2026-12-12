@@ -1,7 +1,5 @@
 // file: core/internal/confighttp/errors.go
-// version: 1.0.2
 // guid: 2bf2666b-a918-45d3-936d-ca9c4b6827a9
-// last-edited: 2026-12-12
 
 package confighttp
 

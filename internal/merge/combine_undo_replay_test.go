@@ -1,7 +1,5 @@
 // file: internal/merge/combine_undo_replay_test.go
-// version: 1.1.4
 // guid: 9e3a6d12-7c48-4b05-a1f9-2d8e5b70c364
-// last-edited: 2026-11-09
 
 package merge
 

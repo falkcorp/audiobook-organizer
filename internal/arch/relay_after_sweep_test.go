@@ -1,7 +1,5 @@
 // file: internal/arch/relay_after_sweep_test.go
-// version: 0.1.0
 // guid: d14b9b38-c94f-4169-a99b-2c156dcbcb3b
-// last-edited: 2026-11-28
 
 package arch
 

@@ -1,7 +1,5 @@
 # file: scripts/whisper_machine_id.py
-# version: 1.1.0
 # guid: 6a2f9c41-8d07-4b35-a1e6-5c9d3b7f0e82
-# last-edited: 2026-11-17
 #
 # Worker machine identity, shared by scripts/whisper_mlx_server.py and
 # scripts/whisper_server.py (moved out of the former verbatim).

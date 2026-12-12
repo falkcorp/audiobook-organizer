@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server/TASK-209-migrate-internal-server-test-fixtures-to-setupte.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7d3ad532-83b7-4d90-835d-5794c91235d6 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-209 — Migrate internal/server test fixtures to setupTestServerWithStore — itunes_integration_test.go, indexed_store_test.go, similar_books_test.go, e2e_workflow_test.go (DEC-6)
 

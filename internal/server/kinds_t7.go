@@ -1,7 +1,5 @@
 // file: internal/server/kinds_t7.go
-// version: 1.2.3
 // guid: ba45c850-618b-4422-bad7-ac5f79b66d47
-// last-edited: 2026-12-07
 
 package server
 

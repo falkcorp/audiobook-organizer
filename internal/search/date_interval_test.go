@@ -1,7 +1,5 @@
 // file: internal/search/date_interval_test.go
-// version: 1.0.1
 // guid: 7c3e9a52-4d18-4b6f-9e21-5a0d8f3b1c74
-// last-edited: 2026-11-09
 
 package search
 

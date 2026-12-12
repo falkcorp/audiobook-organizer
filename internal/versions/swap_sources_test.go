@@ -1,7 +1,5 @@
 // file: internal/versions/swap_sources_test.go
-// version: 1.0.1
 // guid: 5a1c9e37-2d84-4b60-9f3a-8e7b1d4c6a02
-// last-edited: 2026-11-09
 
 package versions
 

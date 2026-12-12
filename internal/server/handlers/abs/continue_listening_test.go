@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/continue_listening_test.go
-// version: 1.0.1
 // guid: 2f8c14b7-6039-4e5a-91cd-0847be3d2065
-// last-edited: 2026-09-02
 
 package abs_test
 

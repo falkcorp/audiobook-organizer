@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_rows.go
-// version: 1.1.1
 // guid: 8b2d4e61-9c07-4f35-a1d8-3e5f60b7c249
-// last-edited: 2026-11-09
 
 package maintenance
 

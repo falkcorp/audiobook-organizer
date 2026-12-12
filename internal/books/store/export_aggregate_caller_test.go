@@ -1,7 +1,5 @@
 // file: internal/books/store/export_aggregate_caller_test.go
-// version: 1.0.2
 // guid: 5a70c9d3-1e46-4b28-8f95-c2d0e6a3417b
-// last-edited: 2026-12-12
 
 package store
 

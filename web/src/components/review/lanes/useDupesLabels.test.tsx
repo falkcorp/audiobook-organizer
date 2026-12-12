@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useDupesLabels.test.tsx
-// version: 1.2.0
 // guid: 2f7c4a19-8e53-4d60-b1a8-6c0e9d3b5f47
-// last-edited: 2026-10-13
 //
 // The Labels / Suspicious data layer against a stubbed fetch. Ported from the
 // data-facing cases of pages/__tests__/DedupLabels.test.tsx (filters sent as

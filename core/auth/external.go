@@ -1,7 +1,5 @@
 // file: core/auth/external.go
-// version: 1.0.0
 // guid: 5c8d1e72-9b34-4a06-8e1f-2d7a4b9c0e53
-// last-edited: 2026-11-11
 
 package auth
 

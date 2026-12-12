@@ -1,7 +1,5 @@
 // file: core/examples/hello/web/tsconfig.json
-// version: 0.1.0
 // guid: a3d6f0b8-7e21-4c95-8b4a-1f2e5c9d7a03
-// last-edited: 2026-11-20
 {
   "compilerOptions": {
     "target": "ES2022",

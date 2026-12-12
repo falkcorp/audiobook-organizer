@@ -1,7 +1,5 @@
 // file: internal/catalog/sequence.go
-// version: 1.0.1
 // guid: 8d3f1b62-4a7e-4c19-b5d8-2e6a9c0f7d35
-// last-edited: 2026-11-16
 
 package catalog
 

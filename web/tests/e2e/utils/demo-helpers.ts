@@ -1,5 +1,4 @@
 // file: web/tests/e2e/utils/demo-helpers.ts
-// version: 1.0.0
 // guid: a1b2c3d4-e5f6-7890-abcd-e1f2a3b4c5d6
 
 import { Page } from '@playwright/test';

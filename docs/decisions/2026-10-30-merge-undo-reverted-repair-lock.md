@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-merge-undo-reverted-repair-lock.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: ab821a62-b070-4c81-b0ec-e9775455ddfb -->
-<!-- last-edited: 2026-10-30 -->
 
 # MERGE-UNDO-STRIPE: reverted repair locks in the combine undo
 

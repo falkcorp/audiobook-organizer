@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_reconcile.go
-// version: 1.0.2
 // guid: 278c9ee2-6bbc-4472-8eef-50cef7140f62
-// last-edited: 2026-11-09
 
 // Reconciling a stale HNSW snapshot in place (review B2).
 //

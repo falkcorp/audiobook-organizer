@@ -1,7 +1,5 @@
 // file: core/internal/logjournal/tail_test.go
-// version: 1.1.0
 // guid: 0d9e5b73-2c64-4a18-b7f1-93a60e4d2c85
-// last-edited: 2026-11-19
 
 package logjournal_test
 

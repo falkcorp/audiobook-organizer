@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-09-01-go-ts-work-discovery.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 583cd97c-20a9-48c8-b130-aafc151d195b -->
-<!-- last-edited: 2026-09-01 -->
 
 # Go and TypeScript work discovery — 2026-09-01
 

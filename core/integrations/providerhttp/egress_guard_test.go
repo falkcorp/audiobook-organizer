@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/egress_guard_test.go
-// version: 1.1.0
 // guid: 8815c998-81fb-4bb2-89f4-58fb0a66ea1f
-// last-edited: 2026-11-11
 
 package providerhttp_test
 

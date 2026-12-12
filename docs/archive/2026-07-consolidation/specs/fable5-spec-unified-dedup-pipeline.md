@@ -1,5 +1,4 @@
 <!-- file: docs/specs/fable5-spec-unified-dedup-pipeline.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9b3d6f2a-4c8e-4d1b-a7f5-2e6c8a0b4d9f -->
 
 # SPEC 1: Unified Identification & Deduplication Pipeline

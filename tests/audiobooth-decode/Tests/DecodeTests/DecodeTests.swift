@@ -1,7 +1,5 @@
 // file: tests/audiobooth-decode/Tests/DecodeTests/DecodeTests.swift
-// version: 1.2.0
 // guid: 1e5c8f36-2a9d-4b71-a4c0-9f3d6b2e7a85
-// last-edited: 2026-09-26
 
 import Foundation
 import XCTest

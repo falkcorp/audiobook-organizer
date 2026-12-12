@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/operations/TASK-115-distinguish-nothing-to-cancel-from-cancelled-in-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: bab633c2-6687-4a4b-b56c-a55adc4d7ea0 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-115 — Distinguish 'nothing to cancel' from 'cancelled' in registry.Cancel so unknown-id cancels 404 instead of lying 204 (TODO.md L4477)
 

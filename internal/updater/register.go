@@ -1,7 +1,5 @@
 // file: internal/updater/register.go
-// version: 2.1.3
 // guid: 8c9d0a1b-2c3d-4e5f-6a7b-8c9d0a1b2c3d
-// last-edited: 2026-11-08
 //
 // Constructors for the auto-updater and its scheduler, which the server's
 // service container holds as Overrides (R1-15 replaced the init()

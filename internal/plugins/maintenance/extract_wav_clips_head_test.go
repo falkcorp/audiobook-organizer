@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/extract_wav_clips_head_test.go
-// version: 1.0.0
 // guid: d56adb72-3ea2-489c-8e70-669131857683
-// last-edited: 2026-12-07
 
 package maintenance
 

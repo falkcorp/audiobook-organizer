@@ -1,7 +1,5 @@
 // file: internal/books/store/listing_ordering.go
-// version: 1.2.1
 // guid: 5b2e9c14-7a63-4f08-9d5b-8e1c6a30f472
-// last-edited: 2026-11-09
 
 package store
 

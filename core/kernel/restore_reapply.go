@@ -1,7 +1,5 @@
 // file: core/kernel/restore_reapply.go
-// version: 1.5.3
 // guid: 2f6d8a14-c3e7-4b95-a018-9d4e7b1c5f36
-// last-edited: 2026-12-12
 
 package kernel
 

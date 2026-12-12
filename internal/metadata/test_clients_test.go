@@ -1,7 +1,5 @@
 // file: internal/metadata/test_clients_test.go
-// version: 1.0.0
 // guid: 7c1e5b90-3a42-4d6f-9b8e-2f0a6d4c1e73
-// last-edited: 2026-10-12
 
 package metadata
 

@@ -1,7 +1,5 @@
 // file: internal/organizer/organizer_regression_test.go
-// version: 1.3.2
 // guid: e4f5a6b7-c8d9-e0f1-a2b3-organizer-reg
-// last-edited: 2026-11-09
 
 package organizer
 

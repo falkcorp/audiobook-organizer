@@ -1,7 +1,5 @@
 // file: core/integrations/notify/ulid.go
-// version: 1.0.0
 // guid: 6a0e3b58-d1f4-4c72-8e95-2c7b4f19a063
-// last-edited: 2026-11-13
 
 package notify
 

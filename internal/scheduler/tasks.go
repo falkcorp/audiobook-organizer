@@ -1,7 +1,5 @@
 // file: internal/scheduler/tasks.go
-// version: 1.38.3
 // guid: 9b4c7e21-a5f3-4d08-b2e6-3c8d1f7a0e54
-// last-edited: 2026-12-12
 
 // Package scheduler — task registrations.
 // Every registered task is defined here. Each task's TriggerFn and

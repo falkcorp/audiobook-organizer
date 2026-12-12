@@ -1,7 +1,5 @@
 // file: web/src/services/coreIdentity.parity.test.ts
-// version: 0.1.0
 // guid: d5b78529-eb40-455e-9372-c8ce497cd511
-// last-edited: 2026-11-22
 
 // SPA parity gaps on core's identity calls (F4-08 B10sq): a 422's text sits only in errors[]
 // (G2), the Users page's Created column needs created_at (G6), and every list reads all its pages

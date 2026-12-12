@@ -1,7 +1,5 @@
 // file: core/internal/journalfs/lock_test.go
-// version: 1.0.0
 // guid: 4d9a2e61-7b38-4c15-a0f2-8e3c5b1d9f67
-// last-edited: 2026-11-19
 
 package journalfs_test
 

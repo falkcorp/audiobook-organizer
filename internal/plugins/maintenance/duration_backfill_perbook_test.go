@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/duration_backfill_perbook_test.go
-// version: 1.1.3
 // guid: 4d727c43-4cac-44cd-a1d2-3e4c07c99da4
-// last-edited: 2026-11-09
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: web/src/utils/absRedirects.ts
-// version: 1.2.0
 // guid: 7e2b4c90-1d3f-4a58-9b6e-c0a8f5d27e41
-// last-edited: 2026-11-05
 
 /**
  * Audiobookshelf web-client URLs that users reach from ABS apps and docs, mapped

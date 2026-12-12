@@ -1,7 +1,5 @@
 // file: pkg/plugin/sdk/operation.go
-// version: 1.5.0
 // guid: b2c3d4e5-f6a7-8901-bcde-f12345678901
-// last-edited: 2026-10-18
 
 package sdk
 

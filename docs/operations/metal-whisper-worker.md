@@ -1,7 +1,5 @@
 <!-- file: docs/operations/metal-whisper-worker.md -->
-<!-- version: 1.8.1 -->
 <!-- guid: c47a8e21-93b5-4d06-8f7a-1e6b2c9d5308 -->
-<!-- last-edited: 2026-10-27 -->
 
 # Metal Whisper worker (Mac)
 

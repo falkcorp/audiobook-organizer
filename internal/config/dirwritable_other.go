@@ -1,7 +1,5 @@
 // file: internal/config/dirwritable_other.go
-// version: 1.0.0
 // guid: 7961990e-5f76-41e6-a74e-03c610baeb7d
-// last-edited: 2026-11-28
 
 //go:build !unix
 

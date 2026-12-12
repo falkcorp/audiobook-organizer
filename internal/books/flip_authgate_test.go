@@ -1,7 +1,5 @@
 // file: internal/books/flip_authgate_test.go
-// version: 1.0.0
 // guid: 8b3e6d12-4a95-4c07-9f21-7d5c0e1a6b48
-// last-edited: 2026-11-20
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_claims_test.go
-// version: 1.1.7
 // guid: c41f7a0e-2b95-4d63-8e1a-5f90d3b7a264
-// last-edited: 2026-12-07
 
 package maintenance
 

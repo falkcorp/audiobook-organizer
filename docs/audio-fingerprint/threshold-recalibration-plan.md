@@ -1,7 +1,5 @@
 <!-- file: docs/audio-fingerprint/threshold-recalibration-plan.md -->
-<!-- version: 1.0.2 -->
 <!-- guid: 8c41e2d7-5a93-4b6f-a0d8-71f3c9e25b14 -->
-<!-- last-edited: 2026-10-11 -->
 
 # Fingerprint threshold recalibration plan
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/dedupe_book_file_rows_crossfolder_test.go
-// version: 1.1.3
 // guid: 5bb37ed8-73c4-429c-8168-cc4e2fb52f0e
-// last-edited: 2026-11-18
 
 package maintenance
 

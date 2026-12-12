@@ -1,7 +1,5 @@
 // file: internal/server/path_locks.go
-// version: 1.2.2
 // guid: 6e2a9c14-7d3b-4f58-9a01-2c8b4d5e6f70
-// last-edited: 2026-10-18
 
 package server
 

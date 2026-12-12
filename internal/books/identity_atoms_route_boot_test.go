@@ -1,7 +1,5 @@
 // file: internal/books/identity_atoms_route_boot_test.go
-// version: 0.2.0
 // guid: 3e9b6a12-d4c7-4f50-8b21-a6f0c93e7d58
-// last-edited: 2026-12-06
 
 package books
 

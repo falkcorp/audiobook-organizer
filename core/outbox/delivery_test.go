@@ -1,7 +1,5 @@
 // file: core/outbox/delivery_test.go
-// version: 1.0.1
 // guid: 0c7d3a52-71f3-4d8b-a1de-6b9f42d0e5a3
-// last-edited: 2026-11-19
 
 package outbox_test
 

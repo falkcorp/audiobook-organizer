@@ -1,7 +1,5 @@
 // file: internal/books/store/fingerprint_era_test.go
-// version: 1.1.1
 // guid: e4a0c7d2-5b18-4f63-8a9e-1d7b2c6f0e45
-// last-edited: 2026-11-09
 
 package store
 

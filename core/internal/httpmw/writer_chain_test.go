@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/writer_chain_test.go
-// version: 0.1.0
 // guid: f90bb1f1-3b0b-41d4-b715-67e14d03ca02
-// last-edited: 2026-11-20
 
 package httpmw
 

@@ -1,9 +1,7 @@
 //go:build !unix
 
 // file: core/library/reportfile_other.go
-// version: 1.0.0
 // guid: 7617f022-c2fe-484c-a2d3-6a6f4fad01a0
-// last-edited: 2026-11-18
 
 package library
 

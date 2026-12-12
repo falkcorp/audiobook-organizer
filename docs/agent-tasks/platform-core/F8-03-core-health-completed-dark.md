@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F8-03-core-health-completed-dark.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: d5d73704-a330-44d0-8759-af83c06c3893 -->
-<!-- last-edited: 2026-12-12 -->
 
 # F8-03 — Core health completed, dark: Snapshot, components, /livez and /readyz, /api/core/v1/health, the /system/* core routes, the status topic, Startup and Registrar.StartupSteps, the watchdog ping, health/sysinfo, the diagnostics bundle
 

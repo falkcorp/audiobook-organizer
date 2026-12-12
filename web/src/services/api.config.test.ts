@@ -1,7 +1,5 @@
 // file: web/src/services/api.config.test.ts
-// version: 1.0.0
 // guid: 2c7f4a90-8b13-4d65-9e02-a5d1c3b6e847
-// last-edited: 2026-11-19
 //
 // getConfig/updateConfig over the key-shaped /config: secrets are write-only
 // and a save names only the keys that changed.

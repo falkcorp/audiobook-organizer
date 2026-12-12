@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/cover_ops.go
-// version: 1.2.7
 // guid: e5a3c8f2-1d7b-4e96-8c40-6b2f9d1a7e35
-// last-edited: 2026-12-07
 
 // Package maintenance — ops maintenance.folder-cover-backfill and
 // maintenance.cover-text-read.

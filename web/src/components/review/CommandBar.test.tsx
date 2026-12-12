@@ -1,7 +1,5 @@
 // file: web/src/components/review/CommandBar.test.tsx
-// version: 1.0.2
 // guid: 5b9e2c41-8f07-4a3d-9c6e-0d4f7a1b8e23
-// last-edited: 2026-11-07
 
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

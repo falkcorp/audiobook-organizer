@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/types.ts
-// version: 0.1.0
 // guid: 655f566c-d8fd-4dde-a944-37be157d6cc6
-// last-edited: 2026-11-19
 
 // Types of the core event-stream client: the wire envelope, the topic catalog the SPA
 // consumes, the connection status and the refusal errors. Wire facts come from

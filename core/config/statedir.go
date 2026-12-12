@@ -1,7 +1,5 @@
 // file: core/config/statedir.go
-// version: 1.0.2
 // guid: 6f2db35a-2887-406b-8e92-baa5f1f3a3a3
-// last-edited: 2026-11-10
 
 package config
 

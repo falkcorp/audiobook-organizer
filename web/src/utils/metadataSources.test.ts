@@ -1,7 +1,5 @@
 // file: web/src/utils/metadataSources.test.ts
-// version: 1.1.0
 // guid: 3d8b5f27-6a41-4e90-b2c8-7f1a9d4e0c53
-// last-edited: 2026-11-19
 
 import { describe, expect, it } from 'vitest';
 import type * as api from '../services/api';

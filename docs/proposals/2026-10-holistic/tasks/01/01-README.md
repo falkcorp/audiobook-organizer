@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/01/01-README.md -->
-<!-- version: 1.0.4 -->
 <!-- guid: ae2155fb-ede4-4669-bc91-6c7b6c927cdd -->
-<!-- last-edited: 2026-10-09 -->
 
 # Workstream 01 task briefs: legacy and dead code
 

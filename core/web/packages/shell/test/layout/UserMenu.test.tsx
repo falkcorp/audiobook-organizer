@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/UserMenu.test.tsx
-// version: 0.1.0
 // guid: 4a7d3c91-0e58-4b26-9f13-c8e2b6a5d704
-// last-edited: 2026-11-22
 
 // The shell's UserMenu with no host callbacks: the profile and password saves go
 // to core's own routes (PATCH /me, PUT /me/password), with the bodies core.json

@@ -1,7 +1,5 @@
 // file: core/startprogress/startprogress.go
-// version: 1.0.0
 // guid: 5f0f3a52-8f0e-4f0e-9d2b-3d4a8c6b1e77
-// last-edited: 2026-11-22
 
 // Package startprogress carries a boot step's progress signal through a
 // context, so code that runs inside a pre-READY step (a store open, a boot

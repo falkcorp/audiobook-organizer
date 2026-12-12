@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-12-03-mixed-format-5175-repair-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e3b6a1d4-5c92-4f08-87a1-6d2f0b9c3e57 -->
-<!-- last-edited: 2026-12-03 -->
 
 # Repair design: mixed-format books built by #5175
 

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-07-the-upgrade-that-kept-restarting-the-server-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 58d8b98b-ddc2-4c5c-80b0-a2beebfa66bb -->
-<!-- last-edited: 2026-09-07 -->
 
 # The upgrade that kept restarting the server
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_regroup_locks_test.go
-// version: 1.0.1
 // guid: 9d0e4b71-2c35-4f86-a1b9-5e7c3d8a6f20
-// last-edited: 2026-12-07
 
 package maintenance
 

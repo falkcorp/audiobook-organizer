@@ -1,7 +1,5 @@
 // file: internal/activity/register_backend_test.go
-// version: 2.0.2
 // guid: 6d2e8b41-37a9-4c5f-9e0d-1b8a4f7c2e93
-// last-edited: 2026-11-09
 
 package activity
 

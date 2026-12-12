@@ -1,7 +1,5 @@
 // file: core/storage/engine_sample.go
-// version: 1.0.0
 // guid: 5b0c8f3e-7d21-4a96-b8e4-2f6a1c9d0e73
-// last-edited: 2026-11-08
 
 package storage
 

@@ -1,7 +1,5 @@
 // file: core/integrations/notify/service.go
-// version: 1.0.2
 // guid: d27f8b03-4a96-4e51-b0c8-6e19a3f5d724
-// last-edited: 2026-11-13
 
 package notify
 

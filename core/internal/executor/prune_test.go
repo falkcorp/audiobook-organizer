@@ -1,7 +1,5 @@
 // file: core/internal/executor/prune_test.go
-// version: 1.0.1
 // guid: e61178bc-35fc-4695-8a78-596683d7ace9
-// last-edited: 2026-11-18
 
 package executor
 

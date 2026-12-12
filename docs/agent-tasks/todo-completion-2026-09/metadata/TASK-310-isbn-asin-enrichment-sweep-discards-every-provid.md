@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/metadata/TASK-310-isbn-asin-enrichment-sweep-discards-every-provid.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: ab005c24-90d8-49f2-84cc-46b9b784a45c -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-310 — ISBN/ASIN enrichment sweep discards every provider search error, making a circuit-breaker-open or throttled provider indistinguishable from a legitimate zero-result search (SF-03)
 

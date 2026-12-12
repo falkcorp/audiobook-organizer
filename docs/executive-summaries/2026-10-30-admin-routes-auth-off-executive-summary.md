@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-admin-routes-auth-off-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2b9c4e71-5d83-4f06-a1e8-30c7d95b4a12 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Turning login off no longer locks you out of the read-only admin pages, and still cannot be used to wipe the library
 

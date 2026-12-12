@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_book_files_surface_test.go
-// version: 1.1.2
 // guid: 3b7d5a19-c0e2-4f84-9a61-d8e24b70f315
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/server/repairs_permission_wiring_test.go
-// version: 1.3.5
 // guid: 888ff2ac-f8df-4f70-919b-262570c6492b
-// last-edited: 2026-12-07
 
 // The Repairs lane's per-fixer permission check as the server wires it
 // (wireRepairsRoutes + permHolds): the same semantics as s.perm, driven

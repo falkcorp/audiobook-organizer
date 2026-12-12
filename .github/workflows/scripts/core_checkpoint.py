@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: .github/workflows/scripts/core_checkpoint.py
-# version: 1.0.0
 # guid: 2ad9b4fd-b316-4ef1-8d10-accb0edd4d42
-# last-edited: 2026-11-08
 """Record a core checkpoint for a production release (12 §12.4.1; release-prod.yml job core-checkpoint).
 
 Every ABO production release that changed core/ records a checkpoint,

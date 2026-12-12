@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/realtime/client.ts
-// version: 0.1.0
 // guid: e0d2996c-e460-4dbd-922e-11691cc42e62
-// last-edited: 2026-11-20
 
 // The shell's realtime client (07 §7.9.2): one SSE stream per browser per app,
 // held by an elected tab and fanned out to the others over a BroadcastChannel.

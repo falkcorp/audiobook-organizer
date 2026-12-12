@@ -1,7 +1,5 @@
 // file: internal/ai/aijobs_adapter.go
-// version: 1.1.0
 // guid: 7991182f-6718-4758-8ffa-14108704ae11
-// last-edited: 2026-09-19
 
 package ai
 

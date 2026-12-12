@@ -1,7 +1,5 @@
 // file: internal/merge/soft_delete_lost_update_test.go
-// version: 1.0.1
 // guid: 3527a833-ba3d-4ac0-afc8-8813e62cbce0
-// last-edited: 2026-11-09
 
 package merge
 

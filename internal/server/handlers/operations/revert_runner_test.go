@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/revert_runner_test.go
-// version: 1.0.0
 // guid: 54e258c7-9bea-4f20-94af-2314095555bd
-// last-edited: 2026-12-07
 
 package operations_test
 

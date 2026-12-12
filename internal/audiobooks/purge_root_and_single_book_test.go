@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_root_and_single_book_test.go
-// version: 1.0.2
 // guid: c3e8a1d6-5f27-4b90-8d14-7a2b9e0f6c35
-// last-edited: 2026-12-12
 
 package audiobooks
 

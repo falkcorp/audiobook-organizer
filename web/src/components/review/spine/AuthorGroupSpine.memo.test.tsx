@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/AuthorGroupSpine.memo.test.tsx
-// version: 1.0.0
 // guid: b7d41e92-5a06-4c38-8f1b-3e90a2c6d715
-// last-edited: 2026-10-13
 //
 // Ticking one author-group checkbox must re-render ONE card, not the page -- and
 // the memo that achieves that must not serve a stale card.

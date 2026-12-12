@@ -1,7 +1,5 @@
 // file: internal/books/invite_accept_row_m3_boot_test.go
-// version: 0.1.0
 // guid: d4a81f36-5c20-4e97-b3d8-70e1f9a25c64
-// last-edited: 2026-11-22
 
 package books
 

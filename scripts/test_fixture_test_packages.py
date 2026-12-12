@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/test_fixture_test_packages.py
-# version: 1.5.0
 # guid: 3c6e9a41-7f2d-4b85-9e10-d4a8b25c7f93
-# last-edited: 2026-12-02
 
 """Tests for scripts/ci/fixture_test_packages.py, the package selector behind
 `make test-fixtures` and ci.yml's fixture-tests job.

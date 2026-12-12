@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F5-05-other-plugins-definitions-become-kinds.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: e41a9e17-4a2d-46f5-bee3-76a82f236e8e -->
-<!-- last-edited: 2026-11-05 -->
 
 # F5-05 — Conversion group T5, the other plugins: acoustid 8, metafetch 3, itunes 1 and Deluge 4 definitions become books kinds, dark
 

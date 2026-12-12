@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-19-rollback-restores-env-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 49fce5a5-0434-4ddf-987d-b3cc9ed091bd -->
-<!-- last-edited: 2026-11-19 -->
 
 # Going back to the old version now brings its settings back too
 

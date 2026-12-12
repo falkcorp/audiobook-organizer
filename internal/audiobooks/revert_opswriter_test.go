@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_opswriter_test.go
-// version: 1.0.1
 // guid: 12b59df3-10e9-4775-b61e-88a103e7c9ff
-// last-edited: 2026-11-09
 
 package audiobooks
 

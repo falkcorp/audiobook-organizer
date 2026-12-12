@@ -1,7 +1,5 @@
 // file: internal/books/store/listbookids_pathprefix_conformance_test.go
-// version: 1.0.1
 // guid: 4e8b1c07-6d92-4a35-b8f1-2c9a7e40d5b3
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_ops_v2_timeline_test.go
-// version: 1.10.7
 // guid: bf8efde3-0111-470c-a4c5-473eea3696e9
-// last-edited: 2026-12-07
 
 package store
 

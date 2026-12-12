@@ -1,7 +1,5 @@
 // file: internal/arch/password_guard_test.go
-// version: 1.0.0
 // guid: ae36d58c-ed3f-448e-b9a3-0bcf100805e7
-// last-edited: 2026-11-10
 
 package arch
 

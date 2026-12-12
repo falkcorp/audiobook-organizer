@@ -1,7 +1,5 @@
 // file: internal/server/legacy_password_count_test.go
-// version: 0.1.0
 // guid: 8132c4e1-c20a-4264-a4a3-feb0a7d823f2
-// last-edited: 2026-11-21
 
 package server
 

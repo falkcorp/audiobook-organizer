@@ -1,7 +1,5 @@
 // file: core/kernel/integrations_notify.go
-// version: 0.1.0
 // guid: aff89e7a-0eb8-4c08-93b8-155f6376e0c1
-// last-edited: 2026-11-22
 
 package kernel
 

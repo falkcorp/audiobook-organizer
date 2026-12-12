@@ -1,7 +1,5 @@
 // file: web/src/components/review/DupesPanel.tsx
-// version: 1.19.1
 // guid: 1d6f8a03-7c25-4e91-b840-2a5c9e3b7d14
-// last-edited: 2026-11-07
 //
 // The dupes lane's full surface: filter rail, spine, bulk bar, compare drawer.
 //

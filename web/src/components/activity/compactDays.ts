@@ -1,7 +1,5 @@
 // file: web/src/components/activity/compactDays.ts
-// version: 1.1.0
 // guid: 4e8b2c61-9a3d-4f07-b5e1-7c2d8a6f3b90
-// last-edited: 2026-09-13
 
 /**
  * Largest day count the compaction accepts. Mirrors maintenance.MaxCompactDays

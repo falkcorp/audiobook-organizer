@@ -1,7 +1,5 @@
 <!-- file: docs/system/runbooks.md -->
-<!-- version: 1.7.3 -->
 <!-- guid: e5f6a7b8-c9d0-1234-ef01-234567890123 -->
-<!-- last-edited: 2026-12-12 -->
 
 # Operator Runbooks
 

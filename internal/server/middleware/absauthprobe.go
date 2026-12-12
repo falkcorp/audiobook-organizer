@@ -1,7 +1,5 @@
 // file: internal/server/middleware/absauthprobe.go
-// version: 1.2.1
 // guid: 5c9f21a7-3e64-48db-b0d2-9a8e7c4f6103
-// last-edited: 2026-11-11
 
 package middleware
 

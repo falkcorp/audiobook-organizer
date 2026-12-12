@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/backfill-pools/TASK-04-gold-label-memoize-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4208221f-a556-42ed-a778-b7d15740d81a -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-04 — Add book-lookup memoization then parallelize mine_gold_labels and dataset_backfill (CONC-8)
 

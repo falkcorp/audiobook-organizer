@@ -1,7 +1,5 @@
 // file: internal/server/identity_session_stands_test.go
-// version: 0.1.1
 // guid: 22a60a7e-07cd-45b6-be66-143b43d5e2b5
-// last-edited: 2026-11-21
 
 package server
 

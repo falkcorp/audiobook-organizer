@@ -1,7 +1,5 @@
 // file: internal/metafetch/search_fanout_round7_probe_test.go
-// version: 1.2.2
 // guid: 5681c68e-3c68-4920-971d-5dbd61de2aef
-// last-edited: 2026-11-09
 
 package metafetch
 

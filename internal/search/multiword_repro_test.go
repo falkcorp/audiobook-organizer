@@ -1,7 +1,5 @@
 // file: internal/search/multiword_repro_test.go
-// version: 1.0.1
 // guid: 6f2b9d41-8c05-4e37-a1d9-3b7e0c5a824f
-// last-edited: 2026-10-26
 
 package search
 

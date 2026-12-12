@@ -1,7 +1,5 @@
 <!-- file: MVP_FEATURE_GAP_ANALYSIS.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a1b2c3d4-e5f6-7890-abcd-1e2f3a4b5c6d -->
-<!-- last-edited: 2026-01-25 -->
 
 # MVP Feature Gap Analysis
 

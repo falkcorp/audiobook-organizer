@@ -1,7 +1,5 @@
 // file: internal/metadata/write_roundtrip_test.go
-// version: 1.0.2
 // guid: f4a7b8c9-d1e2-3f4a-5b6c-7d8e9f0a1b2c
-// last-edited: 2026-10-12
 
 package metadata
 

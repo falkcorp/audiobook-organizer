@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/perf-cleanup/TASK-03-protected-path-cache.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6a19781a-6f10-4a40-b8d6-b991464adfd5 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-03 — TTL-cache isProtectedPath / GetAllImportPaths at hot sites (MAYDEPLOY-H7)
 

@@ -1,7 +1,5 @@
 // file: core/app/offline_reset.go
-// version: 1.0.2
 // guid: 452027d9-8145-4e24-87f4-b5d83dc57d89
-// last-edited: 2026-11-19
 
 package app
 

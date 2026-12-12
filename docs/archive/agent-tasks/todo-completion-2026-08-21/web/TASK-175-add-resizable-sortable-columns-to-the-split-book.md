@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-175-add-resizable-sortable-columns-to-the-split-book.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 1f5951cc-3a42-41eb-ae78-7de397a6317d -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-175 — Add resizable/sortable columns to the split-book dedup candidates table (TODO.md L10660)
 

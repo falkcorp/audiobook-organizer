@@ -1,7 +1,5 @@
 // file: web/src/utils/sanitizeSettingsImport.test.ts
-// version: 1.9.0
 // guid: 8a2d4f60-1b3e-4c7a-b95d-6e0f2a7c3d19
-// last-edited: 2026-11-19
 
 import { describe, it, expect } from 'vitest';
 import {

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m5/cutover_test.go
-// version: 1.0.1
 // guid: 5c0e93a8-d641-4b7f-8a25-f3b1d7e60c94
-// last-edited: 2026-12-12
 
 package m5_test
 

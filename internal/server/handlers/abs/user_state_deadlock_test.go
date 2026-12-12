@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/user_state_deadlock_test.go
-// version: 2.1.1
 // guid: 0630076b-d80b-4cf5-b741-2fcc6a0bf393
-// last-edited: 2026-11-09
 
 package abs_test
 

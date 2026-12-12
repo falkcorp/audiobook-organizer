@@ -1,7 +1,5 @@
 // file: pkg/ops/approval.go
-// version: 1.0.0
 // guid: 98193377-faef-431f-876a-f2bdeefd04a8
-// last-edited: 2026-10-13
 
 package ops
 

@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/reach_f709_test.go
-// version: 1.0.1
 // guid: e6b3116b-15ee-4fe2-a295-f11c6148b0f7
-// last-edited: 2026-12-05
 
 package integrationhttp
 

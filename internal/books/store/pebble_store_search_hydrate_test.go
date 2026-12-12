@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_search_hydrate_test.go
-// version: 1.0.2
 // guid: 9b2e4c7a-1d38-4f65-8a0c-3e5d7b1f9a24
-// last-edited: 2026-11-09
 
 package store
 

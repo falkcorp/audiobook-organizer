@@ -1,7 +1,5 @@
 // file: web/src/utils/apiKeyScopes.ts
-// version: 0.1.0
 // guid: 419c95ab-174a-4847-a490-cb280bf9db09
-// last-edited: 2026-11-22
 
 // The scopes the API-key picker offers: HEAD's atom names, the vocabulary of the
 // books key route (POST /api/v1/auth/api-keys). That route validates each name

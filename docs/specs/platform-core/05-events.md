@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/05-events.md -->
-<!-- version: 1.12.6 -->
 <!-- guid: 6dbdef8e-e3f3-4088-bdb9-ba37a706165d -->
-<!-- last-edited: 2026-12-12 -->
 
 # 05 — Events (`core/events`) and Outbox (`core/outbox`)
 

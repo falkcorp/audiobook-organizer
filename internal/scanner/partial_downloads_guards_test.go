@@ -1,7 +1,5 @@
 // file: internal/scanner/partial_downloads_guards_test.go
-// version: 1.0.0
 // guid: 7d2b94e1-0c36-4f58-a1e9-35b6c80d4f72
-// last-edited: 2026-12-03
 
 package scanner
 

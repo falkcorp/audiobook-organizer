@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-10-metadata-matching-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 035d8eaa-938a-4bc2-bcbf-c5aba0468132 -->
-<!-- last-edited: 2026-07-10 -->
 
 # Metadata Matching Pipeline — Design Spec
 

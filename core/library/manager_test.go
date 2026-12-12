@@ -1,7 +1,5 @@
 // file: core/library/manager_test.go
-// version: 1.0.2
 // guid: 424ad437-d2db-4df6-a85b-72352e053fb2
-// last-edited: 2026-11-11
 
 package library
 

@@ -1,7 +1,5 @@
 // file: core/auth/store.go
-// version: 1.1.0
 // guid: c69ddd70-3f1b-4605-9604-d1be29ba81d9
-// last-edited: 2026-11-21
 
 package auth
 

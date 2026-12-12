@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/BooksSettingsDialogs.tsx
-// version: 0.1.0
 // guid: a74a9839-9a7b-40b2-9dcb-5d63472fd95b
-// last-edited: 2026-11-21
 
 // Every dialog the Settings page can open: folder browsers, scans, backups, import and the unsaved-changes prompt.
 

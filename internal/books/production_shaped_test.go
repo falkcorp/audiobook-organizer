@@ -1,7 +1,5 @@
 // file: internal/books/production_shaped_test.go
-// version: 1.2.1
 // guid: 2e522628-7990-43c4-8080-fa8436bdee80
-// last-edited: 2026-12-12
 
 package books
 

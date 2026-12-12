@@ -1,7 +1,5 @@
 // file: core/kernel/identity_authoff_coreroutes_test.go
-// version: 0.1.0
 // guid: 3df8ec9a-e647-4f9f-b1d5-e2b9c68678f0
-// last-edited: 2026-11-21
 
 package kernel
 

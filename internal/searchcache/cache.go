@@ -1,7 +1,5 @@
 // file: internal/searchcache/cache.go
-// version: 2.5.1
 // guid: bcadc16f-696c-468a-a3e4-afea4c81bc5c
-// last-edited: 2026-10-19
 
 package searchcache
 

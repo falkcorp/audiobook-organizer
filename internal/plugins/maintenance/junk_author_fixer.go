@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/junk_author_fixer.go
-// version: 1.27.1
 // guid: 7a5912c0-2834-48bf-9378-8daadf7755fa
-// last-edited: 2026-12-07
 
 package maintenance
 

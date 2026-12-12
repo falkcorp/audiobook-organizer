@@ -1,7 +1,5 @@
 // file: internal/repairs/franchise_guard_test.go
-// version: 1.1.5
 // guid: 2b7d4e19-6a3c-4f05-8e91-c4d7a2b6f3e0
-// last-edited: 2026-12-07
 
 package repairs
 

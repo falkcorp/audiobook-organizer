@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/taskKinds.ts
-// version: 0.1.0
 // guid: 5d9b3e72-0c48-4f16-a7e5-b2c6d1f08a94
-// last-edited: 2026-11-21
 
 // The books `taskKinds` contribution (07 §7.4.2): the display label of each task
 // kind the operations bell and the Activity page name, keyed by the core kind a

@@ -1,7 +1,5 @@
 // file: internal/metadata/taglib_exported.go
-// version: 2.0.0
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-11-12
 //
 // Exported wrappers around the internal taglib read/write functions.
 // Both the WASM (taglib_support.go) and CGO (taglib_cgo.go) build

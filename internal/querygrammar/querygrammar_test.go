@@ -1,7 +1,5 @@
 // file: internal/querygrammar/querygrammar_test.go
-// version: 1.10.0
 // guid: 4d8a1e63-2b7c-4f90-a5e1-8c6d3b0f2a97
-// last-edited: 2026-10-18
 
 package querygrammar
 

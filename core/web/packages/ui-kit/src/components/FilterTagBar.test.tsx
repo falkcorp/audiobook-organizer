@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/FilterTagBar.test.tsx
-// version: 0.1.0
 // guid: 23837c77-5e01-4345-b5c0-c7584bc54877
-// last-edited: 2026-11-21
 
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/react';

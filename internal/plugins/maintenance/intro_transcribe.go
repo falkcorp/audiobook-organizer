@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/intro_transcribe.go
-// version: 3.47.7
 // guid: c3d4e5f6-a7b8-9012-cdef-123456789012
-// last-edited: 2026-12-07
 
 package maintenance
 

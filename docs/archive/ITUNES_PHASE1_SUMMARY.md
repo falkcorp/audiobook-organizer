@@ -1,7 +1,5 @@
 <!-- file: ITUNES_PHASE1_SUMMARY.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: summary-phase1-itunes-import -->
-<!-- last-edited: 2026-01-27 -->
 
 # iTunes Integration - Phase 1 Complete! 🎉
 

@@ -1,7 +1,5 @@
 // file: internal/personname/author_plausible_test.go
-// version: 1.2.1
 // guid: 3d0c9a8e-6f41-4b7a-9e25-8c1f4b6d2a70
-// last-edited: 2026-10-11
 
 package personname
 

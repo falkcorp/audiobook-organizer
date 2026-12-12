@@ -1,7 +1,5 @@
 // file: internal/server/wire_playlist_export_gone_test.go
-// version: 1.0.0
 // guid: 7d2f9c41-5b8e-4a63-9e17-c40a1b6d83f5
-// last-edited: 2026-10-17
 
 package server
 

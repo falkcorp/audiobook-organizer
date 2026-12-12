@@ -1,7 +1,5 @@
 // file: cmd/transcode_skip.go
-// version: 1.0.0
 // guid: 6e2f9b40-3c1d-4a8e-b7f5-91d0c4a2e835
-// last-edited: 2026-11-09
 
 package cmd
 

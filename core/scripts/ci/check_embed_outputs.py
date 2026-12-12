@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/check_embed_outputs.py
-# version: 1.0.2
 # guid: dbf08da6-5642-4354-bcf0-47a4326a82e9
-# last-edited: 2026-12-07
 """Check core's own //go:embed inputs (12 §12.3.11, 03 §3.2 item 4; make -C core embed-check).
 
 core builds no image, so it has no .dockerignore and no Dockerfile to compare

@@ -1,7 +1,5 @@
 <!-- file: docs/roadmap-to-100-percent.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890 -->
-<!-- last-edited: 2026-02-16 -->
 
 # Roadmap to 100% — Everything Needed for Production Release
 

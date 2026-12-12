@@ -1,7 +1,5 @@
 // file: internal/server/handlers/dedup/interfaces.go
-// version: 1.12.1
 // guid: e84f746d-28e9-4c8a-9520-66191e582881
-// last-edited: 2026-11-09
 
 // Narrow dependency interfaces for the dedup-domain HTTP handlers (candidate /
 // cluster / series listing, link / reject / remove, bulk link, stats,

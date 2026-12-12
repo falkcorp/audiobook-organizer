@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/dedup_books_normalize_test.go
-// version: 1.0.0
 // guid: 7f3c9a12-b4d8-4e21-9c6f-0a1b2d3e4f58
-// last-edited: 2026-06-01
 
 package jobs
 

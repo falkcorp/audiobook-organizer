@@ -1,7 +1,5 @@
 // file: internal/activity/writer_attrs_test.go
-// version: 1.0.3
 // guid: 2b7d4e91-6c05-4a83-91ff-0d5e7a3c8b46
-// last-edited: 2026-11-09
 
 package activity
 

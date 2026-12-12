@@ -1,7 +1,5 @@
 // file: internal/arch/opstest_guard_test.go
-// version: 1.1.0
 // guid: 689ac799-2e34-44c5-94e9-69f76ee56ac0
-// last-edited: 2026-10-14
 
 package arch
 

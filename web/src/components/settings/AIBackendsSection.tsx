@@ -1,7 +1,5 @@
 // file: web/src/components/settings/AIBackendsSection.tsx
-// version: 1.0.2
 // guid: 9e1f2a3b-4c5d-6e7f-8a9b-0c1d2e3f4a5b
-// last-edited: 2026-08-19
 
 import { useState } from 'react';
 import {

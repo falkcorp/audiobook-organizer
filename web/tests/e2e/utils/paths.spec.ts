@@ -1,7 +1,5 @@
 // file: web/tests/e2e/utils/paths.spec.ts
-// version: 0.1.0
 // guid: e2e97a2a-7fe7-4997-84cd-91b2144fbc3d
-// last-edited: 2026-11-22
 
 // Two checks on ./paths, neither of which opens a browser.
 //

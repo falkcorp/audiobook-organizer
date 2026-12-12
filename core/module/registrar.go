@@ -1,7 +1,5 @@
 // file: core/module/registrar.go
-// version: 1.2.0
 // guid: b007ae28-2b2a-42a1-aa5a-047aa14d3b77
-// last-edited: 2026-11-18
 
 package module
 
@@ -19,6 +17,8 @@ import (
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/httpapi"
+	"github.com/falkcorp/mediacore/integrations"
+	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/outbox"
 	"github.com/falkcorp/mediacore/storage"
@@ -34,8 +34,10 @@ import (
 // only until F4-08's boot wiring reads them), Lanes, ChangeSink and Health
 // (the tasks flip, F5-18), StartupSteps (the kernel adds them to its
 // startup table at P7, F8-04a), Backup (core backup archives the artifacts,
-// F8-04a) and Diagnostics (the diagnostics bundle writes the sections,
-// F8-04a); the rest arrive with their packages (06 §6.4.10).
+// F8-04a), Diagnostics (the diagnostics bundle writes the sections,
+// F8-04a), and Adapter, AICapability and DerivedIndex (F7, recorded only until
+// F7-09's flip hands them to the integrations Registry, the ai Router and P7's
+// derived-index check); the rest arrive with their packages (06 §6.4.10).
 type Registrar struct {
 	id       ID
 	ctx      context.Context
@@ -43,6 +45,7 @@ type Registrar struct {
 	http     *httpapi.Group
 	settings map[config.Path]any
 	compat   func(auth.MethodSpec) auth.Compat
+	ai       func(module string, spec ai.CapabilitySpec) (ai.Capability, error)
 
 	mu         sync.Mutex // guards closed, problems and deps.AuthCompat against a late call from another goroutine
 	closed     bool
@@ -74,6 +77,12 @@ type RegistrarConfig struct {
 	// gets a handle (app.Describe, an app that did not declare the identity
 	// flip).
 	Compat func(auth.MethodSpec) auth.Compat
+	// AI registers a capability in the ai Router's catalog (ai.Router
+	// .RegisterCapability) and returns its handle: Registrar.AICapability calls
+	// it with the module's ID. nil: no router is built (app.Describe, and every
+	// boot until F7-09's flip wires it), and AICapability validates and records
+	// the spec and returns the zero handle.
+	AI func(module string, spec ai.CapabilitySpec) (ai.Capability, error)
 }
 
 // Registrations is what one module recorded. Kernel-only: the kernel reads
@@ -124,6 +133,29 @@ type Registrations struct {
 	// outbox at P7, which refuses a name the manifest did not list, a topic that
 	// is not Durable and a second handler of one name.
 	OutboxHandlers []outbox.Handler
+	// Adapters are the integration adapters the module ships, in call order
+	// (Registrar.Adapter): the kernel registers them with the integrations
+	// Registry under the module's origin after every Register, before the
+	// Registry loads (05-metadata M1.4 step 1). Recorded only until F7-09.
+	Adapters []integrations.Descriptor
+	// AICapabilities are the specs the module registered with
+	// Registrar.AICapability, in call order, each one the ai Router accepted
+	// (or, with no router, that ai.ValidateCapability accepted). Recorded so a
+	// router built without the module's Register (the cutover's validation
+	// router, F7-09 R3) can be given the same catalog.
+	AICapabilities []ai.CapabilitySpec
+	// Derived are the module's derived-index registrations, in call order
+	// (Registrar.DerivedIndex): P7 checks them against Manifest.Storage.Derived
+	// and Run step (3a) loads or rebuilds each. Recorded only until F7-09.
+	Derived []DerivedIndexRegistration
+}
+
+// DerivedIndexRegistration is one Registrar.DerivedIndex call: the index's
+// module-relative name, its hooks and its rebuild task.
+type DerivedIndexRegistration struct {
+	Name  string
+	Hooks storage.DerivedHooks
+	Build tasks.Definition
 }
 
 // NewRegistrar returns the registrar of one module's Register call.
@@ -135,7 +167,7 @@ func NewRegistrar(c RegistrarConfig) *Registrar {
 		ctx = context.Background()
 	}
 	return &Registrar{id: c.Deps.Module, ctx: ctx, deps: c.Deps, http: c.HTTP,
-		settings: c.Settings, afterClose: c.AfterClose, compat: c.Compat}
+		settings: c.Settings, afterClose: c.AfterClose, compat: c.Compat, ai: c.AI}
 }
 
 // Close ends registration and returns what was recorded. Kernel-only. It is
@@ -163,6 +195,9 @@ func (r *Registrar) Close() Registrations {
 	rec.Backup = slices.Clone(rec.Backup)
 	rec.Diagnostics = slices.Clone(rec.Diagnostics)
 	rec.OutboxHandlers = slices.Clone(rec.OutboxHandlers)
+	rec.Adapters = slices.Clone(rec.Adapters)
+	rec.AICapabilities = slices.Clone(rec.AICapabilities)
+	rec.Derived = slices.Clone(rec.Derived)
 	return rec
 }
 
@@ -558,6 +593,89 @@ func (r *Registrar) Diagnostics(s ...diagnostics.Section) {
 // declared, and delivery begins when the relay starts (06 §6.5.2).
 func (r *Registrar) OutboxHandler(h ...outbox.Handler) {
 	r.record("OutboxHandler", func() { r.rec.OutboxHandlers = append(r.rec.OutboxHandlers, h...) })
+}
+
+// Adapter registers an integration adapter the module ships (05-metadata
+// M1.3, 06 §6.4.3); core adapters are enabled in app.Options.Adapters instead.
+// d comes from a kind package's typed constructor (download.Adapter,
+// metadata.Adapter, ...). It only records (06 §6.5.1 P6): the kernel registers
+// the module's adapters with the integrations Registry under the module's
+// origin after every Register and before the Registry loads, and the Registry
+// checks the settings schema and the build func then.
+//
+// What can be checked here is: the adapter ID is "<ID>.<name>" with this
+// module's ID as its prefix, the kind is one of integrations.Kinds, and this
+// module has not registered the ID already. A breach is ProblemAdapter and the
+// descriptor is not recorded.
+func (r *Registrar) Adapter(d integrations.Descriptor) {
+	r.record("Adapter", func() {
+		m := d.Meta()
+		switch {
+		case m.ID.Validate() != nil:
+			r.problem(ProblemAdapter, "Adapter: %v", m.ID.Validate())
+		case m.ID.Prefix() != string(r.id):
+			r.problem(ProblemAdapter, "Adapter %s: a module's adapter ID is \"%s.<name>\"; core.* adapters come only from app.Options.Adapters", m.ID, r.id)
+		case !m.Kind.Valid():
+			r.problem(ProblemAdapter, "Adapter %s: kind %q is not one of %v", m.ID, m.Kind, integrations.Kinds())
+		case slices.ContainsFunc(r.rec.Adapters, func(o integrations.Descriptor) bool { return o.Meta().ID == m.ID }):
+			r.problem(ProblemAdapter, "Adapter %s registered twice", m.ID)
+		default:
+			r.rec.Adapters = append(r.rec.Adapters, d)
+		}
+	})
+}
+
+// AICapability declares one of the module's AI capabilities in the ai Router's
+// catalog (05-ai; 06 §6.4.3) and returns its handle, the zero handle on error.
+// The spec is checked by ai.ValidateCapability, the router's own rule (the ID
+// is "<ID>.<name>", a known kind and features, the three texts), and refused
+// when this module already registered its ID; a refusal is
+// ProblemInvalidRegistration, records nothing and returns the zero handle.
+//
+// With a router (RegistrarConfig.AI) the call registers the spec there and
+// returns the router's handle; the router's own refusal is the same problem.
+// Without one (app.Describe, and every boot until F7-09's flip builds the router
+// before P6) it records the spec and returns the zero handle: a module must
+// treat a zero handle as "no AI" until the flip.
+func (r *Registrar) AICapability(spec ai.CapabilitySpec) ai.Capability {
+	var c ai.Capability
+	r.record("AICapability", func() {
+		if err := ai.ValidateCapability(string(r.id), spec); err != nil {
+			r.problem(ProblemInvalidRegistration, "AICapability: %v", err)
+			return
+		}
+		if slices.ContainsFunc(r.rec.AICapabilities, func(o ai.CapabilitySpec) bool { return o.ID == spec.ID }) {
+			r.problem(ProblemInvalidRegistration, "AICapability %s registered twice", spec.ID)
+			return
+		}
+		if r.ai != nil {
+			h, err := r.ai(string(r.id), spec)
+			if err != nil {
+				r.problem(ProblemInvalidRegistration, "AICapability: %v", err)
+				return
+			}
+			c = h
+		}
+		spec.RequiredFeatures = slices.Clone(spec.RequiredFeatures)
+		spec.OptionalFeatures = slices.Clone(spec.OptionalFeatures)
+		r.rec.AICapabilities = append(r.rec.AICapabilities, spec)
+	})
+	return c
+}
+
+// DerivedIndex supplies the hooks and the rebuild task of a derived index
+// whose declarative part is in Manifest.Storage.Derived (COR2-15, 05-storage
+// §5S.3.9). name is module-relative ("hnsw", not "books.hnsw"); build's kind
+// must be "<ID>.derived.<name>.build". It only records (06 §6.5.1 P6): P7
+// checks every registration against the manifest (an undeclared index, a
+// declared one never registered, a twice-registered name, a missing or
+// misnamed build task are ProblemDerivedIndex), so the rule has one home, and
+// Run step (3a) runs the version/generation check, Load and the rebuild
+// enqueue. Until F7-09's flip neither runs.
+func (r *Registrar) DerivedIndex(name string, h storage.DerivedHooks, build tasks.Definition) {
+	r.record("DerivedIndex", func() {
+		r.rec.Derived = append(r.rec.Derived, DerivedIndexRegistration{Name: name, Hooks: h, Build: build})
+	})
 }
 
 // Err returns the problems recorded so far, as a *ValidationError; nil if

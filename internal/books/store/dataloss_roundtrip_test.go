@@ -1,7 +1,5 @@
 // file: internal/books/store/dataloss_roundtrip_test.go
-// version: 1.1.3
 // guid: e4a5b6c7-8d9e-0f1a-2b3c-roundtrip00001
-// last-edited: 2026-11-18
 
 package store
 

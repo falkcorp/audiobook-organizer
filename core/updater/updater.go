@@ -1,7 +1,5 @@
 // file: core/updater/updater.go
-// version: 2.1.0
 // guid: 2a3b4c5d-6e7f-8a9b-0c1d-2e3f4a5b6c7d
-// last-edited: 2026-11-18
 
 // Package updater is the R0 updater moved into core (05-updater, F8-02): a
 // release source, HEAD's raw-asset download and rename swap with the hotfix's

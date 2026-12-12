@@ -1,7 +1,5 @@
 // file: internal/metadata/tag_properties.go
-// version: 1.6.0
 // guid: 6f3c9a27-4e1d-4b85-9c20-7a5e1d8b3f64
-// last-edited: 2026-10-11
 
 package metadata
 

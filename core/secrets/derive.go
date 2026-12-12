@@ -1,7 +1,5 @@
 // file: core/secrets/derive.go
-// version: 1.0.0
 // guid: 1395a628-efb2-4f2f-a681-3a1021cc8a56
-// last-edited: 2026-11-10
 
 package secrets
 

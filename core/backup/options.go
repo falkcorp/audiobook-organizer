@@ -1,7 +1,5 @@
 // file: core/backup/options.go
-// version: 1.0.5
 // guid: 7f8ad2c3-31d0-4b0e-b0c5-6a0f3a1d8e44
-// last-edited: 2026-12-12
 
 package backup
 

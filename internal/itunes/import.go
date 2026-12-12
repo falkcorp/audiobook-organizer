@@ -1,7 +1,5 @@
 // file: internal/itunes/import.go
-// version: 1.6.1
 // guid: 4b58a17d-b2b4-4743-9b7e-3462e2ed55ac
-// last-edited: 2026-12-12
 
 package itunes
 

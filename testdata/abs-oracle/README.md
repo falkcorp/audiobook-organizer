@@ -1,7 +1,5 @@
 <!-- file: testdata/abs-oracle/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6a2e8c5b-4f19-4d73-8b1c-90e7f24a3d68 -->
-<!-- last-edited: 2026-07-29 -->
 
 # Audiobookshelf Reference Oracle
 

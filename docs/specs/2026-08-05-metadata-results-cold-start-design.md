@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-08-05-metadata-results-cold-start-design.md -->
-<!-- version: 3.0.0 -->
 <!-- guid: 8a3492bd-5c2e-4b8f-93d0-ae9232a3fdda -->
-<!-- last-edited: 2026-08-05 -->
 
 > ⚠️ **UNVERIFIED DRAFT — symbols not grep-checked.** Authored by an agent on
 > 2026-08-05; the adversarial verification pass did not run (the workflow was

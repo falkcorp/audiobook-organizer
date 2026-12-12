@@ -1,7 +1,5 @@
 // file: tools/mockery/go.mod
-// version: 1.0.0
 // guid: 9b1f6e2a-4c7d-4e58-a3b0-7d2c91e5f804
-// last-edited: 2026-10-10
 
 module github.com/falkcorp/audiobook-organizer/tools/mockery
 

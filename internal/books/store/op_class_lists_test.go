@@ -1,7 +1,5 @@
 // file: internal/books/store/op_class_lists_test.go
-// version: 1.0.3
 // guid: 8e2a4c71-5d03-4b96-a1f8-6c3d9b7e0f24
-// last-edited: 2026-11-09
 
 package store
 

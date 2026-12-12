@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_versions_decision_records_test.go
-// version: 1.3.2
 // guid: 4e7d92b1-5a38-4c06-b2f9-8d1a63c0e745
-// last-edited: 2026-11-12
 
 package maintenance
 

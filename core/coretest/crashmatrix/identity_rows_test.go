@@ -1,7 +1,5 @@
 // file: core/coretest/crashmatrix/identity_rows_test.go
-// version: 0.1.0
 // guid: c25adea6-9bcd-4aea-8289-632d6b0705d6
-// last-edited: 2026-11-20
 
 package crashmatrix
 

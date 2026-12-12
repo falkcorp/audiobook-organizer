@@ -1,7 +1,5 @@
 // file: core/config/entrysecret_test.go
-// version: 1.0.1
 // guid: d87e4d85-933b-47a2-acce-30fd13cf619a
-// last-edited: 2026-11-10
 
 package config_test
 

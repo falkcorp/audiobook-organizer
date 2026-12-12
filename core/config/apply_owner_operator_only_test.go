@@ -1,7 +1,5 @@
 // file: core/config/apply_owner_operator_only_test.go
-// version: 1.0.0
 // guid: 4c1f0e52-8d37-4a96-b0e1-2f7a93c5d618
-// last-edited: 2026-11-29
 
 package config_test
 

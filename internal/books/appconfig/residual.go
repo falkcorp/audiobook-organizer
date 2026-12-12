@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/residual.go
-// version: 1.0.0
 // guid: c8d3a1f6-5e72-4b09-9a4d-0f1b6e7c2d85
-// last-edited: 2026-11-19
 
 package appconfig
 

@@ -1,7 +1,5 @@
 // file: core/config/keys.go
-// version: 1.0.8
 // guid: a7f1dcb2-a279-4c3a-b299-94cbbb319e4d
-// last-edited: 2026-11-10
 
 package config
 

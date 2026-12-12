@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/play.go
-// version: 1.9.2
 // guid: b06d4a13-5f28-4c71-9e0a-38f2c7d915e6
-// last-edited: 2026-11-09
 
 package abs
 

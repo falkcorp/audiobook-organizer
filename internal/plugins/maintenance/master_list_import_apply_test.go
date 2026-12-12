@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/master_list_import_apply_test.go
-// version: 1.2.3
 // guid: 2f6a9c13-d874-4e05-b1a7-83c5e0d94f68
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/books/diagnostics_sections.go
-// version: 1.0.0
 // guid: a4d81f6c-3b29-4e07-9c5a-71e2b0d8f346
-// last-edited: 2026-12-09
 
 package books
 
@@ -12,7 +10,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 )
 
@@ -59,7 +57,7 @@ const libraryRootName = "library"
 // root (config root_dir), read when the kernel asks. Every other location,
 // import paths included, is written "<path>": the safe side.
 func diagnosticsRoots() []coredx.PathRoot {
-	root := config.Snapshot().RootDir // one read: the test and the value agree
+	root := libroot.Dir() // one read: the test and the value agree
 	if root == "" {
 		return nil
 	}

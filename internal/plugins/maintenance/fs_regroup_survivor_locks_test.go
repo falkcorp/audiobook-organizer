@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fs_regroup_survivor_locks_test.go
-// version: 1.2.1
 // guid: 6b1d9e47-2c85-4f30-a7d1-0e93b5c8f264
-// last-edited: 2026-12-07
 
 package maintenance
 

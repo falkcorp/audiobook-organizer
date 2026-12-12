@@ -1,7 +1,5 @@
 // file: internal/arch/production_go_files_test.go
-// version: 0.1.0
 // guid: 4402482e-bb4c-4cf0-8777-9a795f373417
-// last-edited: 2026-11-22
 
 package arch
 

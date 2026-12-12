@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/restorejournal_test.go
-// version: 1.0.2
 // guid: 8fca2d0f-d53c-4cee-a545-9c2ff8169c20
-// last-edited: 2026-11-11
 
 package restorejournal
 

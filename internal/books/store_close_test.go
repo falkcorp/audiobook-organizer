@@ -1,7 +1,5 @@
 // file: internal/books/store_close_test.go
-// version: 1.0.1
 // guid: 57bdf0e4-66f2-42ee-bb57-600cb04025ce
-// last-edited: 2026-11-09
 
 package books
 

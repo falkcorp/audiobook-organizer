@@ -1,7 +1,5 @@
 // file: web/src/components/settings/APIKeysTab.booksRoute.test.tsx
-// version: 0.1.0
 // guid: 8d77ba94-3712-4faa-93e0-fa74b6596b7c
-// last-edited: 2026-11-22
 
 // The Settings API Keys tab end to end over a stubbed fetch (no mock of services/api): the
 // picker offers HEAD's atom names, Create posts to the books key route with the description,

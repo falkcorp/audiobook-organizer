@@ -1,7 +1,5 @@
 // file: core/kernel/offline_users_test.go
-// version: 0.1.0
 // guid: d52b8e31-6f07-4a9c-b1e4-93c7a0f58d16
-// last-edited: 2026-11-21
 
 package kernel
 

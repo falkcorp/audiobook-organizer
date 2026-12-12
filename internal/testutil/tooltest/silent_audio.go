@@ -1,7 +1,5 @@
 // file: internal/testutil/tooltest/silent_audio.go
-// version: 1.0.0
 // guid: 7a2d5e91-0c38-4f6b-8d14-b5e93a60c7f2
-// last-edited: 2026-12-02
 
 package tooltest
 

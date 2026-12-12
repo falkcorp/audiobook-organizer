@@ -1,7 +1,5 @@
 // file: internal/books/identity_owner_protect_boot_test.go
-// version: 1.0.0
 // guid: a2954e09-7e6d-4e04-bcc6-1437ece5292e
-// last-edited: 2026-11-29
 
 package books
 

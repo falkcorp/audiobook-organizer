@@ -1,7 +1,5 @@
 // file: web/src/utils/titleSortKey.test.ts
-// version: 1.3.0
 // guid: 4b9e1c62-7d3a-4f85-b2c0-6a8d3e5f1b97
-// last-edited: 2026-09-29
 
 import { describe, expect, it } from 'vitest';
 import { numberedBookSortForm, titleSortKey } from './titleSortKey';

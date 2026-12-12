@@ -1,7 +1,5 @@
 // file: internal/operations/opmode/dryrun_test.go
-// version: 1.2.0
 // guid: 84883e45-012b-49ee-b0c3-871398fbcd21
-// last-edited: 2026-10-16
 
 package opmode
 

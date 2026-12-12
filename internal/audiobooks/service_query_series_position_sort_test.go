@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_query_series_position_sort_test.go
-// version: 1.2.1
 // guid: 5b1e9c3a-7d42-4f8e-a0c6-3e9d18b27f45
-// last-edited: 2026-11-09
 
 // Regression tests for the series_position sort key (TODO: "No sort key for
 // position within a series").

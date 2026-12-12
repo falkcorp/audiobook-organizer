@@ -1,7 +1,5 @@
 // file: internal/server/spa_fallback_test.go
-// version: 1.2.0
 // guid: 9a4c7e01-3f28-4b95-86d0-c1e57b2f0348
-// last-edited: 2026-10-21
 
 package server
 

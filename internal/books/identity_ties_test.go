@@ -1,7 +1,5 @@
 // file: internal/books/identity_ties_test.go
-// version: 0.1.0
 // guid: c4a81d60-2e97-4b35-8f12-6d90b7e3a504
-// last-edited: 2026-11-21
 
 package books
 

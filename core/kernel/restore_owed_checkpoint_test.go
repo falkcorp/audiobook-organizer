@@ -1,7 +1,5 @@
 // file: core/kernel/restore_owed_checkpoint_test.go
-// version: 0.1.0
 // guid: 4c625464-92ec-4a2c-af25-e82e3e74f63d
-// last-edited: 2026-11-29
 
 package kernel
 

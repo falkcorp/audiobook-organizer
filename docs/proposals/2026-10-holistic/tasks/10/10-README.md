@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/10/10-README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4ebed018-afbd-4c8b-9e23-316a6c751eaa -->
-<!-- last-edited: 2026-10-09 -->
 
 # Task briefs for doc 10 (Deluge cleanup after organize)
 

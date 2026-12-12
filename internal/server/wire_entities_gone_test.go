@@ -1,7 +1,5 @@
 // file: internal/server/wire_entities_gone_test.go
-// version: 1.2.3
 // guid: 6d2a9c41-7b58-4e03-91f6-a4c8e2b05d37
-// last-edited: 2026-11-09
 
 package server
 

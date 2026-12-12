@@ -1,7 +1,5 @@
 # file: scripts/install-whisper-supervisor.ps1
-# version: 3.0.1
 # guid: 445a38c7-e60e-4e07-a441-80bba4e8b034
-# last-edited: 2026-11-17
 
 <#
 .SYNOPSIS

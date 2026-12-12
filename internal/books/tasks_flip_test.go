@@ -1,7 +1,5 @@
 // file: internal/books/tasks_flip_test.go
-// version: 0.2.0
 // guid: 37daf04e-c619-49ad-8e9e-ac9b44e8fae1
-// last-edited: 2026-12-06
 
 package books
 

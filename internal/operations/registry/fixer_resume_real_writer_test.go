@@ -1,7 +1,5 @@
 // file: internal/operations/registry/fixer_resume_real_writer_test.go
-// version: 1.1.2
 // guid: 53c15d37-1fc7-4e53-ac78-538932952997
-// last-edited: 2026-11-09
 
 package registry
 

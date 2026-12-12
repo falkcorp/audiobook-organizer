@@ -1,7 +1,5 @@
 // file: core/kernel/dryrun_wire.go
-// version: 1.0.0
 // guid: 4c1e7a52-93d8-4f06-b2a1-6d5e0f8c3b97
-// last-edited: 2026-11-19
 
 package kernel
 
@@ -153,6 +151,7 @@ func (w *dryRunWiring) bindCoreStores(ctx context.Context, db *storage.DB) (allo
 	cb.store.SetImportSecrets(ks.store)
 	w.imp.bind(cb.store.Importer(), ks.store.Importer())
 	w.imp.bindLookup(cb.store.Lookup)
+	w.imp.bindReads(cb.store.PassthroughValues, ks.store)
 	return allowRegen, nil
 }
 

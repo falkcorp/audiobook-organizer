@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/feedback/DataState.tsx
-// version: 0.1.0
 // guid: 1b8e5d47-3c09-4a62-8f71-e2d6c4a9b305
-// last-edited: 2026-11-20
 
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material';

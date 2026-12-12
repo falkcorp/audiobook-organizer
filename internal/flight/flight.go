@@ -1,7 +1,5 @@
 // file: internal/flight/flight.go
-// version: 1.1.0
 // guid: 8e4b1d7a-2c6f-4a93-b0d5-7f3e9a1c6b28
-// last-edited: 2026-10-09
 
 // Package flight collapses concurrent identical requests into one build and
 // cancels that build when the LAST caller waiting on it leaves.

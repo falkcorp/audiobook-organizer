@@ -1,7 +1,5 @@
 <!-- file: MVP_COMPLETION_STRATEGY.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b1c2d3e4-f5a6-7890-bcde-f1234567890a -->
-<!-- last-edited: 2026-01-25 -->
 
 # MVP Completion Strategy
 

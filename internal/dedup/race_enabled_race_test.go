@@ -1,7 +1,5 @@
 // file: internal/dedup/race_enabled_race_test.go
-// version: 1.0.0
 // guid: 94a0b792-cfdd-45ee-bc80-587f722f1382
-// last-edited: 2026-10-30
 
 //go:build race
 

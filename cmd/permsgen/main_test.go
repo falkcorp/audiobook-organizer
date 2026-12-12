@@ -1,7 +1,5 @@
 // file: cmd/permsgen/main_test.go
-// version: 0.1.0
 // guid: 2d7104cc-8401-4516-8cb4-f92774773447
-// last-edited: 2026-11-21
 
 package main
 

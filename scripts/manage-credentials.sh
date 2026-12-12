@@ -1,8 +1,6 @@
 #!/bin/bash
 # file: scripts/manage-credentials.sh
-# version: 1.1.0
 # guid: a001a982-8d13-4ad6-8f85-9c16c388fa90
-# last-edited: 2026-07-18
 # Manage per-worktree credentials (username/password for API access)
 
 set -euo pipefail

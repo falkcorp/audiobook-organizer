@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F6-01-core-outbox-relay-dark.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: db05b494-8e19-4d17-b633-9fa4ab8af310 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F6-01 — Core outbox, dark: same-batch staging, the `core.outbox.relay` kind, `ConsumeIntoTask`, `OutboxConsumers` and `OutboxHandler`
 

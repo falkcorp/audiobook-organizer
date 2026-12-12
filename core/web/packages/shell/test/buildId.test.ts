@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/buildId.test.ts
-// version: 0.1.0
 // guid: 175ed22d-124a-48f6-9698-994bf5d17663
-// last-edited: 2026-11-20
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerModules } from '../src/version/types';

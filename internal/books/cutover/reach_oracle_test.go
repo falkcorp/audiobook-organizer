@@ -1,7 +1,5 @@
 // file: internal/books/cutover/reach_oracle_test.go
-// version: 1.6.1
 // guid: c27d5a40-9e18-4b63-8f02-3a6d1e7b9c54
-// last-edited: 2026-12-12
 
 package cutover
 

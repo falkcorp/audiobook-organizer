@@ -1,7 +1,5 @@
 // file: internal/handsoff/handsoff.go
-// version: 1.0.0
 // guid: 7e1c4a92-3b58-4f06-a9d7-5c2e80b6f413
-// last-edited: 2026-12-04
 
 // Package handsoff is the owner's two hands-off rules for a book, as pure
 // functions over the values a book carries, so every writer that must honour

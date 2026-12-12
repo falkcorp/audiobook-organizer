@@ -1,7 +1,5 @@
 // file: internal/fileops/allow_list_gates_test.go
-// version: 1.0.0
 // guid: a34ebc63-899a-4ce6-9546-0e69c9d668c2
-// last-edited: 2026-11-29
 
 package fileops
 

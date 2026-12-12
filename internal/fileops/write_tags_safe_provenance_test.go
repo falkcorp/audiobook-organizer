@@ -1,7 +1,5 @@
 // file: internal/fileops/write_tags_safe_provenance_test.go
-// version: 1.0.2
 // guid: 9d2f6b83-1e47-4a05-bc39-8f5a0d716e42
-// last-edited: 2026-11-09
 
 package fileops
 

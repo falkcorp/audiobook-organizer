@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/writes_trace_test.go
-// version: 2.2.0
 // guid: c58e1d07-3a92-4f64-b0d3-7e49a2f6c815
-// last-edited: 2026-11-19
 
 package jobs_test
 

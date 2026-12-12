@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-06-13-dedup-tuning-dataset-design.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 2b9f4c6a-1d83-4e57-9a02-7c5b8e3d1f64 -->
-<!-- last-edited: 2026-06-13 -->
 
 # Dedup Tuning Dataset & Feedback Loop — Sub-project #1 Design
 

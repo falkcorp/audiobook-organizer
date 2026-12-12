@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/database/TASK-302-purge-empty-authors-delete-guard-book-scan-uses.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 3b515dcd-13e2-4fbd-a72e-ffe9e5e3f660 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-302 — purge-empty-authors delete-guard book scan uses a narrower byte-range bound than the sibling backfill already fixed for the identical bug (DB-01)
 

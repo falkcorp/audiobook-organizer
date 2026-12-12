@@ -1,7 +1,5 @@
 // file: internal/undo/field_lock_test.go
-// version: 1.2.1
 // guid: 200d0f84-651c-4656-bbfe-3747474a198f
-// last-edited: 2026-11-09
 
 package undo
 

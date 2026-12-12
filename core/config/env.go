@@ -1,7 +1,5 @@
 // file: core/config/env.go
-// version: 1.0.1
 // guid: 42d74b09-6939-4af0-857f-5c9778bb1ca3
-// last-edited: 2026-11-11
 
 package config
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/versions_split_credits_test.go
-// version: 1.0.0
 // guid: 4a9d1e73-5b2c-4f86-9d0a-7c3e8b1f2a65
-// last-edited: 2026-12-04
 
 package handlers_test
 

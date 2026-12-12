@@ -1,7 +1,5 @@
 <!-- file: deploy/grafana/METRICS-RUNBOOK.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 5a2c8e71-3d94-4b60-8f17-c9e0a4d63b25 -->
-<!-- last-edited: 2026-10-10 -->
 
 # Metrics runbook: optional OTLP push next to `/metrics`
 

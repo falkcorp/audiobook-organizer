@@ -1,7 +1,5 @@
 // file: internal/books/store/book_file_clone_test.go
-// version: 1.0.1
 // guid: 5e9c2a71-0b3d-4f86-a1e4-c7d20b9f3a58
-// last-edited: 2026-11-09
 
 package store
 

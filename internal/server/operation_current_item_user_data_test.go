@@ -1,7 +1,5 @@
 // file: internal/server/operation_current_item_user_data_test.go
-// version: 1.0.0
 // guid: 3e7a9c12-5d84-4b16-8f20-a6c1d9e4b573
-// last-edited: 2026-10-26
 
 // The label of an operation's current item can name a user ("moving state for
 // user <id>"). The v2 event stream withholds that label from a caller without

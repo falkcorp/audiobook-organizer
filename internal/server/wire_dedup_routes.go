@@ -1,7 +1,5 @@
 // file: internal/server/wire_dedup_routes.go
-// version: 1.16.0
 // guid: b8c9d0e1-f2a3-4567-bcde-890123456789
-// last-edited: 2026-12-07
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/versions/fs.go
-// version: 1.1.3
 // guid: 6c2a1f8d-4b3e-4f70-a9c5-2e8d0f1b9a47
-// last-edited: 2026-11-09
 //
 // Filesystem primitives for the `.versions/{id}/` layout (spec 3.1).
 //

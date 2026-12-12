@@ -1,7 +1,5 @@
 // file: internal/transcribe/canary_regate_test.go
-// version: 1.3.1
 // guid: 2f7b1c84-6d39-4e05-8a1b-93c0d5e7f126
-// last-edited: 2026-11-04
 
 package transcribe
 

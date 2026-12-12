@@ -1,7 +1,5 @@
 // file: internal/books/store/iface_ops_v2.go
-// version: 2.22.1
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-09
 
 package store
 

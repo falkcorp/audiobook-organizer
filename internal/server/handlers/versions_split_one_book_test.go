@@ -1,7 +1,5 @@
 // file: internal/server/handlers/versions_split_one_book_test.go
-// version: 1.4.3
 // guid: 6f8a0c2e-4b1d-4a3f-9c5e-7d9f1b3a5c64
-// last-edited: 2026-12-12
 
 package handlers_test
 

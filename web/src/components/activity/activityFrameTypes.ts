@@ -1,7 +1,5 @@
 // file: web/src/components/activity/activityFrameTypes.ts
-// version: 0.1.0
 // guid: 3c8e51a7-9d24-4f60-b1a3-72e0d4c6958f
-// last-edited: 2026-11-22
 
 // What the Activity frame (ActivityLogFrame.tsx) is handed and what it hands back,
 // declared structurally so the frame names no audiobook store, service or route.

@@ -1,7 +1,5 @@
 // file: internal/itunes/cross_type_test.go
-// version: 1.0.2
 // guid: 6d1f8b40-2a95-4c73-8e60-3b7a1c9e0d58
-// last-edited: 2026-11-09
 
 package itunes
 

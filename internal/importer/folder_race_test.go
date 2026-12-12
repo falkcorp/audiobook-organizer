@@ -1,7 +1,5 @@
 // file: internal/importer/folder_race_test.go
-// version: 1.0.0
 // guid: 5b0e7c34-91d2-4f68-a3c5-d6e1f4a82b79
-// last-edited: 2026-12-03
 
 package importer
 

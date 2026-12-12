@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-12-the-credit-rows-that-froze-a-book-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a4549af8-0bea-4d8b-844f-c6ea8260655a -->
-<!-- last-edited: 2026-09-12 -->
 
 # The credit rows that froze a book
 

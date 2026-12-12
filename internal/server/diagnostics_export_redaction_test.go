@@ -1,7 +1,5 @@
 // file: internal/server/diagnostics_export_redaction_test.go
-// version: 1.2.2
 // guid: 2d6a9f13-8b47-4c20-a5e1-7f3b0c92d684
-// last-edited: 2026-12-06
 
 package server
 

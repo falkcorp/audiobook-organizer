@@ -1,7 +1,5 @@
 // file: internal/books/store/mocks/mock_store_coverage_test.go
-// version: 1.1.1
 // guid: ad8d5c0c-9622-4c23-bd98-c94cbbb11298
-// last-edited: 2026-11-09
 
 package mocks
 

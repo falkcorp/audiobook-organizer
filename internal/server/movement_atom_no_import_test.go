@@ -1,7 +1,5 @@
 // file: internal/server/movement_atom_no_import_test.go
-// version: 1.1.1
 // guid: 9e4a7c23-1b5d-4f86-a2c0-6d8e3f1b7a54
-// last-edited: 2026-12-12
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/arch/resume_restart_guard_test.go
-// version: 1.1.5
 // guid: 87f31afd-8f18-4eed-8095-a44c9e9c30bf
-// last-edited: 2026-12-07
 
 package arch
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/missing_file_classify_test.go
-// version: 1.0.1
 // guid: 6c1f0a72-5d84-4b39-8e27-3af10d95b6c2
-// last-edited: 2026-11-13
 
 package maintenance
 

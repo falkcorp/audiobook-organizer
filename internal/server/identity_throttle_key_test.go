@@ -1,7 +1,5 @@
 // file: internal/server/identity_throttle_key_test.go
-// version: 0.1.0
 // guid: 8d4f2a60-3c17-4e95-b0a8-6f1e9c24d713
-// last-edited: 2026-11-21
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/updater/selftest.go
-// version: 1.0.0
 // guid: c3f81a52-9d47-4e06-b1a8-5e7290d4f6b3
-// last-edited: 2026-11-18
 
 package updater
 

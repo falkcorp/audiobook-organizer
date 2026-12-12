@@ -1,7 +1,5 @@
 // file: core/lifecycle/notify.go
-// version: 1.0.0
 // guid: 2a7b261e-1f03-4919-bf00-a3d52939571f
-// last-edited: 2026-11-08
 
 package lifecycle
 

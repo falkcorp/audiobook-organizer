@@ -1,7 +1,5 @@
 // file: internal/telemetry/attr.go
-// version: 1.1.4
 // guid: 7f188355-4355-41fd-ac81-763e2e6c74a6
-// last-edited: 2026-11-08
 
 package telemetry
 

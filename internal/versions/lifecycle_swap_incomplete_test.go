@@ -1,7 +1,5 @@
 // file: internal/versions/lifecycle_swap_incomplete_test.go
-// version: 1.0.2
 // guid: 2c3a5cd5-875d-4b04-9627-713ffb43e692
-// last-edited: 2026-11-09
 
 package versions
 

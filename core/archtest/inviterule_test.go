@@ -1,7 +1,5 @@
 // file: core/archtest/inviterule_test.go
-// version: 0.1.0
 // guid: bf7f1d05-bdb1-4608-aefe-30f797efcfc6
-// last-edited: 2026-11-22
 
 package archtest
 

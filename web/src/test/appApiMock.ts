@@ -1,7 +1,5 @@
 // file: web/src/test/appApiMock.ts
-// version: 1.1.0
 // guid: 2f6a9c14-5b83-4d70-9e1a-8c3d7b0e5f42
-// last-edited: 2026-12-06
 
 import { vi } from 'vitest';
 

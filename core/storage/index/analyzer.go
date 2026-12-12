@@ -1,7 +1,5 @@
 // file: core/storage/index/analyzer.go
-// version: 0.1.0
 // guid: 3f0c9a57-6b1e-4d2a-9e84-c1d7b25a6f30
-// last-edited: 2026-11-20
 
 package index
 

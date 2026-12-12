@@ -1,7 +1,5 @@
 // file: internal/itunes/service/fs_regroup_shape.go
-// version: 1.6.0
 // guid: 1e7d4a92-3c85-4b60-9f21-6a8c0d5e2b47
-// last-edited: 2026-08-06
 
 // Package service — deterministic (regex-only) shape classifier for the
 // shattered-book REGROUP review producer (PR-B1).

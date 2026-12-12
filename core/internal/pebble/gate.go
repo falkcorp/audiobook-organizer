@@ -1,7 +1,5 @@
 // file: core/internal/pebble/gate.go
-// version: 1.0.0
 // guid: 33e2f330-f4a0-4797-ac8d-38b8cd434243
-// last-edited: 2026-11-07
 
 package pebble
 

@@ -1,7 +1,5 @@
 // file: internal/server/search_result_cache_test.go
-// version: 1.5.3
 // guid: 220a3f36-7c10-426f-a8ee-c3fefa2ee20e
-// last-edited: 2026-11-09
 
 package server
 

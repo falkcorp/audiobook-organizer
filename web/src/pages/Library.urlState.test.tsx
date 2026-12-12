@@ -1,7 +1,5 @@
 // file: web/src/pages/Library.urlState.test.tsx
-// version: 1.2.2
 // guid: 9a17c3e8-4d52-4f60-b8e1-27d0a5f93c14
-// last-edited: 2026-12-12
 
 /**
  * Library deep links: the preset filters (fingerprints, covers, ISBN, import

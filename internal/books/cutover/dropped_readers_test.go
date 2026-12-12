@@ -1,7 +1,5 @@
 // file: internal/books/cutover/dropped_readers_test.go
-// version: 1.0.0
 // guid: 7e3a9c14-2b85-4f60-9d1a-6c0b48e7f325
-// last-edited: 2026-11-20
 
 package cutover
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ai-responses-migration/TASK-03-batches-api.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b70e3e1a-29cc-46e3-bf72-d45e1a4c1887 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-03 — Migrate Batches API (openai_batch.go) — verify allowlist first (AI-RESP-D)
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server-handlers/TASK-346-series-normalize-trashed-gap-mergeseriesgrouphel.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 78fd16db-2af1-549f-b73b-a02807a79953 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-346 — SERIES-NORMALIZE-TRASHED-GAP — `mergeSeriesGroupHelper` (`internal/server/duplicates_helpers.go`, us (TODO.md:2887)
 

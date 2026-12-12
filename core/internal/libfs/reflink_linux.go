@@ -1,7 +1,5 @@
 // file: core/internal/libfs/reflink_linux.go
-// version: 1.0.1
 // guid: 96757184-7c57-4075-899d-c9ef8d4bf05e
-// last-edited: 2026-11-11
 
 //go:build linux
 

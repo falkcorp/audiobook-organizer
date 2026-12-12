@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/realtime.resume.test.ts
-// version: 0.1.0
 // guid: 902c0852-6588-4324-9b38-5458f2251ea6
-// last-edited: 2026-11-20
 
 // 07 §7.18 realtime.resume: the fetch-based SSE reader, its resume and backoff,
 // the control frames, and the hooks over a RealtimeSource.

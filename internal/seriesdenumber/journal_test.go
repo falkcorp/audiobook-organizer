@@ -1,7 +1,5 @@
 // file: internal/seriesdenumber/journal_test.go
-// version: 1.0.0
 // guid: d47a0b92-6e15-4c38-8f2d-0b9c5e71a364
-// last-edited: 2026-11-16
 
 package seriesdenumber
 

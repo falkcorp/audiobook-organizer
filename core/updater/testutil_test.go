@@ -1,7 +1,5 @@
 // file: core/updater/testutil_test.go
-// version: 1.1.0
 // guid: e41b8c07-3d92-4a56-9c1f-0b7a6d25e813
-// last-edited: 2026-11-18
 
 //go:build unix
 

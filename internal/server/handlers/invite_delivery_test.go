@@ -1,7 +1,5 @@
 // file: internal/server/handlers/invite_delivery_test.go
-// version: 1.13.2
 // guid: e4b17c92-6a35-4d80-9f2e-1c8d5a7b3f06
-// last-edited: 2026-11-13
 
 package handlers_test
 

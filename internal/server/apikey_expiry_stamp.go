@@ -1,7 +1,5 @@
 // file: internal/server/apikey_expiry_stamp.go
-// version: 1.2.1
 // guid: 03e89930-38be-47ce-a24e-71825969fb5b
-// last-edited: 2026-11-09
 
 package server
 

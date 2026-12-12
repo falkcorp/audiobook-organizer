@@ -1,7 +1,5 @@
 // file: internal/dedup/auto_resolve_plan_test.go
-// version: 1.1.1
 // guid: 5a1e8c37-d204-4b69-93f0-7e6b2c4a9d18
-// last-edited: 2026-12-12
 
 // Tests for the dry-run plan of the Tier-1 auto-resolution pass: what it stores,
 // that it is bounded, that it carries no titles, that it decides exactly as the

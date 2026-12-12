@@ -1,7 +1,5 @@
 // file: internal/arch/viper_gone_test.go
-// version: 0.1.0
 // guid: 3f8a2c61-7d4e-4b19-9e05-c2a6d8b1f473
-// last-edited: 2026-11-20
 
 package arch
 

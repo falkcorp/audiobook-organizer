@@ -1,7 +1,5 @@
 // file: pkg/ops/lanes.go
-// version: 1.0.0
 // guid: a69cf999-b690-4991-afb3-fb97d42f1572
-// last-edited: 2026-10-13
 
 package ops
 

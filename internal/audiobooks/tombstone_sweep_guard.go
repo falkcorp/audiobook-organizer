@@ -1,7 +1,5 @@
 // file: internal/audiobooks/tombstone_sweep_guard.go
-// version: 1.0.2
 // guid: 0e6a4d83-b15c-4f27-9c80-71d3a5e2f946
-// last-edited: 2026-11-09
 
 package audiobooks
 
@@ -9,7 +7,7 @@ import (
 	"fmt"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
@@ -101,7 +99,7 @@ func (svc *AudiobookService) TombstoneSweepGuard() TombstoneSweepGuard {
 // root, the same one a version purge makes before it unlinks anything: a library
 // that is not mounted reads as "every file already gone".
 func (g TombstoneSweepGuard) RootReady() error {
-	return g.svc.libraryRootReady(config.Snapshot().RootDir)
+	return g.svc.libraryRootReady(libroot.Dir())
 }
 
 // Check says what the sweeper may do about the file at path, named by a

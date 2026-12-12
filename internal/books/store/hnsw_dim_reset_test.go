@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_dim_reset_test.go
-// version: 1.1.1
 // guid: 2f7b8c19-4d3e-4a60-9b1c-5e8f0a2d6b74
-// last-edited: 2026-11-09
 
 package store
 

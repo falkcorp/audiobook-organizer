@@ -1,7 +1,5 @@
 // file: core/integrations/notify/store.go
-// version: 1.0.0
 // guid: b4e92a17-0c5d-4d38-8f61-7d3a9e50c2b8
-// last-edited: 2026-11-13
 
 package notify
 

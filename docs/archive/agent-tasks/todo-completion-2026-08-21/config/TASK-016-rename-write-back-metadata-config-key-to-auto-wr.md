@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/config/TASK-016-rename-write-back-metadata-config-key-to-auto-wr.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: cf02ed90-164e-41f3-b583-cea999c3e15a -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-016 — Rename write_back_metadata config key to auto_write_tags_on_fetch with deprecated-alias migration (TODO.md L1247)
 

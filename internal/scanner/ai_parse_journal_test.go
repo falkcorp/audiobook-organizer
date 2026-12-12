@@ -1,7 +1,5 @@
 // file: internal/scanner/ai_parse_journal_test.go
-// version: 1.0.2
 // guid: b62c07fa-91e5-4d38-8c74-3a19de5b20f7
-// last-edited: 2026-11-09
 
 package scanner
 

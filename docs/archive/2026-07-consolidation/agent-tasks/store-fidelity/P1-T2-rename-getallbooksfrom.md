@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/store-fidelity/P1-T2-rename-getallbooksfrom.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d18b61ce-6b40-46c5-87bd-9c6869d6ae94 -->
-<!-- last-edited: 2026-07-05 -->
 
 # P1-T2 — Rename `GetAllBooksFrom` → `GetAllBooksFullFrom`
 

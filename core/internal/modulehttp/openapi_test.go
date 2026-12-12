@@ -1,7 +1,5 @@
 // file: core/internal/modulehttp/openapi_test.go
-// version: 1.0.1
 // guid: 6fd872bb-8fed-44b9-a7e6-3f551b71aacf
-// last-edited: 2026-11-11
 
 package modulehttp
 

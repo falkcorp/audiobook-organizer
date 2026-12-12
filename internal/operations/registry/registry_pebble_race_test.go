@@ -1,7 +1,5 @@
 // file: internal/operations/registry/registry_pebble_race_test.go
-// version: 1.0.0
 // guid: 3f8a1c72-9d4e-4b06-8a53-1e7c2b9d0f45
-// last-edited: 2026-07-03
 
 // registry_pebble_race_test.go is the regression test for BUG-2 (TASK-19,
 // consultancy roadmap): Registry.Shutdown did not durably wait for the per-op

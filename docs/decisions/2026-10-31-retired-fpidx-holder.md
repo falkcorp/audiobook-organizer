@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-31-retired-fpidx-holder.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3c9e2d71-6b4a-4f08-a5d3-8e1f70c4b296 -->
-<!-- last-edited: 2026-10-31 -->
 
 # Retired rows: the `fpidx:` value follows the owner
 

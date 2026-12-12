@@ -1,7 +1,5 @@
 // file: internal/organizer/inplace_collision.go
-// version: 1.5.6
 // guid: df0b8ccd-c8b3-4b73-b9ab-89836b0d4c37
-// last-edited: 2026-12-12
 
 // Destination-conflict resolution for ReOrganizeInPlace.
 //
@@ -65,6 +63,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/chaptershape"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
@@ -533,7 +532,7 @@ func (orgSvc *Service) recordAdoptChanges(book *database.Book, r *InPlaceResolut
 // bounded pool sized to NumCPU. Each goroutine writes only its own index of
 // targets, so no lock is needed; grouping happens after Wait.
 func (orgSvc *Service) detectFragmentCollapse(ctx context.Context, books []database.Book) map[string]string {
-	root := config.AppConfig.RootDir
+	root := libroot.Dir()
 	if root == "" || len(books) < 2 {
 		return nil
 	}

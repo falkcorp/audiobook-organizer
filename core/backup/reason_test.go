@@ -1,7 +1,5 @@
 // file: core/backup/reason_test.go
-// version: 1.0.2
 // guid: 9fc71041-93b7-46d4-9a79-99298c8e2c54
-// last-edited: 2026-11-12
 
 package backup_test
 

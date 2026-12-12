@@ -1,5 +1,4 @@
 // file: internal/scanner/incremental_test.go
-// version: 1.1.1
 // guid: e9f0a1b2-c3d4-5e6f-7a8b-9c0d1e2f3a4b
 
 package scanner

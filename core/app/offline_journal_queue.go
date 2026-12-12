@@ -1,7 +1,5 @@
 // file: core/app/offline_journal_queue.go
-// version: 0.1.0
 // guid: b17d4e90-52c3-4a6f-8d19-e0a3c7f5b624
-// last-edited: 2026-11-21
 
 package app
 

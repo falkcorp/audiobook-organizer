@@ -1,7 +1,5 @@
 // file: pkg/plugin/sdk/progress_test.go
-// version: 1.0.0
 // guid: 9d4e1f2a-3b5c-4d6e-8f7a-1b2c3d4e5f60
-// last-edited: 2026-05-30
 
 package sdk
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/bookfilecore_asbookfile_test.go
-// version: 1.0.1
 // guid: 4e8a1d2c-6b3f-4a9e-8c71-5d2f0e9b3a64
-// last-edited: 2026-11-09
 
 package store
 

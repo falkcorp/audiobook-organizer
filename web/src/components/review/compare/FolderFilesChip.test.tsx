@@ -1,7 +1,5 @@
 // file: web/src/components/review/compare/FolderFilesChip.test.tsx
-// version: 1.1.0
 // guid: 7c3e1f84-9a02-4d16-b5e7-2f8d61a4c093
-// last-edited: 2026-10-10
 //
 // Written alongside the perf change that stopped this component building its
 // <Popover> on every render. The component had NO tests at all, and the change

@@ -1,7 +1,5 @@
 // file: internal/metadata/write_protected_fallback_test.go
-// version: 1.0.0
 // guid: 7a3e9c15-4b6d-4f28-8e01-c5d92b7f4a36
-// last-edited: 2026-09-14
 
 package metadata
 

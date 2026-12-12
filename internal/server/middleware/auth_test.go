@@ -1,5 +1,4 @@
 // file: internal/server/middleware/auth_test.go
-// version: 1.0.1
 // guid: 7c6f88af-1ef3-4f1f-b702-13935ff2cf9f
 
 package middleware

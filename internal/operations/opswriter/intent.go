@@ -1,7 +1,5 @@
 // file: internal/operations/opswriter/intent.go
-// version: 1.0.1
 // guid: fe6fcac0-ca20-4243-81b3-c0efd1ca5d30
-// last-edited: 2026-11-09
 
 package opswriter
 

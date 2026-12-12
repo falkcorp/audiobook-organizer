@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/organize/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1643a404-cb9e-4338-be0c-d4c5c1d37bee -->
-<!-- last-edited: 2026-08-21 -->
 
 # Workstream — organize (todo-completion)
 

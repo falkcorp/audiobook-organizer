@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R3-03-legacy-file-cleanup-start-hook.md -->
-<!-- version: 1.1.5 -->
 <!-- guid: b76a7b67-773f-4425-8bf4-d8294b15c6cb -->
-<!-- last-edited: 2026-11-17 -->
 
 # R3-03 — Books' start hook legacy-file-cleanup: delete .encryption_key and HEAD's library.bleve, each a crash-labelled boot-writer row
 

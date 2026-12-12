@@ -1,7 +1,5 @@
 // file: web/src/utils/metadataSources.ts
-// version: 1.1.0
 // guid: 9a4e6d12-5b73-4c08-a1f9-3e7d0b2c8a64
-// last-edited: 2026-11-19
 
 import type * as api from '../services/api';
 

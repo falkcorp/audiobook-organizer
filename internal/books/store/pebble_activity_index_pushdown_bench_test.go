@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_index_pushdown_bench_test.go
-// version: 1.0.3
 // guid: e60d064c-d3a5-4f0d-8c1b-1c1fa0b27a7b
-// last-edited: 2026-11-09
 
 // Package database — before/after benchmark for the activity index limit
 // pushdown.

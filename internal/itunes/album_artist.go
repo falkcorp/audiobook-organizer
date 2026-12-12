@@ -1,7 +1,5 @@
 // file: internal/itunes/album_artist.go
-// version: 1.0.0
 // guid: 3b9f2c6e-8d41-4a7e-b5c3-1f0e9a2d7c84
-// last-edited: 2026-09-14
 
 package itunes
 

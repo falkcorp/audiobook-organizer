@@ -1,7 +1,5 @@
 // file: core/internal/backuphttp/operatoronly_test.go
-// version: 1.0.0
 // guid: 4d652b85-02d8-4aff-8c38-ff231121c6ee
-// last-edited: 2026-11-29
 
 package backuphttp
 

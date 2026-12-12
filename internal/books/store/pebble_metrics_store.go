@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_metrics_store.go
-// version: 1.0.4
 // guid: e5f6a7b8-c9d0-0005-ef01-000000000005
-// last-edited: 2026-11-09
 
 // Package database — PebbleDB-backed cache-stats metrics store.
 //
@@ -21,7 +19,6 @@
 // The "met:" prefix avoids collision with all other PebbleDB key families.
 // Cache names are stored in met:_idx: so GetCacheStatsHistory can enumerate
 // all known names without scanning every met: key.
-// last-edited: 2026-10-09
 
 package store
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bulk-ops-pools/TASK-01-bulk-fetch-metadata-pool.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: db1bd62e-54df-43f6-9ee8-1ec2ee0458ce -->
-<!-- last-edited: 2026-07-05 -->
 
 # TASK-01 — Parallelize bulkFetchMetadataImpl over req.BookIDs with a conservative request-scoped pool (CONC-12)
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-20-core-storage-engine-dark.md -->
-<!-- version: 1.1.7 -->
 <!-- guid: 41b1ca40-2cc3-49e2-aa3c-359bbca50e36 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-20 — Core storage engine, dark: storage (claims, keyspaces, Admin, sequences, Expect, level stamps, sidecars, legacy projection, install marker, checkpoint with the headroom check), internal/pebble, storage/restorejournal, coretest's store fixture, hello's keyspace and seed migration
 

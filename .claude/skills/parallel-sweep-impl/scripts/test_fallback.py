@@ -1,5 +1,4 @@
 # file: .claude/skills/parallel-sweep-impl/scripts/test_fallback.py
-# version: 1.1.0
 # guid: 2c3d4e5f-6a7b-8c9d-0e1f-2a3b4c5d6e7f
 
 """Unit tests for fallback.py — per-commit cherry-pick fallback.

@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_pending.go
-// version: 1.1.2
 // guid: 8c4f2a71-6d93-4e05-b1a8-2f7e9c6d0b34
-// last-edited: 2026-11-09
 
 package store
 

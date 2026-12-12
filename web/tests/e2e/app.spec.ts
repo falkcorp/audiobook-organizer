@@ -1,7 +1,5 @@
 // file: tests/e2e/app.spec.ts
-// version: 1.3.1
 // guid: 1f2a3b4c-5d6e-7f8a-9b0c-1d2e3f4a5b6c
-// last-edited: 2026-12-12
 
 import { test, expect } from '@playwright/test';
 import { setupPhase2Interactive } from './utils/test-helpers';

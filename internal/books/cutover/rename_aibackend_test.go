@@ -1,7 +1,5 @@
 // file: internal/books/cutover/rename_aibackend_test.go
-// version: 1.0.1
 // guid: 0F2D9E5B-7C41-4A38-B6D2-3E91A8C47F10
-// last-edited: 2026-11-19
 
 package cutover
 

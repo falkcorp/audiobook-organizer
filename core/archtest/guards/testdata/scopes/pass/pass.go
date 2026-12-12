@@ -1,7 +1,5 @@
 // file: core/archtest/guards/testdata/scopes/pass/pass.go
-// version: 1.0.0
 // guid: 9d2c6f18-3e47-4b05-a7c1-5e8b0d3f6a92
-// last-edited: 2026-12-02
 
 // Package pass holds what CoreScopesOnly must leave alone.
 package pass

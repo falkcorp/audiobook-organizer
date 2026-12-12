@@ -1,7 +1,5 @@
 // file: internal/books/cutover/rename_core_keys_test.go
-// version: 2.0.0
 // guid: 3a9d05c7-e218-4b6f-9d40-5f81c7a2b6e3
-// last-edited: 2026-11-18
 
 package cutover
 
@@ -57,9 +55,7 @@ func coreProjection() string {
 	}
 	var b strings.Builder
 	b.WriteString("# file: core/kernel/testdata/rename_core_targets.golden\n")
-	b.WriteString("# version: 1.0.0\n")
 	b.WriteString("# guid: 5d2f8a14-0c97-4b63-b1e5-7a40d93c6e28\n")
-	b.WriteString("# last-edited: 2026-11-18\n")
 	b.WriteString("#\n")
 	b.WriteString("# The rename table's projection onto core (05-config section 1.12.3): the core canonical\n")
 	b.WriteString("# paths its rows target, the ones it coins, and the verdict it gives a retired name of\n")

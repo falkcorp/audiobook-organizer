@@ -1,7 +1,5 @@
 // file: internal/books/midm3_test.go
-// version: 1.0.2
 // guid: ce4981b5-6fb3-4679-ae0c-381198b68a0e
-// last-edited: 2026-12-07
 
 package books
 

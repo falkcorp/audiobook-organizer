@@ -1,7 +1,5 @@
 // file: internal/itunes/service/importer_author_choice_test.go
-// version: 1.4.1
 // guid: 4a1d8e63-9f2b-4c75-b3e0-7d6c1f9a2b58
-// last-edited: 2026-11-09
 
 package itunesservice
 

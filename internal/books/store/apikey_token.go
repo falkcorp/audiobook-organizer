@@ -1,5 +1,4 @@
 // file: internal/books/store/apikey_token.go
-// version: 1.0.1
 // guid: f3e2d1c0-b9a8-7654-3210-fedcba987654
 
 package store

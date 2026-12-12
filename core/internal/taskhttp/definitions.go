@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/definitions.go
-// version: 1.1.0
 // guid: ea2690a4-bdfc-4cf8-9e01-2a186d69487f
-// last-edited: 2026-12-06
 
 package taskhttp
 

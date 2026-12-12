@@ -1,5 +1,4 @@
 // file: internal/ai/metadata_llm_review_test.go
-// version: 1.0.0
 // guid: a7d31f84-6b52-4e89-c0d2-5f8a19e47b35
 
 package ai

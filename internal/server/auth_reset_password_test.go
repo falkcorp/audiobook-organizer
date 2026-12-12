@@ -1,7 +1,5 @@
 // file: internal/server/auth_reset_password_test.go
-// version: 1.0.0
 // guid: 0e7c53a9-1d84-4b26-97f5-2a6b8fc04d13
-// last-edited: 2026-08-01
 
 package server
 

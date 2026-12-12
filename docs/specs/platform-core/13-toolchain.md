@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/13-toolchain.md -->
-<!-- version: 1.12.4 -->
 <!-- guid: a1e1b657-1c87-4a3e-8407-43269415455f -->
-<!-- last-edited: 2026-11-10 -->
 
 # 13 — Toolchain, language idioms, and dependency policy
 

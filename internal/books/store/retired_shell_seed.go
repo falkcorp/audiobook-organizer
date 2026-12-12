@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_shell_seed.go
-// version: 1.0.1
 // guid: 5c7d1e3a-9b24-4f60-8a1d-2e6b0c4f7a93
-// last-edited: 2026-11-09
 
 package store
 

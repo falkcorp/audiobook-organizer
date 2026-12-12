@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/CandidatesCard.test.tsx
-// version: 1.5.1
 // guid: e012200e-9c38-4a1d-8587-8ac43ce9803b
-// last-edited: 2026-12-12
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';

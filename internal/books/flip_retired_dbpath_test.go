@@ -1,7 +1,5 @@
 // file: internal/books/flip_retired_dbpath_test.go
-// version: 0.1.0
 // guid: 77bd654b-f34c-4124-be48-381a12f7be56
-// last-edited: 2026-11-21
 
 package books
 

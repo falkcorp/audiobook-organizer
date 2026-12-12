@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/calibrate_composite_test.go
-// version: 1.5.3
 // guid: 7e5a1c3b-9d2f-4a08-8b61-3c4d5e6f7a89
-// last-edited: 2026-12-12
 
 package dedup
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/create_book_credits_internal_test.go
-// version: 1.0.0
 // guid: 7a3d1c58-92e4-4f0b-b6a1-5d8e2f9c0a47
-// last-edited: 2026-12-03
 
 package abs
 

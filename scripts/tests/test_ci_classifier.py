@@ -1,7 +1,5 @@
 # file: scripts/tests/test_ci_classifier.py
-# version: 1.1.0
 # guid: bdb67332-0e68-4d5a-ba7f-f83eb036cb28
-# last-edited: 2026-12-05
 """Gate tests for the ``changes`` classifier and the required-check workflows (09 §9.2.1).
 
 The classifier is the ``Classify changed paths`` step of ci.yml's ``changes`` job.

@@ -1,7 +1,5 @@
 # file: .github/workflows/docker-image.yml
-# version: 1.2.0
 # guid: b2699763-511a-4b87-bf7f-c52dc086fdcc
-# last-edited: 2026-12-06
 
 # The `docker-image` required check (09 §9.2.1; R1-04): every PR builds the
 # production image and Dockerfile.build-cgo, starts the image and probes it. A

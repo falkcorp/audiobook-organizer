@@ -1,7 +1,5 @@
 // file: internal/transcribe/announcement.go
-// version: 1.0.0
 // guid: 7c4e1a92-5d38-4b06-9f27-e1a60c83d5b4
-// last-edited: 2026-12-03
 
 package transcribe
 

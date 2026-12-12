@@ -1,7 +1,5 @@
 // file: cmd/offline_identity_umask_unix_test.go
-// version: 0.1.0
 // guid: c0e11ec0-46c1-4c58-892d-65d39277e2a1
-// last-edited: 2026-11-29
 
 //go:build !windows
 

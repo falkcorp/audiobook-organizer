@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_boot_progress_test.go
-// version: 1.0.0
 // guid: 0b5e2c9d-3a64-4f3b-9d7e-5c1a8f6e2d40
-// last-edited: 2026-11-22
 
 package store
 

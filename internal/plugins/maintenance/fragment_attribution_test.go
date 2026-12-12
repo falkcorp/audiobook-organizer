@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_attribution_test.go
-// version: 1.1.5
 // guid: 02ce91e2-c227-4b3c-b13d-45a89faf23c9
-// last-edited: 2026-11-09
 
 package maintenance
 

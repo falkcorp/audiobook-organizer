@@ -1,7 +1,5 @@
 // file: internal/books/store/storage_format_repair.go
-// version: 1.1.3
 // guid: 5c23ebb3-ad3d-4ea8-ae2e-8b1876ac7ef8
-// last-edited: 2026-11-09
 
 package store
 

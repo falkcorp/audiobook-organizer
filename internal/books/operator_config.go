@@ -1,7 +1,5 @@
 // file: internal/books/operator_config.go
-// version: 0.1.0
 // guid: 2c7e4a91-6f38-4b05-8d1a-9e3f5c0b7d26
-// last-edited: 2026-11-20
 
 package books
 

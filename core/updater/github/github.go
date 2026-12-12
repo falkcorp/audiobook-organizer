@@ -1,7 +1,5 @@
 // file: core/updater/github/github.go
-// version: 1.1.0
 // guid: b27e4d90-5a13-4c68-8f0e-93d1c7a6e254
-// last-edited: 2026-11-18
 
 // Package github is the GitHub releases source of the core updater
 // (05-updater 5U.3): HEAD's release lookups, parameterised by the repository

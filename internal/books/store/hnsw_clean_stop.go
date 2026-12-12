@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_clean_stop.go
-// version: 1.0.15
 // guid: dd04968f-f35c-456d-830f-87bd3ce9b0dd
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: web/src/test/reviewServer.ts
-// version: 1.2.0
 // guid: 5d3a8e17-2c64-4b90-a1f5-7e09c4b2d683
-// last-edited: 2026-10-19
 //
 // A fake of the Review > Metadata endpoints for tests that mount the lane or
 // the workspace over the auto-mocked `services/api` module.

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_itunes.go
-// version: 1.3.1
 // guid: f359d1ff-32ad-45c2-b58c-bd254479a552
-// last-edited: 2026-11-09
 
 package store
 

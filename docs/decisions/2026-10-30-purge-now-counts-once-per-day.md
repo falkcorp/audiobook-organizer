@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-purge-now-counts-once-per-day.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 34a44fdf-1d3b-417d-a3d4-858de10bfe70 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Purge now counts at most once per calendar day
 

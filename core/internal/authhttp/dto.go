@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/dto.go
-// version: 1.0.1
 // guid: b1d46f8e-5a07-4c93-8e2b-d07c9a3e1f52
-// last-edited: 2026-12-12
 
 package authhttp
 

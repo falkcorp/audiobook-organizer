@@ -1,7 +1,5 @@
 // file: internal/server/middleware/auth_revoked_test.go
-// version: 1.0.1
 // guid: a6a5afde-8201-4dbb-8e03-4ec5d3e9df1a
-// last-edited: 2026-11-09
 
 package middleware
 

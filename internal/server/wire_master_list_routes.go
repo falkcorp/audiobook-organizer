@@ -1,7 +1,5 @@
 // file: internal/server/wire_master_list_routes.go
-// version: 1.3.1
 // guid: 0c5b9e17-6a42-4d83-b1f7-9e8d2a4c6b35
-// last-edited: 2026-10-30
 
 package server
 

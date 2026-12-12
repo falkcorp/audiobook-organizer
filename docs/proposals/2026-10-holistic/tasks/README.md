@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/README.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 2f8c6a4e-9b1d-4e73-8a5c-6d0f3b2e7c19 -->
-<!-- last-edited: 2026-10-14 -->
 
 # Task briefs for the October 2026 holistic roadmap
 

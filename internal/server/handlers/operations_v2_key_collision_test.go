@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations_v2_key_collision_test.go
-// version: 1.0.0
 // guid: 91d4f6a2-7e08-4b35-a6c1-0f83d2e7b549
-// last-edited: 2026-12-04
 
 // Params with two keys that differ only in case are one field to encoding/json
 // (the later wins) and two to any reader that sorts the object through a map

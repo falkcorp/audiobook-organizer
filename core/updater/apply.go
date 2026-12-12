@@ -1,7 +1,5 @@
 // file: core/updater/apply.go
-// version: 1.1.0
 // guid: 0e5b7d94-2a16-4c83-9f0d-b8a43c61e7d5
-// last-edited: 2026-11-18
 
 package updater
 

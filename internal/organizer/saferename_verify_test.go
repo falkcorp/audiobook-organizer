@@ -1,7 +1,5 @@
 // file: internal/organizer/saferename_verify_test.go
-// version: 1.0.0
 // guid: 9f26b4d1-70a3-4e58-8c19-2b7e05a4c396
-// last-edited: 2026-08-16
 
 // Post-move validation.
 //

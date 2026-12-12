@@ -1,7 +1,5 @@
 // file: web/src/utils/permissionError.test.ts
-// version: 1.0.0
 // guid: f0377c63-3ef6-4dd2-a025-978a6d342cb9
-// last-edited: 2026-10-25
 
 import { describe, it, expect } from 'vitest';
 import { ApiError } from '../services/api';

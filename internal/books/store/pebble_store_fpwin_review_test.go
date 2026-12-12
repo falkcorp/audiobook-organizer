@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_fpwin_review_test.go
-// version: 1.1.2
 // guid: 8d2c6f14-3a5e-4b71-9c08-e4f1a7b2d953
-// last-edited: 2026-11-09
 
 package store
 

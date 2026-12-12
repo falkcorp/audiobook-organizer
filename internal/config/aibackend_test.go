@@ -1,6 +1,4 @@
 // file: internal/config/aibackend_test.go
-// version: 1.2.0
-// last-edited: 2026-08-23
 
 package config
 

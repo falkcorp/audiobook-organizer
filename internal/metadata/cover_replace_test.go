@@ -1,7 +1,5 @@
 // file: internal/metadata/cover_replace_test.go
-// version: 1.0.1
 // guid: 6f1d2c84-93a7-4e0b-b5c2-8d47e19a3f60
-// last-edited: 2026-10-12
 
 package metadata
 

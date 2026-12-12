@@ -1,5 +1,4 @@
 <!-- file: docs/specs/fable5-spec-memory-db-optimization.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5c8e1a4f-7b2d-4e9a-9c3f-6d0b8e2a5f7c -->
 
 # SPEC 3: Memory & Database Optimization

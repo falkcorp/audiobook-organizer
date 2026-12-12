@@ -1,7 +1,5 @@
 // file: core/app/app_test.go
-// version: 1.1.0
 // guid: 2ddf8646-623f-4ba4-ac43-11b166c05e15
-// last-edited: 2026-12-06
 
 package app_test
 

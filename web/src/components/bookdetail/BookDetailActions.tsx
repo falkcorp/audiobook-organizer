@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/BookDetailActions.tsx
-// version: 1.0.3
 // guid: d4e5f6a7-b8c9-0123-defa-234567890123
-// last-edited: 2026-08-19
 
 import { Button, CircularProgress, IconButton, Paper, Stack, Tooltip } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';

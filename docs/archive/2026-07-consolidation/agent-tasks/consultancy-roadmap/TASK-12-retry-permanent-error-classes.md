@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-12-retry-permanent-error-classes.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0b9347fa-a649-440a-a504-a1f4c6ebdf6e -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-12 — Permanent-error classification in AI retry paths (MATCH-7 / TOGGLE-4 / BUG-5 / QUAL-6)
 

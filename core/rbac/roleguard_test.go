@@ -1,7 +1,5 @@
 // file: core/rbac/roleguard_test.go
-// version: 1.7.0
 // guid: c3a71d5e-2b84-4f09-9e6a-81d4b0f7a352
-// last-edited: 2026-11-19
 
 package rbac_test
 

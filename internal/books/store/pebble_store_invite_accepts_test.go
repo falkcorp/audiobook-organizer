@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_invite_accepts_test.go
-// version: 0.1.0
 // guid: 5a90e3c8-4d17-4f26-9b84-0c1d7e63a2f9
-// last-edited: 2026-11-22
 
 package store
 

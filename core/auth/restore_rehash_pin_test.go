@@ -1,7 +1,5 @@
 // file: core/auth/restore_rehash_pin_test.go
-// version: 1.0.0
 // guid: 0b7e4c52-6d19-4a83-9f2e-c1d85a3b7e40
-// last-edited: 2026-11-29
 
 package auth_test
 

@@ -1,7 +1,5 @@
 // file: web/src/components/users/usersExtensions.ts
-// version: 0.1.0
 // guid: 0ebbc0e4-fde0-40f5-9309-d9a0e67045ee
-// last-edited: 2026-11-21
 
 // F9-04 slice 4: the slots the shell's Users page offers a module (07 §7.11 userPageExtensions).
 // ABO's local, richer twin of the shell's UserPageExtensions: see seams.d/F9-04-s4-users.md for

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server-handlers/TASK-155-move-tasks-and-maintenance-window-off-the-legacy.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 75709efe-f4b6-4dbc-b02a-26be33978ace -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-155 — Move /tasks/* and /maintenance-window/* off the legacy v1 operations handler into their own scheduler-config handler (TODO.md L4563)
 

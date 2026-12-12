@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/providers/index.ts
-// version: 0.1.0
 // guid: 4a716316-e98e-4709-b072-ee4dbc4ab98f
-// last-edited: 2026-11-21
 
 // The shell's providers and stores (07 §7.11): the operations model behind the
 // operations indicator and the Activity page. AuthProvider, ToastProvider and

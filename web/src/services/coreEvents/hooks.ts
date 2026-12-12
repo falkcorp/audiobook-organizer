@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/hooks.ts
-// version: 0.1.0
 // guid: daa7d3a7-97a0-41a0-b5e7-be17178a0384
-// last-edited: 2026-11-19
 
 // React bindings over the event-stream manager (05-realtime 4.8 item 6; the brief's
 // `useTopic<T>(topic, onEvent, {key})` and `useResync(handler)`). The handler is held in

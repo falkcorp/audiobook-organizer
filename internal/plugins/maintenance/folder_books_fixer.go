@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/folder_books_fixer.go
-// version: 2.30.1
 // guid: 3b8e5d17-9c2a-4f60-8e41-6a7d2c9f0b35
-// last-edited: 2026-12-07
 
 // Repairs-lane fixer "folder-books": retire book rows that are really whole
 // author, series or library folders, and give each file only such a row held a
@@ -210,7 +208,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -846,7 +844,7 @@ func (f *folderBooksFixer) common(store OpsStore, force bool) (*fbCommon, error)
 			c.authorNorm[n] = true
 		}
 	}
-	if root := config.Snapshot().RootDir; root != "" {
+	if root := libroot.Dir(); root != "" {
 		c.shelves = append(c.shelves, filepath.Clean(root))
 	}
 	ips, err := store.GetAllImportPaths()
@@ -2603,7 +2601,7 @@ func fbAllOwnerOK(blocks []fbBlock) bool {
 // and Audiobookshelf serves it. Not "under RootDir": an iTunes folder or an
 // import path nested below it is its own shelf (shelfOf is the deepest).
 func (lib *fbLib) inLibrary(g *fbGroup) bool {
-	root := config.Snapshot().RootDir
+	root := libroot.Dir()
 	if root == "" || len(g.Files) == 0 {
 		return false
 	}
@@ -2687,8 +2685,8 @@ func (lib *fbLib) noHeir(members []string) string {
 	for _, m := range members {
 		isMember[m] = true
 	}
-	cfg := config.Snapshot()
-	root := filepath.Clean(cfg.RootDir)
+	rootDir := libroot.Dir()
+	root := filepath.Clean(rootDir)
 	for _, m := range members {
 		b := lib.books[m]
 		if !fbPrimary(b) || b.VersionGroupID == nil || *b.VersionGroupID == "" {
@@ -2710,7 +2708,7 @@ func (lib *fbLib) noHeir(members []string) string {
 					continue
 				}
 				active++
-				if cfg.RootDir == "" || !pathutil.IsWithin(r.FilePath, root) {
+				if rootDir == "" || !pathutil.IsWithin(r.FilePath, root) {
 					under = false
 				}
 			}
@@ -3107,7 +3105,7 @@ func (f *folderBooksFixer) electHeirs(ctx context.Context, store OpsStore, membe
 		if vps == nil {
 			return nil, errors.New("version-primary store unavailable: cannot elect the group's heir")
 		}
-		loader := versionprimary.Loader{Files: store, Chapters: vps, RootDir: config.Snapshot().RootDir}
+		loader := versionprimary.Loader{Files: store, Chapters: vps, RootDir: libroot.Dir()}
 		alive := func(id string) bool { return !contains(members, id) }
 		ms, err := loader.LoadMembers(ctx, others, alive)
 		if err != nil {

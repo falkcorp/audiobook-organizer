@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_job_op_head_test.go
-// version: 1.0.0
 // guid: 401b2a50-22fb-4f86-b0ee-dabf5161fc0f
-// last-edited: 2026-12-07
 
 package server
 

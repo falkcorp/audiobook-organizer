@@ -1,7 +1,5 @@
 // file: internal/organizer/collision_retired_test.go
-// version: 1.2.1
 // guid: 8d2c5e90-31b7-4a6f-9c14-e07a5b3d2f68
-// last-edited: 2026-11-09
 
 package organizer
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/batch_children.go
-// version: 0.1.0
 // guid: 1abc3eca-e2d0-4aee-befc-7b813b18c851
-// last-edited: 2026-11-22
 
 package maintenance
 

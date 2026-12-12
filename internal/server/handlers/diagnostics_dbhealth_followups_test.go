@@ -1,7 +1,5 @@
 // file: internal/server/handlers/diagnostics_dbhealth_followups_test.go
-// version: 1.2.5
 // guid: de17f8c2-593a-4eea-9ce9-4dac637b04e8
-// last-edited: 2026-12-12
 
 package handlers
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/added_at_backfill.py
-# version: 1.1.0
 # guid: 4c9e2a71-8b3d-4f60-a2e5-7d1b0c93f548
-# last-edited: 2026-12-03
 """Preview and apply the "Fix the date added on organized copies" repair.
 
 The fixer is maintenance.added-at-from-source. It sets Book.AddedAt on

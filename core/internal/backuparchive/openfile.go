@@ -1,7 +1,5 @@
 // file: core/internal/backuparchive/openfile.go
-// version: 1.0.0
 // guid: 4884d25f-4a37-487d-ad50-5ff6c3e8b053
-// last-edited: 2026-11-12
 
 package backuparchive
 

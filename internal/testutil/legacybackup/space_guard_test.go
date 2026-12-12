@@ -1,7 +1,5 @@
 // file: internal/testutil/legacybackup/space_guard_test.go
-// version: 1.5.1
 // guid: 3b6d0f27-58c1-49ea-a704-1f8e2d95c6b3
-// last-edited: 2026-09-02
 
 package legacybackup
 

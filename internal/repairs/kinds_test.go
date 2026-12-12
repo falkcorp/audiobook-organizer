@@ -1,7 +1,5 @@
 // file: internal/repairs/kinds_test.go
-// version: 1.3.3
 // guid: 7d2e9a40-5c1b-4f86-b3a7-0e4d8c6a1f52
-// last-edited: 2026-12-07
 
 package repairs
 

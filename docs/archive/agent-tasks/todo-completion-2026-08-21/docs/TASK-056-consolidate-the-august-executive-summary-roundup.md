@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/docs/TASK-056-consolidate-the-august-executive-summary-roundup.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 71e6e897-f338-4d47-970e-1ddec2461d32 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-056 — Consolidate the August executive-summary roundup through 2026-08-19 (TODO.md L4463)
 

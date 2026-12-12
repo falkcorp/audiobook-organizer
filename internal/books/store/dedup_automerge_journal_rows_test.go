@@ -1,7 +1,5 @@
 // file: internal/books/store/dedup_automerge_journal_rows_test.go
-// version: 1.1.0
 // guid: 6a3d8e15-c2f7-49b0-8d14-e5b09a7c3f62
-// last-edited: 2026-11-17
 
 package store
 

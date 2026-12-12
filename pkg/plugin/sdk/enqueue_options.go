@@ -1,7 +1,5 @@
 // file: pkg/plugin/sdk/enqueue_options.go
-// version: 1.0.0
 // guid: b8c9d0e1-f2a3-4567-1234-56789abcdef0
-// last-edited: 2026-05-06
 
 package sdk
 

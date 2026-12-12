@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/recompute_itunes_paths_test.go
-// version: 1.2.3
 // guid: b7c8d9e0-f1a2-3456-bcde-789012345012
-// last-edited: 2026-12-12
 
 // Package jobs_test exercises the recompute-itunes-paths maintenance job.
 // noopReporter and the blank jobs import are provided by fix_read_by_narrator_test.go.

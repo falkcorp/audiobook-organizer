@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/torrent-relocation/TASK-06-tristate-relocation-config.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 14ccffe9-3e4e-4410-ac76-0d1af6bafa1f -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-06 — Tri-state relocation config + Settings UI + docs (INIT-5 T6)
 

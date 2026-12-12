@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/probe_directory_books_head_test.go
-// version: 1.0.0
 // guid: 344a15da-d7f0-4367-9931-42e7fe13da96
-// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.probe-directory-books.
 //

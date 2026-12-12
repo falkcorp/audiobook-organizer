@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ux-small-items/TASK-05-c8-autofile-notdup-issues.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 65b46317-900c-40a0-951d-25acb580b6f4 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-05 — C8: auto-file a GitHub issue per not_dup cluster, dry-run + human-gated (C8 / #1447) ⚠ review-critical
 

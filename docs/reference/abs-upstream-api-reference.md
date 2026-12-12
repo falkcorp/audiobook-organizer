@@ -1,7 +1,5 @@
 <!-- file: docs/reference/abs-upstream-api-reference.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6f3a91d4-8c27-4b0e-a5f3-2d9e7c418b60 -->
-<!-- last-edited: 2026-08-11 -->
 
 # Audiobookshelf 2.36.0 — complete server↔client API reference
 

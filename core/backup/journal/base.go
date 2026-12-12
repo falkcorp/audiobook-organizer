@@ -1,7 +1,5 @@
 // file: core/backup/journal/base.go
-// version: 1.3.0
 // guid: d1e85b74-2c39-4a06-9f7b-8a3e0c5d1f62
-// last-edited: 2026-11-19
 
 package journal
 

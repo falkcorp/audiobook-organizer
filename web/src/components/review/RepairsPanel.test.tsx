@@ -1,7 +1,5 @@
 // file: web/src/components/review/RepairsPanel.test.tsx
-// version: 1.31.0
 // guid: 3a7e0c95-4d21-4b8f-b6e3-8f1c2d9a5e47
-// last-edited: 2026-11-18
 //
 // The repairs surface, rendered over the real lane hook with a mocked API, so
 // the clicks go through the same dispatch the workspace uses.

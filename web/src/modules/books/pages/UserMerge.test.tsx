@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/UserMerge.test.tsx
-// version: 1.0.1
 // guid: 7f3a9c15-2d68-4e04-b1a7-96c0e5d83f41
-// last-edited: 2026-10-23
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

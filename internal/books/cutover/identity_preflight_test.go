@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_preflight_test.go
-// version: 1.0.0
 // guid: 0260ad60-5605-4a7d-95d9-763edd0724ee
-// last-edited: 2026-11-12
 
 package cutover
 

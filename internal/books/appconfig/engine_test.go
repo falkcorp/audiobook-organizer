@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/engine_test.go
-// version: 1.2.0
 // guid: 7d1b3e58-0a94-4c67-8f2d-b5c9a4e6d031
-// last-edited: 2026-11-19
 
 package appconfig
 

@@ -1,7 +1,5 @@
 // file: main_test.go
-// version: 1.4.1
 // guid: 9c3cc5d7-3d49-4e97-a0c1-9b2e38a9986f
-// last-edited: 2026-11-18
 
 package main
 
@@ -229,7 +227,7 @@ func runPrintStorageLevels(t *testing.T, args []string) {
 // line that is neither blank nor starts with '#' is the tag, trimmed; no such
 // line or two of them is an error, never a guess.
 func TestPrefreezeTag(t *testing.T) {
-	const header = "# file: ci/prefreeze_release.txt\n# version: 1.0.0\n# guid: 00000000-0000-4000-8000-000000000000\n# last-edited: 2026-11-18\n"
+	const header = "# file: ci/prefreeze_release.txt\n# guid: 00000000-0000-4000-8000-000000000000\n"
 	for name, tc := range map[string]struct {
 		in   string
 		want string // "" = must fail

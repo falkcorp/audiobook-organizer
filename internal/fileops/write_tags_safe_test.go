@@ -1,7 +1,5 @@
 // file: internal/fileops/write_tags_safe_test.go
-// version: 1.5.0
 // guid: c5d6e7f8-a9b0-1c2d-3e4f-5a6b7c8d9e0f
-// last-edited: 2026-10-13
 
 package fileops
 

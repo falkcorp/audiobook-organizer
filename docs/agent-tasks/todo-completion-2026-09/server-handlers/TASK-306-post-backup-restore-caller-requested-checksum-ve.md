@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server-handlers/TASK-306-post-backup-restore-caller-requested-checksum-ve.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: dd58d727-201e-4647-b364-871131314349 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-306 — POST /backup/restore: caller-requested checksum verification is silently skipped, no signal in the response (SV-02)
 

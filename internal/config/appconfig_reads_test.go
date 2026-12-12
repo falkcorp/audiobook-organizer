@@ -1,7 +1,5 @@
 // file: internal/config/appconfig_reads_test.go
-// version: 1.1.1
 // guid: 7b1d4e92-3c58-4a0f-9e26-d5a8c3f10b74
-// last-edited: 2026-12-12
 
 package config
 

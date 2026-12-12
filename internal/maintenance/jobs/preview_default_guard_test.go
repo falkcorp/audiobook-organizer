@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/preview_default_guard_test.go
-// version: 1.2.0
 // guid: 0c7d2b1e-5f3a-4e68-9a41-7d2e8b6c3f15
-// last-edited: 2026-10-15
 
 package jobs
 

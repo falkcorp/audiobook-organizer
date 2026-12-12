@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_search_cache_failopen_test.go
-// version: 1.0.2
 // guid: aaa9761e-be02-4d73-b401-4c5ce57dd330
-// last-edited: 2026-11-09
 
 package audiobooks
 

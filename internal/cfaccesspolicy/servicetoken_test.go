@@ -1,7 +1,5 @@
 // file: internal/cfaccesspolicy/servicetoken_test.go
-// version: 1.0.2
 // guid: 5d9c3b71-2e84-4f06-a7b1-8c0e4d2f6a19
-// last-edited: 2026-10-23
 
 package cfaccesspolicy
 

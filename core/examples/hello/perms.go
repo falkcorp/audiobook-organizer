@@ -1,7 +1,5 @@
 // file: core/examples/hello/perms.go
-// version: 1.0.1
 // guid: a7c598d6-d584-461b-8d04-57b8bc166f4f
-// last-edited: 2026-12-12
 
 package hello
 

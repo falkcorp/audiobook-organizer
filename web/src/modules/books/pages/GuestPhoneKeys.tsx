@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/GuestPhoneKeys.tsx
-// version: 1.2.0
 // guid: c4f8a2d6-93b1-4e07-8a5d-1e6b7c9d3f24
-// last-edited: 2026-11-07
 
 // Admin panel on the Users page: each guest's own Cloudflare phone-app key
 // (service token), with Revoke and Issue / Reissue actions. Issue and Reissue

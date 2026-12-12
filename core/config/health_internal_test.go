@@ -1,7 +1,5 @@
 // file: core/config/health_internal_test.go
-// version: 1.0.0
 // guid: 2c8e4191-7161-4e33-9348-aece40d53ddf
-// last-edited: 2026-11-10
 
 package config
 

@@ -1,7 +1,5 @@
 # file: .github/actions/go-build-cache/restore/action.yml
-# version: 2.0.0
 # guid: 7ea746fa-8178-45d3-88fc-9b9bb3f19d1a
-# last-edited: 2026-11-28
 
 # Restores the Go build cache for one build FLAVOUR, and the module cache.
 # Every Go job in the workflows scripts/ci/check_go_cache_scheme.py lists

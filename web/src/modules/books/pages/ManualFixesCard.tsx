@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/ManualFixesCard.tsx
-// version: 0.1.0
 // guid: fa2b9e37-b8aa-422b-85ff-a1b9aa3914b7
-// last-edited: 2026-11-21
 
 // A books system widget (placement "system", 07 §7.11): the manual-fix jobs (F9-04 slice 1).
 

@@ -1,7 +1,5 @@
 // file: internal/server/series_merge_lost_update_test.go
-// version: 1.0.1
 // guid: 8329b422-af7c-49ab-b6ae-fb8dd2711b9f
-// last-edited: 2026-11-09
 
 package server
 

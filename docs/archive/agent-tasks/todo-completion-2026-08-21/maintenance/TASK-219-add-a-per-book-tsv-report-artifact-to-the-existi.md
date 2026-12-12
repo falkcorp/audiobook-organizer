@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/maintenance/TASK-219-add-a-per-book-tsv-report-artifact-to-the-existi.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 60637175-5412-4c12-8b07-1576ab8b4696 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-219 — Add a per-book TSV report artifact to the EXISTING dedupe-book-file-rows dry run (DUPROW-2)
 

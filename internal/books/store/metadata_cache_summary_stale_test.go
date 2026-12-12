@@ -1,7 +1,5 @@
 // file: internal/books/store/metadata_cache_summary_stale_test.go
-// version: 1.0.1
 // guid: 5e2f8a14-b7c3-4d90-a6e1-0f9b3d7c2a58
-// last-edited: 2026-11-09
 
 package store
 

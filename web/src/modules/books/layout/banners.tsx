@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/banners.tsx
-// version: 0.1.0
 // guid: 3a9d6e15-8c42-4b07-a1f8-d2e5b7c0f946
-// last-edited: 2026-11-21
 
 import { ReviewBanner } from '../../../components/ReviewBanner';
 import { usePendingFileOps } from '../../../hooks/usePendingFileOps';

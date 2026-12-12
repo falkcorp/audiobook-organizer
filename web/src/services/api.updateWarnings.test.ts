@@ -1,7 +1,5 @@
 // file: web/src/services/api.updateWarnings.test.ts
-// version: 1.1.0
 // guid: 96e196d0-c392-43a2-9c17-4bd43bbbde52
-// last-edited: 2026-10-04
 
 import { describe, expect, it } from 'vitest';
 import { splitUpdateWarnings, summarizeUpdateWarnings } from './api';

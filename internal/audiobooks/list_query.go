@@ -1,7 +1,5 @@
 // file: internal/audiobooks/list_query.go
-// version: 1.0.1
 // guid: 68b32fd1-100d-47d9-98bc-8be02ad080b9
-// last-edited: 2026-10-30
 
 package audiobooks
 

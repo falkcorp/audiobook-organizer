@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/tasks/05/05-README.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7d3e9b14-5c2a-4f68-a1e0-9b4c6d8f2a73 -->
-<!-- last-edited: 2026-10-14 -->
 
 # 05 Ops v3 platform: task briefs (wave 1)
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/encryption_key_location_test.go
-// version: 1.0.1
 // guid: 4d91f6a2-7b35-4c08-8e1d-0a62b9f37c54
-// last-edited: 2026-11-09
 
 package store
 

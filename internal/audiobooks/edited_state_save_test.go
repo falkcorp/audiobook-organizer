@@ -1,7 +1,5 @@
 // file: internal/audiobooks/edited_state_save_test.go
-// version: 1.1.2
 // guid: 45968a65-7a57-4c9e-b71b-7ee203c64c8a
-// last-edited: 2026-11-09
 
 package audiobooks
 

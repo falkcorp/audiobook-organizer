@@ -1,9 +1,7 @@
 {
  "_header": {
   "file": "internal/books/rbacreach/routes.json",
-  "version": "1.0.0",
-  "guid": "d41a8b7f-2c65-4e93-8f10-6b9e3a7c5d28",
-  "last-edited": "2026-11-22"
+  "guid": "d41a8b7f-2c65-4e93-8f10-6b9e3a7c5d28"
  },
  "what": "the gin route table of the R0 commit's router (source dump, scripts/r2corpus/r0routes)",
  "r0_commit": "f6698f9bf0b6dd974c281876c3aa342d7d51c57c",

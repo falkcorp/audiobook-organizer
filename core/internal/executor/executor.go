@@ -1,7 +1,5 @@
 // file: core/internal/executor/executor.go
-// version: 1.5.0
 // guid: a39876a5-3dce-4f6d-9003-f07fdeb8a28d
-// last-edited: 2026-12-06
 
 package executor
 

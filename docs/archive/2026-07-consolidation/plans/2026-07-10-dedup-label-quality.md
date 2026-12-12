@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-dedup-label-quality.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b8c5ff0c-72e2-4341-93ae-057a113f619e -->
-<!-- last-edited: 2026-07-10 -->
 
 # INIT-1 Dedup Label-Quality & Training/Refinement Loop — Implementation Plan
 

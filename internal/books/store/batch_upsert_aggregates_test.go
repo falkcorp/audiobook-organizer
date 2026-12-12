@@ -1,7 +1,5 @@
 // file: internal/books/store/batch_upsert_aggregates_test.go
-// version: 1.4.2
 // guid: 9d41f6b2-70e8-4c35-b1a7-38f0c92e64d5
-// last-edited: 2026-11-09
 
 package store
 

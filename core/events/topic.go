@@ -1,7 +1,5 @@
 // file: core/events/topic.go
-// version: 1.1.0
 // guid: 7bc84272-6a57-423a-8a0b-1db875b4b7d2
-// last-edited: 2026-11-12
 
 // Package events is core's in-process, notify-only event bus and the one
 // topic catalog of an App (05-events §5E.1, §5E.3). A topic is declared once,

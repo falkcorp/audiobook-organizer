@@ -1,7 +1,5 @@
 // file: core/rbac/service_test.go
-// version: 1.1.1
 // guid: 4b9e2d17-8c5a-4f63-a1d0-6e3f7b2c8d95
-// last-edited: 2026-11-10
 
 package rbac_test
 

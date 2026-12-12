@@ -1,7 +1,5 @@
 // file: internal/authority/authoritybuild/ingest.go
-// version: 1.1.1
 // guid: c21642cf-8b47-4c22-a6d1-debe423b7a8e
-// last-edited: 2026-11-09
 
 package authoritybuild
 

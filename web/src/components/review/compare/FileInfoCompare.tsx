@@ -1,7 +1,5 @@
 // file: web/src/components/review/compare/FileInfoCompare.tsx
-// version: 1.3.0
 // guid: e4d5f6a7-b8c9-0123-defa-ed4567890123
-// last-edited: 2026-10-10
 
 // FileInfoCompare renders a side-by-side comparison of two books' file lists.
 // Used inside CandidateCompareDrawer.

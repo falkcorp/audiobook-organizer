@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/holds_native.go
-// version: 1.0.1
 // guid: c262d903-994f-4de9-ae06-9d7e83132fdf
-// last-edited: 2026-12-12
 
 package providerhttp
 

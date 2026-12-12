@@ -1,5 +1,4 @@
 // file: internal/server/metadata_normalize_test.go
-// version: 1.0.1
 // guid: 4f7c2b8d-3a91-4e5f-b6c0-1d8e7a9f3c45
 
 package server

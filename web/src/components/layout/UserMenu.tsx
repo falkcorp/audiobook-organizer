@@ -1,7 +1,5 @@
 // file: web/src/components/layout/UserMenu.tsx
-// version: 1.0.6
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-12-12
 
 import { useAuth } from '../../contexts/AuthContext';
 import { toShellAuth } from '../../modules/books/layout/legacyAuth';

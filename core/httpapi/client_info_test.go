@@ -1,7 +1,5 @@
 // file: core/httpapi/client_info_test.go
-// version: 0.1.0
 // guid: c2e5a7f1-8d03-4b96-a1f4-5e7b90d3c862
-// last-edited: 2026-11-21
 
 package httpapi
 

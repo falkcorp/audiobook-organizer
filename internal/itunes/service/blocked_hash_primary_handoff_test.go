@@ -1,7 +1,5 @@
 // file: internal/itunes/service/blocked_hash_primary_handoff_test.go
-// version: 1.0.1
 // guid: 8d4f2b6a-1e93-4c57-b0a8-3f6e9d2c7a15
-// last-edited: 2026-12-12
 
 package itunesservice
 

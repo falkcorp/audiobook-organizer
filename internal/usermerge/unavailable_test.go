@@ -1,7 +1,5 @@
 // file: internal/usermerge/unavailable_test.go
-// version: 0.1.0
 // guid: 8e0b53c7-1a2d-4f96-b4c8-6d71e3a90f25
-// last-edited: 2026-11-21
 
 package usermerge
 

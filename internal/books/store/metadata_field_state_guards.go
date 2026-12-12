@@ -1,7 +1,5 @@
 // file: internal/books/store/metadata_field_state_guards.go
-// version: 1.0.5
 // guid: 34bc346c-8d4e-4097-89a5-810dc4e9807d
-// last-edited: 2026-11-09
 
 package store
 

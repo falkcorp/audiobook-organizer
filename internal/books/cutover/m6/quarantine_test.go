@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/quarantine_test.go
-// version: 1.0.2
 // guid: 6c1f8e30-9b27-4d54-a083-e5d2b7c1f946
-// last-edited: 2026-11-19
 
 package m6_test
 

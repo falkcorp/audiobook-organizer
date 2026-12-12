@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/cleanup_orphan_embeddings_head_test.go
-// version: 1.0.0
 // guid: 0810d925-02f3-4527-97b4-9c53b21ae4f6
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.cleanup-orphan-embeddings.
 //

@@ -1,7 +1,5 @@
 // file: core/kernel/quarantine_sealer.go
-// version: 1.0.0
 // guid: 2f34c62b-ae1a-41b9-9d31-790f8b0fb3fd
-// last-edited: 2026-11-18
 
 package kernel
 

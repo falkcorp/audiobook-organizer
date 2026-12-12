@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-29-hard-delete-owned-files-checks-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5714a21a-ac7a-4403-8b7e-2e454a5becea -->
-<!-- last-edited: 2026-10-29 -->
 
 # Deleting a book no longer moves a reader's progress away from a book that stays, and bulk deletes keep a version group's primary
 

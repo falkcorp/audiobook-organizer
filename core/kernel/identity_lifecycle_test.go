@@ -1,7 +1,5 @@
 // file: core/kernel/identity_lifecycle_test.go
-// version: 0.1.0
 // guid: 6f1b3d82-7c04-4a59-b2e6-0d9a85c71f43
-// last-edited: 2026-11-22
 
 package kernel
 

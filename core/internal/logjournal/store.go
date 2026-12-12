@@ -1,7 +1,5 @@
 // file: core/internal/logjournal/store.go
-// version: 1.0.2
 // guid: e41b7d08-6a52-4c93-8f1d-3b9a0c5e2d76
-// last-edited: 2026-11-18
 
 // Package logjournal is core's native system-log journal (05-logging §5): the
 // one implementation of log.JournalStore and log.Importer, the batching tap

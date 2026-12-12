@@ -1,7 +1,5 @@
 // file: internal/arch/testdata/gate/bypass/bypass.go
-// version: 1.0.0
 // guid: 5c0e7a18-3d94-4b6f-a1c2-8e4f90b7d263
-// last-edited: 2026-11-28
 
 // Package bypass is the fixture of internal/arch/gate_sites_test.go: each bypassN
 // function is a way to hold a start of a task kind behind a timer by hand (the

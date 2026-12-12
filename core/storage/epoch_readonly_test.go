@@ -1,7 +1,5 @@
 // file: core/storage/epoch_readonly_test.go
-// version: 0.1.0
 // guid: 0b1d6c52-7a43-4e98-9f2c-5d8e3a71c640
-// last-edited: 2026-11-28
 
 package storage
 

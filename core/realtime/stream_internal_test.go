@@ -1,7 +1,5 @@
 // file: core/realtime/stream_internal_test.go
-// version: 1.0.0
 // guid: 8e5b2a63-4d17-4c90-b3f8-7a6c1d9e0245
-// last-edited: 2026-11-12
 
 package realtime
 

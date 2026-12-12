@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/15-dependencies.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 1661fbac-f4d1-4e34-ae91-8b0cf506f766 -->
-<!-- last-edited: 2026-11-03 -->
 
 # 15 - Dependencies: current vs latest stable
 

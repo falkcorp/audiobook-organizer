@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server-handlers/orchestration.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: e9f436ef-bb62-4ce6-8453-8b425205ead8 -->
-<!-- last-edited: 2026-09-10 -->
 
 # Orchestration — server-handlers workstream (todo-completion-2026-09)
 

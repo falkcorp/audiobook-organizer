@@ -1,7 +1,5 @@
 // file: internal/books/identity_authoff_403_boot_test.go
-// version: 0.1.0
 // guid: 7d4e2a95-1b3c-4f68-a0d7-5c9e8b1f3a26
-// last-edited: 2026-11-22
 
 package books
 

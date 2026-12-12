@@ -1,7 +1,5 @@
 // file: internal/books/store/junction_bookid.go
-// version: 1.1.2
 // guid: 073892d4-fddf-47bf-a5aa-be1665175519
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/providers/operationGrouping.ts
-// version: 0.1.0
 // guid: 254ccbfb-1e37-4812-bbc2-43742cd3ec9e
-// last-edited: 2026-11-21
 
 // Read-time grouping of consecutive same-kind operations (07 §7.11: the shell's
 // Activity page and operations indicator). Ported from ABO's

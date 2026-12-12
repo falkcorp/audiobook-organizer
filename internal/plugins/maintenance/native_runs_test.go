@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/native_runs_test.go
-// version: 0.1.0
 // guid: b46d8da6-af25-4337-bec5-24c75f00b9e1
-// last-edited: 2026-11-20
 
 package maintenance
 

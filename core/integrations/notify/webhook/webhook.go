@@ -1,7 +1,5 @@
 // file: core/integrations/notify/webhook/webhook.go
-// version: 1.0.2
 // guid: e03a7c58-91d4-4f26-b8a5-2c6d7f19e340
-// last-edited: 2026-11-13
 
 // Package webhook is the generic webhook channel (core.webhook) of the notify
 // kind (05-notify §3.1): one POST (or PUT) of one fixed JSON body per

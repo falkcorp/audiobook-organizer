@@ -1,7 +1,5 @@
 // file: internal/organizer/organizer_test.go
-// version: 1.9.1
 // guid: 8b9c0d1e-2f3a-4b5c-6d7e-8f9a0b1c2d3e
-// last-edited: 2026-11-09
 
 package organizer
 

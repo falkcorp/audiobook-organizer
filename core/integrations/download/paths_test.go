@@ -1,7 +1,5 @@
 // file: core/integrations/download/paths_test.go
-// version: 2.0.0
 // guid: daba7df7-02a3-4d43-ae3b-cd72d7252769
-// last-edited: 2026-11-22
 
 package download_test
 

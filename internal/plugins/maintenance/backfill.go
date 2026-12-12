@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/backfill.go
-// version: 1.10.10
 // guid: f2a3b4c5-d6e7-8901-5678-123456789012
-// last-edited: 2026-12-07
 
 package maintenance
 

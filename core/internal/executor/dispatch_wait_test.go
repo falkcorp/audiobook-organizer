@@ -1,7 +1,5 @@
 // file: core/internal/executor/dispatch_wait_test.go
-// version: 0.1.0
 // guid: 8e2d6a41-5c7b-4f93-a0e8-3b1c9d7f5a62
-// last-edited: 2026-11-21
 
 package executor
 

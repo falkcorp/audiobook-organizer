@@ -1,7 +1,5 @@
 // file: internal/books/roots/doc.go
-// version: 0.1.0
 // guid: 4323bbfc-ee16-4c65-afa6-c90403a79100
-// last-edited: 2026-11-20
 
 // Package roots is books' native view of its library roots (F7-09 slice T7,
 // 05-library 5L.10). After the F7 flip the books library and every import root

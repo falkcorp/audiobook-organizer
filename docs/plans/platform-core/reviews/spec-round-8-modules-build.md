@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-8-modules-build.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: deaaad8b-63ed-4dcf-b7bc-b0231687ae5c -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 8: Go modules, dependencies and build (MOD8)
 

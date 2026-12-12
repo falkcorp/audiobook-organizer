@@ -1,7 +1,5 @@
 // file: internal/organizer/inplace_list_not_loaded_test.go
-// version: 1.1.2
 // guid: a217e80d-6a0c-49a9-ac4c-2d4b435b7c7c
-// last-edited: 2026-12-12
 
 package organizer
 

@@ -1,7 +1,5 @@
 // file: core/archtest/tasklint/testdata/src/github.com/falkcorp/mediacore/internal/tasklintcases/deletes_owner_review/deletes.go
-// version: 2.0.0
 // guid: 77c542fd-e225-4255-866a-44c36cf134ae
-// last-edited: 2026-11-10
 
 // Package deletes_owner_review declares deletes in its Effects.
 package deletes_owner_review

@@ -1,7 +1,5 @@
 // file: internal/applygate/title_rule_examples_test.go
-// version: 1.5.0
 // guid: 6d1c58a2-9e04-4b73-8f25-a3e07d94b160
-// last-edited: 2026-11-18
 
 package applygate
 

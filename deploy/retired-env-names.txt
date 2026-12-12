@@ -1,7 +1,5 @@
 # file: deploy/retired-env-names.txt
-# version: 0.1.0
 # guid: 6f8d1a52-7c0e-4b39-9a14-2d5e8c3b7f60
-# last-edited: 2026-11-19
 #
 # The env names the rename table retires (05-config §1.3.6), generated from it by
 # internal/books/cutover/retired_env_list_test.go. scripts/deploy_env_check.py reads

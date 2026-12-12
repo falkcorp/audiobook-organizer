@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/file_move_test.go
-// version: 1.0.0
 // guid: a83c5d17-6e20-4b94-8f3a-1d70e95b2c68
-// last-edited: 2026-12-04
 
 package opsv3
 

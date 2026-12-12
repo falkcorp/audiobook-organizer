@@ -1,7 +1,5 @@
 // file: core/archtest/batch_by_value.go
-// version: 1.0.0
 // guid: ae675bac-a470-401e-9cc1-dbbb18c73ac4
-// last-edited: 2026-11-07
 
 package archtest
 

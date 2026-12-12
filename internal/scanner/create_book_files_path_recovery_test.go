@@ -1,7 +1,5 @@
 // file: internal/scanner/create_book_files_path_recovery_test.go
-// version: 1.1.4
 // guid: 4d81f0a6-2c57-4b93-9e6a-71cf05d8b2ae
-// last-edited: 2026-12-12
 
 package scanner
 

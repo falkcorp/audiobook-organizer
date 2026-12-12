@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/kinds_scoring_test.go
-// version: 1.2.3
 // guid: a002cdf7-aa0e-4499-b278-7610e743dccf
-// last-edited: 2026-12-07
 
 package dedup
 

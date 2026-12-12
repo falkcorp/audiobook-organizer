@@ -1,7 +1,5 @@
 // file: internal/organizer/preview.go
-// version: 1.5.3
 // guid: f1a2b3c4-d5e6-7890-abcd-ef1234567890
-// last-edited: 2026-11-18
 
 package organizer
 
@@ -12,6 +10,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
@@ -139,7 +138,7 @@ func (ops *PreviewService) PreviewOrganize(bookID string) (*PreviewResponse, err
 	}
 
 	protected := ops.IsProtectedPath(currentPath)
-	alreadyInRoot := config.AppConfig.RootDir != "" && pathutil.IsWithin(currentPath, config.AppConfig.RootDir)
+	alreadyInRoot := libroot.Dir() != "" && pathutil.IsWithin(currentPath, libroot.Dir())
 	needsCopy := false
 	needsRename := currentPath != targetPath
 

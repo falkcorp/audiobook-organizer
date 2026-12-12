@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_race_retired_holder_test.go
-// version: 1.0.1
 // guid: 8d4c7e12-3b59-4a60-9f1e-6c2a0b5d7e93
-// last-edited: 2026-11-09
 
 package audiobooks
 

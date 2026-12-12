@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_query_heavyfilter_sort_test.go
-// version: 1.0.2
 // guid: ea41b5f4-dba5-4cb7-b067-2498e7aa707c
-// last-edited: 2026-11-09
 
 package audiobooks
 

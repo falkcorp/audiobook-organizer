@@ -1,7 +1,5 @@
 // file: core/kernel/resolve_readonly_test.go
-// version: 1.0.0
 // guid: 7d3dd56c-8889-4869-a4e4-50256bc3989f
-// last-edited: 2026-11-29
 
 package kernel
 

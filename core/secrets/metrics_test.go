@@ -1,7 +1,5 @@
 // file: core/secrets/metrics_test.go
-// version: 1.0.0
 // guid: 1c3cc8f4-2c71-4f9e-aa30-5599887f3f57
-// last-edited: 2026-11-10
 
 package secrets
 

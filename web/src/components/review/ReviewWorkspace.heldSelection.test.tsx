@@ -1,7 +1,5 @@
 // file: web/src/components/review/ReviewWorkspace.heldSelection.test.tsx
-// version: 1.1.1
 // guid: 8b3e5f21-7c4a-4d96-a0e2-5f1d9c7b3a84
-// last-edited: 2026-11-07
 //
 // A selection whose check against the current filters failed is held, and a
 // held selection must reach NO command that acts on it. The palette disables

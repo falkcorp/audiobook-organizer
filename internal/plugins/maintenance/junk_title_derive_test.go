@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/junk_title_derive_test.go
-// version: 1.2.5
 // guid: 51758d2b-4a45-4c0b-9bd0-5b22cc579c19
-// last-edited: 2026-10-25
 
 package maintenance
 

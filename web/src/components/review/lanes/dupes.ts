@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/dupes.ts
-// version: 1.4.0
 // guid: 7b1d4e93-2c05-48a6-b39f-0e6a2c85f174
-// last-edited: 2026-10-12
 
 import type { LaneDescriptor } from './types';
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: deploy/owner/r2-p6-undo.sh
-# version: 0.1.0
 # guid: 9c4e7b12-0a85-4d36-b7f9-5e1d3a8c6f20
-# last-edited: 2026-11-22
 #
 # Undo of R2 precondition P6 (r2-p6-reinstall.sh): put the PREVIOUS rollback helper
 # bundle back, so the host's rollback.conf and sudoers drop-in are what they were

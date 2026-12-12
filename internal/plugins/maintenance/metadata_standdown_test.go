@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/metadata_standdown_test.go
-// version: 1.1.1
 // guid: 6f1d3b82-9a4e-4c57-8e20-d3a5b7c91f46
-// last-edited: 2026-10-20
 
 package maintenance
 

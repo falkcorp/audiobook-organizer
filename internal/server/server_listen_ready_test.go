@@ -1,7 +1,5 @@
 // file: internal/server/server_listen_ready_test.go
-// version: 1.2.0
 // guid: b665aef1-a25e-4d51-a7fe-4069066fd9e4
-// last-edited: 2026-11-08
 
 //go:build !windows
 

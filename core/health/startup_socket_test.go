@@ -1,7 +1,5 @@
 // file: core/health/startup_socket_test.go
-// version: 1.0.0
 // guid: 3f7a1c95-d204-4e68-9b1a-6c0e8d2f4a73
-// last-edited: 2026-11-13
 
 //go:build !windows
 

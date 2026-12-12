@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-12-docs-consolidation-wave-2.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5e2b8f47-1a93-4c60-b7d8-9f3e0a25c841 -->
-<!-- last-edited: 2026-08-12 -->
 
 # Docs consolidation, wave 2 — 2026-08-12
 

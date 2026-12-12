@@ -1,7 +1,5 @@
 // file: web/src/utils/trashCleanupResult.test.ts
-// version: 1.5.0
 // guid: 63a5ee65-33c3-4d7d-b8dc-cc5de376cdcd
-// last-edited: 2026-10-29
 
 import { describe, expect, it } from 'vitest';
 import {

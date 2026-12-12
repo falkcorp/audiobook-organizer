@@ -1,7 +1,5 @@
 // file: internal/undo/merge_combine_journal_test.go
-// version: 1.0.1
 // guid: 8d14b6e2-7a3c-4f95-b0d7-2e9c51a4f6d8
-// last-edited: 2026-11-09
 
 package undo
 

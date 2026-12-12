@@ -1,7 +1,5 @@
 // file: internal/books/store/book_own_folder_slots_test.go
-// version: 1.0.2
 // guid: 5a1bde02-c19b-425f-be41-1c41e77c2ec2
-// last-edited: 2026-11-09
 
 package store
 

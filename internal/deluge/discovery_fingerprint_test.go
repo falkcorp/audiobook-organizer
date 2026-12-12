@@ -1,7 +1,5 @@
 // file: internal/deluge/discovery_fingerprint_test.go
-// version: 1.0.1
 // guid: 1af9e6b0-8cc6-4be2-a92c-885e26107d35
-// last-edited: 2026-11-09
 
 package deluge
 

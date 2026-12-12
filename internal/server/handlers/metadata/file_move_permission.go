@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/file_move_permission.go
-// version: 1.0.0
 // guid: c1f4a7d2-58b3-4e96-a0d7-6b2e9f13c845
-// last-edited: 2026-12-04
 
 package metadatahandler
 

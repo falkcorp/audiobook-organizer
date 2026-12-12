@@ -1,7 +1,5 @@
 // file: core/storage/witness.go
-// version: 0.1.0
 // guid: 5e2a9d17-c4b8-4f63-8a01-7b9d3e6c2f54
-// last-edited: 2026-11-28
 
 package storage
 

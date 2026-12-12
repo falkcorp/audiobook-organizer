@@ -1,7 +1,5 @@
 // file: internal/server/gate_trace.go
-// version: 0.1.0
 // guid: 1be9e139-d0c4-49da-b97d-0f1e0bbf8081
-// last-edited: 2026-11-22
 
 package server
 

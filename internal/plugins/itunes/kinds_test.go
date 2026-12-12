@@ -1,7 +1,5 @@
 // file: internal/plugins/itunes/kinds_test.go
-// version: 1.1.0
 // guid: a1fcd2d0-c62f-43f2-93fa-03255721f374
-// last-edited: 2026-12-06
 
 package itunes
 

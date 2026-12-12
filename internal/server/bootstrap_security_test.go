@@ -1,7 +1,5 @@
 // file: internal/server/bootstrap_security_test.go
-// version: 1.4.2
 // guid: 2b9d4e6a-1c3f-4a8b-bd72-5e0a9c4f1d36
-// last-edited: 2026-12-12
 
 package server
 

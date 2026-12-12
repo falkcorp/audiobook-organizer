@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/metadata-matching/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 59ee5025-d4d9-4f08-8ba9-d2a35250f7d1 -->
-<!-- last-edited: 2026-07-10 -->
 
 # Workstream — Metadata Matching Pipeline (INIT-3)
 

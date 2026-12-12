@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/rebase-branches.py
-# version: 1.0.3
 # guid: 6155668c-d973-4826-aef8-773a851a4896
-# last-edited: 2026-10-20
 
 """
 Rebase all local branches onto origin/main.

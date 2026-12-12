@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/maintenance/TASK-360-orphan-files-hard-delete-fail-open-internal-plug.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 27d06f1d-f63d-5dde-a6ba-f12c3de0b859 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-360 — ORPHAN-FILES-HARD-DELETE-FAIL-OPEN — `internal/plugins/maintenance/orphan_book_files.go` classifies  (TODO.md:5139)
 

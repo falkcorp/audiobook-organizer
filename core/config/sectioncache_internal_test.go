@@ -1,7 +1,5 @@
 // file: core/config/sectioncache_internal_test.go
-// version: 1.0.3
 // guid: 5a0d1c52-63f0-4c77-b9a4-0a9e1f7e3b61
-// last-edited: 2026-11-12
 
 package config
 

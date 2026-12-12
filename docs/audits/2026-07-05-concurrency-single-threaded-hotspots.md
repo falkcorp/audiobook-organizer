@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-07-05-concurrency-single-threaded-hotspots.md -->
-<!-- version: 2.1.2 -->
 <!-- guid: 4f8b2d6e-9c1a-4e3f-b7d5-2a6c8e0f1b3d -->
-<!-- last-edited: 2026-10-30 -->
 
 # Concurrency Audit — Single-Threaded Hotspots
 

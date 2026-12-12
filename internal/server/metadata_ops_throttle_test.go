@@ -1,7 +1,5 @@
 // file: internal/server/metadata_ops_throttle_test.go
-// version: 1.3.0
 // guid: 11f72a9a-9bd0-4e67-925a-1e1b498f9baf
-// last-edited: 2026-10-18
 
 package server
 

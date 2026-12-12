@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/plan_test.go
-// version: 1.1.1
 // guid: 5a0e7c31-8b94-4d26-a3f7-1c6d9e2b4f08
-// last-edited: 2026-11-19
 
 package appconfig
 

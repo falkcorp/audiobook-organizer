@@ -1,7 +1,5 @@
 // file: internal/plugins/webhook/plugin_test.go
-// version: 1.0.1
 // guid: c4d5e6f7-a8b9-0c1d-2e3f-4a5b6c7d8e9f
-// last-edited: 2026-04-30
 
 package webhook
 

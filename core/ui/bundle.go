@@ -1,7 +1,5 @@
 // file: core/ui/bundle.go
-// version: 0.1.0
 // guid: 3b8f0e52-6a1d-4c97-8e24-1f5a9d7c0b63
-// last-edited: 2026-11-20
 
 package ui
 

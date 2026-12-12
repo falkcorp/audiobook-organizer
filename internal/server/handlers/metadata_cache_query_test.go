@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata_cache_query_test.go
-// version: 1.17.10
 // guid: 6c1f0e2a-9b47-4d35-8e60-2a7d4c9b1f38
-// last-edited: 2026-12-06
 
 package handlers
 
@@ -154,11 +152,11 @@ func serveReviewRaw(t testing.TB, h *MetadataCacheHandler, query string) (int, [
 // 02-PR4 added the summary's ident_counts block and nothing else: without
 // that one assignment the previous hashes pass unchanged.
 var reviewGoldenHashes = map[string]string{
-	"all=true":                              "9cc8052ba2ad0e2d8e0f623b75284a20ba5a9d4cd142a525a32a4a239e0d364e",
-	"limit=5&offset=3":                      "76bf86498c8762cc412d1974aecdaad4068d224a69a70b7b363dbc007ba26779",
-	"all=true&bucket=unreviewable":          "c2c6d75347658c71973628ba5673c7d5d0d3bed89b1ef790a45648d579bee057",
-	"bucket=unreviewable&limit=2&offset=1":  "bb65cc5f74446d856c2d818e7a17fd0988280914a7359d3f194fb1d89b53d46b",
-	"ids=" + goldenIDList(0, 3, 13, 17, 22): "811cc425ab4593c9acf0c00c4b452dd732d6a7e318ffb4c827aa7756a9885fc7",
+	"all=true":                              "ced80d30c01709444573d45b03250bb5c9d5b36b8ab344aabbd7b618032ee9f2",
+	"limit=5&offset=3":                      "633f4b53fd7cfdb5f313e850fb1c7a7121600e55e2b0aa89435fa37b47a9d513",
+	"all=true&bucket=unreviewable":          "20acda6f6bf746e5d62c65232c2378cb4af4f1cad29e36c7a63bd85329c97973",
+	"bucket=unreviewable&limit=2&offset=1":  "ce114f55225a11f331668f3753bc3ea0cc0e2c5e72c6bbf4dda33a60e824a6c6",
+	"ids=" + goldenIDList(0, 3, 13, 17, 22): "cfe86af9a40d70727f1719a4f1aa4657cad7887e028b57b4a41ff394273e3d5a",
 }
 
 func goldenIDList(is ...int) string {

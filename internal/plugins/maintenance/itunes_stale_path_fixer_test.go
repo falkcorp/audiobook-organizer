@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/itunes_stale_path_fixer_test.go
-// version: 1.1.2
 // guid: 77c1b0a8-cdba-4f18-8dc7-b8dce6613846
-// last-edited: 2026-11-09
 
 package maintenance
 

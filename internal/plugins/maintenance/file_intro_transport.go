@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_intro_transport.go
-// version: 1.4.0
 // guid: e17c4a92-5b08-4d63-a1f7-92d3b6c80e45
-// last-edited: 2026-11-17
 
 package maintenance
 

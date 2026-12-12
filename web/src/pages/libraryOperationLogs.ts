@@ -1,7 +1,5 @@
 // file: web/src/pages/libraryOperationLogs.ts
-// version: 1.0.0
 // guid: 07a1b2c3-d4e5-4f60-8a7b-8c9d0e1f2a3b
-// last-edited: 2026-07-03
 
 // Per-op log entries in Library.tsx are already capped (200 lines each), but
 // the map of op-id -> entries itself was never bounded, so it grew for the

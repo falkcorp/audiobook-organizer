@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/VersionsPanel.test.tsx
-// version: 1.2.1
 // guid: 686a1f6e-d9f1-43c4-9dca-1a77f89cd996
-// last-edited: 2026-10-28
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';

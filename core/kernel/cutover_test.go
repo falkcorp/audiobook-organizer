@@ -1,7 +1,5 @@
 // file: core/kernel/cutover_test.go
-// version: 1.0.5
 // guid: 09c631c4-1c2d-4d66-ae13-7ee32b295c1e
-// last-edited: 2026-12-12
 
 package kernel
 

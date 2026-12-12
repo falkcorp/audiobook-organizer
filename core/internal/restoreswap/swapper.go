@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/swapper.go
-// version: 1.0.12
 // guid: 1bb086f7-5f58-41ff-80f4-aecc32bca186
-// last-edited: 2026-12-12
 
 package restoreswap
 

@@ -1,7 +1,5 @@
 // file: internal/server/search_observer.go
-// version: 1.0.1
 // guid: 6a1d9c3e-8f42-4b57-a0e6-3c7b5d2f9e18
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/reconcile/merge_dupe_stored_row_test.go
-// version: 1.0.2
 // guid: 2f7d4c8a-6e1b-4a93-b5d0-9c3e8f2a1d67
-// last-edited: 2026-11-18
 
 package reconcile
 

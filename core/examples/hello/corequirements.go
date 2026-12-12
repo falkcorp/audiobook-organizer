@@ -1,7 +1,5 @@
 // file: core/examples/hello/corequirements.go
-// version: 1.0.0
 // guid: 5b2d9e71-8c34-4a6f-9e17-0f3c6a8d2b54
-// last-edited: 2026-12-06
 
 package hello
 

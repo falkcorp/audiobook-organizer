@@ -1,7 +1,5 @@
 // file: internal/server/auth_lockout_test.go
-// version: 2.1.5
 // guid: 8c4e5f3a-9b5a-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-11-09
 
 package server_test
 

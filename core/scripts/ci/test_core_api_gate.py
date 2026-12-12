@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/test_core_api_gate.py
-# version: 1.0.0
 # guid: d7867b5b-3d6a-4921-ae7f-fdd406b9c93f
-# last-edited: 2026-11-08
 """Tests for core_api_gate.py (12 §12.3 SC1).
 
 The filter fixtures are real `apidiff -m -incompatible` output (x/exp

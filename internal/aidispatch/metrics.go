@@ -1,7 +1,5 @@
 // file: internal/aidispatch/metrics.go
-// version: 2.0.1
 // guid: a8bcb9cf-e760-4b64-b4b9-35d8b18de82d
-// last-edited: 2026-11-07
 
 package aidispatch
 

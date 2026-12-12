@@ -1,7 +1,5 @@
 // file: core/tasks/topics_test.go
-// version: 0.1.0
 // guid: 7d1a9e52-4c38-4b6f-8e07-a2f35b9c1d46
-// last-edited: 2026-11-20
 
 package tasks_test
 

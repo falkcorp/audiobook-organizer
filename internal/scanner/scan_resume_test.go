@@ -1,7 +1,5 @@
 // file: internal/scanner/scan_resume_test.go
-// version: 2.0.0
 // guid: 8b2d4f61-0c7a-4e93-b5d8-6a1f3e9c7240
-// last-edited: 2026-12-07
 
 package scanner
 

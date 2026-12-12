@@ -1,7 +1,5 @@
 // file: core/health/flight_test.go
-// version: 1.2.3
 // guid: f26518cf-c820-4b1a-a14b-c616781751e9
-// last-edited: 2026-11-07
 
 package health
 

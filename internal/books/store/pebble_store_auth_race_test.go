@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_auth_race_test.go
-// version: 1.0.2
 // guid: 6a5b6f78-7e66-426e-9046-11726edbf0a1
-// last-edited: 2026-12-12
 
 package store
 

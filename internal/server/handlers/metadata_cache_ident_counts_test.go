@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata_cache_ident_counts_test.go
-// version: 1.0.2
 // guid: 12551103-eea0-4207-90b8-15df669deded
-// last-edited: 2026-11-09
 
 package handlers
 

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-09-the-credentials-that-moved-house-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7a3f5c81-4e29-4b06-95d7-1c8e04b6f293 -->
-<!-- last-edited: 2026-09-09 -->
 
 # The credentials that moved house
 

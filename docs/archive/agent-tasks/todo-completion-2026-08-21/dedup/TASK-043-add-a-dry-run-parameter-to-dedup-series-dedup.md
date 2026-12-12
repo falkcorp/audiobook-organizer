@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/dedup/TASK-043-add-a-dry-run-parameter-to-dedup-series-dedup.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: c2cd094b-8ba2-422f-8fe6-be62dc535a08 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-043 — Add a dry-run parameter to dedup.series-dedup (TODO.md L3966)
 

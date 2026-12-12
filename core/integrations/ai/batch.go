@@ -1,7 +1,5 @@
 // file: core/integrations/ai/batch.go
-// version: 1.0.1
 // guid: 0d6b3e58-9a41-4c72-b5f8-3e1a7c9d4b26
-// last-edited: 2026-12-12
 
 package ai
 

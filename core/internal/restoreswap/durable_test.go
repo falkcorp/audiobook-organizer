@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/durable_test.go
-// version: 1.0.1
 // guid: 849b3691-9d70-4ed4-a14a-5b121e9a9bb5
-// last-edited: 2026-11-11
 
 package restoreswap
 

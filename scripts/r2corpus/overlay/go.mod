@@ -1,7 +1,5 @@
 // file: scripts/r2corpus/overlay/go.mod
-// version: 1.0.0
 // guid: 3d8b5e21-6a47-4c90-b1f2-9e7a0c4d5b36
-// last-edited: 2026-11-10
 
 // This directory is its own module on purpose, and it declares no requirements.
 //

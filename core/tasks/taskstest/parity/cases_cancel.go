@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/parity/cases_cancel.go
-// version: 1.1.0
 // guid: 472e70eb-50aa-44b3-9b02-6f9848ea070a
-// last-edited: 2026-11-11
 
 package parity
 

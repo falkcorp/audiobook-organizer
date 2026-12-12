@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-20-cleanup-series-held-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 6b0f6f0e-3f0c-4b57-9d0e-5a1f2c7d8e41 -->
-<!-- last-edited: 2026-11-20 -->
 
 # The series cleanup job stops un-filing books from series you protected
 

@@ -1,5 +1,4 @@
 // file: internal/scanner/dedup.go
-// version: 1.0.1
 // guid: match-4-dedup-001
 
 package scanner

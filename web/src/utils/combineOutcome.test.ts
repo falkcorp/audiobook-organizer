@@ -1,7 +1,5 @@
 // file: web/src/utils/combineOutcome.test.ts
-// version: 1.0.3
 // guid: a2d94f60-8b17-4c3e-b5d9-1e7c0a6f3b85
-// last-edited: 2026-10-27
 
 import { describe, expect, it } from 'vitest';
 import {

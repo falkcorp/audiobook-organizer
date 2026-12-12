@@ -1,7 +1,5 @@
 // file: internal/server/middleware/absauth_sliding_test.go
-// version: 1.2.1
 // guid: 23a1f237-1dc7-4ba6-b00b-fd8d85b71221
-// last-edited: 2026-11-09
 
 package middleware
 

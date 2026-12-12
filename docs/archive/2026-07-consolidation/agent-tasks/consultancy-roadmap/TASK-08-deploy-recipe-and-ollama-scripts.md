@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-08-deploy-recipe-and-ollama-scripts.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e1113173-4516-4cb0-991b-ef5ae2fa78a8 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-08 — Commit deploy recipe templates + manage-ollama-windows.py + rollback target (OPS-1, OPS-2, OPS-6)
 

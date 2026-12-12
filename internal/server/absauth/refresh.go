@@ -1,7 +1,5 @@
 // file: internal/server/absauth/refresh.go
-// version: 1.0.0
 // guid: 1d78e0b4-5a92-4c36-8f01-6b2c9d47a5e8
-// last-edited: 2026-07-30
 
 package absauth
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/core_coverage_by_package.py
-# version: 1.0.0
 # guid: caa00dbd-8862-449a-b80f-0c967eeafbf0
-# last-edited: 2026-11-08
 """SC5: core's statement coverage, total and per package (12 §12.3 SC5; make -C core coverage).
 
 Reads a ``go test -short -coverprofile`` profile and requires the total to be

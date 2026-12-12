@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/path_update_preview_test.go
-// version: 1.0.2
 // guid: f7ea2f7c-4454-4eb8-881b-09016a583879
-// last-edited: 2026-12-06
 
 package deluge
 

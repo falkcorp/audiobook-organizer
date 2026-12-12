@@ -1,7 +1,5 @@
 // file: internal/walkresume/flag.go
-// version: 1.0.0
 // guid: 655504b5-988d-422c-a2e2-f1c054e1262b
-// last-edited: 2026-10-30
 
 package walkresume
 

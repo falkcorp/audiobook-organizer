@@ -1,7 +1,5 @@
 // file: internal/itunes/service/duration_test.go
-// version: 1.0.0
 // guid: 4d1e8b2c-6a09-47f3-9c5b-0e2f7a1d8c64
-// last-edited: 2026-06-19
 
 package itunesservice
 

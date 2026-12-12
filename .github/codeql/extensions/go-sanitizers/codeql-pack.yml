@@ -1,7 +1,5 @@
 # file: .github/codeql/extensions/go-sanitizers/codeql-pack.yml
-# version: 0.2.0
 # guid: 4f3c6a0a-d88f-4bce-b464-23191b50832a
-# last-edited: 2026-12-05
 
 # A CodeQL MODEL pack: data extensions only, applied to codeql/go-all.
 #

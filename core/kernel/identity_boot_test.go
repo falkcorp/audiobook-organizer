@@ -1,7 +1,5 @@
 // file: core/kernel/identity_boot_test.go
-// version: 0.1.0
 // guid: 5428afc5-7971-4d76-8c20-b603d1f551f1
-// last-edited: 2026-11-21
 
 package kernel
 

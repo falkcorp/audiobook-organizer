@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/accesslog.go
-// version: 1.0.2
 // guid: 0a02b49d-7162-47dd-a1e6-c0a0254b3766
-// last-edited: 2026-11-08
 
 package httpmw
 

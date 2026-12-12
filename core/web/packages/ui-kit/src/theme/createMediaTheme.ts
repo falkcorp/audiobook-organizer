@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/theme/createMediaTheme.ts
-// version: 0.1.0
 // guid: 8c1f4e72-0a3b-4d96-b5e8-2f7d9a6c1b04
-// last-edited: 2026-11-20
 
 import { createTheme, type Theme, type ThemeOptions } from '@mui/material/styles';
 import { MODE_ATTRIBUTE } from './boot';

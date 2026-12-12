@@ -1,7 +1,5 @@
 // file: internal/operations/registry/queued_merge.go
-// version: 1.4.2
 // guid: 342326a8-40f7-440f-b6a6-0f7f8255b6b6
-// last-edited: 2026-10-11
 
 package registry
 

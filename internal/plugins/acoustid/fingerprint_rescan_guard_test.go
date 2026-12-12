@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/fingerprint_rescan_guard_test.go
-// version: 1.0.1
 // guid: 91c3f5a8-2e64-4b07-a1d9-6f8e0b3c4725
-// last-edited: 2026-12-06
 
 package acoustid
 

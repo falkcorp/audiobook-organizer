@@ -1,7 +1,5 @@
 // file: internal/server/auto_organize_pipeline_test.go
-// version: 1.1.4
 // guid: 6c30f8a4-97b1-4de2-8f05-c4e2b16a73d9
-// last-edited: 2026-12-12
 
 package server
 

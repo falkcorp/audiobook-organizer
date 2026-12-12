@@ -1,7 +1,5 @@
 // file: internal/server/handlers/opsv3/view_user_text_test.go
-// version: 1.0.1
 // guid: 91c6e2a8-7f34-4d15-b0a9-5e83d1c7f246
-// last-edited: 2026-11-09
 
 package opsv3
 

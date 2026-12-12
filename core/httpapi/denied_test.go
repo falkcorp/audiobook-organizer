@@ -1,7 +1,5 @@
 // file: core/httpapi/denied_test.go
-// version: 0.1.0
 // guid: 6a2e9c14-8f3b-4d57-a0c6-3e1b7d95f248
-// last-edited: 2026-11-20
 
 package httpapi
 

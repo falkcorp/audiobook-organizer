@@ -1,7 +1,5 @@
 // file: internal/scanner/extract_info_from_path_policy_test.go
-// version: 1.0.0
 // guid: 69224863-2011-4701-864c-feaa3a9825e0
-// last-edited: 2026-09-01
 
 package scanner
 

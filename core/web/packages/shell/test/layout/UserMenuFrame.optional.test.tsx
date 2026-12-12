@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/UserMenuFrame.optional.test.tsx
-// version: 0.1.0
 // guid: 3b6d0f84-7a21-4c95-b8e3-1f5c9a2d7e40
-// last-edited: 2026-11-22
 
 // F9-03 prep: onSaveProfile and onChangePassword are optional; without one the
 // frame hides that menu entry (core's client has no such route yet).

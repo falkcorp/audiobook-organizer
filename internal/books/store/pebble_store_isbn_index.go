@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_isbn_index.go
-// version: 1.3.1
 // guid: 7a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-11-09
 
 // ISBN/ASIN secondary index for PebbleStore.
 //

@@ -1,7 +1,5 @@
 <!-- file: docs/security/audit-2026-05-03/reviews/sast-sca-auditor.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5b2e0c91-3d72-4b1a-8a2c-7f9d0a4e6c10 -->
-<!-- last-edited: 2026-05-03 -->
 
 # Independent Review — Security Audit 2026-05-03
 

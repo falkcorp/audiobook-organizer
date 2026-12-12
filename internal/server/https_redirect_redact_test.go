@@ -1,7 +1,5 @@
 // file: internal/server/https_redirect_redact_test.go
-// version: 1.3.0
 // guid: 493e9f52-1cdc-41c5-be6b-6a0d5ce98bc8
-// last-edited: 2026-10-22
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/layout/sidebarSelection.ts
-// version: 1.0.0
 // guid: 9d41f0b7-2ac6-4e83-b5d0-61e7c9a3f882
-// last-edited: 2026-08-08
 
 /**
  * Decides whether a Library sub-item should render as selected.

@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/cleanup_series_phase1_test.go
-// version: 1.2.0
 // guid: 7c4e1a90-3d52-4b18-8f6a-2ad9e5b71c34
-// last-edited: 2026-11-18
 
 package jobs
 

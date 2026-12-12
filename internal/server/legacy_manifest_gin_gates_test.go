@@ -1,7 +1,5 @@
 // file: internal/server/legacy_manifest_gin_gates_test.go
-// version: 0.1.0
 // guid: 5c3a8e1d-7b24-4f60-9d1e-3a6f8b2c4e97
-// last-edited: 2026-11-22
 
 package server
 

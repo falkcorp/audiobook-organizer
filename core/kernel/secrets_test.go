@@ -1,7 +1,5 @@
 // file: core/kernel/secrets_test.go
-// version: 1.0.5
 // guid: 3f0c9a52-6e1b-4d7a-8c25-b94e1f6a0d37
-// last-edited: 2026-11-19
 
 package kernel
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations_v2_current_item_user_data_test.go
-// version: 1.0.1
 // guid: b94e1d7a-2c63-4f80-9a15-d3e8c7f20b46
-// last-edited: 2026-11-09
 
 package handlers_test
 

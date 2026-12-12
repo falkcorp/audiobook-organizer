@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: scripts/check-interface-width.sh
-# version: 1.8.0
 # guid: 5f1c07a3-84be-4d29-9e60-3b7a2d5c81ef
-# last-edited: 2026-10-12
 #
 # Ratchet on the number of `interfacebloat` findings. See
 # .interface-width-baseline for why this counts rather than listing files.

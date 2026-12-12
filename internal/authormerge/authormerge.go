@@ -1,7 +1,5 @@
 // file: internal/authormerge/authormerge.go
-// version: 1.9.1
 // guid: 7d3e9a51-2c84-4b6f-a0e7-5f19c3d82b46
-// last-edited: 2026-11-19
 
 // Package authormerge is the journaled write path every author merge shares:
 // moving one book's credits off the merged author, and removing the merged author

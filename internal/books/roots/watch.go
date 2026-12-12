@@ -1,7 +1,5 @@
 // file: internal/books/roots/watch.go
-// version: 0.1.0
 // guid: e7b81390-45f1-466f-8a6d-5c2cb3434978
-// last-edited: 2026-11-20
 
 package roots
 

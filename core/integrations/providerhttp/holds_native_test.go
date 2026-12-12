@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/holds_native_test.go
-// version: 1.0.1
 // guid: 395d877e-920a-459f-a3ce-7f431beb191f
-// last-edited: 2026-12-12
 
 package providerhttp_test
 

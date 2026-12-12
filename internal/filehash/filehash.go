@@ -1,7 +1,5 @@
 // file: internal/filehash/filehash.go
-// version: 1.2.0
 // guid: 6b4c9e21-7f0a-4d63-9c18-2a5e8b7d0f41
-// last-edited: 2026-09-01
 
 // Package filehash owns the ONE hash algorithm that identifies an audio file
 // in this database.

@@ -1,5 +1,4 @@
 // file: internal/ai/metadata_scorer.go
-// version: 1.0.0
 // guid: 53eab597-169d-4fe7-aa46-a451cb89b1ea
 
 package ai

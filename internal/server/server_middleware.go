@@ -1,7 +1,5 @@
 // file: internal/server/server_middleware.go
-// version: 1.12.8
 // guid: 6a093405-441a-4c14-a9c5-46326ea767c1
-// last-edited: 2026-11-09
 
 package server
 

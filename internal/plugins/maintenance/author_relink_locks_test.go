@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/author_relink_locks_test.go
-// version: 1.2.2
 // guid: 0c4f8a36-b2d9-4e71-8a05-7d3e9b1f6c42
-// last-edited: 2026-12-07
 
 package maintenance
 

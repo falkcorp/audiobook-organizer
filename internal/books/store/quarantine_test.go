@@ -1,7 +1,5 @@
 // file: internal/books/store/quarantine_test.go
-// version: 1.1.3
 // guid: 17d03189-baf4-4f26-b01a-327526983a01
-// last-edited: 2026-11-09
 
 package store
 

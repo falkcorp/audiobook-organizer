@@ -1,7 +1,5 @@
 // file: internal/transcribe/workerfault.go
-// version: 1.3.0
 // guid: ba9416a6-0f06-432d-ba9c-534d5579ab16
-// last-edited: 2026-10-26
 
 package transcribe
 

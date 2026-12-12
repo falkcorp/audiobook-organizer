@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useDupesLabels.ts
-// version: 1.2.0
 // guid: 5b2d9e47-3c18-4f60-a7d5-0e9c4b1a8f32
-// last-edited: 2026-10-13
 //
 // Data layer for the Duplicates lane's Labels and Suspicious sub-views (the Gold
 // Labels page, moved into the lane). One hook, no rendering.

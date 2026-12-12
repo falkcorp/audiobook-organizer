@@ -1,7 +1,5 @@
 <!-- file: docs/consultancy/06-process-and-security.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4e1100f3-fcf8-47e2-86d7-d63f0dc1d80a -->
-<!-- last-edited: 2026-07-17 -->
 
 # Consultancy Evaluation — Process, Ops & Security (2026-07-02)
 

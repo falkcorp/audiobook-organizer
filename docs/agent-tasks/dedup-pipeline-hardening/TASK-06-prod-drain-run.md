@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-pipeline-hardening/TASK-06-prod-drain-run.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a2572138-6b24-4e2d-a8de-ef442ccc3c79 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-06 — Prod drain of the ~387k exact-candidate backlog: dry-run → AskUserQuestion → apply → verify (INIT-2 T6) [NOT AGENT WORK — human + coordinator]
 

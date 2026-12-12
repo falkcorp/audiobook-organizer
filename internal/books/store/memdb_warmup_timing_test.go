@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_warmup_timing_test.go
-// version: 1.0.2
 // guid: 8c4d1e73-5f26-4a90-b8e1-7d0a3c5f2b64
-// last-edited: 2026-11-09
 
 package store
 

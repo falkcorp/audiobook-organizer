@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/asin_match.go
-// version: 1.7.0
 // guid: 3f7c1b9e-58a2-4d0f-9e61-c2a4b8d07e15
-// last-edited: 2026-10-02
 
 package metafetch
 

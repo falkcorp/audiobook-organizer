@@ -1,7 +1,5 @@
 // file: internal/merge/combine_attach_failure_test.go
-// version: 1.0.3
 // guid: d540b8fe-78f6-4317-af34-77988b64e1b4
-// last-edited: 2026-11-09
 
 package merge
 

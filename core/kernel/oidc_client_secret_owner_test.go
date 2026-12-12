@@ -1,7 +1,5 @@
 // file: core/kernel/oidc_client_secret_owner_test.go
-// version: 1.0.0
 // guid: 6c1e4b97-2d85-4f03-a9b6-e7d0c3a15f48
-// last-edited: 2026-11-29
 
 package kernel
 

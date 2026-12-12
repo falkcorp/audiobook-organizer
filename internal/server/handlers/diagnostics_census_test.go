@@ -1,7 +1,5 @@
 // file: internal/server/handlers/diagnostics_census_test.go
-// version: 1.1.2
 // guid: 90aa916c-0432-4200-8e35-00b08069563b
-// last-edited: 2026-11-09
 
 package handlers
 

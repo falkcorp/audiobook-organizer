@@ -1,7 +1,5 @@
 // file: internal/server/handlers/review/abandon_test.go
-// version: 1.3.1
 // guid: a69f495d-437b-4cc8-be64-db0a76852163
-// last-edited: 2026-11-09
 
 package reviewhandler_test
 

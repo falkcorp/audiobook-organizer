@@ -1,7 +1,5 @@
 // file: internal/catalog/disambig.go
-// version: 1.1.0
 // guid: 9a1c6e38-2f4b-4d7a-8c05-6b3e1d9f2a87
-// last-edited: 2026-10-01
 
 package catalog
 
@@ -10,6 +8,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -135,10 +135,10 @@ func Decide(p metadata.CatalogProduct, name string, res Resolution) Decision {
 // language filter. An empty provider language is kept (the field is
 // sometimes missing); a different one is not.
 func LanguageMatches(productLang, want string) bool {
-	w := strings.ToLower(strings.TrimSpace(want))
+	w := langnorm.Code(want)
 	if w == "" {
 		return true
 	}
-	pl := strings.ToLower(strings.TrimSpace(productLang))
+	pl := langnorm.Code(productLang)
 	return pl == "" || pl == w
 }

@@ -1,7 +1,5 @@
 # file: scripts/whisper-supervisor.ps1
-# version: 4.0.0
 # guid: f2fb096e-b2fc-40e4-90d0-01c3501a6296
-# last-edited: 2026-11-17
 
 <#
 .SYNOPSIS

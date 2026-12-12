@@ -1,7 +1,5 @@
 // file: internal/server/fetch_intent_callers_test.go
-// version: 1.0.2
 // guid: ba95b95d-5a6d-4c26-bb9e-9f78520ebbc9
-// last-edited: 2026-11-17
 
 package server
 

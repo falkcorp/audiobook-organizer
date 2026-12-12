@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/undo_unowned_test.go
-// version: 1.0.0
 // guid: 3e7a91c4-6d02-4b58-9f13-a0c8d5e72b64
-// last-edited: 2026-11-29
 
 package appconfig
 

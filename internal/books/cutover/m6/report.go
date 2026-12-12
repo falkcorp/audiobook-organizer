@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/report.go
-// version: 1.0.1
 // guid: 0699342a-cff3-4c41-87a1-25c400aeba93
-// last-edited: 2026-11-19
 
 package m6
 

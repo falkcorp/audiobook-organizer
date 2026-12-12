@@ -1,7 +1,5 @@
 <!-- file: docs/operations/pending-prod-actions.md -->
-<!-- version: 1.4.1 -->
 <!-- guid: 84079e70-633b-4bf5-849a-7b6671f6de61 -->
-<!-- last-edited: 2026-12-06 -->
 
 # Pending Prod Actions — the run-on-prod queue
 

@@ -1,7 +1,5 @@
 // file: tools/fixerstores/typedload/load.go
-// version: 1.0.0
 // guid: 8c2e47d1-5b36-4a90-b1f8-0d7a3e9c6f52
-// last-edited: 2026-11-21
 
 // Package typedload is a copy of core/archtest/typedload, which is where its
 // doc comment lives, for this module: tools/fixerstores is a module of its own

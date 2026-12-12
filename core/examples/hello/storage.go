@@ -1,7 +1,5 @@
 // file: core/examples/hello/storage.go
-// version: 1.0.0
 // guid: e0be6b1e-382c-4ec6-8321-ac03847c4c5f
-// last-edited: 2026-11-07
 
 package hello
 

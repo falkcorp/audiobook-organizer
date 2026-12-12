@@ -1,7 +1,5 @@
 // file: core/internal/libfs/ops_unix.go
-// version: 1.5.0
 // guid: 7ec76d18-20c0-48f2-9a57-c01b4e75498f
-// last-edited: 2026-11-12
 
 //go:build unix
 

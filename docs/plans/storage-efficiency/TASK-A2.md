@@ -1,7 +1,5 @@
 <!-- file: docs/plans/storage-efficiency/TASK-A2.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: f3a0c6be-5f0f-4f00-b712-007dd0053997 -->
-<!-- last-edited: 2026-10-03 -->
 
 # TASK-A2: Key-family registry and `GET /diagnostics/db-census`
 

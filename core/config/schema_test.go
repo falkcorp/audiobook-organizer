@@ -1,7 +1,5 @@
 // file: core/config/schema_test.go
-// version: 1.0.0
 // guid: 98e8ff97-c46c-401e-9ff4-256bdd4ca770
-// last-edited: 2026-11-10
 
 package config_test
 
@@ -27,8 +25,8 @@ import (
 var update = flag.Bool("update", false, "rewrite the golden files under testdata/")
 
 // golden compares got with the body of testdata/name, or rewrites the body
-// under -update. The file opens with a "# " header block (file, version,
-// guid, last-edited: JSON holds no comments), which the comparison skips and
+// under -update. The file opens with a "# " header block (file and guid:
+// JSON holds no comments), which the comparison skips and
 // -update keeps.
 func golden(t *testing.T, name string, got []byte) {
 	t.Helper()

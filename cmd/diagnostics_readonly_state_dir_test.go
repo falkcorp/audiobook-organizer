@@ -1,7 +1,5 @@
 // file: cmd/diagnostics_readonly_state_dir_test.go
-// version: 1.0.0
 // guid: 2c1f6b0e-8a47-4d35-9e12-5b7d03c9a6f4
-// last-edited: 2026-11-29
 
 package cmd
 

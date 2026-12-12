@@ -1,7 +1,5 @@
 // file: core/tasks/resume.go
-// version: 1.0.0
 // guid: 5e169cfc-8547-4db3-a3af-c8f48bc13dd8
-// last-edited: 2026-11-10
 
 package tasks
 

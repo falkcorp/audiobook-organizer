@@ -1,7 +1,5 @@
 // file: internal/undo/title_relink.go
-// version: 1.0.1
 // guid: a5877267-eebe-4c7a-a27b-4e54da1cb6b7
-// last-edited: 2026-11-09
 
 package undo
 

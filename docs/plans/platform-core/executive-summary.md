@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/executive-summary.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 85a66690-09c6-401b-8020-a2ec1acc9b74 -->
-<!-- last-edited: 2026-11-17 -->
 
 # Platform core: executive summary
 

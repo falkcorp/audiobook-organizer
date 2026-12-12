@@ -1,7 +1,5 @@
 // file: core/ui/manifest_ts.go
-// version: 0.1.0
 // guid: 7a3d5f08-1e9c-4b62-8d4a-6c2b0e7f9a13
-// last-edited: 2026-11-20
 
 package ui
 

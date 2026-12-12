@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_bind_test.go
-// version: 1.0.1
 // guid: e33ae35e-b405-4f99-aeba-3cf8ac6c0168
-// last-edited: 2026-12-12
 
 package cutover
 
@@ -166,7 +164,7 @@ func TestHeadDefaultsFile(t *testing.T) {
 	if err := json.Unmarshal(data, &defaults); err != nil {
 		t.Fatalf("head_defaults.json: %v", err)
 	}
-	delete(defaults, "_header") // the file's version header, not a default
+	delete(defaults, "_header") // the file's header, not a default
 	if len(defaults) != 272 {
 		t.Fatalf("defaults = %d keys, recorded 272", len(defaults))
 	}

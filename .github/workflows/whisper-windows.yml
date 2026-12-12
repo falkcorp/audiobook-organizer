@@ -1,7 +1,5 @@
 # file: .github/workflows/whisper-windows.yml
-# version: 1.6.0
 # guid: c4d81f27-3a95-4b60-8e1d-7f2a95b3c610
-# last-edited: 2026-12-05
 
 # TRIAL, NOT REQUIRED. Runs the non-Mac Whisper worker's Python tests on a real
 # Windows runner (windows-latest) with a fake backend: the path-pipeline Windows

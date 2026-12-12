@@ -1,7 +1,5 @@
 // file: core/tasks/writer.go
-// version: 1.1.0
 // guid: 19b8f153-7be6-4fe6-970d-3ad665c17db8
-// last-edited: 2026-11-19
 
 package tasks
 

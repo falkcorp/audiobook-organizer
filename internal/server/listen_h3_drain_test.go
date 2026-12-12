@@ -1,7 +1,5 @@
 // file: internal/server/listen_h3_drain_test.go
-// version: 1.0.0
 // guid: 9035eadd-1293-4d5e-94cf-0bcb878e603c
-// last-edited: 2026-12-08
 
 //go:build !windows
 

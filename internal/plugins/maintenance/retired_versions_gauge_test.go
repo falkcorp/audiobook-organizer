@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_versions_gauge_test.go
-// version: 1.1.2
 // guid: 8b14c6e2-7d39-4a51-b0e8-2f65a9d13c47
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/kernel/offline_accounts.go
-// version: 1.0.0
 // guid: badf1c46-61fc-4f46-991b-6984ed75be07
-// last-edited: 2026-11-28
 
 package kernel
 

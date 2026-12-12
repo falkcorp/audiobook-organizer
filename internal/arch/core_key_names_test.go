@@ -1,7 +1,5 @@
 // file: internal/arch/core_key_names_test.go
-// version: 1.1.1
 // guid: abe6650e-8365-489d-8e43-6c768e14351c
-// last-edited: 2026-12-06
 
 package arch
 

@@ -1,7 +1,5 @@
 // file: internal/catalog/match_title.go
-// version: 1.1.1
 // guid: 91c4e7a3-6b08-4d52-b3f9-2a7d5e1c8046
-// last-edited: 2026-11-09
 
 package catalog
 

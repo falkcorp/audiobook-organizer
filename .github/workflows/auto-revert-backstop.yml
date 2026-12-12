@@ -1,7 +1,5 @@
 # file: .github/workflows/auto-revert-backstop.yml
-# version: 1.0.1
 # guid: e43efbad-f562-475b-9741-a921778a20c8
-# last-edited: 2026-08-22
 
 # Scheduled detect-only backstop for auto-revert.yml.
 #

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-05-repairs-list-renamed-and-grouped-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7d41c9e2-5b86-4f03-a1d7-92e8c3b60f54 -->
-<!-- last-edited: 2026-11-05 -->
 
 # The Repairs list now reads in plain words, in groups, and no longer offers jobs that cannot work
 

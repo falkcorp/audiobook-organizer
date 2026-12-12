@@ -1,7 +1,5 @@
 // file: cmd/config_check_secret_test.go
-// version: 0.1.0
 // guid: 8e4a1c72-5b9d-4306-a2f8-d1c7e3b95a04
-// last-edited: 2026-11-28
 
 package cmd
 

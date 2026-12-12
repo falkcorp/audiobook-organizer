@@ -1,7 +1,5 @@
 # file: internal/metabatch/testdata/nomatch_shapes.tsv
-# version: 1.1.0
 # guid: bc7cbda1-2230-4234-aad9-2c7dd4883dc8
-# last-edited: 2026-10-06
 # Made-up rows, one or a few per shape class of the 2026-10-05 no-match census (732 books). Titles, people and paths are invented.
 id	title	author	dur_min	asin	path
 r001	read by narrator	Book 2 (Unabridged) & Some & Example Saga	12		/srv/example-organizer/Some Example Saga, Book 2 (Unabridged)/001/001 - Some Example Saga, Book 2 (Unabridged) - read by narrator.mp3

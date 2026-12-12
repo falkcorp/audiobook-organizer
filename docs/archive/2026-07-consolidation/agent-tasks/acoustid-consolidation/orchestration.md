@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/acoustid-consolidation/orchestration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e858f312-c0d4-4e82-99f0-62f1991100a7 -->
-<!-- last-edited: 2026-07-05 -->
 
 # Orchestration — acoustid-consolidation workstream
 

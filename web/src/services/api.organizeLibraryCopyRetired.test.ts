@@ -1,7 +1,5 @@
 // file: web/src/services/api.organizeLibraryCopyRetired.test.ts
-// version: 1.1.1
 // guid: 5d2b8e41-7c36-4f09-b1a8-3e90c7d4a652
-// last-edited: 2026-11-18
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, organizeBook, previewOrganize } from './api';

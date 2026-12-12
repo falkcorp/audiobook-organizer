@@ -1,7 +1,5 @@
 // file: internal/operations/registry/external_write_hold_test.go
-// version: 1.0.1
 // guid: 9d4f1c62-3a85-4e07-b6d9-71c2e8a05f43
-// last-edited: 2026-11-18
 
 package registry_test
 

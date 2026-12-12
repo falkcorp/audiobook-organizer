@@ -1,7 +1,5 @@
 // file: core/config/statedir_test.go
-// version: 1.0.3
 // guid: 3c1e5b4a-8f0d-4d6e-9a2b-7e5c1f0a9d42
-// last-edited: 2026-11-10
 
 package config_test
 

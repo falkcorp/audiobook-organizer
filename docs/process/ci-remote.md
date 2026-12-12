@@ -1,7 +1,5 @@
 <!-- file: docs/process/ci-remote.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: 64ab6c3c-1ce6-48a4-8e4a-0c95ada9ab46 -->
-<!-- last-edited: 2026-10-17 -->
 
 # `make ci-remote`: local CI on a runner pool
 

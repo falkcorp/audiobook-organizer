@@ -1,7 +1,5 @@
 // file: internal/server/invite_accept_identity.go
-// version: 0.1.0
 // guid: 8e3c5a27-1f64-4d90-b2a8-6c70d419e3f5
-// last-edited: 2026-11-22
 
 package server
 

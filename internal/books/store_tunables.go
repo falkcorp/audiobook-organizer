@@ -1,7 +1,5 @@
 // file: internal/books/store_tunables.go
-// version: 0.1.0
 // guid: 4a9d2e63-8b17-4c5f-a0e2-7d6c1b3f9e48
-// last-edited: 2026-11-20
 
 package books
 

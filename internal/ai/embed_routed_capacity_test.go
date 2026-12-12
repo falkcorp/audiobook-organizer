@@ -1,7 +1,5 @@
 // file: internal/ai/embed_routed_capacity_test.go
-// version: 1.0.0
 // guid: 8b2d6f41-3c7e-4a9b-b5d0-2e9f71c4a6d8
-// last-edited: 2026-09-19
 
 package ai
 

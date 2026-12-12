@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/options.go
-// version: 1.3.0
 // guid: 4b3c95ad-7828-4971-b0b8-f48428f4b0e4
-// last-edited: 2026-11-11
 
 package providerhttp
 

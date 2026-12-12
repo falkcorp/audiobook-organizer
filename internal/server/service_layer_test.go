@@ -1,7 +1,5 @@
 // file: internal/server/service_layer_test.go
-// version: 1.13.5
 // guid: 8b9c0d1e-2f3a-4b5c-6d7e-8f9a0b1c2d3e
-// last-edited: 2026-12-12
 
 package server
 
@@ -461,8 +459,8 @@ func TestApplyOverrideToPayload(t *testing.T) {
 	t.Run("language", func(t *testing.T) {
 		payload := &AudiobookUpdate{Book: &database.Book{}}
 		applyOverrideToPayload(payload, "language", "en")
-		if payload.Language == nil || *payload.Language != "en" {
-			t.Errorf("expected 'en', got %v", payload.Language)
+		if payload.Language == nil || *payload.Language != "English" {
+			t.Errorf("expected 'English' (stored spelling, langnorm.Name), got %v", payload.Language)
 		}
 	})
 

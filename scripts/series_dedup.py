@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/series_dedup.py
-# version: 1.2.1
 # guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-# last-edited: 2026-10-20
 #
 # Series deduplication script for audiobook-organizer.
 # Fetches all series, analyzes duplicates, and applies fixes via the API.

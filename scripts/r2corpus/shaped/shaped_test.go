@@ -1,7 +1,5 @@
 // file: scripts/r2corpus/shaped/shaped_test.go
-// version: 1.1.0
 // guid: bb85c2f2-9e0b-4a55-8565-9d59d2d8125f
-// last-edited: 2026-12-07
 
 //go:build r2corpus_shaped
 

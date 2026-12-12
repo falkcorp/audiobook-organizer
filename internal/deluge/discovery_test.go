@@ -1,7 +1,5 @@
 // file: internal/deluge/discovery_test.go
-// version: 1.1.1
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567891
-// last-edited: 2026-10-12
 //
 // Tests for the four-tier discovery matching helpers in internal/deluge/discovery.go.
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-04-events-bus-catalog-backup-journal.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 927dc665-9438-462c-a5d9-a0e41b62bdb3 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F4-04 — The events bus (`Bus`, `Publish`/`On`, the topic catalog with permissions, drop policy) and `backup/journal`'s revocation-journal types, dark
 

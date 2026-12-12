@@ -1,7 +1,5 @@
 // file: main_exit_test.go
-// version: 0.1.0
 // guid: 5b0e7c3a-91d4-4f62-8a1e-c47d2f9b6e15
-// last-edited: 2026-11-21
 
 package main
 

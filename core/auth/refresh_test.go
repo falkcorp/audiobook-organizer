@@ -1,7 +1,5 @@
 // file: core/auth/refresh_test.go
-// version: 0.1.0
 // guid: 2a6f0c84-d1e3-4b97-8c5a-e94b17f3d260
-// last-edited: 2026-11-20
 
 package auth_test
 

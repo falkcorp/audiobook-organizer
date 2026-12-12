@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m5/step.go
-// version: 1.0.3
 // guid: 4e8b2d70-a1c5-4963-8f3e-7d0c9b5a2e16
-// last-edited: 2026-12-12
 
 // Package m5 is books' cutover step M5, Log (03 §3.8 row M5; 05-logging §5;
 // F5-15): HEAD's system log rows, syslog:<time>:<source>, into core's native

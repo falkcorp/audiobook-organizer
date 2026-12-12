@@ -1,7 +1,5 @@
 // file: core/auth/oidc/fixture_test.go
-// version: 1.2.0
 // guid: b1d75824-9a46-4e31-a57d-84cb5a5a7945
-// last-edited: 2026-11-19
 
 package oidc
 

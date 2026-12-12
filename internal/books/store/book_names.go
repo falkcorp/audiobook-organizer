@@ -1,7 +1,5 @@
 // file: internal/books/store/book_names.go
-// version: 1.0.1
 // guid: 996172b2-1c89-4a73-8197-648d60c62312
-// last-edited: 2026-11-09
 
 package store
 

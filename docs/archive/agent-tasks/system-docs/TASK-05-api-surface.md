@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/system-docs/TASK-05-api-surface.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e8596071-2738-4e6f-9407-25364750 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-05 — API surface doc
 

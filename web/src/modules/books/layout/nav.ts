@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/nav.ts
-// version: 0.1.0
 // guid: 7a3c5e91-2d68-4f04-9b1a-e8d0c6f2a753
-// last-edited: 2026-11-21
 
 // The audiobook sidebar entries: what Sidebar.tsx used to hold in its
 // librarySubItems and menuItems arrays, in the same order and with the same

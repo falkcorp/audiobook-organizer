@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/schedule/gates_test.go
-// version: 0.1.0
 // guid: 6045a436-322f-47e3-8878-6bd6250cb46e
-// last-edited: 2026-11-21
 
 package schedule_test
 

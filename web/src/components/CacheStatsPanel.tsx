@@ -1,5 +1,4 @@
 // file: web/src/components/CacheStatsPanel.tsx
-// version: 1.1.4
 // guid: b5c8d9ea-1f2g-3h4i-5j6k-7l8m9n0o1p2q
 
 import { useEffect, useState, useRef } from 'react';

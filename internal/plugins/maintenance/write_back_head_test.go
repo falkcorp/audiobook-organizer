@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/write_back_head_test.go
-// version: 1.0.0
 // guid: 8c76f110-7118-4908-a2ec-552fbe0aa9ed
-// last-edited: 2026-12-07
 
 package maintenance
 

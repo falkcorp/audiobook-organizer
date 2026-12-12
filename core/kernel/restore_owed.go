@@ -1,7 +1,5 @@
 // file: core/kernel/restore_owed.go
-// version: 0.2.0
 // guid: 7c3a9e15-d024-4b8f-a6e1-5f0b2d9c8a47
-// last-edited: 2026-11-29
 
 package kernel
 

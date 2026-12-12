@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/06-tasks-ops.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: e8be7cec-774d-40d4-97e2-1f4c7cbf5036 -->
-<!-- last-edited: 2026-11-17 -->
 
 # 06 - Task / job system (ops) inventory
 

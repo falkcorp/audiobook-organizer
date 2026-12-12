@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/version_twin_metadata_review2_test.go
-// version: 1.4.3
 // guid: d63428b5-a8b1-4678-86f0-28e71e7b90a9
-// last-edited: 2026-11-12
 
 package maintenance
 

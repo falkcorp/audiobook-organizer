@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-04-syncid-backfill.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0d6ee191-16c1-4100-8543-1f6fe9d92cb0 -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-04 — Idempotent sync-ID backfill over the existing library (ABS-SYNC-ID-4)
 

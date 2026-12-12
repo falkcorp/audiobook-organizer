@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/preview_behaviour_test.go
-// version: 1.1.0
 // guid: ed206294-a7e6-4b17-9d5e-56b475029ed8
-// last-edited: 2026-10-18
 
 package jobs
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_store_test.go
-// version: 1.5.2
 // guid: c9d0e1f2-a3b4-0010-3456-000000000010
-// last-edited: 2026-11-09
 
 // Package database — parity test suite for PebbleActivityStore.
 //

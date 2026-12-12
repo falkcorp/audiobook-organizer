@@ -1,7 +1,5 @@
 // file: internal/scanner/directory_book_bounds_test.go
-// version: 1.3.5
 // guid: 6b1d0f83-2c47-4a91-95ea-0d4b7e6c1a52
-// last-edited: 2026-12-12
 
 package scanner
 

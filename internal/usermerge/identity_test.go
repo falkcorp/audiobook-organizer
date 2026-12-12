@@ -1,7 +1,5 @@
 // file: internal/usermerge/identity_test.go
-// version: 0.1.0
 // guid: 6b1d8e47-3a92-4c05-9f7e-d20a5c4b8e19
-// last-edited: 2026-11-21
 
 package usermerge
 

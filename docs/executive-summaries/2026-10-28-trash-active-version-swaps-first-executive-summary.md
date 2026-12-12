@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-28-trash-active-version-swaps-first-executive-summary.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: c4e8a2d6-3f17-4b59-8d0a-9e1b6f7c2a35 -->
-<!-- last-edited: 2026-10-28 -->
 
 # Moving a book's current version to the trash no longer takes the book's audio with it
 

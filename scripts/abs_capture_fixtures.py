@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/abs_capture_fixtures.py
-# version: 1.1.1
 # guid: 2a9c6e04-8d71-4f36-b920-5e83c1740af6
-# last-edited: 2026-10-20
 """Capture golden API fixtures from the reference Audiobookshelf oracle.
 
 The published ABS API docs are stale, so the running server is the only

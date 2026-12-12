@@ -1,7 +1,5 @@
 // file: internal/server/middleware/cfaccess_verified_test.go
-// version: 1.0.2
 // guid: 0123b67f-04fc-421e-8413-4d4f53b5ece8
-// last-edited: 2026-11-11
 
 package middleware
 

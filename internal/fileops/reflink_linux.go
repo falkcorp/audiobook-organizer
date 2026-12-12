@@ -1,7 +1,5 @@
 // file: internal/fileops/reflink_linux.go
-// version: 1.2.0
 // guid: decc2c9f-e678-427f-ab6c-3eff213b2ba8
-// last-edited: 2026-09-01
 
 //go:build linux
 

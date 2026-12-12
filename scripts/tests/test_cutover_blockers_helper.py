@@ -1,7 +1,5 @@
 # file: scripts/tests/test_cutover_blockers_helper.py
-# version: 0.1.0
 # guid: 3f7b0c4e-8a52-4d1e-9c60-5b2e7a41d9f3
-# last-edited: 2026-11-22
 
 """Tests for the cutover-blockers ops of deploy/rollback-helpers/rollback_helper.py
 (F8-04 Path B): cutover-blockers-list and cutover-blockers-apply.

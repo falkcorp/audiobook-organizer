@@ -1,7 +1,5 @@
 // file: core/backup/hardening_test.go
-// version: 1.0.0
 // guid: 2f6b8c14-9d37-4a05-b1e2-7c3a05d8e946
-// last-edited: 2026-11-12
 
 package backup_test
 

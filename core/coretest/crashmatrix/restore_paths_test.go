@@ -1,7 +1,5 @@
 // file: core/coretest/crashmatrix/restore_paths_test.go
-// version: 0.2.0
 // guid: 4f7d2a9e-6b13-4c85-a0d7-3e91c58b2f64
-// last-edited: 2026-11-21
 
 package crashmatrix
 

@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/rowState.ts
-// version: 1.10.0
 // guid: 4d17c69b-0e83-4a25-91f6-7b2c8a034e51
-// last-edited: 2026-11-17
 //
 // Row-state derivations and formatting, lifted verbatim from
 // MetadataReviewDialog so CompareSpine can reuse them rather than reimplement

@@ -1,7 +1,5 @@
 // file: core/backup/internal_test.go
-// version: 1.0.1
 // guid: 8d3e5b17-6a02-4f9c-b1d4-0e7a9c2f5b36
-// last-edited: 2026-11-12
 
 package backup
 

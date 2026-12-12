@@ -1,7 +1,5 @@
 // file: internal/books/adapters/whisper/registry_test.go
-// version: 0.1.0
 // guid: 5f1e2b6e-0c7e-4f6a-9a59-2f8a0a6f9d11
-// last-edited: 2026-11-21
 
 package whisper
 

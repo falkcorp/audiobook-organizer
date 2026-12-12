@@ -1,7 +1,5 @@
 // file: internal/metafetch/cache_stale_test.go
-// version: 1.0.2
 // guid: c4a81e27-96d3-4b05-8f7a-3e5d0b2c9a16
-// last-edited: 2026-11-09
 
 package metafetch
 

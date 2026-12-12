@@ -1,7 +1,5 @@
 // file: internal/scanner/directory_book_held_files_test.go
-// version: 1.0.0
 // guid: 5e2a9c07-3b18-4d64-8f91-a7c0d3e6b215
-// last-edited: 2026-12-03
 
 package scanner
 

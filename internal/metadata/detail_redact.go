@@ -1,7 +1,5 @@
 // file: internal/metadata/detail_redact.go
-// version: 1.1.1
 // guid: dbc8ca7a-f131-48c1-91b6-ca76eb082dde
-// last-edited: 2026-10-30
 
 package metadata
 

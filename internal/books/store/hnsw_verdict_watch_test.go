@@ -1,7 +1,5 @@
 // file: internal/books/store/hnsw_verdict_watch_test.go
-// version: 1.0.3
 // guid: 5f0c0b8e-6a0f-4a43-9d7e-2b8c1f4e9a61
-// last-edited: 2026-11-18
 
 package store
 

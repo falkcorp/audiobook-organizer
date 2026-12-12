@@ -1,7 +1,5 @@
 // file: core/kernel/core_sections.go
-// version: 1.3.0
 // guid: 4514c014-7c87-4abb-836c-8bd6c5fa7b0b
-// last-edited: 2026-11-18
 
 package kernel
 
@@ -12,8 +10,10 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/logjournal"
+	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/tasks"
@@ -78,6 +78,11 @@ func coreSections() []any { return coreSectionsWith(CoreDefaults{}) }
 type CoreDefaults struct {
 	HTTPListen         string
 	HTTPClientIPHeader string
+	// IndexMaxTermSearchers is core.index.max_term_searchers' default (core:
+	// bleveindex.DefaultMaxTermSearchers, 1024). An app whose users' wildcard
+	// and prefix queries expand past core's cap names its own (05-storage
+	// §5S.3.8 "Analysis, weighting and wildcards").
+	IndexMaxTermSearchers int
 }
 
 // coreSectionsWith is coreSections with d applied to the sections it names.
@@ -242,8 +247,8 @@ func coreSectionsWith(d CoreDefaults) []any {
 
 		// 05-library §5L.7 (also the one declaration of core.library.mappings, 05-download §7)
 		config.Define("core.library", librarySettings{
-			Roots:          []json.RawMessage{},
-			Mappings:       []json.RawMessage{},
+			Roots:          []library.RootSpec{},
+			Mappings:       []library.Mapping{},
 			ProtectedPaths: []string{},
 			Transfer:       libraryTransfer{Workers: 4},
 			Hash: libraryHash{
@@ -371,7 +376,8 @@ func coreSectionsWith(d CoreDefaults) []any {
 			Schedules: storageSchedules{Compact: scheduleWindow(tasks.NightlyWindow().Name)},
 		}),
 		config.Define("core.index", indexSettings{
-			Reconcile: indexReconcile{Workers: runtime.NumCPU(), Interval: dur(5 * time.Second)},
+			Reconcile:        indexReconcile{Workers: runtime.NumCPU(), Interval: dur(5 * time.Second)},
+			MaxTermSearchers: cmp.Or(d.IndexMaxTermSearchers, bleveindex.DefaultMaxTermSearchers),
 		}),
 
 		// 05-tasks §5T.10
@@ -762,19 +768,21 @@ type httpOpenAPI struct {
 
 // ---- core.library (05-library §5L.7) ----
 
-// librarySettings carries the DB-backed lists as raw JSON because their
-// element types (root specs and path mappings, 05-library §5L.3) are not
-// declared in core/library yet.
+// librarySettings is core.library. Roots and Mappings are the DB-backed lists
+// of library's own element types (05-library §5L.3.1, §5L.7): their JSON form
+// is the stored one, and library's Reload reads them back through
+// librarySource. Validate refuses an entry library could never register before
+// it is saved.
 type librarySettings struct {
-	Roots          []json.RawMessage `json:"roots" protect:"admin"`
-	Mappings       []json.RawMessage `json:"mappings" protect:"interactive"`
-	ProtectedPaths []string          `json:"protected_paths" protect:"admin"` // absolute paths
-	Transfer       libraryTransfer   `json:"transfer"`
-	Hash           libraryHash       `json:"hash"`
-	Watch          libraryWatch      `json:"watch"`
-	FreeSpace      libraryFreeSpace  `json:"free_space"`
-	Quarantine     libraryQuarantine `json:"quarantine"`
-	Schedules      librarySchedules  `json:"schedules"`
+	Roots          []library.RootSpec `json:"roots" protect:"admin"`
+	Mappings       []library.Mapping  `json:"mappings" protect:"interactive"`
+	ProtectedPaths []string           `json:"protected_paths" protect:"admin"` // absolute paths
+	Transfer       libraryTransfer    `json:"transfer"`
+	Hash           libraryHash        `json:"hash"`
+	Watch          libraryWatch       `json:"watch"`
+	FreeSpace      libraryFreeSpace   `json:"free_space"`
+	Quarantine     libraryQuarantine  `json:"quarantine"`
+	Schedules      librarySchedules   `json:"schedules"`
 }
 
 // librarySchedules is core.library.schedules (05-library §5L.7).
@@ -989,6 +997,12 @@ type storageSwap struct {
 
 type indexSettings struct {
 	Reconcile indexReconcile `json:"reconcile"`
+	// MaxTermSearchers is the most leaf term searchers one search, count or
+	// facet call may create (bleve's cap, bleveindex.Options.MaxTermSearchers):
+	// past it the call fails with index.ErrTooBroad instead of running. A
+	// wildcard or prefix that matches N distinct terms creates N. The engine
+	// reads it when it is built, so a change applies at the next start.
+	MaxTermSearchers int `json:"max_term_searchers" reload:"restart" protect:"operator"`
 }
 
 type indexReconcile struct {

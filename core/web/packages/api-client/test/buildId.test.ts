@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/test/buildId.test.ts
-// version: 1.0.0
 // guid: 19feb72c-7b17-417f-b2b4-c112eee95244
-// last-edited: 2026-11-08
 
 // The stale-build rule of 07 §7.5.2, with buildId and shell passed by the caller,
 // never read from a define (FE6-1, FE6-8). The detections live in module state, so

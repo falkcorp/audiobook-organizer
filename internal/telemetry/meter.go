@@ -1,7 +1,5 @@
 // file: internal/telemetry/meter.go
-// version: 1.0.3
 // guid: 3e198161-ea71-41ea-aec3-4900357db30b
-// last-edited: 2026-11-08
 
 package telemetry
 

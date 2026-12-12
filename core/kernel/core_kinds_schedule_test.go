@@ -1,7 +1,5 @@
 // file: core/kernel/core_kinds_schedule_test.go
-// version: 1.0.1
 // guid: b2f06d97-3c41-4a58-8e7d-61a9c0f3e254
-// last-edited: 2026-11-18
 
 package kernel
 

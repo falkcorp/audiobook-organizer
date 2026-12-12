@@ -1,7 +1,5 @@
 // file: internal/decisions/reasons.go
-// version: 1.2.0
 // guid: c2a65f18-d907-4e34-8b7a-3f10e6d95a82
-// last-edited: 2026-11-18
 
 package decisions
 

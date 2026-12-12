@@ -1,7 +1,5 @@
 // file: core/tasks/result_limit_test.go
-// version: 0.1.0
 // guid: d3a6f2b8-5e71-4c09-a842-17b9c0e4d653
-// last-edited: 2026-11-28
 
 package tasks_test
 

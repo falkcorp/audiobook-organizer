@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/ai_journal_prune_head_test.go
-// version: 1.0.0
 // guid: b295b5da-ad0c-492f-9c7b-43f79b13731b
-// last-edited: 2026-12-07
 
 package maintenance
 

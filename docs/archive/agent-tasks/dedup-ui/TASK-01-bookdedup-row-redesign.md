@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-ui/TASK-01-bookdedup-row-redesign.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 2c3d4e5f-0516-4243-9e85-103142539405 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-01 — BookDedup row redesign (CONS-4)
 

@@ -1,7 +1,5 @@
 // file: web/src/pages/Settings.secrets.test.tsx
-// version: 1.3.0
 // guid: 7b1d9e45-3c82-4a60-8f17-d4e0a6c2b593
-// last-edited: 2026-11-19
 //
 // The Settings page over the key-shaped /config: a secret is shown as a status,
 // never a value or a mask, is stored by typing and cleared with Clear, and a

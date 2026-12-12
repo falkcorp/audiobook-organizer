@@ -1,7 +1,5 @@
 // file: internal/applygate/owner_review_test.go
-// version: 1.1.0
 // guid: 6d2f9b41-0e73-4c58-a9b6-3f1e7c8d2a05
-// last-edited: 2026-09-13
 
 package applygate
 

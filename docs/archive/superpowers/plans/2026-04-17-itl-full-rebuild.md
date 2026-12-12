@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/plans/2026-04-17-itl-full-rebuild.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 963fcd5f-21fb-4f94-9ca3-573e89d49266 -->
-<!-- last-edited: 2026-04-16 -->
 
 # 7.9: Full iTunes Library Regenerate/Rebuild — Implementation Plan
 

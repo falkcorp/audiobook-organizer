@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/AIDiagnosticsWidget.tsx
-// version: 0.1.0
 // guid: ad6c7bb2-4c5d-4a45-8a4c-3646ca0ecceb
-// last-edited: 2026-11-21
 
 // Books diagnostics widget (07 §7.11, "AI-dedup diagnostics"): the export and AI suggestion flow of the old Diagnostics page (F9-04 slice 3).
 

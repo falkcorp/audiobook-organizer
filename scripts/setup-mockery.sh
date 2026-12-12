@@ -1,8 +1,6 @@
 #!/bin/bash
 # file: scripts/setup-mockery.sh
-# version: 1.6.1
 # guid: c3d4e5f6-a7b8-9012-cdef-345678901abc
-# last-edited: 2026-11-09
 
 # Setup script for integrating mockery v3 into the project.
 #

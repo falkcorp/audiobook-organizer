@@ -1,7 +1,5 @@
 // file: internal/books/resources_test.go
-// version: 1.0.2
 // guid: 5c9a2d3e-81b4-4f07-b6a1-3e7d0c42f958
-// last-edited: 2026-12-07
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/books/cutover/reach_roles_test.go
-// version: 1.0.0
 // guid: 7e1c9a3d-5b84-4f62-a0d7-3c8e2b6f9145
-// last-edited: 2026-11-15
 
 package cutover
 

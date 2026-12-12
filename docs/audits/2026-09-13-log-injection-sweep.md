@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-09-13-log-injection-sweep.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7e2c91d4-3b6a-4f08-9a5e-d14b8c7f2e60 -->
-<!-- last-edited: 2026-09-13 -->
 
 # go/log-injection sweep (2026-09-13)
 

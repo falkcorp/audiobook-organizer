@@ -1,7 +1,5 @@
 // file: internal/merge/provisional_guard_test.go
-// version: 1.4.1
 // guid: 51f8f6c7-7a87-45e9-b9fa-cecc30246566
-// last-edited: 2026-11-09
 
 package merge
 

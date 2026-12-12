@@ -1,6 +1,4 @@
 // file: internal/activity/register.go
-// version: 2.0.2
-// last-edited: 2026-11-09
 // guid: c4d5e6f7-a8b9-0009-2345-000000000009
 
 // Package activity — service registry wiring for the activity log.

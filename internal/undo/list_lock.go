@@ -1,7 +1,5 @@
 // file: internal/undo/list_lock.go
-// version: 1.0.0
 // guid: 5c1e7a94-3b60-4d2f-9a85-e0f4b7c23d16
-// last-edited: 2026-10-22
 
 package undo
 

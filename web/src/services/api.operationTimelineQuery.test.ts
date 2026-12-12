@@ -1,7 +1,5 @@
 // file: web/src/services/api.operationTimelineQuery.test.ts
-// version: 2.0.0
 // guid: 6b1f9d34-2c85-4a70-9e18-5d0a7c3f2b64
-// last-edited: 2026-12-06
 //
 // getOperationTimeline builds a URL on core's task timeline
 // (GET /api/core/v1/tasks/timeline). These tests assert on THAT URL.

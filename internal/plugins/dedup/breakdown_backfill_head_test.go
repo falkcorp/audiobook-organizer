@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/breakdown_backfill_head_test.go
-// version: 1.0.0
 // guid: 6a33d638-7c78-430b-a930-34a0a2d5aa9f
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.breakdown-backfill.
 //

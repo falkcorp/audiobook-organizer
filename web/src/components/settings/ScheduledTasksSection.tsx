@@ -1,7 +1,5 @@
 // file: web/src/components/settings/ScheduledTasksSection.tsx
-// version: 1.0.2
 // guid: e5f6a7b8-c9d0-1234-efab-345678901234
-// last-edited: 2026-08-19
 
 import { Box, Typography, TextField, FormControlLabel, Switch, Grid, Paper } from '@mui/material';
 import * as api from '../../services/api';

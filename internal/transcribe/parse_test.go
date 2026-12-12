@@ -1,7 +1,5 @@
 // file: internal/transcribe/parse_test.go
-// version: 1.0.0
 // guid: 4f8b1d6a-9c20-4e51-bb73-1a2c3d4e5f60
-// last-edited: 2026-06-28
 
 package transcribe
 

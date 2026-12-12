@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/library_state_repair.go
-// version: 1.4.3
 // guid: 7c41d9e2-8b06-4f53-9a17-2e5d0b3c68af
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/cleanup_backup_retention_test.go
-// version: 1.2.1
 // guid: 3b8d6e41-0c97-4a52-b1f6-92e7a5c04d18
-// last-edited: 2026-10-20
 
 package maintenance
 

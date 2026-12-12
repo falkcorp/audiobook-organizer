@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-16-fingerprint-coverage-campaign.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f1cb71e9-055b-41d2-a39e-6988aadcf285 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-16 — Fingerprint-coverage KPI in cached library stats (consultancy NEWF-1, scope corrected)
 

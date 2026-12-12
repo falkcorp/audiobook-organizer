@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/reconcile_fixer_test.go
-// version: 2.13.3
 // guid: 8f0c7a5e-2b3d-4c61-9e47-a1d5b6c3f902
-// last-edited: 2026-12-07
 
 package maintenance
 

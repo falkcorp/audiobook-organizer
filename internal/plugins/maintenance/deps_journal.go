@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps_journal.go
-// version: 0.1.0
 // guid: 7d2b9c46-1e5a-4f83-a6d0-3b8e5c1f9a27
-// last-edited: 2026-11-20
 
 package maintenance
 

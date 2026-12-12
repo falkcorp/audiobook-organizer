@@ -1,7 +1,5 @@
 // file: internal/fingerprint/window_similarity_test.go
-// version: 1.1.0
 // guid: c4b8f8ce-efbc-42c4-bb0a-87ade27a87f5
-// last-edited: 2026-09-19
 
 package fingerprint
 

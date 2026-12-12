@@ -1,7 +1,5 @@
 // file: internal/sweep/sweeper_test.go
-// version: 1.5.1
 // guid: b2c3d4e5-f6a7-8910-abcd-ef2345678902
-// last-edited: 2026-11-09
 
 package sweep
 

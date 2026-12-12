@@ -1,7 +1,5 @@
 // file: internal/reconcile/itunes_heal_acoustid_score_test.go
-// version: 1.0.1
 // guid: 5b9e2c07-3f14-4a86-8d71-c0a4f6e2b153
-// last-edited: 2026-11-09
 
 package reconcile
 

@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/keepDecision.ts
-// version: 1.0.0
 // guid: 8f2a6d10-4b73-4c58-9e14-7a0c3b5d29e6
-// last-edited: 2026-08-20
 //
 // Which side of a duplicate pair should survive a merge.
 //

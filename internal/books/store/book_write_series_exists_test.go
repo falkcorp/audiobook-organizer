@@ -1,7 +1,5 @@
 // file: internal/books/store/book_write_series_exists_test.go
-// version: 1.0.2
 // guid: 5c0e8a14-6b27-4d93-a1f8-3e9d27b40c61
-// last-edited: 2026-11-18
 
 package store
 

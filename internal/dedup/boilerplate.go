@@ -1,7 +1,5 @@
 // file: internal/dedup/boilerplate.go
-// version: 1.1.1
 // guid: 2349d60e-e5e8-4c03-b3a7-0123a0b0bf36
-// last-edited: 2026-09-02
 
 package dedup
 

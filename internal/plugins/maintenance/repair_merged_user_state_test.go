@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repair_merged_user_state_test.go
-// version: 1.0.2
 // guid: 4b8e1d63-7a2f-4c95-8e0d-6f3a9c1b2e57
-// last-edited: 2026-11-09
 
 package maintenance
 

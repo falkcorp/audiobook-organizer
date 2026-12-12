@@ -1,7 +1,5 @@
 // file: internal/server/middleware/absauth_nonidentity_test.go
-// version: 1.0.1
 // guid: 8d3f07c5-1b96-4e2a-a740-6f5c93b1e082
-// last-edited: 2026-11-11
 
 package middleware
 

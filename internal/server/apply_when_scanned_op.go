@@ -1,7 +1,5 @@
 // file: internal/server/apply_when_scanned_op.go
-// version: 1.11.1
 // guid: 4c1f7e2a-9b3d-4e85-a6f0-2d8c5b71e934
-// last-edited: 2026-12-07
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/auth/refresh_forgery_test.go
-// version: 0.1.0
 // guid: 8b3e5f21-7a49-4c06-9d12-e0c4a6b81f73
-// last-edited: 2026-11-21
 
 package auth_test
 

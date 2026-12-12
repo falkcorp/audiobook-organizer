@@ -1,7 +1,5 @@
 // file: internal/books/store/book_scan_fault_test.go
-// version: 1.1.4
 // guid: 5d1f7c2e-8a4b-4e3f-9c6d-2b7a1e0f4d93
-// last-edited: 2026-11-09
 
 package store
 

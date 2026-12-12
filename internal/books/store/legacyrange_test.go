@@ -1,7 +1,5 @@
 // file: internal/books/store/legacyrange_test.go
-// version: 1.1.1
 // guid: 7a1e9c34-5b2d-4f68-8c07-e4d3b6a9f512
-// last-edited: 2026-11-09
 
 package store
 

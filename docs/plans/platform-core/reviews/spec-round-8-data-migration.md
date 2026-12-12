@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-8-data-migration.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 954d86ce-ad50-49ad-ab04-d86bac5bc2ef -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 8: DATA, STORAGE AND MIGRATION (`DATA8-*`)
 

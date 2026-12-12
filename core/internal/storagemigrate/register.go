@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/register.go
-// version: 1.0.1
 // guid: 93cd8036-cbc4-4094-9d3f-c84bc051d065
-// last-edited: 2026-12-12
 
 package storagemigrate
 

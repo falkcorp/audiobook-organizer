@@ -1,7 +1,5 @@
 // file: internal/fingerprint/workerclient/mount_linux.go
-// version: 1.0.0
 // guid: e0b3deb7-7631-48af-b055-e8c2d2e68dce
-// last-edited: 2026-09-19
 
 //go:build linux
 

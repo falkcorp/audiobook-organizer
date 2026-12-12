@@ -1,7 +1,5 @@
 // file: internal/metafetch/no_match_apply_test.go
-// version: 1.1.3
 // guid: 5b0e7c3a-91d4-4f62-8a1e-3c7d2f90b6a4
-// last-edited: 2026-11-17
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/clock.test.ts
-// version: 0.1.0
 // guid: 8b2e4c97-1d35-4f60-a7c8-3e90b5d6a124
-// last-edited: 2026-11-20
 
 import { describe, expect, it } from 'vitest';
 

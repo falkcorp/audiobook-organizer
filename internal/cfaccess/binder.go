@@ -1,7 +1,5 @@
 // file: internal/cfaccess/binder.go
-// version: 1.8.3
 // guid: 8d1a4f92-3c07-4b56-9e28-6a0b5c2e7d41
-// last-edited: 2026-12-12
 
 package cfaccess
 

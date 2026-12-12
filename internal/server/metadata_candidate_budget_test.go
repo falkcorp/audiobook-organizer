@@ -1,7 +1,5 @@
 // file: internal/server/metadata_candidate_budget_test.go
-// version: 1.3.1
 // guid: 9d4b2e61-7a3c-4f18-b5e0-6c2a8f1d3e94
-// last-edited: 2026-12-12
 
 package server
 

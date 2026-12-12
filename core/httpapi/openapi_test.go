@@ -1,7 +1,5 @@
 // file: core/httpapi/openapi_test.go
-// version: 1.0.0
 // guid: 62fd4119-7a30-4f91-9d79-ec8d3d43bc9c
-// last-edited: 2026-11-07
 
 package httpapi
 

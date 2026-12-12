@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/shortcuts.test.tsx
-// version: 0.1.0
 // guid: 9f2b6d03-4c81-4e57-a0d9-6b3e8f1c7a42
-// last-edited: 2026-11-20
 
 // 07 §7.18 (FE8-5): "g s" goes to /settings, a module nav entry's goKey goes
 // to its page, a second entry with a used key is dropped with a warning, and

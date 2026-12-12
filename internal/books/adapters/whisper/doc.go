@@ -1,7 +1,5 @@
 // file: internal/books/adapters/whisper/doc.go
-// version: 0.1.0
 // guid: b396f9d7-80d1-49f9-a146-e595648b072d
-// last-edited: 2026-11-21
 
 // Package whisper holds books' two transcription adapters of core's ai kind
 // (F7-09 slice T4, 05-ai section 3 "App-side adapters registered by books").

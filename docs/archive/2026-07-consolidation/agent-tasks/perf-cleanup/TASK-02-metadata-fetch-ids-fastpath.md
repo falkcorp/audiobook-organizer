@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/perf-cleanup/TASK-02-metadata-fetch-ids-fastpath.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f71250f9-24eb-489a-b375-cb7f71734d13 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-02 — Per-book GetAuthorByID fast path when len(bookIDs)<100 (MAYDEPLOY-H5)
 

@@ -1,7 +1,5 @@
 // file: core/auth/service_test.go
-// version: 1.2.1
 // guid: 298429ba-81c3-4473-ac04-17d50cc5f897
-// last-edited: 2026-11-19
 
 package auth_test
 

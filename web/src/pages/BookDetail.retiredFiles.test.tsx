@@ -1,7 +1,5 @@
 // file: web/src/pages/BookDetail.retiredFiles.test.tsx
-// version: 1.0.1
 // guid: 0b7a3c58-d412-4f69-91e5-3a8c6d20f7b4
-// last-edited: 2026-11-07
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

@@ -1,7 +1,5 @@
 // file: internal/reconcile/reconcile.go
-// version: 1.30.0
 // guid: c3d4e5f6-a7b8-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-11-19
 
 package reconcile
 
@@ -26,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -718,8 +717,8 @@ func FindUntrackedFiles(ctx context.Context, store Store, knownPaths map[string]
 	var dirs []string
 
 	// Priority 1: Library root (our organized folder — always preferred)
-	if config.AppConfig.RootDir != "" {
-		dirs = append(dirs, config.AppConfig.RootDir)
+	if libroot.Dir() != "" {
+		dirs = append(dirs, libroot.Dir())
 	}
 
 	// Priority 2: Import paths
@@ -1405,7 +1404,7 @@ func FindBrokenSegmentBooks(store VersionGroupStore, dryRun bool) (*BrokenSegmen
 	//   - Counters are atomic and assigned once at the end.
 	// Snapshot the root once: the workers below read it, and must not read
 	// the global config after a test (or a settings write) replaces it.
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 	entries := make([]*BrokenSegmentEntry, len(allBooks))
 	var booksChecked, brokenBooks, markedForReview int64
 	var g errgroup.Group

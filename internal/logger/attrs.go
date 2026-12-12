@@ -1,7 +1,5 @@
 // file: internal/logger/attrs.go
-// version: 1.0.0
 // guid: e9fb0153-216e-47b0-84b2-0adaaffc56ec
-// last-edited: 2026-09-12
 
 package logger
 

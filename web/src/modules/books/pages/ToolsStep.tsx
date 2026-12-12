@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/ToolsStep.tsx
-// version: 0.1.0
 // guid: c8444575-b82c-4ec2-8667-04e0ce26195b
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: books' first-run setup step "Tools" (07 §7.11 SetupContribution.steps), moved verbatim from the WelcomeWizard.
 

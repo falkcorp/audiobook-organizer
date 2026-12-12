@@ -1,7 +1,5 @@
 // file: internal/server/server_lifecycle_abssession_test.go
-// version: 1.1.0
 // guid: 753d5dbe-11ab-44b4-b8a7-65a78b8a9f27
-// last-edited: 2026-10-19
 
 package server
 

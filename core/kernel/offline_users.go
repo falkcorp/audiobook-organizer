@@ -1,7 +1,5 @@
 // file: core/kernel/offline_users.go
-// version: 0.1.0
 // guid: 8e2f6a14-b3d9-4c70-a5e1-6d0c9f47b283
-// last-edited: 2026-11-21
 
 package kernel
 

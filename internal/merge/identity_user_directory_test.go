@@ -1,7 +1,5 @@
 // file: internal/merge/identity_user_directory_test.go
-// version: 1.0.0
 // guid: 29fa4f36-b8cf-44f3-b9b0-0a90ac84b571
-// last-edited: 2026-11-28
 
 package merge
 

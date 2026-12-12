@@ -1,5 +1,4 @@
 // file: internal/server/metadata_system_tags_test.go
-// version: 1.0.0
 // guid: 8e9f0a1b-2c3d-4e5f-6a7b-8c9d0e1f2a3b
 
 package server

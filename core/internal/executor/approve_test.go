@@ -1,7 +1,5 @@
 // file: core/internal/executor/approve_test.go
-// version: 1.3.2
 // guid: a500492e-f488-4dcd-aaeb-3ffe778b43c1
-// last-edited: 2026-12-07
 
 package executor
 

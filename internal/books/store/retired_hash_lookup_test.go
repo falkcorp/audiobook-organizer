@@ -1,7 +1,5 @@
 // file: internal/books/store/retired_hash_lookup_test.go
-// version: 1.0.1
 // guid: 6a3d9f12-7c48-4e05-b1a9-3d58e0c47b61
-// last-edited: 2026-11-09
 
 package store
 

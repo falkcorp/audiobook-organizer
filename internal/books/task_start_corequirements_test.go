@@ -1,7 +1,5 @@
 // file: internal/books/task_start_corequirements_test.go
-// version: 1.1.2
 // guid: 8f4a2c61-3b7e-4d19-a5c8-2e6f0d9b7a34
-// last-edited: 2026-12-07
 
 package books
 

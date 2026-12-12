@@ -1,7 +1,5 @@
 // file: core/httpapi/legacy_signedin_test.go
-// version: 1.0.0
 // guid: 3c8e1f52-9b6d-4a07-8d2e-5f41a7c9b0e3
-// last-edited: 2026-11-27
 
 package httpapi
 

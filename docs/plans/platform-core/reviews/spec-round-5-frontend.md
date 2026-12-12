@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-5-frontend.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 07b88c4d-bf1c-4f49-87a2-9d50ed9dda3f -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 5: FRONTEND SHELL lens (ID prefix FE5)
 

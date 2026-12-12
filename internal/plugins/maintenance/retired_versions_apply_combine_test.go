@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_versions_apply_combine_test.go
-// version: 1.0.2
 // guid: ecf4b780-bffc-475e-b1db-93a3bebb717b
-// last-edited: 2026-12-07
 
 package maintenance
 

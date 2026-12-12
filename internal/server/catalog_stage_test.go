@@ -1,7 +1,5 @@
 // file: internal/server/catalog_stage_test.go
-// version: 1.3.3
 // guid: e9c34a70-5b18-4d2f-86a1-3d0f7b92c584
-// last-edited: 2026-12-12
 
 package server
 

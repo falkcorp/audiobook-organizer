@@ -1,7 +1,5 @@
 // file: internal/scanner/dirty_scope.go
-// version: 1.1.0
 // guid: 5d0e7b1c-2a43-4c8f-9b6e-7f13a8c2d490
-// last-edited: 2026-12-03
 
 package scanner
 

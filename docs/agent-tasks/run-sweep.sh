@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/run-sweep.sh
-# version: 1.4.0
 # guid: 9e0f1a2b-4c3d-4e60-af71-2b3c4d5e6f70
-# last-edited: 2026-08-12
 #
 # Portable coordinator helper: for each requested TASK in a workstream, create an
 # isolated git worktree branched off a fresh origin/main and emit a ready-to-paste

@@ -1,7 +1,5 @@
 // file: core/backup/journal/trim.go
-// version: 0.1.0
 // guid: 4f0b9e27-6a13-4c58-b3d2-81e7c05a9d64
-// last-edited: 2026-11-20
 
 package journal
 

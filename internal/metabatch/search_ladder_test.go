@@ -1,7 +1,5 @@
 // file: internal/metabatch/search_ladder_test.go
-// version: 1.0.1
 // guid: 0c9f3d7e-8b21-4e5a-a1d6-3f7b52c8e904
-// last-edited: 2026-11-29
 
 package metabatch
 

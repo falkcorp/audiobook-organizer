@@ -1,7 +1,5 @@
 // file: core/module/settings.go
-// version: 1.1.0
 // guid: 5b0f4d8e-2c79-4a6e-9d13-8e7b6f1a0c42
-// last-edited: 2026-11-19
 
 package module
 
@@ -9,12 +7,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"strings"
 
 	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/integrations"
+	"github.com/falkcorp/mediacore/integrations/ai"
+	"github.com/falkcorp/mediacore/integrations/notify"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/secrets"
@@ -149,7 +151,9 @@ func defaultsHandle[T any](s config.Section[T]) *config.Handle[T] {
 // each bound by the kernel to its subsystem's keyspace and staging into the
 // CALLER's batch (06 §6.4.2). A field exists from the R2 flip that lands its
 // importer; the config flip (F3) lands Config and Secrets, the identity flip
-// (F4) Auth, Roles and Audit, the tasks flip (F5) Tasks and Log.
+// (F4) Auth, Roles and Audit, the tasks flip (F5) Tasks and Log, and the
+// integrations flip (F7) AIJobs, Integrations and Notify with the reads books'
+// M6 plans from (SecretNames, SecretValue, PassthroughValues, Lookup).
 //
 // The values a Cutover func receives are bound late: the kernel builds the
 // migration list at P2, the importers' stores open at P4b, so each is a
@@ -218,8 +222,56 @@ type Importers struct {
 	// function of each record. The kernel binds it over c/log/ at the start of
 	// P4b; it refuses with ErrImporterNotBound until then.
 	Log log.Importer
+
+	// AIJobs, Integrations and Notify are core's AI job, integration instance
+	// and notify rule importers (F7; 05-ai, 05-metadata M1.10, 05-notify):
+	// books' M6 stages HEAD's AI jobs, metadata sources, AI endpoints, download
+	// client and webhooks through them into the caller's batch. They refuse
+	// with ErrImporterNotBound until the kernel binds them, and the kernel
+	// binds none of them until F7-09's flip, which builds each over its
+	// keyspace (c/ai/, c/integrations/, c/notify/) at the start of P4b, the
+	// integrations importer with integrations.ImportValidator over a registry
+	// that holds every module's adapters and AI capabilities.
+	AIJobs       ai.Importer
+	Integrations integrations.Importer
+	Notify       notify.Importer
+
+	// SecretNames and SecretValue read core's secrets store, the one M2 wrote
+	// HEAD's credentials into, and only its integration secrets: SecretNames
+	// lists every set name under "integrations." (an unreadable one included:
+	// M2 marks one it could not decrypt and leaves the name), SecretValue
+	// reads one's value, found false when it is unset or cannot be decrypted.
+	// A name outside "integrations." is refused with secrets.ErrOutOfScope:
+	// the cutover reads where an instance's secrets live (05-metadata M1.10),
+	// not the module's own secrets or core's. They refuse with
+	// ErrImporterNotBound until bound at the start of P4b. Never nil as funcs.
+	// Coined by F7-09 for M6 (m6.Config.SecretNames, SecretValue); removed
+	// with M6.
+	SecretNames func(ctx context.Context) ([]secrets.Name, error)
+	SecretValue func(ctx context.Context, n secrets.Name) (value string, found bool, err error)
+	// PassthroughValues are the operator-layer values of passthrough paths
+	// (integrations.<kind>.<instance>.<field>), raw and sorted by path, as
+	// config's Store.PassthroughValues yields them for this boot: the overlay
+	// the integrations Registry applies, which M6 signs an instance's trust
+	// from (m6.EffectiveFromPassthrough). It refuses with ErrImporterNotBound
+	// until bound at the start of P4b, so a caller can never mistake "not
+	// bound yet" for "no operator values". Never nil as a func. Coined by
+	// F7-09; removed with M6.
+	PassthroughValues func() (iter.Seq2[config.Path, config.OperatorValue], error)
+	// Lookup is a key's effective state (config.Store.Lookup), for keys of the
+	// module's own namespace only, "modules.<ID>" and below: books' M6 reads
+	// modules.books.ai.enable_ai_parsing, which M2 moved out of the blob. ok
+	// is false for an unregistered path; a path outside the namespace is
+	// refused with ErrLookupOutOfNamespace, and every path with
+	// ErrImporterNotBound until bound at the start of P4b. Never nil as a func.
+	// Coined by F7-09; removed with M6.
+	Lookup func(p config.Path) (ks config.KeyState, ok bool, err error)
 }
 
 // ErrImporterNotBound is what a late-bound importer returns before the
 // kernel bound it.
 var ErrImporterNotBound = errors.New("module: the importer is not bound yet (it is bound at the start of P4b)")
+
+// ErrLookupOutOfNamespace is Importers.Lookup's refusal of a path outside the
+// module's own "modules.<ID>" namespace.
+var ErrLookupOutOfNamespace = errors.New("module: Importers.Lookup reads only the module's own modules.<ID> keys")

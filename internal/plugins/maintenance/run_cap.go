@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/run_cap.go
-// version: 1.0.0
 // guid: bb6e00d8-1398-4211-95fe-7efd7c895899
-// last-edited: 2026-12-08
 
 package maintenance
 

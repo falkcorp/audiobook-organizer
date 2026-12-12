@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/window_backfill.go
-// version: 1.6.3
 // guid: bd9433cb-2459-4d4f-b9cf-4989dfb527de
-// last-edited: 2026-12-06
 
 package acoustid
 
@@ -27,6 +25,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -589,7 +588,7 @@ func (p *Plugin) windowHooks(d WindowKindDeps) windowHooks {
 		}
 	}
 	if h.Roots == nil {
-		h.Roots = func() []pathutil.PathVar { return pathutil.PathVars(config.AppConfig.RootDir) }
+		h.Roots = func() []pathutil.PathVar { return pathutil.PathVars(libroot.Dir()) }
 	}
 	if h.ProbeDuration == nil {
 		// Read the package variable at call time: tests replace it.

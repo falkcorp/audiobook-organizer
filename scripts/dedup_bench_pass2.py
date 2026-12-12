@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/dedup_bench_pass2.py
-# version: 1.1.1
 # guid: 3d7f9a1c-5e2b-4c8d-9a6f-0b3e5d7c1a94
-# last-edited: 2026-10-20
 """Second-pass enrichment for uncertain dedup suggestions.
 
 Takes medium/low confidence results from a first-pass groups run,

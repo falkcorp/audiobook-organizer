@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/preview_default_wiring_test.go
-// version: 1.0.3
 // guid: 6f1a9c3d-2b84-4e57-a0d9-3c5e7b8f1a26
-// last-edited: 2026-10-30
 
 package maintenance
 

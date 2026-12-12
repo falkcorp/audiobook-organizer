@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/dedupe_book_file_rows_report_test.go
-// version: 1.0.5
 // guid: 5e3b8c71-2d94-4f0a-a6c7-91b4e2d0f358
-// last-edited: 2026-11-18
 
 package maintenance
 

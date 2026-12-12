@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retired_reader_abort_test.go
-// version: 1.0.4
 // guid: 7c2e91d4-3b58-4a06-9e1f-d84a5b60c2f7
-// last-edited: 2026-11-15
 
 package maintenance
 

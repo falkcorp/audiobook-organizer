@@ -1,7 +1,5 @@
 // file: internal/acoustid/client_test.go
-// version: 1.0.0
 // guid: 7f809182-9a2b-3c4d-5e6f-7081a2b3c4d5
-// last-edited: 2026-05-31
 
 package acoustid
 

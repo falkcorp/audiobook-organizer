@@ -1,7 +1,5 @@
 // file: internal/organizer/organized_version_writeback_test.go
-// version: 1.1.4
 // guid: 8eea5b3c-7be2-4f84-a629-aca6c5044dbb
-// last-edited: 2026-11-18
 
 package organizer
 

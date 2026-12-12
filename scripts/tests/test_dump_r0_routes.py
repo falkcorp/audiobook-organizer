@@ -1,7 +1,5 @@
 # file: scripts/tests/test_dump_r0_routes.py
-# version: 1.0.1
 # guid: c3e8a5d1-7b42-4f96-8a0d-2e6f9b1c4d73
-# last-edited: 2026-12-12
 """Tests for scripts/r2corpus/dump_r0_routes.py and its committed data (F4-07).
 
 The dump itself runs ``go test`` inside a checkout of the R0 commit, which these
@@ -133,7 +131,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual((doc["abs_off_count"], doc["abs_on_count"]), (2, 3))
         self.assertEqual(doc["routes"], DUMP["routes"])
         self.assertEqual(doc["_header"]["file"], "internal/books/rbacreach/routes.json")
-        self.assertEqual(doc["_header"]["version"], dump.VERSION)
+        self.assertEqual(set(doc["_header"]), {"file", "guid"})
 
     def test_a_checkout_named_by_src_is_not_removed(self):
         with ExitStack() as stack:

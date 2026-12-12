@@ -1,7 +1,5 @@
 // file: internal/books/store/invite_id_test.go
-// version: 1.0.1
 // guid: 9a8ca8ab-e26e-42e1-aa64-f6d0610fe70e
-// last-edited: 2026-11-09
 
 package store
 

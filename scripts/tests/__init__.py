@@ -1,7 +1,5 @@
 # file: scripts/tests/__init__.py
-# version: 1.0.0
 # guid: 1a3cbab2-5a6f-4413-8e8e-c1e78cad0914
-# last-edited: 2026-08-23
 
 """Package marker.
 

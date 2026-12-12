@@ -1,7 +1,5 @@
 // file: internal/metadata/throttle_test.go
-// version: 1.3.0
 // guid: 31722b4f-1d15-4404-a9f4-7a792efd86f0
-// last-edited: 2026-10-30
 
 package metadata
 

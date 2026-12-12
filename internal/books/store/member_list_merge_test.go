@@ -1,7 +1,5 @@
 // file: internal/books/store/member_list_merge_test.go
-// version: 1.1.1
 // guid: 19523a7b-5688-4661-bc56-c23e5081d425
-// last-edited: 2026-11-09
 
 package store
 

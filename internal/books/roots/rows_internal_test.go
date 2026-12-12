@@ -1,7 +1,5 @@
 // file: internal/books/roots/rows_internal_test.go
-// version: 0.1.0
 // guid: 92bd5818-9af8-401f-9959-f3ccc27dc0f5
-// last-edited: 2026-11-20
 
 package roots
 

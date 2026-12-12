@@ -1,7 +1,5 @@
 // file: internal/books/store/orphan_membership_guard_test.go
-// version: 1.0.1
 // guid: bfdcfabd-2948-49d9-aecb-b3f33b74142e
-// last-edited: 2026-11-09
 
 package store
 

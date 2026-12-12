@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_mutation_filepath_symlink_test.go
-// version: 1.0.0
 // guid: 1978abc2-3feb-47bb-ba20-6176a8b4246c
-// last-edited: 2026-11-29
 
 package audiobooks
 

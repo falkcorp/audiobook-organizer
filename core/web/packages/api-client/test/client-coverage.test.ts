@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/test/client-coverage.test.ts
-// version: 1.0.0
 // guid: 5b633f88-74c8-4dfb-bd71-840017f98696
-// last-edited: 2026-11-08
 
 // `npm run test:client-coverage` (name coined by R1-30): the generated client covers
 // every operation of core/openapi/core.json, and regenerating from the committed

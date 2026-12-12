@@ -1,7 +1,5 @@
 // file: internal/search/tag_translate_at_test.go
-// version: 1.0.0
 // guid: 5c1d7e42-9b3a-4f68-a0d1-2e8f6b49c7a3
-// last-edited: 2026-11-08
 
 package search
 

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/layout/OperationsIndicatorFrame.tsx
-// version: 0.1.0
 // guid: 1b7e4d92-5c36-4a08-9f1d-c2e8a0b6d374
-// last-edited: 2026-11-21
 
 // The audiobook-free operations bell (F9-02): the badge, the popover with its
 // Running / Pending / Completed sections, the collapse state, the cancel button

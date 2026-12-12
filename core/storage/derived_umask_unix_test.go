@@ -1,7 +1,5 @@
 // file: core/storage/derived_umask_unix_test.go
-// version: 1.0.0
 // guid: 2a7c7258-6294-4d68-92ed-9425829dc5c2
-// last-edited: 2026-11-12
 
 //go:build unix
 

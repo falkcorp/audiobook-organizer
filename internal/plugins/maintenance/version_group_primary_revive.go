@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/version_group_primary_revive.go
-// version: 1.1.1
 // guid: 6e9fda51-d134-40e9-a8f9-cf9377034a24
-// last-edited: 2026-11-09
 
 package maintenance
 

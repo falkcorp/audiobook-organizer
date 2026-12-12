@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-29-purge-guard-link-paths-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: d636b62a-d0c1-429e-ba42-0a72a7e4e5fb -->
-<!-- last-edited: 2026-11-29 -->
 
 # The "is another book still using this file?" check now reads shortcuts the way the computer does
 

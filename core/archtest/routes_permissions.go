@@ -1,7 +1,5 @@
 // file: core/archtest/routes_permissions.go
-// version: 1.0.1
 // guid: d27b0d0a-e465-4741-8f11-232cb68e08f5
-// last-edited: 2026-11-07
 
 package archtest
 

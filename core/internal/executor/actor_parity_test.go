@@ -1,7 +1,5 @@
 // file: core/internal/executor/actor_parity_test.go
-// version: 1.0.2
 // guid: 6b2d9f40-1c83-4e75-a9d6-3f0e8a7c5b12
-// last-edited: 2026-12-07
 
 package executor
 

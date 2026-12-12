@@ -1,7 +1,5 @@
 // file: internal/authormerge/authormerge_locks_test.go
-// version: 1.1.1
 // guid: 6f0d3b7e-2c91-4a58-b3e6-91d84a07c5f2
-// last-edited: 2026-11-19
 
 package authormerge
 

@@ -1,7 +1,5 @@
 // file: core/httpapi/perimeter/perimeter_test.go
-// version: 1.1.0
 // guid: 9328a91c-0e8b-4b68-b822-f6d8af5531f2
-// last-edited: 2026-11-19
 
 package perimeter_test
 

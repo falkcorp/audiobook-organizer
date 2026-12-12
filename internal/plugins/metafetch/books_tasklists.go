@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/books_tasklists.go
-// version: 0.1.0
 // guid: 9d2f6b18-4a73-4e05-b1c8-7a0e53d9f246
-// last-edited: 2026-11-22
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: web/src/components/review/AIScansPanel.tsx
-// version: 1.2.0
 // guid: b84f1c2d-7e09-4a63-95d8-1f3a6c0e5b72
-// last-edited: 2026-10-13
 
 /**
  * The Authors & series lane's AI scans sub-view: a rail, the scan history, and the

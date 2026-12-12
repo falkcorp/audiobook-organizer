@@ -1,7 +1,5 @@
 // file: scripts/config_cow_codemod/main.go
-// version: 0.1.0
 // guid: c6e8a1f3-4b29-4d75-8e0a-3f1b9d2c7a64
-// last-edited: 2026-11-22
 
 //go:build config_cow_codemod
 

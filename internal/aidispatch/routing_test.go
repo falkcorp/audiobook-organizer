@@ -1,7 +1,5 @@
 // file: internal/aidispatch/routing_test.go
-// version: 1.2.0
 // guid: bcb13a89-88a9-4712-96a9-77be75c40ec3
-// last-edited: 2026-09-26
 
 package aidispatch
 

@@ -1,7 +1,5 @@
 // file: internal/metafetch/writeback_protected_test.go
-// version: 2.4.4
 // guid: 0d5a8e37-b6c2-4f91-8a3e-c47f1d209b65
-// last-edited: 2026-11-18
 
 package metafetch
 

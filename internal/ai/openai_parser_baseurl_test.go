@@ -1,6 +1,4 @@
 // file: internal/ai/openai_parser_baseurl_test.go
-// version: 1.0.0
-// last-edited: 2026-07-03
 
 package ai
 

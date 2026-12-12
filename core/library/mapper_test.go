@@ -1,7 +1,5 @@
 // file: core/library/mapper_test.go
-// version: 1.0.1
 // guid: c5080780-ac27-4acb-836b-60caa5b18964
-// last-edited: 2026-12-12
 
 package library
 

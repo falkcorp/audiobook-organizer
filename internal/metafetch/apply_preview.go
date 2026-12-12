@@ -1,7 +1,5 @@
 // file: internal/metafetch/apply_preview.go
-// version: 1.7.2
 // guid: 3d6a0f94-8b27-4c1e-a5d3-e9f2b7c04a18
-// last-edited: 2026-12-12
 //
 // Read-only preview of ApplyMetadataCandidate, for the bulk-apply dry run.
 //

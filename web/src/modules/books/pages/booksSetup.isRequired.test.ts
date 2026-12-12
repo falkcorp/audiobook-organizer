@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/booksSetup.isRequired.test.ts
-// version: 0.1.0
 // guid: 98fdad54-30bf-4015-ad48-a6973b6af7bf
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: books' setup is required exactly when !config.root_dir && !config.setup_complete
 // (a blank root directory counts as unset), and it names the five steps the wizard always had.

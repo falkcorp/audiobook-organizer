@@ -1,7 +1,5 @@
 // file: internal/metafetch/search_author_test.go
-// version: 1.4.1
 // guid: bf7207f0-35f9-406d-8c06-9010e2079b36
-// last-edited: 2026-11-09
 
 package metafetch
 

@@ -1,7 +1,5 @@
 // file: core/integrations/metadata/cache_test.go
-// version: 1.0.0
 // guid: 6c13bd02-a41f-4d88-94ac-f88015f19873
-// last-edited: 2026-11-11
 
 package metadata_test
 

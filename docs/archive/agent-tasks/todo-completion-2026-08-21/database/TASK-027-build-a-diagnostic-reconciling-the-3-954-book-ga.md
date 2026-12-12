@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/database/TASK-027-build-a-diagnostic-reconciling-the-3-954-book-ga.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 6641cc46-f58b-4614-aa3a-1111b198104c -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-027 — Build a diagnostic reconciling the 3,954-book gap between the store's live-book count and the API list endpoint's total (TODO.md L3414)
 

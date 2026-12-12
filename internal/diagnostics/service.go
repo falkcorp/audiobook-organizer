@@ -1,7 +1,5 @@
 // file: internal/diagnostics/service.go
-// version: 1.11.3
 // guid: d1a9n0st-1cs0-s3rv-1c3z-1pexp0rt001
-// last-edited: 2026-12-07
 
 package diagnostics
 

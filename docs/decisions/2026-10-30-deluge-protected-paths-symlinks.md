@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-deluge-protected-paths-symlinks.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 54eeb0e8-5181-432b-82bd-16aa26572f3d -->
-<!-- last-edited: 2026-10-30 -->
 
 # Deluge protected paths: compare symlink-resolved and spelled forms (union)
 

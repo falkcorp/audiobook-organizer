@@ -1,5 +1,4 @@
 // file: internal/serviceregistry/lifecycle.go
-// version: 1.0.0
 
 package serviceregistry
 

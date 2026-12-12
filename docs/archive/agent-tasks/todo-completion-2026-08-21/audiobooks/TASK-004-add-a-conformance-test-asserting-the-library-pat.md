@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/audiobooks/TASK-004-add-a-conformance-test-asserting-the-library-pat.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: c3644dcb-4cc5-4d87-94fa-028699a28039 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-004 — Add a conformance test asserting the library path and author path classify nil/true/false IsPrimaryVersion identically (TODO.md L3889)
 

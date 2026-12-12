@@ -1,7 +1,5 @@
 // file: internal/authorjunk/same_person.go
-// version: 1.0.1
 // guid: c0f5485b-cc4e-48f6-b64d-fff72775e96e
-// last-edited: 2026-10-20
 
 package authorjunk
 

@@ -1,7 +1,5 @@
 # file: scripts/ci/whisper-test-constraints.txt
-# version: 1.0.0
 # guid: 7d0e5b3a-92c4-4f18-a6b1-3c8f2e9d4a75
-# last-edited: 2026-12-04
 #
 # Constraints for the pip installs of the Whisper worker test jobs (ci.yml's
 # "Whisper worker contract tests" and whisper-windows.yml). Use with `-c`.

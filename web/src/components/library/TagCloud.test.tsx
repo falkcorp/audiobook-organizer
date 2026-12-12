@@ -1,7 +1,5 @@
 // file: web/src/components/library/TagCloud.test.tsx
-// version: 1.5.0
 // guid: 4f3d2c1b-8a9e-4d7c-b6a5-2e1f9c8d7b6a
-// last-edited: 2026-10-21
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';

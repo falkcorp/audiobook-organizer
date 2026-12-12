@@ -1,7 +1,5 @@
 // file: core/integrations/registry_extra_test.go
-// version: 1.0.3
 // guid: 0001123d-da59-42c5-aa6c-5ea8c12c21e2
-// last-edited: 2026-11-11
 
 package integrations_test
 

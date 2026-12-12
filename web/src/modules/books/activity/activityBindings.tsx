@@ -1,7 +1,5 @@
 // file: web/src/modules/books/activity/activityBindings.tsx
-// version: 0.1.0
 // guid: e6c04a92-7f31-4d85-a2b9-48d1f5e7c36a
-// last-edited: 2026-11-22
 
 import { BatchActivityEntry } from '../../../components/BatchActivityEntry';
 import { operationDisplayName } from '../../../components/layout/operationsFormat';

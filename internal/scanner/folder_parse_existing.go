@@ -1,7 +1,5 @@
 // file: internal/scanner/folder_parse_existing.go
-// version: 1.3.3
 // guid: cc77dad2-5d35-4407-8724-35eb66226c45
-// last-edited: 2026-11-09
 //
 // Keeps the folder parse from rewriting existing books on a rescan.
 

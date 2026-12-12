@@ -1,7 +1,5 @@
 // file: scripts/r2corpus/overlay/blockers.go
-// version: 1.1.0
 // guid: 7f2a9d4c-1e6b-4b83-9d05-8c3e6a1b4f72
-// last-edited: 2026-11-10
 
 //go:build r2corpus_overlay
 

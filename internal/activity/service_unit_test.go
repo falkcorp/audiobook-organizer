@@ -1,7 +1,5 @@
 // file: internal/activity/service_unit_test.go
-// version: 1.5.1
 // guid: 33be7b20-e994-4c24-9017-3f20f6ea2fe4
-// last-edited: 2026-11-09
 
 package activity
 

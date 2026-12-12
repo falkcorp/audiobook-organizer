@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-26-rename-database-to-books-store.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 320631e7-248c-44f9-9695-42e3a066fa6e -->
-<!-- last-edited: 2026-11-08 -->
 
 # R1-26 — Rename the internal/database residue to internal/books/store (+storetest, aggtest, mocks), import paths only
 

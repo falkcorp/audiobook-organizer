@@ -1,7 +1,5 @@
 // file: internal/dedup/exact_provenance_test.go
-// version: 1.0.4
 // guid: 29b011fa-6878-4516-b7f1-e680f303d4ea
-// last-edited: 2026-12-06
 
 // Tests for the placeholder-title guard and exact-rule provenance
 // (exact_provenance.go). The fixtures mirror the production pairs of

@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/deps_books_engine_test.go
-// version: 0.1.2
 // guid: 7d1e4a92-3b58-4c06-a9f1-2e8c5b0d6f37
-// last-edited: 2026-12-06
 
 package dedup
 

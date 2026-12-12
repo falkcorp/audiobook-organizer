@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/errors.go
-// version: 1.2.1
 // guid: e3a9c1d4-52b7-4f06-8a1d-7c40b9e2f635
-// last-edited: 2026-12-05
 
 package integrationhttp
 

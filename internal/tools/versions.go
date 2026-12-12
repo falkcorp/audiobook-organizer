@@ -1,7 +1,5 @@
 // file: internal/tools/versions.go
-// version: 1.1.0
 // guid: f6a7b8c9-d0e1-2345-fabc-345678901234
-// last-edited: 2026-06-15
 
 package tools
 

@@ -1,7 +1,5 @@
 // file: core/health/sysinfo/host_darwin.go
-// version: 1.0.0
 // guid: f76e8d6b-84c7-4edd-8e98-12a27529faac
-// last-edited: 2026-11-13
 
 //go:build darwin
 

@@ -1,7 +1,5 @@
 // file: core/integrations/download/deluge/adapter.go
-// version: 1.0.0
 // guid: 51cd38be-8137-4a26-bb98-758d5106af77
-// last-edited: 2026-11-11
 
 // Package deluge is the Deluge adapter (core.deluge) of the download kind
 // (05-download §4.1): the Web JSON-RPC client of HEAD's internal/deluge, behind

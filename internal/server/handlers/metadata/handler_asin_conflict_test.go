@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/handler_asin_conflict_test.go
-// version: 1.1.3
 // guid: 4a8e2f63-1c9d-4b07-95e3-d6b0c7a1f248
-// last-edited: 2026-11-18
 
 package metadatahandler_test
 

@@ -1,7 +1,5 @@
 // file: internal/dedup/purge_stale_retired_test.go
-// version: 1.0.0
 // guid: 6b1d8e2a-4c7f-4f3e-9a51-2d0c7e8b9f14
-// last-edited: 2026-12-09
 
 package dedup
 

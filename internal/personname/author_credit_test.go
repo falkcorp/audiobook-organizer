@@ -1,7 +1,5 @@
 // file: internal/personname/author_credit_test.go
-// version: 1.6.0
 // guid: 3c1d3f97-1705-4519-a344-cc8eb9f0d038
-// last-edited: 2026-09-28
 
 package personname
 

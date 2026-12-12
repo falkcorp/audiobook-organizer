@@ -1,7 +1,5 @@
 // file: internal/metafetch/file_work_intent_test.go
-// version: 1.0.3
 // guid: 6c1e4b3a-8d27-4f5e-9a0c-3b7d5e2f1a48
-// last-edited: 2026-11-18
 
 // M1. A retired book's files are written by an attended job (the owner's own
 // action on that one book) and by no unattended one. The refusal lives in

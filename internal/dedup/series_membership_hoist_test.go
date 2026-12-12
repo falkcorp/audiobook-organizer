@@ -1,7 +1,5 @@
 // file: internal/dedup/series_membership_hoist_test.go
-// version: 1.0.2
 // guid: 6b2d8f47-1e93-4a05-b7c8-0f5e3a9d2c71
-// last-edited: 2026-11-09
 
 package dedup
 

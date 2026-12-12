@@ -1,7 +1,5 @@
 // file: core/app/offline_open.go
-// version: 1.0.3
 // guid: 03c6ad3e-f450-45b0-af00-36a0b6576dd6
-// last-edited: 2026-11-19
 
 package app
 

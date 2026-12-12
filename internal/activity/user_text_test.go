@@ -1,7 +1,5 @@
 // file: internal/activity/user_text_test.go
-// version: 1.0.0
 // guid: b3f60c18-4d97-4e2a-8a51-7c9e0d2f5a46
-// last-edited: 2026-10-26
 
 package activity
 

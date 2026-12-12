@@ -1,5 +1,4 @@
 // file: web/tests/unit/MetadataHistory.test.tsx
-// version: 1.0.0
 // guid: 6f7a8b9c-0d1e-2f3a-4b5c-6d7e8f9a0b1c
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

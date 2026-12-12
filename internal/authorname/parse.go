@@ -1,7 +1,5 @@
 // file: internal/authorname/parse.go
-// version: 1.7.0
 // guid: 9f4c2a71-58d3-4e60-b19a-6c0e7d35f8b2
-// last-edited: 2026-09-29
 
 package authorname
 

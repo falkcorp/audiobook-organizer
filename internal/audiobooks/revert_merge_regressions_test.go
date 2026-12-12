@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_merge_regressions_test.go
-// version: 1.2.5
 // guid: 2d9b7f41-6e05-4c38-a1f2-8b3c5e9d0a74
-// last-edited: 2026-11-09
 
 package audiobooks
 

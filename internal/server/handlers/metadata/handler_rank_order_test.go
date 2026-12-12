@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata/handler_rank_order_test.go
-// version: 1.0.4
 // guid: a628796c-ecbd-4442-8944-e88a2628321a
-// last-edited: 2026-11-18
 
 package metadatahandler_test
 

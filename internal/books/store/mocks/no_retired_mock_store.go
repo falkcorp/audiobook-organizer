@@ -1,7 +1,5 @@
 // file: internal/books/store/mocks/no_retired_mock_store.go
-// version: 1.2.1
 // guid: e6b31a74-9c25-4f08-a7d1-5b8c0f2e9d36
-// last-edited: 2026-11-09
 
 package mocks
 

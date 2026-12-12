@@ -1,7 +1,5 @@
 // file: core/internal/libraryhttp/problem.go
-// version: 1.0.2
 // guid: c85aad69-5513-477a-bf33-3ec7375c8eb3
-// last-edited: 2026-12-12
 
 package libraryhttp
 

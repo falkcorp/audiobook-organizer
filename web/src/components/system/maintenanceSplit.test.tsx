@@ -1,7 +1,5 @@
 // file: web/src/components/system/maintenanceSplit.test.tsx
-// version: 0.1.1
 // guid: 0b6e0f2c-6d1a-4c53-9a7e-3f5b8d2c1a47
-// last-edited: 2026-12-06
 
 // F9-04 slice 1: MaintenanceTab is split into the shell half (the maintenance
 // window and the registered-task controls) and the books half (the optimize,

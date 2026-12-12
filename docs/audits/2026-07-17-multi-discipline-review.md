@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-07-17-multi-discipline-review.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3e8291d4-6ac0-47e7-82c1-588438d96070 -->
-<!-- last-edited: 2026-07-17 -->
 
 # 2026-07-17 Multi-Discipline Review — Findings
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-dedup-pipeline-hardening.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f5b48279-c1c9-4496-9927-be5ea4ca6fad -->
-<!-- last-edited: 2026-07-10 -->
 
 # INIT-2 Deduplication Pipeline Hardening — Implementation Plan
 

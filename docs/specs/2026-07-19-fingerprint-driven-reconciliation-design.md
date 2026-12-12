@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-19-fingerprint-driven-reconciliation-design.md -->
-<!-- version: 0.2.0 -->
 <!-- guid: 3d2e23d9-f003-4d47-8c11-1b9e3ac3333b -->
-<!-- last-edited: 2026-07-19 -->
 
 # Fingerprint-Driven Library Reconciliation — Design Spec (DRAFT)
 

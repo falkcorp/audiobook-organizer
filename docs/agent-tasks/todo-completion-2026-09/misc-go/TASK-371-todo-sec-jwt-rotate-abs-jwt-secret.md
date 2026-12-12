@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-371-todo-sec-jwt-rotate-abs-jwt-secret.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0445359c-363f-513e-b06f-db564b0ee267 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-371 — TODO-SEC-JWT — Rotate `ABS_JWT_SECRET` (TODO.md:16960)
 

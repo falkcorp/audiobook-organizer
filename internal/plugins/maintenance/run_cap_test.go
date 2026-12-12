@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/run_cap_test.go
-// version: 1.0.0
 // guid: 476f929d-1048-43d8-b5ce-bd92691bfd8d
-// last-edited: 2026-12-08
 
 package maintenance
 

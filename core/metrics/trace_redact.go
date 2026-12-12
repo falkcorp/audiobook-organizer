@@ -1,7 +1,5 @@
 // file: core/metrics/trace_redact.go
-// version: 1.1.0
 // guid: 7188af3d-51e5-4732-bd81-f3468d1c7288
-// last-edited: 2026-11-07
 
 package metrics
 

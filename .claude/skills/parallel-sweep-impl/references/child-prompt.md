@@ -1,7 +1,5 @@
 <!-- file: .claude/skills/parallel-sweep-impl/references/child-prompt.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4d5e6f7a-8b9c-0d1e-2f3a-4b5c6d7e8f90 -->
-<!-- last-edited: 2026-04-24 -->
 
 # child-prompt.md
 

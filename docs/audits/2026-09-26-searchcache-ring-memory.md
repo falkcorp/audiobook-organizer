@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-09-26-searchcache-ring-memory.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: 51b02350-8472-4bea-b151-3e430c2c0b06 -->
-<!-- last-edited: 2026-09-26 -->
 
 # Search-cache change ring: what a bigger ring costs (2026-09-26)
 

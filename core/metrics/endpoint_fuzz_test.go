@@ -1,7 +1,5 @@
 // file: core/metrics/endpoint_fuzz_test.go
-// version: 1.0.1
 // guid: 97a852e3-8ef5-4f25-95c0-678244cdc79a
-// last-edited: 2026-11-07
 
 package metrics
 

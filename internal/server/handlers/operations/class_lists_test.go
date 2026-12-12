@@ -1,7 +1,5 @@
 // file: internal/server/handlers/operations/class_lists_test.go
-// version: 1.0.3
 // guid: 4f1c7a92-0b3e-4d68-8a15-d27e6c9b30f1
-// last-edited: 2026-11-09
 
 package operations_test
 

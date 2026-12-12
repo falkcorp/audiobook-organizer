@@ -1,7 +1,5 @@
 // file: internal/server/leaf_stores.go
-// version: 1.4.2
 // guid: 4d92a6f8-1b07-4e53-9c81-3a05d7e264b9
-// last-edited: 2026-11-18
 
 package server
 

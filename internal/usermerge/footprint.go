@@ -1,7 +1,5 @@
 // file: internal/usermerge/footprint.go
-// version: 1.0.3
 // guid: 5a7c3e91-b284-4d06-9f1a-e8d62b05c473
-// last-edited: 2026-12-12
 
 package usermerge
 

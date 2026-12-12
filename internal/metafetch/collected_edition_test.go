@@ -1,7 +1,5 @@
 // file: internal/metafetch/collected_edition_test.go
-// version: 1.2.0
 // guid: 0e7b3a95-2c48-4f16-b9d3-5a81c7e4f620
-// last-edited: 2026-11-17
 
 package metafetch
 

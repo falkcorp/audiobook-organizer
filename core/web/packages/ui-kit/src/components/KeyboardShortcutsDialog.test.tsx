@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/KeyboardShortcutsDialog.test.tsx
-// version: 0.1.0
 // guid: da8c0327-a34a-4c4d-b341-a12d88e15ad0
-// last-edited: 2026-11-21
 
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/react';

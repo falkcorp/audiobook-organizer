@@ -1,7 +1,5 @@
 // file: core/backup/journal/review_unix_test.go
-// version: 1.0.0
 // guid: 3c8e1f5a-92d7-4b06-8a14-e7b25d09c63f
-// last-edited: 2026-11-11
 
 //go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly
 

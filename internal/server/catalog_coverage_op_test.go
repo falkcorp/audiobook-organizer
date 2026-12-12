@@ -1,7 +1,5 @@
 // file: internal/server/catalog_coverage_op_test.go
-// version: 1.2.1
 // guid: c3d94f17-8a2e-4b60-9d15-7e1b0a6f3c82
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_author_books_legacy_retire.go
-// version: 0.1.0
 // guid: 9a4f2c61-7e3b-4d58-b0a9-2c6e8f1d5b47
-// last-edited: 2026-11-19
 
 package store
 

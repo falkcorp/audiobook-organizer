@@ -1,7 +1,5 @@
 // file: core/events/metrics_test.go
-// version: 1.0.0
 // guid: 520b0232-33e4-4bcb-a374-1bf9c6ea34ef
-// last-edited: 2026-11-10
 
 package events_test
 

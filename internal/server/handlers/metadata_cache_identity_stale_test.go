@@ -1,7 +1,5 @@
 // file: internal/server/handlers/metadata_cache_identity_stale_test.go
-// version: 1.0.1
 // guid: 67f60b15-7a67-4a45-a66a-d2c5e7f8502f
-// last-edited: 2026-11-09
 
 package handlers
 

@@ -1,7 +1,5 @@
 // file: core/internal/libfs/at_unix_test.go
-// version: 1.4.0
 // guid: f659f83a-171b-4adc-996b-b61e175f5807
-// last-edited: 2026-11-12
 
 //go:build unix
 

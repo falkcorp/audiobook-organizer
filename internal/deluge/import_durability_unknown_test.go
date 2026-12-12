@@ -1,7 +1,5 @@
 // file: internal/deluge/import_durability_unknown_test.go
-// version: 1.0.1
 // guid: c43b21d1-60e1-474a-8095-186a3ee936b2
-// last-edited: 2026-11-09
 
 package deluge
 

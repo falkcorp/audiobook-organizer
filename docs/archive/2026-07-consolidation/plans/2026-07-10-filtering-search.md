@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-filtering-search.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 94df9efd-1922-41ca-acae-c9f9c3db95dd -->
-<!-- last-edited: 2026-07-10 -->
 
 # Filtering & Search Pipeline (INIT-4) Implementation Plan
 

@@ -1,7 +1,5 @@
 // file: internal/operations/registry/live_tracker_test.go
-// version: 1.0.0
 // guid: 7a1c4e92-3b6f-4d58-a0e7-5c8d2f9b1a46
-// last-edited: 2026-07-03
 
 // live_tracker_test.go covers ShutdownAllForStore — the ordered-teardown seam
 // internal/testutil's SetupIntegration cleanup uses to drain leaked op

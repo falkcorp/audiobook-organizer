@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/ToolsSettingsPanel.tsx
-// version: 0.1.0
 // guid: 360965a1-d4c1-4f60-b511-b5831158c389
-// last-edited: 2026-11-21
 
 // The Tools tab.
 

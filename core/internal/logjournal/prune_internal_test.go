@@ -1,7 +1,5 @@
 // file: core/internal/logjournal/prune_internal_test.go
-// version: 1.0.0
 // guid: 0d8c4b5e-91a7-4e36-8c2f-7a15e3b9d640
-// last-edited: 2026-11-18
 
 package logjournal
 

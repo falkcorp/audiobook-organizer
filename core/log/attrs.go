@@ -1,7 +1,5 @@
 // file: core/log/attrs.go
-// version: 1.0.1
 // guid: d09f3270-bc43-4dc3-a6d8-45a9bbf9a57e
-// last-edited: 2026-11-07
 
 package log
 

@@ -1,7 +1,5 @@
 // file: internal/server/external_id_backfill_test.go
-// version: 1.0.1
 // guid: 4a8d1f63-2e7b-4c95-b0f4-9c3e6a1d7b28
-// last-edited: 2026-11-09
 
 package server
 

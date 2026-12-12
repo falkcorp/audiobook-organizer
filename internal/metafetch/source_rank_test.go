@@ -1,7 +1,5 @@
 // file: internal/metafetch/source_rank_test.go
-// version: 1.3.0
 // guid: 0d6c2f85-47e1-4b39-9a70-3e8b5c1d2f94
-// last-edited: 2026-10-12
 
 package metafetch
 

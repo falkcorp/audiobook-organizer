@@ -1,7 +1,5 @@
 // file: internal/server/duplicates_ops_core_test.go
-// version: 1.0.0
 // guid: 002d8c52-6acf-4ef8-8293-e2b427783e7c
-// last-edited: 2026-11-18
 
 package server
 

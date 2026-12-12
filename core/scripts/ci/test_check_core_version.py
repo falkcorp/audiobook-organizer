@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/test_check_core_version.py
-# version: 1.0.0
 # guid: 89df8edc-a41b-4995-9d91-151668ad1ae2
-# last-edited: 2026-11-08
 """Tests for check_core_version.py (12 §12.4.3). Run: python3 -m unittest discover -s core/scripts/ci -p 'test_*.py'."""
 
 from __future__ import annotations

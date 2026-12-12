@@ -1,7 +1,5 @@
 // file: core/kernel/config_boot.go
-// version: 1.4.1
 // guid: 0e3db6c6-c5ae-4f54-adaf-6fd7b728c89e
-// last-edited: 2026-11-19
 
 package kernel
 

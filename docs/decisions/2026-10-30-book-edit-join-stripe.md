@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-book-edit-join-stripe.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 8e2c5a17-4d90-4b36-a1f7-6c0b93d2e854 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Book edit writes its credit lists under the book's write stripe (EDIT-JOIN-WRITE-STRIPE)
 

@@ -1,7 +1,5 @@
 // file: web/src/utils/purgeSummary.ts
-// version: 1.1.1
 // guid: 7c3a9e15-2d84-4b60-a1f7-5e0d8b4c6a29
-// last-edited: 2026-10-28
 
 import type { PurgeBreakdown, PurgeResult } from '../services/api';
 

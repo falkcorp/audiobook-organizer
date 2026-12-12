@@ -1,7 +1,5 @@
 <!-- file: deploy/prometheus/README.md -->
-<!-- version: 1.4.1 -->
 <!-- guid: e3f4a5b6-c7d8-4e9f-0a1b-2c3d4e5f6a7b -->
-<!-- last-edited: 2026-10-19 -->
 
 # Prometheus scrape config + alert rules (OPS-4, OPS-5)
 

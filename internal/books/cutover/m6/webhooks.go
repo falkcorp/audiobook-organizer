@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/webhooks.go
-// version: 1.0.1
 // guid: 3d0c6f1e-0b6e-4f0e-8a56-6d1bb6d0a9f4
-// last-edited: 2026-11-19
 
 package m6
 

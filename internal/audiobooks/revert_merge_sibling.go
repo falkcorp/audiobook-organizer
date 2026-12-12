@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_merge_sibling.go
-// version: 1.2.2
 // guid: 7c4e1a96-2b83-4d50-9f17-a6e3d0b85c21
-// last-edited: 2026-11-09
 
 package audiobooks
 

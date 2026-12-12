@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-05-concurrency-parallelization-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e62615dc-7ad9-47df-992a-1592e26e301e -->
-<!-- last-edited: 2026-07-05 -->
 
 # Concurrency Parallelization — Design Spec
 

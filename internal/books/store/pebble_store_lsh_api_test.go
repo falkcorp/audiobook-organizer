@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_lsh_api_test.go
-// version: 1.0.1
 // guid: 99f6d371-3600-4eca-b7ba-0556e725a30b
-// last-edited: 2026-11-09
 
 // Tests for the exported LSH API surface in pebble_store_lsh.go:
 // PutLSHEntries, DeleteLSHEntries, LSHProbe, IsLSHIndexBuilt / SetLSHIndexBuilt.

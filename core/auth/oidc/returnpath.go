@@ -1,7 +1,5 @@
 // file: core/auth/oidc/returnpath.go
-// version: 0.1.0
 // guid: 8f3d2b61-4c7a-4e09-b5d8-2a6e1f9c0b47
-// last-edited: 2026-11-22
 
 package oidc
 

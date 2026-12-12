@@ -1,7 +1,5 @@
 // file: internal/books/cutover/stepids_test.go
-// version: 1.0.2
 // guid: 5f6a3c0e-2c0d-4b64-9a0a-0f6b1b8e7a11
-// last-edited: 2026-12-02
 
 package cutover
 

@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/evidence.go
-// version: 0.1.0
 // guid: c1e5a830-6b97-4d24-8f3a-0d7b9c4e2a61
-// last-edited: 2026-11-28
 
 package restorejournal
 

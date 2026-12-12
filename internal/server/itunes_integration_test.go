@@ -1,7 +1,5 @@
 // file: internal/server/itunes_integration_test.go
-// version: 1.4.1
 // guid: e5f6a7b8-c9d0-1234-efab-567890123cde
-// last-edited: 2026-11-09
 
 package server
 

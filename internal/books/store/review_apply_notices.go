@@ -1,7 +1,5 @@
 // file: internal/books/store/review_apply_notices.go
-// version: 1.0.1
 // guid: 3b7f4e21-8c06-4d95-a1e3-5f90c2d7b814
-// last-edited: 2026-11-09
 
 package store
 

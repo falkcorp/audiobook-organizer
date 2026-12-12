@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/vite/index.mjs
-// version: 0.1.0
 // guid: 0b7d3e95-4a21-4c68-9f0e-6e2c1a8d5b73
-// last-edited: 2026-11-20
 
 // @mediacore/shell/vite: the app preset mediacore() and the library preset
 // mediacoreLibrary() (07 §7.10). Unbuilt plain ESM, shipped outside dist/, so

@@ -1,7 +1,5 @@
 // file: internal/server/itl_pid_integrity_test.go
-// version: 1.1.1
 // guid: 5a3c8e17-d204-4b69-8f15-c7e92b0a6d34
-// last-edited: 2026-12-12
 
 package server
 

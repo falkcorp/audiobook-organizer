@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/retire_carry_resume_test.go
-// version: 1.2.3
 // guid: 0c7d4e2a-91b3-4f68-a5d0-3e8f1b72c946
-// last-edited: 2026-12-07
 
 package maintenance
 

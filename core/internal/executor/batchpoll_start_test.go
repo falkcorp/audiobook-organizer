@@ -1,7 +1,5 @@
 // file: core/internal/executor/batchpoll_start_test.go
-// version: 0.1.1
 // guid: b4e07c9a-52d1-4f38-8a6e-1d93c70f25b8
-// last-edited: 2026-12-07
 
 package executor
 

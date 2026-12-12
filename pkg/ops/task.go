@@ -1,7 +1,5 @@
 // file: pkg/ops/task.go
-// version: 1.0.0
 // guid: 14401434-b3b4-4aa6-a6f4-eaaec371a84e
-// last-edited: 2026-10-13
 
 package ops
 

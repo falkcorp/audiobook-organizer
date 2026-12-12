@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/04-operations-census/ops-census.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 9f4c2a71-3e58-4b06-8d1a-6c7e0b5f2d94 -->
-<!-- last-edited: 2026-10-08 -->
 
 # Operations census: every registered OperationDef at HEAD
 

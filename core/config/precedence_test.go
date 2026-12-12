@@ -1,7 +1,5 @@
 // file: core/config/precedence_test.go
-// version: 1.0.4
 // guid: 0f72db87-b1b3-4bcb-9393-6594c50533ca
-// last-edited: 2026-11-11
 
 package config_test
 

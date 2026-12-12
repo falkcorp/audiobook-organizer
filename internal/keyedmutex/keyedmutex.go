@@ -1,7 +1,5 @@
 // file: internal/keyedmutex/keyedmutex.go
-// version: 1.0.0
 // guid: 4a9c27e1-58b3-4d06-9f12-c07e6b3d85a9
-// last-edited: 2026-10-10
 
 // Package keyedmutex provides a set of mutexes, one per string key.
 //

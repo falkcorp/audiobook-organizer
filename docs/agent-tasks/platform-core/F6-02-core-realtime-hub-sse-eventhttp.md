@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F6-02-core-realtime-hub-sse-eventhttp.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 246f9170-1d0e-4e5e-b734-1c29f5e86e69 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F6-02 — Core realtime hub, dark: `realtime`, `internal/sse` (from opsv3's broker algorithm), `internal/eventhttp` serving `/api/core/v1/events`, permission-filtered topics with `Redact` and `Coalesce`
 

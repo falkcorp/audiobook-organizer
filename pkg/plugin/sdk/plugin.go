@@ -1,7 +1,5 @@
 // file: pkg/plugin/sdk/plugin.go
-// version: 1.0.0
 // guid: f6a7b8c9-d0e1-2345-f012-3456789abcde
-// last-edited: 2026-05-06
 
 package sdk
 

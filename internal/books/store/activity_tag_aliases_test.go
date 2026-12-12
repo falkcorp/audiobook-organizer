@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_tag_aliases_test.go
-// version: 1.1.3
 // guid: 9e4a7c12-5f38-4d6b-b0e1-3a8d2c7f6b95
-// last-edited: 2026-11-09
 
 package store
 

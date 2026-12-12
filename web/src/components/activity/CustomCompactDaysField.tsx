@@ -1,7 +1,5 @@
 // file: web/src/components/activity/CustomCompactDaysField.tsx
-// version: 1.0.0
 // guid: 7a1f3d92-6c4e-4b85-9e20-3f8b5d1c7a46
-// last-edited: 2026-09-13
 
 import { useState } from 'react';
 import { TextField } from '@mui/material';

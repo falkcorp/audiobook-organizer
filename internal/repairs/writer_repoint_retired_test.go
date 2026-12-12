@@ -1,7 +1,5 @@
 // file: internal/repairs/writer_repoint_retired_test.go
-// version: 1.2.1
 // guid: 7e1b4c92-5d38-4a06-b8f1-3c9a02d6e415
-// last-edited: 2026-11-09
 
 package repairs
 

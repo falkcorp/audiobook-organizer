@@ -1,7 +1,5 @@
 // file: internal/chaptersource/source_test.go
-// version: 1.0.0
 // guid: 0e47a9d3-5b18-4c62-9f31-a8c7d4e20b56
-// last-edited: 2026-12-03
 
 package chaptersource
 

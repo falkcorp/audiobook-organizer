@@ -1,7 +1,5 @@
 <!-- file: E2E_TEST_PLAN.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: f1e2d3c4-b5a6-7890-cdef-1a2b3c4d5e6f -->
-<!-- last-edited: 2026-01-26 -->
 
 # Comprehensive E2E Test Plan
 

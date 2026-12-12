@@ -1,6 +1,5 @@
 #!/bin/bash
 # file: .claude/skills/server-logs/scripts/fetch-logs.sh
-# version: 1.0.0
 # Fetch logs from audiobook-organizer service and display login credentials
 
 set -euo pipefail

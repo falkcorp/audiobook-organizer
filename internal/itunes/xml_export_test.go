@@ -1,7 +1,5 @@
 // file: internal/itunes/xml_export_test.go
-// version: 1.0.1
 // guid: f1e2d3c4-b5a6-7890-abcd-0123456789ab
-// last-edited: 2026-09-02
 
 package itunes
 

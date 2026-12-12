@@ -1,7 +1,5 @@
 // file: web/src/components/settings/MetadataScoringSection.test.tsx
-// version: 1.2.0
 // guid: c7d6e5f4-a3b2-1098-cdef-a98765432109
-// last-edited: 2026-10-10
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';

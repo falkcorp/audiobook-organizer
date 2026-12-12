@@ -1,7 +1,5 @@
 // file: internal/operations/registry/liveness_internal_test.go
-// version: 1.0.0
 // guid: 5e70b3c8-91a4-42d6-8f13-c07e5a9bd248
-// last-edited: 2026-08-16
 
 package registry
 

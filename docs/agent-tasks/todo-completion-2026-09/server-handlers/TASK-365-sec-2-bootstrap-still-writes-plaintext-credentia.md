@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/server-handlers/TASK-365-sec-2-bootstrap-still-writes-plaintext-credentia.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: bd5dacbd-2b01-52fc-b4eb-ce5a8ae3272e -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-365 — SEC-2 — bootstrap still writes plaintext credential files (`internal/server/bo (TODO.md:10906)
 

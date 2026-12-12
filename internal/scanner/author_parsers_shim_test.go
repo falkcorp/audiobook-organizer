@@ -1,7 +1,5 @@
 // file: internal/scanner/author_parsers_shim_test.go
-// version: 1.1.0
 // guid: 2393a3d3-14e8-44b4-817d-942a2d6bfdd6
-// last-edited: 2026-09-28
 
 package scanner
 

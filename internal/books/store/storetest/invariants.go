@@ -1,7 +1,5 @@
 // file: internal/books/store/storetest/invariants.go
-// version: 1.2.2
 // guid: b1d2f3a4-5c6e-7a8b-9c0d-invariantsdbt1
-// last-edited: 2026-11-09
 
 // Package storetest holds cross-package TEST-ONLY helpers for asserting
 // data-loss / store-consistency invariants against a real database.Store.

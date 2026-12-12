@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/app_dir_guard_test.go
-// version: 1.4.5
 // guid: 7c94e0a6-5d31-4b82-9e08-3f61b7d425ac
-// last-edited: 2026-12-12
 
 package maintenance
 

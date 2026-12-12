@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/config/TASK-018-fix-ai-backend-local-base-url-hardcoded-develope.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: ab19153f-d4e0-4a32-90ef-e452fe1baf4d -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-018 — Fix ai_backend.local_base_url hardcoded developer LAN IP default (CFG-AUDIT)
 

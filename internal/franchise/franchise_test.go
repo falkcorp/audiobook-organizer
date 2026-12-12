@@ -1,7 +1,5 @@
 // file: internal/franchise/franchise_test.go
-// version: 1.2.0
 // guid: 0e7a3c51-2d94-4b8f-a6e1-7c5d9f3b2a18
-// last-edited: 2026-10-05
 
 package franchise
 

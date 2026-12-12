@@ -1,7 +1,5 @@
 // file: internal/scanlock/scanlock_test.go
-// version: 1.1.2
 // guid: 17e29a0f-0309-4e70-ad4c-1f5d29bcdfac
-// last-edited: 2026-10-03
 
 package scanlock
 

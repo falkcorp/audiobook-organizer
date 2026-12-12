@@ -1,7 +1,5 @@
 // file: internal/books/identity_store_mark_test.go
-// version: 1.0.0
 // guid: d26602cb-7784-4b9c-9480-1248bdbd2bce
-// last-edited: 2026-11-28
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/worker_reason_test.go
-// version: 1.0.0
 // guid: 8d3f6b02-71a5-4c94-bd28-4e0a97c15f63
-// last-edited: 2026-09-21
 
 package acoustid
 

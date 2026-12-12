@@ -1,7 +1,5 @@
 // file: core/internal/storagemigrate/chunk.go
-// version: 1.2.0
 // guid: a463dd58-35aa-4d88-86e3-7d8bb405b11c
-// last-edited: 2026-12-07
 
 package storagemigrate
 

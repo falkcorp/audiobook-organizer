@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_staged_test.go
-// version: 1.0.0
 // guid: b3e58769-3495-4feb-b294-e44eb9ac3fd1
-// last-edited: 2026-11-29
 
 package cutover
 

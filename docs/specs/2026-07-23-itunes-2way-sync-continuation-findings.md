@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-23-itunes-2way-sync-continuation-findings.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 7c1a9f4e-2d63-4b0a-9e57-8a1c4d2f6b03 -->
-<!-- last-edited: 2026-07-23 -->
 
 # iTunes 2-Way-Sync — Continuation Findings + Design (READ-ONLY investigation)
 

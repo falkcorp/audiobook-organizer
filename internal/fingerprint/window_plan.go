@@ -1,7 +1,5 @@
 // file: internal/fingerprint/window_plan.go
-// version: 1.0.0
 // guid: bb7c215d-dd96-4cc0-955c-e127b00999ba
-// last-edited: 2026-09-19
 
 package fingerprint
 

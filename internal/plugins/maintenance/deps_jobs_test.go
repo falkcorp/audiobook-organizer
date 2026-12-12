@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/deps_jobs_test.go
-// version: 0.1.1
 // guid: 5a2f9c18-d3e7-4b46-a081-c9e47f1b6d25
-// last-edited: 2026-12-05
 
 package maintenance
 

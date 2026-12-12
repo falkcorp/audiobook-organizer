@@ -1,7 +1,5 @@
 // file: core/rbac/checker.go
-// version: 1.0.0
 // guid: 2d4020d8-748a-4a7a-bccc-6bbd2760b307
-// last-edited: 2026-11-06
 
 package rbac
 

@@ -1,7 +1,5 @@
 // file: internal/server/rename_decision_native_pool_test.go
-// version: 1.0.0
 // guid: c27a9e41-3d86-4f50-b1e7-58a0d4c6f913
-// last-edited: 2026-12-04
 
 package server
 

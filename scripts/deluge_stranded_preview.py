@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/deluge_stranded_preview.py
-# version: 1.0.0
 # guid: 9e4b6d21-7c3a-4f58-a0b2-6d8e1f3c5a97
-# last-edited: 2026-12-01
 """List stranded Deluge downloads for review. READ-ONLY.
 
 A stranded download is a labeled torrent Deluge finished (or lost the

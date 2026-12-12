@@ -1,7 +1,5 @@
 // file: internal/dedup/split_composite_consumer_test.go
-// version: 1.5.0
 // guid: 3f7c1a94-8d02-4e6b-b5a1-2c9e07f4d813
-// last-edited: 2026-09-25
 
 package dedup
 

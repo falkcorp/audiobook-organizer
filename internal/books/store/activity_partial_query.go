@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_partial_query.go
-// version: 1.2.1
 // guid: efd7ba68-8c39-42ce-8254-130d1f7e22a8
-// last-edited: 2026-11-09
 
 package store
 

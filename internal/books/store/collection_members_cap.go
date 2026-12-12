@@ -1,7 +1,5 @@
 // file: internal/books/store/collection_members_cap.go
-// version: 1.0.1
 // guid: 5d1c8e3a-92b4-4c70-a6f1-0b7e3d9a2c64
-// last-edited: 2026-11-09
 
 package store
 

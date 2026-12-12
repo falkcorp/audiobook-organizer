@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/repairs_ops.go
-// version: 2.0.0
 // guid: 6f1a8d37-2e59-4b0c-8a74-3d9e5b1c7f82
-// last-edited: 2026-12-07
 
 package maintenance
 

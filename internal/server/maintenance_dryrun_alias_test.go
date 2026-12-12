@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_dryrun_alias_test.go
-// version: 1.0.0
 // guid: 3e8b1f6c-9a24-4d7e-b05f-2c6a9d1e4b83
-// last-edited: 2026-09-25
 
 package server
 

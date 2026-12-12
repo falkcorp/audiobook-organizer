@@ -1,7 +1,5 @@
 // file: web/src/utils/fragmentToken.test.tsx
-// version: 0.1.0
 // guid: 4c4cba0f-f130-4bff-83fb-5170c541b8f6
-// last-edited: 2026-11-22
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';

@@ -1,7 +1,5 @@
 // file: internal/undo/membership_epoch_test.go
-// version: 1.1.1
 // guid: 6b3e8d12-4a97-4c05-9f21-e7d0a5c18b34
-// last-edited: 2026-11-09
 
 package undo
 

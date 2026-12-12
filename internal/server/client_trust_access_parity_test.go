@@ -1,7 +1,5 @@
 // file: internal/server/client_trust_access_parity_test.go
-// version: 0.1.0
 // guid: 5a2d7c90-1e4b-4f83-9c06-b8e3f71d42a5
-// last-edited: 2026-11-21
 
 package server
 

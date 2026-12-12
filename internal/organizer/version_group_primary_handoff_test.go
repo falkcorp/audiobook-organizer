@@ -1,7 +1,5 @@
 // file: internal/organizer/version_group_primary_handoff_test.go
-// version: 1.0.2
 // guid: 1f6d8a43-7b2e-4c95-9d10-e3a4b7c58f26
-// last-edited: 2026-12-12
 
 package organizer
 

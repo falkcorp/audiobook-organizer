@@ -1,7 +1,5 @@
 // file: internal/server/operation_v1_shape_user_text_test.go
-// version: 1.0.1
 // guid: 2f8b5d73-a691-4c0e-b384-7d1e6a9f5c20
-// last-edited: 2026-11-09
 
 package server
 

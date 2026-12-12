@@ -1,7 +1,5 @@
 // file: web/src/components/review/DupesLabelsView.test.tsx
-// version: 1.2.2
 // guid: 6d1e8b35-4a92-4c07-9f58-3b7a0c2e6d81
-// last-edited: 2026-11-19
 //
 // The Labels / Suspicious rendering, driven through the real hook against a
 // stubbed fetch. Ported from pages/__tests__/DedupLabels.test.tsx (abbreviated

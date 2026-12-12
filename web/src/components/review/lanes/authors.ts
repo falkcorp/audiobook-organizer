@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/authors.ts
-// version: 1.1.0
 // guid: 4d7a2e91-c3b5-4f08-9a16-e82b05d3c7f4
-// last-edited: 2026-10-13
 
 import type { LaneDescriptor } from './types';
 

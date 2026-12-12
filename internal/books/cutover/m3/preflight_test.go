@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m3/preflight_test.go
-// version: 1.0.0
 // guid: ae479a7b-22a6-46d3-b19b-a3a77d3dcf0c
-// last-edited: 2026-11-12
 
 package m3
 

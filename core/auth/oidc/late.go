@@ -1,7 +1,5 @@
 // file: core/auth/oidc/late.go
-// version: 0.1.0
 // guid: c41a8e07-3b95-4d62-a7f1-0e5d9b2c6a38
-// last-edited: 2026-11-21
 
 package oidc
 

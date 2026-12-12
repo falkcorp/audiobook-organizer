@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_aijobs.go
-// version: 1.2.1
 // guid: 702bf788-2e84-43d9-81c3-81c3146ba7c0
-// last-edited: 2026-11-09
 
 package store
 

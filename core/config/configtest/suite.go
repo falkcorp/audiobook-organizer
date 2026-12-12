@@ -1,7 +1,5 @@
 // file: core/config/configtest/suite.go
-// version: 1.0.0
 // guid: 2005576f-0163-4986-b5d4-c76e75ef5513
-// last-edited: 2026-11-10
 
 package configtest
 

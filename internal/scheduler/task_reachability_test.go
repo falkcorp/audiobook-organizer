@@ -1,7 +1,5 @@
 // file: internal/scheduler/task_reachability_test.go
-// version: 1.0.2
 // guid: 1d84f2b7-6c03-4e91-a7d5-9b02e6f41c38
-// last-edited: 2026-10-16
 
 package scheduler
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/core_consumer_smoke.py
-# version: 1.0.0
 # guid: fbd790b2-fc59-446f-bb3b-c225118cc91f
-# last-edited: 2026-11-08
 """SC3: a second consumer builds against core with nothing but a dependency on it (12 §12.3 SC3).
 
 Generates an out-of-tree module in a temp directory with an unrelated module

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/ci-tooling/TASK-314-no-concurrency-guard-between-the-two-burndown-di.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: 6daf4417-b89b-4639-a1ed-78ce0075ebaf -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-314 — No concurrency guard between the two burndown-dispatch workflows sharing the same task hub, with a real Sunday overlap window (CI-05)
 

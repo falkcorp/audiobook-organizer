@@ -1,7 +1,5 @@
 // file: web/src/components/common/ConfigurableTable.tsx
-// version: 1.2.1
 // guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
-// last-edited: 2026-12-12
 
 // Moved to @mediacore/ui-kit (F9-05). The ui-kit hook uses its storageKey as given;
 // this wrapper keeps the legacy table_config_<name> key until the shell

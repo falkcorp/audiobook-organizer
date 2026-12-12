@@ -1,7 +1,5 @@
 // file: internal/metafetch/googlebooks_subtitle_scoring_test.go
-// version: 1.0.1
 // guid: 5e8a1d34-9c62-4b7f-8e20-3a6f1c9d4b78
-// last-edited: 2026-10-29
 
 package metafetch
 

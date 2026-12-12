@@ -1,7 +1,5 @@
 // file: internal/server/startup_steps_test.go
-// version: 1.0.2
 // guid: 48ec603b-5b58-4cd0-855f-c07bd0cf0b6e
-// last-edited: 2026-12-12
 
 package server
 

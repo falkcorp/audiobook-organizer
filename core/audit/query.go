@@ -1,7 +1,5 @@
 // file: core/audit/query.go
-// version: 1.0.1
 // guid: 925fec3f-eec9-4c97-be35-9a4fb673023e
-// last-edited: 2026-11-10
 
 package audit
 

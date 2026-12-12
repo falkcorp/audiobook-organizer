@@ -1,7 +1,5 @@
 // file: core/health/sysinfo/sysinfo.go
-// version: 1.0.1
 // guid: 747decc9-e246-4d80-92f1-e6a9faf4a284
-// last-edited: 2026-11-13
 
 // Package sysinfo reports the host and process facts of GET
 // /api/core/v1/system/info and the diagnostics bundle's core.system section

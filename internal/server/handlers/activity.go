@@ -1,7 +1,5 @@
 // file: internal/server/handlers/activity.go
-// version: 1.21.5
 // guid: d4e5f6a7-b8c9-0123-def0-234567890123
-// last-edited: 2026-12-07
 
 package handlers
 

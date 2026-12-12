@@ -1,7 +1,5 @@
 <!-- file: docs/specs/platform-core/10-tv-movies-proof.md -->
-<!-- version: 1.8.1 -->
 <!-- guid: e9ed438b-6097-4a4d-8b51-d2eacaca8221 -->
-<!-- last-edited: 2026-11-04 -->
 
 # 10 — TV and Movies: proof that the core contracts fit
 

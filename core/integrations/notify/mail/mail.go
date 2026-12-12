@@ -1,7 +1,5 @@
 // file: core/integrations/notify/mail/mail.go
-// version: 1.5.0
 // guid: 11234e57-50d2-4d9a-be89-62e983dfeda9
-// last-edited: 2026-11-19
 
 // Package mail sends email over SMTP, in two shapes: the Sender primitive for
 // transactional mail that is not a notification (user invitations), and the

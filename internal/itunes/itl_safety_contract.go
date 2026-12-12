@@ -1,7 +1,5 @@
 // file: internal/itunes/itl_safety_contract.go
-// version: 1.4.0
 // guid: 404bbed1-87ba-4e56-b9e4-a492a2281163
-// last-edited: 2026-10-07
 //
 // ITLSafetyContract — the iTunes writeback write-safety contract (fable5 TASK-003).
 //

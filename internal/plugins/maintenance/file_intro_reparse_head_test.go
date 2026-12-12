@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_intro_reparse_head_test.go
-// version: 1.0.0
 // guid: c791267e-15b7-4ce6-901e-0f639939fa13
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/server/file_op_recovery_test.go
-// version: 1.4.1
 // guid: 2b8e5d17-4c6a-49f3-a0e1-7d93c5b28f46
-// last-edited: 2026-11-18
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/internal/updaterhttp/routes.go
-// version: 1.0.0
 // guid: 3e8a5c21-7d49-4b06-a1f3-90c2d7e4b518
-// last-edited: 2026-11-18
 
 // Package updaterhttp is the HTTP surface of core's updater (05-updater
 // §5U.10): the status read and the three routes that only start a task (check,

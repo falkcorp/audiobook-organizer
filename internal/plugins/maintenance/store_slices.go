@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/store_slices.go
-// version: 1.16.0
 // guid: 8d3b6f14-2a97-4e51-b0c8-5f7e91d24a63
-// last-edited: 2026-11-18
 
 package maintenance
 

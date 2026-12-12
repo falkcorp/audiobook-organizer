@@ -1,7 +1,5 @@
 # file: scripts/tests/test_record_r0_reach.py
-# version: 1.13.2
 # guid: 2f6c9d84-1b37-4a5e-8d02-7e3a5b9c1f60
-# last-edited: 2026-12-12
 """Tests for scripts/r2corpus/record_r0_reach.py and its committed data (F4-07).
 
 The recorder is driven against a fake R0: a stdlib HTTP server that answers from
@@ -1365,7 +1363,7 @@ class FilesAndCheckTest(unittest.TestCase):
             rec.write_json(pathlib.Path(tmp) / "verdicts.json", doc)
             head = json.loads((pathlib.Path(tmp) / "verdicts.json").read_text())["_header"]
         self.assertEqual(head["file"], "internal/books/rbacreach/verdicts.json")
-        self.assertEqual(set(head), {"file", "version", "guid", "last-edited"})
+        self.assertEqual(set(head), {"file", "guid"})
 
 
 class ProvenanceTest(unittest.TestCase):

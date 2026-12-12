@@ -1,7 +1,5 @@
 // file: core/auth/lifecycle.go
-// version: 0.1.0
 // guid: 3b8d6f12-5c47-4e90-a1d3-7e2f9c04b856
-// last-edited: 2026-11-22
 
 package auth
 

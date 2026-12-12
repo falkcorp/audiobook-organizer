@@ -1,7 +1,5 @@
 // file: internal/books/config_registry_test.go
-// version: 1.0.1
 // guid: 6c1d3f9a-7e24-4b58-a0c3-52d9e8b41f07
-// last-edited: 2026-12-03
 
 package books
 

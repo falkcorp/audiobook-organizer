@@ -1,7 +1,5 @@
 // file: internal/versions/kept_sweep_modes_test.go
-// version: 1.0.4
 // guid: 3e8a5c17-92d4-4b06-8f1a-6c0d7b2e9a54
-// last-edited: 2026-12-12
 
 package versions
 

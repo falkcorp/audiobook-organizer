@@ -1,5 +1,4 @@
 // file: internal/metadata/real_audio_test.go
-// version: 1.1.0
 // guid: a1b2c3d4-e5f6-7890-1234-567890abcdef
 
 package metadata

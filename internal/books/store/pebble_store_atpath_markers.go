@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_atpath_markers.go
-// version: 1.2.3
 // guid: 68a95fef-a156-403b-a6fa-3ae0ba84f8fd
-// last-edited: 2026-11-09
 
 package store
 

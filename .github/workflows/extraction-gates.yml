@@ -1,7 +1,5 @@
 # file: .github/workflows/extraction-gates.yml
-# version: 1.11.0
 # guid: 74123ab5-c44c-487d-9487-430de04743aa
-# last-edited: 2026-12-06
 
 # The `extraction-gates` required check (09 §9.2.1; R1-02). Parallel jobs, each
 # with `timeout-minutes` <= 30 (09 §9.2.10), and one terminal job named

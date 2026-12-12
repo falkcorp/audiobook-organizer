@@ -1,5 +1,4 @@
 <!-- file: docs/qa-checklist.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9c8b7a6d-5e4f-4321-a0b9-c8d7e6f5a4b3 -->
 
 # QA Checklist

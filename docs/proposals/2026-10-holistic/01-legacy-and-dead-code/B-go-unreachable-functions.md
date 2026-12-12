@@ -1,7 +1,5 @@
 <!-- file: docs/proposals/2026-10-holistic/01-legacy-and-dead-code/B-go-unreachable-functions.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: e9a08669-520b-4b1c-b381-a1f0e354c62c -->
-<!-- last-edited: 2026-10-09 -->
 
 # Appendix B: Go functions unreachable from any main
 

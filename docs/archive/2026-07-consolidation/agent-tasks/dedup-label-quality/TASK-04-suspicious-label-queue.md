@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-label-quality/TASK-04-suspicious-label-queue.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: eb2b02b0-6c46-4b1e-af81-f3646be80d66 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-04 — Suspicious-label review queue with one-click human override (INIT-1 T4)
 

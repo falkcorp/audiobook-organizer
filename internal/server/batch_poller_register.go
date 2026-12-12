@@ -1,7 +1,5 @@
 // file: internal/server/batch_poller_register.go
-// version: 1.3.2
 // guid: 63de386f-af67-4943-a370-725ccc28ca6f
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/migration_bookkeeping.go
-// version: 2.0.1
 // guid: c6c9d25e-d026-45d9-b093-54b39966e584
-// last-edited: 2026-11-09
 
 package store
 

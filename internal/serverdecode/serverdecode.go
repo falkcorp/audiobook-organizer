@@ -1,7 +1,5 @@
 // file: internal/serverdecode/serverdecode.go
-// version: 1.0.0
 // guid: 5c0e8b1a-3d47-4f62-9a15-7be2c4d90f38
-// last-edited: 2026-10-09
 
 // Package serverdecode is the single switch for in-process audio decoding.
 //

@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/conformance.go
-// version: 1.0.3
 // guid: 9e791d16-82f5-4c80-8314-22f8b1820dab
-// last-edited: 2026-12-12
 
 // Package taskstest is the test kit for code built on package tasks:
 // Conformance, which modules run over their own definitions, and FakeRun, an

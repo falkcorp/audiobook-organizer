@@ -1,7 +1,5 @@
 <!-- file: docs/design/2026-08-12-unified-settings-architecture.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6d2f8a41-93cb-47e5-b0a2-5c7e1d94f38b -->
-<!-- last-edited: 2026-08-12 -->
 
 # Unified settings architecture — why viper/cobra did not prevent this
 

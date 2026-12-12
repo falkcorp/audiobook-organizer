@@ -1,7 +1,5 @@
 // file: core/storage/storage.go
-// version: 1.0.0
 // guid: ef01cafc-1a04-4006-984c-af64e9ce7c8b
-// last-edited: 2026-11-07
 
 // Package storage is the install's single system-of-record store (05-storage
 // §5S.3): keyspaces and legacy claims cut from one Pebble DB, atomic batches

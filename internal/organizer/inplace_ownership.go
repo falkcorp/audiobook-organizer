@@ -1,7 +1,5 @@
 // file: internal/organizer/inplace_ownership.go
-// version: 1.5.1
 // guid: febbcbf3-dd0e-4f14-b704-ef979dcf2873
-// last-edited: 2026-11-09
 
 package organizer
 

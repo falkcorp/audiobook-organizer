@@ -1,7 +1,5 @@
 // file: internal/server/library_scan_dedupe_test.go
-// version: 1.0.1
 // guid: 9f4c6b21-3ad8-4e70-95b2-1c07de83af64
-// last-edited: 2026-12-07
 
 package server
 

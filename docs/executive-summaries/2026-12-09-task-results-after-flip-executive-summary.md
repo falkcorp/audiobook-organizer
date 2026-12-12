@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-09-task-results-after-flip-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: fe3b7f5a-fb6a-498f-93da-736a909df256 -->
-<!-- last-edited: 2026-12-09 -->
 
 # Metadata lookups and the file-hash job work again after the job-system switch
 

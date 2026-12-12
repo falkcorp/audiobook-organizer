@@ -1,7 +1,5 @@
 // file: internal/batch/store_fixture_test.go
-// version: 1.0.0
 // guid: 4d9e1b62-7a35-4c80-b3f1-8e26a05c7d94
-// last-edited: 2026-11-19
 
 package batch
 

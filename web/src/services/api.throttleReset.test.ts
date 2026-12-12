@@ -1,7 +1,5 @@
 // file: web/src/services/api.throttleReset.test.ts
-// version: 2.0.0
 // guid: c41d7e08-95b3-4a6f-8e2d-6f0a3b9c7d15
-// last-edited: 2026-12-06
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getProviderThrottles, startThrottleReset } from './api';

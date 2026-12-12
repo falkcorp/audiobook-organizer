@@ -1,7 +1,5 @@
 // file: core/outbox/outbox.go
-// version: 1.0.7
 // guid: 5b3c4366-8534-4dc4-870f-850dfab2b120
-// last-edited: 2026-11-19
 
 // Package outbox is core's durable, at-least-once event delivery (05-events
 // §5E.1, §5E.4, §5E.5.2, §5E.5.3). A producer stages a message into its own

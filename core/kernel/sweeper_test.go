@@ -1,7 +1,5 @@
 // file: core/kernel/sweeper_test.go
-// version: 1.0.1
 // guid: 4e8b1c37-92d5-4a60-b7f3-0d6c58e21a94
-// last-edited: 2026-11-08
 
 package kernel
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/operations/TASK-222-enqueueop-dedupe-only-on-byte-equal-params-or-an.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 5c487f8b-d81d-4c0e-8659-5c217f75fa83 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-222 — EnqueueOp: dedupe only on byte-equal params (or an explicit opt-in), never silently drop a different request (ENQ-DEDUP-1)
 

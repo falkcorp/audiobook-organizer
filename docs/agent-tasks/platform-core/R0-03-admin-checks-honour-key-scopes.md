@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R0-03-admin-checks-honour-key-scopes.md -->
-<!-- version: 1.1.2 -->
 <!-- guid: 876a356e-1741-4b99-8188-3d24d8a0e712 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R0-03 — Early fix 4: `RequireAdmin`, `adminRole`, the two `handlers/user.go` checks and `mergeActor` honour API-key scopes
 

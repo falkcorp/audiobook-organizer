@@ -1,7 +1,5 @@
 // file: internal/server/candidate_fallback_retitle_test.go
-// version: 1.0.0
 // guid: 061c6cc0-3773-487b-969a-b0bdacdf99dc
-// last-edited: 2026-11-29
 
 package server
 

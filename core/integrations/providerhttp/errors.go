@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/errors.go
-// version: 1.1.0
 // guid: 8939849f-6501-4def-ad14-936946a2d4c7
-// last-edited: 2026-11-11
 
 package providerhttp
 

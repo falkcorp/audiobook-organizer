@@ -1,7 +1,5 @@
 // file: internal/server/config_facade_test.go
-// version: 1.2.0
 // guid: 3d8a6c52-1e47-4b09-9f2a-5c7e0b1d4a68
-// last-edited: 2026-11-19
 
 package server
 

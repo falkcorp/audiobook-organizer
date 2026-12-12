@@ -1,7 +1,5 @@
 // file: internal/personname/legacy_differential_test.go
-// version: 1.2.0
 // guid: 9e2c7b48-5a13-4f80-b6d9-3c0e8a1f7452
-// last-edited: 2026-09-01
 
 // The three implementations this package replaced, copied VERBATIM from
 // origin/main (only renamed), plus the differential that compares them to the

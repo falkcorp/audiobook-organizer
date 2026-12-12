@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/build_isbn_index_head_test.go
-// version: 1.0.0
 // guid: 5f7b7c6f-05c5-409c-bc55-184b2915a58e
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.build-isbn-index.
 //

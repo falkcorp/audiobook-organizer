@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/operationsStore.test.tsx
-// version: 0.1.0
 // guid: 3f5a9c21-6d84-4e07-b2a3-91c8e7d04b56
-// last-edited: 2026-11-21
 
 import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

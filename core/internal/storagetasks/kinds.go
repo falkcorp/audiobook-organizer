@@ -1,7 +1,5 @@
 // file: core/internal/storagetasks/kinds.go
-// version: 1.0.2
 // guid: 451daab0-74d7-4793-a071-0a041b865144
-// last-edited: 2026-11-18
 
 // Package storagetasks declares the two core task kinds over the store:
 // core.storage.compact (a full compaction) and core.storage.census (the exact

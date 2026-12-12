@@ -1,7 +1,5 @@
 // file: internal/metadata/book_name.go
-// version: 1.5.2
 // guid: 8eab30cb-5e6e-4bc7-bfba-dfb603b81ef2
-// last-edited: 2026-10-20
 //
 // ParseBookName: the one reader of the title/author/series/number shapes that
 // file and folder names pack into a book's title. Scan-time folder parsing

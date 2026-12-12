@@ -1,7 +1,5 @@
 // file: core/outbox/noglobals_test.go
-// version: 1.0.0
 // guid: 4d9a7e30-5b1c-4f28-8c6e-2a0f93b7d514
-// last-edited: 2026-11-12
 
 package outbox_test
 

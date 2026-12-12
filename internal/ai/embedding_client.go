@@ -1,7 +1,5 @@
 // file: internal/ai/embedding_client.go
-// version: 1.14.1
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-09
 
 package ai
 

@@ -1,7 +1,5 @@
 // file: web/src/services/coreTasks.core.test.ts
-// version: 1.0.0
 // guid: 3a8f5d21-7c64-4b09-9e2a-d1b7c4f60e85
-// last-edited: 2026-12-06
 
 // coreTasks' kind mapping against the kind-rename table. The Go source is the
 // oracle (as taskKinds.core.test.ts uses it): this parses

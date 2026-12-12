@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/series_books_test.go
-// version: 1.1.1
 // guid: 7f2c5d81-3ab9-4e60-9c47-58d3e0b6a214
-// last-edited: 2026-11-09
 
 package abs_test
 

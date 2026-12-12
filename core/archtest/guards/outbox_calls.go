@@ -1,7 +1,5 @@
 // file: core/archtest/guards/outbox_calls.go
-// version: 1.0.0
 // guid: 4b9d7e21-6c03-4f85-a1e7-3d5f0b8c2a94
-// last-edited: 2026-11-28
 
 package guards
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/partial_read.go
-// version: 1.0.2
 // guid: 5b7e2c91-3f4d-4a8e-9c61-d02f7a3e8b54
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_opchange_verify.go
-// version: 1.0.4
 // guid: 95b3e380-e3be-4545-a68c-842559a84058
-// last-edited: 2026-11-12
 
 // The resumable verify of the opchange_by_book: index (TODO 04-P7).
 //

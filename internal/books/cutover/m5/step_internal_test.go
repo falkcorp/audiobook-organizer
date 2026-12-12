@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m5/step_internal_test.go
-// version: 1.0.2
 // guid: 7a2c5e19-0b84-4d36-a1f3-98e4d6b02c57
-// last-edited: 2026-12-12
 
 package m5
 

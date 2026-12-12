@@ -1,7 +1,5 @@
 // file: web/src/pages/BookDetail.series-number.test.ts
-// version: 1.0.0
 // guid: 9ab55cf3-844b-4d92-88c8-527a02e7bdff
-// last-edited: 2026-10-03
 
 import { describe, it, expect } from 'vitest';
 import { seriesNumberOf } from './BookDetail';

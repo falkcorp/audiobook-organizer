@@ -1,7 +1,5 @@
 // file: internal/plugins/itunes/books_tasklists_test.go
-// version: 0.1.0
 // guid: 2f9c6e18-a437-4b05-8d71-c5e0b3a91f64
-// last-edited: 2026-11-22
 
 package itunes
 

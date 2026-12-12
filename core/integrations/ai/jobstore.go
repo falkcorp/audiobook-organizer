@@ -1,7 +1,5 @@
 // file: core/integrations/ai/jobstore.go
-// version: 1.0.0
 // guid: 9d4f1b27-5a63-4e80-9c2d-7b8a0e3f6c19
-// last-edited: 2026-11-12
 
 package ai
 

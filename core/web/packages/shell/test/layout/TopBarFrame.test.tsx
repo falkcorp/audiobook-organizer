@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/layout/TopBarFrame.test.tsx
-// version: 0.1.0
 // guid: 2b6d9e48-3f17-4a05-9c8e-d1a7f4b0c653
-// last-edited: 2026-11-21
 
 // TopBarFrame takes its title, slots and connection feed as props and names no
 // audiobook route or service, so this test feeds it Gotham ones of its own.

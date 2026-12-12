@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/perf-cleanup/TASK-04-nutsdb-close-leak.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3e2a8d61-9b74-4c05-8e12-6f4d1a2c7b90 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-04 — Investigate/document NutsActivityStore.Close() goroutine note (NUTSDB-CLOSE, OPTIONAL)
 

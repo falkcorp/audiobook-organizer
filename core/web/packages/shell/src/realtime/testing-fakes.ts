@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/realtime/testing-fakes.ts
-// version: 0.1.0
 // guid: 86f81e20-a2d1-42d9-812e-94f999f10036
-// last-edited: 2026-11-20
 
 // Deterministic stand-ins for the browser APIs the realtime client injects: a
 // fetch that serves SSE bodies as ReadableStreams, a Web Locks manager and a

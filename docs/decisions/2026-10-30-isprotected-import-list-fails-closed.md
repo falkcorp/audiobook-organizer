@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-isprotected-import-list-fails-closed.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: b3f1c6a2-5d94-4e07-8a1b-6c2e9d7f4a58 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Server.isProtectedPath and metafetch.Service.isProtectedPath fail closed on an unreadable import-path list
 

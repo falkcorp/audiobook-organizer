@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-ui/TASK-02-metadata-compare-tab.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3d4e5f60-1627-4354-9f96-214253649516 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-02 — Metadata-compare tab in the candidate compare drawer (CONS-6)
 

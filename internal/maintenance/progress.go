@@ -1,7 +1,5 @@
 // file: internal/maintenance/progress.go
-// version: 1.1.0
 // guid: a3b4c5d6-e7f8-9012-3456-7890abcdef12
-// last-edited: 2026-10-26
 
 package maintenance
 

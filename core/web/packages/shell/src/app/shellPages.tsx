@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/shellPages.tsx
-// version: 0.1.0
 // guid: 5a9d2c74-0e63-4b18-8f47-d1b6e3a0c925
-// last-edited: 2026-11-20
 
 // The shell's signed-in pages (07 §7.4.3) as frames for module
 // contributions. The pages ABO moves into the shell (Activity's tasks pane,

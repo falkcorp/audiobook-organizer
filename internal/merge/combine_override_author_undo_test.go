@@ -1,7 +1,5 @@
 // file: internal/merge/combine_override_author_undo_test.go
-// version: 2.0.2
 // guid: 7b2d94e1-5c63-4f08-a1d7-3e90c4b6a258
-// last-edited: 2026-11-09
 
 package merge
 

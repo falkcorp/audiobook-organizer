@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_inviteaccept_test.go
-// version: 0.1.0
 // guid: 3c8e5b17-9d42-4a60-b1f7-e25a08d63c94
-// last-edited: 2026-11-22
 
 package cutover
 

@@ -1,7 +1,5 @@
 // file: internal/server/pipeline_integration_test.go
-// version: 1.1.4
 // guid: b1c2d3e4-f5a6-7890-abcd-ef1234567890
-// last-edited: 2026-11-17
 
 package server
 
@@ -184,7 +182,7 @@ func TestPipeline_FetchMetadata_MultiSourceFallback(t *testing.T) {
 	require.NotNil(t, updated.Publisher)
 	assert.Equal(t, "Chilton Books", *updated.Publisher)
 	require.NotNil(t, updated.Language)
-	assert.Equal(t, "en", *updated.Language)
+	assert.Equal(t, "English", *updated.Language)
 	// Nothing of Google's matched record was written.
 	if updated.Description != nil {
 		assert.NotEqual(t, "Synthetic review-only description", *updated.Description)

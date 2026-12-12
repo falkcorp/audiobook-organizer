@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_provenance_capture.go
-// version: 1.3.7
 // guid: 4f8e1a67-05b3-4d29-9c7e-3a6b2d80f514
-// last-edited: 2026-12-07
 
 package maintenance
 

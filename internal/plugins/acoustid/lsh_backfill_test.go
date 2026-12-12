@@ -1,7 +1,5 @@
 // file: internal/plugins/acoustid/lsh_backfill_test.go
-// version: 1.5.3
 // guid: 3d5e7f91-4c6b-5a0d-ac2e-8f9a1b3c5d7e
-// last-edited: 2026-12-07
 
 package acoustid
 

@@ -1,7 +1,5 @@
 // file: internal/tools/embed_queue_test.go
-// version: 1.0.0
 // guid: a3b4c5d6-e7f8-9012-abcd-012345678901
-// last-edited: 2026-06-15
 
 package tools_test
 

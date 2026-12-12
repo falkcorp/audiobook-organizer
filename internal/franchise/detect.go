@@ -1,7 +1,5 @@
 // file: internal/franchise/detect.go
-// version: 1.2.2
 // guid: 5b0e6d2a-8c4f-4e71-9a3d-1f7c2b9e4d60
-// last-edited: 2026-10-30
 
 package franchise
 

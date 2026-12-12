@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/fold.go
-// version: 1.0.0
 // guid: 0b6d4e82-7a13-4c59-9e0f-3d5a8c1b7f26
-// last-edited: 2026-11-19
 
 package appconfig
 

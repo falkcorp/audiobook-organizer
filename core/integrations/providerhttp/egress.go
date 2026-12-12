@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/egress.go
-// version: 1.2.0
 // guid: 13d22c91-8f27-4c5b-a373-a9c87d5a44f7
-// last-edited: 2026-11-11
 
 // The egress dial guard (05-metadata M2.4), moved from internal/security/safehttp
 // (04 §3.4) with its behaviour unchanged. It builds HTTP clients that are safe

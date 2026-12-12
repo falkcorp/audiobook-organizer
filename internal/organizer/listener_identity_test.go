@@ -1,7 +1,5 @@
 // file: internal/organizer/listener_identity_test.go
-// version: 1.0.4
 // guid: 237f021f-dc2b-4f70-98e1-5a6cd60ed033
-// last-edited: 2026-12-12
 
 package organizer
 

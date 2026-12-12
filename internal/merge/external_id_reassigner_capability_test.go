@@ -1,7 +1,5 @@
 // file: internal/merge/external_id_reassigner_capability_test.go
-// version: 1.0.1
 // guid: 796c0588-3a53-4897-b715-bd745e0714c0
-// last-edited: 2026-11-09
 
 package merge
 

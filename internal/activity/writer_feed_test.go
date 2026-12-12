@@ -1,7 +1,5 @@
 // file: internal/activity/writer_feed_test.go
-// version: 1.1.1
 // guid: 0c7a41d9-83be-4e52-a6f1-5d92e8b3c07a
-// last-edited: 2026-11-09
 
 package activity
 

@@ -1,7 +1,5 @@
 // file: internal/itunes/pid_coverage_test.go
-// version: 1.1.1
 // guid: 4b5990a2-9a20-4b60-b852-64e4f8edc841
-// last-edited: 2026-11-09
 
 package itunes
 

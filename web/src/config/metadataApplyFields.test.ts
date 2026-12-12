@@ -1,7 +1,5 @@
 // file: web/src/config/metadataApplyFields.test.ts
-// version: 1.0.0
 // guid: 729b2f19-ee65-421a-a389-2eaacdb3ecc6
-// last-edited: 2026-09-12
 
 import { describe, expect, it } from 'vitest';
 import type { MetadataCandidate } from '../services/api';

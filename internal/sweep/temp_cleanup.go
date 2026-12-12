@@ -1,7 +1,5 @@
 // file: internal/sweep/temp_cleanup.go
-// version: 1.1.0
 // guid: f7e6d5c4-b3a2-1908-7654-321fedcba987
-// last-edited: 2026-08-30
 
 package sweep
 

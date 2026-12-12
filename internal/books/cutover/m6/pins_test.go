@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/pins_test.go
-// version: 1.0.2
 // guid: 21b7d4e8-0c95-4a36-8f1d-7e5a39c0b264
-// last-edited: 2026-11-19
 
 package m6
 
@@ -105,6 +103,9 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 		"burst":   {func(s *headMetadataSource) { s.RateLimit.Burst = 7 }, integrations.Limits{RPS: base.RPS, Burst: 7, MaxRetries: base.MaxRetries, Timeout: base.Timeout}},
 		"retries": {func(s *headMetadataSource) { s.RateLimit.MaxRetries = 9 }, integrations.Limits{RPS: base.RPS, Burst: base.Burst, MaxRetries: 9, Timeout: base.Timeout}},
 		"timeout": {func(s *headMetadataSource) { s.RateLimit.TimeoutSeconds = 5 }, integrations.Limits{RPS: base.RPS, Burst: base.Burst, MaxRetries: base.MaxRetries, Timeout: 5 * time.Second}},
+		// max_concurrent alone is a rate_limit worth carrying: the rest are
+		// written as the built-in, and the bound is the instance's own.
+		"max_concurrent": {func(s *headMetadataSource) { s.RateLimit.MaxConcurrent = 3 }, integrations.Limits{RPS: base.RPS, Burst: base.Burst, MaxRetries: base.MaxRetries, Timeout: base.Timeout, MaxConcurrent: 3}},
 	} {
 		src := headMetadataSource{}
 		c.set(&src)
@@ -119,6 +120,20 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 	src.RateLimit.TimeoutSeconds = 12
 	if l := metadataLimits("audible", src); l == nil || l.RPS != 1.5 || l.Timeout != 12*time.Second {
 		t.Errorf("explicit fields lost to the tier: %+v", l)
+	}
+	// HEAD read a max_concurrent of zero or below as its default of 2, which
+	// the adapters' Meta.Limits supply: it is not carried (a negative bound
+	// would mean "none" to core), and alone it is no rate_limit at all.
+	for _, n := range []int{0, -1} {
+		src := headMetadataSource{}
+		src.RateLimit.MaxConcurrent = n
+		if l := metadataLimits("google-books", src); l != nil {
+			t.Errorf("max_concurrent %d alone = %+v, want no Limits (the adapter's 2 applies)", n, l)
+		}
+		src.RateLimit.Tier = "low"
+		if l := metadataLimits("google-books", src); l == nil || l.MaxConcurrent != 0 {
+			t.Errorf("max_concurrent %d with a tier = %+v, want MaxConcurrent 0 (inherit the adapter's 2)", n, l)
+		}
 	}
 }
 
@@ -287,7 +302,7 @@ func TestInstanceID(t *testing.T) {
 // sameLimits compares the four fields M6 sets (Limits itself holds a slice and is
 // not comparable).
 func sameLimits(a, b integrations.Limits) bool {
-	return a.RPS == b.RPS && a.Burst == b.Burst && a.MaxRetries == b.MaxRetries && a.Timeout == b.Timeout
+	return a.RPS == b.RPS && a.Burst == b.Burst && a.MaxRetries == b.MaxRetries && a.Timeout == b.Timeout && a.MaxConcurrent == b.MaxConcurrent
 }
 
 // jsonNames is the set of JSON field names of a struct type, from its tags.

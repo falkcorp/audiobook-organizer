@@ -1,7 +1,5 @@
 // file: internal/config/database_path_precedence_test.go
-// version: 1.1.0
 // guid: 5b2e9c14-7a38-4d6f-9e21-c0a4b7d3e582
-// last-edited: 2026-10-19
 
 package config
 

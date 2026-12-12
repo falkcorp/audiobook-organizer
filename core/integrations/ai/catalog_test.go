@@ -1,7 +1,5 @@
 // file: core/integrations/ai/catalog_test.go
-// version: 1.0.1
 // guid: 91c4e7a2-6b38-4d15-a0f9-3e8d5c2b7a46
-// last-edited: 2026-12-12
 
 package ai_test
 

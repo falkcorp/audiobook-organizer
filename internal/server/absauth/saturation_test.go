@@ -1,7 +1,5 @@
 // file: internal/server/absauth/saturation_test.go
-// version: 1.3.1
 // guid: 4b91b557-13ea-4dba-b0b6-03391d4ac1bd
-// last-edited: 2026-11-10
 
 package absauth
 

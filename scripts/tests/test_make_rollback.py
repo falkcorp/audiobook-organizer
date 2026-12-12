@@ -1,7 +1,5 @@
 # file: scripts/tests/test_make_rollback.py
-# version: 1.5.1
 # guid: 17d15b8e-ad9f-4804-af7c-e1f0e4b72b13
-# last-edited: 2026-12-05
 
 """`make rollback` and `make rollback-restore` against a fake host.
 

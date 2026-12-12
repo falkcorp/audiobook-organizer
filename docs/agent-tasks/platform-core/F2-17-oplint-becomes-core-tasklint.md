@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F2-17-oplint-becomes-core-tasklint.md -->
-<!-- version: 1.1.5 -->
 <!-- guid: cf14f86a-65b9-449c-a52b-9c60ce53a8ff -->
-<!-- last-edited: 2026-11-05 -->
 
 # F2-17 — `tools/cmd/oplint` becomes `core/archtest/tasklint` with 05-tasks' six rules over core's model, run in CI from F2 over `core/...` and books' task packages, with one shrink-only exemption entry file per conversion row, read as one union
 

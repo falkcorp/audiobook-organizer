@@ -1,7 +1,5 @@
 // file: internal/search/bleve_translator_test.go
-// version: 1.1.1
 // guid: 1a8c2f4d-5b9e-4f70-a7d6-2e8d0f1b9a57
-// last-edited: 2026-10-26
 
 package search
 

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_single.go
-// version: 1.27.15
 // guid: d6a0e5f4-a7b8-9c01-bd2e-3f4a5b6c7d8e
-// last-edited: 2026-11-09
 
 package audiobooks
 
@@ -17,7 +15,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -942,7 +940,7 @@ func (svc *AudiobookService) removeSingleBookFile(book *database.Book, v purgeFi
 	}
 	if removed > 0 {
 		// One path, decided and removed: its emptied folders go now.
-		removeEmptyParentsUpToRoot(v.remove, config.Snapshot().RootDir)
+		removeEmptyParentsUpToRoot(v.remove, libroot.Dir())
 	}
 	return removed, errs
 }
@@ -1005,7 +1003,7 @@ func (svc *AudiobookService) planPurgeFileIn(book *database.Book, emptied *dirSe
 // with this one function, so they cannot disagree about protected paths, the
 // library root, or an unmounted folder.
 func (svc *AudiobookService) planPurgePathIn(path string, emptied *dirSet, referenced func(path string) error) purgeFileVerdict {
-	root := config.Snapshot().RootDir
+	root := libroot.Dir()
 	// A deletion decision: an import-path list that cannot be read is not "no
 	// import paths". The protected answer still wins when the other checks found
 	// one; otherwise the question could not be answered and the file stays
@@ -1248,7 +1246,7 @@ func (svc *AudiobookService) handOffPrimary(b *database.Book) {
 	}
 	gid := *b.VersionGroupID
 	if _, err := versionprimary.EnsureSinglePrimary(context.Background(), svc.store, gid,
-		versionprimary.Env{RootDir: config.AppConfig.RootDir}); err != nil {
+		versionprimary.Env{RootDir: libroot.Dir()}); err != nil {
 		singleLog.Warn("version group %s: primary hand-off after deleting or restoring %s failed: %v",
 			logger.SanitizeLogValue(gid), logger.SanitizeLogValue(b.ID), err)
 	}

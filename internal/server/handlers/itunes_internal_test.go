@@ -1,7 +1,5 @@
 // file: internal/server/handlers/itunes_internal_test.go
-// version: 1.0.0
 // guid: 5d8b2f0c-3a14-4e67-9b21-7c0e4a9f6d18
-// last-edited: 2026-06-03
 
 package handlers
 

@@ -1,7 +1,5 @@
 // file: internal/fingerprint/version.go
-// version: 1.0.0
 // guid: 3a7c1e52-6d94-4b08-a2f3-8e5b0c9d4f61
-// last-edited: 2026-09-19
 
 package fingerprint
 

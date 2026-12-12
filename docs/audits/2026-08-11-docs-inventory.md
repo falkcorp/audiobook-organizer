@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-11-docs-inventory.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 4d1c8a72-3e6b-4f5a-9c28-7b0d1e4f6a93 -->
-<!-- last-edited: 2026-09-11 -->
 
 # Docs inventory and consolidation — 2026-08-11
 

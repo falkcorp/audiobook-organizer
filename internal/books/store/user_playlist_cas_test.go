@@ -1,7 +1,5 @@
 // file: internal/books/store/user_playlist_cas_test.go
-// version: 1.0.2
 // guid: ea68480d-5643-4659-be0a-53f661c7cd00
-// last-edited: 2026-11-09
 
 package store
 

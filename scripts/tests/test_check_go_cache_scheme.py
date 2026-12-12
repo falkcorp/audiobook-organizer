@@ -1,7 +1,5 @@
 # file: scripts/tests/test_check_go_cache_scheme.py
-# version: 1.0.1
 # guid: dca5c141-4f96-4e98-9ac6-c7759170145f
-# last-edited: 2026-12-03
 """Tests for scripts/ci/check_go_cache_scheme.py: the repo's own workflows
 conform, and each way a Go job can leave the go-build-cache scheme fails."""
 

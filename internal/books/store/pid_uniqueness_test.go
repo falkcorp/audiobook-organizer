@@ -1,7 +1,5 @@
 // file: internal/books/store/pid_uniqueness_test.go
-// version: 1.0.3
 // guid: 4d7c2e91-8a63-4b05-9f18-2e6c1a4b7d33
-// last-edited: 2026-11-09
 
 package store
 

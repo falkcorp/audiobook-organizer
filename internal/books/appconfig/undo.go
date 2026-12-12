@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/undo.go
-// version: 1.0.0
 // guid: 8d3f6a21-5c94-4b7e-a0d8-2e6b9f41c7a3
-// last-edited: 2026-11-20
 
 package appconfig
 

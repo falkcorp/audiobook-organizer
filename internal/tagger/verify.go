@@ -1,7 +1,5 @@
 // file: internal/tagger/verify.go
-// version: 1.1.1
 // guid: 3e8d1b6a-5c47-4a92-b0f3-7d2a9c4e1f58
-// last-edited: 2026-11-09
 //
 // verify_after_write: the read-back every tag writer shares.
 //

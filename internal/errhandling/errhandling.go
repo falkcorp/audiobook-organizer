@@ -1,7 +1,5 @@
 // file: internal/errhandling/errhandling.go
-// version: 1.0.1
 // guid: 525ad74d-d188-4d2f-9a1a-7806ac7599fc
-// last-edited: 2026-10-18
 
 // Package errhandling provides the primitive the silent-failure sweep needs,
 // so that waves 4-13 do not each invent their own.

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/db_health_pebble_test.go
-// version: 2.0.1
 // guid: 8d3e51b7-0c94-4a26-b8f1-53a70e6d29cc
-// last-edited: 2026-11-09
 
 package handlers
 

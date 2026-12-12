@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/itunes/TASK-340-internal-itunes-service-writeback-batcher-go-sto.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0d4bf396-06c2-58cb-8af4-874290cb7f88 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-340 — `internal/itunes/service/writeback_batcher.go` — `Stop()` (`:814`) sets a flag and calls `flush()` o (TODO.md:1461)
 

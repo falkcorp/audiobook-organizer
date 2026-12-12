@@ -1,7 +1,5 @@
 // file: internal/ai/scorer_testseams_test.go
-// version: 1.0.1
 // guid: a38a47da-f1e8-49c1-9847-7651c2451ecb
-// last-edited: 2026-11-09
 
 package ai
 

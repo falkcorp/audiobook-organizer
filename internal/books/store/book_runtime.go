@@ -1,7 +1,5 @@
 // file: internal/books/store/book_runtime.go
-// version: 1.2.3
 // guid: 64a8ba17-7539-4be1-a2f7-1ee0f0e0cc44
-// last-edited: 2026-11-09
 
 package store
 

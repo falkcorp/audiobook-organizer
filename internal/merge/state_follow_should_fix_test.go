@@ -1,7 +1,5 @@
 // file: internal/merge/state_follow_should_fix_test.go
-// version: 1.2.1
 // guid: 0f3b7f8e-5a8c-4c71-9b3e-2d6a1c4e7b90
-// last-edited: 2026-11-09
 
 package merge
 

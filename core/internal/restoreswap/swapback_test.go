@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/swapback_test.go
-// version: 1.0.0
 // guid: 7f76dc4a-b3aa-4424-86dc-05da90363f27
-// last-edited: 2026-11-08
 
 package restoreswap
 

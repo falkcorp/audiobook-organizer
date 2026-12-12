@@ -1,7 +1,5 @@
 // file: web/src/components/review/evidence/EvidencePanel.test.tsx
-// version: 2.2.1
 // guid: 4f8b0d13-97a2-4c65-b83e-1e6a5c9f0d27
-// last-edited: 2026-12-12
 
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';

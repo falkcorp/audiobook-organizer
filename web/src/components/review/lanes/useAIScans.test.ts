@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/useAIScans.test.ts
-// version: 1.2.0
 // guid: 6a3d9f20-1b84-4e57-8c02-d5f7e19a4b63
-// last-edited: 2026-10-13
 
 /**
  * The AI scans sub-view's data layer, ported from DedupAIReviewTab.test.tsx and

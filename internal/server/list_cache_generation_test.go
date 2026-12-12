@@ -1,7 +1,5 @@
 // file: internal/server/list_cache_generation_test.go
-// version: 1.1.1
 // guid: 51004630-5b56-463f-851b-8225e2367353
-// last-edited: 2026-11-09
 
 package server
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/fold_split_readiness.py
-# version: 1.0.1
 # guid: 817f6112-7352-436b-ba0b-848c9462f73c
-# last-edited: 2026-12-12
 """Fold a night's readiness results into docs/plans/platform-core/split-readiness.md (12 §12.3, §12.3.11).
 
 split-readiness.yml runs ``make -C core readiness`` (SC1, SC5, SC6, SC9), SC3
@@ -14,9 +12,8 @@ document, between marker comments, and nothing else:
   * "History": one row per night, newest first (a rerun on the same date
     replaces that date's row; rows past --keep fall off, git keeps them).
 
-The document's file header is left alone: headers are bumped once per release
-by scripts/bump_release_headers.py, never by a nightly fold (CLAUDE.md, File
-headers). An identical rerun leaves the file untouched and the workflow opens
+The document's file header is left alone (CLAUDE.md, File headers: `file` and
+`guid` only). An identical rerun leaves the file untouched and the workflow opens
 no PR. Exit 0 either way; the number of changes is printed.
 
 A root-side file: cutover step 6 drops it with the nightly job (12 §12.8.2).

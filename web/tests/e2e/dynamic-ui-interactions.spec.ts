@@ -1,7 +1,5 @@
 // file: web/tests/e2e/dynamic-ui-interactions.spec.ts
-// version: 1.6.0
 // guid: 9f8e7d6c-5b4a-3210-fedc-ba9876543210
-// last-edited: 2026-12-06
 
 /**
  * E2E tests for dynamic UI interactions with in-place loading states

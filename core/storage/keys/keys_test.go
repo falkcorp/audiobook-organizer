@@ -1,7 +1,5 @@
 // file: core/storage/keys/keys_test.go
-// version: 1.0.0
 // guid: d2ed0bc1-a73a-42fa-b272-e36ec0586416
-// last-edited: 2026-11-05
 
 package keys
 

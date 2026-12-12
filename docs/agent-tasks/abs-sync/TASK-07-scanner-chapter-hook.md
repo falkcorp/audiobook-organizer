@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/abs-sync/TASK-07-scanner-chapter-hook.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 16ae5477-eb1f-4029-af23-3d1ff2b73a91 -->
-<!-- last-edited: 2026-07-30 -->
 
 # TASK-07 — Extract + persist chapters at scan time (abs-sync Phase 4)
 
@@ -366,9 +364,7 @@ once that code exists (out of scope to write here, since the code it would test 
 7. Add a changelog fragment at `changelog.d/20260730_060700_abs-sync-scanner-chapter-hook.md`:
    ```markdown
    <!-- file: changelog.d/20260730_060700_abs-sync-scanner-chapter-hook.md -->
-   <!-- version: 1.0.0 -->
    <!-- guid: <run: uuidgen | tr '[:upper:]' '[:lower:]'> -->
-   <!-- last-edited: 2026-07-30 -->
 
    ### Added
 

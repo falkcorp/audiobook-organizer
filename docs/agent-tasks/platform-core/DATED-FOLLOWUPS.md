@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/DATED-FOLLOWUPS.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 23aa37f0-19e5-4ccb-945e-d0cc43e76e3a -->
-<!-- last-edited: 2026-11-28 -->
 
 # Dated follow-ups (platform core)
 

@@ -1,7 +1,5 @@
 // file: web/src/utils/followOperation.test.ts
-// version: 1.0.0
 // guid: 8e1b4c27-6a39-4d50-9f82-0c5d7a3b1e64
-// last-edited: 2026-10-26
 
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../services/api';

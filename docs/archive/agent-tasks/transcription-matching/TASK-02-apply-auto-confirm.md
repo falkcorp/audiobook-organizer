@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/transcription-matching/TASK-02-apply-auto-confirm.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4f60718a-3d5e-4071-bc2d-9e0f1a2b3c4d -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-02 — Apply auto-confirm on exact transcription match
 

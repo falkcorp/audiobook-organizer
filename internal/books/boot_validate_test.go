@@ -1,7 +1,5 @@
 // file: internal/books/boot_validate_test.go
-// version: 1.0.0
 // guid: 7dbdbad3-cba4-4f24-80ee-4228f806e328
-// last-edited: 2026-11-28
 
 package books
 

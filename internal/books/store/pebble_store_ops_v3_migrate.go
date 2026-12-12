@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_ops_v3_migrate.go
-// version: 1.4.0
 // guid: e3dede70-3460-4dd5-8185-a94a66839551
-// last-edited: 2026-12-07
 
 // Migration 065's engine: build opv3: run records from opv2: operation rows
 // (state-and-persistence.md sections 3 and 4), and the boot reconcile that

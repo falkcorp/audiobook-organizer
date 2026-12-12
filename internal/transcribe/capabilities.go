@@ -1,7 +1,5 @@
 // file: internal/transcribe/capabilities.go
-// version: 2.8.0
 // guid: 3f1c8a52-6d94-4b17-9e02-c8a7d5b41f60
-// last-edited: 2026-11-17
 
 package transcribe
 

@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-19-gated-writer-stamping-executive-summary.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 7e4c9a21-5b38-4d06-8f17-c2a9d0e63b54 -->
-<!-- last-edited: 2026-11-19 -->
 
 # A background job that touches data it never declared is now stopped at the moment it tries
 

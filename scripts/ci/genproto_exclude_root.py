@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/ci/genproto_exclude_root.py
-# version: 1.0.0
 # guid: c14b5e8a-8154-49c6-829c-954ca9824bd9
-# last-edited: 2026-11-05
 """The genproto exclude check, root mode (03 §3.2 item 1; make genproto-exclude-root).
 
 The root-side half of the check whose core half is

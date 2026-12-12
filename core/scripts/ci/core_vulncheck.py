@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/core_vulncheck.py
-# version: 1.0.0
 # guid: c58bb0af-fb8a-415d-9a66-8c1b4ff8b2e2
-# last-edited: 2026-11-08
 """SC9: no known vulnerabilities in core's graph (12 §12.3 SC9; make -C core vulncheck).
 
 Runs the pinned govulncheck (core/tools/govulncheck, ``make -C core tools``

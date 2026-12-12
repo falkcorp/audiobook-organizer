@@ -1,7 +1,5 @@
 // file: internal/server/library_scan_durability_test.go
-// version: 1.0.0
 // guid: 8b2f47c1-0d59-4e6a-9c31-7fa4e2b85d60
-// last-edited: 2026-08-16
 
 package server
 

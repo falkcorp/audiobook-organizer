@@ -1,7 +1,5 @@
 // file: internal/server/reconcile_apply_permission_test.go
-// version: 1.1.0
 // guid: 6b0f3d92-7a14-4c58-9e21-d5a83c7f1b04
-// last-edited: 2026-11-19
 
 package server
 

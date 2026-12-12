@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/RegroupSpine.tsx
-// version: 1.14.0
 // guid: 8c14d7e2-6b03-4a95-9f28-5e7a1c0b3d64
-// last-edited: 2026-10-25
 
 /**
  * The regroup lane's renderer -- the THIRD comparison shape in this workspace.

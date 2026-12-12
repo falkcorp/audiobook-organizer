@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/test_apt_install.py
-# version: 1.1.0
 # guid: 0d6f3a85-c21e-47b9-a5d4-7e8b1c92f063
-# last-edited: 2026-11-18
 
 """Tests for scripts/ci/apt_watchdog.py and scripts/ci/apt_install.sh.
 

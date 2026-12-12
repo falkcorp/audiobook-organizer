@@ -1,7 +1,5 @@
 // file: web/src/components/review/AuthorsSubViewSwitch.tsx
-// version: 1.2.0
 // guid: 4a90d6e3-7b15-4c82-9f0a-d38e12b6c574
-// last-edited: 2026-11-05
 
 /**
  * The Authors & series lane's sub-view control: Authors | Series | AI scans. Every

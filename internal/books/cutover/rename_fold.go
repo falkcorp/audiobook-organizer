@@ -1,7 +1,5 @@
 // file: internal/books/cutover/rename_fold.go
-// version: 1.0.1
 // guid: 3e8c5a17-9b24-4d6f-8f1a-0c7d2b95e6a3
-// last-edited: 2026-11-19
 
 package cutover
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/aibackends/aibackends.go
-// version: 1.4.3
 // guid: 7c3d9e21-4a5b-4f6c-9d8e-1a2b3c4d5e6f
-// last-edited: 2026-12-12
 
 // Package aibackendshandler provides HTTP handlers for the AI backend-mode
 // toggle (TASK-10's AIBackendConfig): a status probe that reports the

@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/createShell.tsx
-// version: 0.1.0
 // guid: 7e0b4d36-2a85-4c19-b7f2-6d9c3e1a8f50
-// last-edited: 2026-11-20
 
 import { StrictMode, useMemo, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';

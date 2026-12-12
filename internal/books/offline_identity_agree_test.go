@@ -1,7 +1,5 @@
 // file: internal/books/offline_identity_agree_test.go
-// version: 0.1.0
 // guid: 5d0f2c7e-3a41-4b8e-9c16-7e2a4f8d1b63
-// last-edited: 2026-11-28
 
 package books
 

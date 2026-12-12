@@ -1,7 +1,5 @@
 // file: core/backup/journal/testkit_test.go
-// version: 1.0.1
 // guid: 6c0a4c84-1d52-4f0c-a1e5-0f4d2b7e9c31
-// last-edited: 2026-12-12
 
 package journal
 

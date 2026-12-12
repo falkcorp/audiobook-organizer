@@ -1,7 +1,5 @@
 // file: internal/scanner/same_book_replacement.go
-// version: 1.0.2
 // guid: 9222d374-25de-4cf6-932b-d8f13ccb6f3d
-// last-edited: 2026-11-09
 
 package scanner
 

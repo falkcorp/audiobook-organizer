@@ -1,7 +1,5 @@
 // file: internal/scanner/chapter_folder_shape_pin_test.go
-// version: 1.0.0
 // guid: c41e7a09-5b3d-4d82-a6f0-7e29b8d1530c
-// last-edited: 2026-12-03
 
 package scanner
 

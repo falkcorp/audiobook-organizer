@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/relink_unlinked_test.go
-// version: 1.1.2
 // guid: 2f6a41d8-90b3-4c57-8e12-b5d70c3a9f46
-// last-edited: 2026-11-09
 
 package maintenance
 

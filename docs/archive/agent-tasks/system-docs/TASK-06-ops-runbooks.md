@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/system-docs/TASK-06-ops-runbooks.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f9607182-3849-4f60-9518-364758 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-06 — Operations runbooks doc
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/test_core_coverage_by_package.py
-# version: 1.0.0
 # guid: 9238f605-80f0-4a0a-858c-626c6a7360c6
-# last-edited: 2026-11-08
 """Tests for core_coverage_by_package.py (12 §12.3 SC5). Run: python3 -m unittest discover -s core/scripts/ci -p 'test_*.py'."""
 
 from __future__ import annotations

@@ -1,7 +1,5 @@
 // file: core/events/helpers_test.go
-// version: 1.0.0
 // guid: a81be974-5b58-43f5-8e59-d161cdc733b4
-// last-edited: 2026-11-10
 
 package events_test
 

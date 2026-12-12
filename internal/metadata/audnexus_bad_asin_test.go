@@ -1,7 +1,5 @@
 // file: internal/metadata/audnexus_bad_asin_test.go
-// version: 1.5.0
 // guid: 5e8a2d93-7c14-4b60-8f3e-a1d9c06b7e52
-// last-edited: 2026-11-17
 
 package metadata
 

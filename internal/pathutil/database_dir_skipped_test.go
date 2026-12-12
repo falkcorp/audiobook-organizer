@@ -1,7 +1,5 @@
 // file: internal/pathutil/database_dir_skipped_test.go
-// version: 1.0.1
 // guid: 7c3d9e15-4b82-46a0-91fe-25d8b0a6c374
-// last-edited: 2026-10-19
 
 package pathutil
 

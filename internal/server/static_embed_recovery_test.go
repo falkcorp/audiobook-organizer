@@ -1,9 +1,7 @@
 //go:build embed_frontend
 
 // file: internal/server/static_embed_recovery_test.go
-// version: 1.0.1
 // guid: c4a9e2d7-83f1-4b56-a0d8-5e7b1f9c3a62
-// last-edited: 2026-11-11
 
 package server
 

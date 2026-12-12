@@ -1,7 +1,5 @@
 // file: internal/repairs/writer_tags.go
-// version: 1.2.1
 // guid: 637b4ad2-17cd-41f7-9b6f-361a057071bf
-// last-edited: 2026-11-09
 
 package repairs
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: core/scripts/ci/coredoc_check.py
-# version: 1.0.0
 # guid: d401ad56-d058-424b-9782-2a75c368d63b
-# last-edited: 2026-11-08
 """SC6: every core contribution point is documented (12 §12.3 SC6; make -C core coredoc-check).
 
 Runs the generator in check mode, ``go run ./internal/cmd/coredoc -check``,

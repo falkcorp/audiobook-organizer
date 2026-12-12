@@ -1,7 +1,5 @@
 // file: internal/server/basic_gate_test.go
-// version: 1.1.0
 // guid: 3b7e1d90-6a42-4c15-8f0e-d2a94c6b7e51
-// last-edited: 2026-11-19
 
 package server
 

@@ -1,7 +1,5 @@
 // file: internal/merge/service_guards_test.go
-// version: 1.4.2
 // guid: 7b2e9d4c-1a5f-4e83-9c6b-2d8f0a3e5b17
-// last-edited: 2026-11-09
 
 package merge
 

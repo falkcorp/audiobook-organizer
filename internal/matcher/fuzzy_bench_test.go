@@ -1,7 +1,5 @@
 // file: internal/matcher/fuzzy_bench_test.go
-// version: 1.1.0
 // guid: 1c64c110-695f-4d52-a68a-205265a1d482
-// last-edited: 2026-10-30
 
 package matcher
 

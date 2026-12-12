@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/auto_filled_status_fixer_test.go
-// version: 1.0.0
 // guid: f7a2095c-1a71-454e-b5e0-6cf06658889e
-// last-edited: 2026-11-29
 
 package maintenance
 

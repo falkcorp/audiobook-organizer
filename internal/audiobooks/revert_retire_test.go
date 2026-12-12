@@ -1,7 +1,5 @@
 // file: internal/audiobooks/revert_retire_test.go
-// version: 1.4.2
 // guid: 7cdf45d6-39e8-4d1b-9e70-6ed21b7ada58
-// last-edited: 2026-11-09
 
 package audiobooks
 

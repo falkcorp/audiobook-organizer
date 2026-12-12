@@ -1,7 +1,5 @@
 // file: internal/applygate/sequence_ranges_test.go
-// version: 1.6.0
 // guid: 4d9c2a71-8e35-4f60-b2a8-17c6e3d05f94
-// last-edited: 2026-11-17
 
 package applygate
 

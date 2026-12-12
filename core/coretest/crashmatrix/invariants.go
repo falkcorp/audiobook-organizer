@@ -1,7 +1,5 @@
 // file: core/coretest/crashmatrix/invariants.go
-// version: 1.1.0
 // guid: bc10682b-4c38-446d-a7dd-4fb4b2cc676b
-// last-edited: 2026-11-19
 
 package crashmatrix
 

@@ -1,7 +1,5 @@
 // file: core/app/options_config.go
-// version: 1.2.0
 // guid: a795a119-3517-4333-9ffd-c42d723fff59
-// last-edited: 2026-11-19
 
 package app
 

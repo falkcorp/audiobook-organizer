@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/reviews/spec-round-4-modules-build.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8e1f9f92-df1a-4464-bc3d-963dee2464e6 -->
-<!-- last-edited: 2026-11-04 -->
 
 # Spec review round 4: Go modules, dependencies and build (MOD4)
 

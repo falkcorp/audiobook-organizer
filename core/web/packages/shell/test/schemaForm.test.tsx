@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/schemaForm.test.tsx
-// version: 0.1.0
 // guid: 977778a4-f55e-404d-9aa4-00493fc55fd4
-// last-edited: 2026-11-20
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

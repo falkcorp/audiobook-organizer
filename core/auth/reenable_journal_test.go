@@ -1,7 +1,5 @@
 // file: core/auth/reenable_journal_test.go
-// version: 0.1.0
 // guid: 0d7a4c95-3e18-4b62-a2f9-81c6e5b07d34
-// last-edited: 2026-11-20
 
 package auth_test
 

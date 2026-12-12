@@ -1,7 +1,5 @@
 // file: internal/util/natural.go
-// version: 1.1.0
 // guid: 3b6a0a81-b5c4-4778-b467-f600e8e0d14e
-// last-edited: 2026-09-13
 
 package util
 

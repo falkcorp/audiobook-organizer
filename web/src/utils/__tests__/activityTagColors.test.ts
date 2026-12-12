@@ -1,5 +1,4 @@
 // file: web/src/utils/__tests__/activityTagColors.test.ts
-// version: 1.1.0
 // guid: f1e2d3c4-b5a6-7890-cdef-1234567890ab
 
 import { describe, it, expect } from 'vitest';

@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/editOverrides.test.ts
-// version: 1.0.0
 // guid: 0b9d3f62-5a17-4c8e-b3d4-6e2a91c7f850
-// last-edited: 2026-11-20
 
 import { describe, it, expect } from 'vitest';
 import { buildOverrides, FIELD_TO_API } from './editOverrides';

@@ -1,7 +1,5 @@
 // file: internal/operations/trigger_source.go
-// version: 1.0.1
 // guid: 3a7f9e21-b4c6-4d8a-9e0f-1b2c3d4e5f6a
-// last-edited: 2026-10-16
 
 package operations
 

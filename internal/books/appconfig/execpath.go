@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/execpath.go
-// version: 1.0.0
 // guid: 6f2d9a41-c8b3-4e07-9d15-a3e0b7c64f28
-// last-edited: 2026-11-19
 
 package appconfig
 

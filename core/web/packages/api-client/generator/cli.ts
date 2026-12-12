@@ -1,7 +1,5 @@
 // file: core/web/packages/api-client/generator/cli.ts
-// version: 1.0.0
 // guid: 03330667-43fb-480a-a5ed-4ff5c9bec43f
-// last-edited: 2026-11-08
 
 // `node generator/cli.ts generate` writes src/generated/ from core/openapi/core.json;
 // `check` regenerates in memory and exits 1, naming each file, when the committed

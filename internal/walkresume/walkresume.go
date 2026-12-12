@@ -1,7 +1,5 @@
 // file: internal/walkresume/walkresume.go
-// version: 1.0.0
 // guid: f932086b-4dc9-4b79-8a0e-a733e43f195c
-// last-edited: 2026-10-30
 
 // Package walkresume is the resume plumbing of the four boot-enqueued
 // full-library ops (maintenance.external-id-backfill, movement-atom-cleanup,

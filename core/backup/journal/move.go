@@ -1,7 +1,5 @@
 // file: core/backup/journal/move.go
-// version: 1.2.1
 // guid: 5a2c7e19-0b3d-4f86-a4d1-9e7c6b1f3a28
-// last-edited: 2026-11-19
 
 package journal
 

@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/removed.go
-// version: 1.0.0
 // guid: 6b0e3d52-9a47-4c18-8e65-2f7d1a4c9b30
-// last-edited: 2026-11-20
 
 package appconfig
 

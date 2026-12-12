@@ -1,7 +1,5 @@
 // file: internal/audiobooks/sort_page_pushdown_test.go
-// version: 1.1.1
 // guid: b4d7e21c-5f38-4a90-8c16-2e7d93f5a4b1
-// last-edited: 2026-11-09
 
 package audiobooks
 

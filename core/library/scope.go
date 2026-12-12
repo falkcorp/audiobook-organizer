@@ -1,7 +1,5 @@
 // file: core/library/scope.go
-// version: 1.1.0
 // guid: baa18613-7fdd-4016-b9a4-ee85102dc70c
-// last-edited: 2026-11-11
 
 package library
 

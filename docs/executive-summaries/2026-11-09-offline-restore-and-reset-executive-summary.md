@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-09-offline-restore-and-reset-executive-summary.md -->
-<!-- version: 1.0.2 -->
 <!-- guid: 3022eed6-957a-4770-8cdf-e17ed51d8848 -->
-<!-- last-edited: 2026-11-09 -->
 
 # Restores and resets no longer touch the database while the server runs
 

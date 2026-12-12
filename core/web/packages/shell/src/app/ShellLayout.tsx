@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/app/ShellLayout.tsx
-// version: 0.1.0
 // guid: 863143f0-3a92-4e7c-a207-58f7644bf5e0
-// last-edited: 2026-11-22
 
 import { useMemo } from 'react';
 import { Box } from '@mui/material';

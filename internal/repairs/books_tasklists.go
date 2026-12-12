@@ -1,7 +1,5 @@
 // file: internal/repairs/books_tasklists.go
-// version: 0.1.0
 // guid: c58f2e90-7b14-4d36-a9e1-0d4f83b6c725
-// last-edited: 2026-11-22
 
 package repairs
 

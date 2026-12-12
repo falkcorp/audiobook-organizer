@@ -1,7 +1,5 @@
 // file: core/library/registry.go
-// version: 1.4.2
 // guid: 363acb46-296b-4fe8-bd5c-6b1160ab673b
-// last-edited: 2026-11-19
 
 package library
 

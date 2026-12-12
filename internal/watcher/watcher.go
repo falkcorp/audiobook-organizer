@@ -1,7 +1,5 @@
 // file: internal/watcher/watcher.go
-// version: 2.5.0
 // guid: b2c3d4e5-f6a7-8901-bcde-f23456789012
-// last-edited: 2026-09-01
 
 package watcher
 

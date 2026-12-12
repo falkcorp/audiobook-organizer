@@ -1,7 +1,5 @@
 // file: core/tasks/window.go
-// version: 1.0.1
 // guid: cbdfdee8-39cf-4632-b2a0-5d3470f108c2
-// last-edited: 2026-11-11
 
 package tasks
 

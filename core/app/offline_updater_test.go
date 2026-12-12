@@ -1,7 +1,5 @@
 // file: core/app/offline_updater_test.go
-// version: 1.0.0
 // guid: d6e8f0a2-3c5b-4d79-9e14-2a3b4c5d6e7f
-// last-edited: 2026-11-18
 
 //go:build unix
 

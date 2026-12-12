@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/hooks/useRowSelection.ts
-// version: 0.1.0
 // guid: 3b102b1d-6a59-4ed9-91bf-7b2d9012319d
-// last-edited: 2026-11-21
 
 /**
  * useRowSelection: the selection model for a paged list with per-row

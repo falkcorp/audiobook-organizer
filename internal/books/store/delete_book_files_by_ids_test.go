@@ -1,7 +1,5 @@
 // file: internal/books/store/delete_book_files_by_ids_test.go
-// version: 1.1.2
 // guid: 4e7a1c92-3d58-4b6f-9a0e-2c8f5b1d7e43
-// last-edited: 2026-11-09
 
 package store
 

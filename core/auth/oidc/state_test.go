@@ -1,7 +1,5 @@
 // file: core/auth/oidc/state_test.go
-// version: 1.0.0
 // guid: 9ec7485c-f998-42bd-8483-97a224040976
-// last-edited: 2026-11-11
 
 package oidc
 

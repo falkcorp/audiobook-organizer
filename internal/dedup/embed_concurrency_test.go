@@ -1,7 +1,5 @@
 // file: internal/dedup/embed_concurrency_test.go
-// version: 1.0.1
 // guid: 4e7a1c93-6b25-4f8d-a0c9-3d5b82e6f17a
-// last-edited: 2026-12-12
 
 package dedup
 

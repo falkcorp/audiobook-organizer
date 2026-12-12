@@ -1,7 +1,5 @@
 // file: internal/books/identity_apikey_routes_boot_test.go
-// version: 0.1.0
 // guid: 2a9d6e14-7b3c-4f85-a6e1-0c8f5b2d94e7
-// last-edited: 2026-11-22
 
 package books
 

@@ -1,7 +1,5 @@
 // file: internal/audioutil/duration_log_injection_test.go
-// version: 1.0.0
 // guid: acb8850c-f51b-4738-9ea1-0df2413bdfbc
-// last-edited: 2026-12-02
 
 package audioutil
 

@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/guard_test.go
-// version: 1.0.2
 // guid: 0d6a4b92-8e15-4c37-9fa2-c1b7e30d5a68
-// last-edited: 2026-12-12
 
 package authhttp
 

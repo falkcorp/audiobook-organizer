@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/corequirement_test.go
-// version: 2.0.0
 // guid: 1ce9787c-85d4-40dc-aa7e-c82b48b08c9b
-// last-edited: 2026-12-05
 
 package integrationhttp
 

@@ -1,7 +1,5 @@
 // file: internal/aidispatch/locality.go
-// version: 1.1.0
 // guid: a662f5a8-9d5f-4cfb-9f74-51e8e591662f
-// last-edited: 2026-09-26
 
 package aidispatch
 

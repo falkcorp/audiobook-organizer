@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/BookDetailHeader.test.tsx
-// version: 1.0.0
 // guid: c3001306-2cc8-41e3-a255-8a85dc834570
-// last-edited: 2026-08-23
 
 /**
  * The two version-group signals in the header.

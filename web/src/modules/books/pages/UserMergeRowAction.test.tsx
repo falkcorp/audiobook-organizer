@@ -1,7 +1,5 @@
 // file: web/src/modules/books/pages/UserMergeRowAction.test.tsx
-// version: 0.1.0
 // guid: cbfb181e-2f93-4581-b8bb-63b09d8eb58a
-// last-edited: 2026-11-21
 
 // F9-04 slice 4: books' merge row action and extension list, against a stub merge dialog.
 

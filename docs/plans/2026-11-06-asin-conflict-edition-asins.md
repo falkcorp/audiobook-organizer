@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-11-06-asin-conflict-edition-asins.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: be08c18c-b4f4-46e6-a141-1de4a16de510 -->
-<!-- last-edited: 2026-11-06 -->
 
 # Plan: ASIN conflict → edition ASIN (owner decision 2026-11-06)
 

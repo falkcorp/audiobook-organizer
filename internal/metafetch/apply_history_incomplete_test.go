@@ -1,7 +1,5 @@
 // file: internal/metafetch/apply_history_incomplete_test.go
-// version: 1.0.2
 // guid: 8e4a1c73-2d6b-4f95-a3c0-6b9e2d7f4a81
-// last-edited: 2026-11-09
 
 package metafetch
 

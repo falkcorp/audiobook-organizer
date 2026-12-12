@@ -1,5 +1,4 @@
 // file: web/src/hooks/useColumnConfig.ts
-// version: 1.1.0
 // guid: b3c4d5e6-f7a8-49b0-c1d2-e3f4a5b6c7d8
 
 import { useState, useEffect, useCallback, useRef } from 'react';

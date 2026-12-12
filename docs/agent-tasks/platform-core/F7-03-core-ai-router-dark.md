@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F7-03-core-ai-router-dark.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: c070f730-aa7a-4a14-ab1e-da2d1d3bf68d -->
-<!-- last-edited: 2026-11-05 -->
 
 # F7-03 — Core AI, dark: the router (aidispatch's algorithm, no globals), ai.JobStore native over c/ai/, ai.Importer, aitest, the batch apply kinds, the <namespace>_ai_* instruments, and the integrations/ai/openai adapter
 

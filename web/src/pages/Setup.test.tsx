@@ -1,7 +1,5 @@
 // file: web/src/pages/Setup.test.tsx
-// version: 1.0.2
 // guid: d163e7fe-4384-4367-8b6b-dd10bafb1576
-// last-edited: 2026-12-12
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

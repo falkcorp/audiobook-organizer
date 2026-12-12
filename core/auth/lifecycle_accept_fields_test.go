@@ -1,7 +1,5 @@
 // file: core/auth/lifecycle_accept_fields_test.go
-// version: 0.1.0
 // guid: 337b25b9-970a-4058-b771-9e910aad07e8
-// last-edited: 2026-11-22
 
 package auth_test
 

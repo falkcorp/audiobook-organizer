@@ -1,7 +1,5 @@
 // file: web/src/components/review/reviewUrl.test.ts
-// version: 1.2.0
 // guid: 8b3f6d12-5a90-4c47-b1e8-0d7a2e9c4f35
-// last-edited: 2026-11-05
 
 import { describe, expect, it } from 'vitest';
 import { compareTabFromSlug, laneNamedBy, parseUrlId, readReviewUrl } from './reviewUrl';

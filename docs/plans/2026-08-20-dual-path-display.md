@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-20-dual-path-display.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: f9f6af37-76d8-487e-af1e-3da0467b8937 -->
-<!-- last-edited: 2026-08-21 -->
 
 # Dual-Path Display Implementation Plan
 
@@ -138,9 +136,7 @@ Create `internal/config/path_alias_test.go`:
 
 ```go
 // file: internal/config/path_alias_test.go
-// version: 1.0.0
 // guid: 864e867a-dbd9-47fb-a731-300899c5e5b8
-// last-edited: 2026-08-20
 
 package config
 
@@ -470,9 +466,7 @@ Create `web/src/utils/__tests__/pathAliases.test.ts`:
 
 ```ts
 // file: web/src/utils/__tests__/pathAliases.test.ts
-// version: 1.0.0
 // guid: 2f1c9a55-6d84-4b0e-9a37-8e5b0c14d7a2
-// last-edited: 2026-08-20
 
 import { describe, it, expect } from 'vitest';
 import { renderPath, hasSchemeHandler } from '../pathAliases';
@@ -628,9 +622,7 @@ Create `web/src/utils/pathAliases.ts`:
 
 ```ts
 // file: web/src/utils/pathAliases.ts
-// version: 1.0.0
 // guid: 7b3e5c02-91af-4d68-a15c-3f8092d6b4e1
-// last-edited: 2026-08-20
 
 // Renders one server-side POSIX path as the several forms a remote client can
 // act on. Presentation only -- see docs/design/2026-08-20-dual-path-display.md.
@@ -774,9 +766,7 @@ Create `web/src/components/common/PathLinks.test.tsx`:
 
 ```tsx
 // file: web/src/components/common/PathLinks.test.tsx
-// version: 1.0.0
 // guid: c4a8f261-05de-4b39-8b70-9d1f3ea6c085
-// last-edited: 2026-08-20
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';

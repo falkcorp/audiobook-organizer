@@ -1,7 +1,5 @@
 // file: internal/books/cutover/identity_blockers_test.go
-// version: 1.0.1
 // guid: 29019ee4-a461-42ec-b1de-1d9b35527141
-// last-edited: 2026-12-12
 
 package cutover
 

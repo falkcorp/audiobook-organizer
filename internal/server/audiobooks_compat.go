@@ -1,7 +1,5 @@
 // file: internal/server/audiobooks_compat.go
-// version: 3.0.0
 // guid: b1c2d3e4-f5a6-7890-bcde-f01234560020
-// last-edited: 2026-10-09
 //
 // Type aliases and function variables that let the rest of internal/server/
 // continue using the old unqualified names after the seven service files

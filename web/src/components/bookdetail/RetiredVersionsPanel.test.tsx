@@ -1,7 +1,5 @@
 // file: web/src/components/bookdetail/RetiredVersionsPanel.test.tsx
-// version: 1.1.0
 // guid: 2d6f81a4-5b3c-4e90-8a17-c4f09e7b3d52
-// last-edited: 2026-10-23
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';

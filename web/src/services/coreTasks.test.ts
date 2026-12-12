@@ -1,7 +1,5 @@
 // file: web/src/services/coreTasks.test.ts
-// version: 1.1.0
 // guid: b7e3c5a9-4f12-4d68-a0b3-9c1e8d2f6a47
-// last-edited: 2026-12-06
 
 // The core tasks client's requests and answers against a stubbed fetch.
 

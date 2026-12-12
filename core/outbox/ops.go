@@ -1,7 +1,5 @@
 // file: core/outbox/ops.go
-// version: 1.1.0
 // guid: 4b1a1f7a-0a62-4d4e-8f1d-8d2a0b5f7c33
-// last-edited: 2026-11-19
 
 package outbox
 

@@ -4,9 +4,7 @@ description: Database design advisor for the audiobook-organizer codebase. Answe
 ---
 
 <!-- file: agents/db-design.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 3d9c5b21-8e47-4f0a-b6d2-1c8e5a7f9b04 -->
-<!-- last-edited: 2026-10-03 -->
 
 # Database Design Advisor
 

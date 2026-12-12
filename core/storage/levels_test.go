@@ -1,7 +1,5 @@
 // file: core/storage/levels_test.go
-// version: 1.0.1
 // guid: b2f27289-7885-482a-90f4-69b89cc07b94
-// last-edited: 2026-11-08
 
 package storage
 

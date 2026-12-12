@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/egress_dial.go
-// version: 1.1.0
 // guid: b7d2c940-3f1e-4a85-9c6d-0e48a1f27b53
-// last-edited: 2026-11-19
 
 package providerhttp
 

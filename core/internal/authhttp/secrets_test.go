@@ -1,7 +1,5 @@
 // file: core/internal/authhttp/secrets_test.go
-// version: 1.0.1
 // guid: a5d3e816-4c27-4b90-b8e2-7f61c09d4a35
-// last-edited: 2026-11-11
 
 package authhttp
 

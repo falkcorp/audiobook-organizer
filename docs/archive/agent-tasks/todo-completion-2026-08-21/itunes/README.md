@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/itunes/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a9b1ed9e-db34-4df4-8b77-93cd6f4d36df -->
-<!-- last-edited: 2026-08-21 -->
 
 # Workstream — itunes (todo-completion)
 

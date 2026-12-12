@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_copy_content.go
-// version: 1.5.1
 // guid: 4d7b2e95-1c6a-4f38-8e0d-b5a9c3f1e762
-// last-edited: 2026-12-07
 
 // Content proof of a copy claimant (owner decision 2026-10-06, "hash both,
 // read-only"). A fragment that matches a parent row by its original name and

@@ -1,7 +1,5 @@
 # file: scripts/verify_interface_split.py
-# version: 1.0.2
 # guid: 3a71b5cd-0e68-49f2-a4b1-8c05d9e37f26
-# last-edited: 2026-11-09
 #
 # Proves an interface split preserved the method set exactly. Compares the full
 # signature set -- methods AND embedded interfaces, followed one level through

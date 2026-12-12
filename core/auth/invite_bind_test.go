@@ -1,7 +1,5 @@
 // file: core/auth/invite_bind_test.go
-// version: 0.1.0
 // guid: d580f458-60a4-48b4-9be4-551747009511
-// last-edited: 2026-11-22
 
 package auth_test
 

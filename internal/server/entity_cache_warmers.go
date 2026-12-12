@@ -1,7 +1,5 @@
 // file: internal/server/entity_cache_warmers.go
-// version: 1.1.0
 // guid: 3a9cb455-8b92-441a-abd9-319d13111a14
-// last-edited: 2026-10-14
 
 // entity_cache_warmers holds the non-HTTP author/series cache warmers invoked
 // from server_lifecycle.go at startup. They stay *Server methods (calling the

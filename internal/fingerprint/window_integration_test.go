@@ -1,7 +1,5 @@
 // file: internal/fingerprint/window_integration_test.go
-// version: 1.0.1
 // guid: e5d2f0a1-52cf-4c86-8571-9ffd04be4087
-// last-edited: 2026-12-12
 
 package fingerprint_test
 

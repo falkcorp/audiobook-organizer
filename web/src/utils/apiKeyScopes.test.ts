@@ -1,7 +1,5 @@
 // file: web/src/utils/apiKeyScopes.test.ts
-// version: 0.1.0
 // guid: 66279880-d22a-4fde-a7ba-b4b6ed8e84bc
-// last-edited: 2026-11-22
 
 // The scope picker's list is HEAD's, entry for entry and in HEAD's order (F4-08 B10sk).
 

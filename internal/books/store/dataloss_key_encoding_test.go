@@ -1,7 +1,5 @@
 // file: internal/books/store/dataloss_key_encoding_test.go
-// version: 1.0.2
 // guid: f5b6c7d8-9e0f-1a2b-3c4d-keyencoding001
-// last-edited: 2026-11-09
 
 package store
 

@@ -1,7 +1,5 @@
 // file: internal/dedup/merge_journaled_siblings_test.go
-// version: 1.2.1
 // guid: 92334d16-d043-4457-bdc3-273468cb5afc
-// last-edited: 2026-11-09
 
 package dedup
 

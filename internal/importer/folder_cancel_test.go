@@ -1,7 +1,5 @@
 // file: internal/importer/folder_cancel_test.go
-// version: 1.0.0
 // guid: 3c8f1a52-7d46-4e0b-9a1d-52f6b8e4c7a3
-// last-edited: 2026-12-04
 
 package importer
 

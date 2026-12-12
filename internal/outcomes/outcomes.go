@@ -1,7 +1,5 @@
 // file: internal/outcomes/outcomes.go
-// version: 1.0.0
 // guid: 4b0c7d9e-2a51-4f3e-9c6a-8d1e5f7a2b34
-// last-edited: 2026-11-29
 
 // Package outcomes is the per-book outcome ledger: one bounded record of what
 // happened, and why, each time a pipeline stage ran for a book (a metadata

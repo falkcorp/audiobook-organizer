@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/folder_books_progress_owner_test.go
-// version: 1.0.1
 // guid: 53d21039-f771-45b3-b5d6-0eee5d1ae953
-// last-edited: 2026-11-09
 
 package maintenance
 

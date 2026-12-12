@@ -1,7 +1,5 @@
 // file: core/tasks/surface_test.go
-// version: 1.0.1
 // guid: 2039e3f6-7680-4be3-9f26-2eb2f69e2519
-// last-edited: 2026-11-10
 
 package tasks_test
 

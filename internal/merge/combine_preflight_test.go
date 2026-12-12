@@ -1,7 +1,5 @@
 // file: internal/merge/combine_preflight_test.go
-// version: 1.0.0
 // guid: 6a1f8c32-5d79-4e04-b2a8-0c9e3d7f1b58
-// last-edited: 2026-10-26
 
 package merge
 

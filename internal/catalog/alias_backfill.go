@@ -1,7 +1,5 @@
 // file: internal/catalog/alias_backfill.go
-// version: 1.1.1
 // guid: c27d8f40-1a6e-4b93-85d2-e9f0b3a7c514
-// last-edited: 2026-11-09
 
 package catalog
 

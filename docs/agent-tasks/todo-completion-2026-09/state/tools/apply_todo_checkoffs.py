@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: docs/agent-tasks/todo-completion-2026-09/state/tools/apply_todo_checkoffs.py
-# version: 1.2.0
 # guid: e4b8c1a3-6f2d-4d97-8a05-3c7e9b1f5d62
-# last-edited: 2026-09-10
 """Check off TODO.md items the reconciliation proved DONE or STALE.
 
 Usage: apply_todo_checkoffs.py <state-dir> <TODO.md> [--dry-run]

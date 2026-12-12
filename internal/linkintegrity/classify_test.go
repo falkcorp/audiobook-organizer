@@ -1,7 +1,5 @@
 // file: internal/linkintegrity/classify_test.go
-// version: 1.0.0
 // guid: b93f206e-71cd-4a58-8e04-3d1927fa6c85
-// last-edited: 2026-08-05
 
 package linkintegrity
 

@@ -1,7 +1,5 @@
 // file: internal/decisions/fingerprint.go
-// version: 1.1.0
 // guid: 5e17c9a4-2b68-4f03-8d71-a4c0e93b6f28
-// last-edited: 2026-10-21
 
 package decisions
 

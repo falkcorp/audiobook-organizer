@@ -1,7 +1,5 @@
 // file: internal/server/handlers/activity_user_data_test.go
-// version: 1.2.2
 // guid: 2e8a4c71-9d35-4b60-a1f4-6c0b7d9e2a58
-// last-edited: 2026-11-09
 
 package handlers
 

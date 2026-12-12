@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/calibrate_composite_head_test.go
-// version: 1.0.0
 // guid: 0bd495ae-ffb5-4063-9abe-e0415e0c11c0
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.calibrate-composite (INIT-1 T5).
 //

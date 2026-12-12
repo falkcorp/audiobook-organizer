@@ -1,5 +1,4 @@
 // file: internal/sysinfo/uptime.go
-// version: 1.0.0
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6
 
 package sysinfo

@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/LoadingWithCancel.test.tsx
-// version: 1.0.0
 // guid: 7a1e3c5b-9d2f-4a6c-8b1e-3d5f7a9c1b3e
-// last-edited: 2026-07-11
 
 import { render, screen, act } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';

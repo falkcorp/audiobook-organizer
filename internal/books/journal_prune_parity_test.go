@@ -1,7 +1,5 @@
 // file: internal/books/journal_prune_parity_test.go
-// version: 0.1.0
 // guid: b94aa726-dc07-42ec-b8f6-3b354843e730
-// last-edited: 2026-11-21
 
 package books
 
@@ -137,11 +135,9 @@ func TestJournalPruneParity_HeadGolden(t *testing.T) {
 	_, offset := parityStart.Zone()
 	g := journalPruneGolden{
 		Header: map[string]string{
-			"file":        "core/kernel/testdata/journal_prune_parity.json",
-			"version":     "1.0.0",
-			"guid":        "aa45f737-95e4-4577-a4dc-3033e53b5730",
-			"last-edited": "2026-11-21",
-			"generated":   "go test ./internal/books -run TestJournalPruneParity_HeadGolden -update-journal-prune",
+			"file":      "core/kernel/testdata/journal_prune_parity.json",
+			"guid":      "aa45f737-95e4-4577-a4dc-3033e53b5730",
+			"generated": "go test ./internal/books -run TestJournalPruneParity_HeadGolden -update-journal-prune",
 		},
 		Kind: target.Kind, Window: cutover.HeadMaintenanceWindow, Order: order,
 		DefaultPruneInWindow: shipped.Maintenance.PurgeOldLogs, ZoneOffset: offset,

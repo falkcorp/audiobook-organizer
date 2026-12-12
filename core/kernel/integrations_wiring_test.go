@@ -1,13 +1,10 @@
 // file: core/kernel/integrations_wiring_test.go
-// version: 0.1.0
 // guid: 243d14e4-e2b2-4c49-ac0e-90c33c79c95e
-// last-edited: 2026-11-28
 
 package kernel
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -131,17 +128,14 @@ func (r *integRig) putAlfred(s *integrationsServices) {
 // build-time one would keep mapping with a stale table (a download mapped to
 // where it no longer belongs).
 func TestBuildIntegrations_PoolFollowsTheReloadedMapper(t *testing.T) {
-	mapping := func(remote, rel string) json.RawMessage {
-		return json.RawMessage(`{"source":"download:alfred","remote":"` + remote + `","local":{"root":"batcave","rel":"` + rel + `"}}`)
+	mapping := func(remote, rel string) library.Mapping {
+		return library.Mapping{Source: "download:alfred", Remote: remote, Local: library.Path{Root: "batcave", Rel: rel}}
 	}
-	root, err := json.Marshal(map[string]any{"id": "batcave", "path": t.TempDir(), "role": "library", "owner": "core", "sentinel": "bootstrap"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := library.RootSpec{ID: "batcave", Path: t.TempDir(), Role: library.RoleLibrary, Owner: "core", Sentinel: library.SentinelBootstrap, MinFree: library.MinFreeDefault}
 	r, in := newIntegRig(t, nil)
 	r.setLibrary(func(v *librarySettings) {
-		v.Roots = []json.RawMessage{root}
-		v.Mappings = []json.RawMessage{mapping("/dl/complete", "books")}
+		v.Roots = []library.RootSpec{root}
+		v.Mappings = []library.Mapping{mapping("/dl/complete", "books")}
 	})
 	s, a := r.buildWithAlfred(in)
 	a.setPaths("/dl/complete/Year One", "/dl/done/The Long Halloween")
@@ -167,7 +161,7 @@ func TestBuildIntegrations_PoolFollowsTheReloadedMapper(t *testing.T) {
 		t.Fatalf("a path no mapping covers was mapped: %v", got)
 	}
 
-	r.setLibrary(func(v *librarySettings) { v.Mappings = []json.RawMessage{mapping("/dl/done", "shelf")} })
+	r.setLibrary(func(v *librarySettings) { v.Mappings = []library.Mapping{mapping("/dl/done", "shelf")} })
 	if err := s.library.(library.Reloader).Reload(ctx); err != nil {
 		t.Fatalf("Reload: %v", err)
 	}

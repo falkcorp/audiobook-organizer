@@ -1,7 +1,5 @@
 // file: internal/versionprimary/vptest/vptest.go
-// version: 1.1.1
 // guid: 6d3f2a18-7c4b-4e91-a05d-8b2e9f1c4d70
-// last-edited: 2026-11-09
 
 // Package vptest seeds version groups on a real PebbleStore for the tests of
 // every path that hands a group's primary flag on (versionprimary.Ensure-

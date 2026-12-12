@@ -1,7 +1,5 @@
 // file: web/src/App.health.test.tsx
-// version: 1.1.2
 // guid: 1755fd4f-dac4-437d-94d7-ad7d7ae6ed9c
-// last-edited: 2026-12-12
 
 // The post-shutdown reconnect poll runs before any session is trusted. When the
 // Cloudflare Access session expired during the restart, /health is

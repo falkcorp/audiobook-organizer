@@ -1,7 +1,5 @@
 // file: core/internal/executor/standdown_renew_test.go
-// version: 0.1.0
 // guid: 4d1f7a52-9b3e-4c06-8a2d-e5b07c91f3a8
-// last-edited: 2026-11-22
 
 package executor
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/ci-tooling/TASK-015-stop-committing-series-dedup-py-s-generated-dump.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 85a62f96-9a32-47ab-9bdf-c38f7811b758 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-015 — Stop committing series_dedup.py's generated dump/fix cache files (REPO-SIZE-1)
 

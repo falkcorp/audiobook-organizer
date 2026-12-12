@@ -1,7 +1,5 @@
 # file: scripts/tests/test_fixture_test_packages.py
-# version: 1.0.1
 # guid: 5b7e2c94-1d3a-4f68-9a0e-c4d8b6f21a73
-# last-edited: 2026-10-30
 """Tests for scripts/ci/fixture_test_packages.py: the shard partition must not
 depend on the host the shard job lands on, and a package assigned to this shard
 that this host cannot test must fail the job rather than vanish from it."""

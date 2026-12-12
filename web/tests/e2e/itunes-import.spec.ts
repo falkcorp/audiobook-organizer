@@ -1,7 +1,5 @@
 // file: tests/e2e/itunes-import.spec.ts
-// version: 1.4.1
 // guid: 8d0eb913-029f-42f1-ad7b-984aa66a6fdc
-// last-edited: 2026-12-12
 
 import { test, expect } from '@playwright/test';
 import { setupMockApi } from './utils/test-helpers';

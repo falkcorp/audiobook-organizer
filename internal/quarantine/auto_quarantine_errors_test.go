@@ -1,7 +1,5 @@
 // file: internal/quarantine/auto_quarantine_errors_test.go
-// version: 1.0.1
 // guid: 3af135eb-9bc7-4793-982e-1920f18299b2
-// last-edited: 2026-11-09
 
 package quarantine
 

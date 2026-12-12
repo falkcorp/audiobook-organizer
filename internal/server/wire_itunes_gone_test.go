@@ -1,7 +1,5 @@
 // file: internal/server/wire_itunes_gone_test.go
-// version: 1.1.1
 // guid: 1c5e8a03-d92b-4f67-a4e0-6b3d7f18c295
-// last-edited: 2026-11-09
 
 package server
 

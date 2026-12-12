@@ -1,7 +1,5 @@
 // file: core/kernel/operator_config_test.go
-// version: 0.1.0
 // guid: 8d41c7e2-5a93-4f0b-b6e8-2c9a1f7d3e54
-// last-edited: 2026-11-20
 
 package kernel
 

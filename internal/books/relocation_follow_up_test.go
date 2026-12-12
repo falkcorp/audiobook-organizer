@@ -1,7 +1,5 @@
 // file: internal/books/relocation_follow_up_test.go
-// version: 1.0.0
 // guid: 41c6d9e0-7a2b-4835-9f1d-b0e85a3c62f7
-// last-edited: 2026-12-08
 
 package books
 

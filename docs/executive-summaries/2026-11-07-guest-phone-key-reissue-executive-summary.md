@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-07-guest-phone-key-reissue-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 25b562ce-0a87-4050-beae-d5b3f1f293ae -->
-<!-- last-edited: 2026-11-07 -->
 
 # Admins can now give a guest a fresh phone-app key
 

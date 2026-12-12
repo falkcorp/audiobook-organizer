@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/download.go
-// version: 1.0.3
 // guid: e2ff7848-fe31-45cc-b7b9-a67d28dad6a2
-// last-edited: 2026-12-12
 
 package diagnostics
 

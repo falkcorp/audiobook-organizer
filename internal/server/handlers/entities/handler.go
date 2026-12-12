@@ -1,7 +1,5 @@
 // file: internal/server/handlers/entities/handler.go
-// version: 1.18.1
 // guid: b02a07d8-1806-4c86-bb72-f0688d6caff3
-// last-edited: 2026-11-09
 
 // Package entities hosts the entity-domain HTTP handlers extracted from the
 // server package: works, authors, series, and narrators — CRUD plus merges,

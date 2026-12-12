@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/VersionsPanel.tsx
-// version: 1.3.1
 // guid: 5e3f4a2b-6c7d-4a70-b8c5-3d7e0f1b9a99
-// last-edited: 2026-10-28
 
 import { useCallback, useEffect, useState } from 'react';
 import {

@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/ConfigurableTable.test.tsx
-// version: 0.1.0
 // guid: 48aee08a-24d1-4deb-9489-27159ac268b0
-// last-edited: 2026-11-21
 
 import '@testing-library/jest-dom/vitest';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';

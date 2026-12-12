@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-intro-falsepositive/TASK-03-title-blocklist.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d7e9f1a3-5071-4d9e-9f30-6b8c0d2e4f60 -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-03 — Title blocklist for publisher boilerplate
 

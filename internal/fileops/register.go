@@ -1,6 +1,4 @@
 // file: internal/fileops/register.go
-// version: 1.1.2
-// last-edited: 2026-11-09
 
 package fileops
 

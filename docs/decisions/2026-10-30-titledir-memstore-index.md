@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-titledir-memstore-index.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b10433e3-4dfd-4c08-958b-65a0efabbc01 -->
-<!-- last-edited: 2026-10-30 -->
 
 # TODO-TITLEDIR: a memdb index for `GetBooksByTitleInDir`
 

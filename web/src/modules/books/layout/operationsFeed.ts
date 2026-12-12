@@ -1,7 +1,5 @@
 // file: web/src/modules/books/layout/operationsFeed.ts
-// version: 0.1.0
 // guid: 4e8d2b61-9a37-4c05-b1f8-d3a6c0e9f572
-// last-edited: 2026-11-21
 
 import type { OperationsFeed, RunStatusModel } from '../../../components/layout/OperationsIndicatorFrame';
 import { useOperationsStore } from '../../../stores/useOperationsStore';

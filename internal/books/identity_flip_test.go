@@ -1,7 +1,5 @@
 // file: internal/books/identity_flip_test.go
-// version: 0.1.1
 // guid: 8c2e6b40-1a97-4d53-b6e8-3f0d7a95c214
-// last-edited: 2026-12-06
 
 package books
 

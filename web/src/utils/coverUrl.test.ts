@@ -1,7 +1,5 @@
 // file: web/src/utils/coverUrl.test.ts
-// version: 1.0.0
 // guid: 8e2d5f14-3a7b-4c90-b1e6-7f0a9c4d2b58
-// last-edited: 2026-09-13
 
 import { describe, expect, it } from 'vitest';
 import { coverFullSizeUrl } from './coverUrl';

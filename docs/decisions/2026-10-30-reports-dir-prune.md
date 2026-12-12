@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-reports-dir-prune.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 4b8e2d17-6c3a-4f90-a5d2-9e1c7b03f6a4 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Decision log: pruning the library `.reports` directory
 

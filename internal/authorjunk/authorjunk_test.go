@@ -1,7 +1,5 @@
 // file: internal/authorjunk/authorjunk_test.go
-// version: 1.17.0
 // guid: 3f2cc8c2-6a49-42d5-b173-cce4c692b577
-// last-edited: 2026-10-21
 
 package authorjunk
 

@@ -1,7 +1,5 @@
 // file: pkg/ops/ops_test.go
-// version: 1.7.2
 // guid: eaba1ee0-42be-4790-9727-c2d336c273de
-// last-edited: 2026-12-12
 
 package ops
 

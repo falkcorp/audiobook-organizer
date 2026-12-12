@@ -1,7 +1,5 @@
 // file: internal/server/server_ops_store.go
-// version: 1.24.5
 // guid: 5a2e91c7-3f04-4b68-9d15-8c73e06af241
-// last-edited: 2026-11-18
 
 package server
 

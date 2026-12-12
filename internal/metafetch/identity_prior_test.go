@@ -1,7 +1,5 @@
 // file: internal/metafetch/identity_prior_test.go
-// version: 1.1.1
 // guid: 9ae53579-716a-44b6-adb8-2944ae90ce16
-// last-edited: 2026-11-09
 
 package metafetch
 

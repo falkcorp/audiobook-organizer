@@ -1,7 +1,5 @@
 // file: core/internal/executor/standdown.go
-// version: 1.0.1
 // guid: 76fd6f03-58bc-4369-a11e-f3974d8d8409
-// last-edited: 2026-12-12
 
 package executor
 

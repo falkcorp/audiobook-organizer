@@ -1,5 +1,4 @@
 // file: internal/search/index_builder_test.go
-// version: 1.1.1
 // guid: 9d8e2c1a-5b4f-4f70-a7c6-2d8e0f1b9a47
 
 package search
@@ -64,7 +63,7 @@ func TestBookToDoc_ResolvesRelations(t *testing.T) {
 	if doc.Format != "m4b" {
 		t.Errorf("Format = %q", doc.Format)
 	}
-	if doc.Language != "en" {
+	if doc.Language != "English" { // stored spelling (langnorm.Name)
 		t.Errorf("Language = %q", doc.Language)
 	}
 	if doc.Type != BookDocType {

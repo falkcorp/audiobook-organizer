@@ -1,7 +1,5 @@
 // file: internal/books/cutover/m6/whisper_local_test.go
-// version: 0.1.0
 // guid: 0b5e9c3a-6f12-4d7b-9a48-3c1e7d52f8a6
-// last-edited: 2026-11-22
 
 package m6_test
 

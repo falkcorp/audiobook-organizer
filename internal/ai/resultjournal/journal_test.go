@@ -1,7 +1,5 @@
 // file: internal/ai/resultjournal/journal_test.go
-// version: 1.1.4
 // guid: 5c28e392-3a6b-4bf2-9949-6f7efc1aedd2
-// last-edited: 2026-11-09
 
 package resultjournal
 

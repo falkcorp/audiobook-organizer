@@ -1,7 +1,5 @@
 // file: internal/server/scanlock_order_test.go
-// version: 1.1.1
 // guid: 3a8d0f52-6c1e-4b97-9e24-d71b5a0c8e63
-// last-edited: 2026-11-18
 
 package server
 

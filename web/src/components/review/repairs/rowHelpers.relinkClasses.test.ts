@@ -1,7 +1,5 @@
 // file: web/src/components/review/repairs/rowHelpers.relinkClasses.test.ts
-// version: 1.0.0
 // guid: e3d7a2c9-14b8-4f65-a0d1-7c92b5e8f346
-// last-edited: 2026-10-11
 
 /**
  * The relink-pre-fix-imports trial lists a link row under the first evidence

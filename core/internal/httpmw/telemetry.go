@@ -1,7 +1,5 @@
 // file: core/internal/httpmw/telemetry.go
-// version: 1.0.1
 // guid: 8eea62e4-d3d4-438b-8c9a-12b63a3dcf84
-// last-edited: 2026-11-08
 
 package httpmw
 

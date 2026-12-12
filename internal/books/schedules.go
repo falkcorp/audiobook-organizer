@@ -1,7 +1,5 @@
 // file: internal/books/schedules.go
-// version: 0.2.0
 // guid: b14a5be4-450b-41ad-a920-68a02040f179
-// last-edited: 2026-12-06
 
 package books
 

@@ -1,7 +1,5 @@
 // file: web/src/utils/deleteBookError.test.ts
-// version: 1.7.1
 // guid: 2d5f9315-d0df-4666-81b5-9b5423eb3f77
-// last-edited: 2026-10-28
 
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../services/api';

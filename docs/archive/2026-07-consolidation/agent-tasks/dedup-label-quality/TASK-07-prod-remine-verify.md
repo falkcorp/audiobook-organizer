@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-label-quality/TASK-07-prod-remine-verify.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 6b8871c5-55b0-46cf-84a4-5956fde5d9d6 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-07 — Prod re-mine + recalibrate + verify precision floor (INIT-1 T7) — ⛔ NOT AGENT WORK / operator-driven
 

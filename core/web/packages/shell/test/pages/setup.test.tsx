@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/test/pages/setup.test.tsx
-// version: 0.1.0
 // guid: a47d3e19-6c20-4b85-9e1f-2d8b0c5a7f36
-// last-edited: 2026-11-22
 
 // F9-03 prep: SetupContribution steps get onNext, a per-step useCanProceed,
 // a module-wide provider, and a module finish hook that Complete runs in

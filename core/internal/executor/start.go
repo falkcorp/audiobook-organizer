@@ -1,7 +1,5 @@
 // file: core/internal/executor/start.go
-// version: 1.8.1
 // guid: 89eb5ff3-93fb-4a22-9970-d55b28fbbe40
-// last-edited: 2026-12-07
 
 package executor
 

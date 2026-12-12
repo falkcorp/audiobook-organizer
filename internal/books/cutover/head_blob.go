@@ -1,7 +1,5 @@
 // file: internal/books/cutover/head_blob.go
-// version: 1.0.2
 // guid: e39cb0ac-723d-4ee7-889c-aea084c9d4e6
-// last-edited: 2026-12-12
 
 // FROZEN COPY of HEAD (748fd787a) config_blob read path (the migrate*Blob transforms and the blob decode); read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 

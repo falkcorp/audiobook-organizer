@@ -1,7 +1,5 @@
 // file: internal/util/natural_equivalent_test.go
-// version: 1.0.0
 // guid: 7e4b2c19-5a63-4d8f-b1e0-9c36a2f7d584
-// last-edited: 2026-09-13
 
 package util
 

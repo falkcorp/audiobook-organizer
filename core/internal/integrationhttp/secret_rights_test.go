@@ -1,7 +1,5 @@
 // file: core/internal/integrationhttp/secret_rights_test.go
-// version: 0.1.0
 // guid: 5e8b1c3a-7a4d-4f6e-8d21-0c9a3b6e4f17
-// last-edited: 2026-11-28
 
 package integrationhttp
 

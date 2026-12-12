@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/item_filter_series_test.go
-// version: 1.0.0
 // guid: 2b6e91d4-70c3-4a58-b1f9-4d82e75c3a06
-// last-edited: 2026-08-13
 
 package abs_test
 

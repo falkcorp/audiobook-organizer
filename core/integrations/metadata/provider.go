@@ -1,7 +1,5 @@
 // file: core/integrations/metadata/provider.go
-// version: 1.0.0
 // guid: 8012a3d0-c910-4294-be62-151b853ac2cf
-// last-edited: 2026-11-11
 
 package metadata
 

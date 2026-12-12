@@ -1,7 +1,5 @@
 // file: internal/metafetch/chain_throttle.go
-// version: 1.1.0
 // guid: 13b1277e-34bb-49e5-959a-c749f34c537f
-// last-edited: 2026-10-18
 
 package metafetch
 

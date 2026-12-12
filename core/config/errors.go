@@ -1,7 +1,5 @@
 // file: core/config/errors.go
-// version: 1.2.1
 // guid: 00f06753-8c6a-48c9-adf5-5229340bfd87
-// last-edited: 2026-12-12
 
 package config
 

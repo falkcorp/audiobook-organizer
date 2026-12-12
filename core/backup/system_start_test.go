@@ -1,7 +1,5 @@
 // file: core/backup/system_start_test.go
-// version: 1.0.0
 // guid: 7e3b9d04-5a16-4c82-b0f7-1d29c8a64e53
-// last-edited: 2026-11-28
 
 package backup_test
 

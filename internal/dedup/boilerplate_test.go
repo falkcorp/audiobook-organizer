@@ -1,7 +1,5 @@
 // file: internal/dedup/boilerplate_test.go
-// version: 1.0.0
 // guid: 50999f4c-4d92-482f-8f6d-a637c6497352
-// last-edited: 2026-07-11
 
 // Tests for the boilerplate title blocklist moved out of engine.go into
 // boilerplate.go (INIT-4 T5): default-parity (every compiled-in pattern

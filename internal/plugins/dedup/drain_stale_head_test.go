@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/drain_stale_head_test.go
-// version: 1.0.0
 // guid: f09fc9e6-374b-46f0-9db1-3d8323e470c7
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.drain-stale (DEDUP-1 / CONS-16 / CONS-17).
 //

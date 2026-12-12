@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/version/compare.ts
-// version: 0.1.0
 // guid: 5608cf17-a94d-4f89-bcf1-31424c734b08
-// last-edited: 2026-11-20
 
 // Version comparison for the 07 §7.5.2 tables: the same rule for the core
 // version row and the per-module version row.

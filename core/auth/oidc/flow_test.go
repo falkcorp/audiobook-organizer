@@ -1,7 +1,5 @@
 // file: core/auth/oidc/flow_test.go
-// version: 1.0.2
 // guid: 20c9883a-eb19-464e-a862-def8f847560f
-// last-edited: 2026-12-12
 
 package oidc
 

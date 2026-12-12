@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/tests/test_find_spurious_stranded_book_rows.py
-# version: 1.2.1
 # guid: 3e6f8b12-9d47-4a5c-b8e1-2f7a5c9d0e63
-# last-edited: 2026-10-20
 """Tests for scripts/find_spurious_stranded_book_rows.py.
 
 Run with:

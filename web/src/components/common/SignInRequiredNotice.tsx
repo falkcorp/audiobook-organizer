@@ -1,7 +1,5 @@
 // file: web/src/components/common/SignInRequiredNotice.tsx
-// version: 0.1.0
 // guid: d2c44b92-62e9-40ef-8cb3-3d1a220ca0e3
-// last-edited: 2026-11-22
 
 import { Alert, Link } from '@mui/material';
 import { SIGN_IN_HELP_URL, SIGN_IN_REQUIRED_MESSAGE } from '../../utils/signInRequired';

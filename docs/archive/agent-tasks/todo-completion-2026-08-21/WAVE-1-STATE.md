@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/WAVE-1-STATE.md -->
-<!-- version: 1.5.0 -->
 <!-- guid: 5b3c9e21-8f47-4a6d-b0c2-71e4d8a35f90 -->
-<!-- last-edited: 2026-09-02 -->
 
 # Wave 1 — execution state as of 2026-08-22 06:15 EDT
 

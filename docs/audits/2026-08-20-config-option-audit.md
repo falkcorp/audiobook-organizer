@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-20-config-option-audit.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9f1a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8 -->
-<!-- last-edited: 2026-08-20 -->
 
 # Configuration Option Audit
 

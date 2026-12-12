@@ -1,7 +1,5 @@
 <!-- file: docs/perf-audit-2026-05-29-getall-callers.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9d9b9f4a-3c1f-46df-91f3-8f3e2db84a4f -->
-<!-- last-edited: 2026-05-29 -->
 
 # Perf Audit: GetAll\* Callers in Request Paths (MAYDEPLOY-C3)
 

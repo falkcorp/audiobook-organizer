@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-02-28-phase1b-fix-fetch-metadata-matching.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: a9b0c1d2-e3f4-5a6b-7c8d-9e0f1a2b3c4d -->
-<!-- last-edited: 2026-02-28 -->
 
 # Phase 1B: Fix Fetch Metadata Matching
 

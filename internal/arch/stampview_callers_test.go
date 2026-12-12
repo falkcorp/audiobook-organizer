@@ -1,7 +1,5 @@
 // file: internal/arch/stampview_callers_test.go
-// version: 1.0.0
 // guid: 2e6a9c14-b7d3-4f81-9a05-c18e4d7b3f60
-// last-edited: 2026-11-28
 
 package arch
 

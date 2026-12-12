@@ -1,7 +1,5 @@
 // file: internal/dedup/author_determinism_test.go
-// version: 1.3.2
 // guid: 8b1e47c6-2a95-4d03-be71-5c9f28a4d016
-// last-edited: 2026-11-09
 
 package dedup
 

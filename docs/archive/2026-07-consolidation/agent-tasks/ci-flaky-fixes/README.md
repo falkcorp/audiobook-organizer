@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/ci-flaky-fixes/README.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 16675f4f-7abf-409f-9867-764bea57be79 -->
-<!-- last-edited: 2026-07-03 -->
 
 # Workstream — CI flaky-test + mock-freshness fixes
 

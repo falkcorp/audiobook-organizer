@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-29-purge-kept-files-sweep-executive-summary.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 2b6d9f3e-8a41-4c70-9d5e-0f7a3c1b8e64 -->
-<!-- last-edited: 2026-10-29 -->
 
 # Audio files that a clean-up skipped are now removed once nothing needs them
 

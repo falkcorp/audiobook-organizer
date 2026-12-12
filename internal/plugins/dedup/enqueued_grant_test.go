@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/enqueued_grant_test.go
-// version: 0.1.0
 // guid: 7d3a9e51-0c48-4b72-8f16-e2a5b70d9c34
-// last-edited: 2026-11-28
 
 package dedup
 

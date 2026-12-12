@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_merge_carry_commit_test.go
-// version: 1.0.0
 // guid: d4a7c1f2-6b39-4e85-9a0d-2c8f5e1b7a63
-// last-edited: 2026-12-04
 
 package maintenance
 

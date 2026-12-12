@@ -1,7 +1,5 @@
 // file: core/internal/executor/outbox_targets_test.go
-// version: 1.0.1
 // guid: 8e1b6d30-5a27-4c94-b3f8-2d7c9a0e4b61
-// last-edited: 2026-12-07
 
 package executor
 

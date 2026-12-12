@@ -1,7 +1,5 @@
 // file: core/config/imports_test.go
-// version: 1.0.0
 // guid: 4a9d2f6b-1e3c-4b78-8c5a-0f7e3d9b2c61
-// last-edited: 2026-11-10
 
 package config_test
 

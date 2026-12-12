@@ -1,7 +1,5 @@
 // file: internal/books/debounce_kinds_guard_test.go
-// version: 1.0.0
 // guid: 2f6a8d13-9c47-4e50-b8a1-6d0e3c7f5b94
-// last-edited: 2026-11-28
 
 package books
 

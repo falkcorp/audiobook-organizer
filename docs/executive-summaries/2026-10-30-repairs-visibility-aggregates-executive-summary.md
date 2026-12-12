@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-repairs-visibility-aggregates-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0c7e41b9-5a62-4d38-b9f4-d1a83e2c6057 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Repairs runs no longer show up in totals and overview lists for people who may not see them
 

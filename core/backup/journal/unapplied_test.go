@@ -1,7 +1,5 @@
 // file: core/backup/journal/unapplied_test.go
-// version: 1.0.0
 // guid: b2246e94-6521-4613-80c1-b9ec0376c80a
-// last-edited: 2026-11-12
 
 package journal
 

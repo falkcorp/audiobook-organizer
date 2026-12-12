@@ -1,7 +1,5 @@
 // file: core/internal/taskhttp/counts_reach_test.go
-// version: 1.0.0
 // guid: 0b7e3c58-d1a6-4e92-8f4b-6a2c9d5e1f73
-// last-edited: 2026-11-28
 
 package taskhttp
 

@@ -1,7 +1,5 @@
 // file: internal/metrics/metricstest/metricstest.go
-// version: 1.0.0
 // guid: 11a35ff3-f156-477c-91ae-cbcbfc969642
-// last-edited: 2026-11-07
 
 // Package metricstest gives tests a registry holding internal/metrics'
 // families. Production registers them once on the App's Provider

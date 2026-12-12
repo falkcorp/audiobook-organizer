@@ -1,7 +1,5 @@
 // file: web/src/services/phoneKeyClaim.ts
-// version: 0.1.0
 // guid: 809798a0-ea99-4074-9fb1-d4787719d73f
-// last-edited: 2026-11-22
 
 // The guest's one-time phone-app key claim (F4-08 B10s contract). After core's invite accept has
 // opened the session, the accept page calls POST /api/v1/auth/phone-key/claim once: same origin,

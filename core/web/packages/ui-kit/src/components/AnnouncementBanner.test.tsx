@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/AnnouncementBanner.test.tsx
-// version: 0.1.0
 // guid: 10e32e1e-679d-4546-89f1-4fdba3ea62c8
-// last-edited: 2026-11-21
 
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/react';

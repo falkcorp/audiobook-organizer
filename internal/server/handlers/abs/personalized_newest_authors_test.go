@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/personalized_newest_authors_test.go
-// version: 1.0.1
 // guid: beae48ac-f2a3-4e1d-8f13-e9b94078227b
-// last-edited: 2026-10-11
 
 package abs_test
 

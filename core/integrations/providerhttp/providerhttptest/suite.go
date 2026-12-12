@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/providerhttptest/suite.go
-// version: 1.2.0
 // guid: aa23d90d-18ca-4cc2-9bdc-69dc1a2a2e7b
-// last-edited: 2026-11-11
 
 // Package providerhttptest is the public test-support package of
 // integrations/providerhttp (03 §3.3, MOD5-6): the conformance suite every

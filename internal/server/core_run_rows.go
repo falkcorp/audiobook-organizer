@@ -1,7 +1,5 @@
 // file: internal/server/core_run_rows.go
-// version: 1.0.1
 // guid: 4d373345-ea89-4cee-8714-df58c66b7bab
-// last-edited: 2026-12-07
 
 package server
 

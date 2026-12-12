@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: docs/agent-tasks/todo-completion-2026-09/state/tools/build_quadrant.py
-# version: 1.0.0
 # guid: 9c4b2e7a-0d61-4f3e-8b5a-6e2d1c9f7a83
-# last-edited: 2026-09-11
 """Build QUADRANT.md — every open row of the priority matrix on one impact-vs-effort chart.
 
 Usage: build_quadrant.py <state-dir> <out-md>

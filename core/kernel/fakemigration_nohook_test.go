@@ -1,7 +1,5 @@
 // file: core/kernel/fakemigration_nohook_test.go
-// version: 1.0.0
 // guid: f9c7871d-a1e4-465b-bbaa-9c3848f67513
-// last-edited: 2026-11-09
 
 //go:build !unitlifecycle
 

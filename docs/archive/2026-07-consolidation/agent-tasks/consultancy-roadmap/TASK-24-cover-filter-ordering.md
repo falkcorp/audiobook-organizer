@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/consultancy-roadmap/TASK-24-cover-filter-ordering.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0c3dc53a-2cac-43b1-985a-4b4014b1bc66 -->
-<!-- last-edited: 2026-07-03 -->
 
 # TASK-24 — Cover-filter ordering: stop dropping top-scored candidates (MATCH-5 / BUG-6 / QUAL-5)
 

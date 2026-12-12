@@ -1,7 +1,5 @@
 // file: core/internal/executor/end_hold_test.go
-// version: 0.1.1
 // guid: 4c8e0b25-71d9-4a36-b5f2-9e1a6d3c7084
-// last-edited: 2026-11-28
 
 package executor
 

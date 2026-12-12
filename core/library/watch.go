@@ -1,7 +1,5 @@
 // file: core/library/watch.go
-// version: 1.0.1
 // guid: 06785e21-5df4-4d22-b086-1c461887e004
-// last-edited: 2026-11-11
 
 package library
 

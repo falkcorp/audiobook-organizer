@@ -1,7 +1,5 @@
 // file: internal/books/store/embedding_store_json_golden_test.go
-// version: 0.1.0
 // guid: 8a4d1e07-52c9-4f36-b8a0-1d6e93c7f254
-// last-edited: 2026-11-21
 
 package store
 

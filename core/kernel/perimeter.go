@@ -1,7 +1,5 @@
 // file: core/kernel/perimeter.go
-// version: 1.0.2
 // guid: a5d309f5-6a3d-4bcc-b110-4a74d851c77f
-// last-edited: 2026-12-12
 
 package kernel
 

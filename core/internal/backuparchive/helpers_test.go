@@ -1,7 +1,5 @@
 // file: core/internal/backuparchive/helpers_test.go
-// version: 1.0.0
 // guid: 456cb7e7-3a76-4c1d-90a1-d868a4529e47
-// last-edited: 2026-11-12
 
 package backuparchive_test
 

@@ -1,7 +1,5 @@
 // file: internal/books/store/dirty_set.go
-// version: 1.0.1
 // guid: 3e0f7a52-6b0e-4d3c-9c46-1d7a0b8f5e21
-// last-edited: 2026-11-09
 
 package store
 

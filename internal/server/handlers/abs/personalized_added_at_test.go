@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/personalized_added_at_test.go
-// version: 1.0.0
 // guid: 2d7a9f40-5c1e-4b83-a6d2-8e0f3b71c594
-// last-edited: 2026-12-02
 
 package abs_test
 

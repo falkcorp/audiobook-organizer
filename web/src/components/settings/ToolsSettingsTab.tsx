@@ -1,7 +1,5 @@
 // file: web/src/components/settings/ToolsSettingsTab.tsx
-// version: 1.0.2
 // guid: a9b0c1d2-e3f4-5678-abcd-678901234567
-// last-edited: 2026-08-19
 
 import {
   Box,

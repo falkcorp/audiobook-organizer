@@ -1,7 +1,5 @@
 // file: internal/decisions/lockidentity_test.go
-// version: 1.0.0
 // guid: 6f2a9d41-8b07-4e53-a1c6-3d95e0b74f28
-// last-edited: 2026-10-21
 
 package decisions
 

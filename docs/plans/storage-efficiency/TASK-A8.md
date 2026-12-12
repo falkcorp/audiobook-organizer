@@ -1,7 +1,5 @@
 <!-- file: docs/plans/storage-efficiency/TASK-A8.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7deede34-2377-4ae5-89fb-9c515945c07d -->
-<!-- last-edited: 2026-10-03 -->
 
 # TASK-A8: Rebuild the rehearsal sandbox on an atomic ZFS clone
 

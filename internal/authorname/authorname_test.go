@@ -1,7 +1,5 @@
 // file: internal/authorname/authorname_test.go
-// version: 1.0.0
 // guid: b8f31d0a-6c47-4e29-95a1-7d3e0b62c4f8
-// last-edited: 2026-08-25
 
 package authorname
 

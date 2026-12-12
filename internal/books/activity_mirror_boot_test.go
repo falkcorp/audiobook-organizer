@@ -1,7 +1,5 @@
 // file: internal/books/activity_mirror_boot_test.go
-// version: 1.0.0
 // guid: aca9a5fa-c43e-4201-959e-ac58b4e36f69
-// last-edited: 2026-12-07
 
 package books
 

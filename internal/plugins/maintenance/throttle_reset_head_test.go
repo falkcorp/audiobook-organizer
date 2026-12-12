@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/throttle_reset_head_test.go
-// version: 1.0.0
 // guid: 76c1c203-b1bf-4bca-b492-fcbe5a978d1a
-// last-edited: 2026-12-07
 
 package maintenance
 

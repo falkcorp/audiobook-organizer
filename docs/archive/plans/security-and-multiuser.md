@@ -1,7 +1,5 @@
 <!-- file: docs/plans/security-and-multiuser.md -->
-<!-- version: 2.0.0 -->
 <!-- guid: d9e0f1a2-b3c4-5d6e-7f8a-9b0c1d2e3f4a -->
-<!-- last-edited: 2026-01-31 -->
 
 # Security and Multi-User
 

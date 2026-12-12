@@ -1,7 +1,5 @@
 <!-- file: E2E_TEST_REVIEW.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9f8e7d6c-5b4a-3210-fedc-ba9876543210 -->
-<!-- last-edited: 2026-01-26 -->
 
 # E2E Test Implementation Review
 

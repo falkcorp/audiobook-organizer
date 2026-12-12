@@ -1,7 +1,5 @@
 <!-- file: docs/plans/storage-efficiency/TASK-A1.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 64eab7cd-1fed-411b-bff5-1946bf95ffa0 -->
-<!-- last-edited: 2026-10-03 -->
 
 # TASK-A1: Export Pebble engine metrics to Prometheus
 

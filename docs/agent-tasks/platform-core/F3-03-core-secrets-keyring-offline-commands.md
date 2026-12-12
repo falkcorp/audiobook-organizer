@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F3-03-core-secrets-keyring-offline-commands.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: b8fef3e3-a3ab-4134-ba71-0a78a133d3d3 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F3-03 — Core secrets and the keyring: `secrets.Open` after the checkpoint, `secrets.Importer`, `export-keyring`, `rotate-derive`, `set-install-id`, the secrets health tokens, `core/internal/keyedmutex`
 

@@ -1,7 +1,5 @@
 <!-- file: docs/configuration.md -->
-<!-- version: 1.8.1 -->
 <!-- guid: 0ec741a2-f3cf-4a0e-a59f-07cd513eb86b -->
-<!-- last-edited: 2026-11-28 -->
 
 # Configuration Reference
 

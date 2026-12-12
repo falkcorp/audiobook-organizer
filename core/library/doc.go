@@ -1,7 +1,5 @@
 // file: core/library/doc.go
-// version: 1.2.0
 // guid: f270ac67-f593-4ab0-a2f5-42435176815e
-// last-edited: 2026-11-19
 
 // Package library is the media core's library roots and safe filesystem access
 // (05-library). A module never names a host path: it names a Path (a root ID and

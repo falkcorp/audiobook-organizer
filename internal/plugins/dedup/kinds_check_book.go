@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/kinds_check_book.go
-// version: 0.1.0
 // guid: fcefd0b1-4cec-489d-aba9-81a548d109ee
-// last-edited: 2026-11-28
 
 package dedup
 

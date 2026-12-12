@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/sweep_pebble_metrics_ttl_capability_test.go
-// version: 0.1.0
 // guid: 9b4d7a02-e6c1-4f38-a5d9-3c8e1f7b0264
-// last-edited: 2026-11-20
 
 package jobs
 

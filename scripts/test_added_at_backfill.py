@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/test_added_at_backfill.py
-# version: 1.0.0
 # guid: 7d3b1e92-5a40-4c68-9f17-e2a8b6d04c35
-# last-edited: 2026-12-03
 """Unit tests for scripts/added_at_backfill.py row selection (stdlib unittest)."""
 
 import importlib.util

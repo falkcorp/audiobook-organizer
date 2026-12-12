@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/dedup/TASK-300-mergesplitbookcluster-performs-an-unguarded-read.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: d762bd18-5f6a-4435-9b24-94c393890bb0 -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-300 — MergeSplitBookCluster performs an unguarded read-modify-write on book/file rows -- it never takes the shared merge.LockMergeRMW, unlike every other merge-family path (DA-01)
 

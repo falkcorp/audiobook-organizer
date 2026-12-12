@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/dedup-hardening/TASK-01-exact-emitter-guard.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0c572be2-2b62-416d-998d-74b294221785 -->
-<!-- last-edited: 2026-07-01 -->
 
 # TASK-01 — Boilerplate-title + min-duration guard at `upsertExactCandidate` chokepoint (dedup-residual)
 

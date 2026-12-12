@@ -1,7 +1,5 @@
 // file: core/storage/restorejournal/validate_unix.go
-// version: 1.0.0
 // guid: e32129a8-a89c-4dd4-8937-7bd241c0b129
-// last-edited: 2026-11-07
 
 //go:build unix
 

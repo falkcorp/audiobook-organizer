@@ -1,7 +1,5 @@
 // file: core/integrations/notify/rule.go
-// version: 1.0.0
 // guid: 8c1d5e74-2b69-4f0a-93d7-5a4e0c8b2f13
-// last-edited: 2026-11-13
 
 package notify
 

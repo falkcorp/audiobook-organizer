@@ -1,7 +1,5 @@
 // file: core/internal/libfs/stamp_linux.go
-// version: 1.0.0
 // guid: 2137d188-0aac-4ad9-a0f3-8b5c3f963b33
-// last-edited: 2026-11-12
 
 package libfs
 

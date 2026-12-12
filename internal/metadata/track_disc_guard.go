@@ -1,7 +1,5 @@
 // file: internal/metadata/track_disc_guard.go
-// version: 1.0.1
 // guid: 3c299cdb-8785-4fa4-b306-ff8cd601f126
-// last-edited: 2026-11-09
 
 package metadata
 

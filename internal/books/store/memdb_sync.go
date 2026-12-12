@@ -1,7 +1,5 @@
 // file: internal/books/store/memdb_sync.go
-// version: 1.11.3
 // guid: a1b2c3d4-mema-aaaa-aaaa-000000000005
-// last-edited: 2026-12-12
 
 package store
 

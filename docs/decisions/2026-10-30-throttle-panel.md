@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-throttle-panel.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: e5a83c17-2f64-4b09-9d71-0c8b4f6a2e93 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Throttle panel with Reset now
 

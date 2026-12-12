@@ -1,7 +1,5 @@
 // file: internal/books/store/iface_ops_v2_test.go
-// version: 1.4.2
 // guid: 9b41c7de-25a8-4f6c-b0e3-71d84af52c19
-// last-edited: 2026-11-09
 
 package store
 

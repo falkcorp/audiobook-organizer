@@ -1,7 +1,5 @@
 // file: internal/transcribe/grammar_test.go
-// version: 1.2.0
 // guid: 7e03b9d5-c4a1-4268-9b7f-1d6a85f2e093
-// last-edited: 2026-11-17
 
 package transcribe
 

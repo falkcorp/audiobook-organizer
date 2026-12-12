@@ -1,7 +1,5 @@
 // file: internal/dedup/write_gate.go
-// version: 1.0.0
 // guid: b95c5212-7fdc-4b20-8759-97c7fdb760de
-// last-edited: 2026-12-06
 
 package dedup
 

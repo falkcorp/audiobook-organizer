@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-12-03-fragment-planner-gaps.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b9c94d8b-dd89-4d88-b5ed-bd855557d05f -->
-<!-- last-edited: 2026-12-04 -->
 
 # Fragment-consolidation planner: why chapter-split books stay unplanned
 

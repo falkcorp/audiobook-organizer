@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_refusal_reset_op_head_test.go
-// version: 1.0.0
 // guid: e8b61075-893d-42ad-b525-5034cf82c39b
-// last-edited: 2026-12-07
 //
 // metadata.batch-apply-refusals-reset forgets the structural refusals that
 // metadata.batch-apply-cached remembers (batch_apply_refusal.go), so the next

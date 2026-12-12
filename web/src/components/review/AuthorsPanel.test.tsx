@@ -1,7 +1,5 @@
 // file: web/src/components/review/AuthorsPanel.test.tsx
-// version: 1.3.2
 // guid: e3b70c58-1d92-4a6f-8c45-7f20b9d6a184
-// last-edited: 2026-11-07
 
 /**
  * The Authors sub-view as a reviewer meets it: the hook and the panel together,

@@ -1,7 +1,5 @@
 // file: internal/books/identity_declarations_test.go
-// version: 0.1.0
 // guid: 2c7f81d4-0e93-4a56-b1d8-96a3e5f40c72
-// last-edited: 2026-11-21
 
 package books
 

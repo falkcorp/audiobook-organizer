@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/metadata-matching/TASK-01-unify-duration-scoring.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 99cbd435-c139-419e-bba7-a5b3740a82ed -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-01 — Unify the two duration-scoring functions behind one tier table (INIT-3-T2)
 

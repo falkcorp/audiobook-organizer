@@ -1,7 +1,5 @@
 // file: internal/server/reach_pin_behaviour_test.go
-// version: 1.0.2
 // guid: 5d0c2b8e-9b1f-4c63-a7e4-2f8d6a1c3b90
-// last-edited: 2026-11-19
 
 package server
 

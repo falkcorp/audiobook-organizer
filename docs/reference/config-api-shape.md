@@ -1,7 +1,5 @@
 <!-- file: docs/reference/config-api-shape.md -->
-<!-- version: 1.13.1 -->
 <!-- guid: 2b7f9c31-a4e8-4f1d-b8a2-6c5d9e3f2a17 -->
-<!-- last-edited: 2026-10-19 -->
 
 # Config API Shape Reference
 

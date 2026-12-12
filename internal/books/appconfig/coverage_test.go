@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/coverage_test.go
-// version: 1.0.0
 // guid: 4b9e2d70-6a15-4c83-8e1f-0d3a7c5b2e96
-// last-edited: 2026-11-19
 
 package appconfig
 

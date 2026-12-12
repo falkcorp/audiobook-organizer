@@ -1,7 +1,5 @@
 // file: internal/books/tasks_reach_boot_test.go
-// version: 0.3.0
 // guid: e9d7f1df-3bcd-4046-be74-ed41c8fce038
-// last-edited: 2026-12-06
 
 package books
 

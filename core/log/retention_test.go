@@ -1,7 +1,5 @@
 // file: core/log/retention_test.go
-// version: 1.0.0
 // guid: a9175e03-87ae-4472-8752-47c3559a7e31
-// last-edited: 2026-11-06
 
 package log
 

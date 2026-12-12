@@ -1,7 +1,5 @@
 // file: internal/server/user_tags.go
-// version: 2.4.0
 // guid: a1b2c3d4-e5f6-7890-abcd-ef0123456789
-// last-edited: 2026-07-13
 
 package server
 

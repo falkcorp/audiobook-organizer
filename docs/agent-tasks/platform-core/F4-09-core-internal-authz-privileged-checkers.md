@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F4-09-core-internal-authz-privileged-checkers.md -->
-<!-- version: 1.0.4 -->
 <!-- guid: 99822a5a-94d2-4caa-8a8b-67cdcf901790 -->
-<!-- last-edited: 2026-11-10 -->
 
 # F4-09 — `core/internal/authz`: `authz.Compile` (injected into rbac as `Deps.Compile`), the privileged checkers `authz.AuthDisabled` and `authz.ForSystem`, and `archtest.NoSystemPrincipalOutsideKernel`
 

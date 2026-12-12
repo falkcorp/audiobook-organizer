@@ -1,7 +1,5 @@
 // file: internal/books/roots/rig_test.go
-// version: 0.1.0
 // guid: 3d0f6a52-8b1e-4f0e-9d51-6a8f7c2b1e90
-// last-edited: 2026-11-20
 
 package roots_test
 

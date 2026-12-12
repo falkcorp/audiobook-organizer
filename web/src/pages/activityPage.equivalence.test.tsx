@@ -1,7 +1,5 @@
 // file: web/src/pages/activityPage.equivalence.test.tsx
-// version: 0.2.0
 // guid: 6a3d9c1e-4f72-4b85-a0e6-1d8c52f7b394
-// last-edited: 2026-12-06
 
 /**
  * Pins what the Activity page shows and does, written against the page BEFORE the

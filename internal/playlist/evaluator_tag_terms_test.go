@@ -1,7 +1,5 @@
 // file: internal/playlist/evaluator_tag_terms_test.go
-// version: 1.0.3
 // guid: 2f9c6b13-84d7-4a50-b1e8-d3a07c5f9e46
-// last-edited: 2026-11-09
 
 package playlist
 

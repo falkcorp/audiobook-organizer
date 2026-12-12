@@ -1,7 +1,5 @@
 // file: internal/server/handlers/activity_compact.go
-// version: 1.4.2
 // guid: b5d2e8a4-7c19-4f6b-a3e0-1d8f4c7b9e26
-// last-edited: 2026-12-07
 
 package handlers
 

@@ -1,7 +1,5 @@
 // file: core/tasks/client.go
-// version: 1.3.1
 // guid: 2019f76f-fc51-4302-aff9-afa0fcab2225
-// last-edited: 2026-12-06
 
 package tasks
 

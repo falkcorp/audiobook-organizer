@@ -1,7 +1,5 @@
 // file: internal/metadata/provider_keys.go
-// version: 2.1.0
 // guid: 5a7c2f18-6d94-4e3b-8021-c9f5b47e6a03
-// last-edited: 2026-09-02
 
 package metadata
 

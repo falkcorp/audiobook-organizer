@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/F3-04-storage-cutover-machinery-dryrun-quarantine.md -->
-<!-- version: 1.2.1 -->
 <!-- guid: e1287955-3c4d-4b21-b3f5-bebfca0452a8 -->
-<!-- last-edited: 2026-11-05 -->
 
 # F3-04 — Storage cutover machinery: the level step, the quarantine record, the read-only preflight hook, M8's store-rewrite swap kind, `storage migrate --dry-run`, `storage quarantine list|export|purge`
 

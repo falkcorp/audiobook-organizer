@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/mine_gold_labels_head_test.go
-// version: 1.0.0
 // guid: 03ea77fc-d35d-49d8-9cca-bef7d8e1adee
-// last-edited: 2026-12-07
 
 // Package dedup — op dedup.mine-gold-labels (dedup tuning dataset, positive miner).
 //

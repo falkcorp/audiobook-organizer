@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/authors_narrators_test.go
-// version: 1.1.0
 // guid: 4f8b23e7-16c0-4d95-a3e2-58971bd0c4fa
-// last-edited: 2026-08-17
 
 package abs_test
 

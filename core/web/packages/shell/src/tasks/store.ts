@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/tasks/store.ts
-// version: 0.1.0
 // guid: 86a46d6e-7dd1-4c8d-a8bf-4854d73a5faa
-// last-edited: 2026-11-20
 
 // The shared task poll behind useTask: one poll per run ID however many hooks
 // watch it. It polls an unfinished run every POLL_INTERVAL_MS, stops on a

@@ -1,7 +1,5 @@
 // file: core/auth/bootstrap.go
-// version: 1.2.1
 // guid: 9c1b0e37-5a64-4f0b-8d0e-3b1f7e4c2a95
-// last-edited: 2026-12-12
 
 package auth
 

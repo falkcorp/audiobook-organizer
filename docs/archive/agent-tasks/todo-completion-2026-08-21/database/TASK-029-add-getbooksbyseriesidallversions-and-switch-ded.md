@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/database/TASK-029-add-getbooksbyseriesidallversions-and-switch-ded.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: bae74679-b5de-4fe3-94e5-c91a80ef0eb6 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-029 — Add GetBooksBySeriesIDAllVersions and switch DedupSeries's merge loop to it before DeleteSeries (TODO.md L3966)
 

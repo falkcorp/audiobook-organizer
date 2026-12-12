@@ -1,7 +1,5 @@
 // file: internal/scanner/multifile_trailing_number_test.go
-// version: 1.1.0
 // guid: 5e1c9a74-3b62-4d8f-9a10-2c7e4b6d8f03
-// last-edited: 2026-08-24
 
 package scanner
 

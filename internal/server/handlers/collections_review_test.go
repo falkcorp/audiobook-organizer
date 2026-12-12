@@ -1,7 +1,5 @@
 // file: internal/server/handlers/collections_review_test.go
-// version: 2.0.2
 // guid: b4e8c1a7-6f23-4d95-8a10-3c9d7e5f2b61
-// last-edited: 2026-11-09
 
 package handlers_test
 

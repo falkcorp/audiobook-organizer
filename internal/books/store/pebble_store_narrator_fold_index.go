@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_store_narrator_fold_index.go
-// version: 1.0.1
 // guid: 5f764ea0-8d25-4eae-9970-4bfcdacfce3d
-// last-edited: 2026-11-09
 
 package store
 

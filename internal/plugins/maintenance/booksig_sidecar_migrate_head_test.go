@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/booksig_sidecar_migrate_head_test.go
-// version: 1.0.0
 // guid: acf4450c-0cdd-47ef-8805-91238cf5d456
-// last-edited: 2026-12-07
 
 package maintenance
 

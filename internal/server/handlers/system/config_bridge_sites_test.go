@@ -1,7 +1,5 @@
 // file: internal/server/handlers/system/config_bridge_sites_test.go
-// version: 0.1.0
 // guid: 3d5ff52f-e88c-4653-9050-cc8d92d81393
-// last-edited: 2026-11-21
 
 package system_test
 

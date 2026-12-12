@@ -1,7 +1,5 @@
 // file: core/web/packages/ui-kit/src/components/serverFileBrowser.props.test.tsx
-// version: 0.1.0
 // guid: 8a059355-07a4-4f0f-8d54-62940f8c60a9
-// last-edited: 2026-11-21
 
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';

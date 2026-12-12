@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/misc-go/TASK-086-collapse-internal-whitespace-in-util-normalizeau.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: cad429fe-9b4b-4dda-9315-d66e493c421b -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-086 — Collapse internal whitespace in util.NormalizeAuthor so double-spaced names dedupe correctly (TODO.md L3790)
 

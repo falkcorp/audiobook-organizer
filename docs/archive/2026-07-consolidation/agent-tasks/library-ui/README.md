@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/library-ui/README.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 09967eaa-f2ef-4570-9bcc-332961dbc1ae -->
-<!-- last-edited: 2026-07-01 -->
 
 # Workstream — Library UI
 

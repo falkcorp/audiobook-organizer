@@ -1,7 +1,5 @@
 // file: internal/server/batch_apply_no_match_test.go
-// version: 1.2.0
 // guid: 8d4f2a61-0c7b-4e93-b5a2-6f1e9d3c7a08
-// last-edited: 2026-10-10
 
 package server
 

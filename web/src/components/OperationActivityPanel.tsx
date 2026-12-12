@@ -1,7 +1,5 @@
 // file: web/src/components/OperationActivityPanel.tsx
-// version: 1.7.0
 // guid: f7a1e2c3-9b4d-4e5a-8c6f-1d3b5a7e9c0f
-// last-edited: 2026-12-06
 
 import { useCallback, useEffect, useState, useRef, useMemo } from 'react';
 import {

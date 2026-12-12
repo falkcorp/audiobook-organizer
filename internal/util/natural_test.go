@@ -1,7 +1,5 @@
 // file: internal/util/natural_test.go
-// version: 1.0.0
 // guid: d3873230-5350-4d2b-9250-e262226581a1
-// last-edited: 2026-09-12
 
 package util
 

@@ -1,7 +1,5 @@
 // file: internal/deluge/discovery.go
-// version: 1.4.2
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-12-12
 //
 // Four-tier matching to decide if a labeled Deluge torrent is already in
 // the library — run in order, stop on first hit:

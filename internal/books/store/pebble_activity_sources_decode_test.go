@@ -1,7 +1,5 @@
 // file: internal/books/store/pebble_activity_sources_decode_test.go
-// version: 1.0.2
 // guid: 3f1c9a52-7d64-4c18-9b0e-2a6f5d81c447
-// last-edited: 2026-11-09
 
 package store
 

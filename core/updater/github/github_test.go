@@ -1,7 +1,5 @@
 // file: core/updater/github/github_test.go
-// version: 1.1.0
 // guid: 3b8f1d62-9e07-4a45-b6c3-d70e5a14f928
-// last-edited: 2026-11-18
 
 package github_test
 

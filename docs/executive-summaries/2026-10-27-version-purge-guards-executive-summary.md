@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-27-version-purge-guards-executive-summary.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: 4b7e2c90-1d58-4a36-9f0e-c3a8d51e6b27 -->
-<!-- last-edited: 2026-10-28 -->
 
 # Deleting old versions of a book is now much harder to get wrong
 

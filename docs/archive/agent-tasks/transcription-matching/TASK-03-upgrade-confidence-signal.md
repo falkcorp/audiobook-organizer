@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/transcription-matching/TASK-03-upgrade-confidence-signal.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 5071829b-4e6f-4182-bc3e-0f1a2b3c4d5e -->
-<!-- last-edited: 2026-06-28 -->
 
 # TASK-03 — Upgrade-confidence transcription signal
 

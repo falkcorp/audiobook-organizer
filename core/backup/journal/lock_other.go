@@ -1,7 +1,5 @@
 // file: core/backup/journal/lock_other.go
-// version: 1.2.0
 // guid: 8aeea5b5-d059-4280-9e81-f5727253ea95
-// last-edited: 2026-11-11
 
 //go:build !(linux || darwin || freebsd || netbsd || openbsd || dragonfly)
 

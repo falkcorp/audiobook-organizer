@@ -1,7 +1,5 @@
 // file: internal/server/op_registration_gate_test.go
-// version: 1.0.0
 // guid: 7a1f4c92-3e58-4b6d-9c07-2d8ba5f1e304
-// last-edited: 2026-08-16
 
 package server
 

@@ -1,7 +1,5 @@
 // file: core/storage/level_step_test.go
-// version: 1.0.0
 // guid: e49c757e-89d8-465f-87ef-b718e9906f8a
-// last-edited: 2026-11-10
 
 package storage
 

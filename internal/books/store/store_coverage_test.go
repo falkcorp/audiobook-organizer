@@ -1,7 +1,5 @@
 // file: internal/books/store/store_coverage_test.go
-// version: 2.12.3
 // guid: a1b2c3d4-e5f6-7890-abcd-ef0123456789
-// last-edited: 2026-11-09
 
 // NOTE(fable5 T022): setupCoverageDB ported to PebbleStore; SQLiteStore
 // type assertions updated. Tests for SQLite-only methods (CountTableRows,

@@ -1,7 +1,5 @@
 // file: core/internal/bleveindex/helpers_test.go
-// version: 1.0.3
 // guid: 9f7ed2d6-e091-4ae0-91b9-cd628b1bd107
-// last-edited: 2026-12-12
 
 package bleveindex
 

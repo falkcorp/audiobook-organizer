@@ -1,7 +1,5 @@
 // file: internal/sysinfo/service.go
-// version: 1.7.2
 // guid: h8i9j0k1-l2m3-n4o5-p6q7-r8s9t0u1v2w3
-// last-edited: 2026-12-07
 
 package sysinfo
 
@@ -13,7 +11,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // SystemServiceStore is the narrow slice of database.Store this service uses.
@@ -222,7 +220,7 @@ func (ss *SystemService) CollectSystemStatus(mayRead OperationReadCheck) (*Syste
 		importFolders = []database.ImportPath{}
 	}
 
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 
 	// One cached call covers books, files, authors, series, and size splits.
 	dbStats, _ := ss.db.GetDashboardStats()

@@ -1,7 +1,5 @@
 // file: core/integrations/ai/options.go
-// version: 1.1.0
 // guid: 7a2c5e18-6f3d-4d90-8b14-c0e9f1a3d527
-// last-edited: 2026-11-19
 
 package ai
 

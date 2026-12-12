@@ -1,7 +1,5 @@
 // file: internal/ai/llm_scorer.go
-// version: 1.0.1
 // guid: 7c3d9f21-a4b8-4e15-92f6-0d5c8b1e6a3f
-// last-edited: 2026-10-11
 
 package ai
 

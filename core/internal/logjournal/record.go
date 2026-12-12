@@ -1,7 +1,5 @@
 // file: core/internal/logjournal/record.go
-// version: 1.0.0
 // guid: 7c3a9e15-4b82-4d06-9f1e-a2d68b5c0e73
-// last-edited: 2026-11-13
 
 package logjournal
 

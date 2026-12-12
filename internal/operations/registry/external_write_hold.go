@@ -1,7 +1,5 @@
 // file: internal/operations/registry/external_write_hold.go
-// version: 1.0.0
 // guid: c4a7d2e8-1f36-4b90-8e5d-92a0b6f3c718
-// last-edited: 2026-11-18
 
 package registry
 

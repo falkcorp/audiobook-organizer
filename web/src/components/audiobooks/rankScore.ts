@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/rankScore.ts
-// version: 1.0.0
 // guid: 0d7ffc63-1c5c-4720-b665-1499cfd6fc4a
-// last-edited: 2026-10-10
 
 /**
  * The score the Search and Browse dialogs rank a result list by: the backend's

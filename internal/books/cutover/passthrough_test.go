@@ -1,7 +1,5 @@
 // file: internal/books/cutover/passthrough_test.go
-// version: 1.0.0
 // guid: 0d5f7a28-91c4-4e3b-8a16-5f2c7b9e4d10
-// last-edited: 2026-11-19
 
 package cutover
 

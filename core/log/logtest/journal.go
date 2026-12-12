@@ -1,7 +1,5 @@
 // file: core/log/logtest/journal.go
-// version: 1.0.3
 // guid: 5d7c1e94-0b3a-4e68-a2f7-9c4b8d6e1a30
-// last-edited: 2026-11-18
 
 // Package logtest is the test kit for implementations of package log's journal
 // interfaces: JournalStoreSuite, the contract of log.JournalStore and its

@@ -1,7 +1,5 @@
 // file: web/src/services/api.runMaintenanceJob.test.ts
-// version: 1.0.0
 // guid: 9445b98e-c2ed-4a4f-b5f0-8e04191dd4d2
-// last-edited: 2026-09-19
 //
 // runMaintenanceJob builds the POST body. An omitted dryRun must OMIT the
 // dry_run key so the server applies the job's advertised default (a dry run for

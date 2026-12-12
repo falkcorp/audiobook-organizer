@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-21-settings-move-to-core-executive-summary.md -->
-<!-- version: 0.1.0 -->
 <!-- guid: 2f9b7c14-6d3e-4a85-b0e2-91c4d8a5f367 -->
-<!-- last-edited: 2026-11-21 -->
 
 # Settings and saved passwords move into the new core
 

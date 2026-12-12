@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/system-docs/run.sh
-# version: 1.0.0
 # guid: 2c930415-6172-4293-984b-697081
-# last-edited: 2026-06-28
 #
 # Thin wrapper over ../run-sweep.sh for the system-docs workstream.
 #   ./run.sh 01                  # index first

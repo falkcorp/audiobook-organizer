@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/browse_filters.go
-// version: 1.3.1
 // guid: bb2cd357-d7f1-4d95-a61d-676c82fdc680
-// last-edited: 2026-11-09
 
 package abs
 

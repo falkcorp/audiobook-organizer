@@ -1,7 +1,5 @@
 <!-- file: docs/specs/2026-07-10-ux-small-items-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d916d571-f20b-4ed5-9c53-b6d3d37e7ee1 -->
-<!-- last-edited: 2026-07-10 -->
 
 # Small Open UX/Feature Items (INIT-10) — Design Spec
 

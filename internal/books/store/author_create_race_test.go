@@ -1,7 +1,5 @@
 // file: internal/books/store/author_create_race_test.go
-// version: 1.0.5
 // guid: 7a1c0f2e-9b64-4d3a-8c51-2f8e6d4b7a09
-// last-edited: 2026-11-09
 
 package store
 

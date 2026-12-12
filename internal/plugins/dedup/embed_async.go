@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/embed_async.go
-// version: 2.3.1
 // guid: b1c2d3e4-f5a6-7890-bcde-f01234567890
-// last-edited: 2026-12-06
 
 // T018: embed_async.go is a thin wrapper that delegates to runEmbedScanMode
 // (in embed_scan.go) with async=true.

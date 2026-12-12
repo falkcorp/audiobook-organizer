@@ -1,7 +1,5 @@
 // file: web/src/utils/operationPolling.ts
-// version: 1.7.0
 // guid: 9d8c7b6a-5f4e-3d2c-1b0a-9e8d7c6b5a4f
-// last-edited: 2026-12-06
 
 import * as api from '../services/api';
 import * as runStatus from './runStatus';

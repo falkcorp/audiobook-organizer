@@ -1,7 +1,5 @@
 // file: internal/server/handlers/duplicates/handler_test.go
-// version: 1.13.2
 // guid: 62637af9-347f-4f38-b42b-d90ff3ab3654
-// last-edited: 2026-11-09
 
 // Tests for the duplicates-domain handlers. The store / merge-service /
 // metadata-fetch-service / operations-registry deps are generated mocks; the

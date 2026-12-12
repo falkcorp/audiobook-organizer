@@ -1,7 +1,5 @@
 // file: internal/books/cutover/reach_export_unit_test.go
-// version: 0.1.0
 // guid: 5c0e8f3a-6b27-4d91-a4e5-71d2c3b9f804
-// last-edited: 2026-11-22
 
 package cutover
 

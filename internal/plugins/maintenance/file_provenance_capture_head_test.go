@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/file_provenance_capture_head_test.go
-// version: 1.0.0
 // guid: bc5e1eda-6c9c-4198-8d76-b28fe7730542
-// last-edited: 2026-12-07
 
 package maintenance
 

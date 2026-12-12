@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/operations/TASK-117-give-prodschedulerstore-an-unwrap-so-capability-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 0003372f-9192-4545-9974-382a893a8505 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-117 — Give prodSchedulerStore an Unwrap() so capability lookups can see past it (TODO.md L4703)
 

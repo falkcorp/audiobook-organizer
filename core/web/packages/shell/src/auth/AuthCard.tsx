@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/auth/AuthCard.tsx
-// version: 0.1.0
 // guid: b6ea3633-cea4-414c-861b-f07dc8712ad3
-// last-edited: 2026-11-20
 
 import { Box, Paper, Typography } from '@mui/material';
 import type { ReactNode } from 'react';

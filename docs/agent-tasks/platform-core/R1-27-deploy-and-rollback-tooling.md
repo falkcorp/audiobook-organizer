@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-27-deploy-and-rollback-tooling.md -->
-<!-- version: 1.2.0 -->
 <!-- guid: e981aa06-b2f6-4fd5-91ce-9cc3d994ad37 -->
-<!-- last-edited: 2026-11-08 -->
 
 # R1-27 — Deploy and rollback tooling: DEPLOY_READY_TIMEOUT, deploy-wait-ready.sh polling the unit over ssh, the unit's RestartPreventExitStatus=78 and stop settings, make rollback-restore with one in-flight probe, the README compose notes
 

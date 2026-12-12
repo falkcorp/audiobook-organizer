@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_files.go
-// version: 1.23.0
 // guid: 969b284a-5657-442b-beba-275e325e000b
-// last-edited: 2026-11-18
 
 package metafetch
 
@@ -19,6 +17,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -191,7 +190,7 @@ func (mfs *Service) libraryCopyGone(book, cp *database.Book) string {
 		// trashed rows out; a copy trashed or merged away after the lock step
 		// is exactly the one this re-read exists to catch.
 		return "the copy was retired (trashed or merged away)"
-	case !pathUnderRoot(cp.FilePath, config.AppConfig.RootDir):
+	case !pathUnderRoot(cp.FilePath, libroot.Dir()):
 		return "the copy is no longer under root_dir"
 	case book.VersionGroupID == nil || cp.VersionGroupID == nil || *book.VersionGroupID != *cp.VersionGroupID:
 		return "the copy is no longer in the book's version group"
@@ -767,7 +766,7 @@ func (mfs *Service) finishFileWork(ctx context.Context, id, targetID string, fil
 // files. Slow: ffmpeg. A target that no longer matches is logged and nothing
 // is embedded; the embed reports no error by design (ApplyMetadataFileIO).
 func (mfs *Service) embedCover(ctx context.Context, id string, book *database.Book, targetID string, intent FetchIntent) {
-	if config.AppConfig.RootDir == "" {
+	if libroot.Dir() == "" {
 		return
 	}
 	target, err := mfs.fileWorkTarget(book, targetID, intent)
@@ -790,7 +789,7 @@ func (mfs *Service) embedCover(ctx context.Context, id string, book *database.Bo
 	}
 	release := mfs.lockPath(target.FilePath)
 	defer release()
-	mfs.embedCoverInBookFiles(ctx, target, metadata.CoverPathForBook(config.AppConfig.RootDir, id))
+	mfs.embedCoverInBookFiles(ctx, target, metadata.CoverPathForBook(libroot.Dir(), id))
 }
 
 // ApplyMetadataFileIO runs the slow file operations after metadata is applied:

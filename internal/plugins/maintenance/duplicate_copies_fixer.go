@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/duplicate_copies_fixer.go
-// version: 1.13.1
 // guid: 937b9ff1-48ce-4136-8ca0-74793e6ed3de
-// last-edited: 2026-12-07
 
 // Repairs-lane fixer "duplicate-copies": merge whole copies of one book that
 // live as separate books, so a chapter fragment that matches every copy has a
@@ -112,8 +110,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/boilerplate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -980,7 +978,7 @@ func (f *duplicateCopiesFixer) detailVia(st FixerStores, store OpsStore, run *dc
 	} else {
 		b.Doubt = "user-state store unavailable"
 	}
-	loader := versionprimary.Loader{Files: dcFiles{id: files}, Chapters: dcNoChapters{}, RootDir: config.Snapshot().RootDir, Stat: f.statFn}
+	loader := versionprimary.Loader{Files: dcFiles{id: files}, Chapters: dcNoChapters{}, RootDir: libroot.Dir(), Stat: f.statFn}
 	full := b.Core.ToBook()
 	s, err := loader.Load(context.Background(), &full, true)
 	if err != nil {
@@ -1612,7 +1610,7 @@ func (f *duplicateCopiesFixer) mergeRow(run *dcRun, edges map[[2]string]dcVerdic
 // dcCrownable is folder-books' noHeir rule for one member: organized, at
 // least one active row, every active row under the library root.
 func dcCrownable(b *dcBook) bool {
-	if b.Core.LibraryState == nil || *b.Core.LibraryState != "organized" || config.Snapshot().RootDir == "" {
+	if b.Core.LibraryState == nil || *b.Core.LibraryState != "organized" || libroot.Dir() == "" {
 		return false
 	}
 	return b.Signals.ActiveFiles > 0 && b.Signals.AllUnderRoot

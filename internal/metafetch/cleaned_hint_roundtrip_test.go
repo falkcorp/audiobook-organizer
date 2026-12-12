@@ -1,7 +1,5 @@
 // file: internal/metafetch/cleaned_hint_roundtrip_test.go
-// version: 1.1.1
 // guid: a90831ba-362e-4ef9-b611-020e8c9d8009
-// last-edited: 2026-11-09
 
 package metafetch
 

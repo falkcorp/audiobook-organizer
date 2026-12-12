@@ -1,7 +1,5 @@
 // file: web/src/components/wizard/wizardSplit.test.tsx
-// version: 0.1.0
 // guid: 42a9e99c-77f0-431f-95ec-b2bfa69847f5
-// last-edited: 2026-11-21
 
 // F9-04 slice 5: the first-run wizard is split into the shell's setup frame (dialog, stepper, back
 // and next) and books' setup steps (library path, tools, AI, iTunes, import folders, and the save).

@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/dedup_books.go
-// version: 3.12.1
 // guid: a1000010-0000-0000-0000-000000000010
-// last-edited: 2026-11-09
 
 package jobs
 
@@ -17,7 +15,7 @@ import (
 	"unicode"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -486,7 +484,7 @@ func ddPlanPrimaryHandoff(store ddGroupStore, sim *ddSim, book, heir *database.B
 // does not probe a file per retirement; version-group-primary-repair re-ranks
 // with ffprobe. A held group returns "".
 func ddElectSuccessor(store ddGroupStore, vg string, others []database.Book) (string, error) {
-	loader := versionprimary.Loader{Files: store, Chapters: store, RootDir: config.AppConfig.RootDir}
+	loader := versionprimary.Loader{Files: store, Chapters: store, RootDir: libroot.Dir()}
 	alive := func(id string) bool {
 		b, err := store.GetBookByID(id)
 		if err != nil {

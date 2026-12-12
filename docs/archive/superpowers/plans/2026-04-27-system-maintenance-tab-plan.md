@@ -1,5 +1,4 @@
 <!-- file: docs/superpowers/plans/2026-04-27-system-maintenance-tab-plan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: b2c3d4e5-f6a7-8901-bcde-234567890123 -->
 
 # Implementation Plan: System Maintenance Tab

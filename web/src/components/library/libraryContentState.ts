@@ -1,7 +1,5 @@
 // file: web/src/components/library/libraryContentState.ts
-// version: 1.1.0
 // guid: 7e3a5c81-46bd-4f02-9c18-3d5b9e07a2f4
-// last-edited: 2026-10-06
 
 /** Which of the three mutually-exclusive Library bodies to render. */
 export type LibraryContentState = 'reconnecting' | 'empty' | 'content';

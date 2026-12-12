@@ -1,7 +1,5 @@
 // file: internal/server/metadata_ops_per_user_guard_test.go
-// version: 1.1.0
 // guid: 3e7a9c15-6b24-4d80-9f13-a0c5d8e2b749
-// last-edited: 2026-10-30
 
 package server
 

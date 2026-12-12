@@ -1,7 +1,5 @@
 // file: internal/transcribe/workerfault_test.go
-// version: 1.4.0
 // guid: d4503544-1899-4765-aa15-eda9489b6832
-// last-edited: 2026-10-26
 
 package transcribe
 

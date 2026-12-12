@@ -1,7 +1,5 @@
 // file: internal/books/appconfig/egress.go
-// version: 1.0.0
 // guid: 3e8a1c57-4d92-4f60-b7a3-9c5d0e2f8a14
-// last-edited: 2026-11-19
 
 package appconfig
 

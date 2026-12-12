@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-21-restore-across-filesystems-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: eed57e59-60d4-4bf9-8a10-b91f46e8ab4c -->
-<!-- last-edited: 2026-11-21 -->
 
 # Rolling back the database now works when its files live on two disks
 

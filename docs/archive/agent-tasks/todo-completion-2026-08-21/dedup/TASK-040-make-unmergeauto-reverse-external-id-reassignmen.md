@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/dedup/TASK-040-make-unmergeauto-reverse-external-id-reassignmen.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: c1f29101-8029-4672-acb7-c53f6cebaae5 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-040 — Make UnmergeAuto reverse external-ID reassignment and iTunes write-back removals, not just the book record (MERGE-UNDO)
 

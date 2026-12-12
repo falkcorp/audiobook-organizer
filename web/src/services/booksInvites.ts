@@ -1,7 +1,5 @@
 // file: web/src/services/booksInvites.ts
-// version: 0.1.0
 // guid: 74858d3d-5e5f-4a42-9cbb-f98d930dfbb6
-// last-edited: 2026-11-22
 
 // The pending-invite list and revoke on the BOOKS routes (GET /api/v1/users/invites and
 // DELETE /api/v1/users/invites/:id), not core's native invites route.

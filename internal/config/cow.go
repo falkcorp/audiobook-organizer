@@ -1,7 +1,5 @@
 // file: internal/config/cow.go
-// version: 0.1.0
 // guid: 4756da87-076a-4b06-9c31-a597bc8fa275
-// last-edited: 2026-11-22
 
 package config
 

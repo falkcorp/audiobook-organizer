@@ -1,7 +1,5 @@
 // file: internal/operations/registry/reporter_progress_throttle_test.go
-// version: 1.1.0
 // guid: a9bbcd46-c886-4d2e-b906-2b7d1c0db643
-// last-edited: 2026-10-04
 
 package registry_test
 

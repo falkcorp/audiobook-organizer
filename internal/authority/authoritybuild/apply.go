@@ -1,7 +1,5 @@
 // file: internal/authority/authoritybuild/apply.go
-// version: 1.2.0
 // guid: 5d1b8e27-9c4a-4f63-b0d2-7a6e3f18c945
-// last-edited: 2026-10-05
 
 package authoritybuild
 

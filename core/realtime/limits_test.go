@@ -1,7 +1,5 @@
 // file: core/realtime/limits_test.go
-// version: 0.1.0
 // guid: 8e2d4b71-3f9a-4c05-a6e8-1b7c9d2f40e3
-// last-edited: 2026-11-20
 
 package realtime_test
 

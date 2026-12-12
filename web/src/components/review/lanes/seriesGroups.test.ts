@@ -1,7 +1,5 @@
 // file: web/src/components/review/lanes/seriesGroups.test.ts
-// version: 1.0.0
 // guid: 6e2d8b13-0a97-4c54-b3f1-47d9e5a0c628
-// last-edited: 2026-10-13
 
 import { describe, expect, it } from 'vitest';
 import type { SeriesDupGroup } from '../../../services/api';

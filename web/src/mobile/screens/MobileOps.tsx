@@ -1,7 +1,5 @@
 // file: web/src/mobile/screens/MobileOps.tsx
-// version: 1.0.1
 // guid: fd8432ae-f86d-4674-ba1d-95194241327b
-// last-edited: 2026-12-06
 //
 // Recent operations from core's task timeline (GET /api/core/v1/tasks/timeline): running first, then the
 // rest newest first, with progress and the error line for failures. Read-only

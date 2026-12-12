@@ -1,7 +1,5 @@
 // file: core/rbac/helpers_test.go
-// version: 1.0.0
 // guid: 7e2a9c41-6b3d-4f85-a0e7-5c1d8b2f9a36
-// last-edited: 2026-11-10
 
 package rbac_test
 

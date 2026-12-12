@@ -1,7 +1,5 @@
 // file: internal/dedup/drain_stale.go
-// version: 1.7.1
 // guid: 60d982e2-6836-4327-9ddf-9b55375f39ea
-// last-edited: 2026-12-07
 
 // Package dedup — DrainStaleCandidates (DEDUP-1 / CONS-16 / CONS-17).
 //

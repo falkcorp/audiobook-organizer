@@ -1,7 +1,5 @@
 // file: internal/versions/kept_sweep_review_test.go
-// version: 1.1.2
 // guid: f96f6820-9489-4ec7-b233-d61df1dfbefd
-// last-edited: 2026-12-12
 
 package versions
 

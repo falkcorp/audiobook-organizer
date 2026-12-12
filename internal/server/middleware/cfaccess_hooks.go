@@ -1,7 +1,5 @@
 // file: internal/server/middleware/cfaccess_hooks.go
-// version: 1.0.0
 // guid: 4d7a2e91-6c03-4b58-9e1f-8a3b5c0d7e24
-// last-edited: 2026-11-11
 
 package middleware
 

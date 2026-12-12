@@ -1,7 +1,5 @@
 // file: core/auth/records.go
-// version: 1.2.1
 // guid: 056d2e0c-400d-404d-99ff-15b759dd0403
-// last-edited: 2026-12-12
 
 package auth
 

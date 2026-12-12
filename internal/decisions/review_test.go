@@ -1,7 +1,5 @@
 // file: internal/decisions/review_test.go
-// version: 1.2.2
 // guid: c18d5f62-0e47-4a93-b6d1-7f3a92e4058c
-// last-edited: 2026-12-12
 
 package decisions
 

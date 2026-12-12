@@ -1,7 +1,5 @@
 // file: core/examples/hello/hello.go
-// version: 1.0.3
 // guid: 14139145-0b08-41cd-aef9-31413e517ae1
-// last-edited: 2026-12-12
 
 // Package hello is core's example module (06 §6.12): the smallest module that
 // boots through app.New. At release R1 it has its manifest, its keyspace

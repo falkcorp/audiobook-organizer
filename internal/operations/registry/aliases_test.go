@@ -1,7 +1,5 @@
 // file: internal/operations/registry/aliases_test.go
-// version: 1.2.1
 // guid: 9b4e2d71-3f6a-4c85-b1d0-6e8a5c3f2b97
-// last-edited: 2026-11-07
 
 package registry_test
 

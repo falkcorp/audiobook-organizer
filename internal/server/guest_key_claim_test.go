@@ -1,7 +1,5 @@
 // file: internal/server/guest_key_claim_test.go
-// version: 0.1.0
 // guid: e8d2a147-93bc-4f60-a5d1-6b04c7f3e982
-// last-edited: 2026-11-22
 
 package server
 

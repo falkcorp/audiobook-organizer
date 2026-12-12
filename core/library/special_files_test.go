@@ -1,7 +1,5 @@
 // file: core/library/special_files_test.go
-// version: 1.1.0
 // guid: 30e22335-fdf1-410b-96fb-a7d369ea79d5
-// last-edited: 2026-11-11
 
 //go:build unix
 

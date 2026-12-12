@@ -1,7 +1,5 @@
 <!-- file: .claude/skills/server-bootstrap/references/bootstrap-api.md -->
-<!-- version: 1.5.0 -->
 <!-- guid: b8a2de28-0304-4440-9d73-c79f227e1235 -->
-<!-- last-edited: 2026-11-22 -->
 
 # Bootstrap API Reference
 

@@ -1,7 +1,5 @@
 // file: internal/books/config_cutover_oracle_test.go
-// version: 1.0.0
 // guid: d82a4f17-3b69-4e50-a1c8-5f0e93b7d264
-// last-edited: 2026-11-20
 
 package books
 

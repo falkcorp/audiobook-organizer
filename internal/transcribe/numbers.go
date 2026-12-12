@@ -1,7 +1,5 @@
 // file: internal/transcribe/numbers.go
-// version: 1.0.1
 // guid: 3b8e5c17-92d4-4a60-b1f3-6e07d2a94c58
-// last-edited: 2026-11-17
 
 package transcribe
 

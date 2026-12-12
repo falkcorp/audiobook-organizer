@@ -1,7 +1,5 @@
 // file: core/examples/hello/specblocks_test.go
-// version: 1.2.5
 // guid: e51de200-5290-46a4-a134-5fb0ab239104
-// last-edited: 2026-12-02
 
 package hello_test
 

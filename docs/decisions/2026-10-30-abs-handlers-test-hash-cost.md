@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-abs-handlers-test-hash-cost.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 4d1a66e9-f550-401f-ae3f-11e1f9f7c3a6 -->
-<!-- last-edited: 2026-10-30 -->
 
 # Lower the hash cost in the ABS handlers tests
 

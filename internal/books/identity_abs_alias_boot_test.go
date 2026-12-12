@@ -1,7 +1,5 @@
 // file: internal/books/identity_abs_alias_boot_test.go
-// version: 0.1.0
 // guid: 1b7f4d92-8e3a-4c65-9d20-c5a6e81f3b47
-// last-edited: 2026-11-22
 
 package books
 

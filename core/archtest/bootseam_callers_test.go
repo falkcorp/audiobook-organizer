@@ -1,7 +1,5 @@
 // file: core/archtest/bootseam_callers_test.go
-// version: 1.0.0
 // guid: e8fb5f3a-0e5d-4ada-aae6-00db7f45914e
-// last-edited: 2026-11-12
 
 package archtest
 

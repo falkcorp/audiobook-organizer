@@ -1,7 +1,5 @@
 // file: internal/books/flip_ai_continuity_test.go
-// version: 1.0.0
 // guid: 2e9a47d1-b6c3-4f08-8d15-7a30c9e41f62
-// last-edited: 2026-11-20
 
 package books
 

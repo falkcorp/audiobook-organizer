@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/05-storage.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0022240f-ec5f-4aa2-bec2-24b85761febf -->
-<!-- last-edited: 2026-11-03 -->
 
 # 05 - Storage engines, Pebble keyspaces, migrations, backup (raw scout data)
 

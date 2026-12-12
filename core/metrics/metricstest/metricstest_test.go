@@ -1,7 +1,5 @@
 // file: core/metrics/metricstest/metricstest_test.go
-// version: 1.0.0
 // guid: 931f19fd-0737-46bf-b1a1-8d1d6ffdb017
-// last-edited: 2026-11-07
 
 package metricstest_test
 

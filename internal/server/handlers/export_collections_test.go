@@ -1,7 +1,5 @@
 // file: internal/server/handlers/export_collections_test.go
-// version: 2.1.0
 // guid: 5b2e8d17-3c64-4f90-a1d8-7e0c4b9a6f23
-// last-edited: 2026-10-25
 
 package handlers
 

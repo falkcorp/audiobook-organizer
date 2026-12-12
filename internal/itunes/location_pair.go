@@ -1,5 +1,4 @@
 // file: internal/itunes/location_pair.go
-// version: 1.0.0
 // guid: 4d8e1a37-2c9b-4f06-8e51-6a0d7c3b29f4
 
 // LocationPair — the single source of truth for the two derived renderings of a

@@ -1,7 +1,5 @@
 // file: cmd/seed.go
-// version: 1.5.3
 // guid: 7d2e9a4f-1b85-4c63-9f0a-3e8d7b2c1f56
-// last-edited: 2026-12-12
 //
 // `seed` populates a fresh database with synthetic books for local
 // development. Use it after `make build` so a dev can hit `make run`
@@ -19,7 +17,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
@@ -94,7 +92,7 @@ func seedOpenHint(err error) error {
 }
 
 func runSeed(cmd *cobra.Command, _ []string) error {
-	if config.AppConfig.RootDir == "" {
+	if libroot.Dir() == "" {
 		return fmt.Errorf("library root not specified — pass --dir, set the library root in Settings, or set ABO_CORE_LIBRARY_ROOTS")
 	}
 	if seedCount <= 0 {
@@ -184,7 +182,7 @@ func runSeed(cmd *cobra.Command, _ []string) error {
 		safeAuthor := safeForPath(authorName)
 		safeSeries := safeForPath(series.Name)
 		safeTitle := safeForPath(title)
-		filePath := filepath.Join(config.AppConfig.RootDir, "seed", safeAuthor, safeSeries, fmt.Sprintf("%s.%s", safeTitle, format))
+		filePath := filepath.Join(libroot.Dir(), "seed", safeAuthor, safeSeries, fmt.Sprintf("%s.%s", safeTitle, format))
 
 		seriesID := series.ID
 		seriesSeq := seq
@@ -209,7 +207,7 @@ func runSeed(cmd *cobra.Command, _ []string) error {
 
 	fmt.Fprintf(cmd.OutOrStdout(),
 		"Seeded %d books across %d authors and %d series under %s/seed/\n",
-		created, len(authors), len(seriesList), config.AppConfig.RootDir,
+		created, len(authors), len(seriesList), libroot.Dir(),
 	)
 	return nil
 }

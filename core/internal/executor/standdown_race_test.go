@@ -1,7 +1,5 @@
 // file: core/internal/executor/standdown_race_test.go
-// version: 0.1.0
 // guid: 8e2c5a41-f7d3-4b69-a0c8-1d94b6e37f52
-// last-edited: 2026-11-22
 
 package executor
 

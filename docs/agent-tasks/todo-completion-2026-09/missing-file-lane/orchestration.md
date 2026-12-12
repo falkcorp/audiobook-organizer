@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/missing-file-lane/orchestration.md -->
-<!-- version: 1.7.0 -->
 <!-- guid: a5a75440-5b9c-43c5-89f5-0137346abaf5 -->
-<!-- last-edited: 2026-09-10 -->
 
 # Orchestration — missing-file-lane workstream (todo-completion-2026-09)
 

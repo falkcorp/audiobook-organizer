@@ -1,7 +1,5 @@
 // file: core/version/version_test.go
-// version: 1.0.0
 // guid: 1fd445cc-cf0b-42c5-bf2d-498ddf900fc8
-// last-edited: 2026-11-07
 
 package version
 

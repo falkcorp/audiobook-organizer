@@ -1,7 +1,5 @@
 // file: internal/logger/slog_guard_test.go
-// version: 1.1.1
 // guid: 5c0e7a3b-9d41-4f6e-8b2a-71e4c9d0f3a8
-// last-edited: 2026-10-18
 
 package logger
 

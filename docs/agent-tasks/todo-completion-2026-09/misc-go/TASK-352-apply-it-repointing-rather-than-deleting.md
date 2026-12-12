@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion-2026-09/misc-go/TASK-352-apply-it-repointing-rather-than-deleting.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: c99ef0b3-5d04-58ad-b809-665b46c936eb -->
-<!-- last-edited: 2026-09-10 -->
 
 # TASK-352 — Apply it, REPOINTING rather than deleting (TODO.md:3966)
 

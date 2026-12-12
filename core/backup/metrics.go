@@ -1,7 +1,5 @@
 // file: core/backup/metrics.go
-// version: 1.0.1
 // guid: c0d5d6a2-6e2c-4a87-8c61-90a3f6d6b2f8
-// last-edited: 2026-11-12
 
 package backup
 

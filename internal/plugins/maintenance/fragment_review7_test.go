@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/fragment_review7_test.go
-// version: 1.3.2
 // guid: 05f9ce23-f920-4f23-9612-af3d87fce747
-// last-edited: 2026-12-07
 
 package maintenance
 

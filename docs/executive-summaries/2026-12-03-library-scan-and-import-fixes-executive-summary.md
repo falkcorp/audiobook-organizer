@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-03-library-scan-and-import-fixes-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 69904996-26a8-4aed-beae-b1c6e745457d -->
-<!-- last-edited: 2026-12-03 -->
 
 # The library scan no longer makes duplicate or half-finished books
 

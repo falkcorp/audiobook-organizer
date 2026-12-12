@@ -1,7 +1,5 @@
 // file: core/app/binaryid_test.go
-// version: 1.0.0
 // guid: b2ff12fd-e6a2-4bd0-8748-29d938047130
-// last-edited: 2026-11-08
 
 package app
 

@@ -1,7 +1,5 @@
 // file: internal/server/handlers/bridge_merge_actor_test.go
-// version: 0.1.0
 // guid: 25b33a80-64ec-4427-af76-6001289ef873
-// last-edited: 2026-11-21
 
 package handlers_test
 

@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-07-10-metadata-matching.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 067843b0-8869-4946-aeb9-cb1913eb95e7 -->
-<!-- last-edited: 2026-07-10 -->
 
 # INIT-3 Metadata Matching Pipeline — Implementation Plan
 

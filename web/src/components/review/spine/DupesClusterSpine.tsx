@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/DupesClusterSpine.tsx
-// version: 1.1.1
 // guid: 6e1b9d37-0c52-4a84-b7f6-4d8a2c0e9153
-// last-edited: 2026-11-07
 //
 // The duplicate lane's Clusters view: one card per connected component of the
 // loaded page's pairs.

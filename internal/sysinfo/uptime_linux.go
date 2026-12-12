@@ -1,5 +1,4 @@
 // file: internal/sysinfo/uptime_linux.go
-// version: 1.0.0
 // guid: b2c3d4e5-f6a7-8b9c-0d1e-f2a3b4c5d6e7
 
 //go:build linux

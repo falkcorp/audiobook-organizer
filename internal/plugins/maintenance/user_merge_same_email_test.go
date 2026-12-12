@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/user_merge_same_email_test.go
-// version: 0.1.0
 // guid: 00c1386a-8087-41c5-aace-e56f7a12420d
-// last-edited: 2026-11-21
 
 package maintenance
 

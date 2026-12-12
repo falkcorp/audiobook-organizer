@@ -1,7 +1,5 @@
 // file: internal/operations/registry/start_precondition_test.go
-// version: 1.0.0
 // guid: 0e6c1d93-47a8-4b25-9f1e-b3d52a7c8e64
-// last-edited: 2026-11-28
 
 package registry_test
 

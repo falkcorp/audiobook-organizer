@@ -1,7 +1,5 @@
 // file: internal/undo/user_data.go
-// version: 1.5.2
 // guid: b7545a0f-8cbd-4cda-b35c-382ea405714b
-// last-edited: 2026-11-09
 
 package undo
 

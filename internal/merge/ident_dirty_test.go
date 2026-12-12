@@ -1,7 +1,5 @@
 // file: internal/merge/ident_dirty_test.go
-// version: 1.0.1
 // guid: 0f4f4c67-02ef-49d5-a914-d4bbb5a0b6d8
-// last-edited: 2026-11-09
 
 package merge
 

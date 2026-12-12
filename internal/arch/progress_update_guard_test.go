@@ -1,7 +1,5 @@
 // file: internal/arch/progress_update_guard_test.go
-// version: 0.1.0
 // guid: 3f78624a-78ed-43e1-8f86-d65bee8ab5e5
-// last-edited: 2026-11-28
 
 package arch
 

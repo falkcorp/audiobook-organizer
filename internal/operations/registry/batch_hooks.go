@@ -1,7 +1,5 @@
 // file: internal/operations/registry/batch_hooks.go
-// version: 1.1.1
 // guid: 6b0f3c52-8e47-4d1a-9f2b-3c7a5e91d846
-// last-edited: 2026-11-09
 
 package registry
 

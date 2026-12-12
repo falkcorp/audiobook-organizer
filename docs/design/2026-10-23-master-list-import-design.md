@@ -1,7 +1,5 @@
 <!-- file: docs/design/2026-10-23-master-list-import-design.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: d26cae67-c58f-45f5-91ea-dd8417c1a663 -->
-<!-- last-edited: 2026-10-24 -->
 
 # Design: master-list import (read status + ISBN/ASIN, matched or kept as "read elsewhere")
 

@@ -1,7 +1,5 @@
 // file: internal/server/scan_unfinished_downloads.go
-// version: 1.0.0
 // guid: c1f84d03-7e92-4a5b-b6d1-3f08a92e5c74
-// last-edited: 2026-12-02
 
 package server
 

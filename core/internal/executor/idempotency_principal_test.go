@@ -1,7 +1,5 @@
 // file: core/internal/executor/idempotency_principal_test.go
-// version: 1.0.0
 // guid: 3b9e5d27-6a41-4f08-b2c7-d84a1e6f9035
-// last-edited: 2026-11-28
 
 package executor
 

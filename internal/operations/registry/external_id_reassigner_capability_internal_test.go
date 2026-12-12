@@ -1,7 +1,5 @@
 // file: internal/operations/registry/external_id_reassigner_capability_internal_test.go
-// version: 1.0.1
 // guid: edde5f04-bafb-4c86-bae9-d95e29a23481
-// last-edited: 2026-11-09
 
 package registry
 

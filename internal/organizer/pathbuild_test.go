@@ -1,7 +1,5 @@
 // file: internal/organizer/pathbuild_test.go
-// version: 1.1.0
 // guid: 6b4e0d97-1a52-4c8f-93de-77c0a1e5b204
-// last-edited: 2026-10-30
 
 package organizer
 

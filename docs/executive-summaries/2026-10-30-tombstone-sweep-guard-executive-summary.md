@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-10-30-tombstone-sweep-guard-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 8b3e5d27-91c4-4f06-a2d8-6e1f07c3b954 -->
-<!-- last-edited: 2026-10-30 -->
 
 # The clean-up of leftover deletion records can no longer delete a file it should not
 

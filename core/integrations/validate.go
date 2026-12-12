@@ -1,7 +1,5 @@
 // file: core/integrations/validate.go
-// version: 1.0.1
 // guid: 05883661-d0f7-454b-b1c0-94be20c84612
-// last-edited: 2026-11-19
 
 package integrations
 

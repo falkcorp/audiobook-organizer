@@ -1,7 +1,5 @@
 // file: internal/ai/cover_text_test.go
-// version: 1.2.0
 // guid: 4e7b1c93-6a2f-4d58-b0e9-2c5f8a1d7b36
-// last-edited: 2026-09-26
 
 package ai
 

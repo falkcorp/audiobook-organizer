@@ -1,7 +1,5 @@
 // file: internal/plugins/metafetch/pcache_sweep_head_test.go
-// version: 1.0.0
 // guid: 4a052190-17dc-44d7-a8c3-25eb6c3b78c5
-// last-edited: 2026-12-07
 
 package metafetch
 

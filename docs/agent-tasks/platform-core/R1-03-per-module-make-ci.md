@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/platform-core/R1-03-per-module-make-ci.md -->
-<!-- version: 1.1.4 -->
 <!-- guid: b539aa28-9ed9-4fa5-a48b-a088e5c9fd48 -->
-<!-- last-edited: 2026-11-05 -->
 
 # R1-03 — Per-module make ci: the R1 CI classification table (per-module targets, core-only fix-check, separate core ratchet baselines, shards with one core shard, nightly and ratchet-lower per module)
 

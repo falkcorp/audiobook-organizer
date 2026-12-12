@@ -1,7 +1,5 @@
 // file: core/integrations/providerhttp/store_test.go
-// version: 1.1.0
 // guid: b6fe429f-bf7f-4747-a83b-6a00a1ab305b
-// last-edited: 2026-11-11
 
 package providerhttp_test
 

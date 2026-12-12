@@ -1,7 +1,5 @@
 // file: internal/server/maintenance_job_op.go
-// version: 4.0.0
 // guid: 7f3a9c21-4b8e-4d56-a123-0e5f6c7d8e9f
-// last-edited: 2026-12-07
 
 package server
 

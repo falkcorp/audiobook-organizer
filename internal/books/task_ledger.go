@@ -1,7 +1,5 @@
 // file: internal/books/task_ledger.go
-// version: 0.1.0
 // guid: 5c0e7a14-93d2-4b6f-8e1a-2f7d4b9c6a30
-// last-edited: 2026-11-28
 
 package books
 

@@ -1,5 +1,4 @@
 // file: internal/itunes/fingerprint_test.go
-// version: 1.0.0
 // guid: c7d8e9f0-a1b2-3c4d-5e6f-7a8b9c0d1e2f
 
 package itunes

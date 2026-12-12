@@ -1,7 +1,5 @@
 // file: internal/merge/itunes_guard.go
-// version: 1.8.2
 // guid: 7a35388d-79af-4a1e-a553-a61d6dfcf4ae
-// last-edited: 2026-11-09
 
 package merge
 
@@ -12,6 +10,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
@@ -127,7 +126,7 @@ func ITunesProtectedRoots(cfg config.ITunesConfig) ([]string, error) {
 func TrashRestoreEnv() database.TrashRestoreEnv {
 	cfg := config.Snapshot()
 	roots, err := ITunesProtectedRoots(cfg.ITunes)
-	return database.TrashRestoreEnv{RootDir: cfg.RootDir, ITunesRoots: roots, ITunesRootsUnknown: err != nil}
+	return database.TrashRestoreEnv{RootDir: libroot.Dir(), ITunesRoots: roots, ITunesRootsUnknown: err != nil}
 }
 
 // GuardITunesProtected refuses when any book in bookIDs — survivor and losers

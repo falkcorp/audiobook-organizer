@@ -1,7 +1,5 @@
 // file: core/tasks/perms.go
-// version: 1.2.0
 // guid: 9cf11d04-c704-493a-9c9a-568cf39ef46a
-// last-edited: 2026-12-06
 
 package tasks
 

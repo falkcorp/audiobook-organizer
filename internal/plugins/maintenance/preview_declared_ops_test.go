@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/preview_declared_ops_test.go
-// version: 1.0.0
 // guid: 5ed6e847-8a48-4e72-bd76-be430cf6827f
-// last-edited: 2026-10-18
 
 package maintenance
 

@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/web/TASK-174-add-resizable-sortable-columns-to-the-activity-l.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: e4116724-55c9-4f64-97fa-7577cfe021dd -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-174 — Add resizable/sortable columns to the Activity Log table (TODO.md L10660)
 

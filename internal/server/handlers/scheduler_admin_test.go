@@ -1,7 +1,5 @@
 // file: internal/server/handlers/scheduler_admin_test.go
-// version: 1.3.3
 // guid: 5b86925c-8469-4216-83f5-c7733c9ff488
-// last-edited: 2026-12-12
 
 // Unit tests for the task-scheduler and maintenance-window HTTP handlers,
 // moved verbatim (renamed to the SchedulerHandler receiver and its own

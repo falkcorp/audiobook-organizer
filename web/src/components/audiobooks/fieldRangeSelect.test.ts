@@ -1,7 +1,5 @@
 // file: web/src/components/audiobooks/fieldRangeSelect.test.ts
-// version: 1.0.0
 // guid: 3d9b7e52-1c48-4f06-a2e7-8b5d0c3f6a29
-// last-edited: 2026-08-14
 
 import { describe, it, expect } from 'vitest';
 import { applyFieldClick } from './fieldRangeSelect';

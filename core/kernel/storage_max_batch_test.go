@@ -1,7 +1,5 @@
 // file: core/kernel/storage_max_batch_test.go
-// version: 0.1.0
 // guid: 0b7e4a19-c5d2-4f68-9a31-e8d06b2f7c54
-// last-edited: 2026-11-28
 
 package kernel
 

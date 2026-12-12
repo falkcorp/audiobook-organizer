@@ -1,7 +1,5 @@
 // file: internal/server/handlers/review/partial_apply_test.go
-// version: 1.1.1
 // guid: 8d4a1f60-2c97-4e35-b0a8-5f1e93c7d268
-// last-edited: 2026-11-09
 
 package reviewhandler_test
 

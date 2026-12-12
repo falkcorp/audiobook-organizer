@@ -1,7 +1,5 @@
 // file: web/src/components/review/spine/RegroupSpine.memo.test.tsx
-// version: 1.4.3
 // guid: b7e34d19-05c2-4f8a-9d16-2a63c8fb4071
-// last-edited: 2026-11-07
 //
 // One regroup hold going busy must re-render ONE row, not the whole page --
 // and the memo that achieves that must not serve stale rows.

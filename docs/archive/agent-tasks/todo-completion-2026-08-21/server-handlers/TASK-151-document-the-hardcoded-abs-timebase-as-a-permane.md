@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server-handlers/TASK-151-document-the-hardcoded-abs-timebase-as-a-permane.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 03417ddf-03ba-4cb0-a9d1-c196f462cc74 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-151 — Document the hardcoded ABS timeBase as a permanent, owner-approved allowance (TODO.md L2589)
 

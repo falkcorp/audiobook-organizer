@@ -1,7 +1,5 @@
 // file: web/src/services/coreEvents/sseParser.test.ts
-// version: 0.1.0
 // guid: cf19baea-e333-4646-b214-2606b278eb8c
-// last-edited: 2026-11-19
 
 import { describe, expect, it } from 'vitest';
 

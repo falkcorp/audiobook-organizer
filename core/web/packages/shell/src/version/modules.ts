@@ -1,7 +1,5 @@
 // file: core/web/packages/shell/src/version/modules.ts
-// version: 0.1.0
 // guid: fe0cfbf7-4ad3-4629-a7cf-58bb92386479
-// last-edited: 2026-11-20
 
 // The shell's /api/core/v1/modules loader: fetches the document and feeds the
 // parsed body to the api-client's stale-build rule (07 §7.5.2, case 2).

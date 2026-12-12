@@ -1,7 +1,5 @@
 // file: internal/books/identity_legacy_sessions_list_boot_test.go
-// version: 1.0.0
 // guid: 0dcae09a-08e8-4951-9dd5-1d16820b5093
-// last-edited: 2026-11-28
 
 package books
 

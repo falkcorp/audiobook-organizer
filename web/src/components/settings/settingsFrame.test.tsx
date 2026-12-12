@@ -1,7 +1,5 @@
 // file: web/src/components/settings/settingsFrame.test.tsx
-// version: 0.1.0
 // guid: 8c16dbd9-aecd-429c-b7d7-b40eda7906bc
-// last-edited: 2026-11-21
 
 // The shell Settings frame on its own (fake panels, no books code), the books panel
 // list, and the binding's tab slugs. The page-level behaviour is pinned by

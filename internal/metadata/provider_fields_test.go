@@ -1,7 +1,5 @@
 // file: internal/metadata/provider_fields_test.go
-// version: 1.1.0
 // guid: 1270d9f8-04bd-4897-aa87-7890b09e0ddf
-// last-edited: 2026-09-13
 
 package metadata
 

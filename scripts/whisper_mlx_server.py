@@ -1,7 +1,5 @@
 # file: scripts/whisper_mlx_server.py
-# version: 1.19.0
 # guid: 3f8c21d4-7b6e-4a52-9c18-2d5e7a9b4c60
-# last-edited: 2026-12-04
 #
 # /// script
 # requires-python = ">=3.14,<3.15"

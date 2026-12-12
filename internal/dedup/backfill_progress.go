@@ -1,7 +1,5 @@
 // file: internal/dedup/backfill_progress.go
-// version: 1.3.0
 // guid: f6a7b8c9-d0e1-f2a3-b4c5-d6e7f8a9b0c1
-// last-edited: 2026-07-08
 
 package dedup
 

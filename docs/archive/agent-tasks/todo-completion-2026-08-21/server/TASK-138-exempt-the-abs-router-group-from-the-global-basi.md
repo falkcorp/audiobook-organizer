@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/server/TASK-138-exempt-the-abs-router-group-from-the-global-basi.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 35c6082c-b812-497b-8a05-ddb8fd6f5c0c -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-138 — Exempt the ABS router group from the global BasicAuth() middleware (ABS-SYNC)
 

@@ -1,7 +1,5 @@
 // file: core/internal/executor/resume.go
-// version: 1.1.2
 // guid: 4cd3dc83-a564-4bfd-90d7-fa6113583f62
-// last-edited: 2026-12-07
 
 package executor
 

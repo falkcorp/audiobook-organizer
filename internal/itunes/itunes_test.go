@@ -1,7 +1,5 @@
 // file: internal/itunes/itunes_test.go
-// version: 1.1.0
 // guid: f3a7c891-2d4e-5b6f-8a9c-0d1e2f3a4b5c
-// last-edited: 2026-09-14
 
 package itunes
 

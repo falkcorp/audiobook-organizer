@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/export.go
-// version: 1.1.2
 // guid: 7102b260-8f02-42cc-80dd-78ab03c55cec
-// last-edited: 2026-12-12
 
 // Package diagnostics is the diagnostics bundle of 05-health 5H.3.5: the
 // kind core.diagnostics.export over the native Exporter, the bundle's

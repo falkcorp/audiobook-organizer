@@ -1,7 +1,5 @@
 // file: internal/books/store/live_book_authors.go
-// version: 1.0.1
 // guid: 8d1f4b62-3e9a-4c07-a5d8-2b6e0f9c7a13
-// last-edited: 2026-11-09
 
 package store
 

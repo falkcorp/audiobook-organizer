@@ -1,7 +1,5 @@
 // file: internal/books/store/create_book_credits_test.go
-// version: 1.0.0
 // guid: 0e4c9a71-3b58-4d26-8f1a-6a2d9c5e7b13
-// last-edited: 2026-12-03
 
 package store
 

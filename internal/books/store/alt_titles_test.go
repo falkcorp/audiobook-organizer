@@ -1,7 +1,5 @@
 // file: internal/books/store/alt_titles_test.go
-// version: 1.2.1
 // guid: e1f2a3b4-c5d6-7890-abcd-ef0123456789
-// last-edited: 2026-11-09
 
 package store
 

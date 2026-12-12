@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/abs_decode_gaps_test.go
-// version: 1.0.1
 // guid: 64e1fdcd-d115-4551-b3b3-d5fac8064f13
-// last-edited: 2026-11-09
 //
 // ── AudioBooth decode gaps and unordered sorts ──────────────────────────────
 //

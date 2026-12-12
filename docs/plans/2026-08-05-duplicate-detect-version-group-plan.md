@@ -1,7 +1,5 @@
 <!-- file: docs/plans/2026-08-05-duplicate-detect-version-group-plan.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 0bf1d605-f8e1-49dc-984b-fd4b0c33389e -->
-<!-- last-edited: 2026-08-05 -->
 
 > ⚠️ **UNVERIFIED DRAFT — symbols not grep-checked.** This document was authored by
 > an agent on 2026-08-05 but the adversarial verification pass (which grep-verifies

@@ -1,7 +1,5 @@
 // file: internal/server/opcontext.go
-// version: 1.0.0
 // guid: 8352260a-f5f8-4a9a-8cf1-7ce09ab5b072
-// last-edited: 2026-11-07
 
 package server
 

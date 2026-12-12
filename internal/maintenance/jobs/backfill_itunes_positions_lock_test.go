@@ -1,7 +1,5 @@
 // file: internal/maintenance/jobs/backfill_itunes_positions_lock_test.go
-// version: 1.0.1
 // guid: 37e519cf-4e29-4e3e-ba70-ebf4b512885c
-// last-edited: 2026-11-09
 
 package jobs_test
 

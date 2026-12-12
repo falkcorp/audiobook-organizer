@@ -1,7 +1,5 @@
 # file: scripts/tests/test_gen_production_shaped.py
-# version: 1.1.2
 # guid: 6f5d38ad-dc4d-42f5-b83c-f79c1e1d4f7c
-# last-edited: 2026-12-12
 """Tests for scripts/r2corpus/gen_production_shaped.py and the Go row writer (F2-14).
 
 The generator runs for real over the committed stage-1 corpus with a tiny counts
@@ -85,7 +83,7 @@ class P1CountsFile(unittest.TestCase):
     def test_header_and_provenance(self):
         doc = json.loads(COUNTS.read_text(encoding="utf-8"))
         self.assertEqual(doc["_header"]["file"], "internal/books/testdata/r2corpus/p1_counts.json")
-        self.assertEqual(set(doc["_header"]), {"file", "version", "guid", "last-edited"})
+        self.assertEqual(set(doc["_header"]), {"file", "guid"})
         self.assertEqual(doc["source"], "OWNER-04 P1")
         self.assertEqual(doc["recorded"], "2026-11-10")
         # P1 branch A: every key is in a registered family.

@@ -1,7 +1,5 @@
 // file: internal/scanner/chapter_fold_formats_test.go
-// version: 1.0.0
 // guid: 0c5e8a41-7d3b-4f26-9a18-b6d2e4f01c73
-// last-edited: 2026-12-03
 
 package scanner
 

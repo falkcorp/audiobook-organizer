@@ -1,7 +1,5 @@
 // file: internal/operations/registry/resume_test.go
-// version: 1.7.1
 // guid: 6f7a8b9c-0d1e-2345-f012-34567890abcd
-// last-edited: 2026-11-09
 
 package registry_test
 

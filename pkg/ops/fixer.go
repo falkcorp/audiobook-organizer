@@ -1,7 +1,5 @@
 // file: pkg/ops/fixer.go
-// version: 1.6.0
 // guid: 8628f5c0-14c0-4191-8884-8abe658eabf6
-// last-edited: 2026-10-14
 
 package ops
 

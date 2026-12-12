@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/raw/14-build-ci.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f51940fb-f486-4cc0-b093-addc4a7f64a1 -->
-<!-- last-edited: 2026-11-03 -->
 
 # Raw findings 14: build, CI, release, tooling
 

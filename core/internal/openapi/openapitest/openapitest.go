@@ -1,7 +1,5 @@
 // file: core/internal/openapi/openapitest/openapitest.go
-// version: 1.0.0
 // guid: 71446900-8dbb-4779-b0c2-545c56420bdf
-// last-edited: 2026-11-07
 
 // Package openapitest validates a generated document against the OpenAPI 3.1
 // meta-schema (05-http-api §12 TestOpenAPI_IsValid31). It is test support (03

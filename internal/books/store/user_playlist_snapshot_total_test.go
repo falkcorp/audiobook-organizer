@@ -1,7 +1,5 @@
 // file: internal/books/store/user_playlist_snapshot_total_test.go
-// version: 1.0.1
 // guid: 7a3c9e51-2b84-4d06-8f1a-c5e0d4b69a72
-// last-edited: 2026-11-09
 
 package store
 

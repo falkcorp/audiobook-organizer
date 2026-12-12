@@ -1,7 +1,5 @@
 // file: internal/undo/membership_history_test.go
-// version: 1.2.0
 // guid: b4d17e62-0c9a-4f35-8e71-52a6d0f3c918
-// last-edited: 2026-10-22
 
 package undo
 

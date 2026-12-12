@@ -1,7 +1,5 @@
 // file: core/audit/store.go
-// version: 1.0.2
 // guid: 58cf84f8-755a-46df-b0dd-c7b6f1a73e73
-// last-edited: 2026-12-12
 
 package audit
 

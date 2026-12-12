@@ -1,7 +1,5 @@
 // file: internal/server/middleware/bridge_user.go
-// version: 0.1.0
 // guid: 6e1d9a47-3b82-4c15-a9f0-2d7c4b8e1a53
-// last-edited: 2026-11-21
 
 package middleware
 

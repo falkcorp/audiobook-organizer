@@ -1,7 +1,5 @@
 // file: internal/plugins/dedup/embed_scan.go
-// version: 2.6.2
 // guid: e2f3a4b5-c6d7-8901-bcde-f12345678901
-// last-edited: 2026-12-06
 
 // T018: embed_scan.go is the canonical implementation for both
 // dedup.embed-scan (sync) and dedup.embed-async (async/batch API).

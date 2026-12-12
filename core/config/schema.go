@@ -1,7 +1,5 @@
 // file: core/config/schema.go
-// version: 1.0.0
 // guid: 4c5389d7-95a5-4629-befb-000b41028790
-// last-edited: 2026-11-10
 
 package config
 

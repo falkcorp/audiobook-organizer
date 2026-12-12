@@ -1,7 +1,5 @@
 // file: internal/books/store/raw_batch.go
-// version: 1.0.1
 // guid: 3c8e5a17-9d24-4b60-a1f3-7e0b92d4c586
-// last-edited: 2026-11-09
 
 package store
 

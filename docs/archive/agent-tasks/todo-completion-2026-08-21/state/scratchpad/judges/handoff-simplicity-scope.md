@@ -1,7 +1,5 @@
 <!-- file: judges/handoff-simplicity-scope.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 3d2f7a41-9c0e-4b6a-8f21-5e7c9a10b3d4 -->
-<!-- last-edited: 2026-08-21 -->
 
 # Handoff — design-judge, lens `simplicity-scope`
 

@@ -1,7 +1,5 @@
 <!-- file: docs/superpowers/plans/2026-04-17-frontend-test-baseline.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 542cd27b-0857-4522-821d-c68f4e681ef4 -->
-<!-- last-edited: 2026-04-16 -->
 
 # 5.6: Frontend Test Coverage Baseline — Implementation Plan
 

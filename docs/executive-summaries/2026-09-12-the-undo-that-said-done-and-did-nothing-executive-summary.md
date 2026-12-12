@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-09-12-the-undo-that-said-done-and-did-nothing-executive-summary.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 7d2e9a41-3c6b-4f85-9e10-b4a7c3d8f256 -->
-<!-- last-edited: 2026-09-12 -->
 
 # The Undo that said "done" and did nothing
 

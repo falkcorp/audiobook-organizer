@@ -1,7 +1,5 @@
 // file: internal/metadata/adapter_clients_test.go
-// version: 0.1.0
 // guid: 6e716abf-036b-4eef-9dc2-5a48b603fe32
-// last-edited: 2026-11-20
 
 package metadata
 

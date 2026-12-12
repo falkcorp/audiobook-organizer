@@ -1,7 +1,5 @@
 // file: internal/server/outcome_apply.go
-// version: 1.0.2
 // guid: 3d7f0a52-9c14-4e68-a1b7-5e2c8d9f4b36
-// last-edited: 2026-11-29
 
 package server
 

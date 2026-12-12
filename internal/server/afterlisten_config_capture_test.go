@@ -1,7 +1,5 @@
 // file: internal/server/afterlisten_config_capture_test.go
-// version: 1.2.1
 // guid: 0b7d3c5e-92a4-4f16-8e0d-6a41c7f3d825
-// last-edited: 2026-12-12
 
 //go:build !windows
 

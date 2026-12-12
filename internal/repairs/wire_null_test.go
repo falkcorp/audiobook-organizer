@@ -1,7 +1,5 @@
 // file: internal/repairs/wire_null_test.go
-// version: 1.1.6
 // guid: 9a4e1d62-3b85-4c07-8d19-f26c0e7a5b43
-// last-edited: 2026-12-07
 
 package repairs
 

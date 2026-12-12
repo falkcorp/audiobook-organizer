@@ -1,7 +1,5 @@
 // file: internal/server/legacyauth/legacyauth.go
-// version: 0.1.0
 // guid: 3f8a1c6d-5e24-4b97-9a0e-7c2d6b4f1e83
-// last-edited: 2026-11-20
 
 // Package legacyauth is the bridge between core's identity stages and the
 // books gin mount (05-http-api §8.3; F4-08 brief item 2). Inside gin, HEAD's

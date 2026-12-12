@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/todo-completion/dedup/TASK-049-acoustic-confirm-signal-promote-near-dupe-title-.md -->
-<!-- version: 1.1.0 -->
 <!-- guid: 06a9f485-6bba-48e2-87e7-d555ae7b86e0 -->
-<!-- last-edited: 2026-09-02 -->
 
 # TASK-049 — Acoustic-confirm signal: promote near-dupe title-leak pairs using WholeFileSimilarity (TODO.md L10750)
 

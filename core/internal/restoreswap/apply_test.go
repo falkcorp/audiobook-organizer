@@ -1,7 +1,5 @@
 // file: core/internal/restoreswap/apply_test.go
-// version: 1.0.0
 // guid: 8c3c6678-ce6b-467d-8c60-d8d958259492
-// last-edited: 2026-11-07
 
 package restoreswap
 

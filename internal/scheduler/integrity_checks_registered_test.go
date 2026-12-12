@@ -1,7 +1,5 @@
 // file: internal/scheduler/integrity_checks_registered_test.go
-// version: 1.1.3
 // guid: 3e8a1c52-7b94-4d06-a1f3-5c2d9e60b718
-// last-edited: 2026-12-12
 
 package scheduler
 

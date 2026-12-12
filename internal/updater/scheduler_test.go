@@ -1,7 +1,5 @@
 // file: internal/updater/scheduler_test.go
-// version: 1.0.0
 // guid: 0d5e1f2a-7b3c-4d8e-9f10-a2b3c4d5e6f7
-// last-edited: 2026-11-18
 
 package updater
 

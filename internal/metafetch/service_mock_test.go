@@ -1,7 +1,5 @@
 // file: internal/metafetch/service_mock_test.go
-// version: 1.18.8
 // guid: c3d4e5f6-a7b8-9012-cdef-012345678901
-// last-edited: 2026-11-18
 
 package metafetch
 

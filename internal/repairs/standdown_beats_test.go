@@ -1,7 +1,5 @@
 // file: internal/repairs/standdown_beats_test.go
-// version: 1.4.3
 // guid: 9d3f6b21-7a4e-4c58-b1d0-2e8f5c7a3b96
-// last-edited: 2026-12-07
 
 package repairs
 

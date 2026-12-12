@@ -1,7 +1,5 @@
 // file: core/internal/executor/writer_test.go
-// version: 1.2.0
 // guid: d2387b9f-4100-4a09-af79-f3829a530ac5
-// last-edited: 2026-11-11
 
 package executor
 

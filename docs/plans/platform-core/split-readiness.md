@@ -1,7 +1,5 @@
 <!-- file: docs/plans/platform-core/split-readiness.md -->
-<!-- version: 1.0.1 -->
 <!-- guid: 54041305-9707-4448-b5af-133d66d4696a -->
-<!-- last-edited: 2026-11-21 -->
 
 # Split readiness
 

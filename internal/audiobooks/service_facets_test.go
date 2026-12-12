@@ -1,7 +1,5 @@
 // file: internal/audiobooks/service_facets_test.go
-// version: 1.0.1
 // guid: 3a5e9c1b-6d2f-4a80-9b1c-7e4f0a2d5c6b
-// last-edited: 2026-09-25
 
 // Tests for AudiobookService.FacetCounts (INIT-4 T4): the nil-index
 // sentinel path and the pass-through-to-BleveIndex.FacetCounts path.

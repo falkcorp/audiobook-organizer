@@ -1,5 +1,4 @@
 # file: .claude/skills/parallel-sweep-impl/scripts/test_resume.py
-# version: 1.0.0
 # guid: 4e5f6a7b-8c9d-0e1f-2a3b-4c5d6e7f8a9b
 
 """Unit tests for resume.py.

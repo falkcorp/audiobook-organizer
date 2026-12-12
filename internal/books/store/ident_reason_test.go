@@ -1,7 +1,5 @@
 // file: internal/books/store/ident_reason_test.go
-// version: 1.0.1
 // guid: e19cbdbb-ddee-44d1-92db-478665f68674
-// last-edited: 2026-11-09
 
 package store
 

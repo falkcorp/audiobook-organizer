@@ -1,7 +1,5 @@
 // file: internal/books/store/modify_book_respecting_locks_test.go
-// version: 1.0.0
 // guid: dac61686-50f4-43f7-a44a-0dd3cdc8238f
-// last-edited: 2026-11-18
 
 package store
 

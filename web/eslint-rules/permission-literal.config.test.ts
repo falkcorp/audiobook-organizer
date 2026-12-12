@@ -1,7 +1,5 @@
 // file: web/eslint-rules/permission-literal.config.test.ts
-// version: 0.1.0
 // guid: c4e1a7d9-2b58-4f36-8a70-5d9b3e61f082
-// last-edited: 2026-11-21
 
 // 07 section 7.18's done-check: the committed eslint.config.mjs, not a copy of
 // the rule, fails on a fixture that passes a string literal to usePermission,

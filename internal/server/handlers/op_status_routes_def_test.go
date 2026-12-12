@@ -1,7 +1,5 @@
 // file: internal/server/handlers/op_status_routes_def_test.go
-// version: 1.1.2
 // guid: 6a3e9d17-c258-4b04-8d71-f2b9a0c5e38d
-// last-edited: 2026-12-12
 
 package handlers_test
 

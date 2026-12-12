@@ -1,7 +1,5 @@
 // file: internal/server/middleware/absauth_servicetoken_test.go
-// version: 1.1.2
 // guid: 9f2b60d4-38a1-4c75-b9e0-71a5c34e8206
-// last-edited: 2026-11-11
 
 package middleware
 

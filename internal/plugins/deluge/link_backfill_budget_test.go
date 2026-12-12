@@ -1,7 +1,5 @@
 // file: internal/plugins/deluge/link_backfill_budget_test.go
-// version: 1.1.2
 // guid: 6b1e9d34-0c7a-4f52-a8d3-5e72c9b04f81
-// last-edited: 2026-12-06
 
 package deluge
 

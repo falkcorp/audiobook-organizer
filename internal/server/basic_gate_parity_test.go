@@ -1,7 +1,5 @@
 // file: internal/server/basic_gate_parity_test.go
-// version: 1.0.0
 // guid: 0c4f9a73-5b18-4e2d-b6a1-8d3e7f205c96
-// last-edited: 2026-11-19
 
 package server
 

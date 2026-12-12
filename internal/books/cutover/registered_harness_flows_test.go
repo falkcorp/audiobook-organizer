@@ -1,7 +1,5 @@
 // file: internal/books/cutover/registered_harness_flows_test.go
-// version: 0.1.0
 // guid: 2f6d9b41-8a07-4c35-b1e2-70c4d8a5f396
-// last-edited: 2026-11-22
 
 package cutover_test
 

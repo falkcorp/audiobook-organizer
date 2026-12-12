@@ -1,7 +1,5 @@
 // file: core/internal/libfs/dir.go
-// version: 1.0.1
 // guid: e1038704-5e43-4928-8fc7-b6e806cfdfb8
-// last-edited: 2026-11-11
 
 package libfs
 

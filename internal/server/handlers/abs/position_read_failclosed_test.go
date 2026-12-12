@@ -1,7 +1,5 @@
 // file: internal/server/handlers/abs/position_read_failclosed_test.go
-// version: 1.0.0
 // guid: 9d4b2f6a-1e37-4c85-a0b9-e6f3c2d8a514
-// last-edited: 2026-09-19
 
 package abs_test
 

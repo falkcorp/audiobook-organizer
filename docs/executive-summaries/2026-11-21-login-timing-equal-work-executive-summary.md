@@ -1,7 +1,5 @@
 <!-- file: docs/executive-summaries/2026-11-21-login-timing-equal-work-executive-summary.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: 9b22d978-63e3-4351-86a3-9a1f4a829282 -->
-<!-- last-edited: 2026-11-21 -->
 
 # A failed sign-in no longer hints at whether the username exists
 

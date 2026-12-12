@@ -1,7 +1,5 @@
 // file: internal/books/store/activity_count_exact_test.go
-// version: 1.2.2
 // guid: 41ba9c07-52e8-4f36-a7d1-6e0b83c4915f
-// last-edited: 2026-11-09
 
 // CountActivity exists because Query's total is a pagination probe, not a
 // census — and that is not obvious from its signature.

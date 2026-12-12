@@ -1,7 +1,5 @@
 // file: internal/server/login_gate_test.go
-// version: 5.0.3
 // guid: 47178e5a-1329-49cf-847d-f019456d21c6
-// last-edited: 2026-12-12
 
 package server
 

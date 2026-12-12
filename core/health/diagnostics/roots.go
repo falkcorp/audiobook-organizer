@@ -1,7 +1,5 @@
 // file: core/health/diagnostics/roots.go
-// version: 2.0.0
 // guid: 5b1d7c34-9e02-4a68-b3f5-2c8e6d0a7f19
-// last-edited: 2026-11-16
 
 package diagnostics
 

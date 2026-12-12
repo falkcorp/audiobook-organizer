@@ -1,7 +1,5 @@
 // file: core/internal/rbachttp/review_test.go
-// version: 0.1.0
 // guid: 7aa92cb2-be1e-44f9-8754-dca4834f58ee
-// last-edited: 2026-11-21
 
 package rbachttp
 

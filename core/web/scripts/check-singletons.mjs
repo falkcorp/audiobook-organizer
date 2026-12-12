@@ -1,7 +1,5 @@
 // file: core/web/scripts/check-singletons.mjs
-// version: 0.1.0
 // guid: 7b2f5e40-9c13-4d86-a5e1-3f8c0d6b2a97
-// last-edited: 2026-11-20
 
 // 07 §7.3.2 / §7.18: one copy of each peer singleton and of
 // react/compiler-runtime in a built app. Reads the sourcemaps of a vite build

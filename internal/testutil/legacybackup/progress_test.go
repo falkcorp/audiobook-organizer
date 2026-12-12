@@ -1,7 +1,5 @@
 // file: internal/testutil/legacybackup/progress_test.go
-// version: 1.0.2
 // guid: 9d1f6c07-4b28-4e93-a5f0-3c71d8e0b942
-// last-edited: 2026-09-12
 
 package legacybackup
 

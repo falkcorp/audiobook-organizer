@@ -1,7 +1,5 @@
 // file: internal/config/project_race_test.go
-// version: 1.0.0
 // guid: 5b8e2d71-4c06-4f93-a1d7-0e3c9a6b8f24
-// last-edited: 2026-11-21
 
 package config
 

@@ -1,7 +1,5 @@
 // file: internal/server/wire_merge_journal_gone_test.go
-// version: 1.2.2
 // guid: f7287a40-9996-4784-8c46-4f09afcab92e
-// last-edited: 2026-11-09
 
 package server
 

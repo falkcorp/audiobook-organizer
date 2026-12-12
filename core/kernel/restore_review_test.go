@@ -1,7 +1,5 @@
 // file: core/kernel/restore_review_test.go
-// version: 1.3.0
 // guid: 6b2e9d47-3a15-4c80-b7f4-0d9a5e1c8b36
-// last-edited: 2026-11-12
 
 package kernel
 

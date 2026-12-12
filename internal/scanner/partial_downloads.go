@@ -1,7 +1,5 @@
 // file: internal/scanner/partial_downloads.go
-// version: 1.0.1
 // guid: 3e7c91a4-5b20-4d68-8f13-a09c4d27b5e6
-// last-edited: 2026-12-07
 
 package scanner
 

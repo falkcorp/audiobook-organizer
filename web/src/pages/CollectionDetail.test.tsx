@@ -1,7 +1,5 @@
 // file: web/src/pages/CollectionDetail.test.tsx
-// version: 1.2.3
 // guid: 5a9e1afd-e004-4591-8fe6-2cf5dcb3eef4
-// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';

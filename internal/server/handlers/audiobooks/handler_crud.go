@@ -1,7 +1,5 @@
 // file: internal/server/handlers/audiobooks/handler_crud.go
-// version: 1.19.7
 // guid: 7f0f10bf-7554-4af5-b2d2-ce0a6af6b46e
-// last-edited: 2026-11-18
 
 // Write-side CRUD + batch endpoints for the audiobooks domain: update
 // (full-column replacement with change-history recording + file write-back),

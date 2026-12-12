@@ -1,7 +1,5 @@
 <!-- file: docs/agent-tasks/bug-techdebt/TASK-07-w5d1-verify-writeback.md -->
-<!-- version: 1.0.0 -->
 <!-- guid: f2fd4e88-bf6b-4ff8-9e74-0dd1e742db23 -->
-<!-- last-edited: 2026-07-10 -->
 
 # TASK-07 — Verify Author/Series survive the CreateOrganizedVersion original-book write-back (STOREFID W5d-1, TODO.md:62)
 

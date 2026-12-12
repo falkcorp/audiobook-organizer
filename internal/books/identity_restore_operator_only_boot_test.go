@@ -1,7 +1,5 @@
 // file: internal/books/identity_restore_operator_only_boot_test.go
-// version: 0.1.0
 // guid: 0a7f6c1e-5b0d-4b48-9a56-0d6a7c4ea5b3
-// last-edited: 2026-11-29
 
 package books
 

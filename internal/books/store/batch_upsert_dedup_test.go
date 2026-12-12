@@ -1,7 +1,5 @@
 // file: internal/books/store/batch_upsert_dedup_test.go
-// version: 1.1.2
 // guid: 0944459c-a178-4e09-a2a0-ba64568d7d43
-// last-edited: 2026-11-09
 
 package store
 

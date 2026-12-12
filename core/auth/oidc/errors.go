@@ -1,7 +1,5 @@
 // file: core/auth/oidc/errors.go
-// version: 1.0.2
 // guid: 21138cfb-2d4d-4e59-ab0f-fb39e104eb9f
-// last-edited: 2026-12-12
 
 package oidc
 

@@ -1,7 +1,5 @@
 // file: internal/metafetch/openlibrary.go
-// version: 1.11.5
 // guid: d4e5f6a7-b8c9-0d1e-2f3a-4b5c6d7e8f90
-// last-edited: 2026-12-12
 
 package metafetch
 
@@ -17,6 +15,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -62,8 +61,8 @@ func GetOLDumpDir() string {
 	if config.AppConfig.OpenLibraryDumpDir != "" {
 		return config.AppConfig.OpenLibraryDumpDir
 	}
-	if config.AppConfig.RootDir != "" {
-		return filepath.Join(config.AppConfig.RootDir, "openlibrary-dumps")
+	if libroot.Dir() != "" {
+		return filepath.Join(libroot.Dir(), "openlibrary-dumps")
 	}
 	return ""
 }

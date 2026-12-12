@@ -1,7 +1,5 @@
 # file: .github/workflows/go-cache-pr-cleanup.yml
-# version: 1.0.0
 # guid: 9d41e6b2-3a7c-4f05-8b19-6e2c0a5d7f34
-# last-edited: 2026-11-28
 
 # When a pull request closes (merged or not), delete every Actions cache on
 # its merge ref, refs/pull/<N>/merge. Cache scope is the ref, so nothing can

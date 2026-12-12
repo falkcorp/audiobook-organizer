@@ -1,7 +1,5 @@
 // file: internal/server/middleware/log_path_guard_test.go
-// version: 1.0.0
 // guid: ed298646-de05-412a-8292-324e5c6cd42d
-// last-edited: 2026-10-22
 
 package middleware
 

@@ -1,7 +1,5 @@
 // file: internal/server/metadata_fetch_chain_test.go
-// version: 1.0.0
 // guid: 9c31f6a8-24de-4b70-a5e1-7d0f38b912c6
-// last-edited: 2026-09-02
 
 package server
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: .github/workflows/scripts/auto_revert.py
-# version: 1.2.1
 # guid: 5c1d8a34-9e02-4b77-8f61-3a4c7d90b2e5
-# last-edited: 2026-12-12
 
 """Pick which commits to revert when the CI gate goes red on the default branch.
 

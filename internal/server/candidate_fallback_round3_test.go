@@ -1,7 +1,5 @@
 // file: internal/server/candidate_fallback_round3_test.go
-// version: 1.2.1
 // guid: 7f057c74-2af0-44a5-bf9a-214d739ab5f0
-// last-edited: 2026-11-09
 
 package server
 

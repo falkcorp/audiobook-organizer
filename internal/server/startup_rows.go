@@ -1,7 +1,5 @@
 // file: internal/server/startup_rows.go
-// version: 1.0.0
 // guid: 7578e4f4-5be5-4d70-9b72-0a6ac0c6c4c9
-// last-edited: 2026-12-08
 
 package server
 

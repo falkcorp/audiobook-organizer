@@ -1,6 +1,4 @@
 // file: internal/plugin/plugin.go
-// version: 1.3.0
-// last-edited: 2026-10-17
 
 package plugin
 

@@ -1,7 +1,5 @@
 <!-- file: docs/audits/2026-08-16-store-interface-decomposition.md -->
-<!-- version: 1.3.0 -->
 <!-- guid: 70654a6c-a4b1-42c7-a06f-ff48ba1783d7 -->
-<!-- last-edited: 2026-08-17 -->
 
 # Decomposing `database.Store`: what the evidence actually supports
 

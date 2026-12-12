@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/nightly_compact_activity_log_head_test.go
-// version: 1.0.0
 // guid: 52b3b8a7-dc09-43f6-9979-05c538baede6
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: internal/audiobooks/block_hash_guard_test.go
-// version: 1.0.1
 // guid: 0b7d3f68-4c19-4e85-a2d6-9f1c5e8a3b74
-// last-edited: 2026-11-09
 
 package audiobooks
 

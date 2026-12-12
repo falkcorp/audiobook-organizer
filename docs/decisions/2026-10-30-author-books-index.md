@@ -1,7 +1,5 @@
 <!-- file: docs/decisions/2026-10-30-author-books-index.md -->
-<!-- version: 1.1.1 -->
 <!-- guid: 6051a674-d644-443e-8d16-387e208b9667 -->
-<!-- last-edited: 2026-12-12 -->
 
 # Persisted author to books index (TODO SQ-02)
 

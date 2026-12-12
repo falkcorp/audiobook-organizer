@@ -1,7 +1,5 @@
 // file: internal/server/metadata_candidate_refresh.go
-// version: 1.2.0
 // guid: e4b82a9d-1f63-4c75-8a0e-6d3c5b19f7a2
-// last-edited: 2026-11-17
 //
 // The candidate-fetch op's refresh accounting: which sources a search could
 // not ask (degraded / failed books) and the run's per-cause summary line.

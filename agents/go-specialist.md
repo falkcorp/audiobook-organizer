@@ -4,9 +4,7 @@ description: Go code reviewer and advisor for the audiobook-organizer codebase. 
 ---
 
 <!-- file: agents/go-specialist.md -->
-<!-- version: 1.1.3 -->
 <!-- guid: 9f2b6d4e-1a37-4c85-b0e9-6d3f8c2a7e51 -->
-<!-- last-edited: 2026-12-05 -->
 
 # Go Specialist
 
@@ -43,7 +41,7 @@ When reviewing Go code in this repo, check:
 - [ ] No new wide interface parameters — the GitHub-only interface-width ratchet (`ci.yml` job `interface-width`) fails on growth; narrow or close over the store instead
 - [ ] Background goroutines have proper cancellation context
 - [ ] `go vet ./...` passes on changed packages
-- [ ] Conventional commit message; new files have a header (existing headers are NOT bumped; that happens at release); changelog fragment under `changelog.d/` (headerless)
+- [ ] Conventional commit message; new files have a `file`/`guid` header (no version or date lines); changelog fragment under `changelog.d/` (headerless)
 
 ## CI reality
 

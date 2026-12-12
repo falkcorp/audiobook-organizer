@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # file: docs/agent-tasks/itunes-import/run.sh
-# version: 1.0.0
 # guid: 482418f2-4528-43bc-8926-22c0c5a3b3bf
-# last-edited: 2026-07-05
 #
 # Thin wrapper for the itunes-import workstream. See orchestration.md for wave order
 # (some tasks share files and must serialize).

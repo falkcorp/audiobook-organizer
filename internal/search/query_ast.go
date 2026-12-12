@@ -1,5 +1,4 @@
 // file: internal/search/query_ast.go
-// version: 1.0.1
 // guid: 8a2c4f1d-5b9e-4f60-a7c8-1d6e0f2b9a47
 //
 // AST for the library search DSL (spec 3.4 / DES-1 v1.1). Each
@@ -16,7 +15,6 @@
 //   Prefix / wildcard: field:vamp*
 //   Fuzzy: field:smith~
 //   Boost: field:vampire^3
-// last-edited: 2026-09-02
 
 package search
 

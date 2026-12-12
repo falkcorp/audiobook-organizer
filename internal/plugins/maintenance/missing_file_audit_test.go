@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/missing_file_audit_test.go
-// version: 1.2.3
 // guid: 5c8e2a17-96d4-4b3f-a70e-1d92f4c6b085
-// last-edited: 2026-11-13
 
 package maintenance
 

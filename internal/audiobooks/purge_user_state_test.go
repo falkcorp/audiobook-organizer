@@ -1,7 +1,5 @@
 // file: internal/audiobooks/purge_user_state_test.go
-// version: 1.3.1
 // guid: 7b9a844a-321a-4f77-9487-2f6311409ef2
-// last-edited: 2026-11-09
 
 package audiobooks
 

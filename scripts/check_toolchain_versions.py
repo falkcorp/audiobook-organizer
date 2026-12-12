@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # file: scripts/check_toolchain_versions.py
-# version: 1.4.0
 # guid: 983ded55-56c4-4f7e-b15e-a2f724b54016
-# last-edited: 2026-11-05
 """Fail when any Go or Node toolchain copy drifts from its pin (CI-04, CI-03).
 
 Run by ``.github/workflows/test-action-integration.yml`` ("Check version
@@ -115,9 +113,9 @@ PIN_LITERAL_RE = re.compile(r"\bgo1\.\d+\.\d+\b")
 # 13 §13.2.2 "Not a pin": comments that record past toolchain behaviour, by
 # path and 1-based line. Moving one of these lines means updating its entry.
 NOT_A_PIN: dict[str, frozenset[int]] = {
-    "scripts/check-errcheck-ratchet.sh": frozenset({121}),
-    "scripts/check-interface-width.sh": frozenset({128}),
-    "scripts/setup-mockery.sh": frozenset({11}),
+    "scripts/check-errcheck-ratchet.sh": frozenset({119}),
+    "scripts/check-interface-width.sh": frozenset({126}),
+    "scripts/setup-mockery.sh": frozenset({9}),
 }
 # Tier-1 guarded copies inside the scanned trees: (path, regex of the line).
 GUARDED_LITERALS: tuple[tuple[str, re.Pattern[str]], ...] = (

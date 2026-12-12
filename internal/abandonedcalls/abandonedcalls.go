@@ -1,7 +1,5 @@
 // file: internal/abandonedcalls/abandonedcalls.go
-// version: 1.0.0
 // guid: 527683ce-77c3-4dd7-96b8-5a0c09cccdc8
-// last-edited: 2026-12-07
 
 // Package abandonedcalls exports audiobook_organizer_ops_abandoned_calls, the
 // books series that counts uncancellable calls (a file stat on a stuck mount)

@@ -1,7 +1,5 @@
 // file: internal/plugins/maintenance/narrator_purge_empty.go
-// version: 1.2.4
 // guid: b1c1b8ef-893a-4ff8-9714-8ed1521febfa
-// last-edited: 2026-12-07
 
 package maintenance
 

@@ -1,7 +1,5 @@
 // file: core/tasks/taskstest/schedule/schedule.go
-// version: 1.0.1
 // guid: 42d6120e-8654-41af-936c-10636802a5fa
-// last-edited: 2026-12-12
 
 // Package schedule is the schedule-parity harness (05-tasks 5T.9, F2-04): it
 // runs core's scheduler over a set of definitions, a config and a fake clock,

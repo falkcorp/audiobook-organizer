@@ -1,7 +1,5 @@
 // file: internal/server/vector_backend_warn_test.go
-// version: 1.1.0
 // guid: 8d1c4b6e-2a37-4f95-b0e8-6c3f9a25d7b1
-// last-edited: 2026-10-06
 
 package server
 

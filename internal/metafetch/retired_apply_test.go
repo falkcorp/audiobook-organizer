@@ -1,7 +1,5 @@
 // file: internal/metafetch/retired_apply_test.go
-// version: 1.0.2
 // guid: 91d2a6c4-0e7b-4f35-8a19-2b6c5d7e3f80
-// last-edited: 2026-11-17
 
 package metafetch
 

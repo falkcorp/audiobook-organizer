@@ -1,7 +1,5 @@
 // file: core/library/reserved_race_test.go
-// version: 1.2.0
 // guid: a09c077a-859d-454e-a263-3867a490db97
-// last-edited: 2026-11-11
 
 package library
 

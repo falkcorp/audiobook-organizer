@@ -1,7 +1,5 @@
 // file: core/integrations/store_test.go
-// version: 1.0.0
 // guid: 84959f3a-97c8-461f-8840-9840bc66971a
-// last-edited: 2026-11-11
 
 package integrations_test
 
