@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -30,11 +31,17 @@ import (
 // the store a boot killed between the two would leave.
 func flipBootOn(t *testing.T, work string, failM2 bool) error {
 	t.Helper()
-	repointCorpusPaths(t, work)
 	var wrap []func(module.Module) module.Module
 	if failM2 {
 		wrap = append(wrap, func(m module.Module) module.Module { return m2Killed{m} })
 	}
+	return flipBootWrapped(t, work, wrap...)
+}
+
+// flipBootWrapped is flipBootOn with the flipped module wrapped by wrap.
+func flipBootWrapped(t *testing.T, work string, wrap ...func(module.Module) module.Module) error {
+	t.Helper()
+	repointCorpusPaths(t, work)
 	return bootAt(t, work, func(o *app.Options) {
 		o.Env = bootEnv(absEnv()...)
 	}, wrap...)
@@ -57,6 +64,51 @@ func (f m2Killed) Manifest() module.Manifest {
 			}
 		}
 		return steps
+	}
+	return m
+}
+
+// m6Killed wraps the flipped module so only M6's step fails when it runs:
+// every level step (books.level-4 included) and M2 to M5 have run by then, so
+// the store is what a boot killed inside the integrations cutover leaves.
+type m6Killed struct{ module.Module }
+
+func (f m6Killed) Manifest() module.Manifest {
+	m := f.Module.Manifest()
+	inner := m.Cutover
+	m.Cutover = func(imp module.Importers) []datamigrate.DataMigration {
+		steps := inner(imp)
+		for i := range steps {
+			if steps[i].ID == cutover.IntegrationsCutoverID {
+				steps[i].Step = func(context.Context, storage.KV, *datamigrate.StepWriter) error {
+					return errors.New("the boot was killed inside M6")
+				}
+			}
+		}
+		return steps
+	}
+	return m
+}
+
+// tasksBuild wraps the books module as the build before the integrations flip
+// ships it (F7-09's base, books at BooksTasksLevel): the identity and tasks
+// flips' level steps and data steps, no books.level-4 and no M6. It is the
+// build a store the integrations flip raised must keep out.
+type tasksBuild struct{ module.Module }
+
+func (b tasksBuild) Manifest() module.Manifest {
+	m := b.Module.Manifest()
+	plain := (&booksModule{}).Manifest()
+	shape := cutover.NewFlipShape(flipShapeOptionsAt(cutover.BooksTasksLevel))
+	m.Storage = shape.Spec(plain.Storage)
+	if m.Rewrite != nil {
+		rw := shape.Rewrite
+		m.Rewrite = &rw
+	}
+	if inner := m.Cutover; inner != nil {
+		m.Cutover = func(imp module.Importers) []datamigrate.DataMigration {
+			return slices.DeleteFunc(inner(imp), func(d datamigrate.DataMigration) bool { return d.ID == cutover.IntegrationsCutoverID })
+		}
 	}
 	return m
 }
@@ -180,22 +232,57 @@ func dirImage(t *testing.T, dir string) map[string]string {
 func TestCutoverRefusedByOlderBuilds(t *testing.T) {
 	flipLevel := flipOn().Manifest().Storage.Level
 	require.Positive(t, flipLevel, "the flipped manifest declares no raised books level: the test would check nothing")
+	require.Equal(t, cutover.BooksIntegrationsLevel, flipLevel, "the flipped manifest's books level")
 
-	for _, tc := range []struct {
-		name        string
-		bootFailure bool
+	// The older builds: the pre-flip release's module (books at level 0) and
+	// the build before the integrations flip (books at BooksTasksLevel), which
+	// must refuse a store books.level-4 raised (F7-09).
+	builds := []struct {
+		name      string
+		wrap      func(module.Module) module.Module
+		supported int
 	}{
-		{"after the cutover finished", false},
-		{"killed after the level step, before M2 finished", true},
+		{"the pre-flip build", func(m module.Module) module.Module { return preFlip{m} }, 0},
+		{"the level-3 build", func(m module.Module) module.Module { return tasksBuild{m} }, cutover.BooksTasksLevel},
+	}
+	for _, tc := range []struct {
+		name string
+		wrap func(module.Module) module.Module
+		// failed is the step the boot reports failed, "" for a boot that
+		// completed.
+		failed string
+	}{
+		{"after the cutover finished", nil, ""},
+		{"killed after the level step, before M2 finished", func(m module.Module) module.Module { return m2Killed{m} }, "config-cutover"},
+		{"killed after the level steps and M2 to M5, inside M6", func(m module.Module) module.Module { return m6Killed{m} }, cutover.IntegrationsCutoverID},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			work := copyCorpus(t, r0Corpus(t))
-			err := flipBootOn(t, work, tc.bootFailure)
-			if tc.bootFailure {
-				require.Error(t, err, "the boot whose M2 step fails completed M2")
-				require.Contains(t, err.Error(), "config-cutover")
+			var wrap []func(module.Module) module.Module
+			if tc.wrap != nil {
+				wrap = append(wrap, tc.wrap)
+			}
+			m6Rows := func() []string {
+				var out []string
+				for k := range rawKVs(t, storeDB(work)) {
+					if strings.HasPrefix(k, "import_path:") || strings.HasPrefix(k, "aijob:") || k == "setting:config_blob" {
+						out = append(out, k)
+					}
+				}
+				return out
+			}
+			if tc.failed == cutover.IntegrationsCutoverID {
+				require.NotEmpty(t, m6Rows(), "the corpus holds no M6 source row: a killed M6 would leave nothing to show")
+			}
+			err := flipBootWrapped(t, work, wrap...)
+			if tc.failed != "" {
+				require.Error(t, err, "the boot whose step fails completed it")
+				require.Contains(t, err.Error(), tc.failed)
 			} else {
 				require.NoError(t, err)
+			}
+			if tc.failed == cutover.IntegrationsCutoverID {
+				require.NotEmpty(t, m6Rows(), "the killed M6 drained its sources anyway")
 			}
 
 			// Both owners' stamps are raised to this build's levels.
@@ -209,16 +296,22 @@ func TestCutoverRefusedByOlderBuilds(t *testing.T) {
 			require.Greater(t, atoi(t, strings.TrimSpace(string(sidecar))), database.SupportedStorageFormat,
 				"the storage-format sidecar R0 and `make rollback` read is not above R0's supported format")
 
-			// The pre-flip build refuses, exit 78, and writes nothing.
-			beforeRows, beforeFiles := rawKVs(t, storeDB(work)), dirImage(t, work)
-			err = bootAt(t, work, func(o *app.Options) {}, func(m module.Module) module.Module { return preFlip{m} })
-			require.Error(t, err, "a pre-flip build booted a store the flip raised")
-			var tooNew *storage.LevelTooNewError
-			require.True(t, errors.As(err, &tooNew), "%v", err)
-			require.Greater(t, tooNew.Store, tooNew.Supported, "%v", err)
-			require.Equal(t, kernel.ExitConfig, kernel.ExitCode(err), "%v", err)
-			require.Equal(t, beforeRows, rawKVs(t, storeDB(work)), "the refused boot wrote rows")
-			require.Empty(t, imageDiff(beforeFiles, dirImage(t, work)), "the refused boot wrote files")
+			// Each older build refuses, exit 78, and writes nothing.
+			for _, b := range builds {
+				beforeRows, beforeFiles := rawKVs(t, storeDB(work)), dirImage(t, work)
+				err = bootAt(t, work, func(o *app.Options) {}, b.wrap)
+				require.Error(t, err, "%s booted a store the flip raised", b.name)
+				var tooNew *storage.LevelTooNewError
+				require.True(t, errors.As(err, &tooNew), "%s: %v", b.name, err)
+				require.Greater(t, tooNew.Store, tooNew.Supported, "%s: %v", b.name, err)
+				if b.supported > 0 {
+					require.Equal(t, b.supported, tooNew.Supported, "%s: %v", b.name, err)
+					require.Equal(t, flipLevel, tooNew.Store, "%s: %v", b.name, err)
+				}
+				require.Equal(t, kernel.ExitConfig, kernel.ExitCode(err), "%s: %v", b.name, err)
+				require.Equal(t, beforeRows, rawKVs(t, storeDB(work)), "%s: the refused boot wrote rows", b.name)
+				require.Empty(t, imageDiff(beforeFiles, dirImage(t, work)), "%s: the refused boot wrote files", b.name)
+			}
 		})
 	}
 }
