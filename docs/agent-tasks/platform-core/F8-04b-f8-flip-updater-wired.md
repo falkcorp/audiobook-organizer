@@ -41,10 +41,10 @@ before this PR merges: the O-5 asset answer is **given** (below), and the rollba
 - **AppID is `"abo"`, not `"audiobook-organizer"`** (`internal/updater/adapter.go:59`, `internal/books/options.go:47`). The old brief's
   code contract (`AppID: "audiobook-organizer"`, `AssetName` nil, the default `RawBinary` namer) is wrong; **do not write a second
   literal**: wire the options through the constructor F8-02 built and tested with `TestABOUpdaterSourceMatchesHEAD`.
-- **The updater asset name follows `FetchOptions`** (owner ruling **O-5**, 2026-11-20 01:20: goreleaser's raw asset name,
-  `internal/updater.FetchOptions()`, `adapter.go:101-113`). The default `RawBinary` namer asks for `audiobook-organizer-<GOOS>-<GOARCH>`,
+- **The updater asset name follows `CoreOptions`** (owner ruling **O-5**, 2026-11-20 01:20: goreleaser's raw asset name,
+  `internal/updater.CoreOptions()`, `ReleasedAsset`; until 2026-12-12 this was a separate `FetchOptions`, folded into `CoreOptions` when the gin apply moved to the published name, issue #5306). The default `RawBinary` namer asks for `audiobook-organizer-<GOOS>-<GOARCH>`,
   an asset no release carries (05-updater §5U.13 item 3: releases `v0.223.0` to `v0.232.1-rc.4` publish
-  `audiobook-organizer_Linux_x86_64` and siblings). The core apply task uses the `FetchOptions` namer. The 05-updater text
+  `audiobook-organizer_Linux_x86_64` and siblings). The core apply task uses the `CoreOptions` namer. The 05-updater text
   (§5U.4 step 2, the release-pipeline paragraph, the asset-contract test row, the two §5U.12 rows, §5U.13 item 3) was amended to O-5 by the
   pre-scope PR #4807; verify it still matches, then list `TODO.md:157` under "TODO check-offs / owner fixes" in the PR description. If the answer has not been recorded in the decisions
   log, STOP and ask.
@@ -72,8 +72,8 @@ before this PR merges: the O-5 asset answer is **given** (below), and the rollba
    updater as a health probe (`Deps.Health` is unused); delete `Updater.Install` (`Deprecated:`, one call with `//lint:ignore SA1019`) with
    the gin path. The old brief's greps `FoundTopicSpec`, `c/updater` and `Install` found 0.
 5. **The updater code contract is wrong** *(carried; owner ruled)*: AppID and asset name, above.
-6. **`internal/updater` cannot be deleted whole** *(carried)*. `CoreOptions`, `FetchOptions` and `ReleasedAsset`
-   (`adapter.go:93-113`) feed `books.OfflineOptions()` for `updater fetch-release`, and `TestABOUpdaterSourceMatchesHEAD` (one of the old
+6. **`internal/updater` cannot be deleted whole** *(carried)*. `CoreOptions` and `ReleasedAsset`
+   (`adapter.go`) feed `books.OfflineOptions()` for `updater fetch-release`, and `TestABOUpdaterSourceMatchesHEAD` (one of the old
    brief's own gate tests) lives in `internal/updater/adapter_test.go:94`. **Move them first** (slice 8b-4: out of `internal/updater/adapter.go`
    into `internal/books`, after F3-07, behaviour-neutral), or amend the acceptance: the old `ls -d internal/updater` expecting nothing is
    replaced by "no `scheduler.go`, no `register.go`, no gin handler left; the options constructor lives in `internal/books`".
@@ -89,7 +89,7 @@ before this PR merges: the O-5 asset answer is **given** (below), and the rollba
 ## Goal
 
 1. **Updater.** ABO's `main` sets `app.Options.Updater` from the F8-02 options constructor (`AppID` `"abo"`; source `github.New("falkcorp",
-   "audiobook-organizer")`; asset name per `FetchOptions`; `BinaryName: "audiobook-organizer"`); the kernel adds
+   "audiobook-organizer")`; asset name per `CoreOptions`; `BinaryName: "audiobook-organizer"`); the kernel adds
    `updater.FoundTopicSpec()` to `coreTopics()`, the `core/updater` storage owner for `c/updater/seen`, the health probe, and mounts
    `updaterhttp.Register` (`/api/core/v1/updater*`); delete `internal/updater`'s `scheduler.go` and `register.go`, the `updatescheduler`
    service and the `updater` container Overrides (`internal/server/server.go:237-238`, `:976-977`), `Updater.Install`, and
@@ -139,7 +139,7 @@ before this PR merges: the O-5 asset answer is **given** (below), and the rollba
 
 ```bash
 grep -rn 'AppID' internal/updater/adapter.go internal/books/options.go | head           # "abo" (adapter.go:59, options.go:47)
-grep -rn 'func FetchOptions' internal/updater/ | wc -l                                  # 1 (adapter.go:101-113)
+grep -rn 'AssetName: ReleasedAsset' internal/updater/ | wc -l                             # 1 (CoreOptions)
 grep -rn 'func FoundTopicSpec' core/updater/ | wc -l                                    # 1
 ls core/updater/ core/updater/github/ core/internal/updaterhttp/                        # present, no production caller
 grep -rn 'updaterhttp.Register' --include='*.go' . | grep -v _test | grep -v '^./core/internal/updaterhttp/' | wc -l   # 0
@@ -152,11 +152,11 @@ grep -rn 'func (r \*Registry) Client' core/integrations/providerhttp/registry.go
 
 ## STOP conditions
 
-1. F8-04a is not merged, or the O-5 answer is not recorded, or the 05-updater O-5 text (see the Files table) no longer matches `FetchOptions`.
+1. F8-04a is not merged, or the O-5 answer is not recorded, or the 05-updater O-5 text (see the Files table) no longer matches `CoreOptions`.
 2. The apply task asks for an asset name no release carries (I5): compare against a real release's asset list, never against HEAD's name.
 3. The kernel sets `Deps.HTTP` before 05-updater §5U.13 item 7 has a decided `integrations.Ref`.
 4. A caller of `/api/v1/update/*` remains in `scripts/`, `.github/`, `deploy/`, `web/` or skills.
-5. `internal/updater` is deleted whole (blocker 6): `CoreOptions`, `FetchOptions` and `ReleasedAsset` must move first.
+5. `internal/updater` is deleted whole (blocker 6): `CoreOptions` and `ReleasedAsset` must move first.
 
 ## Steps
 
@@ -167,7 +167,7 @@ grep -rn 'func (r \*Registry) Client' core/integrations/providerhttp/registry.go
 
 ## Tests
 
-`TestABOUpdaterSourceMatchesHEAD` (moved with the constructor, asserts `AppID` `"abo"` and the `FetchOptions` asset names per GOOS/GOARCH),
+`TestABOUpdaterSourceMatchesHEAD` (moved with the constructor, asserts `AppID` `"abo"` and the `CoreOptions` asset names per GOOS/GOARCH),
 `TestApply_RawAssetNoBackup` through the wired options, a nil-`Deps.HTTP`/`Deps.Notify` apply test (I10), `TestLegacyUpdateRoutes404`
 (name coined here), the `FoundTopicSpec` cell in the core topic catalog test, the reach oracle (`go test ./internal/books/cutover/ -run
 'TestReach'`), `TestCoreRoutesReplaceGin` (F4-08's) extended with the update paths, vitest for `coreUpdater` and `SettingsGeneral`.
