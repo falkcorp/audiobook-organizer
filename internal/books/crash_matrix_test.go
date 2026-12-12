@@ -32,12 +32,14 @@ import (
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/coretest/crashmatrix"
+	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/codec"
 	"github.com/falkcorp/mediacore/storage/keys"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // TestBootCrashMatrix_ABO is ABO's instance of the boot crash matrix
@@ -307,6 +309,11 @@ func aboUnreachedLabels() map[string]string {
 		// hello registers hello.count, and its matrix breaks the writer.
 		"tasks.def.upsert":         "books registers no task kind until F5, so an ABO boot upserts no definition snapshot; hello's matrix breaks it over hello.count",
 		"storage.checkpoint.ready": "needs an upgrade whose step failed, leaving its checkpoint open, then a boot with nothing to run; no books step fails on a store HEAD wrote",
+		// F7-09: books' Repair hook (m6.RepairMetadataCredentials) commits only
+		// over a metadata instance an earlier M6 build left without its
+		// credential reference; the R1 boot runs no integrations switch and
+		// the flip fixture's M6 writes the reference itself.
+		kernel.LabelCutoverRepair: "the cutover Repair hook commits only over an instance an earlier M6 build left without its credential reference, a store no fixture builds; m6's RepairMetadataCredentials tests and the kernel's TestIntegrationsBoot_CutoverRepairRuns cover it",
 		// The kit's clock is fixed (crashmatrix.Now) and a fixture's files
 		// are copied into memory with the host's current time as their
 		// mtime, so no scratch entry is 7 days old at a kit boot. Storage's
@@ -413,17 +420,69 @@ func aboFlipFixture(t *testing.T, name string) crashmatrix.Fixture {
 	aboFlipFixtureMu.Lock()
 	require.NoError(t, database.InitEncryption(f.StateDir))
 	headStoreAt(t, f.DBDir, func(s *database.PebbleStore) {
-		blob := fmt.Sprintf(`{"concurrent_scans":%d,"embedding_enabled":true,"embedding_model":"batcomputer"}`, aboFlipScans)
+		blob := fmt.Sprintf(`{"concurrent_scans":%d,"embedding_enabled":true,"embedding_model":"batcomputer",`+
+			`"metadata_sources":[{"id":"hardcover","name":"Hardcover","enabled":true,"priority":1}]}`, aboFlipScans)
 		require.NoError(t, s.SetSetting("config_blob", blob, "json", false))
 		for _, sec := range aboFlipSecrets() {
 			require.NoError(t, s.SetSetting(sec.row, sec.value, "string", true))
 		}
 	})
 	aboFlipFixtureMu.Unlock()
+	plantAboFlipM6Rows(t, f.DBDir)
 	require.NoError(t, crashmatrix.Boot(t, aboStorageBuild(f), f), "fixture %s: R1's first boot", name)
 	stripKeyring(t, f)
 	return f
 }
+
+// aboFlipImportPath is the fixture's one HEAD import path, and aboFlipJob its
+// one AI job: the M6 rows (F7-09 stage 2) the flip boot drains beside M2's.
+const (
+	aboFlipImportPath = "/batcave/import/gotham"
+	aboFlipJob        = "01JKNIGHTFALL"
+	aboFlipJobBatch   = "batch-knightfall"
+)
+
+// aboFlipM6Rows are the M6 source rows the fixture plants, as HEAD wrote them
+// (the shapes of m6's own fixtures): one import path with its path index and
+// counter (M6's config group, with the blob's metadata_sources), one AI job
+// with its payload and batch index, a provider throttle and a dirty search
+// index marker.
+func aboFlipM6Rows() map[string]string {
+	at := time.Date(2026, 11, 1, 3, 0, 0, 0, time.UTC).Format(time.RFC3339)
+	return map[string]string{
+		"import_path:1":                         `{"id":1,"path":"` + aboFlipImportPath + `","name":"Gotham drop","enabled":true,"created_at":"` + at + `","book_count":17}`,
+		"import_path:path:" + aboFlipImportPath: "1",
+		"counter:import_path":                   "1",
+		"aijob:" + aboFlipJob: `{"id":"` + aboFlipJob + `","type":"dedup_review","batch_id":"` + aboFlipJobBatch + `","status":"completed","apply_attempts":0,` +
+			`"created_at":"` + at + `","item_count":40,"success_count":38,"error_count":2,"custom_id_prefix":"nightwing-"}`,
+		"aijob_payload:" + aboFlipJob:    `{"requests":["` + aboFlipJob + `"]}`,
+		"aijob_batch:" + aboFlipJobBatch: aboFlipJob,
+		"provider_throttle:audible":      "1789000000",
+		"idx:sidx:dirty:01JHUSH":         "1",
+	}
+}
+
+// plantAboFlipM6Rows writes aboFlipM6Rows into the HEAD store at dir with a
+// plain Pebble open (HEAD's store has no writer for most of them that a test
+// can reach), before R1's first boot.
+func plantAboFlipM6Rows(t *testing.T, dir string) {
+	t.Helper()
+	db, err := pebble.Open(dir, &pebble.Options{FormatMajorVersion: database.PebbleFormatMajorVersion})
+	require.NoError(t, err)
+	b := db.NewBatch()
+	for k, v := range aboFlipM6Rows() {
+		require.NoError(t, b.Set([]byte(k), []byte(v), nil))
+	}
+	require.NoError(t, b.Commit(pebble.Sync))
+	require.NoError(t, db.Close())
+}
+
+// aboFlipM6Sources are the families M6 drains (its retired claims and the
+// blob), and aboFlipM6Root the rootscan: row it writes for the import path.
+var aboFlipM6Sources = []string{"import_path:", "counter:import_path", "aijob:", "aijob_payload:", "aijob_batch:",
+	"provider_throttle:", "provider_daily_budget:", "idx:sidx:dirty:", "setting:config_blob"}
+
+const aboFlipM6Root = "rootscan:import-1"
 
 // stripKeyring turns the store of an install's first boot into the store the
 // deployed R1 left: this build's every boot creates the keyring and
@@ -478,12 +537,36 @@ func (a aboFlipModule) Register(r *module.Registrar) error {
 func aboFlipBuild(f crashmatrix.Fixture, mod aboFlipModule) func(testing.TB, *crashmatrix.Injector) error {
 	retired, bindings, passthrough := flipConfigNames()
 	return func(_ testing.TB, inj *crashmatrix.Injector) error {
-		_, err := inj.New(context.Background(), app.Options{
+		ao := app.Options{
 			AppID: AppID, Logger: slog.New(slog.DiscardHandler), StorageStateFiles: StateFiles(f.StateDir, f.DBDir),
 			RetiredConfigNames: retired, ConfigEnvBindings: bindings, ConfigPassthrough: passthrough,
-		}, mod)
+		}
+		// The switches serve sets (Options): M6 imports through the
+		// integrations importers, which the kernel binds only under
+		// IntegrationsBoot, and that switch needs the identity and tasks ones.
+		declareIdentity(&ao)
+		ao.TasksBoot = tasksFlipOn()
+		ao.TaskStartCoRequirements = aboFlipCoRequirements()
+		if err := declareIntegrations(&ao, nil, filepath.Dir(f.DBDir), f.StateDir); err != nil {
+			return err
+		}
+		_, err := inj.New(context.Background(), ao, mod)
 		return err
 	}
+}
+
+// aboFlipCoRequirements are core's start co-requirement rows for a boot whose
+// module registers nothing (aboFlipModule): P7 wants a row for every core
+// kind the tasks switch registers, and a floor naming books' scopes would name
+// scopes this module never declares, so those rows say none instead.
+func aboFlipCoRequirements() []tasks.StartCoRequirement {
+	out := slices.Clone(coreStartCoRequirements)
+	for i := range out {
+		if out[i].None == "" {
+			out[i] = tasks.StartCoRequirement{Kind: out[i].Kind, None: "the crash matrix's module declares no scopes for a floor to name"}
+		}
+	}
+	return out
 }
 
 // aboFlipProbe is the check inside a boot that reached Register, which is after
@@ -621,10 +704,16 @@ func aboFlipConfigRowKey() string {
 }
 
 // blobHasScans reports whether the settings blob still holds concurrent_scans.
+// The blob's absence is an answer only after M6, which consumes it in the
+// chunk that writes the import path's rootscan: row: before that, a missing
+// blob lost every member M2 left for M6.
 func (st *aboFlipState) blobHasScans() (bool, error) {
 	raw, ok := st.kv["setting:config_blob"]
 	if !ok {
-		return false, errors.New("the settings blob row is gone")
+		if _, m6 := st.kv[aboFlipM6Root]; m6 {
+			return false, nil
+		}
+		return false, errors.New("the settings blob row is gone before M6 consumed it")
 	}
 	var row struct {
 		Value string `json:"value"`
@@ -641,9 +730,10 @@ func (st *aboFlipState) blobHasScans() (bool, error) {
 }
 
 // aboFlipVolatile are the legacy rows the flip legitimately changes: the
-// settings rows (M2), books' storage-format stamp and migration marker (M7's
-// projection) and the preference counter the projection allocates from.
-var aboFlipVolatile = []string{"setting:", "preference:storage_", "preference:db_version", "counter:preference"}
+// settings rows (M2, and M6's blob), books' storage-format stamp and migration
+// marker (M7's projection), the preference counter the projection allocates
+// from, and M6's sources and the rootscan: rows it writes.
+var aboFlipVolatile = append([]string{"setting:", "preference:storage_", "preference:db_version", "counter:preference", "rootscan:"}, aboFlipM6Sources...)
 
 // aboFlipKillViolations is what must hold of the store a kill leaves, before
 // the recovery boots. base is the store before the flip boot; label is the
@@ -668,6 +758,7 @@ func aboFlipKillViolations(st, base *aboFlipState, label string) []string {
 	} else if has && staged {
 		out = append(out, "concurrent_scans is half moved: the blob and "+aboFlipConfigKey+" both hold it")
 	}
+	out = append(out, aboFlipM6Violations(st)...)
 	if len(st.stamps) > 0 && st.levels == nil && !st.inflight {
 		out = append(out, fmt.Sprintf("stamps %v with no .storage-levels and no swap in flight", st.stamps))
 	}
@@ -680,6 +771,33 @@ func aboFlipKillViolations(st, base *aboFlipState, label string) []string {
 		out = append(out, aboFlipProjectionViolations(st, label)...)
 	}
 	out = append(out, aboFlipRowsUnchanged(st, base)...)
+	return out
+}
+
+// aboFlipM6Violations: M6's chunks are whole. The config group (the blob, the
+// import path, its index and the counter) is consumed in the one chunk that
+// writes the path's rootscan: row, so the import path row and rootscan: row
+// are never both present nor both absent; the job is pulled forward with its
+// payload and batch index, so those three rows go together.
+func aboFlipM6Violations(st *aboFlipState) []string {
+	var out []string
+	_, legacy := st.kv["import_path:1"]
+	_, root := st.kv[aboFlipM6Root]
+	switch {
+	case legacy && root:
+		out = append(out, "M6's config group is half applied: import_path:1 and "+aboFlipM6Root+" both exist")
+	case !legacy && !root:
+		out = append(out, "the import path is lost: neither import_path:1 nor "+aboFlipM6Root+" exists")
+	}
+	n := 0
+	for _, k := range []string{"aijob:" + aboFlipJob, "aijob_payload:" + aboFlipJob, "aijob_batch:" + aboFlipJobBatch} {
+		if _, ok := st.kv[k]; ok {
+			n++
+		}
+	}
+	if n != 0 && n != 3 {
+		out = append(out, fmt.Sprintf("M6's job is half drained: %d of its 3 rows are left", n))
+	}
 	return out
 }
 
@@ -743,10 +861,19 @@ func aboFlipFinalViolations(fsys vfs.FS, f crashmatrix.Fixture, st, base *aboFli
 	if _, ok := st.kv[aboFlipConfigRowKey()]; !ok {
 		out = append(out, aboFlipConfigKey+" was not staged")
 	}
+	// M6 drained every source family and wrote the import path's scan state.
+	for k := range st.kv {
+		if slices.ContainsFunc(aboFlipM6Sources, func(p string) bool { return strings.HasPrefix(k, p) }) {
+			out = append(out, "M6's source row "+k+" is still there after M6")
+		}
+	}
+	if _, ok := st.kv[aboFlipM6Root]; !ok {
+		out = append(out, aboFlipM6Root+" was not written")
+	}
 	// Core's half of M7 raises core to level 1; books' level steps raise books to
-	// BooksTasksLevel, since the identity flip (B10g) and the tasks flip (the
-	// F5-18 switch) are both on.
-	for owner, want := range map[string]int{"core": cutover.BooksCutoverLevel, "books": cutover.BooksTasksLevel} {
+	// BooksIntegrationsLevel, since the identity flip (B10g), the tasks flip (the
+	// F5-18 switch) and the integrations flip (F7-09) are all on.
+	for owner, want := range map[string]int{"core": cutover.BooksCutoverLevel, "books": cutover.BooksIntegrationsLevel} {
 		if st.stamps[owner] != want || st.levels[owner] != st.stamps[owner] {
 			out = append(out, fmt.Sprintf("%s: stamp %d, .storage-levels %d, want both %d", owner, st.stamps[owner], st.levels[owner], want))
 		}
@@ -902,23 +1029,55 @@ func aboFlipCells() []aboFlipCell {
 		before("books' sidecars written (projecting a format HEAD refuses), its stamp not", func(st *aboFlipState, _ bool) bool {
 			return st.stamps["books"] == 0 && st.levels["books"] == 1 && st.format == 2
 		})})
+	// books.level-4 (F7-09): the integrations flip's level step, the last of
+	// books' level steps (sidecar kill points 32 to 39, the fifth stamp batch),
+	// before any data step.
+	for _, n := range []int{32, 35, 36, 39} {
+		cells = append(cells, aboFlipCell{fmt.Sprintf("m7-books-l4-sidecar-%d", n), "storage.levelstep.sidecars", n,
+			before("books.level-4 before its stamp, books stamped at the tasks level", func(st *aboFlipState, _ bool) bool {
+				return st.stamps["books"] == cutover.BooksTasksLevel && legacyRows(st)
+			})})
+	}
+	cells = append(cells, aboFlipCell{"m7-books-l4-stamp", "storage.step.batch", 4,
+		before("books.level-4's sidecar written, its stamp not", func(st *aboFlipState, _ bool) bool {
+			return st.stamps["books"] == cutover.BooksTasksLevel && st.levels["books"] == cutover.BooksIntegrationsLevel && legacyRows(st)
+		})})
 	// M2: its plan, its one chunk (the four rows drained, the blob rewritten,
-	// one batch) and its state records. books.level-2 and books.level-3 run before
+	// one batch) and its state records. books.level-2 to books.level-4 run before
 	// M2 on a store that meets the flips at once (cutover.NewFlipShape), so books
-	// is already stamped at BooksTasksLevel when M2 starts.
+	// is already stamped at BooksIntegrationsLevel when M2 starts.
 	cells = append(cells,
 		aboFlipCell{"m2-plan", "storage.dm.plan", 0,
 			before("M2 not yet run", func(st *aboFlipState, _ bool) bool {
-				return legacyRows(st) && st.stamps["books"] == cutover.BooksTasksLevel
+				return legacyRows(st) && st.stamps["books"] == cutover.BooksIntegrationsLevel
 			})},
 		aboFlipCell{"m2-chunk", "storage.dm.chunk", 0,
 			before("M2's chunk not yet applied", func(st *aboFlipState, _ bool) bool {
-				return legacyRows(st) && st.stamps["books"] == cutover.BooksTasksLevel
+				return legacyRows(st) && st.stamps["books"] == cutover.BooksIntegrationsLevel
 			})},
 		aboFlipCell{"m2-state-0", "storage.dm.state", 0,
 			before("M2's chunk applied, its record not", func(st *aboFlipState, _ bool) bool { return !legacyRows(st) })},
 		aboFlipCell{"m2-state-1", "storage.dm.state", 1,
 			before("M2's chunk applied, its record not", func(st *aboFlipState, _ bool) bool { return !legacyRows(st) })},
+	)
+	// M6 (F7-09): its plan (the fifth data step to plan: M2, M3, M4 and M5 plan
+	// before it), its one chunk (the second with rows to drain, after M2's) and
+	// its state records (after the three steps between M2 and M6 wrote two
+	// each). M2 has run; the import path is still a legacy row until the chunk.
+	m6Pending := func(st *aboFlipState) bool {
+		_, ip := st.kv["import_path:1"]
+		return !legacyRows(st) && ip && st.stamps["books"] == cutover.BooksIntegrationsLevel
+	}
+	m6Applied := func(st *aboFlipState, _ bool) bool {
+		_, ip := st.kv["import_path:1"]
+		_, root := st.kv[aboFlipM6Root]
+		return !ip && root
+	}
+	cells = append(cells,
+		aboFlipCell{"m6-plan", "storage.dm.plan", 4, before("M2 run, M6 not yet", func(st *aboFlipState, _ bool) bool { return m6Pending(st) })},
+		aboFlipCell{"m6-chunk", "storage.dm.chunk", 1, before("M6's chunk not yet applied", func(st *aboFlipState, _ bool) bool { return m6Pending(st) })},
+		aboFlipCell{"m6-state-0", "storage.dm.state", 8, before("M6's chunk applied, its record not", m6Applied)},
+		aboFlipCell{"m6-state-1", "storage.dm.state", 9, before("M6's chunk applied, its record not", m6Applied)},
 	)
 	// M8: the rewrite's record, compaction, copy and swap, and phase 4's
 	// deletion of the set-aside. After M2, so the secrets are already sealed.
