@@ -575,6 +575,13 @@ func r0Corpus(t *testing.T) corpus {
 		}
 	}
 	require.NotEmpty(t, q, "the overlay has no quarantined case")
+	// The overlay is a copy of stage 1, so the stage-1 rows a step quarantines
+	// by its own rule are quarantined there too.
+	for _, c := range m.Stage1Quarantines {
+		if c.Outcome == "quarantined" {
+			q = append(q, c)
+		}
+	}
 	return corpus{
 		name:            "r0",
 		dir:             filepath.Join(root, filepath.FromSlash(r2corpusDirRel), "overlay"),
@@ -725,6 +732,16 @@ func prefreezeWrittenCorpus(t *testing.T) corpus {
 	return c
 }
 
+// blobField is the settings-blob field a case's member names: the member itself
+// (batcomputer_uplink_mode), or the top-level field of a dotted member path
+// (metadata_sources.4.secrets.credentials.api_key, a stage-1 quarantine case
+// M6 names by the instance setting it would bind, which is no literal of the
+// blob's bytes).
+func blobField(member string) string {
+	f, _, _ := strings.Cut(member, ".")
+	return f
+}
+
 // casesSurvivingWrites splits the overlay's quarantine cases by whether the
 // fault each plants is still in the store the pre-freeze binary wrote into
 // (written) or that binary's own writes removed it. The binary saves a
@@ -775,7 +792,7 @@ func casesSurvivingWrites(t *testing.T, base, written string, cases []r2Stage2Ca
 			switch {
 			case has && bytes.Equal(a, b):
 				gone = false // untouched: the planted fault is still there
-			case isMember && has && bytes.Contains(a, []byte(member)):
+			case isMember && has && bytes.Contains(a, []byte(blobField(member))):
 				gone = false // rewritten, but the member survived
 			}
 		}
