@@ -6,6 +6,7 @@ package roots_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -100,5 +101,63 @@ func TestServiceWritesAsTheCallersActor(t *testing.T) {
 	}
 	if err := tr.Remove(ctx, editor, ir.ID); err == nil {
 		t.Fatal("a non-admin actor removed an import root")
+	}
+}
+
+// TestAddAcceptsAnyExistingDirectory (ruling R23): adding an import root is
+// not gated by books' library scope. The root being added defines scope, so
+// any existing directory an admin names is accepted: one outside every
+// root, one nested under another import root, one under the library root,
+// and one reached through a symlink. Each then gates the paths under it. A
+// path that does not exist is still stored, as HEAD stored it, and stays
+// refused by the gate until it resolves (library registers it disabled).
+func TestAddAcceptsAnyExistingDirectory(t *testing.T) {
+	ctx := context.Background()
+	tr := roots.InstallForTest(t)
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib := filepath.Join(base, "library")
+	outside := filepath.Join(base, "media", "downloads")
+	nested := filepath.Join(outside, "audiobooks")
+	underLib := filepath.Join(lib, "incoming")
+	target := filepath.Join(base, "mnt", "wayne-manor")
+	link := filepath.Join(base, "home", "bruce", "intake")
+	for _, d := range []string{lib, nested, underLib, target, filepath.Dir(link)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	tr.SetLibraryRootForTest(t, lib)
+	for _, dir := range []string{outside, nested, underLib, link} {
+		file := filepath.Join(dir, "Joker", "book.m4b")
+		if _, err := tr.AllowedPath(file); dir != underLib && dir != nested && !errors.Is(err, roots.ErrPathNotAllowed) {
+			t.Fatalf("%s is in scope before it was added: %v", dir, err)
+		}
+		ir, err := tr.Add(ctx, roots.TestActor, dir, filepath.Base(dir), true)
+		if err != nil {
+			t.Fatalf("Add(%s): %v", dir, err)
+		}
+		if ir.Disabled != nil {
+			t.Fatalf("Add(%s): the root is disabled: %v", dir, ir.Disabled)
+		}
+		if _, err := tr.AllowedPath(file); err != nil {
+			t.Fatalf("AllowedPath under the added root %s: %v", dir, err)
+		}
+	}
+	missing := filepath.Join(base, "missing")
+	ir, err := tr.Add(ctx, roots.TestActor, missing, "missing", true)
+	if err != nil {
+		t.Fatalf("Add of a path that does not exist (HEAD stored it): %v", err)
+	}
+	if ir.Disabled == nil {
+		t.Error("a root that does not resolve is registered enabled")
+	}
+	if _, err := tr.AllowedPath(filepath.Join(missing, "x.m4b")); !errors.Is(err, roots.ErrPathNotAllowed) {
+		t.Errorf("a path under an unresolved root passes the gate: %v", err)
 	}
 }
