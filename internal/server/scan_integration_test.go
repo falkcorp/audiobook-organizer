@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -110,10 +111,8 @@ func TestScanService_MultipleFolders(t *testing.T) {
 	env.CopyFixture("test_sample.mp3", dir2, "Book2.mp3")
 
 	// Register both as import paths
-	_, err := env.Store.CreateImportPath(dir1, "Import 1")
-	require.NoError(t, err)
-	_, err = env.Store.CreateImportPath(dir2, "Import 2")
-	require.NoError(t, err)
+	_ := roots.AddImportRootForTest(t, dir1, "Import 1")
+	_ := roots.AddImportRootForTest(t, dir2, "Import 2")
 
 	svc := scanner.NewScanService(env.Store)
 	forceUpdate := true

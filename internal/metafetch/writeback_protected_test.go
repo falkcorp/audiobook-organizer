@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
@@ -171,11 +172,11 @@ func TestIsProtectedPath_UnreadableImportPathListFailsClosed(t *testing.T) {
 
 	failing := true
 	svc := &Service{db: &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
+		GetAllImportPathsFunc: func() ([]roots.ImportRoot, error) {
 			if failing {
 				return nil, errors.New("pebble: closed")
 			}
-			return []database.ImportPath{{Path: imports}}, nil
+			return []roots.ImportRoot{{Path: imports}}, nil
 		},
 	}}
 
@@ -208,7 +209,7 @@ func TestResolveLibraryCopy_RefusesWhileImportPathListUnreadable(t *testing.T) {
 	book := &database.Book{ID: "b1", Title: "Hush", FilePath: filepath.Join(t.TempDir(), "Hush")}
 	failing := true
 	mock := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
+		GetAllImportPathsFunc: func() ([]roots.ImportRoot, error) {
 			if failing {
 				return nil, errors.New("pebble: closed")
 			}
@@ -255,7 +256,7 @@ func TestResolveLibraryCopy_ReadsImportPathsOnce(t *testing.T) {
 	book := &database.Book{ID: "b1", Title: "Hush", FilePath: filepath.Join(t.TempDir(), "Hush")}
 	var reads int
 	mock := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
+		GetAllImportPathsFunc: func() ([]roots.ImportRoot, error) {
 			reads++
 			if reads == 1 {
 				return nil, errors.New("pebble: closed")

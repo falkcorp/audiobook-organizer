@@ -66,18 +66,6 @@ func TestPebbleUpdateBookAndImportPaths(t *testing.T) {
 		t.Fatalf("DeleteBook failed: %v", err)
 	}
 
-	importPath, err := store.CreateImportPath("/tmp/pebble-import-a", "Pebble Import")
-	if err != nil {
-		t.Fatalf("CreateImportPath failed: %v", err)
-	}
-	importPath.Path = "/tmp/pebble-import-b"
-	importPath.Enabled = false
-	if err := pebbleStore.UpdateImportPath(importPath.ID, importPath); err != nil {
-		t.Fatalf("UpdateImportPath failed: %v", err)
-	}
-	if err := pebbleStore.DeleteImportPath(importPath.ID); err != nil {
-		t.Fatalf("DeleteImportPath failed: %v", err)
-	}
 }
 
 func TestPebbleDuplicateBooksLegacyKeys(t *testing.T) {

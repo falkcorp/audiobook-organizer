@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
@@ -45,8 +46,7 @@ func libraryCopyFixture(t *testing.T) (*database.PebbleStore, *database.Book, st
 		c.OrganizationStrategy = "copy"
 	})
 
-	_, err = store.CreateImportPath(importRoot, "Imports")
-	require.NoError(t, err)
+	_ := roots.AddImportRootForTest(t, importRoot, "Imports")
 
 	bookDir := filepath.Join(importRoot, "Protected Book")
 	require.NoError(t, os.MkdirAll(bookDir, 0o755))

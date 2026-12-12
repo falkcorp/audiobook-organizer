@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -38,8 +39,7 @@ const (
 func newPreFixFixture(t *testing.T) *fragFixture {
 	t.Helper()
 	f := newFragFixture(t)
-	_, err := f.s.CreateImportPath(f.root, "relink-test")
-	require.NoError(t, err)
+	_ := roots.AddImportRootForTest(t, f.root, "relink-test")
 	f.setDepsRoot(t, f.path("library"))
 	return f
 }

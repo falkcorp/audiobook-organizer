@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
@@ -21,10 +22,10 @@ import (
 // type assertion on its (narrow) store.
 type relocateStore struct {
 	audiobookshandler.AudiobooksStore
-	paths []database.ImportPath
+	paths []roots.ImportRoot
 }
 
-func (s relocateStore) GetAllImportPaths() ([]database.ImportPath, error) { return s.paths, nil }
+func (s relocateStore) GetAllImportPaths() ([]roots.ImportRoot, error) { return s.paths, nil }
 
 // Folder mode checks the folder and then each file it matches: a link in the
 // folder that leaves the allow-list is reported and not saved as the file's
@@ -38,7 +39,7 @@ func TestRelocateBookFiles_FolderModeSkipsAMatchThatIsALinkOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ips := []database.ImportPath{{Path: lib}}
+	ips := []roots.ImportRoot{{Path: lib}}
 	if fileops.IsAllowedPath(outside, ips) {
 		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outside)
 	}

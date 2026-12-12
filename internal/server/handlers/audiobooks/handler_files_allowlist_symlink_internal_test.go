@@ -4,22 +4,21 @@
 package audiobookshandler
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"os"
 	"path/filepath"
 	"testing"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 )
 
 // importPathsStore is an AudiobooksStore whose only working method is the
 // GetAllImportPaths that relocateTargetAllowed reads through a type assertion.
 type importPathsStore struct {
 	AudiobooksStore
-	paths []database.ImportPath
+	paths []roots.ImportRoot
 }
 
-func (s importPathsStore) GetAllImportPaths() ([]database.ImportPath, error) { return s.paths, nil }
+func (s importPathsStore) GetAllImportPaths() ([]roots.ImportRoot, error) { return s.paths, nil }
 
 // A relocate target is held to the allow-list as it is on disk: a path under
 // an allowed folder that is a link out is refused, one that is not there yet
@@ -33,7 +32,7 @@ func TestRelocateTargetAllowed_ResolvesLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ips := []database.ImportPath{{Path: lib}}
+	ips := []roots.ImportRoot{{Path: lib}}
 	if fileops.IsAllowedPath(outsideDir, ips) {
 		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outsideDir)
 	}

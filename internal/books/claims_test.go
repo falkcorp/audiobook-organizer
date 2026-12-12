@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/mediacore/storage"
@@ -92,8 +93,7 @@ func TestBooksWritesEveryFamily(t *testing.T) {
 	assert.Greater(t, written, 200, "the family registry is far smaller than 05-storage §5S.9.1's table: the test proves little")
 
 	// A scan's import-root statistics write.
-	ip, err := c.store.CreateImportPath(t.TempDir(), "Batcave")
-	require.NoError(t, err)
+	ip := roots.AddImportRootForTest(t, t.TempDir(), "Batcave")
 	now := time.Now().UTC()
 	ip.BookCount, ip.LastScan = 42, &now
 	require.NoError(t, c.store.UpdateImportPath(ip.ID, ip), "a scan's import-root statistics write was refused")

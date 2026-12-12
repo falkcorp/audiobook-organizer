@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 )
@@ -25,7 +26,7 @@ func TestPfrIdentityHash_LinkOutsideTheAllowListIsSkippedCleanly(t *testing.T) {
 	require.NoError(t, err)
 	outside := filepath.Join(outsideDir, "Joker Origin.m4b")
 	require.NoError(t, os.WriteFile(outside, fragFixtureBytes("joker", 300), 0o644))
-	if fileops.IsAllowedPath(outside, []database.ImportPath{{Path: f.root}}) {
+	if fileops.IsAllowedPath(outside, []roots.ImportRoot{{Path: f.root}}) {
 		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outsideDir)
 	}
 
@@ -55,7 +56,7 @@ func TestRelinkPreFixImports_LinkOutOfAllowListIsPathNotAllowedAtPlanTime(t *tes
 	require.NoError(t, err)
 	outside := filepath.Join(outsideDir, "Joker Origin.m4b")
 	require.NoError(t, os.WriteFile(outside, fragFixtureBytes("joker", 300), 0o644))
-	if fileops.IsAllowedPath(outside, []database.ImportPath{{Path: f.root}}) {
+	if fileops.IsAllowedPath(outside, []roots.ImportRoot{{Path: f.root}}) {
 		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outsideDir)
 	}
 

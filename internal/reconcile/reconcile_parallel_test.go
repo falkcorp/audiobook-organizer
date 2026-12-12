@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
@@ -73,7 +74,7 @@ func (f *fakeReconcileStore) GetAllBooksCore(limit, offset int) ([]database.Book
 	return f.books, nil
 }
 
-func (f *fakeReconcileStore) GetAllImportPaths() ([]database.ImportPath, error) {
+func (f *fakeReconcileStore) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	return nil, nil
 }
 

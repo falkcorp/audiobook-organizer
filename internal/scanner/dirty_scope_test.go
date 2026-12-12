@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -85,14 +86,11 @@ func newScopeFixture(t *testing.T) scopeFixture {
 
 func (f scopeFixture) apply(t *testing.T) *ScanService {
 	t.Helper()
-	ss := NewScanService(&database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{
-				{ID: 1, Path: f.importPath, Enabled: true},
-				{ID: 2, Path: f.disabledPath, Enabled: false},
-			}, nil
-		},
-	})
+	roots.SeedForTest(t, []roots.ImportRoot{
+		{ID: 1, Path: f.importPath, Enabled: true},
+		{ID: 2, Path: f.disabledPath, Enabled: false},
+	}...)
+	ss := NewScanService(&database.MockStore{})
 	ss.cfg = f.source()
 	return ss
 }
@@ -225,11 +223,8 @@ func TestMergeDirtyFolders_NoDuplicateOfAnAlreadyListedFolder(t *testing.T) {
 // it admits nothing: the folders under the real roots are still kept.
 func TestMergeDirtyFolders_FilesystemRootAdmitsNothing(t *testing.T) {
 	f := newScopeFixture(t)
-	ss := NewScanService(&database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{{ID: 1, Path: string(filepath.Separator), Enabled: true}}, nil
-		},
-	})
+	roots.SeedForTest(t, []roots.ImportRoot{{ID: 1, Path: string(filepath.Separator), Enabled: true}}...)
+	ss := NewScanService(&database.MockStore{})
 	libroot.SetForTest(t, f.libraryRoot)
 	ss.cfg = config.Fixed(&config.Config{})
 	inLibrary := mkdir(t, f.libraryRoot, "Hush")
@@ -241,11 +236,8 @@ func TestMergeDirtyFolders_FilesystemRootAdmitsNothing(t *testing.T) {
 
 func TestMergeDirtyFolders_UnreadableImportPathsFailsNarrow(t *testing.T) {
 	f := newScopeFixture(t)
-	ss := NewScanService(&database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return nil, fmt.Errorf("db unavailable")
-		},
-	})
+	roots.InstallForTest(t).FailListForTest(fmt.Errorf("db unavailable"))
+	ss := NewScanService(&database.MockStore{})
 	ss.cfg = f.source()
 	inImport := mkdir(t, f.importPath, "Batman Year One")
 	inLibrary := mkdir(t, f.libraryRoot, "Hush")
@@ -302,10 +294,8 @@ func TestScan_DirtyFolderOutsideScopeIsNeverWalked(t *testing.T) {
 	inside := mkdir(t, f.importPath, "Batman Year One")
 	outside := mkdir(t, f.downloads, "Hush")
 
+	roots.SeedForTest(t, []roots.ImportRoot{{ID: 1, Path: f.importPath, Enabled: true}}...)
 	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{{ID: 1, Path: f.importPath, Enabled: true}}, nil
-		},
 		GetScanCacheMapFunc: func() (map[string]database.ScanCacheEntry, error) {
 			return map[string]database.ScanCacheEntry{}, nil
 		},
@@ -452,9 +442,8 @@ func TestDirtyFolderInScope(t *testing.T) {
 // truth is that nobody knows.
 func TestDirtyFolderInScope_ImportPathReadErrorIsAnError(t *testing.T) {
 	f := newScopeFixture(t)
-	ss := NewScanService(&database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) { return nil, fmt.Errorf("db unavailable") },
-	})
+	roots.InstallForTest(t).FailListForTest(fmt.Errorf("db unavailable"))
+	ss := NewScanService(&database.MockStore{})
 	ss.cfg = f.source()
 	inImport := mkdir(t, f.importPath, "Batman Year One")
 

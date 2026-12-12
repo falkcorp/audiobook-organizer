@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 )
@@ -136,8 +137,7 @@ func TestVersionPurgeGuard_NeverRemovesAFileUnderAnImportPath(t *testing.T) {
 	imports := filepath.Join(f.base, "downloads")
 	inImport := filepath.Join(imports, "Batman Hush", "hush.m4b")
 	writeFile(t, inImport)
-	_, err := f.store.CreateImportPath(imports, "downloads")
-	require.NoError(t, err)
+	_ := roots.AddImportRootForTest(t, imports, "downloads")
 	f.ownRow(t, inImport, 1)
 	// The import-path list is cached for a while by the helper; the cache is
 	// per process, so make sure this test reads it fresh.

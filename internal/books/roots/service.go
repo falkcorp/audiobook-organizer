@@ -37,6 +37,8 @@ type Service struct {
 	// paths resolves a host path to the root it is under (books' Scope); nil
 	// refuses every path.
 	paths PathSource
+	// listErr, when set, fails every read (tests: TestRoots.FailListForTest).
+	listErr error
 	// visible is how long an add or a remove waits for library's registry to
 	// show it: core's Bind reloads the registry on its own goroutine after the
 	// commit, and HEAD's caller listed the new path straight after creating it.
@@ -103,6 +105,9 @@ func Installed() *Service { return installed.Load() }
 func (s *Service) List(ctx context.Context) ([]ImportRoot, error) {
 	if s == nil {
 		return nil, nil
+	}
+	if s.listErr != nil {
+		return nil, s.listErr
 	}
 	return s.reader.ImportRoots(ctx)
 }

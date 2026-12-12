@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -52,13 +53,13 @@ func TestServerHelpers(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "root.txt"), []byte("1234"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(importDir, "import.txt"), []byte("12345"), 0o644))
 
-	librarySize, importSize := calculateLibrarySizes(rootDir, []database.ImportPath{
+	librarySize, importSize := calculateLibrarySizes(rootDir, []roots.ImportRoot{
 		{Path: importDir, Enabled: true},
 	})
 	if librarySize == 0 || importSize == 0 {
 		t.Fatalf("expected sizes to be non-zero, got %d/%d", librarySize, importSize)
 	}
-	cachedLibrary, cachedImport := calculateLibrarySizes(rootDir, []database.ImportPath{
+	cachedLibrary, cachedImport := calculateLibrarySizes(rootDir, []roots.ImportRoot{
 		{Path: importDir, Enabled: true},
 	})
 	if cachedLibrary != librarySize || cachedImport != importSize {
@@ -182,9 +183,7 @@ func TestExclusionEndpoints(t *testing.T) {
 	dir := t.TempDir()
 	// Allow the temp dir through the exclusion path gate by registering it as
 	// an import path on the store (parallel-safe; avoids global config mutation).
-	if _, err := database.GetGlobalStore().CreateImportPath(dir, "test-allow"); err != nil {
-		t.Fatalf("allow import path: %v", err)
-	}
+	roots.AddImportRootForTest(t, dir, "test-allow")
 	payload := bytes.NewBufferString(`{"path":"` + dir + `","reason":"test"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/filesystem/exclude", payload)
 	req.Header.Set("Content-Type", "application/json")

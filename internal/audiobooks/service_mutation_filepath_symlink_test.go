@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 )
@@ -26,12 +27,11 @@ func TestUpdateAudiobook_FilePathThroughLinkOutOfAllowListIsRefused(t *testing.T
 	require.NoError(t, err)
 	outsideDir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	_, err = ps.CreateImportPath(lib, "Gotham Library")
-	require.NoError(t, err)
+	_ := roots.AddImportRootForTest(t, lib, "Gotham Library")
 
 	outside := filepath.Join(outsideDir, "Joker Origin.m4b")
 	require.NoError(t, os.WriteFile(outside, []byte("x"), 0o644))
-	if fileops.IsAllowedPath(outside, []database.ImportPath{{Path: lib}}) {
+	if fileops.IsAllowedPath(outside, []roots.ImportRoot{{Path: lib}}) {
 		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outsideDir)
 	}
 	inside := filepath.Join(lib, "Batman Year One.m4b")

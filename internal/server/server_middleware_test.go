@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -27,9 +28,9 @@ func TestIsProtectedPathCachesImportPaths(t *testing.T) {
 
 	var calls atomic.Int32
 	mock := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
+		GetAllImportPathsFunc: func() ([]roots.ImportRoot, error) {
 			calls.Add(1)
-			return []database.ImportPath{{Path: "/library/imports"}}, nil
+			return []roots.ImportRoot{{Path: "/library/imports"}}, nil
 		},
 	}
 

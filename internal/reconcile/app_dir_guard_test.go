@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -85,7 +86,7 @@ func TestBuildFileIndex_SkipsAppDirs(t *testing.T) {
 
 // appDirStore is the 10-method reconcile.Store surface, stubbed. Only
 // GetAllImportPaths is exercised by FindUntrackedFiles.
-type appDirStore struct{ imports []database.ImportPath }
+type appDirStore struct{ imports []roots.ImportRoot }
 
 func (s appDirStore) GetAllBooksCore(int, int) ([]database.BookCore, error) { return nil, nil }
 func (s appDirStore) GetBookByID(string) (*database.Book, error)            { return nil, nil }
@@ -98,7 +99,7 @@ func (s appDirStore) ModifyBook(string, func(*database.Book) error) (*database.B
 	return nil, nil
 }
 func (s appDirStore) DeleteBook(string) error                               { return nil }
-func (s appDirStore) GetAllImportPaths() ([]database.ImportPath, error)     { return s.imports, nil }
+func (s appDirStore) GetAllImportPaths() ([]roots.ImportRoot, error)        { return s.imports, nil }
 func (s appDirStore) CreateOperationChange(*database.OperationChange) error { return nil }
 func (s appDirStore) GetMetadataFieldStates(string) ([]database.MetadataFieldState, error) {
 	return nil, nil

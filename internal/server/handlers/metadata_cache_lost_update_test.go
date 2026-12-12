@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
@@ -88,7 +89,7 @@ func (s *lostUpdateCacheStore) GetAuthorByID(int) (*database.Author, error) { re
 func (s *lostUpdateCacheStore) LiveBookPathsUnderDir(string) (map[string]string, error) {
 	return nil, nil
 }
-func (s *lostUpdateCacheStore) GetAllImportPaths() ([]database.ImportPath, error) {
+func (s *lostUpdateCacheStore) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	return nil, nil
 }
 
