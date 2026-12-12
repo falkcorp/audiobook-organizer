@@ -250,6 +250,11 @@ var (
 		// download; core's /api/core/v1/diagnostics* serve them
 		// (registeredDeletedAtDiagnosticsFlip).
 		"GET /api/v1/diagnostics/export/:operationId/download",
+		// The F7-09 flip deleted HEAD's filesystem home and browse; core's
+		// GET /api/core/v1/library/browse serves browsing
+		// (registeredDeletedAtLibraryFlip).
+		"GET /api/v1/filesystem/browse",
+		"GET /api/v1/filesystem/home",
 		// The metrics flip (F8-04a) deleted the gin /metrics route; the
 		// kernel's Router.Infra mount serves it, outside the manifest.
 		"GET /metrics",

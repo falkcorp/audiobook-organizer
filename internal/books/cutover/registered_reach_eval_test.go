@@ -1499,7 +1499,7 @@ var registeredDeletedAtFlip = append([]unregisteredRoute{
 	{"GET /auth/temp-login", http.StatusNotFound, deletedAtFlipWhy},
 	{"POST /api/v1/auth/temp-tokens", http.StatusNotFound, deletedAtFlipWhy},
 	{"GET /api/events", http.StatusMovedPermanently, "F6-03 deleted hub A and its route: the legacy /api redirect sends every principal to /api/v1/events before any authorization step, and that answers 404 (TestAPIEventsGone); core's GET /api/core/v1/events is the successor"},
-}, slices.Concat(registeredDeletedAtTasksFlip, registeredDeletedAtBackupFlip, registeredDeletedAtDiagnosticsFlip)...)
+}, slices.Concat(registeredDeletedAtTasksFlip, registeredDeletedAtBackupFlip, registeredDeletedAtDiagnosticsFlip, registeredDeletedAtLibraryFlip)...)
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
 
@@ -1567,6 +1567,16 @@ var registeredDeletedAtDiagnosticsFlip = []unregisteredRoute{
 
 const deletedAtDiagnosticsFlipWhy = "route deleted at the diagnostics flip, replaced by core's /api/core/v1/diagnostics routes (F8-04a)"
 
+// registeredDeletedAtLibraryFlip are HEAD's filesystem home and browse,
+// deleted with the fileops browse service at the F7-09 flip (ruling R20):
+// core's GET /api/core/v1/library/browse, operator-only, replaces them.
+var registeredDeletedAtLibraryFlip = []unregisteredRoute{
+	{"GET /api/v1/filesystem/browse", http.StatusNotFound, deletedAtLibraryFlipWhy},
+	{"GET /api/v1/filesystem/home", http.StatusNotFound, deletedAtLibraryFlipWhy},
+}
+
+const deletedAtLibraryFlipWhy = "route deleted at the F7-09 flip with the fileops browse service, replaced by core's /api/core/v1/library/browse"
+
 // unregisteredRoute is an R0 route no registered pattern matches, with the status the
 // flip answers every principal and why.
 type unregisteredRoute struct {
@@ -1593,7 +1603,7 @@ var registeredCanaryNarrowing = map[string][2]int{
 
 const (
 	registeredR0Routes     = 574
-	registeredProbed       = 464 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until F6-03 deleted GET /api/events, 470 until the backup flip deleted the 4 gin backup routes, 466 until the diagnostics flip deleted the export start and download (registeredDeletedAtFlip)
+	registeredProbed       = 462 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until F6-03 deleted GET /api/events, 470 until the backup flip deleted the 4 gin backup routes, 466 until the diagnostics flip deleted the export start and download , 464 until the F7-09 flip deleted HEAD's filesystem home and browse (registeredDeletedAtFlip)
 	registeredDelegated    = 68
 	registeredPrincipals   = 36 // the recorded abk_ keys, sessions and the anonymous caller
 	registeredCoreKeys     = 18 // core-native mck_ twins, held to their imported twin's recording
