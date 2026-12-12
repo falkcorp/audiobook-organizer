@@ -12,37 +12,30 @@ Always clone with `git clone --recurse-submodules` so these are available.
 
 Key files:
 - **File headers (MANDATORY):** `.standards/instructions/file-headers.md` — **except the
-  bump rule: this repo bumps header versions only at release.** See "File Headers — Bump
-  Only At Release" below; it overrides the standard's "every change bumps the version".
+  version rule: headers here carry `file` and `guid` only, no `version` or `last-edited`.**
+  See "File Headers — `file` and `guid` Only" below; it overrides the standard.
 - **Go rules:** `.standards/instructions/go.md`
 - **TypeScript rules:** `.standards/instructions/typescript.md`
 - **Commit format:** `.standards/instructions/commit-messages.md`
 
-## File Headers — Bump Only At Release (MANDATORY)
+## File Headers — `file` and `guid` Only (MANDATORY)
 
-Owner rule, 2026-12-07. Overrides `.standards/instructions/file-headers.md`, which says
-every change bumps the version.
+Owner rule, 2026-12-12. Replaces the 2026-12-07 "bump only at release" rule and overrides
+`.standards/instructions/file-headers.md`, which still asks for `version` and `last-edited`.
 
-- **New file:** give it a full header (`file`/`version: 1.0.0`/`guid`/`last-edited`).
-- **Existing file:** do **not** touch its `version:` or `last-edited:` lines in a normal PR.
-  No bump, no date refresh, not even "while you're in there".
-- **Release:** `release-prod.yml`'s `release-headers` job runs
-  `scripts/bump_release_headers.py` after a stable tag and opens one PR that bumps the
-  patch version and `last-edited` of every file changed since the previous stable tag.
-  `make release-headers` is the manual fallback (`RELEASE_HEADERS_ARGS="--to HEAD
-  --dry-run"` to preview before tagging).
-- **Merge conflicts on a header line:** take the base side (`main`'s) and move on. A
-  header line is never a reason to re-cut a PR.
-- **Tools must not bump either.** The TODO collector (`todo.d/todo.ini`
-  `bump_version = false`), the brief regenerator (`scripts/check_task_briefs.py`) and the
-  nightly readiness fold (`scripts/ci/fold_split_readiness.py`) leave headers alone.
-  Generator-owned headers (`DO NOT EDIT` files, `*.golden`) are skipped by the release
-  bump; list any other one in `scripts/release-headers-exclude.txt`.
+- **Every header has two fields:** `file:` (the repo-relative path) and `guid:` (a stable
+  id). Nothing else: no `version:` line and no `last-edited:` line, in any file, ever.
+- **New file:** add `file` and a fresh lowercase guid (`uuidgen | tr A-Z a-z`).
+- **Existing file:** keep its guid. A rename or move updates `file:` and keeps the guid.
+- **Generators** (`DO NOT EDIT` files, goldens, JSON `_header` objects) emit the same two
+  fields. Never put a version, date or timestamp in a generated header.
+- **History is git.** `main` is linear (merge queue, rebase only), so `git log --follow`
+  is the version record of any file.
 
-**Why:** a version line that every PR rewrites is a guaranteed merge conflict between any
-two PRs touching the same file. With dozens of PRs in flight, re-cutting PRs over header
-lines alone was a large, pointless time sink. One bump per release keeps the version
-meaningful (it changes when a release ships the file) at a single moment.
+**Why:** a version line in the header was a merge conflict between any two PRs touching
+the same file, and the release-time bump that replaced it still meant a 1,500-file PR per
+release that the CI bot could not even push. The ids are worth keeping; the version
+numbers were not.
 
 ## Concurrency — Prefer Multi-Core Design (MANDATORY)
 
@@ -301,8 +294,8 @@ the entire sequence:
 ## Critical Rules
 
 1. **Git:** Use MCP GitHub tools first. Native git as fallback. Conventional commits mandatory.
-2. **File headers:** All files need versioned headers. New files start at 1.0.0; existing headers are bumped only at release (see "File Headers — Bump Only At Release").
-3. **Docs:** Edit files directly. Don't bump version headers. No legacy doc-update scripts.
+2. **File headers:** `file` and `guid` only; no `version` or `last-edited` lines (see "File Headers — `file` and `guid` Only").
+3. **Docs:** Edit files directly. No legacy doc-update scripts.
 4. **Scripts:** Python for anything non-trivial. Shell only for simple ops under 20 lines.
 
 ## Post-Task Hygiene
@@ -354,7 +347,7 @@ parallel PRs never collide on them.
   **add-only**: checking a task off or removing it is a normal direct edit of
   `TODO.md`.
 - **⚠️ Fragments in `todo.d/` and `changelog.d/` are EXEMPT from the file-header
-  rule above — give them no `file`/`version`/`guid`/`last-edited` header.** Their
+  rule above — give them no `file`/`guid` header.** Their
   bodies are folded into the assembled document verbatim, so a header does not
   stay in the fragment: it lands in the middle of `TODO.md` as four lines of
   comment noise. This exemption was documented only in `todo.d/README.md` until

@@ -20,7 +20,6 @@ names and the binary does not serve shows up as a NoRoute answer in its
 from __future__ import annotations
 
 import argparse
-import datetime
 import importlib.util
 import json
 import os
@@ -35,7 +34,6 @@ REPO_ROOT = _HERE.parents[1]
 OUT = REPO_ROOT / "internal" / "books" / "rbacreach" / "routes.json"
 TEST_SRC = _HERE / "r0routes" / "dump_routes_test.go.txt"
 GUID = "d41a8b7f-2c65-4e93-8f10-6b9e3a7c5d28"
-VERSION = "1.0.0"
 
 
 def _build_module():
@@ -98,9 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     doc = {
         "_header": {
             "file": "internal/books/rbacreach/routes.json",
-            "version": VERSION,
             "guid": GUID,
-            "last-edited": datetime.date.today().isoformat(),
         },
         "what": "the gin route table of the R0 commit's router (source dump, scripts/r2corpus/r0routes)",
         "r0_commit": commit,

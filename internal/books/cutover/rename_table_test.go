@@ -22,14 +22,9 @@ var update = flag.Bool("update", false, "rewrite testdata/rename_table.golden")
 
 const goldenPath = "testdata/rename_table.golden"
 
-// The golden carries the repo's version header, which the generator emits:
-// bump goldenVersion and goldenEdited with every change to the table, and
-// regenerate with -update.
-const (
-	goldenVersion = "1.3.0"
-	goldenGUID    = "7024f723-334e-4210-95d6-bcd11fc9cd7d"
-	goldenEdited  = "2026-11-18"
-)
+// The golden carries the repo's file header (file and guid), which the
+// generator emits. Regenerate with -update after a change to the table.
+const goldenGUID = "7024f723-334e-4210-95d6-bcd11fc9cd7d"
 
 // repoRoot is the module root, found from the test's working directory (the
 // package directory); os.Getwd, not runtime.Caller, because CI builds with
@@ -192,7 +187,7 @@ func formatTable(t testing.TB, tab *RenameTable, literals, dynamic []string) str
 			subs++
 		}
 	}
-	fmt.Fprintf(&b, "# file: internal/books/cutover/%s\n# version: %s\n# guid: %s\n# last-edited: %s\n#\n", goldenPath, goldenVersion, goldenGUID, goldenEdited)
+	fmt.Fprintf(&b, "# file: internal/books/cutover/%s\n# guid: %s\n#\n", goldenPath, goldenGUID)
 	fmt.Fprintln(&b, "# Rename table (05-config §1.12.3), generated from the frozen HEAD Config by rename_table.go.")
 	fmt.Fprintln(&b, "# Regenerate: go test ./internal/books/cutover -run TestRenameTable_Golden -update")
 	fmt.Fprintf(&b, "# top-level rows: %d (k=%d s=%d i=%d o=%d x=%d); rows with two targets: %d\n", top,

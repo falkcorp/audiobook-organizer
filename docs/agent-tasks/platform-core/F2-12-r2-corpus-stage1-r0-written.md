@@ -85,7 +85,6 @@ as F3-08's `ci/prefreeze_release.txt`):
 
 ```text
 # file: ci/r0_release.txt
-# version: 1.0.0
 # guid: <fresh guid from python3 -c 'import uuid;print(uuid.uuid4())'>
 # last-edited: <today, YYYY-MM-DD>
 # The R0 release (09 §9.3 item 1): the tag whose release binary wrote R2's fixture corpus. One tag line; lines starting with '#' are comments.

@@ -131,7 +131,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual((doc["abs_off_count"], doc["abs_on_count"]), (2, 3))
         self.assertEqual(doc["routes"], DUMP["routes"])
         self.assertEqual(doc["_header"]["file"], "internal/books/rbacreach/routes.json")
-        self.assertEqual(doc["_header"]["version"], dump.VERSION)
+        self.assertEqual(set(doc["_header"]), {"file", "guid"})
 
     def test_a_checkout_named_by_src_is_not_removed(self):
         with ExitStack() as stack:

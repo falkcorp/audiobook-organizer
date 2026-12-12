@@ -12,7 +12,6 @@ Its `Blocks` cell is generated from every brief's `Merge first` list.
     check_task_briefs.py                 verify: ids exist, waves respect deps, no cycles,
                                          Blocks mirrors Merge first (exit 1 on a problem)
     check_task_briefs.py --regen-blocks  rewrite every Blocks cell from the Merge first lists
-                                         (bumps the version patch and last-edited of changed briefs)
     check_task_briefs.py --index         rewrite the counts box and the brief table in tasks/README.md
 
 Run --regen-blocks and --index after any edit to a Merge first list or a Wave cell.
@@ -39,12 +38,11 @@ BLOCKS_RE = re.compile(
     r" \(generated from every brief's `Merge first` list on \d{4}-\d{2}-\d{2}; do not hand-edit\)$"
 )
 GENERATED_DATE_RE = re.compile(r" on \d{4}-\d{2}-\d{2};")
-# The four header lines, each a closed one-line comment. An unclosed line (a dropped " -->")
+# The two header lines, each a closed one-line comment. An unclosed line (a dropped " -->")
 # turns the rest of the brief into one HTML comment when rendered, and header-parsing
 # regexes silently stop matching it.
 HEADER_RE = re.compile(
-    r"\A<!-- file: (\S+) -->\n<!-- version: \d+\.\d+\.\d+ -->\n"
-    r"<!-- guid: [0-9a-f-]{36} -->\n<!-- last-edited: \d{4}-\d{2}-\d{2} -->\n"
+    r"\A<!-- file: (\S+) -->\n<!-- guid: [0-9a-f-]{36} -->\n"
 )
 
 
@@ -102,7 +100,7 @@ def verify(briefs: dict[str, dict]) -> int:
         hdr = b["header"]
         if not hdr:
             report(
-                f"{bid}: header is not four closed '<!-- file/version/guid/last-edited -->' lines"
+                f"{bid}: header is not two closed '<!-- file/guid -->' lines"
             )
         elif not b["path"].replace(os.sep, "/").endswith(hdr.group(1)):
             report(f"{bid}: header file: {hdr.group(1)} does not match the brief's path")
@@ -174,7 +172,7 @@ def regen_blocks(briefs: dict[str, dict]) -> int:
         if n != 1:
             print(f"{bid}: no Blocks row")
             continue
-        write(b["path"], text)  # header untouched: bumped only at release
+        write(b["path"], text)
         changed += 1
     print(f"Blocks rewritten: {changed}")
     return 0
@@ -214,7 +212,6 @@ def regen_index(briefs: dict[str, dict], root: str) -> int:
         print("README.md: counts box or brief table not found")
         return 1
     if src != old:
-        # Header untouched: file headers are bumped only at release.
         write(readme, src)
     live = {w: n for w, n in waves.items() if n}
     suffix = "" if src != old else " (unchanged)"

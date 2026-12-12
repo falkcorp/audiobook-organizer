@@ -143,23 +143,21 @@ git rebase origin/main      # ensure a fresh base before any edits
 
 When finished, clean up: `git -C "$REPO" worktree remove "$REPO/.worktrees/$SLUG"`.
 
-### 2. File version headers (MANDATORY)
+### 2. File headers (MANDATORY)
 
-Every file you **create** gets a header (`version: 1.0.0`, a fresh `guid`). Do
-**not** bump `version` or `last-edited` on files you modify: headers are bumped
-once per release by `scripts/bump_release_headers.py` (CLAUDE.md, "File Headers —
-Bump Only At Release"). On a header merge conflict, take `main`'s side. Older
-briefs that say "bump the header" are superseded by this rule.
+Every file you **create** gets a two-line header: `file:` and a fresh `guid`.
+There is no `version` or `last-edited` line in any header (CLAUDE.md, "File
+Headers — `file` and `guid` Only"); git history is the version record. Older
+briefs that say "bump the header" or show a `version:` line are superseded by
+this rule.
 
 - **Go files** (first lines, before `package`):
   ```go
   // file: internal/pkg/name.go
-  // version: 1.2.3
   // guid: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-  // last-edited: YYYY-MM-DD
   ```
 - **All other files** (md/yaml/json/ts/tsx/sh) use HTML/line comments with the
-  same four fields. Keep an existing file's `guid`; only generate a new one for a
+  same two fields. Keep an existing file's `guid`; only generate a new one for a
   brand-new file.
 
 ### 3. Commit + PR + merge
@@ -191,7 +189,7 @@ go test ./<changed-packages>/ -count=1     # exact packages named in the task
 - [ ] Worked in a worktree branched off fresh `origin/main`.
 - [ ] All acceptance criteria in the task file are checked.
 - [ ] Changed-package tests pass locally; new behavior has a test.
-- [ ] New files have headers; existing headers left alone (bumped only at release).
+- [ ] New files have `file`/`guid` headers; no `version`/`last-edited` line added anywhere.
 - [ ] Conventional commit with the Co-Authored-By trailer.
 - [ ] PR opened and rebase-merged.
 - [ ] Worktree removed.

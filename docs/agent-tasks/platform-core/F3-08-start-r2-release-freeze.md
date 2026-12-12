@@ -92,7 +92,6 @@ found.
 
    ```text
    # file: ci/prefreeze_release.txt
-   # version: 1.0.0
    # guid: <fresh guid from python3 -c 'import uuid;print(uuid.uuid4())'>
    # last-edited: <today, YYYY-MM-DD>
    # The pre-freeze release (09 §9.2.1): the last production release before F3 merged. One tag line; lines starting with '#' are comments.

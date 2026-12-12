@@ -47,8 +47,7 @@ class FoldTest(unittest.TestCase):
         self.assertNotIn("No night has been folded in yet.", folded)
 
     def test_only_the_two_regions_change(self) -> None:
-        # The file header is not touched: headers are bumped once per release
-        # (scripts/bump_release_headers.py), never by the nightly fold.
+        # The file header is not touched.
         folded = fold.fold(DOC, "2099-01-01", "a" * 40, night())
         before = fold.HISTORY_RE.sub("", fold.LATEST_RE.sub("", DOC))
         after = fold.HISTORY_RE.sub("", fold.LATEST_RE.sub("", folded))
@@ -80,7 +79,7 @@ class FoldTest(unittest.TestCase):
 
     def test_a_document_without_markers_is_refused(self) -> None:
         with self.assertRaises(ValueError):
-            fold.fold("<!-- version: 1.0.0 -->\n# nothing\n", "2026-11-09", "a" * 40, night())
+            fold.fold("<!-- guid: 00000000-0000-4000-8000-000000000000 -->\n# nothing\n", "2026-11-09", "a" * 40, night())
 
 
 class MainTest(unittest.TestCase):

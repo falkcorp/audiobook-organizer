@@ -16,7 +16,7 @@ Review code changes across the Go backend and React/TypeScript frontend for corr
 - Check that `ensureLibraryCopy` is followed by `syncMetadataToLibraryCopy`
 - Verify `isProtectedPath` checks in `runApplyPipeline`
 - Ensure conventional commit messages
-- Check new files have a version header, and that existing headers were NOT bumped (headers are bumped only at release; a stray bump is a needless merge conflict)
+- Check new files have a `file`/`guid` header, and that no `version:` or `last-edited:` header line was added anywhere
 
 ### React/TypeScript Frontend
 - Run `npx --prefix web tsc --noEmit` for type checking
@@ -27,7 +27,7 @@ Review code changes across the Go backend and React/TypeScript frontend for corr
 ### Both
 - No hardcoded secrets or API keys
 - No `.env` file modifications committed
-- File version headers updated on changed files
+- New files have a `file`/`guid` header; no `version`/`last-edited` header lines
 - Conventional commit messages used
 
 ## Process
