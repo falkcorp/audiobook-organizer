@@ -122,6 +122,7 @@ var layerOf = map[string]int{
 	"internal/handsoff":                0, // override: imports only the layer-0 leaves internal/franchise and internal/pathutil (see layerOverride)
 	"internal/httputil":                0, // table: leaf
 	"internal/keyedmutex":              0, // computed: imports no module package
+	"internal/langnorm":                0, // computed: imports no module package
 	"internal/linkintegrity":           0, // computed: imports no module package
 	"internal/logger":                  0, // table: leaf
 	"internal/logger/logtest":          0, // computed: imports no module package
