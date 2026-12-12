@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
@@ -28,14 +29,14 @@ import (
 // query means that the evaluator must agree with, for every shape the evaluator
 // accepts (see TestEvaluate_PerUserOrAndGroupedNotMatchTheReference for the
 // per-user terms under an OR or a NOT over a group).
-func referenceEvaluate(t *testing.T, store *database.PebbleStore, idx *search.BleveIndex, query, userID string) []string {
+func referenceEvaluate(t *testing.T, store *database.PebbleStore, idx *searchindextest.Index, query, userID string) []string {
 	t.Helper()
 	ast, err := search.ParseQuery(query)
 	require.NoError(t, err)
 	now := time.Now()
 	all, _, err := search.TranslateAt(nil, now)
 	require.NoError(t, err)
-	allIDs, err := searchAllIDs(context.Background(), idx, all, 0)
+	allIDs, err := searchAllIDs(context.Background(), idx.Searcher, all)
 	require.NoError(t, err)
 
 	indexedHits := map[search.Node]map[string]bool{}
@@ -49,7 +50,7 @@ func referenceEvaluate(t *testing.T, store *database.PebbleStore, idx *search.Bl
 		}
 		hits, ok := indexedHits[n]
 		if !ok {
-			ids, err := searchAllIDs(context.Background(), idx, bq, 0)
+			ids, err := searchAllIDs(context.Background(), idx.Searcher, bq)
 			require.NoError(t, err)
 			hits = make(map[string]bool, len(ids))
 			for _, h := range ids {
@@ -132,7 +133,7 @@ func TestEvaluate_ViewerStatesMatchThePerCandidateReference(t *testing.T) {
 		for _, q := range queries {
 			t.Run(user+"/"+q, func(t *testing.T) {
 				want := referenceEvaluate(t, store, idx, q, user)
-				got, err := EvaluateSmartPlaylist(context.Background(), store, idx, q, "", 0, user)
+				got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, q, "", 0, user)
 				require.NoError(t, err)
 				assert.Equal(t, want, got)
 			})
@@ -144,10 +145,10 @@ func TestEvaluate_ViewerStatesMatchThePerCandidateReference(t *testing.T) {
 func TestEvaluate_ViewerStatesWithSortAndLimit(t *testing.T) {
 	store, idx, _ := collectionFixture(t)
 	sortJSON := `[{"field":"title","direction":"desc"}]`
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "read_status:finished", sortJSON, 1, "alice")
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "read_status:finished", sortJSON, 1, "alice")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"b2"}, got, "alice finished b1 and b2; title desc, limit 1")
-	got, err = EvaluateSmartPlaylist(context.Background(), store, idx, "-read_status:finished", sortJSON, 0, "alice")
+	got, err = EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "-read_status:finished", sortJSON, 0, "alice")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"b4", "b3"}, got)
 }
@@ -180,7 +181,7 @@ func TestEvaluate_ReadsTheViewersRowsOnceAndNeverPerCandidate(t *testing.T) {
 	cs := &countingStore{real: store}
 	for _, q := range []string{"read_status:finished", "-read_status:finished", "read_status:unstarted", "Synthetic progress_pct:<50"} {
 		cs.listCalls.Store(0)
-		_, err := EvaluateSmartPlaylist(context.Background(), cs, idx, q, "", 0, "alice")
+		_, err := EvaluateSmartPlaylist(context.Background(), cs, idx.Searcher, q, "", 0, "alice")
 		require.NoError(t, err, q)
 		assert.Equal(t, int64(1), cs.listCalls.Load(), "%q: one prefix scan", q)
 		assert.Zero(t, cs.pointReads.Load(), "%q: no point read per candidate", q)
@@ -192,7 +193,7 @@ func TestEvaluate_ReadsTheViewersRowsOnceAndNeverPerCandidate(t *testing.T) {
 	viewer, err := LoadViewerStates(context.Background(), cs, "alice")
 	require.NoError(t, err)
 	for _, q := range []string{"read_status:finished", "-read_status:finished", "read_status:unstarted"} {
-		_, err := EvaluateSmartPlaylistFor(context.Background(), cs, idx, q, "", 0, viewer)
+		_, err := EvaluateSmartPlaylistFor(context.Background(), cs, idx.Searcher, q, "", 0, viewer)
 		require.NoError(t, err)
 	}
 	assert.Equal(t, int64(1), cs.listCalls.Load(), "three evaluations, one scan")
@@ -203,7 +204,7 @@ func TestEvaluate_ReadsTheViewersRowsOnceAndNeverPerCandidate(t *testing.T) {
 func TestEvaluate_AStateReadErrorFailsTheEvaluation(t *testing.T) {
 	store, idx, _ := collectionFixture(t)
 	cs := &countingStore{real: store, listErr: errors.New("disk on fire")}
-	got, err := EvaluateSmartPlaylist(context.Background(), cs, idx, "-read_status:finished", "", 0, "alice")
+	got, err := EvaluateSmartPlaylist(context.Background(), cs, idx.Searcher, "-read_status:finished", "", 0, "alice")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "disk on fire")
 	assert.Nil(t, got)
@@ -222,7 +223,7 @@ func TestEvaluate_FallsBackToPointReadsWithoutTheCapability(t *testing.T) {
 	}{store, store}
 	for _, q := range []string{"read_status:finished", "-read_status:finished", "read_status:unstarted"} {
 		want := referenceEvaluate(t, store, idx, q, "alice")
-		got, err := EvaluateSmartPlaylist(context.Background(), plain, idx, q, "", 0, "alice")
+		got, err := EvaluateSmartPlaylist(context.Background(), plain, idx.Searcher, q, "", 0, "alice")
 		require.NoError(t, err, q)
 		assert.Equal(t, want, got, q)
 	}
@@ -230,13 +231,11 @@ func TestEvaluate_FallsBackToPointReadsWithoutTheCapability(t *testing.T) {
 
 // NO 10,000-DOCUMENT WINDOW. The search used to return the first 10,000 hits by
 // id, so on a 122k-book library `read_status:finished` looked only at the oldest
-// tenth and a viewer who finished recent books saw none of them, silently. The
-// initial window is forced to 3 here: every hit must still come back.
+// tenth and a viewer who finished recent books saw none of them, silently. Every
+// hit must come back for each query shape here; the walk past the engine's
+// result window itself is TestEvaluate_OverTenThousandBooks (searchindex
+// .Searcher.AllIDs).
 func TestEvaluate_NoResultWindowTruncatesTheAnswer(t *testing.T) {
-	old := evalWindowOverride
-	evalWindowOverride = 3
-	t.Cleanup(func() { evalWindowOverride = old })
-
 	store, idx, _ := collectionFixture(t)
 	cases := []struct {
 		query, user string
@@ -248,7 +247,7 @@ func TestEvaluate_NoResultWindowTruncatesTheAnswer(t *testing.T) {
 		{"Synthetic -last_played:>-30d", "alice", []string{"b2", "b4"}},      // mixed
 	}
 	for _, tc := range cases {
-		got, err := EvaluateSmartPlaylist(context.Background(), store, idx, tc.query, "", 0, tc.user)
+		got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, tc.query, "", 0, tc.user)
 		require.NoError(t, err, tc.query)
 		assert.Equal(t, tc.want, got, "%q as %s", tc.query, tc.user)
 	}
@@ -263,10 +262,7 @@ func TestEvaluate_OverTenThousandBooks(t *testing.T) {
 	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = idx.Close() })
-	require.NoError(t, idx.MarkRebuilt())
+	idx := searchindextest.NewIndex(t)
 
 	const total = 10300
 	docs := make([]search.BookDocument, total)
@@ -283,20 +279,20 @@ func TestEvaluate_OverTenThousandBooks(t *testing.T) {
 		}))
 	}
 
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "read_status:finished", "", 0, "bob")
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "read_status:finished", "", 0, "bob")
 	require.NoError(t, err)
 	assert.Equal(t, finished, got, "40 finished books, all newer than the first 10,000")
 
-	got, err = EvaluateSmartPlaylist(context.Background(), store, idx, "read_status:unstarted", "", 0, "bob")
+	got, err = EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "read_status:unstarted", "", 0, "bob")
 	require.NoError(t, err)
 	assert.Len(t, got, total-40, "unstarted must cover the whole library, not its first 10,000")
 	assert.False(t, slices.Contains(got, finished[0]))
 
-	got, err = EvaluateSmartPlaylist(context.Background(), store, idx, "-read_status:finished", "", 0, "bob")
+	got, err = EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "-read_status:finished", "", 0, "bob")
 	require.NoError(t, err)
 	assert.Len(t, got, total-40)
 
-	got, err = EvaluateSmartPlaylist(context.Background(), store, idx, "Synthetic", "", 0, "bob")
+	got, err = EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "Synthetic", "", 0, "bob")
 	require.NoError(t, err)
 	assert.Len(t, got, total, "a query with no per-user filter is uncapped too")
 }
@@ -327,7 +323,7 @@ func TestEvaluate_PerUserOrAndGroupedNotMatchTheReference(t *testing.T) {
 		for _, q := range queries {
 			t.Run(user+"/"+q, func(t *testing.T) {
 				want := referenceEvaluate(t, store, idx, q, user)
-				got, err := EvaluateSmartPlaylist(context.Background(), store, idx, q, "", 0, user)
+				got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, q, "", 0, user)
 				require.NoError(t, err)
 				assert.Equal(t, want, got)
 			})
@@ -340,7 +336,7 @@ func TestEvaluate_PerUserOrAndGroupedNotMatchTheReference(t *testing.T) {
 		"(title:b4 OR read_status:finished) title:b2": {"b2"},
 		"NOT (read_status:finished OR title:b4)":      {"b3"},
 	} {
-		got, err := EvaluateSmartPlaylist(context.Background(), store, idx, q, "", 0, "alice")
+		got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, q, "", 0, "alice")
 		require.NoError(t, err, q)
 		assert.Equal(t, want, got, q)
 	}
@@ -356,7 +352,7 @@ func TestEvaluate_PerUserOrWithNoViewerMatchesNothing(t *testing.T) {
 		"title:b4 OR read_status:unstarted",
 		"-(read_status:finished title:b4)",
 	} {
-		ids, err := EvaluateSmartPlaylist(context.Background(), store, idx, q, "", 0, "")
+		ids, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, q, "", 0, "")
 		require.NoError(t, err, q)
 		assert.Empty(t, ids, q)
 		assert.NotNil(t, ids, q)
@@ -368,7 +364,7 @@ func TestEvaluate_PerUserOrWithNoViewerMatchesNothing(t *testing.T) {
 func TestEvaluate_PerUserOrReadsTheViewersRowsOnce(t *testing.T) {
 	store, idx, _ := collectionFixture(t)
 	cs := &countingStore{real: store}
-	_, err := EvaluateSmartPlaylist(context.Background(), cs, idx, "read_status:finished OR title:b4", "", 0, "alice")
+	_, err := EvaluateSmartPlaylist(context.Background(), cs, idx.Searcher, "read_status:finished OR title:b4", "", 0, "alice")
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), cs.listCalls.Load())
 	assert.Zero(t, cs.pointReads.Load())
@@ -377,7 +373,7 @@ func TestEvaluate_PerUserOrReadsTheViewersRowsOnce(t *testing.T) {
 	viewer, err := LoadViewerStates(context.Background(), cs, "alice")
 	require.NoError(t, err)
 	for _, q := range []string{"read_status:finished OR title:b4", "-(read_status:finished title:b2)"} {
-		_, err := EvaluateSmartPlaylistFor(context.Background(), cs, idx, q, "", 0, viewer)
+		_, err := EvaluateSmartPlaylistFor(context.Background(), cs, idx.Searcher, q, "", 0, viewer)
 		require.NoError(t, err)
 	}
 	assert.Equal(t, int64(1), cs.listCalls.Load(), "two evaluations, one scan")
@@ -406,14 +402,14 @@ func TestEvaluate_PerUserOrOnAStoreThatCannotListReadsEveryRowByID(t *testing.T)
 	store, idx, _ := collectionFixture(t)
 	for _, q := range []string{"read_status:finished OR title:b4", "-(read_status:finished title:b2)", "title:b4 OR read_status:unstarted"} {
 		ps := &pointReadStore{real: store}
-		got, err := EvaluateSmartPlaylist(context.Background(), ps, idx, q, "", 0, "alice")
+		got, err := EvaluateSmartPlaylist(context.Background(), ps, idx.Searcher, q, "", 0, "alice")
 		require.NoError(t, err, q)
 		assert.Equal(t, referenceEvaluate(t, store, idx, q, "alice"), got, q)
 		assert.EqualValues(t, 4, ps.pointReads.Load(), "%q: one read per indexed book", q)
 	}
 
 	// A read error fails the evaluation (it is not read as "no row").
-	_, err := EvaluateSmartPlaylist(context.Background(), &pointReadStore{real: store, failOn: "b3"}, idx, "read_status:finished OR title:b4", "", 0, "alice")
+	_, err := EvaluateSmartPlaylist(context.Background(), &pointReadStore{real: store, failOn: "b3"}, idx.Searcher, "read_status:finished OR title:b4", "", 0, "alice")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrViewerStateRead)
 }
@@ -422,7 +418,7 @@ func TestEvaluate_PerUserOrOnAStoreThatCannotListReadsEveryRowByID(t *testing.T)
 func TestEvaluate_StillRefusesAPerUserValueItCannotEvaluate(t *testing.T) {
 	store, idx, _ := collectionFixture(t)
 	for _, q := range []string{"read_status:completed OR title:b4", "title:b4 OR -read_status:fin*"} {
-		ids, err := EvaluateSmartPlaylist(context.Background(), store, idx, q, "", 0, "alice")
+		ids, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, q, "", 0, "alice")
 		require.Error(t, err, q)
 		assert.True(t, search.IsPerUserQueryError(err), q)
 		assert.Nil(t, ids)
@@ -433,10 +429,10 @@ func TestEvaluate_StillRefusesAPerUserValueItCannotEvaluate(t *testing.T) {
 // the books where BOTH sides held.
 func TestEvaluate_TheOrIsNoLongerAnAnd(t *testing.T) {
 	store, idx, _ := collectionFixture(t)
-	or, err := EvaluateSmartPlaylist(context.Background(), store, idx, "read_status:finished OR title:b4", "", 0, "alice")
+	or, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "read_status:finished OR title:b4", "", 0, "alice")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"b1", "b2", "b4"}, or, "alice finished b1 and b2; b4 matches by title")
-	and, err := EvaluateSmartPlaylist(context.Background(), store, idx, "read_status:finished title:b4", "", 0, "alice")
+	and, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "read_status:finished title:b4", "", 0, "alice")
 	require.NoError(t, err)
 	assert.NotEqual(t, or, and, "AND answers fewer books than OR: that was the silent wrong answer")
 }

@@ -149,3 +149,36 @@ func (d *DocEngine) IDs(t testing.TB, q query.Query, from, size int) ([]string, 
 	}
 	return ids, total
 }
+
+// Index is a DocEngine behind the write methods HEAD's tests called on
+// search.BleveIndex (IndexBook, IndexBookBatch, DeleteBook), so a consumer's
+// fixture seeds books' real index the way it seeded HEAD's. Each write reaches
+// the index before it returns; Searcher is what the consumer searches.
+type Index struct {
+	t testing.TB
+	*DocEngine
+}
+
+// NewIndex opens an empty, Ready Index.
+func NewIndex(t testing.TB) *Index {
+	t.Helper()
+	return &Index{t: t, DocEngine: OpenDocs(t, nil)}
+}
+
+// IndexBook indexes one document.
+func (x *Index) IndexBook(doc search.BookDocument) error {
+	x.Put(x.t, doc)
+	return nil
+}
+
+// IndexBookBatch indexes docs as one batch of marks.
+func (x *Index) IndexBookBatch(docs []search.BookDocument) error {
+	x.Put(x.t, docs...)
+	return nil
+}
+
+// DeleteBook removes one document.
+func (x *Index) DeleteBook(id string) error {
+	x.Delete(x.t, id)
+	return nil
+}

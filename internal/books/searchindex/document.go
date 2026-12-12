@@ -46,6 +46,7 @@ func FromBookDocument(b search.BookDocument) index.Doc {
 	d := index.Doc{}
 	if b.BookID != "" {
 		d[FieldBookID] = b.BookID
+		d[FieldIDBucket] = IDBucket(b.BookID)
 	}
 	str := func(field, v string) {
 		if v != "" {
