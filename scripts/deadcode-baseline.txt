@@ -638,7 +638,9 @@ core/kernel.configBoot.configMetrics
 core/kernel.configBoot.loadConfig
 core/kernel.configExplicit
 core/kernel.configOwnerSpec
+core/kernel.coreDerivedRebuilds
 core/kernel.coreOutboxConsumers
+core/kernel.coreRebuiltProblems
 core/kernel.coreTopics
 core/kernel.declareAndFreeze
 core/kernel.derivedBuildKind
@@ -1414,6 +1416,7 @@ internal/books/roots.scanKey
 internal/books/roots.snapshot
 internal/books/roots.statName
 internal/books/searchindex.Analyzers
+internal/books/searchindex.BuildTasks
 internal/books/searchindex.Catalog
 internal/books/searchindex.DerivedIndexes
 internal/books/searchindex.Dispose
@@ -1447,6 +1450,7 @@ internal/books/searchindex.notExpressible
 internal/books/searchindex.numericRange
 internal/books/searchindex.or
 internal/books/searchindex.rebuild
+internal/books/searchindex.rebuiltEveryBoot
 internal/books/searchindex.termsString
 internal/books/searchindex.weighted
 internal/books/searchindex/searchindextest.FakeSource.GetAllBooksFullFrom
