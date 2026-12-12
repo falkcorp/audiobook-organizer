@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"strings"
 
@@ -189,7 +190,7 @@ func scopeRootsFor(importPaths []database.ImportPath, cfg *config.Config) []stri
 			roots = append(roots, ip.Path)
 		}
 	}
-	return append(roots, cfg.RootDir, cfg.ITunes.MediaRoot)
+	return append(roots, libroot.Dir(), cfg.ITunes.MediaRoot)
 }
 
 // dirtyScopeRoots lists the configured places a dirty folder may come from for

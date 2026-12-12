@@ -21,7 +21,6 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 )
@@ -47,7 +46,7 @@ type ProviderSemaphore struct{ byName map[string]chan struct{} }
 // two can never disagree -- which they would if one used the display name.
 func NewProviderSemaphore(chain []metadata.MetadataSource, defaultCap int) *ProviderSemaphore {
 	configured := make(map[string]int)
-	for _, cs := range config.AppConfig.MetadataSources {
+	for _, cs := range metadata.Sources() {
 		if cs.ID != "" && cs.RateLimit.MaxConcurrent > 0 {
 			configured[cs.ID] = cs.RateLimit.MaxConcurrent
 		}

@@ -72,7 +72,7 @@ func ServiceDefs() []serviceregistry.ServiceDef {
 					}
 					baseURL := cfg.Embedding.BaseURL
 					if baseURL == "" {
-						baseURL = cfg.OpenAIBaseURL
+						baseURL = OpenAIBaseURL()
 					}
 					client = NewEmbeddingClientWithOptions(cfg.OpenAIAPIKey, cfg.Embedding.Model, baseURL)
 				}

@@ -1482,8 +1482,8 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// for the static paths (e.g. iTunes library root).
 	{
 		dc := deluge.GetClient()
-		server.protectedPathCache = deluge.NewProtectedPathCache(dc, config.AppConfig.ProtectedPaths)
-		slog.Info("ProtectedPathCache initialized ( static extra paths)", "count", len(config.AppConfig.ProtectedPaths))
+		server.protectedPathCache = deluge.NewProtectedPathCache(dc, libroot.ProtectedPathList())
+		slog.Info("ProtectedPathCache initialized ( static extra paths)", "count", len(libroot.ProtectedPathList()))
 
 		// Wire the pre-flight safe-write guard into the metadata package so that
 		// all taglib writes (metadata apply, single-tag patch) check for Deluge-

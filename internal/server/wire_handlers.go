@@ -172,7 +172,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
 	// One shared handler for the routes and the scheduled refresh; see collectionHandler.
 	collectionH := s.collectionHandler()
-	pluginsH := handlers.NewPluginsHandler(s.pluginRegistry, config.AppConfig.Plugins)
+	pluginsH := handlers.NewPluginsHandler(s.pluginRegistry, nil) // TODO(F7-09 stage 4): R9 deletes /api/v1/plugins
 	versionsH := handlers.NewVersionsHandler(s.storeForWiring())
 
 	// Entities domain handler (authors/series/narrators/works). Guard typed-nil

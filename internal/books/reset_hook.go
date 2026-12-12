@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 
@@ -169,8 +170,11 @@ func preflight(root string, kept func(path string) bool) (int, error) {
 // the loaded config's values are returned with the error, and Plan refuses
 // a wipe on it.
 func resetDirs(ctx context.Context) (root, dump string, err error) {
+	// The library root is core.library.roots' books-library entry since the
+	// F7-09 flip: the running module's reader answers it (libroot); a pre-flip
+	// store's blob still names it (storedDirs).
 	snap := config.Snapshot()
-	root, dump = snap.RootDir, snap.OpenLibraryDumpDir
+	root, dump = libroot.Dir(), snap.OpenLibraryDumpDir
 	h, ok := module.ResetPlanStorage(ctx)
 	if !ok || h.Legacy == (storage.LegacyRange{}) {
 		return root, defaultDump(root, dump), errors.New("the store did not open, so its settings were not read")

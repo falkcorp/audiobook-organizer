@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"path/filepath"
 	"time"
@@ -205,19 +206,8 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 
 // bdi_buildDelugeClient creates a Deluge client from application config.
 func bdi_buildDelugeClient() *deluge.Client {
-	url := config.AppConfig.DelugeWebURL
+	url := deluge.WebURL()
 	pass := config.AppConfig.DelugeWebPassword
-	if url == "" {
-		dc := config.AppConfig.DownloadClient.Torrent.Deluge
-		if dc.Host != "" {
-			port := dc.Port
-			if port == 0 {
-				port = 8112
-			}
-			url = fmt.Sprintf("http://%s:%d", dc.Host, port)
-			pass = dc.Password
-		}
-	}
 	if url == "" {
 		return nil
 	}
@@ -237,7 +227,8 @@ func bdi_buildDelugeClient() *deluge.Client {
 // configured, leaving only the static prefixes) and config.ProtectedPaths,
 // the same pair the server's ProtectedPathCache holds.
 func bdi_protectedPaths(client *deluge.Client) tagger.PathChecker {
-	return deluge.NewProtectedPathCache(client, config.AppConfig.ProtectedPaths)
+	staticPaths, _ := libroot.ProtectedPaths()
+	return deluge.NewProtectedPathCache(client, staticPaths)
 }
 
 // bdiStatusInPlace is the result status of a pending file that was already at
@@ -321,7 +312,7 @@ func bdi_previewAction(cfg *config.Config, protected tagger.PathChecker, listLoa
 		return "dry_run"
 	}
 	src := filepath.Clean(path)
-	dest, derr := bdi_destination(cfg.RootDir, src)
+	dest, derr := bdi_destination(libroot.Dir(), src)
 	if derr != nil {
 		return "dry_run"
 	}
@@ -385,7 +376,7 @@ func bdi_importToLibrary(cfg *config.Config, delugeClient *deluge.Client, protec
 	}
 	src := filepath.Clean(bookFile.FilePath)
 
-	dest, destErr := bdi_destination(cfg.RootDir, src)
+	dest, destErr := bdi_destination(libroot.Dir(), src)
 	if destErr != nil {
 		return "", bdiFailed, fmt.Errorf("bdi_importToLibrary: unsafe dest path: %w", destErr)
 	}

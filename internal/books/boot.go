@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -74,7 +75,7 @@ func bootSettings(ctx context.Context, store settingsStore, steps *health.Startu
 	if snap.OpenAIAPIKey != "" {
 		openAIKeyState = "set"
 	}
-	bootLog.Info("configuration: root dir (organize output): %s; OpenAI API key: %s", snap.RootDir, openAIKeyState)
+	bootLog.Info("configuration: root dir (organize output): %s; OpenAI API key: %s", libroot.Dir(), openAIKeyState)
 
 	if err := steps.Run(ctx, "config.Validate", func(context.Context) error { return validateServeConfig() }); err != nil {
 		return err

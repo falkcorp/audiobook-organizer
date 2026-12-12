@@ -151,7 +151,7 @@ const defaultEmbeddingModel = "text-embedding-3-large"
 // The returned client has no cache wired up — call WithCache to enable
 // content-hash caching.
 func NewEmbeddingClient(apiKey string) *EmbeddingClient {
-	return NewEmbeddingClientWithOptions(apiKey, defaultEmbeddingModel, config.AppConfig.OpenAIBaseURL)
+	return NewEmbeddingClientWithOptions(apiKey, defaultEmbeddingModel, OpenAIBaseURL())
 }
 
 // NewEmbeddingClientWithOptions creates an embedding client pinned to an

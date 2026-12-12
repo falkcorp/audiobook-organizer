@@ -4,6 +4,7 @@
 package deluge
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -50,7 +51,12 @@ func NewPathMapper(rows []config.DelugePathMap) PathMapper {
 // deluge_path_mappings. It is read per call so a settings change takes effect
 // on the next refresh without a restart.
 func ConfiguredPathMapper() PathMapper {
-	return NewPathMapper(config.Snapshot().DelugePathMappings)
+	maps := libroot.Mappings(libroot.SourceDeluge)
+	rows := make([]config.DelugePathMap, 0, len(maps))
+	for _, m := range maps {
+		rows = append(rows, config.DelugePathMap{From: m.From, To: m.To})
+	}
+	return NewPathMapper(rows)
 }
 
 // ToLocal maps remote to this host. ok reports whether a row covered it; when

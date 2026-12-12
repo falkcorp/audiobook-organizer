@@ -5,6 +5,7 @@ package testutil
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -74,6 +75,7 @@ func SetupIntegration(t *testing.T) (*IntegrationEnv, func()) {
 	// pkgStore via scanner.SetStore from NewServer.
 	scanner.SetStore(store)
 
+	libroot.SetForTest(t, rootDir)
 	origCfg := config.Snapshot()
 	// WHY Mutate: test setup writes the global AppConfig before starting any
 	// background goroutines; using Mutate ensures the write is locked so that
@@ -82,7 +84,6 @@ func SetupIntegration(t *testing.T) (*IntegrationEnv, func()) {
 		*c = config.Config{
 			DatabaseType:         "pebble",
 			DatabasePath:         dbPath,
-			RootDir:              rootDir,
 			OrganizationStrategy: "copy",
 			FolderNamingPattern:  "{author}/{title}",
 			FileNamingPattern:    "{title}",

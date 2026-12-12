@@ -15,7 +15,6 @@
 package server
 
 import (
-	"fmt"
 	"net/http"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -48,9 +47,9 @@ func NotifyDelugeAfterVersionSwap(store interface {
 // handleDelugeTestConnection tests the Deluge Web UI connection.
 // POST /api/v1/deluge/test-connection
 func (s *Server) handleDelugeTestConnection(c *gin.Context) {
-	url := config.AppConfig.DelugeWebURL
+	url := deluge.WebURL()
 	if url == "" {
-		httputil.RespondWithBadRequest(c, "deluge_web_url not configured")
+		httputil.RespondWithBadRequest(c, "the download/deluge integration has no url")
 		return
 	}
 	pass := config.AppConfig.DelugeWebPassword
@@ -99,17 +98,7 @@ func (s *Server) handleDelugeListTorrents(c *gin.Context) {
 // handleDelugeStatus returns Deluge config status.
 // GET /api/v1/deluge/status
 func (s *Server) handleDelugeStatus(c *gin.Context) {
-	url := config.AppConfig.DelugeWebURL
-	if url == "" {
-		dc := config.AppConfig.DownloadClient.Torrent.Deluge
-		if dc.Host != "" {
-			port := dc.Port
-			if port == 0 {
-				port = 8112
-			}
-			url = fmt.Sprintf("http://%s:%d", dc.Host, port)
-		}
-	}
+	url := deluge.WebURL()
 	httputil.RespondWithOK(c, struct {
 		Configured       bool   `json:"configured"`
 		URL              string `json:"url"`
