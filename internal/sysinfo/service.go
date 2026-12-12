@@ -13,7 +13,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // SystemServiceStore is the narrow slice of database.Store this service uses.
@@ -222,7 +222,7 @@ func (ss *SystemService) CollectSystemStatus(mayRead OperationReadCheck) (*Syste
 		importFolders = []database.ImportPath{}
 	}
 
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 
 	// One cached call covers books, files, authors, series, and size splits.
 	dbStats, _ := ss.db.GetDashboardStats()

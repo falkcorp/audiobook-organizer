@@ -15,7 +15,7 @@ import (
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -38,7 +38,7 @@ func (j *cleanupEmptyFoldersJob) Description() string {
 func (j *cleanupEmptyFoldersJob) CanResume() bool { return true }
 
 func (j *cleanupEmptyFoldersJob) Run(ctx context.Context, _ maintenance.JobStore, reporter maintenance.ProgressReporter, dryRun bool) error {
-	root := config.AppConfig.RootDir
+	root := libroot.Dir()
 	if root == "" {
 		slog.Warn("cleanup-empty-folders RootDir not configured")
 		return nil

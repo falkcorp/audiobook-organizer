@@ -63,8 +63,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -1591,11 +1591,11 @@ func (h *Handler) ServeAudiobookCover(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "invalid book id")
 		return
 	}
-	if config.AppConfig.RootDir == "" {
+	if libroot.Dir() == "" {
 		httputil.RespondWithInternalError(c, "root_dir not configured")
 		return
 	}
-	coverPath := metadata.CoverPathForBook(config.AppConfig.RootDir, id)
+	coverPath := metadata.CoverPathForBook(libroot.Dir(), id)
 	if coverPath == "" {
 		httputil.RespondWithNotFound(c, "cover art", id)
 		return

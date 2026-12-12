@@ -28,6 +28,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -524,7 +525,7 @@ func (s *Server) HasAIParsing() bool {
 }
 
 func (s *Server) RootDir() string {
-	return config.Snapshot().RootDir
+	return libroot.Dir()
 }
 
 // LogRetentionDays returns the effective purge window: the configured days,

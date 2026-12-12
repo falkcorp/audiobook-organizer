@@ -14,6 +14,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -125,7 +126,7 @@ func (s *Server) CloneBookIntoLibrary(book *database.Book, files []database.Book
 		return "", fmt.Errorf("landing is in place; refusing to version %s", book.ID)
 	}
 	if err := freshLanding(landing, planned); err != nil {
-		left := removeCreated(landing.Created, config.AppConfig.RootDir)
+		left := removeCreated(landing.Created, libroot.Dir())
 		if len(left) > 0 {
 			return "", fmt.Errorf("%w; could not remove %v", err, left)
 		}

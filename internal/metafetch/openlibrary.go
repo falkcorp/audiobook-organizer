@@ -17,6 +17,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -62,8 +63,8 @@ func GetOLDumpDir() string {
 	if config.AppConfig.OpenLibraryDumpDir != "" {
 		return config.AppConfig.OpenLibraryDumpDir
 	}
-	if config.AppConfig.RootDir != "" {
-		return filepath.Join(config.AppConfig.RootDir, "openlibrary-dumps")
+	if libroot.Dir() != "" {
+		return filepath.Join(libroot.Dir(), "openlibrary-dumps")
 	}
 	return ""
 }

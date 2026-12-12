@@ -24,9 +24,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
@@ -300,7 +300,7 @@ func (f *mergeCleanupFixer) newRun(ctx context.Context, rep repairs.Reporter) (*
 	}
 	r := &mcRun{store: ops, alts: alts, trash: trash, ops: ops, vetoes: vetoes, syncIDs: database.AsSyncIdentityStore(ops),
 		applier: &vgApplier{store: ops, seriesNames: names, paths: repairs.NewPathResolver()},
-		loader:  versionprimary.Loader{Files: ops, Chapters: vps, RootDir: config.Snapshot().RootDir, Probe: probe}}
+		loader:  versionprimary.Loader{Files: ops, Chapters: vps, RootDir: libroot.Dir(), Probe: probe}}
 	return r, nil
 }
 

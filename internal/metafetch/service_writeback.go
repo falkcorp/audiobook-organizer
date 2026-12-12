@@ -20,6 +20,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -927,8 +928,8 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	// Embed cover art via TagLib (independent of tag writes — no ordering constraint).
 	pt.Since(PhaseTagPrep, prepStart)
 	embedStart := time.Now()
-	if config.AppConfig.RootDir != "" {
-		mfs.embedCoverInBookFiles(ctx, book, metadata.CoverPathForBook(config.AppConfig.RootDir, book.ID))
+	if libroot.Dir() != "" {
+		mfs.embedCoverInBookFiles(ctx, book, metadata.CoverPathForBook(libroot.Dir(), book.ID))
 	}
 	pt.Since(PhaseEmbed, embedStart)
 
@@ -1082,14 +1083,14 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 
 	dbPostStart := time.Now()
 	// --- Write to version-linked copies in the library folder ---
-	if book.VersionGroupID != nil && *book.VersionGroupID != "" && config.AppConfig.RootDir != "" {
+	if book.VersionGroupID != nil && *book.VersionGroupID != "" && libroot.Dir() != "" {
 		siblings, sibOK := mfs.versionGroupSiblings(book, "write-back to version-linked copies")
 		if sibOK {
 			for _, sib := range siblings {
 				if sib.ID == book.ID {
 					continue // already written above
 				}
-				if !pathUnderRoot(sib.FilePath, config.AppConfig.RootDir) {
+				if !pathUnderRoot(sib.FilePath, libroot.Dir()) {
 					continue // only write to library copies, leave import copies alone
 				}
 				if mfs.isProtectedPath(sib.FilePath) {

@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -984,7 +985,7 @@ func RunITunesHealVia(ctx context.Context, env HealEnv, cp ITunesHealParams) err
 	if cfg.LibraryReadPath == "" {
 		return fmt.Errorf("itunes.library_read_path not configured")
 	}
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 	if rootDir == "" {
 		return fmt.Errorf("root_dir not configured")
 	}

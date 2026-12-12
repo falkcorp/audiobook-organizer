@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 )
 
@@ -322,7 +322,7 @@ func (svc *AudiobookService) RunPurge(ctx context.Context, opts PurgeOptions) (*
 		// there (libraryRootReady). Refused whole, with every journal record kept:
 		// the books stay in the trash, and the next pass tries again.
 		rootCheckedAt = time.Now()
-		if rootErr := svc.libraryRootReady(config.Snapshot().RootDir); rootErr != nil {
+		if rootErr := svc.libraryRootReady(libroot.Dir()); rootErr != nil {
 			return &PurgeResult{
 				Errors:        []string{},
 				StoppedEarly:  true,
@@ -449,7 +449,7 @@ func (svc *AudiobookService) RunPurge(ctx context.Context, opts PurgeOptions) (*
 		// A purge with delete_files is refused while the root is not ready; say
 		// so on the preview, where the owner decides whether to run it.
 		status := &LibraryRootStatus{Ready: true, HungStats: int(rootStatsHung.Load())}
-		if rootErr := svc.libraryRootReady(config.Snapshot().RootDir); rootErr != nil {
+		if rootErr := svc.libraryRootReady(libroot.Dir()); rootErr != nil {
 			status.Ready = false
 			status.Problem = rootErr.Error()
 			result.Errors = append(result.Errors, fmt.Sprintf("a purge with delete_files would be refused: %v", rootErr))
@@ -478,7 +478,7 @@ func (svc *AudiobookService) RunPurge(ctx context.Context, opts PurgeOptions) (*
 		env.preview = preview
 		if !opts.DryRun && opts.DeleteFiles {
 			env.files = &pendingFiles{preview: preview}
-			env.root = newRootGuard(svc, config.Snapshot().RootDir, rootCheckedAt) // checked above, before the replay
+			env.root = newRootGuard(svc, libroot.Dir(), rootCheckedAt) // checked above, before the replay
 		}
 	}
 

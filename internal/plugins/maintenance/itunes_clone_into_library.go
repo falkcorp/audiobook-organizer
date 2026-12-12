@@ -22,9 +22,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -219,7 +219,7 @@ func (p *Plugin) runITunesCloneIntoLibrary(ctx context.Context, raw json.RawMess
 			return fmt.Errorf("parse params: %w", err)
 		}
 	}
-	report, err := p.itunesCloneIntoLibrary(ctx, params, config.Snapshot().RootDir, reporter)
+	report, err := p.itunesCloneIntoLibrary(ctx, params, libroot.Dir(), reporter)
 	if report != nil {
 		if serr := registry.ReporterSetResult(reporter, report); serr != nil {
 			reporter.Logger().Warn("itunes-clone-into-library: report not persisted", "err", serr)

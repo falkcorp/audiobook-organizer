@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -79,7 +79,7 @@ func (s *Server) stripMovementAtoms(ctx context.Context, opts ...walkresume.Opti
 		return movementAtomCleanupResult{Completed: true, AlreadyDone: true}
 	}
 
-	root := config.Snapshot().RootDir
+	root := libroot.Dir()
 	if root == "" {
 		slog.Warn("stripMovementAtoms RootDir not configured, skipping")
 		return movementAtomCleanupResult{}

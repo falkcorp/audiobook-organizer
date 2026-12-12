@@ -20,7 +20,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
@@ -108,7 +108,7 @@ func (f *vgPrimaryFixer) Plan(ctx context.Context, raw json.RawMessage, rep repa
 	prober := f.prober(func(msg string) { _ = rep.Log(slog.LevelWarn, msg) })
 	report, err := versionGroupPrimaryRepairIn(ctx, f.p.fixerStores(ctx), vgPrimaryRepairParams{
 		GroupIDs: fp.GroupIDs, Limit: fp.Limit, noDetailCap: true,
-	}, config.Snapshot().RootDir, prober, func(live bool) t6g7Env { return t6g7RepairsEnv(ctx, rep, live) }, nil)
+	}, libroot.Dir(), prober, func(live bool) t6g7Env { return t6g7RepairsEnv(ctx, rep, live) }, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (f *vgPrimaryFixer) Replan(ctx context.Context, _ json.RawMessage, planned 
 		return repairs.Row{}, err
 	}
 	a := &vgApplier{store: store, seriesNames: names, paths: repairs.NewPathResolver()}
-	loader := versionprimary.Loader{Files: store, Chapters: vps, RootDir: config.Snapshot().RootDir,
+	loader := versionprimary.Loader{Files: store, Chapters: vps, RootDir: libroot.Dir(),
 		Probe: f.prober(func(msg string) { _ = rep.Log(slog.LevelWarn, msg) })}
 	g := a.planGroup(ctx, loader, planned.RowID)
 	r := f.rowVia(st, &g)

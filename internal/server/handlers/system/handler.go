@@ -34,6 +34,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/policy"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
@@ -582,7 +583,7 @@ func (h *Handler) GetSystemAnnouncements(c *gin.Context) {
 
 // GetSystemStorage implements GET /system/storage.
 func (h *Handler) GetSystemStorage(c *gin.Context) {
-	rootDir := strings.TrimSpace(config.AppConfig.RootDir)
+	rootDir := strings.TrimSpace(libroot.Dir())
 	if rootDir == "" {
 		httputil.RespondWithBadRequest(c, "root_dir is not configured")
 		return

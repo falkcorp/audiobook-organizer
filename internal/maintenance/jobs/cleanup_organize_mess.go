@@ -18,7 +18,7 @@ import (
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -41,7 +41,7 @@ func (j *cleanupOrganizeMess) Description() string {
 func (j *cleanupOrganizeMess) CanResume() bool { return false }
 
 func (j *cleanupOrganizeMess) Run(ctx context.Context, _ maintenance.JobStore, reporter maintenance.ProgressReporter, dryRun bool) error {
-	rootDir := config.AppConfig.RootDir
+	rootDir := libroot.Dir()
 	if rootDir == "" {
 		return fmt.Errorf("root_dir is not configured")
 	}

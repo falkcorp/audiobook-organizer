@@ -30,8 +30,8 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -1266,7 +1266,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 
 	reportPath := ""
 	prior := false
-	if root := strings.TrimSpace(config.AppConfig.RootDir); root != "" {
+	if root := strings.TrimSpace(libroot.Dir()); root != "" {
 		// Refusals, all before anything is hashed, a dry run included. The root
 		// must be readable and hold something other than dot-prefixed entries (an
 		// unmounted share leaves an empty directory, so every path under it

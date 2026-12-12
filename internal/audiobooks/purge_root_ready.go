@@ -21,6 +21,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // libraryRootNotReady is the type of ErrLibraryRootNotReady. It is a type, not an
@@ -301,7 +302,7 @@ func (svc *AudiobookService) preLockRoot() (purgeFileMode, error) {
 	if !mode.deleteFiles {
 		return mode, nil
 	}
-	root := config.Snapshot().RootDir
+	root := libroot.Dir()
 	at := time.Now()
 	if err := svc.libraryRootReady(root); err != nil {
 		return purgeFileMode{}, err
@@ -327,7 +328,7 @@ func (svc *AudiobookService) rootCheck(env purgeEnv) error {
 	if env.root != nil {
 		return env.root.ready()
 	}
-	return svc.libraryRootReady(config.Snapshot().RootDir)
+	return svc.libraryRootReady(libroot.Dir())
 }
 
 // folderIsThere says whether the folder a missing file would be in exists. A
