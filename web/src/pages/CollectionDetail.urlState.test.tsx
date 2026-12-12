@@ -1,7 +1,7 @@
 // file: web/src/pages/CollectionDetail.urlState.test.tsx
-// version: 1.1.1
+// version: 1.1.2
 // guid: 9dee9243-76c7-4863-8912-e6cd838a796f
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';

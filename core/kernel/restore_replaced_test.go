@@ -1,7 +1,7 @@
 // file: core/kernel/restore_replaced_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 1b7e4d93-a6c2-4f58-8e01-d93a5c7f2b64
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package kernel
 

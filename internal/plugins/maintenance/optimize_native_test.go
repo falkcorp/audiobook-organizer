@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/optimize_native_test.go
-// version: 1.3.4
+// version: 1.3.5
 // guid: 9a1e4c52-3d78-4b06-8e2f-5c7d0b1a6f93
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package maintenance
 

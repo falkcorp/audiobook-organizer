@@ -1,7 +1,7 @@
 // file: internal/audiobooks/revert_tag_realfile_test.go
-// version: 1.3.2
+// version: 1.3.3
 // guid: 5d2b8e46-1f7a-4c93-b0e5-8a6c3d9f2e17
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package audiobooks
 

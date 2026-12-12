@@ -1,7 +1,7 @@
 // file: internal/server/select_all_per_user_filters_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: f7282f66-4b94-48cf-9012-922b3d4cc25d
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

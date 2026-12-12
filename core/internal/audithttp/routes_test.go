@@ -1,7 +1,7 @@
 // file: core/internal/audithttp/routes_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 4c6e2210-19b1-49c9-b95e-ffcd88ee48e6
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package audithttp
 

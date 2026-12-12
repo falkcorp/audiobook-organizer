@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m3/mapping_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: f46a48f5-315b-4d8c-873e-ec8dcaf2d21f
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package m3
 

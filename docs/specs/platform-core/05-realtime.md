@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/05-realtime.md -->
-<!-- version: 1.7.2 -->
+<!-- version: 1.7.3 -->
 <!-- guid: 9f4f16ae-e4d9-4fd1-a6df-e409e07602ad -->
-<!-- last-edited: 2026-11-04 -->
+<!-- last-edited: 2026-12-12 -->
 
 # 05 — Realtime (`core/realtime`)
 

@@ -1,7 +1,7 @@
 // file: internal/reconcile/reconcile_lost_update_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: ea0798e4-b9ae-402f-9662-c7ec718821b3
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package reconcile
 

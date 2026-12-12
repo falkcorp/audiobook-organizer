@@ -1,7 +1,7 @@
 // file: internal/metafetch/service_rankscore_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 61e828ea-550f-4785-ab97-1e894be5a182
-// last-edited: 2026-11-16
+// last-edited: 2026-12-12
 
 package metafetch
 

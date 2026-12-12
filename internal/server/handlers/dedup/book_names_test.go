@@ -1,7 +1,7 @@
 // file: internal/server/handlers/dedup/book_names_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 37540837-ee05-4c3d-b1a6-f85414974da2
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package deduphandler_test
 

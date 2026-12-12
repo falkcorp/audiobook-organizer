@@ -1,7 +1,7 @@
 // file: internal/metadata/chapter_position_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 3f8b2d61-7c4e-4a19-9e05-b6d1c8a2f437
-// last-edited: 2026-10-03
+// last-edited: 2026-12-12
 
 package metadata
 

@@ -1,7 +1,7 @@
 // file: core/internal/restoreswap/journal.go
-// version: 1.0.7
+// version: 1.0.8
 // guid: d009d8c5-8883-4296-8e4d-d30871926413
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package restoreswap
 

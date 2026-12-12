@@ -1,7 +1,7 @@
 // file: internal/catalog/scenario_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 4d8b0e26-9c71-4f35-a2b8-6e1f3a05d947
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package catalog
 

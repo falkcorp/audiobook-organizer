@@ -1,7 +1,7 @@
 // file: core/backup/tasks_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3d9e1a58-7b04-4f62-a2c7-5e8b0f4d6a91
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package backup_test
 

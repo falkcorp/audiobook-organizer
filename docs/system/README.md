@@ -1,7 +1,7 @@
 <!-- file: docs/system/README.md -->
-<!-- version: 1.4.0 -->
+<!-- version: 1.4.1 -->
 <!-- guid: 42030117-6ba8-4f26-a2c6-9b5f9014ef88 -->
-<!-- last-edited: 2026-10-03 -->
+<!-- last-edited: 2026-12-12 -->
 
 # System Documentation
 

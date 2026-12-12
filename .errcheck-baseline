@@ -1,7 +1,7 @@
 # file: .errcheck-baseline
-# version: 1.9.2
+# version: 1.9.3
 # guid: 7a4d1e92-3f6b-4c85-9a02-1e6b8d4f2c73
-# last-edited: 2026-11-08
+# last-edited: 2026-12-12
 
 # The number of `errcheck` findings tolerated in the tree. This is a ONE-WAY
 # RATCHET, exactly like .interface-width-baseline: CI fails if the count goes

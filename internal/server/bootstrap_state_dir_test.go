@@ -1,7 +1,7 @@
 // file: internal/server/bootstrap_state_dir_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6b03d92e-8f47-4a15-bc60-2e98a5317d4f
-// last-edited: 2026-10-20
+// last-edited: 2026-12-12
 
 package server
 

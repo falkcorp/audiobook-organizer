@@ -1,7 +1,7 @@
 // file: internal/metafetch/service_scoring_test.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: 7e3f6a1c-9b4d-4e2a-8c1f-6d5b3a2e9f70
-// last-edited: 2026-11-16
+// last-edited: 2026-12-12
 
 package metafetch
 

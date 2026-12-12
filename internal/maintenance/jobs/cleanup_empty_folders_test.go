@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/cleanup_empty_folders_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: e6f7a8b9-c0d1-2345-efab-678901234f01
-// last-edited: 2026-05-05
+// last-edited: 2026-12-12
 
 // Shared test helpers (noopReporter, blank jobs import) live in testhelpers_test.go.
 package jobs_test

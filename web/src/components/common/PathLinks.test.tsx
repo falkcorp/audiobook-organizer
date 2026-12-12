@@ -1,7 +1,7 @@
 // file: web/src/components/common/PathLinks.test.tsx
-// version: 1.5.0
+// version: 1.5.1
 // guid: 19ec3b3a-a184-4122-953f-32ebd321116c
-// last-edited: 2026-09-01
+// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';

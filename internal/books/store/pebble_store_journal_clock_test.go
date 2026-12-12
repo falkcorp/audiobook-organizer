@@ -1,7 +1,7 @@
 // file: internal/books/store/pebble_store_journal_clock_test.go
-// version: 3.0.3
+// version: 3.0.4
 // guid: 7e2b94d1-35c8-4a60-9f17-d08a6b3c5e29
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

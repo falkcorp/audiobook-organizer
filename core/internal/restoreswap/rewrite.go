@@ -1,7 +1,7 @@
 // file: core/internal/restoreswap/rewrite.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: e4287385-23de-4df7-b1bb-31ac3240dac4
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package restoreswap
 

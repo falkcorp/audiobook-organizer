@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/09-abo-on-core.md -->
-<!-- version: 1.14.0 -->
+<!-- version: 1.14.1 -->
 <!-- guid: 3c82c917-2fc4-4385-b085-73d143a2374f -->
-<!-- last-edited: 2026-11-14 -->
+<!-- last-edited: 2026-12-12 -->
 
 # 09 — ABO on core: releases and the cutover
 

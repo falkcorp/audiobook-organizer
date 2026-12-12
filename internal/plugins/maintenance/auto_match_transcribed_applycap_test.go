@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/auto_match_transcribed_applycap_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6a8e2f95-1d4c-4b7a-9e3f-0c5b7d2a8e41
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

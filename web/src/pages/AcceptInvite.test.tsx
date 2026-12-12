@@ -1,7 +1,7 @@
 // file: web/src/pages/AcceptInvite.test.tsx
-// version: 1.3.1
+// version: 1.3.2
 // guid: 3c9e5a17-8b42-4d6f-a1e0-7f2b8d4c9e53
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 // /invite#token=... on core's native routes (F4-08 B8): the token is read from the fragment, the
 // fragment is removed with history.replaceState before the first request, and the token travels

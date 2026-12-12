@@ -1,7 +1,7 @@
 // file: internal/server/client_trust.go
-// version: 1.20.1
+// version: 1.20.2
 // guid: aaef6f46-d2c0-4e29-aaf4-2b93e15c6c37
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package server
 

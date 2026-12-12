@@ -1,7 +1,7 @@
 // file: core/kernel/sectioncache_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 9e049097-4cad-41aa-a27d-ddd611ce22d0
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package kernel
 

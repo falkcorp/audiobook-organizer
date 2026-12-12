@@ -1,7 +1,7 @@
 // file: web/src/components/review/spine/CandidatesCard.tsx
-// version: 1.4.0
+// version: 1.4.1
 // guid: ceb6a375-997d-44e0-8c71-d83c1980ea33
-// last-edited: 2026-11-17
+// last-edited: 2026-12-12
 //
 // The Candidates view's card (owner-approved 2026-10-07): the book's full info
 // on the LEFT, and on the RIGHT the full ranked candidate list the per-book

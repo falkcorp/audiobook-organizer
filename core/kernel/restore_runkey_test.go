@@ -1,7 +1,7 @@
 // file: core/kernel/restore_runkey_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3df002d8-99b5-4e9c-a63e-2bb11b85eab5
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package kernel
 

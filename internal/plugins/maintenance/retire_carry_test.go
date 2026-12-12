@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retire_carry_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 3e9a7c15-84d2-4b60-a1f7-0c5d8e2b6f49
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

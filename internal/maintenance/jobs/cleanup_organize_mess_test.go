@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/cleanup_organize_mess_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: b9c0d1e2-f3a4-5678-bcde-901234567234
-// last-edited: 2026-05-05
+// last-edited: 2026-12-12
 
 // Shared test helpers (noopReporter, blank jobs import) live in testhelpers_test.go.
 package jobs_test

@@ -1,5 +1,5 @@
 // file: internal/server/handlers/oauth_login_sanitize_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7b2e0c94-5a18-4d63-8f07-1a6c5b2e9d34
 
 package handlers

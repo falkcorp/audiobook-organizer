@@ -1,7 +1,7 @@
 // file: web/src/components/review/lanes/useRegroupLane.test.ts
-// version: 1.14.2
+// version: 1.14.3
 // guid: 7d3e9b16-2c58-4f07-a4e1-06b8d5c92f3a
-// last-edited: 2026-10-26
+// last-edited: 2026-12-12
 
 /**
  * Tests for the regroup lane's data layer.

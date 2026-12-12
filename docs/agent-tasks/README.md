@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/README.md -->
-<!-- version: 3.3.0 -->
+<!-- version: 3.3.1 -->
 <!-- guid: 7a1e0c44-9d2b-4f08-bc31-2e5a6b7c8d90 -->
-<!-- last-edited: 2026-09-10 -->
+<!-- last-edited: 2026-12-12 -->
 
 # Agent Task Package
 

@@ -1,7 +1,7 @@
 // file: internal/metafetch/search_variants.go
-// version: 1.9.5
+// version: 1.9.6
 // guid: 74a7d36b-024c-4887-a6c3-4ebaf2e61490
-// last-edited: 2026-11-16
+// last-edited: 2026-12-12
 
 package metafetch
 

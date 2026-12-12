@@ -1,7 +1,7 @@
 // file: internal/server/handlers/operations/revert_user_data_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 3b9f7d20-c4a1-4e58-9d62-8a1e5f0b7c36
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package operations_test
 

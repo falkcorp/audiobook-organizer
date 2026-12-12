@@ -1,7 +1,7 @@
 // file: core/internal/scheduler/fixture_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6a0e3a4c-5d0b-4f61-9a43-2b8f3f1c7e21
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package scheduler
 

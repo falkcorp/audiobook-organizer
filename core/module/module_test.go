@@ -1,7 +1,7 @@
 // file: core/module/module_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 2e0a9bf1-27de-4d08-af46-624ebc5146e5
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 package module
 

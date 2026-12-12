@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/duplicate_copies_round3_test.go
-// version: 1.1.4
+// version: 1.1.5
 // guid: e4ed5d00-b92e-4387-91d0-1b1b72542bb2
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

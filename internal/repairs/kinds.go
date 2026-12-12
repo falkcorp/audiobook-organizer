@@ -1,7 +1,7 @@
 // file: internal/repairs/kinds.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 0f3a6c1e-2b7d-4d58-9a41-6c8e5b2d7f13
-// last-edited: 2026-11-14
+// last-edited: 2026-12-12
 
 package repairs
 

@@ -1,7 +1,7 @@
 // file: internal/batch/primary_handoff_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 6a0e4d82-3f1b-4c79-b5a2-d8e3c14f7b59
-// last-edited: 2026-10-26
+// last-edited: 2026-12-12
 
 package batch
 

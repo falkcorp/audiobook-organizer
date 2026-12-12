@@ -1,7 +1,7 @@
 // file: web/src/components/operations/TrashCleanupResultPanel.test.tsx
-// version: 1.5.0
+// version: 1.5.1
 // guid: 6255d3b3-6c19-482d-a750-5e14a4ad74e5
-// last-edited: 2026-10-29
+// last-edited: 2026-12-12
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';

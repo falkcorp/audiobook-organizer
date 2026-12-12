@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/fakes_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: ba1ee649-0c1e-4172-b3e6-7a16c5561b5e
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package taskhttp
 

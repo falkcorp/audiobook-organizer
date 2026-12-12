@@ -1,7 +1,7 @@
 // file: internal/organizer/inplace_collision.go
-// version: 1.5.5
+// version: 1.5.6
 // guid: df0b8ccd-c8b3-4b73-b9ab-89836b0d4c37
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Destination-conflict resolution for ReOrganizeInPlace.
 //

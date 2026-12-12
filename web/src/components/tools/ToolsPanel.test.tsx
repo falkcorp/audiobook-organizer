@@ -1,7 +1,7 @@
 // file: web/src/components/tools/ToolsPanel.test.tsx
-// version: 1.0.1
+// version: 1.0.2
 // guid: f8a9b0c1-d2e3-4567-fabc-567890123455
-// last-edited: 2026-08-19
+// last-edited: 2026-12-12
 
 import { render, screen } from '@testing-library/react';
 import { ToolsPanel } from './ToolsPanel';

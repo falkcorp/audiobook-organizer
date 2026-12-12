@@ -1,7 +1,7 @@
 // file: core/buildid/buildid.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: a730e31a-05c6-4dd0-ab4e-bbec7dbaeaee
-// last-edited: 2026-11-05
+// last-edited: 2026-12-12
 
 // Package buildid computes the binary ID of the running executable (03 §3.6
 // "Build identity"): the release version, a "+", and the lowercase hex SHA-256

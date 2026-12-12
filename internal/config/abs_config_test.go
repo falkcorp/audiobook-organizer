@@ -1,7 +1,7 @@
 // file: internal/config/abs_config_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 71c4e830-6b29-4d5f-8a03-92e7b1c6df45
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 package config
 

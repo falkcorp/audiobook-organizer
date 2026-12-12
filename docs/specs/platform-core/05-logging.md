@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/05-logging.md -->
-<!-- version: 1.8.7 -->
+<!-- version: 1.8.8 -->
 <!-- guid: b62e0a52-4f32-4aeb-8bb9-4429ec976537 -->
-<!-- last-edited: 2026-11-08 -->
+<!-- last-edited: 2026-12-12 -->
 
 # 05 — Logging (`core/log`)
 

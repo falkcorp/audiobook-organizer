@@ -1,7 +1,7 @@
 // file: internal/server/handlers/abs/mapper.go
-// version: 1.8.2
+// version: 1.8.3
 // guid: 7a2f58d1-0b64-4e93-8c1d-6f9047b5e2a3
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package abs
 

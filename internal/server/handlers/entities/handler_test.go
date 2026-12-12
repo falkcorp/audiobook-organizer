@@ -1,7 +1,7 @@
 // file: internal/server/handlers/entities/handler_test.go
-// version: 1.16.1
+// version: 1.16.2
 // guid: 163bc668-0761-43eb-9d85-f4983e8b014b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package entities_test
 

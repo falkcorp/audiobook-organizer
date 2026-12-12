@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/manual_only_full_guard_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: b949bbe2-b0d3-47ca-8f94-753f51e62844
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

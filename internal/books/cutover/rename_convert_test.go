@@ -1,7 +1,7 @@
 // file: internal/books/cutover/rename_convert_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8a1f4c6e-0e6b-4a93-a8b1-4f1a2c3d9e03
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package cutover
 

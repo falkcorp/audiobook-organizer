@@ -1,7 +1,7 @@
 // file: core/archtest/layering_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 502dfb95-415e-4131-9ce5-df02abad382c
-// last-edited: 2026-11-06
+// last-edited: 2026-12-12
 
 package archtest
 

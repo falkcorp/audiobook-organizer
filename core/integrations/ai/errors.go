@@ -1,7 +1,7 @@
 // file: core/integrations/ai/errors.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 4e91b6a3-2d58-4c07-b3f1-9a6c0d8e5f14
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package ai
 

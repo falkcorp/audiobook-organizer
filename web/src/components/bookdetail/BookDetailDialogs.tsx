@@ -1,7 +1,7 @@
 // file: web/src/components/bookdetail/BookDetailDialogs.tsx
-// version: 1.2.0
+// version: 1.2.1
 // guid: b8c9d0e1-f2a3-4567-bcde-678901234567
-// last-edited: 2026-09-30
+// last-edited: 2026-12-12
 import {
   Alert,
   Box,

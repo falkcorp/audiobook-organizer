@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m3/delete.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 35a41446-3e37-40f3-9e23-46dd90379dda
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package m3
 

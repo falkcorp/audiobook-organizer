@@ -1,7 +1,7 @@
 // file: core/internal/httpmw/headers.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: f94c1cdb-e7e5-4055-89fe-51f4c971d0ac
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 package httpmw
 

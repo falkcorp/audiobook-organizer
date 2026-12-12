@@ -1,7 +1,7 @@
 // file: core/backup/archive.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5d1b3c8e-24a7-4f0c-b1d9-3b6a0c94d7e2
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package backup
 

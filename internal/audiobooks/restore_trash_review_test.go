@@ -1,7 +1,7 @@
 // file: internal/audiobooks/restore_trash_review_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: d002b2d9-da13-4681-9c42-b8845f6cacf1
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package audiobooks
 

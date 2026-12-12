@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/F8-04-f8-flip-backup-health-metrics.md -->
-<!-- version: 1.3.0 -->
+<!-- version: 1.3.1 -->
 <!-- guid: 9c425807-35e2-4fe7-9289-5de6f5478ebe -->
-<!-- last-edited: 2026-11-16 -->
+<!-- last-edited: 2026-12-12 -->
 
 > **SUPERSEDED 2026-11-20 (pre-scope slice A7).** This brief is split into
 > [`F8-04a-f8-flip-backup-health-metrics.md`](F8-04a-f8-flip-backup-health-metrics.md) (backup, health, metrics, the status publisher;

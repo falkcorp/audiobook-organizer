@@ -1,7 +1,7 @@
 // file: core/app/defaults_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 0b7c4e2a-91d3-4f58-a6e0-3c8d5f2b7a19
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 package app
 

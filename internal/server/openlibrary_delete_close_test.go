@@ -1,7 +1,7 @@
 // file: internal/server/openlibrary_delete_close_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 0c7f4d52-3a8e-4b19-b6d1-7e92a5c3f860
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

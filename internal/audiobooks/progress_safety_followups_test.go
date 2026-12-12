@@ -1,7 +1,7 @@
 // file: internal/audiobooks/progress_safety_followups_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 47073aff-f39f-47da-8927-07cdae028edb
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package audiobooks
 

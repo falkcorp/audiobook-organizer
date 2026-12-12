@@ -1,7 +1,7 @@
 // file: internal/metabatch/search_query_test.go
-// version: 1.18.4
+// version: 1.18.5
 // guid: f94991be-ebe4-4d6d-8f4e-922b68a3dda0
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package metabatch
 

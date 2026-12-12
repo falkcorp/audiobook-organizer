@@ -1,7 +1,7 @@
 // file: internal/scheduler/full_sweep_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: a8eab374-460f-4ba3-816a-4e5d365ca8f6
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scheduler
 

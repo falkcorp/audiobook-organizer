@@ -1,7 +1,7 @@
 # file: scripts/tests/test_deploy_preflight.py
-# version: 1.1.1
+# version: 1.1.2
 # guid: 9c4b2e1a-6d3f-4f8b-a1c7-5e0d8b7a2f13
-# last-edited: 2026-10-20
+# last-edited: 2026-12-12
 """Tests for scripts/deploy-preflight.sh (todo.d CI-01).
 
 The guard the deploy targets used to run inline, ``git merge-base

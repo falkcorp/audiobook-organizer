@@ -1,7 +1,7 @@
 // file: core/realtime/realtime.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 213444a2-5f76-43a9-984f-548693fefa25
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 // Package realtime is core's one server-push channel: a permission-filtered,
 // resumable SSE hub per App (05-realtime). It declares no topics and no

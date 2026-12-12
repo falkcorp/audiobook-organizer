@@ -1,7 +1,7 @@
 // file: core/library/mapper.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: e4015a7b-f0d6-4365-8e34-9464ec834d26
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package library
 

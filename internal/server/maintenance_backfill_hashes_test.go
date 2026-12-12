@@ -1,7 +1,7 @@
 // file: internal/server/maintenance_backfill_hashes_test.go
-// version: 2.2.2
+// version: 2.2.3
 // guid: 7c3e9a15-4d28-4b60-9f17-e2a8d05b6c43
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

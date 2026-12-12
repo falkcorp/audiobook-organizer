@@ -1,7 +1,7 @@
 // file: core/auth/extension_unavailable_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7e2b9c41-3a58-4d06-9f1b-c8a4e0d63b75
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package auth_test
 

@@ -1,7 +1,7 @@
 // file: core/health/startup_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6d2e9b4c-1a85-4f73-b0c6-3e8a7d5f2b19
-// last-edited: 2026-11-13
+// last-edited: 2026-12-12
 
 package health
 

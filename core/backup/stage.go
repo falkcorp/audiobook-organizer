@@ -1,7 +1,7 @@
 // file: core/backup/stage.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: a9c2e5f1-3d70-4b84-8f6a-2e1d9b7c4a03
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package backup
 

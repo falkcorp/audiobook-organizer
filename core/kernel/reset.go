@@ -1,7 +1,7 @@
 // file: core/kernel/reset.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7ac5a55b-45c3-44d5-81f4-746d3c88d1cf
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package kernel
 

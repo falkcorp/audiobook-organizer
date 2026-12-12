@@ -1,7 +1,7 @@
 // file: web/tests/e2e/library-sidebar-filters.spec.ts
-// version: 1.3.0
+// version: 1.3.1
 // guid: 3c9a71e5-84fd-4b26-a0d7-6f2e5b81c934
-// last-edited: 2026-08-10
+// last-edited: 2026-12-12
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
 

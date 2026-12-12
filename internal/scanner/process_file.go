@@ -1,7 +1,7 @@
 // file: internal/scanner/process_file.go
-// version: 1.10.1
+// version: 1.10.2
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Package scanner provides file scanning and processing utilities for the
 // audiobook organizer. ProcessFile is the single-pass entry point that opens

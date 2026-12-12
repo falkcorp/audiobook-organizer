@@ -1,7 +1,7 @@
 // file: web/tests/e2e/utils/setup-modes.ts
-// version: 3.1.0
+// version: 3.1.1
 // guid: f1e2d3c4-b5a6-7890-cdef-a1b2c3d4e5f6
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 import { Page } from '@playwright/test';
 import type { MockApiOptions } from './test-helpers';

@@ -1,7 +1,7 @@
 // file: core/log/redactor.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 44521f1f-a2ba-4b3c-a385-eb582b10e892
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 package log
 

@@ -1,7 +1,7 @@
 // file: core/storage/datamigrate/derived.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: f7abceb7-e1c5-4049-9dd5-fbac58e1b8c1
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package datamigrate
 

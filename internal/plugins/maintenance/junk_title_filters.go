@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/junk_title_filters.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 642f415f-8f15-4d76-83b6-8290d9c7029f
-// last-edited: 2026-10-25
+// last-edited: 2026-12-12
 
 package maintenance
 

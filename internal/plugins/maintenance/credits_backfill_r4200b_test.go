@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/credits_backfill_r4200b_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 455a0c2b-ac28-4cc4-8d6c-c371cb613ece
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

@@ -1,7 +1,7 @@
 // file: tests/e2e/import-paths.spec.ts
-// version: 1.3.0
+// version: 1.3.1
 // guid: e3f4a5b6-c7d8-9e0f-1a2b-3c4d5e6f7a8b
-// last-edited: 2026-09-25
+// last-edited: 2026-12-12
 
 import { test, expect } from '@playwright/test';
 import { HEALTH_URL, setupMockApi, signedInAdminAuth } from './utils/test-helpers';

@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m3/step.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: fe82b6b9-8526-49a6-ab33-4e3fd81d1af5
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package m3
 

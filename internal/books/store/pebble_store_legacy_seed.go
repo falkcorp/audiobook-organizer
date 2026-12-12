@@ -1,7 +1,7 @@
 // file: internal/books/store/pebble_store_legacy_seed.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 44f1e74c-758d-4e58-9c04-57e60cd237c6
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

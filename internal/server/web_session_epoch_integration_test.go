@@ -1,7 +1,7 @@
 // file: internal/server/web_session_epoch_integration_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: bf3e46f8-d6da-4ac3-889b-0debee0221ae
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

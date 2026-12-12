@@ -1,7 +1,7 @@
 // file: core/tasks/erased.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 58d07b6d-facf-4955-9b5a-66995374e863
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package tasks
 

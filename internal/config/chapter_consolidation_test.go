@@ -1,7 +1,7 @@
 // file: internal/config/chapter_consolidation_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: a48766bd-8d5c-496e-b7f9-1cddea31517e
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // A 0 in chapter_consolidation_threshold_min used to switch chapter
 // consolidation off, and 0 is also the zero value every partially-populated

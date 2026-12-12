@@ -1,7 +1,7 @@
 // file: core/health/registry.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 268f470f-94c4-4d33-93bd-af65944395ec
-// last-edited: 2026-11-13
+// last-edited: 2026-12-12
 
 package health
 

@@ -1,7 +1,7 @@
 // file: web/tests/e2e/auth-flow.spec.ts
-// version: 1.2.0
+// version: 1.2.1
 // guid: 9b9cd01d-ea34-4d87-bc84-f390b6ef10cd
-// last-edited: 2026-08-09
+// last-edited: 2026-12-12
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

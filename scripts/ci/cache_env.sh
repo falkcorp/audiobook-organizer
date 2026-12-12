@@ -1,8 +1,8 @@
 #!/bin/bash
 # file: scripts/ci/cache_env.sh
-# version: 1.3.1
+# version: 1.3.2
 # guid: 6b0e7d3a-92c4-4f18-a5d7-1e8c3f40b9a2
-# last-edited: 2026-10-17
+# last-edited: 2026-12-12
 # Source this from a Woodpecker step (`. scripts/ci/cache_env.sh`) as the
 # step's first command. It does two things: it unsets the provider keys and
 # live-service URLs that would turn on a live external call (below), and it

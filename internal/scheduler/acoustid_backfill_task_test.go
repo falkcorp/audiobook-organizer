@@ -1,7 +1,7 @@
 // file: internal/scheduler/acoustid_backfill_task_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 971b1c48-1a95-46b2-967f-21acd54eb8ec
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scheduler
 

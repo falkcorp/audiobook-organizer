@@ -1,7 +1,7 @@
 // file: web/tests/e2e/library-enhancements.spec.ts
-// version: 1.2.0
+// version: 1.2.1
 // guid: e8f9a0b1-c2d3-4e5f-6a7b-8c9d0e1f2a3b
-// last-edited: 2026-10-21
+// last-edited: 2026-12-12
 
 import { test, expect, Page } from '@playwright/test';
 import {

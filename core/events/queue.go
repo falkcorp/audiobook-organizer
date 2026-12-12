@@ -1,7 +1,7 @@
 // file: core/events/queue.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3fa2267c-9b55-463e-b3bd-292034ecb3d7
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package events
 

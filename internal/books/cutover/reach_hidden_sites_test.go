@@ -1,7 +1,7 @@
 // file: internal/books/cutover/reach_hidden_sites_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 4ce7e278-2e21-401d-9c76-8ca830184e78
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package cutover
 

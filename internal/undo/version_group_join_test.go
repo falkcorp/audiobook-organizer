@@ -1,7 +1,7 @@
 // file: internal/undo/version_group_join_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: e2a64b7d-0c19-4f85-8d3b-71f5c9a0e342
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package undo
 

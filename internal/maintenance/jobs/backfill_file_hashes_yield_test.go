@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/backfill_file_hashes_yield_test.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 6a4d1e93-0b7c-4f25-8e38-9d2b5c7a1f40
-// last-edited: 2026-11-05
+// last-edited: 2026-12-12
 
 package jobs_test
 

@@ -1,7 +1,7 @@
 // file: core/integrations/origin_test.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 394052ef-66a7-48bf-a8f2-6fb61af1e689
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package integrations_test
 

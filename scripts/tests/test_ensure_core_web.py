@@ -1,7 +1,7 @@
 # file: scripts/tests/test_ensure_core_web.py
-# version: 1.0.0
+# version: 1.0.1
 # guid: c4e7a1d2-3b58-4f6a-8d09-2a5f1e7b6c30
-# last-edited: 2026-11-08
+# last-edited: 2026-12-12
 """Tests for scripts/ci/ensure_core_web.sh (R1-30): the guard web/'s build, typecheck
 and test scripts run first, so a caller that only runs ``npm ci`` in web/ (the reusable
 frontend job behind frontend-ci.yml) still finds a built @mediacore/api-client.

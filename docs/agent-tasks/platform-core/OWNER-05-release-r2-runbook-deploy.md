@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/OWNER-05-release-r2-runbook-deploy.md -->
-<!-- version: 1.2.1 -->
+<!-- version: 1.2.2 -->
 <!-- guid: 671daa9f-45b1-4ffb-a1ce-a9b0fc7c953c -->
-<!-- last-edited: 2026-11-17 -->
+<!-- last-edited: 2026-12-12 -->
 
 # OWNER-05 — Release R2: P12, the runbook's deploy steps 0–8, optional dry run and one-day smoke run, keep or roll back, then cut the R2 production release
 

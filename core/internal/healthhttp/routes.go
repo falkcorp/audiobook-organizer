@@ -1,7 +1,7 @@
 // file: core/internal/healthhttp/routes.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 6c5017dc-52e8-43c1-b15d-bf6ff14ef910
-// last-edited: 2026-11-16
+// last-edited: 2026-12-12
 
 // Package healthhttp is the HTTP surface of core's health (05-health §5H.3.3):
 // the authenticated health snapshot, system info and system status, the

@@ -1,7 +1,7 @@
 // file: internal/books/store/store_extra_test.go
-// version: 2.3.4
+// version: 2.3.5
 // guid: 68b2b2f9-2b8f-4f7f-9d8f-26e6306a3c8e
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // NOTE(fable5 T022): SQLiteStore type assertions replaced with PebbleStore;
 // TestSQLiteExtendedFeatures renamed to TestPebbleExtendedFeatures.

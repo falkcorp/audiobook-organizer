@@ -1,7 +1,7 @@
 // file: internal/scanner/raced_row_primary_handoff_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 00e57d28-b1fc-410b-8ab8-557e1e5fe233
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

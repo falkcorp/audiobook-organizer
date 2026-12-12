@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m3/config.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 659fd544-6cd1-4274-a149-74e6cd8bc6fb
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package m3
 

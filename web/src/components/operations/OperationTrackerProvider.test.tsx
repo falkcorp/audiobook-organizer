@@ -1,7 +1,7 @@
 // file: web/src/components/operations/OperationTrackerProvider.test.tsx
-// version: 1.0.3
+// version: 1.0.4
 // guid: 9d2f6b83-0a41-4c75-8e19-5b3a7c1d4e60
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { useEffect } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/folder_books_owner_apply_test.go
-// version: 1.3.2
+// version: 1.3.3
 // guid: 7c41e9b8-2d05-4f36-a8c1-5e3b9d0f6a24
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

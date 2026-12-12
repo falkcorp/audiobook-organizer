@@ -1,7 +1,7 @@
 // file: internal/ai/openai_parser.go
-// version: 13.24.1
+// version: 13.24.2
 // guid: 9a0b1c2d-3e4f-5a6b-7c8d-9e0f1a2b3c4d
-// last-edited: 2026-10-10
+// last-edited: 2026-12-12
 
 package ai
 

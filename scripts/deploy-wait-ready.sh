@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # file: scripts/deploy-wait-ready.sh
-# version: 2.1.0
+# version: 2.1.1
 # guid: 08d3f99b-10a7-4a18-b6b6-c092d9177c08
-# last-edited: 2026-11-09
+# last-edited: 2026-12-12
 #
 # Wait for a restarted server to report "ready":true on /health.
 # Usage: deploy-wait-ready.sh BASE_URL TIMEOUT [SSH_HOST UNIT [PREVIOUS_INVOCATION]]

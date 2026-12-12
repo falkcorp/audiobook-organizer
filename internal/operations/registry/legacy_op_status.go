@@ -1,7 +1,7 @@
 // file: internal/operations/registry/legacy_op_status.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 4a8c2f61-b703-49de-95e7-1c0d8b5a3e27
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package registry
 

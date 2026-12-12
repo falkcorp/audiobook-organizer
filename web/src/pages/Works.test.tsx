@@ -1,7 +1,7 @@
 // file: web/src/pages/Works.test.tsx
-// version: 1.2.1
+// version: 1.2.2
 // guid: 6a1ce53a-f243-45d8-a45c-d3f9897179a4
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

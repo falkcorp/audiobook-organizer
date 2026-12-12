@@ -1,7 +1,7 @@
 // file: core/kernel/restore_boot_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6e2c9b15-d478-4a30-b7f1-0a5d3e8c1f92
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package kernel
 

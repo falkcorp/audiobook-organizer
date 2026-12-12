@@ -1,7 +1,7 @@
 // file: internal/server/handlers/diagnostics_dbhealth_census_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 637c4ea3-5b82-4c17-88fb-4256b6233cd3
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package handlers
 

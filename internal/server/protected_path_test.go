@@ -1,7 +1,7 @@
 // file: internal/server/protected_path_test.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 7e2c4a19-0b53-4d86-9f1a-c8d5e3b7a602
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

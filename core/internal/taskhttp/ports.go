@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/ports.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3875c5a2-c9a6-4714-87cf-90f231a75f26
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package taskhttp
 

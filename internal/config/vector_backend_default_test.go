@@ -1,7 +1,7 @@
 // file: internal/config/vector_backend_default_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 3f6a1c02-9b4e-4d71-8c2a-5e0d7b91a4c6
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package config
 

@@ -1,7 +1,7 @@
 // file: cmd/root_test.go
-// version: 1.7.1
+// version: 1.7.2
 // guid: 7eae8d0c-7fda-4f45-8f73-5d1e0c7c9f1a
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package cmd
 

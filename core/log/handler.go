@@ -1,7 +1,7 @@
 // file: core/log/handler.go
-// version: 1.0.5
+// version: 1.0.6
 // guid: 00d59f68-e217-4796-9d74-36dcbf58a4ed
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 package log
 

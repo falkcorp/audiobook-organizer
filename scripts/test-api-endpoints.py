@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/test-api-endpoints.py
-# version: 1.1.2
+# version: 1.1.3
 # guid: a1b2c3d4-e5f6-7890-abcd-1234567890ab
-# last-edited: 2026-10-20
+# last-edited: 2026-12-12
 
 """
 Comprehensive manual API endpoint testing script.

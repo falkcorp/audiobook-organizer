@@ -1,7 +1,7 @@
 // file: internal/books/perimeter_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 7c2f9a14-3e8b-4d06-b5a1-9f4e2c8d6b37
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 package books
 

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/quarantine_primary_handoff_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 2b8f6c31-9d4e-4a07-8e53-f1c7a02d6b94
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package dedup
 

@@ -1,7 +1,7 @@
 // file: core/health/diagnostics/build.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 0e48d09a-7583-4133-9749-d96bbfaf2aa5
-// last-edited: 2026-11-16
+// last-edited: 2026-12-12
 
 package diagnostics
 

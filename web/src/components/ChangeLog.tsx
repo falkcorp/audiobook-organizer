@@ -1,7 +1,7 @@
 // file: web/src/components/ChangeLog.tsx
-// version: 1.8.0
+// version: 1.8.1
 // guid: 00f575de-ecea-45b7-9aa5-d6dbbc3f21f6
-// last-edited: 2026-10-10
+// last-edited: 2026-12-12
 
 import { useCallback, useEffect, useState } from 'react';
 import { Box, Button, CircularProgress, Stack, Typography } from '@mui/material';

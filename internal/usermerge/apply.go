@@ -1,7 +1,7 @@
 // file: internal/usermerge/apply.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 3f6a0c82-d417-4b95-8e23-5a9c1e7d4b06
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package usermerge
 

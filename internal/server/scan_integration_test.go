@@ -1,7 +1,7 @@
 // file: internal/server/scan_integration_test.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: f6a7b8c9-d0e1-2345-fabc-678901234def
-// last-edited: 2026-07-07
+// last-edited: 2026-12-12
 
 package server
 

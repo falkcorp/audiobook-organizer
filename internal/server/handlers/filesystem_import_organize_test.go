@@ -1,7 +1,7 @@
 // file: internal/server/handlers/filesystem_import_organize_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 2a6f8c14-9b30-4e75-8d21-c73f0a5e6b19
-// last-edited: 2026-10-10
+// last-edited: 2026-12-12
 
 package handlers_test
 

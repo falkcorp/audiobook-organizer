@@ -1,7 +1,7 @@
 // file: core/auth/password/password.go
-// version: 2.1.0
+// version: 2.1.1
 // guid: 7b26c8f1-3e40-49da-95b7-0c48f2a6d371
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 // Package password is core's one password-hashing policy (05-authn §4.5),
 // moved from ABO's internal/server/absauth/password.go (04 §8.1 F4): argon2id

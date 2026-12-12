@@ -1,7 +1,7 @@
 # file: scripts/tests/test_deploy_wait_ready.py
-# version: 1.3.1
+# version: 1.3.2
 # guid: f22657cf-f7bf-4b6c-a942-2799f4bd4890
-# last-edited: 2026-11-09
+# last-edited: 2026-12-12
 
 """Tests for scripts/deploy-wait-ready.sh (09 §9.4 R1 "Content: deploy
 tooling" and its Verification row; 09 §9.2.2; R1-27).

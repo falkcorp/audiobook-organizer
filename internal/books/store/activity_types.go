@@ -1,7 +1,7 @@
 // file: internal/books/store/activity_types.go
-// version: 1.15.4
+// version: 1.15.5
 // guid: b8c9d0e1-f2a3-4b5c-6d7e-8f9a0b1c2d3e
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Package database — activity log types and helpers shared by the Pebble
 // activity store, activity.Service and their callers. Extracted from the

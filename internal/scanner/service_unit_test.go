@@ -1,7 +1,7 @@
 // file: internal/scanner/service_unit_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: e2f3a4b5-c6d7-8e9f-0a1b-3c4d5e6f7a8b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

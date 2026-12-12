@@ -1,7 +1,7 @@
 // file: core/tasks/taskstest/schedule/schedule_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: b511c270-bb41-4218-b39b-a0b0bec4a046
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package schedule_test
 

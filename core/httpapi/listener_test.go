@@ -1,7 +1,7 @@
 // file: core/httpapi/listener_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5f61a5fe-fc3d-441b-96b9-9de3766681ae
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 package httpapi
 

@@ -1,7 +1,7 @@
 // file: internal/server/redirect_hardening_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 7b0e3c52-91d4-4f68-a5c7-2e8d41f60b13
-// last-edited: 2026-10-21
+// last-edited: 2026-12-12
 
 package server
 

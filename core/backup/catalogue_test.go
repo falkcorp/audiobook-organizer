@@ -1,7 +1,7 @@
 // file: core/backup/catalogue_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2e8b4c90-71d3-4a5f-9c16-0b5d3a7e1f48
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package backup_test
 

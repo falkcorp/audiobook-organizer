@@ -1,7 +1,7 @@
 // file: web/src/components/BatchToolbar.tsx
-// version: 1.4.0
+// version: 1.4.1
 // guid: 5e6f7a8b-9c0d-1e2f-3a4b5c6d7e8f9a0b
-// last-edited: 2026-10-26
+// last-edited: 2026-12-12
 
 import { Button, Chip, Box, Stack, Tooltip } from '@mui/material';
 import {

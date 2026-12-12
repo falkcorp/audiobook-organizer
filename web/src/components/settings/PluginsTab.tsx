@@ -1,7 +1,7 @@
 // file: web/src/components/settings/PluginsTab.tsx
-// version: 1.2.0
+// version: 1.2.1
 // guid: d5e6f7a8-b9c0-1d2e-3f4a-5b6c7d8e9f0a
-// last-edited: 2026-10-10
+// last-edited: 2026-12-12
 
 import { useEffect, useState, useCallback } from 'react';
 import {

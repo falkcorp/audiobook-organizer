@@ -1,7 +1,7 @@
 // file: internal/dedup/rescore_writeback_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 2d7f4a16-08b5-4c93-91ae-5f6c3d20b784
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package dedup
 

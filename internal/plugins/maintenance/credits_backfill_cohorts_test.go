@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/credits_backfill_cohorts_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: a1146b61-8486-4d68-8496-fefd5b154a64
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

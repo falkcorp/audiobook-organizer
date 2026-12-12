@@ -1,7 +1,7 @@
 // file: internal/books/cutover/preflight.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 0c386a33-654b-4172-8a8e-b5233793eb25
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package cutover
 

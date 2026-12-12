@@ -1,7 +1,7 @@
 // file: internal/server/metadata_ops_fastpath_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 7d6c8a2e-9f3b-4a1d-8e5c-2b6f4a9d1c3e
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Package server tests for TASK-02 (MAYDEPLOY-H5): runBulkMetadataFetchForBookIDs
 // should resolve authors per-book via GetAuthorByID when len(bookIDs) < 100,

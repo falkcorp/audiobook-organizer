@@ -1,7 +1,7 @@
 // file: internal/importer/dedup_on_import_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 9b2e5d71-3c84-4a0f-8e16-d47a0c5f2b39
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package importer
 

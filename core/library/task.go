@@ -1,7 +1,7 @@
 // file: core/library/task.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 7c1ca96d-27c7-48fa-9e0e-837a3808fcc9
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package library
 

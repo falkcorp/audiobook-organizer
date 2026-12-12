@@ -1,7 +1,7 @@
 // file: internal/versions/swap_target.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 0e5b7a4c-83d1-4f6a-9c2e-7d1a5b3f8e64
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package versions
 

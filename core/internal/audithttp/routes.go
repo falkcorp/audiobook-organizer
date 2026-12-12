@@ -1,7 +1,7 @@
 // file: core/internal/audithttp/routes.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: b7ba0d64-88a0-4182-aa62-18009112fbcf
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 // Package audithttp is the HTTP surface of core's audit log (05-rbac §7.6,
 // F4-05): GET /audit, a cursor-paged query, and GET /audit/export, the same

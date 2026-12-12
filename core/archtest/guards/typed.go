@@ -1,7 +1,7 @@
 // file: core/archtest/guards/typed.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: d05ebb1a-8c11-4fa1-8826-7f6e33b47618
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 // Package guards holds archtest's type-aware guards over core/tasks
 // definitions and loops (05-tasks §5T.3.2, §5T.3.6, §5T.8.2): they load
