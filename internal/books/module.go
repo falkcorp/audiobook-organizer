@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"net/http"
 	"os"
 	"slices"
@@ -130,6 +131,12 @@ func absSurfaceFromEnv() bool {
 // booksModule is books' module.Module.
 type booksModule struct {
 	abs bool
+
+	// classIRestore puts back the class-i readers installClassISources
+	// installed (classi_sources.go); rootsReader is books' import-root reader
+	// over the library scope, nil without one.
+	classIRestore atomic.Pointer[func()]
+	rootsReader   *roots.Reader
 
 	// startup is the App's startup table (Deps.Startup), which Register
 	// takes and the start hooks run books' later steps through; stateDir is
@@ -455,6 +462,14 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		}
 	}
 	database.SetGlobalStore(store)
+	// The class-i readers (the library root, protected paths, mappings and the
+	// integration instances HEAD's clients still read), before the settings
+	// boot and the server read any of them (classi_sources.go).
+	restoreClassI, rootsReader := installClassISources(classISources{
+		scope: r.Deps().Library, legacy: legacy, config: configLookup(r.Deps().Config), registry: r.Deps().Integrations,
+	})
+	m.classIRestore.Store(&restoreClassI)
+	m.rootsReader = rootsReader
 	// Before anything writes through the store (installRelocationOutbox).
 	installRelocationOutbox(store, r.Deps().Outbox)
 	// Every committed book write publishes books.book.changed.v1 (the zero
@@ -752,6 +767,9 @@ func (m *booksModule) closeStore() error {
 	database.SetGlobalStore(nil)
 	database.SetBookChangeObserver(nil)
 	m.releaseAppConfig()
+	if restore := m.classIRestore.Swap(nil); restore != nil {
+		(*restore)()
+	}
 	if err := store.Close(); err != nil {
 		return fmt.Errorf("books: close the store: %w", err)
 	}
