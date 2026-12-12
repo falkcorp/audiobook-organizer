@@ -5,12 +5,12 @@ package store
 
 import (
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/titleutil"

@@ -5,7 +5,6 @@ package audiobooks
 
 import (
 	"errors"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 

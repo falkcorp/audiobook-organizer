@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/stretchr/testify/require"
 )
 
 // pfrIdentityHash reads the file it hashes, so it goes through

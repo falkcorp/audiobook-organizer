@@ -5,9 +5,10 @@ package audiobooks
 
 import (
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 )
 
 // TestIsProtectedPathCachesImportPaths verifies that repeated calls to the
