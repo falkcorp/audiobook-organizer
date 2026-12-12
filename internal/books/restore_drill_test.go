@@ -643,13 +643,15 @@ func testManifestSelftest(t *testing.T) {
 			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksCutoverLevel),
 			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksIdentityLevel),
 			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksTasksLevel),
+			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksIntegrationsLevel),
 			"data " + cutover.ConfigCutoverID,
 			"data " + cutover.IdentityCutoverID,
 			"data " + cutover.TasksCutoverID,
 			"data " + cutover.LogCutoverID,
+			"data " + cutover.IntegrationsCutoverID,
 			"rewrite " + cutover.RewriteID,
 		}, got)
-		level, m2 := steps[0], steps[3]
+		level, m2 := steps[0], steps[4]
 		require.Equal(t, booksLevelStepVersion, level.Version)
 		require.Equal(t, cutover.BooksCutoverLevel, level.Level)
 		for _, k := range []string{"setting:openai_api_key", "setting:google_books_api_key", "setting:hardcover_api_token", "setting:basic_auth_password"} {

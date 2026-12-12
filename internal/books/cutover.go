@@ -5,16 +5,22 @@ package books
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"iter"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m5"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	coreconfig "github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
@@ -110,10 +116,11 @@ func (m *booksModule) cutoverSteps() func(module.Importers) []datamigrate.DataMi
 	return func(imp module.Importers) []datamigrate.DataMigration {
 		f, err := m.flipSteps(imp)
 		if err != nil {
-			// Manifest.Cutover has no error return. The only error NewFlip has is
-			// IdentityStep's, and the identity config's own (m3Config: importers
-			// that cannot stage the step), which need FlipOptions.Identity: set only
-			// while identityOn. An error there is not a panic (a boot must refuse,
+			// Manifest.Cutover has no error return. NewFlip's errors are its step
+			// constructors' (IdentityStep's and the identity config's own, m3Config:
+			// importers that cannot stage the step; m6.New's, a config missing an
+			// importer or a read), which need their flip's option: set only while
+			// its switch is on. An error there is not a panic (a boot must refuse,
 			// not crash a Describe or an offline plan): it is recorded, the list is
 			// empty, and Register refuses the boot with it (cutoverErr). Options has
 			// already built and checked the declaration, so what reaches here is the
@@ -175,14 +182,28 @@ func (m *booksModule) identityDecl() (*identityDecl, error) {
 // and syslog: claims. The tasks flip is built over the identity flip
 // (cutover.NewFlip refuses Tasks without Identity), so the order of the two
 // switches cannot be reversed. M3's and M4's own configs are the manifest's,
-// which the shape does not read.
+// which the shape does not read. Integrations is set with integrationsFlipOn
+// (F7-09), which adds books.level-4 and M6's claims; it is built over the
+// tasks flip (cutover.NewFlip refuses Integrations without Tasks).
 func flipShapeOptions() cutover.FlipOptions {
+	return flipShapeOptionsAt(cutover.BooksIntegrationsLevel)
+}
+
+// flipShapeOptionsAt is flipShapeOptions for the build whose last flip raises
+// books to level: the shipped build passes the highest level its switches turn
+// on, and a test models an earlier build (the tasks flip's, level 3) by passing
+// that build's level, so the flips above it are left off. A level below 3
+// still carries the identity flip (on for good since B10g).
+func flipShapeOptionsAt(level int) cutover.FlipOptions {
 	fo := cutover.FlipOptions{LevelStepVersion: booksLevelStepVersion}
 	if identityOn() {
 		fo.Identity = &cutover.IdentityFlipOptions{}
 	}
-	if tasksFlipOn() {
+	if tasksFlipOn() && level >= cutover.BooksTasksLevel {
 		fo.Tasks = &cutover.TasksFlipOptions{}
+	}
+	if integrationsFlipOn() && level >= cutover.BooksIntegrationsLevel {
+		fo.Integrations = &cutover.IntegrationsFlipOptions{}
 	}
 	return fo
 }
@@ -285,5 +306,92 @@ func (m *booksModule) flipOptions(imp module.Importers) cutover.FlipOptions {
 	if fo.Tasks != nil {
 		fo.Tasks = tasksFlipOptions(imp)
 	}
+	if fo.Integrations != nil {
+		fo.Integrations = &cutover.IntegrationsFlipOptions{Config: integrationsCutoverConfig(imp)}
+	}
 	return fo
+}
+
+// integrationsCutoverConfig is M6's config over imp (05-metadata M1.10; brief
+// obligation 4): the kernel's late forwarders for the integrations, AI job,
+// notify, config and secrets importers, the secrets reads over the store M2
+// wrote, books' legacy range, the operator overlay core's Registry applies
+// (m6.EffectiveFromPassthrough over Importers.PassthroughValues, never HEAD's
+// environment) and enable_ai_parsing as this boot resolves it. Every read is
+// lazy: the importers are bound only at P4b, and the manifest builds this at P2
+// and in Describe, where nothing may be read.
+func integrationsCutoverConfig(imp module.Importers) m6.Config {
+	return m6.Config{
+		Integrations: imp.Integrations,
+		AI:           imp.AIJobs,
+		Notify:       imp.Notify,
+		Config:       imp.Config,
+		Secrets:      imp.Secrets,
+		SecretNames:  imp.SecretNames,
+		SecretValue:  imp.SecretValue,
+		Legacy: func() storage.Reader {
+			if imp.Legacy == nil {
+				return nil
+			}
+			return imp.Legacy(cutover.BooksOwner)
+		},
+		Effective:       (&operatorOverlay{values: imp.PassthroughValues}).effective,
+		EnableAIParsing: enableAIParsingAt(imp.Lookup),
+		Logger:          logger.FromContext(context.Background()).With("subsystem", "books-cutover"),
+	}
+}
+
+// operatorOverlay is m6.Config.Effective over Importers.PassthroughValues: the
+// operator layer is read once, at the step's first call (after P4b bound it),
+// and every later call answers from that snapshot, as EffectiveFromPassthrough
+// requires. A read that fails (the forwarder is not bound yet) is not kept, so
+// the next call reads again.
+type operatorOverlay struct {
+	values func() (iter.Seq2[coreconfig.Path, coreconfig.OperatorValue], error)
+
+	mu sync.Mutex
+	f  func(context.Context, integrations.Ref) (map[string]string, error)
+}
+
+func (o *operatorOverlay) effective(ctx context.Context, ref integrations.Ref) (map[string]string, error) {
+	o.mu.Lock()
+	f := o.f
+	if f == nil {
+		if o.values == nil {
+			o.mu.Unlock()
+			return nil, module.ErrImporterNotBound
+		}
+		vals, err := o.values()
+		if err != nil {
+			o.mu.Unlock()
+			return nil, fmt.Errorf("books: the operator layer for M6: %w", err)
+		}
+		f = m6.EffectiveFromPassthrough(vals)
+		o.f = f
+	}
+	o.mu.Unlock()
+	return f(ctx, ref)
+}
+
+// enableAIParsingAt is m6.Config.EnableAIParsing over Importers.Lookup: the
+// effective modules.books.ai.enable_ai_parsing (M2 moved HEAD's value there),
+// with HEAD's default, true, when the key is not registered.
+func enableAIParsingAt(lookup func(coreconfig.Path) (coreconfig.KeyState, bool, error)) func(context.Context) (bool, error) {
+	return func(context.Context) (bool, error) {
+		if lookup == nil {
+			return false, module.ErrImporterNotBound
+		}
+		ks, ok, err := lookup(gateEnableAIParsing)
+		if err != nil {
+			return false, fmt.Errorf("books: %s for M6: %w", gateEnableAIParsing, err)
+		}
+		if !ok || len(ks.Effective) == 0 {
+			return true, nil
+		}
+		var on bool
+		if err := json.Unmarshal(ks.Effective, &on); err != nil {
+			return false, fmt.Errorf("books: %s for M6 is not a boolean: %w", gateEnableAIParsing, err)
+		}
+		return on, nil
+	}
 }
