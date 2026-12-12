@@ -62,10 +62,14 @@ type stageService struct {
 // (integrations_boot.go bindIntegrationsStager), and whatever a test declared
 // through bootseam.Seams.StageServices.
 func (k *Kernel) stageServices() []stageService {
-	if k.integ == nil {
-		return k.stageSvcs
+	out := slices.Clone(k.stageSvcs)
+	if k.integ != nil {
+		out = append(out, stageService{name: aiStageService, declares: k.aiDeclares})
 	}
-	return append(slices.Clone(k.stageSvcs), stageService{name: aiStageService, declares: k.aiDeclares})
+	if d := k.derivedStage(); d != nil {
+		out = append(out, *d) // Run step (3a)'s boot stage of the derived builds
+	}
+	return out
 }
 
 // bootStageServices reads the services a test's boot declared.

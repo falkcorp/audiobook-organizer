@@ -156,6 +156,9 @@ type DerivedIndexRegistration struct {
 	Name  string
 	Hooks storage.DerivedHooks
 	Build tasks.Definition
+	// RebuiltBy names the CORE task that rebuilds the index
+	// (DerivedIndexRebuiltBy); Hooks and Build are then empty.
+	RebuiltBy tasks.Kind
 }
 
 // NewRegistrar returns the registrar of one module's Register call.
@@ -675,6 +678,18 @@ func (r *Registrar) AICapability(spec ai.CapabilitySpec) ai.Capability {
 func (r *Registrar) DerivedIndex(name string, h storage.DerivedHooks, build tasks.Definition) {
 	r.record("DerivedIndex", func() {
 		r.rec.Derived = append(r.rec.Derived, DerivedIndexRegistration{Name: name, Hooks: h, Build: build})
+	})
+}
+
+// DerivedIndexRebuiltBy registers a derived index declared in
+// Manifest.Storage.Derived that a CORE task rebuilds (F7-09 ruling R17): a
+// module's full-text index, which core's index engine checks at its own open
+// and rebuilds with index.RebuildTaskKind. It carries no hooks and no build
+// task, and step (3a) neither loads it nor writes its record; P7 refuses it
+// when kind is not a core rebuild kind or the index is declared Blocking.
+func (r *Registrar) DerivedIndexRebuiltBy(name string, kind tasks.Kind) {
+	r.record("DerivedIndexRebuiltBy", func() {
+		r.rec.Derived = append(r.rec.Derived, DerivedIndexRegistration{Name: name, RebuiltBy: kind})
 	})
 }
 
