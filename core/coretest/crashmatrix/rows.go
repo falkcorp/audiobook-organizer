@@ -103,7 +103,10 @@ func Rows() []Row {
 			"storage.step.batch", "storage.levelstep.sidecars", "storage.levelstep.rollback", "storage.finish.batch",
 			"storage.finish.sidecars", "storage.checkpoint.complete", "storage.attempt.clear",
 		}},
-		{Phase: "P4b", Writer: "storagemigrate: a data migration's plan with its running state, each chunk's batch with its shard cursor (and its held and quarantine records), the quarantine sequence's lease (under the chunk's label), and its verifying, done and failed states with Verify's report (05-storage §5S.3.6, §5S.3.13 \"Quarantine\"; 09 §9.2.3 one batch per chunk)", Labels: DataMigrationLabels()},
+		{Phase: "P4b", Writer: "storagemigrate: a data migration's plan with its running state, each chunk's batch with its shard cursor (and its held and quarantine records), the quarantine sequence's lease and the integrations instance importer's audit sequence lease (both under the chunk's label), and its verifying, done and failed states with Verify's report (05-storage §5S.3.6, §5S.3.13 \"Quarantine\"; 09 §9.2.3 one batch per chunk)", Labels: DataMigrationLabels()},
+		{Phase: "P4b, after the migration list (integrations switch)", Writer: "the kernel: each cutover catalog's Repair hook, its instance batches and their audit records with the audit sequence's lease (runCutoverRepairs; F7-09 RepairMetadataCredentials)", Labels: []string{
+			kernel.LabelCutoverRepair,
+		}},
 		{Phase: "P4b, last (M8)", Writer: "storage and restoreswap: the store rewrite's record, compaction and copy, the engine closed and reopened around the in-process KindRewrite swap (its intent staged, then the shared swap steps), and phase 4's deletion of the set-aside (05-storage §5S.3.13 \"M8: the rewrite\"; 05-backup §5B.3.4)", Labels: append(storage.RewriteLabels(), restoreswap.LabelRewriteStage, restoreswap.LabelRewriteDelete)},
 		{Phase: "P4b (KindCheckpoint restore boot)", Writer: "the kernel: journal failed when the restored checkpoint's migrations fail (DATA7-12)", Labels: []string{
 			"swap.journal.failed",
