@@ -4,11 +4,12 @@
 package server
 
 import (
+	"time"
+
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
-	"time"
 )
 
 // Store slices for the metadata ops and the small pools around them. Each was

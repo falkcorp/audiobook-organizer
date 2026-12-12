@@ -10,13 +10,14 @@ package metabatch
 
 import (
 	"context"
-	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // importRootsTTL bounds how stale a cached import-root list may get over a

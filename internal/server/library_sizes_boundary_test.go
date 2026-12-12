@@ -4,11 +4,12 @@
 package server
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 )
 
 // expireLibrarySizeCache forces the next calculateLibrarySizes call to walk

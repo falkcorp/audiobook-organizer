@@ -4,9 +4,10 @@
 package store
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"sort"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 )
 
 // These tests pin the separator-boundary rule for every "is this book under

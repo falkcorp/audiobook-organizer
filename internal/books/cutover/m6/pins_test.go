@@ -6,7 +6,6 @@ package m6
 import (
 	"encoding"
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"maps"
 	"math"
 	"reflect"
@@ -18,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/whisper"
+	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"

@@ -6,10 +6,6 @@ package scanner
 import (
 	"context"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,6 +13,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
 // UnfinishedDownloadsFunc reports where the content of every torrent still

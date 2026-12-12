@@ -5,11 +5,11 @@ package store
 
 import (
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"log/slog"
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )

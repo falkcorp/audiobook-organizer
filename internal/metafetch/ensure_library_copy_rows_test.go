@@ -5,12 +5,12 @@ package metafetch
 
 import (
 	"errors"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"

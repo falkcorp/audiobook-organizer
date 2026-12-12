@@ -6,15 +6,16 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
+	"sync"
+	"time"
+
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
-	"path/filepath"
-	"sync"
-	"time"
 )
 
 // importPathCacheTTL controls how long cachedImportPaths reuses a previously
