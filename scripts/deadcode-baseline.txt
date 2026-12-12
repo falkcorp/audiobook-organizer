@@ -1680,6 +1680,7 @@ internal/itunes.writePlist
 internal/itunes.xmlEscape
 internal/itunes/service.calculatePercent
 internal/itunes/service.remapWindowsPath
+internal/libroot.Install
 internal/maintenance.ProgressAdapter.Increment
 internal/maintenance.ProgressAdapter.Log
 internal/maintenance.ProgressAdapter.SeedProgress
