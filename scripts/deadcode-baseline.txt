@@ -608,6 +608,7 @@ core/internal/updaterhttp.unavailable
 core/kernel.CutoverPreflight
 core/kernel.DerivedLabels
 core/kernel.ExitCode
+core/kernel.IntegrationLegacyRoutes.options
 core/kernel.Kernel.applyLogSettings
 core/kernel.Kernel.bootLogSettings
 core/kernel.Kernel.watchLogConfig
@@ -714,6 +715,11 @@ core/kernel.kernelOutbox.writer
 core/kernel.kernelRealtime.closeOnShutdown
 core/kernel.kernelRealtime.run
 core/kernel.kernelRealtime.subscriptions
+core/kernel.lateImporters.bindIntegrations
+core/kernel.lateStager.StartIn
+core/kernel.lateStager.WriteRuns
+core/kernel.lateStager.bind
+core/kernel.lateStager.get
 core/kernel.lazyCatalog.All
 core/kernel.lazyCatalog.Lookup
 core/kernel.libraryHandles
