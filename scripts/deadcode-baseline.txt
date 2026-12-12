@@ -1478,6 +1478,7 @@ internal/books/searchindex/searchindextest.toFloat
 internal/books/searchindex/searchindextest.writer.Put
 internal/books/store.BookRelocatedTopicSpec
 internal/books/store.CatalogKeyPrefixes
+internal/books/store.GatedDB.SetIndexStager
 internal/books/store.GetCachedMetadataFetch
 internal/books/store.GetGlobalStore
 internal/books/store.JoinCreditNamesABS
