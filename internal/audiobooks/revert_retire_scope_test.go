@@ -7,12 +7,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"runtime/pprof"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

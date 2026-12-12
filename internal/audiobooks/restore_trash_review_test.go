@@ -6,9 +6,10 @@ package audiobooks
 import (
 	"context"
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/stretchr/testify/require"
 

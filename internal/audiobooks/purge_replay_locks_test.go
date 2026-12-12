@@ -6,12 +6,13 @@ package audiobooks
 import (
 	"context"
 	"errors"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

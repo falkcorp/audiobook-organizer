@@ -37,6 +37,12 @@ func TestStampOfASpecWithoutAnalyzersIsUnchanged(t *testing.T) {
 	if mappingStamp(analysed) == mappingStamp(s) {
 		t.Fatal("an analyzer declaration did not move the mapping fingerprint")
 	}
+	notInAll := s
+	notInAll.Fields = append([]index.Field(nil), s.Fields...)
+	notInAll.Fields[0].NotInAll = true
+	if mappingStamp(notInAll) == mappingStamp(s) {
+		t.Fatal("NotInAll did not move the mapping fingerprint")
+	}
 	edited := analysed
 	edited.Analyzers = []index.Analyzer{{Name: "casefile", Tokenizer: index.TokenizeWholeValue, TokenFilters: []index.TokenFilter{index.FilterLowercase}}}
 	if mappingStamp(edited) == mappingStamp(analysed) {

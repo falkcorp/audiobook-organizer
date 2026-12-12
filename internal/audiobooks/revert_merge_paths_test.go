@@ -4,8 +4,9 @@
 package audiobooks
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	ulid "github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/require"

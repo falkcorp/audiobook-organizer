@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/rapidgen"
@@ -30,7 +31,7 @@ import (
 )
 
 // openPropFixture creates a PebbleStore + BleveIndex once, closed in t.Cleanup.
-func openPropFixture(t *testing.T) (*database.PebbleStore, *search.BleveIndex) {
+func openPropFixture(t *testing.T) (*database.PebbleStore, *searchindextest.Index) {
 	t.Helper()
 	store, err := database.NewPebbleStore(filepath.Join(t.TempDir(), "db"))
 	if err != nil {
@@ -38,15 +39,8 @@ func openPropFixture(t *testing.T) (*database.PebbleStore, *search.BleveIndex) {
 	}
 	t.Cleanup(func() { store.Close() })
 
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	if err != nil {
-		t.Fatalf("bleve open: %v", err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
+	idx := searchindextest.NewIndex(t)
 	// Fixture indexes every book itself, so it is complete by construction.
-	if err := idx.MarkRebuilt(); err != nil {
-		t.Fatalf("MarkRebuilt: %v", err)
-	}
 
 	return store, idx
 }
@@ -54,7 +48,7 @@ func openPropFixture(t *testing.T) (*database.PebbleStore, *search.BleveIndex) {
 // seedBooks adds n random books under "common-author" and returns their IDs.
 // Uses batch indexing so all n documents hit Bleve in a single commit.
 // Safe to call repeatedly on the same store+index.
-func seedBooks(rt *rapid.T, store *database.PebbleStore, idx *search.BleveIndex, n int) []string {
+func seedBooks(rt *rapid.T, store *database.PebbleStore, idx *searchindextest.Index, n int) []string {
 	ids := make([]string, 0, n)
 	docs := make([]search.BookDocument, 0, n)
 	for range n {
@@ -96,7 +90,7 @@ func TestProp_LimitIsRespected(t *testing.T) {
 
 		seedBooks(rt, store, idx, n)
 
-		got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "author:common-author", "", limit, "_local")
+		got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:common-author", "", limit, "_local")
 		if err != nil {
 			rt.Fatalf("evaluate: %v", err)
 		}
@@ -119,7 +113,7 @@ func TestProp_EmptyQueryErrors(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		ws := rapid.StringMatching(`[ \t\n\r]{0,16}`).Draw(rt, "whitespace")
 
-		got, err := EvaluateSmartPlaylist(context.Background(), store, idx, ws, "", 0, "_local")
+		got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, ws, "", 0, "_local")
 		if err == nil {
 			rt.Fatalf("empty query %q should error, got %v", ws, got)
 		}
@@ -143,11 +137,11 @@ func TestProp_DeterministicEvaluation(t *testing.T) {
 
 		seedBooks(rt, store, idx, n)
 
-		first, err := EvaluateSmartPlaylist(context.Background(), store, idx, "author:common-author", "", limit, "_local")
+		first, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:common-author", "", limit, "_local")
 		if err != nil {
 			rt.Fatalf("first evaluate: %v", err)
 		}
-		second, err := EvaluateSmartPlaylist(context.Background(), store, idx, "author:common-author", "", limit, "_local")
+		second, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:common-author", "", limit, "_local")
 		if err != nil {
 			rt.Fatalf("second evaluate: %v", err)
 		}
@@ -180,11 +174,11 @@ func TestProp_SortIsStable(t *testing.T) {
 
 		seedBooks(rt, store, idx, n)
 
-		first, err := EvaluateSmartPlaylist(context.Background(), store, idx, "author:common-author", sortJSON, 0, "_local")
+		first, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:common-author", sortJSON, 0, "_local")
 		if err != nil {
 			rt.Fatalf("first evaluate: %v", err)
 		}
-		second, err := EvaluateSmartPlaylist(context.Background(), store, idx, "author:common-author", sortJSON, 0, "_local")
+		second, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:common-author", sortJSON, 0, "_local")
 		if err != nil {
 			rt.Fatalf("second evaluate: %v", err)
 		}
@@ -234,7 +228,7 @@ func TestProp_PerUserFilterIsolation(t *testing.T) {
 		}
 
 		aliceGot, err := EvaluateSmartPlaylist(
-			context.Background(), store, idx, "author:common-author read_status:finished", "", 0, aliceID)
+			context.Background(), store, idx.Searcher, "author:common-author read_status:finished", "", 0, aliceID)
 		if err != nil {
 			rt.Fatalf("evaluate alice: %v", err)
 		}
@@ -244,7 +238,7 @@ func TestProp_PerUserFilterIsolation(t *testing.T) {
 		}
 
 		bobGot, err := EvaluateSmartPlaylist(
-			context.Background(), store, idx, "author:common-author read_status:finished", "", 0, bobID)
+			context.Background(), store, idx.Searcher, "author:common-author read_status:finished", "", 0, bobID)
 		if err != nil {
 			rt.Fatalf("evaluate bob: %v", err)
 		}

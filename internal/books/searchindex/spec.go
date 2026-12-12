@@ -13,6 +13,8 @@
 package searchindex
 
 import (
+	"fmt"
+	"hash/fnv"
 	"slices"
 
 	"github.com/falkcorp/mediacore/storage/index"
@@ -26,8 +28,8 @@ const (
 	Name = "books"
 	// MappingVersion changes when this field set or an analyzer changes (the
 	// engine drops and rebuilds on a change). "4" was HEAD's
-	// bookMappingVersion; "5" adds FieldBookID and the facet fields' doc
-	// values. The first R2 boot builds the index with no earlier one to compare
+	// bookMappingVersion; "5" adds FieldBookID, FieldIDBucket and the facet
+	// fields' doc values. The first R2 boot builds the index with no earlier one to compare
 	// against, so the value is only a baseline.
 	MappingVersion = "5"
 )
@@ -64,7 +66,25 @@ const (
 	// a set of books (HEAD's DocIDQuery; Convert) and the whole match set can
 	// be walked in ID ranges past the engine's result window (Searcher.AllIDs).
 	FieldBookID = "book_id"
+	// FieldIDBucket is IDBucket of the book's ID: an exact term that splits
+	// the library into IDBuckets near-equal parts, so a match set past the
+	// engine's result window is read bucket group by bucket group
+	// (Searcher.AllIDs) with no search expanding past the term cap.
+	FieldIDBucket = "id_bucket"
 )
+
+// IDBuckets is how many ID buckets there are: 4096 keeps a bucket under the
+// result window for libraries far past any real one (tens of millions of
+// books), and is one facet request.
+const IDBuckets = 4096
+
+// IDBucket is the bucket of a book ID: FNV-1a of the ID, mod IDBuckets, as
+// three hex digits.
+func IDBucket(id string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(id))
+	return fmt.Sprintf("%03x", h.Sum32()%IDBuckets)
+}
 
 // FacetFields are the fields HEAD's FacetCounts counts (genre, language and
 // tags), declared with Facet so the engine keeps their doc values.
@@ -134,7 +154,11 @@ func Fields() []index.Field {
 	}
 	// The ID is one whole term, lowercased (Term and Prefix fold case, core
 	// ruling 4), never split into words.
-	fs = append(fs, index.Field{Name: FieldBookID, Kind: index.Keyword, Analyzer: index.AnalyzerKeywordLowercase})
+	// Neither machine field is in the free-text composite (NotInAll), so an
+	// unfielded search never finds a book by its ID or its bucket, as HEAD's
+	// index (which held the ID only as the document's key) never did.
+	fs = append(fs, index.Field{Name: FieldBookID, Kind: index.Keyword, Analyzer: index.AnalyzerKeywordLowercase, NotInAll: true},
+		index.Field{Name: FieldIDBucket, Kind: index.Keyword, Analyzer: index.AnalyzerKeyword, Facet: true, NotInAll: true})
 	for _, n := range []string{
 		FieldYear, FieldSeriesNumber, FieldDuration, FieldBitrate,
 		FieldSampleRate, FieldChannels, FieldBitDepth, FieldFileSize,

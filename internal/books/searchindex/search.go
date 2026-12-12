@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/blevesearch/bleve/v2/search/query"
 	"github.com/falkcorp/mediacore/storage/index"
@@ -60,23 +62,22 @@ func (s *Searcher) State() index.State {
 // their substring fallback instead, as HEAD did while its index rebuilt.
 func (s *Searcher) Searchable() bool { return s.State() == index.Ready }
 
-// scopePageSize is the page size of a scope filtered outside the query.
-const scopePageSize = 1000
-
 // IDs runs q, a bleve tree as HEAD builds it, and returns one page of matching
 // book IDs, best score first, and the total match count.
 //
 // A DocIDQuery that is the whole query or a top-level conjunct is HEAD's scope
-// (a restrict list, the tag scope). A scope of up to maxIDTerms IDs is a term
+// (a restrict list, the tag scope). A scope of up to maxScopeTerms IDs is a term
 // set in the query; a larger one is applied to the hits instead, walking every
-// match of the rest of the query in score order, so the page and the total
-// are exact either way.
+// match of the rest of the query, so the page and the total are exact either
+// way. A page that ends past the engine's result window is cut from every
+// match, walked (walk): in score order while the matches fit the window, in
+// no particular order past it.
 func (s *Searcher) IDs(ctx context.Context, q query.Query, from, size int) ([]string, uint64, error) {
 	if s == nil {
 		return nil, 0, ErrNoIndex
 	}
 	scope, rest := splitScope(q)
-	if scope == nil || len(scope) <= maxIDTerms {
+	if scope == nil || len(scope) <= maxScopeTerms {
 		iq, err := s.compile(rest)
 		if err != nil {
 			return nil, 0, err
@@ -88,11 +89,24 @@ func (s *Searcher) IDs(ctx context.Context, q query.Query, from, size int) ([]st
 			}
 			iq = index.And(iq, ids)
 		}
-		res, err := s.idx.Search(ctx, iq, index.Page{From: from, Size: size})
-		if err != nil {
+		if from < 0 || size < 0 {
+			return nil, 0, fmt.Errorf("%w: page [from %d, size %d]", index.ErrInvalidQuery, from, size)
+		}
+		if from+size <= windowSize {
+			res, err := s.idx.Search(ctx, iq, index.Page{From: from, Size: size})
+			if err != nil {
+				return nil, 0, err
+			}
+			return hitIDs(res.Hits), res.Total, nil
+		}
+		// A page that ends past the engine's result window (the post-filter
+		// over-fetch, a result cache build asking for the whole set): every
+		// match, walked, then the page.
+		var all []string
+		if err := s.walk(ctx, iq, func(ids []string) { all = append(all, ids...) }); err != nil {
 			return nil, 0, err
 		}
-		return hitIDs(res.Hits), res.Total, nil
+		return page(all, from, size), uint64(len(all)), nil
 	}
 	iq, err := s.compile(rest)
 	if err != nil {
@@ -113,28 +127,35 @@ func (s *Searcher) IDs(ctx context.Context, q query.Query, from, size int) ([]st
 	if err != nil {
 		return nil, 0, err
 	}
-	total := uint64(len(kept))
-	if from >= len(kept) {
-		return []string{}, total, nil
-	}
-	kept = kept[from:]
-	if size > 0 && size < len(kept) {
-		kept = kept[:size]
-	}
-	return kept, total, nil
+	return page(kept, from, size), uint64(len(kept)), nil
 }
 
-// AllIDs returns every book matching q. While the match set fits the engine's
-// result window it is read in one search, in score order, as HEAD read it.
-// Past the window, the set is walked in book-ID ranges (FieldBookID prefixes,
-// each small enough for one page) and comes back ordered by ID: every match,
-// never a truncated list. Callers that need an order sort the result.
+// page is ids[from:from+size], clamped; size 0 is the rest. Never nil.
+func page(ids []string, from, size int) []string {
+	if from >= len(ids) {
+		return []string{}
+	}
+	ids = ids[from:]
+	if size > 0 && size < len(ids) {
+		ids = ids[:size]
+	}
+	if ids == nil {
+		return []string{}
+	}
+	return ids
+}
+
+// AllIDs returns every book matching q, never a truncated list, and never nil
+// on success. While the match set fits the engine's result window it is read
+// in one search, in score order, as HEAD read it. Past the window, the set is
+// walked in ID buckets (walk) and comes back in no particular order: callers
+// that need an order sort the result.
 func (s *Searcher) AllIDs(ctx context.Context, q query.Query) ([]string, error) {
 	if s == nil {
 		return nil, ErrNoIndex
 	}
 	scope, rest := splitScope(q)
-	if scope != nil && len(scope) > maxIDTerms {
+	if scope != nil && len(scope) > maxScopeTerms {
 		ids, _, err := s.IDs(ctx, q, 0, 0)
 		if err != nil {
 			return nil, err
@@ -152,9 +173,11 @@ func (s *Searcher) AllIDs(ctx context.Context, q query.Query) ([]string, error) 
 		}
 		iq = index.And(iq, ids)
 	}
-	var out []string
-	err = s.walk(ctx, iq, func(ids []string) { out = append(out, ids...) })
-	return out, err
+	out := []string{}
+	if err := s.walk(ctx, iq, func(ids []string) { out = append(out, ids...) }); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Count is the number of documents in the index (HEAD's DocCount).
@@ -261,20 +284,32 @@ func intersect(a, b []string) []string {
 	return out
 }
 
+// maxScopeTerms is the most scope IDs IDs and AllIDs put in the query as
+// terms. It is half of maxIDTerms: a scope has an exact alternative (filtering
+// the walked matches), so it leaves the rest of the query most of the engine's
+// node budget instead of risking a query refused as too large.
+const maxScopeTerms = maxIDTerms / 2
+
 // windowSize is the most hits one search returns (the engine's result window).
 const windowSize = 10000
 
-// errIDRanges is a match set the ID ranges could not cover: an ID with a
-// character outside idAlphabet.
-var errIDRanges = errors.New("searchindex: the book IDs matching the search could not be walked in ranges")
+// errIDRanges is a match set the ID buckets could not cover: a bucket past
+// the result window on its own (a library of tens of millions of books), or
+// documents without a bucket (an index built before FieldIDBucket, which the
+// mapping version rebuilds).
+var errIDRanges = errors.New("searchindex: the book IDs matching the search could not be walked in buckets")
 
-// idAlphabet is the characters a lowercased book ID is made of (ULIDs and
-// UUIDs, and HEAD's older numeric and dashed IDs).
-const idAlphabet = "0123456789abcdefghijklmnopqrstuvwxyz-_"
+// maxBucketGroup bounds the buckets one search of a walk ORs together, well
+// inside the engine's query-node cap with the caller's query beside it.
+const maxBucketGroup = 256
 
-// walk hands every match of q to emit. A match set that fits one page is one
-// search in score order; a larger one is split by FieldBookID prefix until
-// each range fits, and each range is read by ID.
+// walk hands every match of q to emit. A match set that fits the engine's
+// result window is one search, in score order. A larger one is read in
+// ID buckets (FieldIDBucket): one facet count of q's matches per bucket, then
+// buckets packed greedily into groups of at most a window's matches, one
+// search per group. Every term in the walk is an exact bucket Term, so no
+// search expands past the engine's term cap however large the library, and a
+// walk of n matches takes about n/windowSize searches.
 func (s *Searcher) walk(ctx context.Context, q index.Query, emit func(ids []string)) error {
 	n, err := s.idx.Count(ctx, q)
 	if err != nil {
@@ -291,46 +326,50 @@ func (s *Searcher) walk(ctx context.Context, q index.Query, emit func(ids []stri
 		emit(hitIDs(res.Hits))
 		return nil
 	}
-	return s.walkPrefix(ctx, q, "", n, emit)
-}
-
-// walkPrefix emits the matches of q whose ID starts with prefix; n is their
-// count.
-func (s *Searcher) walkPrefix(ctx context.Context, q index.Query, prefix string, n uint64, emit func(ids []string)) error {
-	if n <= windowSize {
-		rq := q
-		if prefix != "" {
-			rq = index.And(q, index.Prefix(FieldBookID, prefix))
-		}
-		for from := 0; from < int(n); from += scopePageSize {
-			res, err := s.idx.Search(ctx, rq, index.Page{From: from, Size: min(scopePageSize, int(n)-from), SortBy: []string{"_id"}})
-			if err != nil {
-				return err
-			}
-			emit(hitIDs(res.Hits))
-		}
-		return nil
+	facets, err := s.idx.Facets(ctx, q, []string{FieldIDBucket}, IDBuckets)
+	if err != nil {
+		return err
 	}
-	var covered uint64
-	for _, c := range idAlphabet {
-		if err := ctx.Err(); err != nil {
-			return err
+	buckets := facets[FieldIDBucket]
+	slices.SortFunc(buckets, func(a, b index.FacetValue) int { return strings.Compare(a.Term, b.Term) })
+	var (
+		group   []index.Query
+		inGroup int
+		covered uint64
+	)
+	flush := func() error {
+		if len(group) == 0 {
+			return nil
 		}
-		p := prefix + string(c)
-		m, err := s.idx.Count(ctx, index.And(q, index.Prefix(FieldBookID, p)))
+		res, err := s.idx.Search(ctx, index.And(q, index.Or(group...)), index.Page{Size: inGroup})
 		if err != nil {
 			return err
 		}
-		if m == 0 {
-			continue
-		}
-		covered += m
-		if err := s.walkPrefix(ctx, q, p, m, emit); err != nil {
+		emit(hitIDs(res.Hits))
+		group, inGroup = group[:0], 0
+		return nil
+	}
+	for _, b := range buckets {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if b.Count > windowSize {
+			return fmt.Errorf("%w: bucket %s holds %d matches", errIDRanges, b.Term, b.Count)
+		}
+		if inGroup+b.Count > windowSize || len(group) == maxBucketGroup {
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+		group = append(group, index.Term(FieldIDBucket, b.Term))
+		inGroup += b.Count
+		covered += uint64(b.Count)
+	}
+	if err := flush(); err != nil {
+		return err
 	}
 	if covered != n {
-		return fmt.Errorf("%w: %d of %d under %q", errIDRanges, covered, n, prefix)
+		return fmt.Errorf("%w: the buckets hold %d of %d matches", errIDRanges, covered, n)
 	}
 	return nil
 }
