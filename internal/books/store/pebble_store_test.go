@@ -758,54 +758,6 @@ func TestPebbleCountPrimaryBooksTTLCache(t *testing.T) {
 	}
 }
 
-// TestPebbleImportPaths tests import path management
-func TestPebbleImportPaths(t *testing.T) {
-	// Arrange
-	store, cleanup := setupPebbleTestDB(t)
-	defer cleanup()
-
-	// Act - Create import path
-	folder, err := store.CreateImportPath("/media/audiobooks", "Main Library")
-	if err != nil {
-		t.Fatalf("Failed to create import path: %v", err)
-	}
-
-	// Assert
-	if folder.ID == 0 {
-		t.Error("Expected non-zero import path ID")
-	}
-
-	// Get import path by ID
-	retrievedFolder, err := store.GetImportPathByID(folder.ID)
-	if err != nil {
-		t.Fatalf("Failed to get import path: %v", err)
-	}
-
-	if retrievedFolder.Path != "/media/audiobooks" {
-		t.Errorf("Expected path '/media/audiobooks', got '%s'", retrievedFolder.Path)
-	}
-
-	// Get import path by path
-	folderByPath, err := store.GetImportPathByPath("/media/audiobooks")
-	if err != nil {
-		t.Fatalf("Failed to get import path by path: %v", err)
-	}
-
-	if folderByPath.ID != folder.ID {
-		t.Error("Expected same folder ID when retrieved by path")
-	}
-
-	// List all import paths
-	folders, err := store.GetAllImportPaths()
-	if err != nil {
-		t.Fatalf("Failed to get all import paths: %v", err)
-	}
-
-	if len(folders) != 1 {
-		t.Errorf("Expected 1 import path, got %d", len(folders))
-	}
-}
-
 func TestPebbleFormatVersion(t *testing.T) {
 	store, cleanup := setupPebbleTestDB(t)
 	defer cleanup()

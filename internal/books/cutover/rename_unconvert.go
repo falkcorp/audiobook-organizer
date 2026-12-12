@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -398,73 +397,3 @@ func UnfoldOIDC(entries json.RawMessage) (map[string]json.RawMessage, error) {
 // booksLibraryRootID is the entry M6 makes of root_dir (05-library 5L.10;
 // m6.BooksLibraryRoot, which this package cannot import).
 const booksLibraryRootID = "books-library"
-
-// headDerivedRoot reports whether id is a root M6 makes from HEAD's blob:
-// books-library or import-<n> (m6.RootID's output, n canonical decimal). Only
-// those hold HEAD's path_aliases.
-func headDerivedRoot(id string) bool {
-	if id == booksLibraryRootID {
-		return true
-	}
-	rest, ok := strings.CutPrefix(id, "import-")
-	if !ok {
-		return false
-	}
-	n, err := strconv.Atoi(rest)
-	return err == nil && n >= 0 && strconv.Itoa(n) == rest
-}
-
-// UnfoldRoots is the inverse of the roots entries M6 stages: root_dir (the
-// books-library entry's path, "" when there is none) and HEAD's path_aliases
-// (a JSON list of {root, windows, unc, smb_url}). M6 attaches each HEAD alias
-// to the root whose path is the alias's root, so the aliases come back from
-// the entries of books-library and import-<n> (the roots HEAD's blob made),
-// grouped by root in list order, each with the root's own path as its root. A
-// root created after the cutover has no home in path_aliases.
-//
-// Lost on the way in, so not recoverable: an alias's own spelling of its root
-// (a trailing slash comes back as the root's path), the order of aliases
-// across roots, and an alias that matched no root (M6 quarantines it).
-func UnfoldRoots(entries json.RawMessage) (rootDir string, aliases json.RawMessage, err error) {
-	bad := func(what string) error { return fmt.Errorf("%w: library roots: %s", ErrConvertInput, what) }
-	var raw []json.RawMessage
-	if err := json.Unmarshal(entries, &raw); err != nil {
-		return "", nil, bad("want a list of root entries")
-	}
-	type alias struct {
-		Root    string `json:"root"`
-		Windows string `json:"windows"`
-		UNC     string `json:"unc"`
-		SMBURL  string `json:"smb_url"`
-	}
-	out := []alias{}
-	seen := false
-	for _, r := range raw {
-		var e struct {
-			ID      string `json:"id"`
-			Path    string `json:"path"`
-			Aliases []struct {
-				Windows string `json:"windows"`
-				UNC     string `json:"unc"`
-				SMBURL  string `json:"smb_url"`
-			} `json:"aliases"`
-		}
-		if err := json.Unmarshal(r, &e); err != nil {
-			return "", nil, bad("want a root entry object")
-		}
-		if e.ID == booksLibraryRootID {
-			if seen {
-				return "", nil, bad("the books-library root is listed twice")
-			}
-			seen = true
-			rootDir = e.Path
-		}
-		if !headDerivedRoot(e.ID) {
-			continue
-		}
-		for _, a := range e.Aliases {
-			out = append(out, alias{Root: e.Path, Windows: a.Windows, UNC: a.UNC, SMBURL: a.SMBURL})
-		}
-	}
-	return rootDir, mustJSON(out), nil
-}

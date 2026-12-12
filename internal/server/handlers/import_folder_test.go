@@ -18,9 +18,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -158,7 +158,7 @@ func TestImportFolderHandler_ErrorStatuses(t *testing.T) {
 		err  error
 		want int
 	}{
-		{"outside the allowed directories", fileops.ErrPathNotAllowed, http.StatusForbidden},
+		{"outside the allowed directories", roots.ErrPathNotAllowed, http.StatusForbidden},
 		{"no such folder", fmt.Errorf("folder not found or inaccessible: %w", fs.ErrNotExist), http.StatusNotFound},
 		{"not a directory", importer.ErrFolderNotDirectory, http.StatusBadRequest},
 		{"no audio", importer.ErrFolderNoAudio, http.StatusBadRequest},
@@ -167,7 +167,7 @@ func TestImportFolderHandler_ErrorStatuses(t *testing.T) {
 		{"unreadable audio", &importer.FolderUnreadableError{Files: []string{"02.mp3"}, Count: 1}, http.StatusBadRequest},
 		{"still downloading", &importer.FolderHeldError{Reason: scanner.FolderHoldPartialDownload, Paths: []string{"/downloads/x"}, Count: 1}, http.StatusConflict},
 		{"audio link that does not resolve", fmt.Errorf("%w: 02.mp3", importer.ErrFolderBadLink), http.StatusBadRequest},
-		{"link out of the allowed directories", fmt.Errorf("%w: 02.mp3 is a link that resolves outside the allowed directories", fileops.ErrPathNotAllowed), http.StatusForbidden},
+		{"link out of the allowed directories", fmt.Errorf("%w: 02.mp3 is a link that resolves outside the allowed directories", roots.ErrPathNotAllowed), http.StatusForbidden},
 		{"already imported", &importer.FolderAlreadyImportedError{
 			Owners: []importer.FolderOwner{{BookID: "01JOWNER", State: "live"}}, Files: 3}, http.StatusConflict},
 		{"book_file lookup not ready", fmt.Errorf("lookup: %w", database.ErrOwnershipLookupIncomplete), http.StatusServiceUnavailable},

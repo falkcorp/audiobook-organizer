@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
@@ -64,7 +65,9 @@ func stageFixture(t *testing.T) (dir, path string) {
 // the struct handed to CreateBookFile. Before 2026-10-10 neither method was
 // wired, so the version link versions.CreateIngestVersion writes could never be
 // observed here -- one reason every import orphaning its version went unseen.
-func importStore(dir string, rows *[]*database.BookFile) *database.MockStore {
+func importStore(t testing.TB, dir string, rows *[]*database.BookFile) *database.MockStore {
+	t.Helper()
+	roots.SeedForTest(t, roots.ImportRoot{ID: 1, Path: dir, Name: "staging", Enabled: true})
 	return &database.MockStore{
 		GetBookFilesFunc: func(bookID string) ([]database.BookFile, error) {
 			var out []database.BookFile
@@ -83,9 +86,6 @@ func importStore(dir string, rows *[]*database.BookFile) *database.MockStore {
 				}
 			}
 			return fmt.Errorf("book file %s not found", id)
-		},
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{{ID: 1, Path: dir, Name: "staging", Enabled: true}}, nil
 		},
 		CreateBookFunc: func(b *database.Book) (*database.Book, error) {
 			out := *b
@@ -124,7 +124,7 @@ func TestImportFile_CreatesABookFileRow(t *testing.T) {
 	dir, path := stageFixture(t)
 
 	var rows []*database.BookFile
-	is := NewImportService(importStore(dir, &rows))
+	is := NewImportService(importStore(t, dir, &rows))
 
 	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path})
 	if err != nil {
@@ -172,7 +172,7 @@ func TestImportFile_BookFileSizeTracksTheRealFile(t *testing.T) {
 	}
 
 	var rows []*database.BookFile
-	is := NewImportService(importStore(dir, &rows))
+	is := NewImportService(importStore(t, dir, &rows))
 
 	if _, err := is.ImportFile(&ImportFileRequest{FilePath: path}); err != nil {
 		t.Fatalf("import original: %v", err)
@@ -196,7 +196,7 @@ func TestImportFile_BookFileFailureDoesNotFailTheImport(t *testing.T) {
 	withSupportedExt(t)
 	dir, path := stageFixture(t)
 
-	store := importStore(dir, &[]*database.BookFile{})
+	store := importStore(t, dir, &[]*database.BookFile{})
 	store.CreateBookFileFunc = func(_ *database.BookFile) error {
 		return os.ErrPermission
 	}

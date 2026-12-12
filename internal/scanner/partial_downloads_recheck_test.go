@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 	"github.com/stretchr/testify/assert"
@@ -48,8 +49,7 @@ func newScheduledScanLayout(t *testing.T) scheduledScanLayout {
 	require.NoError(t, os.MkdirAll(torrent, 0o755))
 	file := writeReadableSegments(t, torrent, "Batman Year One.mp3")[0]
 	ageAll(t, root) // the quiet window is not what these tests are about
-	_, err := store.CreateImportPath(root, "downloads")
-	require.NoError(t, err)
+	roots.AddImportRootForTest(t, root, "downloads")
 	return scheduledScanLayout{store: store, root: root, torrent: torrent, file: file}
 }
 

@@ -4,6 +4,7 @@
 package batch
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -21,9 +22,9 @@ import (
 // elects it rather than holding.
 func TestExecuteOperations_HardDeleteOfPrimaryHandsFlagOn(t *testing.T) {
 	f := vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 
 	// The primary owns no file row (a hard delete refuses a book that does).
 	primary := f.Book(t, vptest.Spec{ID: "primary", Group: "g", Primary: "true", NoFile: true})
@@ -43,9 +44,9 @@ func TestExecuteOperations_HardDeleteOfPrimaryHandsFlagOn(t *testing.T) {
 // incumbent: the hand-off keeps a healthy incumbent.
 func TestExecuteOperations_HardDeleteOfNonPrimaryKeepsTheIncumbent(t *testing.T) {
 	f := vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 
 	inc := f.Book(t, vptest.Spec{ID: "inc", Group: "g", Primary: "true"})
 	extra := f.Book(t, vptest.Spec{ID: "extra", Group: "g", Primary: "false", NoFile: true})
@@ -63,9 +64,9 @@ func TestExecuteOperations_HardDeleteOfNonPrimaryKeepsTheIncumbent(t *testing.T)
 // action alike. The handler re-checks the lengths, but this is the contract.
 func TestExecuteOperations_OneResultPerOperationInOrder(t *testing.T) {
 	f := vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 
 	gone := f.Book(t, vptest.Spec{ID: "bane", Group: "g", Primary: "true", NoFile: true})
 	kept := f.Book(t, vptest.Spec{ID: "two-face", Group: "g", Primary: "false"})

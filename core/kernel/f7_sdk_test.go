@@ -260,6 +260,60 @@ func TestLateImporters_LookupIsScopedToTheModule(t *testing.T) {
 	}
 }
 
+// Lookup applies the stored layer as P4d's Attach will: a stored row wins on a
+// key no operator layer locks and on a FailClosed key, an operator lock wins
+// otherwise, a secret key is left alone, and a failing read is an error, never
+// the layered store's default passed off as the effective value.
+func TestLateImporters_LookupAppliesTheStoredLayer(t *testing.T) {
+	l := &lateImporters{}
+	imp := l.valuesFor("gcpd")
+	states := map[config.Path]config.KeyState{
+		"modules.gcpd.free":       {Effective: json.RawMessage("true"), Source: config.SourceDefault},
+		"modules.gcpd.locked":     {Effective: json.RawMessage("true"), Source: config.SourceEnv, LockedBy: "env GCPD_LOCKED"},
+		"modules.gcpd.failclosed": {Effective: json.RawMessage("true"), Source: config.SourceEnv, LockedBy: "env GCPD_FC", FailClosed: true},
+		"modules.gcpd.secret":     {Secret: &secrets.Meta{}},
+		"modules.gcpd.unstored":   {Effective: json.RawMessage("true"), Source: config.SourceDefault},
+		"modules.gcpd.broken":     {Effective: json.RawMessage("true"), Source: config.SourceDefault},
+	}
+	l.bindLookup(func(p config.Path) (config.KeyState, bool) {
+		ks, ok := states[p]
+		ks.Path = p
+		return ks, ok
+	})
+	reads := 0
+	l.bindStored(func(_ context.Context, p config.Path) (json.RawMessage, bool, error) {
+		reads++
+		switch p {
+		case "modules.gcpd.broken":
+			return nil, false, errors.New("disk on fire")
+		case "modules.gcpd.unstored":
+			return nil, false, nil
+		}
+		return json.RawMessage("false"), true, nil
+	})
+	for p, want := range map[config.Path]string{
+		"modules.gcpd.free":       "false",
+		"modules.gcpd.locked":     "true",
+		"modules.gcpd.failclosed": "false",
+		"modules.gcpd.unstored":   "true",
+	} {
+		ks, ok, err := imp.Lookup(p)
+		if err != nil || !ok || string(ks.Effective) != want {
+			t.Errorf("Lookup(%s) = %s, %v, %v; want %s", p, ks.Effective, ok, err, want)
+		}
+		if want == "false" && ks.Source != config.SourceOverride {
+			t.Errorf("Lookup(%s).Source = %v, want the override layer", p, ks.Source)
+		}
+	}
+	before := reads
+	if ks, ok, err := imp.Lookup("modules.gcpd.secret"); err != nil || !ok || ks.Effective != nil || reads != before {
+		t.Errorf("a secret key: %+v, %v, %v (stored reads %d)", ks, ok, err, reads-before)
+	}
+	if _, _, err := imp.Lookup("modules.gcpd.broken"); err == nil || !strings.Contains(err.Error(), "disk on fire") {
+		t.Errorf("a failing stored read = %v, want its error", err)
+	}
+}
+
 // A real boot binds PassthroughValues, SecretNames, SecretValue and Lookup at
 // P4b with the config and secrets stores, as it binds OperatorSet.
 func TestMigrateStorage_BindsTheF7Reads(t *testing.T) {

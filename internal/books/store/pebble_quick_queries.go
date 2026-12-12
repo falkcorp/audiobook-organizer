@@ -5,6 +5,7 @@ package store
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"log/slog"
 	"time"
 
@@ -172,9 +173,9 @@ func (p *PebbleStore) computeQuickQueryCount(id string) (int, error) {
 	start := time.Now()
 
 	// Load import paths once for in_import_path query.
-	var importPaths []ImportPath
+	var importPaths []roots.ImportRoot
 	if id == "in_import_path" {
-		importPaths, _ = p.GetAllImportPaths()
+		importPaths = importRoots()
 	}
 
 	count := 0
@@ -289,9 +290,9 @@ func (p *PebbleStore) GetAllBookIDsForQuickQuery(id string) ([]string, error) {
 	}
 
 	// Load import paths once for in_import_path query.
-	var importPaths []ImportPath
+	var importPaths []roots.ImportRoot
 	if id == "in_import_path" {
-		importPaths, _ = p.GetAllImportPaths()
+		importPaths = importRoots()
 	}
 
 	var ids []string

@@ -107,6 +107,8 @@ class CoverageTest(unittest.TestCase):
         self.assertIn(w.STAGE1_REL, manifest["stores"])
         gaps = {g["family"] for g in manifest["not_writable_by_r0_api"]}
         self.assertIn("oauthid:", gaps)
+        # The stage-1 rows a cutover step quarantines by its own rule (F7-09 M6).
+        self.assertEqual(manifest["stage1_quarantines"], [dict(q) for q in w.STAGE1_QUARANTINES])
 
 
 class DryRunTest(unittest.TestCase):

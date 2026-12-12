@@ -4,10 +4,10 @@
 package scanner
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
 )
 
@@ -45,7 +45,7 @@ func TestVersionLink_JoiningAnotherWritersGroupHandsPrimaryOn(t *testing.T) {
 
 	importSecondCopy(t, secondPath)
 
-	f := &vptest.Fixture{S: base, Root: config.Get().RootDir}
+	f := &vptest.Fixture{S: base, Root: libroot.Dir()}
 	f.RequireSinglePrimary(t, otherGroup, firstID)
 	second, err := base.GetBookByFilePath(secondPath)
 	if err != nil || second == nil {

@@ -18,6 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil"
@@ -103,10 +107,10 @@ func TestUpdateConfigEndpoint(t *testing.T) {
 		return w
 	}
 
-	// An anonymous caller holds no admin role, so the path keys (root_dir,
-	// playlist_dir) are refused and, the request being all or nothing, so is
+	// An anonymous caller holds no admin role, so the path key (playlist_dir)
+	// is refused and, the request being all or nothing, so is
 	// everything beside them. There is no auth-off exemption any more.
-	w := put(map[string]any{"root_dir": "/tmp/library", "playlist_dir": "/tmp/playlists", "log_level": "debug"})
+	w := put(map[string]any{"playlist_dir": "/tmp/playlists", "log_level": "debug"})
 	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.NotEqual(t, "debug", config.Snapshot().LogLevel)
 
@@ -246,14 +250,14 @@ func TestSearchAndFetchMetadata(t *testing.T) {
 		ASIN: "B0TESTSRF1", Title: "Test Book", Authors: []string{"Test Author"},
 		Publisher: "Test Publisher", Language: "eng", ReleaseDate: "2020-01-01",
 	}, "Test Book"))
-	origSources := config.Get().MetadataSources
+	origSources := metadata.Sources()
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 1, BaseURL: openLibrary.URL},
 			{ID: "audible", Name: "Audible", Enabled: true, Priority: 2, BaseURL: audible.URL},
-		}
+		})
 	})
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.MetadataSources = origSources }) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(origSources) }) })
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/metadata/search", nil)
 	w := httptest.NewRecorder()
@@ -286,9 +290,7 @@ func TestImportFileEndpoint(t *testing.T) {
 	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".m4b"} })
 	// Allow the temp dir through the import path allow-list gate by registering
 	// it on the store (parallel-safe; avoids global config mutation).
-	if _, err := database.GetGlobalStore().CreateImportPath(tempDir, "test-allow"); err != nil {
-		t.Fatalf("allow import path: %v", err)
-	}
+	roots.AddImportRootForTest(t, tempDir, "test-allow")
 
 	payload := map[string]any{
 		"file_path": filePath,
@@ -365,7 +367,7 @@ func TestAddImportPathFallbackScan(t *testing.T) {
 	config.SetForTest(func(c *config.Config) {
 		c.SupportedExtensions = []string{".m4b"}
 		c.AutoOrganize = true
-		c.RootDir = ""
+		libroot.SetForTest(t, "")
 	})
 
 	payload := map[string]any{
@@ -435,8 +437,7 @@ func TestServerStartGracefulShutdown(t *testing.T) {
 		FilePath: "/tmp/heartbeat.m4b",
 	})
 	require.NoError(t, err)
-	_, err = database.GetGlobalStore().CreateImportPath(t.TempDir(), "Heartbeat Import")
-	require.NoError(t, err)
+	roots.AddImportRootForTest(t, t.TempDir(), "Heartbeat Import")
 
 	done := make(chan error, 1)
 	cfg := ServerConfig{
@@ -774,7 +775,7 @@ func TestStartScanOperation(t *testing.T) {
 	rootDir := t.TempDir()
 	importDir := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = rootDir
+		libroot.SetForTest(t, rootDir)
 		c.SupportedExtensions = []string{".m4b"}
 		c.ConcurrentScans = 1
 		c.AutoOrganize = false
@@ -783,8 +784,7 @@ func TestStartScanOperation(t *testing.T) {
 	copyFixtureToDir(t, "test_sample.m4b", rootDir)
 	copyFixtureToDir(t, "test_sample.m4b", importDir)
 
-	_, err := database.GetGlobalStore().CreateImportPath(importDir, "Import")
-	require.NoError(t, err)
+	roots.AddImportRootForTest(t, importDir, "Import")
 
 	body, err := json.Marshal(map[string]any{
 		"def_id": "library.scan",
@@ -820,7 +820,7 @@ func TestStartOrganizeOperation(t *testing.T) {
 	rootDir := t.TempDir()
 	sourceDir := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = rootDir
+		libroot.SetForTest(t, rootDir)
 		c.OrganizationStrategy = "copy"
 		c.FolderNamingPattern = "{title}"
 		c.FileNamingPattern = "{title}"
@@ -877,7 +877,7 @@ func TestRunAutoPurgeSoftDeleted(t *testing.T) {
 
 	// The purge deletes only inside the library root (purgePathInsideRoot,
 	// 2026-10-06), so the file lives under RootDir.
-	filePath := filepath.Join(config.Get().RootDir, "old.m4b")
+	filePath := filepath.Join(libroot.Dir(), "old.m4b")
 	require.NoError(t, os.WriteFile(filePath, []byte("audio"), 0o644))
 	marked := true
 	deletedAt := time.Now().AddDate(0, 0, -2)

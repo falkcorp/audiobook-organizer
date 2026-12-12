@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -131,7 +132,7 @@ func (qs *QuarantineService) QuarantineBook(bookID, reason string) error {
 		return nil // already quarantined
 	}
 
-	root := qs.cfg.RootDir
+	root := libroot.Dir()
 	if root == "" {
 		return fmt.Errorf("RootDir not configured")
 	}
@@ -335,8 +336,8 @@ func (qs *QuarantineService) UnquarantineBook(bookID string) error {
 	fileOrig := latestFileChanges(history, changeQuarantineFile)
 
 	failedRoot := ""
-	if qs.cfg != nil && qs.cfg.RootDir != "" {
-		failedRoot = filepath.Clean(filepath.Join(qs.cfg.RootDir, ".failed"))
+	if qs.cfg != nil && libroot.Dir() != "" {
+		failedRoot = filepath.Clean(filepath.Join(libroot.Dir(), ".failed"))
 	}
 	quarDir, origDir := filepath.Dir(from), filepath.Dir(origPath)
 	fileTo := func(p string) (string, bool, string) {

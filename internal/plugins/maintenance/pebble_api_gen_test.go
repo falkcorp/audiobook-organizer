@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (813). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (804). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -137,7 +137,6 @@ type pebbleAPI interface {
 	CreateDeferredITunesUpdate(bookID string, persistentID string, oldPath string, newPath string, updateType string) error
 	CreateExternalIDMapping(mapping *database.ExternalIDMapping) error
 	CreateGuestServiceToken(rec database.GuestServiceToken) error
-	CreateImportPath(path string, name string) (*database.ImportPath, error)
 	CreateInvite(invite *database.Invite) (*database.Invite, error)
 	CreateNarrator(name string) (*database.Narrator, error)
 	CreateOAuthIdentity(identity *database.OAuthIdentity) (*database.OAuthIdentity, error)
@@ -182,8 +181,6 @@ type pebbleAPI interface {
 	DeleteExpiredABSSessions(now time.Time) (int, error)
 	DeleteExpiredSessions(now time.Time) (int, error)
 	DeleteFingerprintWindows(ref database.FingerprintWindowRef) (int, error)
-	DeleteImportPath(id int) error
-	DeleteImportPathFromMemDB(id int)
 	DeleteInvite(token string) error
 	DeleteInviteEmailGrant(email string, userID string) (*database.InviteEmailGrant, error)
 	DeleteInviteMail(id string) error
@@ -256,8 +253,6 @@ type pebbleAPI interface {
 	GetAllBooksCore(limit int, offset int) ([]database.BookCore, error)
 	GetAllBooksCoreComplete(limit int, offset int) ([]database.BookCore, error)
 	GetAllBooksFullFrom(afterID string, limit int) ([]database.Book, error)
-	GetAllImportPaths() ([]database.ImportPath, error)
-	GetAllImportPaths_Pebble() ([]database.ImportPath, error)
 	GetAllNarratorRefs() (database.NarratorRefs, error)
 	GetAllPreferencesForUser(userID string) ([]database.UserPreferenceKV, error)
 	GetAllSeries() ([]database.Series, error)
@@ -376,8 +371,6 @@ type pebbleAPI interface {
 	GetGuestServiceToken(userID string) (*database.GuestServiceToken, error)
 	GetITunesDirtyBooks() ([]database.Book, error)
 	GetITunesPurgePendingBooks() ([]database.Book, error)
-	GetImportPathByID(id int) (*database.ImportPath, error)
-	GetImportPathByPath(path string) (*database.ImportPath, error)
 	GetInterruptedOperations() ([]database.Operation, error)
 	GetInvite(token string) (*database.Invite, error)
 	GetInviteByID(id string) (*database.Invite, error)
@@ -791,7 +784,6 @@ type pebbleAPI interface {
 	UpdateCollectionBooks(id string, fn func(current []string) ([]string, error)) (*database.Collection, error)
 	UpdateCollectionBooksAndMark(id string, fn func(current []string) ([]string, error), mark database.OperationMark) (*database.Collection, error)
 	UpdateGuestServiceToken(userID string, fn func(*database.GuestServiceToken) error) (*database.GuestServiceToken, error)
-	UpdateImportPath(id int, importPath *database.ImportPath) error
 	UpdateOpCheckpointV2(id string, newHWM int) error
 	UpdateOpPhaseV2(id string, phase *string) error
 	UpdateOpProgressV2(id string, current int, total int, message string) error
@@ -815,7 +807,6 @@ type pebbleAPI interface {
 	UpsertBookFile(file *database.BookFile) error
 	UpsertBookFileToMemDB(bf *database.BookFile)
 	UpsertBookToMemDB(ctx context.Context, book *database.Book)
-	UpsertImportPathToMemDB(ip *database.ImportPath)
 	UpsertMetadataFieldState(state *database.MetadataFieldState) error
 	UpsertNarratorToMemDB(n *database.Narrator)
 	UpsertOpDefinitionV2(row database.OpDefinitionV2Row) error

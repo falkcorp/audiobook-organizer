@@ -139,7 +139,7 @@ func sourceChainFingerprint() string {
 		Hardcover string
 		Google    string
 	}{
-		Sources:   config.AppConfig.MetadataSources,
+		Sources:   metadata.Sources(),
 		Hardcover: config.AppConfig.HardcoverAPIToken,
 		Google:    config.AppConfig.GoogleBooksAPIKey,
 	}
@@ -216,7 +216,7 @@ type SourcesBudget struct {
 // side effects.
 func EnabledSourcesBudget() SourcesBudget {
 	var b SourcesBudget
-	for _, src := range config.AppConfig.MetadataSources {
+	for _, src := range metadata.Sources() {
 		if !src.Enabled || strings.TrimSpace(src.ID) == "" {
 			continue
 		}
@@ -288,8 +288,7 @@ func effectiveProviderLimits(src config.MetadataSource) providerhttp.Limits {
 // (rather than reading mfs) to keep it a pure builder.
 func buildSourceChainFromConfig(olStore func() *openlibrary.OLStore) []metadata.MetadataSource {
 	// Copy and sort by priority
-	sources := make([]config.MetadataSource, len(config.AppConfig.MetadataSources))
-	copy(sources, config.AppConfig.MetadataSources)
+	sources := metadata.Sources()
 	sort.Slice(sources, func(i, j int) bool {
 		return sources[i].Priority < sources[j].Priority
 	})

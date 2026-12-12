@@ -27,20 +27,23 @@ func TestTasksFlip_OnForGood(t *testing.T) {
 	if !ok {
 		t.Fatalf("no %s in the manifest", cutover.BooksTasksLevelStepID)
 	}
-	if lvl3.Version != booksLevelStepVersion+2 || lvl3.RaisesLevel != cutover.BooksTasksLevel || on.Level != cutover.BooksTasksLevel {
-		t.Errorf("level-3 = %+v, Spec.Level %d; want version %d raising to %d", lvl3, on.Level, booksLevelStepVersion+2, cutover.BooksTasksLevel)
+	// The integrations flip (F7-09) is on over it, so Spec.Level is the
+	// integrations level and books.level-3 stays the tasks step below it.
+	if lvl3.Version != booksLevelStepVersion+2 || lvl3.RaisesLevel != cutover.BooksTasksLevel || on.Level != cutover.BooksIntegrationsLevel {
+		t.Errorf("level-3 = %+v, Spec.Level %d; want version %d raising to %d under Spec.Level %d", lvl3, on.Level, booksLevelStepVersion+2, cutover.BooksTasksLevel, cutover.BooksIntegrationsLevel)
 	}
 }
 
 // TestTasksFlip_StandaloneOpensAreAtTheTasksLevel: a standalone open (a CLI or
-// restore) is at the tasks level, with both level steps.
+// restore) carries the tasks level step, at the build's level (the
+// integrations level since F7-09, which rides the tasks flip).
 func TestTasksFlip_StandaloneOpensAreAtTheTasksLevel(t *testing.T) {
 	has := func(s storage.Spec, id string) bool {
 		return slices.ContainsFunc(s.Migrations, func(m storage.Migration) bool { return m.Name == id })
 	}
 	spec := StandaloneSpec(flipOn().Manifest().Storage)
-	if spec.Level != cutover.BooksTasksLevel {
-		t.Errorf("StandaloneSpec level = %d, want %d", spec.Level, cutover.BooksTasksLevel)
+	if spec.Level != cutover.BooksIntegrationsLevel {
+		t.Errorf("StandaloneSpec level = %d, want %d", spec.Level, cutover.BooksIntegrationsLevel)
 	}
 	for _, id := range []string{cutover.BooksIdentityLevelStepID, cutover.BooksTasksLevelStepID} {
 		if !has(spec, id) {

@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -42,11 +43,11 @@ func t6g6HealFixture(t *testing.T, root string) string {
 <key>Location</key><string>file://localhost/W:/Gotham/Hush.mp3</string>
 <key>Name</key><string>Hush</string><key>Artist</key><string>Bruce Wayne</string>
 <key>Persistent ID</key><string>`+t6g6HealPID+`</string></dict></dict></dict></plist>`), 0o644))
-	oldITunes, oldRoot := config.AppConfig.ITunes, config.AppConfig.RootDir
-	t.Cleanup(func() { config.AppConfig.ITunes, config.AppConfig.RootDir = oldITunes, oldRoot })
+	oldITunes, oldRoot := config.AppConfig.ITunes, libroot.Dir()
+	t.Cleanup(func() { config.AppConfig.ITunes = oldITunes; libroot.SetDirForTest(oldRoot) })
 	config.AppConfig.ITunes.LibraryReadPath = xml
-	config.AppConfig.ITunes.PathMappings = []config.ITunesPathMap{{From: "W:/Gotham", To: healDir}}
-	config.AppConfig.RootDir = root
+	config.SetITunesPathMappingsForTest([]config.ITunesPathMap{{From: "W:/Gotham", To: healDir}})
+	libroot.SetForTest(t, root)
 	return healDir
 }
 

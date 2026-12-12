@@ -55,6 +55,20 @@ type DryRunOptions struct {
 	Release func() error
 	// FirstN bounds the keys listed per outcome; 0 = 10.
 	FirstN int
+	// Previews are the steps' own previews (F7-09 ruling R15), run in the
+	// Bind slot (after Bind, before Migrate) over the scratch copy's legacy
+	// range of each one's owner, for the steps the run covers (--id), and
+	// printed before the step reports. WireDryRun fills it from the
+	// migrations' DataMigration.Preview. A preview's error is reported and
+	// the run goes on. --estimate runs none: it has no scratch store to read.
+	Previews []DryRunPreview
+}
+
+// DryRunPreview is one entry of DryRunOptions.Previews.
+type DryRunPreview struct {
+	ID    string        // the data migration it previews
+	Owner storage.Owner // whose legacy range Run reads
+	Run   func(ctx context.Context, legacy storage.Reader) ([]string, error)
 }
 
 // DryRun is `storage migrate --dry-run`: it refuses while another process
@@ -303,6 +317,7 @@ func (k *Kernel) dryRunMigrate(ctx context.Context, opts storage.OpenOptions, sc
 			return errors.Join(fmt.Errorf("kernel: dry run: bind the scratch store: %w", err), db.Close())
 		}
 	}
+	rep.Previews = runPreviews(ctx, db, opt.Previews, migs)
 	runErr := db.Migrate(ctx)
 	if runErr != nil {
 		rep.Err = runErr.Error()
@@ -312,6 +327,32 @@ func (k *Kernel) dryRunMigrate(ctx context.Context, opts storage.OpenOptions, sc
 		err = rec.fill(ctx, db, stats, rep)
 	}
 	return errors.Join(runErr, err, db.Close())
+}
+
+// runPreviews runs each preview whose step the run covers, over the scratch
+// store's legacy range of its owner, in order.
+func runPreviews(ctx context.Context, db *storage.DB, previews []DryRunPreview, migs []datamigrate.DataMigration) []storage.DryRunPreview {
+	var out []storage.DryRunPreview
+	for _, p := range previews {
+		if p.Run == nil || !slices.ContainsFunc(migs, func(m datamigrate.DataMigration) bool { return m.ID == p.ID }) {
+			continue
+		}
+		r := storage.DryRunPreview{ID: p.ID}
+		lr, ok := db.Legacy(p.Owner)
+		if !ok {
+			r.Err = fmt.Sprintf("the store has no legacy range of %s", p.Owner)
+			out = append(out, r)
+			continue
+		}
+		lines, err := p.Run(ctx, lr)
+		if err != nil {
+			r.Err = err.Error()
+		} else {
+			r.Lines = lines
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // estimate is --estimate: the preflight and each migration's Step over its

@@ -4,14 +4,15 @@
 package scanner
 
 import (
+	"context"
 	"fmt"
-	"path/filepath"
-	"strings"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"path/filepath"
+	"strings"
 )
 
 // dirtyScopeSampleSize bounds how many dropped folders the scan log names.
@@ -182,14 +183,14 @@ func (s *dirtyFolderScope) partition(dirty []string) (kept []string, dropped dro
 // import path, the library root and the iTunes media root. The scan and the
 // force-rescan handler both build their scope from it, so they cannot disagree
 // about which folders a scan would walk.
-func scopeRootsFor(importPaths []database.ImportPath, cfg *config.Config) []string {
-	var roots []string
+func scopeRootsFor(importPaths []roots.ImportRoot, cfg *config.Config) []string {
+	var out []string
 	for _, ip := range importPaths {
 		if ip.Enabled {
-			roots = append(roots, ip.Path)
+			out = append(out, ip.Path)
 		}
 	}
-	return append(roots, cfg.RootDir, cfg.ITunes.MediaRoot)
+	return append(out, libroot.Dir(), cfg.ITunes.MediaRoot)
 }
 
 // dirtyScopeRoots lists the configured places a dirty folder may come from for
@@ -199,7 +200,7 @@ func scopeRootsFor(importPaths []database.ImportPath, cfg *config.Config) []stri
 // scope ignores such a root without a word otherwise, and every iTunes-side
 // dirty folder is then dropped.
 func (ss *ScanService) dirtyScopeRoots(log logger.Logger) []string {
-	importPaths, err := ss.db.GetAllImportPaths()
+	importPaths, err := roots.Installed().List(context.Background())
 	if err != nil {
 		log.Warn("Dirty-folder scope: cannot read import paths, admitting only the library and iTunes roots: %v", err)
 	}
@@ -220,7 +221,7 @@ func (ss *ScanService) dirtyScopeRoots(log logger.Logger) []string {
 // scope": at request time that would tell the user their book is outside every
 // root when the truth is that the answer is unknown.
 func (ss *ScanService) DirtyFolderInScope(dir string) (bool, error) {
-	importPaths, err := ss.db.GetAllImportPaths()
+	importPaths, err := roots.Installed().List(context.Background())
 	if err != nil {
 		return false, fmt.Errorf("read import paths: %w", err)
 	}

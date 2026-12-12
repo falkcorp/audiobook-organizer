@@ -5,6 +5,7 @@ package audiobooks
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 )
 
@@ -136,8 +137,7 @@ func TestVersionPurgeGuard_NeverRemovesAFileUnderAnImportPath(t *testing.T) {
 	imports := filepath.Join(f.base, "downloads")
 	inImport := filepath.Join(imports, "Batman Hush", "hush.m4b")
 	writeFile(t, inImport)
-	_, err := f.store.CreateImportPath(imports, "downloads")
-	require.NoError(t, err)
+	roots.AddImportRootForTest(t, imports, "downloads")
 	f.ownRow(t, inImport, 1)
 	// The import-path list is cached for a while by the helper; the cache is
 	// per process, so make sure this test reads it fresh.
@@ -170,7 +170,7 @@ func TestVersionPurgeGuard_AnUnmountedLibraryDoesNotCountEveryFileAsRemoved(t *t
 	slotFile := filepath.Join(versions.VersionSlotDir(f.bookDir, f.ver.ID), "part1.m4b")
 	writeFile(t, slotFile)
 	f.ownRow(t, slotFile, 1)
-	liveBookWithFile(t, f.store, "witness", filepath.Join(config.Get().RootDir, "Gotham", "witness.m4b"))
+	liveBookWithFile(t, f.store, "witness", filepath.Join(libroot.Dir(), "Gotham", "witness.m4b"))
 	remount := unmountLibrary(t)
 
 	err := f.purge(t)
@@ -193,8 +193,8 @@ func TestVersionPurgeGuard_AMissingFileUnderAMissingFolderIsNotRemoved(t *testin
 	// Two library files that are there, so the root check (a majority of the
 	// sampled live files must be visible) passes and the question reaches the
 	// per-path decision.
-	liveBookWithFile(t, f.store, "witness-one", filepath.Join(config.Get().RootDir, "Gotham", "witness-one.m4b"))
-	liveBookWithFile(t, f.store, "witness-two", filepath.Join(config.Get().RootDir, "Gotham", "witness-two.m4b"))
+	liveBookWithFile(t, f.store, "witness-one", filepath.Join(libroot.Dir(), "Gotham", "witness-one.m4b"))
+	liveBookWithFile(t, f.store, "witness-two", filepath.Join(libroot.Dir(), "Gotham", "witness-two.m4b"))
 	ghost := filepath.Join(f.base, "lib", "Gotham", "No Such Folder", "ghost.m4b")
 	f.ownRow(t, ghost, 1)
 

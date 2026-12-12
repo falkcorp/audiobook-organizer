@@ -244,6 +244,25 @@
       "why": "a clean stop cannot leave a run running or stopping: Registry.Shutdown (internal/operations/registry/registry.go at the R0 tag) cancels every running op with ErrShutdown and marks what has not drained interrupted per its ResumePolicy; F2-13 writes these states"
     }
   ],
+  "stage1_quarantines": [
+    {
+      "case": "metadata-source-credential-shadowed",
+      "label": "metadata-source-credential-shadowed",
+      "family": "setting:config_blob (metadata_sources credentials)",
+      "step": "M6",
+      "key_prefix": "setting:config_blob",
+      "keys": [
+        "setting:config_blob#metadata_sources.4.secrets.credentials.api_key"
+      ],
+      "removed_keys": [],
+      "corrupt_keys": [],
+      "outcome": "quarantined",
+      "reported": true,
+      "expected": "hardcover's credentials apiKey in the settings blob, which HEAD never sent: its client read the operator's hardcover_api_token first (config.yaml sets it) and fell back to credentials only when that was empty (internal/metafetch/service_search.go). The books hardcover adapter declares only api_token, so M6 leaves the credentials.api_key setting unbound, quarantines the member by secret name (the value stays in the secrets store) and reports it; the step completes",
+      "spec": "F7-09 M6 (internal/books/cutover/m6/credentials.go, reasonUnreadCredential)",
+      "store": "internal/books/testdata/r2corpus/stage1"
+    }
+  ],
   "overlay": [
     {
       "case": "corrupt-settings-secret",

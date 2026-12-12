@@ -5,13 +5,12 @@ package appconfig
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
@@ -32,7 +31,11 @@ import (
 //
 // egressRules lists every URL-valued row of the rename table that has a
 // credential, and egressExempt every other URL-valued row with the reason it has
-// none (TestEgress_EveryURLRowIsClassified keeps the two complete).
+// none (TestEgress_EveryURLRowIsClassified keeps the two complete). The class-i
+// rows (openai_base_url, deluge_web_url, the Deluge RPC host, metadata_sources,
+// ai_endpoints, the webhook plugin) left this settings surface at the F7-09
+// flip: they are integration instances, and core's instance writes carry their
+// own trust and signature rules.
 
 // egressExempt are the URL-valued rows no stored credential travels to.
 var egressExempt = map[string]string{
@@ -41,7 +44,7 @@ var egressExempt = map[string]string{
 	"whisper_remote_url":          "the remote transcription server takes no credential",
 	"oauth_redirect_base_url":     "where the sign-in returns to, not a host the client secret is sent to; admin-only",
 	"public_base_url":             "this server's own address; operator-only (env or file)",
-	"ai_backend.local_base_url":   "retired (class x): the scalar HEAD folded into ai_endpoints, read by nothing; the list's own rule covers the live address",
+	"ai_backend.local_base_url":   "a view of the ai_endpoints fold, which left the Engine at the F7-09 flip: no key stores it and no write reaches it (TODO(F7-09 stage 4): the field goes with the AI callers)",
 }
 
 // egressSecretExempt are the class-s rows whose value is not sent to a host a
@@ -55,26 +58,14 @@ var egressSecretExempt = map[string]string{
 	"abs_jwt_secret":             "signs the server's own tokens; never sent",
 	"smtp_password":              "its host is an operator-only passthrough value (env or file), not a settings write",
 	"cf_policy_api_token":        "sent to the fixed Cloudflare API host; no base_url setting exists for it",
-}
-
-// egressBoundSecrets are the class-s rows the rules above bind to a URL, besides
-// the ones egressRules and egressProviders name.
-var egressBoundSecrets = map[string]string{
-	"download_client.torrent.deluge.password": "delugeRPCViolation (host and port)",
-	"plugins.webhook.settings.secret":         "webhookViolation",
-}
-
-// egressProviders are the built-in metadata providers that send a global key (a
-// secret row of its own, not a per-source credential) to the source's base URL.
-// def is the origin the client uses when the source has no base_url; the
-// effective base_url is resolved the way metadata.resolveBaseURL does (the first
-// entry of that id with a non-empty base_url, else def).
-var egressProviders = []struct {
-	id, secret, def string
-	stored          func(config.Config) bool
-}{
-	{"google-books", "google_books_api_key", "https://www.googleapis.com/books/v1", func(c config.Config) bool { return c.GoogleBooksAPIKey != "" }},
-	{"hardcover", "hardcover_api_token", "https://api.hardcover.app/v1/graphql", func(c config.Config) bool { return c.HardcoverAPIToken != "" }},
+	// The class-i URLs these went to are integration instances since the F7-09
+	// flip (M6): the instance holds its own secret ref and core's instance
+	// writes guard where it goes.
+	"google_books_api_key":                    "the metadata/google-books instance's secret since F7-09; its base_url is the instance's",
+	"hardcover_api_token":                     "the metadata/hardcover instance's secret since F7-09; its base_url is the instance's",
+	"deluge_web_password":                     "the download/deluge instance's secret since F7-09; its url is the instance's",
+	"download_client.torrent.deluge.password": "the download/deluge instance's secret since F7-09; its host is the instance's",
+	"plugins.webhook.settings.secret":         "the notify/webhook-<n> instances' secret since F7-09; their urls are the instances'",
 }
 
 // egressRule is one URL a credential travels to.
@@ -95,16 +86,11 @@ type egressRule struct {
 }
 
 var egressRules = []egressRule{
-	{"openai_base_url", "openai_api_key",
-		func(c config.Config) string { return openAIOrigin("", c.OpenAIBaseURL) },
-		func(c config.Config) bool { return c.OpenAIAPIKey != "" }, false, true},
-	{"deluge_web_url", "deluge_web_password",
-		func(c config.Config) string { return originOf(c.DelugeWebURL) },
-		func(c config.Config) bool { return c.DelugeWebPassword != "" }, false, false},
 	// internal/ai/register.go: in the openai embedding modes the OpenAI key goes
-	// to embedding.base_url, or to openai_base_url when that is empty.
+	// to embedding.base_url, or to the ai/openai instance's url when that is
+	// empty.
 	{"embedding.base_url", "openai_api_key",
-		func(c config.Config) string { return openAIOrigin(c.Embedding.BaseURL, c.OpenAIBaseURL) },
+		func(c config.Config) string { return openAIOrigin(c.Embedding.BaseURL, ai.OpenAIBaseURL()) },
 		func(c config.Config) bool { return c.OpenAIAPIKey != "" }, true, true},
 }
 
@@ -151,11 +137,10 @@ func egressViolations(before config.Config, u config.Update) []error {
 	// A secret is supplied by a write that deletes it or sets a value other than
 	// the stored one; writing back the value already stored changes nothing.
 	stored := map[string]string{
-		"openai_api_key":                          before.OpenAIAPIKey,
-		"google_books_api_key":                    before.GoogleBooksAPIKey,
-		"hardcover_api_token":                     before.HardcoverAPIToken,
-		"deluge_web_password":                     before.DelugeWebPassword,
-		"download_client.torrent.deluge.password": before.DownloadClient.Torrent.Deluge.Password,
+		"openai_api_key":       before.OpenAIAPIKey,
+		"google_books_api_key": before.GoogleBooksAPIKey,
+		"hardcover_api_token":  before.HardcoverAPIToken,
+		"deluge_web_password":  before.DelugeWebPassword,
 	}
 	supplied := func(head string) bool {
 		if slices.Contains(u.Unset, head) {
@@ -187,268 +172,17 @@ func egressViolations(before config.Config, u config.Update) []error {
 			nextOrigin = openAIOrigin("", next)
 		}
 		if r.openAIFallback {
-			base := before.OpenAIBaseURL
-			if raw, ok := u.Set["openai_base_url"]; ok {
-				if err := json.Unmarshal(raw, &base); err != nil {
-					continue // refused by openai_base_url's own conversion, as above
-				}
-			} else if slices.Contains(u.Unset, "openai_base_url") {
-				base = ""
-			}
-			nextOrigin = openAIOrigin(next, base)
+			nextOrigin = openAIOrigin(next, ai.OpenAIBaseURL())
 		}
 		if nextOrigin == r.origin(before) || !r.stored(before) || supplied(r.secret) {
 			continue
 		}
 		out = append(out, egressError(r.url, r.secret))
 	}
-	out = append(out, delugeRPCViolation(before, u, supplied)...)
-	out = append(out, metadataViolations(before, u)...)
-	out = append(out, providerKeyViolations(before, u, supplied)...)
-	out = append(out, aiEndpointViolations(before, u, supplied)...)
-	out = append(out, webhookViolation(before, u)...)
 	return out
 }
 
 func egressError(urlHead, what string) error {
 	return &coreconfig.FieldError{Path: coreconfig.Path(urlHead), Err: fmt.Errorf(
 		"this changes the host the stored %s is sent to; set a new %s in the same update (or clear it) first", what, what)}
-}
-
-// delugeRPCViolation is the rule for the Deluge RPC host and port. The password
-// is a secret row of its own, so only a write that names the password row
-// replaces it. (download_client itself is a container row: only its sub-key rows
-// are writable.)
-func delugeRPCViolation(before config.Config, u config.Update, supplied func(string) bool) []error {
-	const host, port, pass = "download_client.torrent.deluge.host", "download_client.torrent.deluge.port", "download_client.torrent.deluge.password"
-	d := before.DownloadClient.Torrent.Deluge
-	next, touched := d, ""
-	if raw, ok := u.Set[host]; ok {
-		if err := json.Unmarshal(raw, &next.Host); err != nil {
-			return nil // refused by the host field's own conversion
-		}
-		touched = host
-	} else if slices.Contains(u.Unset, host) {
-		next.Host, touched = "", host
-	}
-	if raw, ok := u.Set[port]; ok {
-		if err := json.Unmarshal(raw, &next.Port); err != nil {
-			return nil // refused by the port field's own conversion
-		}
-		if touched == "" {
-			touched = port
-		}
-	} else if slices.Contains(u.Unset, port) {
-		next.Port = 0
-		if touched == "" {
-			touched = port
-		}
-	}
-	sameOrigin := strings.EqualFold(strings.TrimSpace(next.Host), strings.TrimSpace(d.Host)) && next.Port == d.Port
-	if touched == "" || d.Password == "" || sameOrigin || supplied(pass) {
-		return nil
-	}
-	return []error{egressError(touched, "Deluge password")}
-}
-
-// metadataViolations: a metadata source whose base_url changes origin must
-// replace or delete every credential stored for it. A credential the write does
-// not name, names blank or names as the value already stored is kept, and a kept
-// credential would travel to the new host.
-func metadataViolations(before config.Config, u config.Update) []error {
-	raw, ok := u.Set["metadata_sources"]
-	if !ok {
-		return nil
-	}
-	var next []struct {
-		ID          string             `json:"id"`
-		BaseURL     string             `json:"base_url"`
-		Credentials map[string]*string `json:"credentials"`
-	}
-	if json.Unmarshal(raw, &next) != nil {
-		return nil // not a list of sources: the field check says so
-	}
-	var out []error
-	for _, n := range next {
-		for _, b := range before.MetadataSources {
-			if b.ID != n.ID || n.ID == "" || len(b.Credentials) == 0 || originOf(n.BaseURL) == originOf(b.BaseURL) {
-				continue
-			}
-			var kept []string
-			for k, stored := range b.Credentials {
-				if stored == "" {
-					continue
-				}
-				v, named := n.Credentials[k]
-				replaced := named && (v == nil || (*v != "" && *v != stored))
-				if !replaced {
-					kept = append(kept, k)
-				}
-			}
-			if len(kept) > 0 {
-				slices.Sort(kept)
-				out = append(out, &coreconfig.FieldError{Path: "metadata_sources", Err: errors.New(
-					"source " + strconv.Quote(n.ID) + ": this changes the host its stored credentials (" + strings.Join(kept, ", ") +
-						") are sent to; replace or clear them in the same update first")})
-			}
-		}
-	}
-	return out
-}
-
-// providerKeyViolations: a write that gives a built-in provider an effective
-// base_url on a different origin than it had (its previous entry's, or the
-// provider's default when it had none) is refused while the provider's global
-// key is stored, unless the same write replaces or deletes that key. It covers a
-// changed base_url, a new entry for the provider (the effective origin moves from
-// the default to the entry's) and a re-added one (removing the entry first leaves
-// the default as the origin to compare with).
-func providerKeyViolations(before config.Config, u config.Update, supplied func(string) bool) []error {
-	raw, ok := u.Set["metadata_sources"]
-	if !ok {
-		return nil
-	}
-	var next []struct {
-		ID      string `json:"id"`
-		BaseURL string `json:"base_url"`
-	}
-	if json.Unmarshal(raw, &next) != nil {
-		return nil
-	}
-	var out []error
-	for _, p := range egressProviders {
-		present, nextBase := false, ""
-		for _, n := range next {
-			if n.ID != p.id {
-				continue
-			}
-			present = true
-			if nextBase == "" {
-				nextBase = n.BaseURL
-			}
-		}
-		beforeBase := ""
-		for _, b := range before.MetadataSources {
-			if b.ID == p.id && b.BaseURL != "" {
-				beforeBase = b.BaseURL
-				break
-			}
-		}
-		if !present || !p.stored(before) || supplied(p.secret) {
-			continue
-		}
-		if nextBase == "" {
-			nextBase = p.def
-		}
-		if beforeBase == "" {
-			beforeBase = p.def
-		}
-		if originOf(nextBase) == originOf(beforeBase) {
-			continue
-		}
-		out = append(out, &coreconfig.FieldError{Path: "metadata_sources", Err: errors.New(
-			"source " + strconv.Quote(p.id) + ": this moves it to " + originOf(nextBase) + ", where the stored " + p.secret +
-				" would be sent; set a new " + p.secret + " in the same update (or clear it) first")})
-	}
-	return out
-}
-
-// aiEndpointViolations: an AI endpoint names its credential by AuthRef and the
-// secret goes to the endpoint's URL. A written endpoint that references a stored
-// secret must point at an origin that secret already went to: the origin of an
-// endpoint that referenced it, or the openai_base_url (default
-// DefaultOpenAIBaseURL) for openai_api_key. Anything else needs the secret
-// replaced or deleted in the same update. Refs with no stored secret send nothing.
-func aiEndpointViolations(before config.Config, u config.Update, supplied func(string) bool) []error {
-	raw, ok := u.Set["ai_endpoints"]
-	if !ok {
-		return nil
-	}
-	var next []struct {
-		ID      string `json:"id"`
-		URL     string `json:"url"`
-		AuthRef string `json:"auth_ref"`
-	}
-	if json.Unmarshal(raw, &next) != nil {
-		return nil
-	}
-	storedSecret := func(ref string) bool {
-		return ref == "openai_api_key" && before.OpenAIAPIKey != ""
-	}
-	known := func(ref string) map[string]bool {
-		m := map[string]bool{}
-		for _, b := range before.AIEndpoints {
-			if b.AuthRef == ref {
-				m[originOf(b.URL)] = true
-			}
-		}
-		if ref == "openai_api_key" {
-			base := before.OpenAIBaseURL
-			if strings.TrimSpace(base) == "" {
-				base = config.DefaultOpenAIBaseURL
-			}
-			m[originOf(base)] = true
-		}
-		return m
-	}
-	var out []error
-	for _, n := range next {
-		if n.AuthRef == "" || !storedSecret(n.AuthRef) || supplied(n.AuthRef) || known(n.AuthRef)[originOf(n.URL)] {
-			continue
-		}
-		out = append(out, &coreconfig.FieldError{Path: "ai_endpoints", Err: errors.New(
-			"endpoint " + strconv.Quote(n.ID) + ": this sends the stored " + n.AuthRef + " to a host it was not sent to before (" +
-				originOf(n.URL) + "); set a new " + n.AuthRef + " in the same update (or clear the reference) first")})
-	}
-	return out
-}
-
-// webhookViolation: the webhook plugin sends one secret to every URL it lists, so
-// a URL whose origin the plugin did not already send to needs the secret replaced
-// or deleted in the same update.
-func webhookViolation(before config.Config, u config.Update) []error {
-	raw, ok := u.Set["plugins"]
-	if !ok {
-		return nil
-	}
-	var next map[string]struct {
-		Settings map[string]*string `json:"settings"`
-	}
-	if json.Unmarshal(raw, &next) != nil {
-		return nil
-	}
-	nw, ok := next["webhook"]
-	if !ok {
-		return nil
-	}
-	old := before.Plugins["webhook"].Settings
-	stored := old["secret"]
-	if stored == "" {
-		return nil
-	}
-	known := map[string]bool{}
-	for one := range strings.SplitSeq(old["urls"], ",") {
-		if one = strings.TrimSpace(one); one != "" {
-			known[originOf(one)] = true
-		}
-	}
-	var fresh []string
-	if p := nw.Settings["urls"]; p != nil {
-		for one := range strings.SplitSeq(*p, ",") {
-			if one = strings.TrimSpace(one); one != "" && !known[originOf(one)] {
-				fresh = append(fresh, originOf(one))
-			}
-		}
-	}
-	if len(fresh) == 0 {
-		return nil
-	}
-	s, named := nw.Settings["secret"]
-	if named && (s == nil || (*s != "" && *s != stored)) {
-		return nil
-	}
-	slices.Sort(fresh)
-	return []error{&coreconfig.FieldError{Path: "plugins", Err: errors.New(
-		"the webhook secret would be sent to a new host (" + strings.Join(slices.Compact(fresh), ", ") +
-			"); replace or clear the secret in the same update first")}}
 }

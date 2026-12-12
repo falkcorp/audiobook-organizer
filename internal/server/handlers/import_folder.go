@@ -9,9 +9,9 @@ import (
 	"io/fs"
 	"net/http"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	"github.com/gin-gonic/gin"
@@ -117,7 +117,7 @@ func respondImportFolderError(c *gin.Context, err error) {
 	var claimed *importer.FolderAlreadyImportedError
 	var held *importer.FolderHeldError
 	switch {
-	case errors.Is(err, fileops.ErrPathNotAllowed):
+	case errors.Is(err, roots.ErrPathNotAllowed):
 		httputil.RespondWithForbidden(c, err.Error())
 	case errors.Is(err, fs.ErrNotExist):
 		httputil.RespondWithNotFound(c, "folder", "")

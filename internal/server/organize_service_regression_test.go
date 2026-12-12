@@ -4,6 +4,7 @@
 package server
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -38,8 +39,8 @@ func TestOrganizeDirectoryBook_AllSourceFilesMissing(t *testing.T) {
 		},
 	}
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
@@ -77,8 +78,8 @@ func TestOrganizeDirectoryBook_NoBookFiles(t *testing.T) {
 		},
 	}
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
@@ -111,8 +112,8 @@ func TestOrganizeDirectoryBook_AllBookFilesMarkedMissing(t *testing.T) {
 		},
 	}
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
@@ -151,8 +152,8 @@ func TestOrganizeDirectoryBook_SuccessWithRealFiles(t *testing.T) {
 		},
 	}
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
@@ -201,8 +202,8 @@ func TestOrganizeDirectoryBook_PartialMissing(t *testing.T) {
 		},
 	}
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
@@ -261,13 +262,13 @@ func TestCreateOrganizedVersion_RecomputesITunesPath(t *testing.T) {
 	rootDir := t.TempDir()
 
 	// Set up path mappings so computeITunesPath works
-	oldMappings := config.Get().ITunes.PathMappings
+	oldMappings := config.ITunesPathMappings()
 	config.SetForTest(func(c *config.Config) {
-		c.ITunes.PathMappings = []config.ITunesPathMap{
+		config.SetITunesPathMappingsForTest([]config.ITunesPathMap{
 			{From: "W:/audiobook-organizer", To: rootDir},
-		}
+		})
 	})
-	defer func() { config.SetForTest(func(c *config.Config) { c.ITunes.PathMappings = oldMappings }) }()
+	defer func() { config.SetForTest(func(c *config.Config) { config.SetITunesPathMappingsForTest(oldMappings) }) }()
 
 	var createdFiles []database.BookFile
 	var mu sync.Mutex
@@ -497,7 +498,7 @@ func TestFilterBooksNeedingOrganization_SkipsAllMissingBookFiles(t *testing.T) {
 
 func TestCreateOrganizedVersion_CopiesAllBookFiles(t *testing.T) {
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.ITunes.PathMappings = nil }) // no mappings needed for this test
+	config.SetForTest(func(c *config.Config) { config.SetITunesPathMappingsForTest(nil) }) // no mappings needed for this test
 
 	var createdFiles []database.BookFile
 	var mu sync.Mutex
@@ -570,7 +571,7 @@ func TestCreateOrganizedVersion_CopiesAllBookFiles(t *testing.T) {
 
 func TestCreateOrganizedVersion_SetsCorrectStates(t *testing.T) {
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.ITunes.PathMappings = nil })
+	config.SetForTest(func(c *config.Config) { config.SetITunesPathMappingsForTest(nil) })
 
 	isPrimary := false
 	var updatedOriginal *database.Book

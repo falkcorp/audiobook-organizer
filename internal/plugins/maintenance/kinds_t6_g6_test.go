@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -794,11 +795,11 @@ func t6g6HealLibrary(t *testing.T, p *t6g6Probe, folders ...string) {
 <key>Location</key><string>file://localhost/W:/Gotham/Hush.mp3</string>
 <key>Name</key><string>Hush</string><key>Artist</key><string>Bruce Wayne</string>
 <key>Persistent ID</key><string>BATPID0000000001</string></dict></dict></dict></plist>`), 0o644))
-	oldITunes, oldRoot := config.AppConfig.ITunes, config.AppConfig.RootDir
-	t.Cleanup(func() { config.AppConfig.ITunes, config.AppConfig.RootDir = oldITunes, oldRoot })
+	oldITunes, oldRoot := config.AppConfig.ITunes, libroot.Dir()
+	t.Cleanup(func() { config.AppConfig.ITunes = oldITunes; libroot.SetDirForTest(oldRoot) })
 	config.AppConfig.ITunes.LibraryReadPath = xml
-	config.AppConfig.ITunes.PathMappings = []config.ITunesPathMap{{From: "W:/Gotham", To: healDir}}
-	config.AppConfig.RootDir = p.root
+	config.SetITunesPathMappingsForTest([]config.ITunesPathMap{{From: "W:/Gotham", To: healDir}})
+	libroot.SetForTest(t, p.root)
 }
 
 // The heal's duplicate collapse runs a full book merge, and only a native test

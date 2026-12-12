@@ -4,8 +4,8 @@
 package books
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -24,9 +24,9 @@ import (
 // Config through bootstrap_key_ttl and nothing is lost: the boot logs no error
 // for it and lists no unrepresentable setting.
 //
-// The wizard's first save of the library root writes root_dir into a blob that
-// did not exist (root_dir is a residual row until M6), and the projection then
-// holds it.
+// The wizard's first save of the library root writes root_dir, which since
+// the F7-09 flip is the books-library entry of core.library.roots (R13): the
+// live root follows it, and nothing is written to a settings blob.
 func TestFlipFreshStore(t *testing.T) {
 	work := copyR2Store(t)
 	r2StoreSeed(t, work, func(s *database.PebbleStore) {
@@ -47,11 +47,11 @@ func TestFlipFreshStore(t *testing.T) {
 		require.NotNil(t, in, "the boot bound no Facade")
 		blob, err := c.store.GetSetting("config_blob")
 		require.True(t, err != nil || blob == nil, "the boot wrote a settings blob before any save: the cell no longer saves into nothing")
-		require.Empty(t, snap.RootDir)
 
 		_, err, _ = putUpdate(t, config.Current(), map[string]any{"root_dir": lib, "setup_complete": true})
 		require.NoError(t, err)
-		require.Equal(t, lib, config.Snapshot().RootDir, "the first root save is not the projected root")
-		require.Equal(t, strconv.Quote(lib), string(blobMember(t, c.store, "root_dir")), "the first root save did not create the blob")
+		require.Equal(t, lib, libroot.Dir(), "the first root save is not the live root")
+		require.Equal(t, lib, booksLibraryEntry(t, in.acc).Path, "the first root save did not reach core.library.roots")
+		require.Nil(t, blobMember(t, c.store, "root_dir"), "the first root save wrote the settings blob")
 	})
 }

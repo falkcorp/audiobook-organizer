@@ -4,6 +4,7 @@
 package metafetch
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
@@ -38,7 +40,7 @@ func TestEnsureLibraryCopy_EmptyOrganizeIsNotSuccess(t *testing.T) {
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = libRoot
+		libroot.SetForTest(t, libRoot)
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"
 		c.OrganizationStrategy = "copy"
@@ -55,10 +57,8 @@ func TestEnsureLibraryCopy_EmptyOrganizeIsNotSuccess(t *testing.T) {
 		require.NoFileExists(t, s.FilePath, "the whole scenario is that these are gone")
 	}
 
+	roots.SeedForTest(t, []roots.ImportRoot{{ID: 1, Path: importRoot, Enabled: true}}...)
 	mock := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{{ID: 1, Path: importRoot, Enabled: true}}, nil
-		},
 		GetBookFilesFunc: func(bookID string) ([]database.BookFile, error) {
 			return segments, nil
 		},

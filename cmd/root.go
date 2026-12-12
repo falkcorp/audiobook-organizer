@@ -476,21 +476,26 @@ func initConfigMode(readOnly bool) error {
 	if err != nil {
 		return err
 	}
-	// --dir and --playlists are not core keys (the library root and the
-	// playlist directory are stored settings), so they feed the commands that
-	// read them here, as HEAD's flag binding did: only when set.
+	// --dir and --playlists are not core keys (the library root is
+	// core.library.roots' books-library entry, the playlist directory a stored
+	// setting), so they feed the commands that read them here, as HEAD's flag
+	// binding did: only when set. A command that never boots the App reads the
+	// root through libroot, from --dir or the operator layers' roots.
 	flags := rootCmd.PersistentFlags()
+	opRoot := books.OperatorLibraryRoot()
 	if f := flags.Lookup("dir"); f != nil && f.Changed {
-		cfg.RootDir = rootDir
+		opRoot = rootDir
+	}
+	if opRoot != "" {
+		libroot.Install(func() string { return opRoot })
 	}
 	if f := flags.Lookup("playlists"); f != nil && f.Changed {
 		cfg.PlaylistDir = playlistDir
 	}
 	// The library root an operator layer names (--dir, or
-	// ABO_CORE_LIBRARY_ROOTS / the operator file, which the projection
-	// overlays on root_dir) overrides the stored one in the offline reset
-	// plan, as the boot's lock would.
-	config.SetOperatorRootDir(cfg.RootDir)
+	// ABO_CORE_LIBRARY_ROOTS / the operator file) overrides the stored one in
+	// the offline reset plan, as the boot's lock would.
+	config.SetOperatorRootDir(opRoot)
 	config.Project(cfg)
 
 	if readOnly {

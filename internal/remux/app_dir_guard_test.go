@@ -5,6 +5,7 @@ package remux
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,10 +23,10 @@ import (
 // compares like with like on macOS (/var vs /private/var).
 func withRemuxAppDirs(t *testing.T, root string, enabled bool) {
 	t.Helper()
-	prevRoot := config.Get().RootDir
+	prevRoot := libroot.Dir()
 	prevBackup, prevDump := config.Get().BackupDir, config.Get().OpenLibraryDumpDir
 	prevDB, prevPlaylist := config.Get().DatabasePath, config.Get().PlaylistDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
 	if enabled {
 		cowV1 := filepath.Join(root, "backups")
 		config.SetForTest(func(c *config.Config) { c.BackupDir = cowV1 })
@@ -50,7 +51,7 @@ func withRemuxAppDirs(t *testing.T, root string, enabled bool) {
 	}
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.RootDir = prevRoot
+			libroot.SetDirForTest(prevRoot)
 			c.BackupDir, c.OpenLibraryDumpDir = prevBackup, prevDump
 			c.DatabasePath, c.PlaylistDir = prevDB, prevPlaylist
 		})

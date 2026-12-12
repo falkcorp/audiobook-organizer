@@ -5,6 +5,7 @@ package merge
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,9 +18,9 @@ import (
 func siblingFixture(t *testing.T) *vptest.Fixture {
 	t.Helper()
 	f := vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	return f
 }
 

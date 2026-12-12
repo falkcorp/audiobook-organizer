@@ -283,11 +283,15 @@ func mintShapedR2Keys(t *testing.T, admin coreauth.Admin, p1, target int64) shap
 	return rep
 }
 
-// shapedR2RepointRaw rewrites the settings blob of the closed store under dir,
-// replacing from with to in its value, with raw Pebble: one row, the plain JSON
-// Setting envelope under setting:config_blob (database.PebbleStore.SetSetting
-// writes the same bytes), and nothing else. No opener runs, so no migration,
-// checkpoint or repair does. The blob is never a secret (it would be encrypted).
+// shapedR2RepointRaw rewrites, in the closed store under dir, every path that
+// names from to name to instead, with raw Pebble. The paths are where the store
+// keeps them: the settings blob (setting:config_blob, the plain JSON Setting
+// envelope database.PebbleStore.SetSetting writes) while a build that has not
+// drained it wrote the store, and the core config rows (c/config/) the cutover
+// moved them into: core.library.roots, which M6 builds from the blob's root_dir
+// (F7-09), and M2's directory keys (modules.books.playlist.dir and the rest). No
+// opener runs, so no migration, checkpoint or repair does. Neither is ever a
+// secret (the blob would be encrypted; a secret lives under c/secrets/).
 func shapedR2RepointRaw(t *testing.T, dir, from, to string) {
 	t.Helper()
 	// No FormatMajorVersion: the store keeps the format it has, so this write
@@ -295,19 +299,44 @@ func shapedR2RepointRaw(t *testing.T, dir, from, to string) {
 	db, err := pebble.Open(r2StoreDB(dir), &pebble.Options{})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()
-	key := []byte("setting:config_blob")
-	raw, closer, err := db.Get(key)
-	require.NoError(t, err, "the shaped store holds no settings blob")
-	var s database.Setting
-	err = json.Unmarshal(raw, &s)
-	require.NoError(t, closer.Close())
-	require.NoError(t, err, "setting:config_blob is not a Setting envelope")
-	require.False(t, s.IsSecret, "setting:config_blob is stored encrypted: a raw rewrite cannot repoint it")
-	require.Containsf(t, s.Value, from, "the settings blob does not name %s", from)
-	s.Value = strings.ReplaceAll(s.Value, from, to)
-	out, err := json.Marshal(s)
+	// A config row's value is JSON: the replacement is a JSON string's body.
+	quoted, err := json.Marshal(to)
 	require.NoError(t, err)
-	require.NoError(t, db.Set(key, out, pebble.Sync))
+	toJSON := []byte(strings.Trim(string(quoted), `"`))
+	fromJSON, err := json.Marshal(from)
+	require.NoError(t, err)
+	fromBody := []byte(strings.Trim(string(fromJSON), `"`))
+	b := db.NewBatch()
+	n := 0
+	key := []byte("setting:config_blob")
+	if raw, closer, err := db.Get(key); err == nil {
+		var s database.Setting
+		err = json.Unmarshal(raw, &s)
+		require.NoError(t, closer.Close())
+		require.NoError(t, err, "setting:config_blob is not a Setting envelope")
+		require.False(t, s.IsSecret, "setting:config_blob is stored encrypted: a raw rewrite cannot repoint it")
+		if strings.Contains(s.Value, from) {
+			s.Value = strings.ReplaceAll(s.Value, from, to)
+			out, err := json.Marshal(s)
+			require.NoError(t, err)
+			require.NoError(t, b.Set(key, out, nil))
+			n++
+		}
+	} else {
+		require.ErrorIs(t, err, pebble.ErrNotFound)
+	}
+	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte("c/config/"), UpperBound: []byte("c/config0")})
+	require.NoError(t, err)
+	for it.First(); it.Valid(); it.Next() {
+		if !bytes.Contains(it.Value(), fromBody) {
+			continue
+		}
+		require.NoError(t, b.Set(bytes.Clone(it.Key()), bytes.ReplaceAll(it.Value(), fromBody, toJSON), nil))
+		n++
+	}
+	require.NoError(t, it.Close())
+	require.Positivef(t, n, "the store names %s in neither the settings blob nor a config row", from)
+	require.NoError(t, b.Commit(pebble.Sync))
 }
 
 // shapedR2RequireUnopened fails unless the store under dir has never been opened

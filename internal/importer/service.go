@@ -16,11 +16,11 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
@@ -42,8 +42,6 @@ import (
 // importForwarded is what this package hands its store to. Named rather than
 // inlined: three entries instead of ~20, and each re-narrows on its own.
 type importForwarded interface {
-	// fileops.ValidateUserPath, and NewImportPathService.
-	database.ImportPathStore
 	// versions.CheckFingerprint and versions.LiveTorrentHolder.
 	versions.TorrentHolderReader
 	// versions.CreateIngestVersion.
@@ -298,7 +296,7 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 	}
 	// Validate the path is inside an allowed directory before any filesystem
 	// access (go/path-injection); returns the cleaned absolute path.
-	absPath, err := fileops.ValidateUserPath(is.db, req.FilePath)
+	absPath, err := roots.Installed().AllowedPath(req.FilePath)
 	if err != nil {
 		return nil, err
 	}

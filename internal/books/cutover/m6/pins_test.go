@@ -6,6 +6,7 @@ package m6
 import (
 	"encoding"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"maps"
 	"math"
 	"reflect"
@@ -17,7 +18,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/whisper"
-	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
@@ -364,7 +364,9 @@ func TestFrozenDecoders_CoverHEADFields(t *testing.T) {
 		{"metadata_sources", reflect.TypeFor[config.MetadataSource](), reflect.TypeFor[headMetadataSource](), metadataSourceLossy},
 		{"path_aliases", reflect.TypeFor[config.PathAlias](), reflect.TypeFor[headPathAlias](), nil},
 		{"itunes.path_mappings", reflect.TypeFor[config.ITunesPathMap](), reflect.TypeFor[headPathMap](), nil},
-		{"import_path", reflect.TypeFor[store.ImportPath](), reflect.TypeFor[importPathRow](), nil},
+		// import_path has no HEAD type left to compare: R19 deleted
+		// store.ImportPath with the store's import-path CRUD, so importPathRow is
+		// the only record of the row's shape.
 		{"aijob", reflect.TypeFor[store.AIJob](), reflect.TypeFor[aiJob](), jobLossy},
 	} {
 		t.Run(c.name, func(t *testing.T) {

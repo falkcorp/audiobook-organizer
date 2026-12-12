@@ -10,21 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
 	audiobooksmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks/mocks"
 	"github.com/stretchr/testify/mock"
 )
-
-// relocateStore advertises the GetAllImportPaths that relocate reads through a
-// type assertion on its (narrow) store.
-type relocateStore struct {
-	audiobookshandler.AudiobooksStore
-	paths []database.ImportPath
-}
-
-func (s relocateStore) GetAllImportPaths() ([]database.ImportPath, error) { return s.paths, nil }
 
 // Folder mode checks the folder and then each file it matches: a link in the
 // folder that leaves the allow-list is reported and not saved as the file's
@@ -38,10 +29,7 @@ func TestRelocateBookFiles_FolderModeSkipsAMatchThatIsALinkOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ips := []database.ImportPath{{Path: lib}}
-	if fileops.IsAllowedPath(outside, ips) {
-		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outside)
-	}
+	roots.AddImportRootForTest(t, lib, "Gotham Library")
 	folder := filepath.Join(lib, "Batman Year One")
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
@@ -59,7 +47,7 @@ func TestRelocateBookFiles_FolderModeSkipsAMatchThatIsALinkOut(t *testing.T) {
 	}
 
 	h, d := newHandlerWithStore(t, func(m *audiobooksmocks.MockAudiobooksStore) audiobookshandler.AudiobooksStore {
-		return relocateStore{AudiobooksStore: m, paths: ips}
+		return m
 	})
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
 	d.store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{

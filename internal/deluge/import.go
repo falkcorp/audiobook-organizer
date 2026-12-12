@@ -10,6 +10,7 @@ package deluge
 import (
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -204,18 +205,18 @@ func ImportToLibraryWith(
 	// Determine destination path inside RootDir, validating with safepath.
 	// If the source is under RootDir, preserve its relative structure. Otherwise
 	// place the file directly under RootDir.
-	rel, relErr := filepath.Rel(cfg.RootDir, filepath.Dir(src))
+	rel, relErr := filepath.Rel(libroot.Dir(), filepath.Dir(src))
 
 	var destSP library.SafePath
 	if relErr == nil && !filepath.IsAbs(rel) && !pathutil.RelEscapesBase(rel) {
 		// Source is under RootDir — preserve structure.
-		destSP, err = library.Join(cfg.RootDir, rel, filepath.Base(src))
+		destSP, err = library.Join(libroot.Dir(), rel, filepath.Base(src))
 		if err != nil {
 			return "", fmt.Errorf("ImportToLibrary: invalid destination path: %w", err)
 		}
 	} else {
 		// Source is outside RootDir — place directly under RootDir.
-		destSP, err = library.Join(cfg.RootDir, filepath.Base(src))
+		destSP, err = library.Join(libroot.Dir(), filepath.Base(src))
 		if err != nil {
 			return "", fmt.Errorf("ImportToLibrary: invalid destination path: %w", err)
 		}
@@ -422,7 +423,8 @@ func staticProtection(cfg *config.Config, protected tagger.PathChecker, path str
 	// Each prefix is tested as the path is by the cache: spelled and with
 	// symlinks resolved, on both sides, and a path with a ".." segment or one
 	// that cannot be resolved counts as under it (underResolvedPrefix).
-	for _, p := range cfg.ProtectedPaths {
+	staticPaths, _ := libroot.ProtectedPaths()
+	for _, p := range staticPaths {
 		if p != "" && underResolvedPrefix(path, []string{p}) {
 			return "the configured protected path " + p
 		}

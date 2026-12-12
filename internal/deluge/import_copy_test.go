@@ -4,6 +4,7 @@
 package deluge
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,7 +123,8 @@ func TestImportToLibraryWith_TypedNilProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 	var unset *ProtectedPathCache
-	cfg := &config.Config{RootDir: root}
+	libroot.SetForTest(t, root)
+	cfg := &config.Config{}
 
 	t.Run("already imported", func(t *testing.T) {
 		now := time.Now()

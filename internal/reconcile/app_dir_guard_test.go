@@ -5,6 +5,7 @@ package reconcile
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -82,9 +83,9 @@ func TestBuildFileIndex_SkipsAppDirs(t *testing.T) {
 	}
 }
 
-// appDirStore is the 10-method reconcile.Store surface, stubbed. Only
-// GetAllImportPaths is exercised by FindUntrackedFiles.
-type appDirStore struct{ imports []database.ImportPath }
+// appDirStore is the reconcile.Store surface, stubbed. FindUntrackedFiles
+// reads the import roots from books' roots service, not the store.
+type appDirStore struct{}
 
 func (s appDirStore) GetAllBooksCore(int, int) ([]database.BookCore, error) { return nil, nil }
 func (s appDirStore) GetBookByID(string) (*database.Book, error)            { return nil, nil }
@@ -97,7 +98,6 @@ func (s appDirStore) ModifyBook(string, func(*database.Book) error) (*database.B
 	return nil, nil
 }
 func (s appDirStore) DeleteBook(string) error                               { return nil }
-func (s appDirStore) GetAllImportPaths() ([]database.ImportPath, error)     { return s.imports, nil }
 func (s appDirStore) CreateOperationChange(*database.OperationChange) error { return nil }
 func (s appDirStore) GetMetadataFieldStates(string) ([]database.MetadataFieldState, error) {
 	return nil, nil
@@ -121,12 +121,12 @@ func TestFindUntrackedFiles_SkipsAppDirs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			prevRoot := config.Get().RootDir
+			prevRoot := libroot.Dir()
 			prevBackup, prevDump := config.Get().BackupDir, config.Get().OpenLibraryDumpDir
 			prevExts := config.Get().SupportedExtensions
 			prevDB, prevPlaylist := config.Get().DatabasePath, config.Get().PlaylistDir
 			config.SetForTest(func(c *config.Config) {
-				c.RootDir = root
+				libroot.SetForTest(t, root)
 				c.SupportedExtensions = []string{".m4b"}
 			})
 			if tc.appDirs {
@@ -153,7 +153,7 @@ func TestFindUntrackedFiles_SkipsAppDirs(t *testing.T) {
 			}
 			t.Cleanup(func() {
 				config.SetForTest(func(c *config.Config) {
-					c.RootDir = prevRoot
+					libroot.SetDirForTest(prevRoot)
 					c.BackupDir, c.OpenLibraryDumpDir = prevBackup, prevDump
 					c.SupportedExtensions = prevExts
 					c.DatabasePath, c.PlaylistDir = prevDB, prevPlaylist

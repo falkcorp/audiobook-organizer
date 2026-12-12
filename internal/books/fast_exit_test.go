@@ -25,8 +25,9 @@ func TestFastExitModule_PrintsTheFlipLevel(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &levels); err != nil {
 		t.Fatalf("output %q: %v", out.String(), err)
 	}
-	// The tasks flip is on for good (F5-18), so books' level is the tasks level.
-	if levels[string(ID)] != cutover.BooksTasksLevel {
-		t.Errorf("printed %s level %d, want the tasks level %d (output %s)", ID, levels[string(ID)], cutover.BooksTasksLevel, out.String())
+	// The integrations flip is on (F7-09), so books' level is the integrations
+	// level.
+	if levels[string(ID)] != cutover.BooksIntegrationsLevel {
+		t.Errorf("printed %s level %d, want the integrations level %d (output %s)", ID, levels[string(ID)], cutover.BooksIntegrationsLevel, out.String())
 	}
 }

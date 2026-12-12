@@ -5,6 +5,7 @@ package quarantine
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,13 +27,15 @@ func newTestService(t *testing.T) (*QuarantineService, *database.PebbleStore, st
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	root := t.TempDir()
-	qs := NewQuarantineService(store, &config.Config{RootDir: root}, plugin.NewEventBus())
+	libroot.SetForTest(t, root)
+	qs := NewQuarantineService(store, &config.Config{}, plugin.NewEventBus())
 	return qs, store, root
 }
 
 // svcWith builds a service over a wrapped store (failure injection).
 func svcWith(s Store, root string) *QuarantineService {
-	return NewQuarantineService(s, &config.Config{RootDir: root}, plugin.NewEventBus())
+	libroot.SetDirForTest(root)
+	return NewQuarantineService(s, &config.Config{}, plugin.NewEventBus())
 }
 
 func writeAudio(t *testing.T, p, body string) {

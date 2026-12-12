@@ -32,7 +32,7 @@ func problemRig(t *testing.T) (*Engine, *fakeAccess) {
 		c.ConcurrentScans = 2
 		return c
 	}
-	e := New(f, nil, WithBase(valid), WithResidual(newFakeResidual()))
+	e := New(f, nil, WithBase(valid))
 	if err := e.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestValidateCandidate_BlamesOnlyWhatTheWriteAdds(t *testing.T) {
 			c.Embedding.VectorBackend = "typo"
 			return c
 		}
-		e := New(f, nil, WithBase(bad), WithResidual(newFakeResidual()))
+		e := New(f, nil, WithBase(bad))
 		if err := e.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -126,29 +126,6 @@ func TestRemovedKeys_RefusedWithTheirReason(t *testing.T) {
 	}
 }
 
-func TestEndpointsAreValidatedOnAWriteThatNamesThem(t *testing.T) {
-	e, f := problemRig(t)
-	gen := f.Generation()
-	for name, list := range map[string]string{
-		"unknown protocol": `[{"id":"a","protocol":"nope","url":"http://192.0.2.5"}]`,
-		"duplicate id":     `[{"id":"a","protocol":"openai_compat","url":"http://192.0.2.5"},{"id":"a","protocol":"openai_compat","url":"http://192.0.2.6"}]`,
-		"url credentials":  `[{"id":"a","protocol":"openai_compat","url":"http://u:p@192.0.2.5"}]`,
-		"bad auth ref":     `[{"id":"a","protocol":"openai_compat","url":"http://192.0.2.5","auth_ref":"hardcover_api_token"}]`,
-		"wildcard":         `[{"id":"a","protocol":"openai_compat","url":"http://192.0.2.5","capabilities":["*"]}]`,
-	} {
-		_, err := e.Update(t.Context(), adminActor, set("ai_endpoints", list))
-		if !errors.Is(err, coreconfig.ErrInvalid) || !contains(err, "ai_endpoints") {
-			t.Fatalf("%s: want ErrInvalid naming ai_endpoints, got %v", name, err)
-		}
-	}
-	if f.Generation() != gen {
-		t.Fatal("a refused write moved the generation")
-	}
-	if _, err := e.Update(t.Context(), adminActor, set("log_level", `"info"`)); err != nil {
-		t.Fatalf("a write that does not name ai_endpoints must not be judged by them: %v", err)
-	}
-}
-
 func TestMaskShapedSecretsRefusedForHEADsFieldsOnly(t *testing.T) {
 	e, _ := problemRig(t)
 	for _, key := range []string{"openai_api_key", "hardcover_api_token", "basic_auth_password"} {
@@ -159,10 +136,6 @@ func TestMaskShapedSecretsRefusedForHEADsFieldsOnly(t *testing.T) {
 	}
 	if _, err := e.Update(t.Context(), adminActor, set("openai_api_key", `"sk-real-secret"`)); err != nil {
 		t.Fatalf("a real secret was refused: %v", err)
-	}
-	src := `[{"id":"gotham-books","enabled":true,"credentials":{"api_key":"abc****"}}]`
-	if _, err := e.Update(t.Context(), adminActor, set("metadata_sources", src)); !contains(err, "masked") {
-		t.Fatalf("a masked metadata credential must be refused, got %v", err)
 	}
 	if !maskShaped("****") || maskShaped("***") {
 		t.Fatal("a mask is four or more asterisks")

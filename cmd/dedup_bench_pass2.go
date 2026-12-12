@@ -333,7 +333,7 @@ func newInsecureClient() *http.Client {
 // submitSingleBatch submits a single request as a batch job.
 func submitSingleBatch(ctx context.Context, apiKey, model, systemPrompt, userPrompt, customID, runDir string) error {
 	clientOpts := []option.RequestOption{option.WithAPIKey(apiKey)}
-	if baseURL := config.AppConfig.OpenAIBaseURL; baseURL != "" {
+	if baseURL := ai.OpenAIBaseURL(); baseURL != "" {
 		clientOpts = append(clientOpts, option.WithBaseURL(baseURL))
 	}
 	client := openai.NewClient(clientOpts...)

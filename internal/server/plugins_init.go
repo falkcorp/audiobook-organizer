@@ -7,7 +7,6 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 
@@ -22,16 +21,12 @@ import (
 // Must be called after s.eventBus, s.pluginRegistry, and s.router
 // are all set (i.e. at the end of NewServer, after setupRoutes).
 func (s *Server) initPlugins(ctx context.Context) {
-	// Mark enabled plugins from config before calling InitAllScoped.
+	// The plugins setting left config.Config at the F7-09 flip (M6 moved the
+	// webhook plugin's settings to notify/webhook-<n> instances), so no plugin
+	// is enabled from settings any more.
+	// TODO(F7-09 stage 4): internal/plugin, the webhook plugin and
+	// /api/v1/plugins are deleted (R9) and books publishes through Deps.Notify.
 	pluginConfigs := make(map[string]map[string]string)
-	for id, cfg := range config.AppConfig.Plugins {
-		if cfg.Enabled {
-			s.pluginRegistry.Enable(id)
-		}
-		if len(cfg.Settings) > 0 {
-			pluginConfigs[id] = cfg.Settings
-		}
-	}
 
 	baseDeps := plugin.Deps{
 		Events: s.eventBus,

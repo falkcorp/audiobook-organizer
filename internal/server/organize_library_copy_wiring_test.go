@@ -6,6 +6,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,8 +47,8 @@ func newOrgWiringFixture(t *testing.T) *orgWiringFixture {
 			t.Fatal(err)
 		}
 	}
+	libroot.SetForTest(t, root)
 	config.ReplaceForTest(config.Config{
-		RootDir:              root,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",

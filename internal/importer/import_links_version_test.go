@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 )
@@ -60,9 +61,7 @@ func pebbleImportStore(t *testing.T, dir string) *database.PebbleStore {
 	// Same warmup race as versions.allowDir: an import path written before the
 	// memdb publishes can be dropped from the allow-list.
 	store.WaitForWarmup()
-	if _, err := store.CreateImportPath(dir, "staging"); err != nil {
-		t.Fatalf("allow import path: %v", err)
-	}
+	roots.AddImportRootForTest(t, dir, "staging")
 	return store
 }
 

@@ -260,7 +260,11 @@ type Importers struct {
 	PassthroughValues func() (iter.Seq2[config.Path, config.OperatorValue], error)
 	// Lookup is a key's effective state (config.Store.Lookup), for keys of the
 	// module's own namespace only, "modules.<ID>" and below: books' M6 reads
-	// modules.books.ai.enable_ai_parsing, which M2 moved out of the blob. ok
+	// modules.books.ai.enable_ai_parsing, which M2 moved out of the blob. The
+	// stored layer is applied as P4d's Attach will apply it (a stored row wins
+	// on a key no operator layer locks, and on a FailClosed key), read from
+	// c/config/ as the earlier steps left it, because the layered store has not
+	// attached that layer at P4b. ok
 	// is false for an unregistered path; a path outside the namespace is
 	// refused with ErrLookupOutOfNamespace, and every path with
 	// ErrImporterNotBound until bound at the start of P4b. Never nil as a func.

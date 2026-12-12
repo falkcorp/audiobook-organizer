@@ -15,6 +15,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,10 +42,10 @@ func setupUserTagsAuthzTestServer(t *testing.T) (srv *Server, adminToken, viewer
 	tempDir, err := os.MkdirTemp("", "audiobook-authz-test-*")
 	require.NoError(t, err)
 
+	libroot.SetForTest(t, tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),
-		RootDir:      tempDir,
 		EnableAuth:   true,
 	})
 

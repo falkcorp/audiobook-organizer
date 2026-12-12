@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/cockroachdb/pebble/v2"
 
@@ -298,7 +299,7 @@ func (w *booksWriter) ModifyBook(id string, fn func(*database.Book) error) (*dat
 func (w *booksWriter) EnsureSinglePrimary(ctx context.Context, groupID string) error {
 	return w.gate.Err(ctx, "EnsureSinglePrimary", writer.Ref(string(ops.ResBooks), groupID), func() error {
 		_, err := versionprimary.EnsureSinglePrimary(ctx, w.src, groupID,
-			versionprimary.Env{RootDir: w.cfg().RootDir})
+			versionprimary.Env{RootDir: libroot.Dir()})
 		return err
 	})
 }

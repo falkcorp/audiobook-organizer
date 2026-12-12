@@ -4,6 +4,7 @@
 package metafetch
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,7 +19,7 @@ import (
 
 func renameOnlyFixture(t *testing.T, files func(dir string) []database.BookFile) (*Service, []string) {
 	t.Helper()
-	root := config.Get().RootDir
+	root := libroot.Dir()
 	dir := filepath.Join(root, "Someone", "Old")
 	rows := files(dir)
 	var paths []string
@@ -41,7 +42,7 @@ func TestRenameOnlyPreflight_RefusesUnplannableRenameWithAutoRenameOff(t *testin
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	cowV1 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoRenameOnApply = false
 		c.FolderNamingPattern = "{author}/{title}"
@@ -76,7 +77,7 @@ func TestRenameOnlyPreflight_RefusesDuplicateTarget(t *testing.T) {
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	cowV2 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV2 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV2) })
 	config.SetForTest(func(c *config.Config) {
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"
@@ -91,7 +92,7 @@ func TestRenameOnlyPreflight_RefusesDuplicateTarget(t *testing.T) {
 
 	// The planner's own verdict, so the test fails loudly if the fixture
 	// stops reaching the duplicate-target branch.
-	_, planErr := organizer.ComputeTargetPaths(config.Get().RootDir, config.Get().FolderNamingPattern,
+	_, planErr := organizer.ComputeTargetPaths(libroot.Dir(), config.Get().FolderNamingPattern,
 		config.Get().FileNamingPattern, []database.BookFile{
 			{ID: "f1", FilePath: paths[0], TrackNumber: 1},
 			{ID: "f2", FilePath: paths[1], TrackNumber: 1},

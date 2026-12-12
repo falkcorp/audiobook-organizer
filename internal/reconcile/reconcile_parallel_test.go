@@ -7,10 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
@@ -70,10 +70,6 @@ func (f *fakeReconcileStore) unlock() { <-f.mu }
 
 func (f *fakeReconcileStore) GetAllBooksCore(limit, offset int) ([]database.BookCore, error) {
 	return f.books, nil
-}
-
-func (f *fakeReconcileStore) GetAllImportPaths() ([]database.ImportPath, error) {
-	return nil, nil
 }
 
 func (f *fakeReconcileStore) GetBookFiles(bookID string) ([]database.BookFile, error) {
@@ -173,9 +169,9 @@ func (f *fakeReconcileStore) GetChaptersForBook(string) ([]database.Chapter, err
 // non-contiguous {1,3,4,6} so a concurrency-scrambled fold would be detected.
 // Run under -race to exercise the pool.
 func TestFindBrokenSegmentBooks_ParallelOrderAndCounts(t *testing.T) {
-	prevRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" }) // disable the library-prefix skip; check all books
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) }()
+	prevRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") }) // disable the library-prefix skip; check all books
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) }()
 
 	base := t.TempDir()
 	const n = 8
@@ -272,15 +268,15 @@ func TestFindBrokenSegmentBooks_ParallelOrderAndCounts(t *testing.T) {
 // as UnmatchedBooks — enough to assert on the parallel fold. Broken indices
 // {0,2,5} are non-contiguous.
 func TestBuildReconcilePreview_ParallelBrokenOrder(t *testing.T) {
-	prevRoot := config.Get().RootDir
+	prevRoot := libroot.Dir()
 	prevITunes := config.Get().ITunes.LibraryReadPath
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = ""
+		libroot.SetForTest(t, "")
 		c.ITunes.LibraryReadPath = ""
 	})
 	defer func() {
 		config.SetForTest(func(c *config.Config) {
-			c.RootDir = prevRoot
+			libroot.SetDirForTest(prevRoot)
 			c.ITunes.LibraryReadPath = prevITunes
 		})
 	}()
@@ -330,9 +326,9 @@ func TestFindBrokenSegmentBooks_RealStoreConcurrent(t *testing.T) {
 		t.Fatalf("new pebble store: %v", err)
 	}
 
-	prevRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" }) // disable the library-prefix skip; check all books
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) }()
+	prevRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") }) // disable the library-prefix skip; check all books
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) }()
 
 	base := t.TempDir()
 	const n = 40 // enough books to keep NumCPU workers genuinely contending

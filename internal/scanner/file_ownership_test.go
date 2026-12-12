@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,7 +67,7 @@ func newOwnershipFixture(t *testing.T) ownershipFixture {
 	t.Cleanup(func() { config.ReplaceForTest(prevConfig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.SupportedExtensions = []string{".mp3"}
 	})
 

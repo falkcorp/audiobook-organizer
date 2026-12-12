@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"html"
 	"path/filepath"
 	"regexp"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -365,7 +367,7 @@ func (f *junkTitleFixer) buildJunkIndexSnapshotVia(st FixerStores) (*junkIndex, 
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("GetAllSeries: %w", err)
 	}
-	imports, err := store.GetAllImportPaths()
+	imports, err := roots.Installed().List(context.Background())
 	if err != nil {
 		// Fail closed: without the roots the path-segment refusal is blind.
 		return nil, nil, nil, fmt.Errorf("GetAllImportPaths: %w", err)
@@ -409,8 +411,8 @@ func (f *junkTitleFixer) buildJunkIndexSnapshotVia(st FixerStores) (*junkIndex, 
 		}
 	}
 	cfg := config.Snapshot()
-	if cfg.RootDir != "" {
-		root := filepath.Clean(cfg.RootDir)
+	if libroot.Dir() != "" {
+		root := filepath.Clean(libroot.Dir())
 		idx.roots = append(idx.roots, root)
 		pattern := strings.TrimSpace(cfg.FolderNamingPattern)
 		if pattern == "" {

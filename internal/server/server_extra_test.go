@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -51,13 +53,13 @@ func TestServerHelpers(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "root.txt"), []byte("1234"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(importDir, "import.txt"), []byte("12345"), 0o644))
 
-	librarySize, importSize := calculateLibrarySizes(rootDir, []database.ImportPath{
+	librarySize, importSize := calculateLibrarySizes(rootDir, []roots.ImportRoot{
 		{Path: importDir, Enabled: true},
 	})
 	if librarySize == 0 || importSize == 0 {
 		t.Fatalf("expected sizes to be non-zero, got %d/%d", librarySize, importSize)
 	}
-	cachedLibrary, cachedImport := calculateLibrarySizes(rootDir, []database.ImportPath{
+	cachedLibrary, cachedImport := calculateLibrarySizes(rootDir, []roots.ImportRoot{
 		{Path: importDir, Enabled: true},
 	})
 	if cachedLibrary != librarySize || cachedImport != importSize {
@@ -76,7 +78,7 @@ func TestSoftDeleteEndpoints(t *testing.T) {
 	tempDir := t.TempDir()
 	// The purge deletes only inside the library root (purgePathInsideRoot,
 	// 2026-10-06), so the file lives under RootDir.
-	softFile := filepath.Join(config.Get().RootDir, "soft.m4b")
+	softFile := filepath.Join(libroot.Dir(), "soft.m4b")
 	require.NoError(t, os.WriteFile(softFile, []byte("audio"), 0o644))
 	marked := true
 	deletedAt := time.Now().Add(-24 * time.Hour)
@@ -181,9 +183,7 @@ func TestExclusionEndpoints(t *testing.T) {
 	dir := t.TempDir()
 	// Allow the temp dir through the exclusion path gate by registering it as
 	// an import path on the store (parallel-safe; avoids global config mutation).
-	if _, err := database.GetGlobalStore().CreateImportPath(dir, "test-allow"); err != nil {
-		t.Fatalf("allow import path: %v", err)
-	}
+	roots.AddImportRootForTest(t, dir, "test-allow")
 	payload := bytes.NewBufferString(`{"path":"` + dir + `","reason":"test"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/filesystem/exclude", payload)
 	req.Header.Set("Content-Type", "application/json")

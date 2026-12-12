@@ -22,6 +22,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -308,7 +309,7 @@ const (
 //	GET /api/v1/ai/endpoints/status
 func (h *Handler) EndpointsStatus(c *gin.Context) {
 	snap := config.Snapshot()
-	rows := snap.AIEndpoints
+	rows := ai.Endpoints() // TODO(F7-09 stage 4): R8 re-backs this route on the core Router
 	health := aidispatch.DefaultHealth()
 	slots := aidispatch.DefaultSlots()
 	attribution := h.attribution

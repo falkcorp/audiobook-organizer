@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"iter"
 	"net/http"
 	"net/http/httptest"
@@ -62,10 +63,10 @@ func repairsPermServerWith(t *testing.T, enableAuth, withUsers bool, opts ...Ser
 	origCfg := config.Snapshot()
 	tempDir, err := os.MkdirTemp("", "repairs-perm-test-*")
 	require.NoError(t, err)
+	libroot.SetForTest(t, tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),
-		RootDir:      tempDir,
 		EnableAuth:   enableAuth,
 	})
 	store, err := database.NewPebbleStoreInMemory(config.Get().DatabasePath)

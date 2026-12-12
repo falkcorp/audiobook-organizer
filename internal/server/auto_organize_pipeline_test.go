@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,11 +57,13 @@ func TestAutoOrganizeResolvesScannedBooksToIDs(t *testing.T) {
 
 	// RootDir empty => the hook must bail before touching the organize service,
 	// which is also what keeps this test from needing one.
-	oldRoot, oldAuto := config.Get().RootDir, config.Get().AutoOrganize
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir, c.AutoOrganize = oldRoot, oldAuto }) })
+	oldRoot, oldAuto := libroot.Dir(), config.Get().AutoOrganize
+	t.Cleanup(func() {
+		config.SetForTest(func(c *config.Config) { c.AutoOrganize = oldAuto; libroot.SetDirForTest(oldRoot) })
+	})
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = true
-		c.RootDir = ""
+		libroot.SetForTest(t, "")
 	})
 
 	srv := &Server{store: store}
@@ -80,11 +83,13 @@ func TestAutoOrganizeResolvesScannedBooksToIDs(t *testing.T) {
 func TestAutoOrganizeSkipsWhenDisabled(t *testing.T) {
 	store := autoOrganizeTestStore(t)
 
-	oldRoot, oldAuto := config.Get().RootDir, config.Get().AutoOrganize
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir, c.AutoOrganize = oldRoot, oldAuto }) })
+	oldRoot, oldAuto := libroot.Dir(), config.Get().AutoOrganize
+	t.Cleanup(func() {
+		config.SetForTest(func(c *config.Config) { c.AutoOrganize = oldAuto; libroot.SetDirForTest(oldRoot) })
+	})
 	config.SetForTest(func(c *config.Config) { c.AutoOrganize = false })
 	cowV1 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 
 	srv := &Server{store: store}
 	// Again nil organizeService: disabled must mean "return", not "call".
@@ -122,17 +127,18 @@ func TestAutoOrganizeHandsWorkToTheRealPipeline(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	oldRoot, oldAuto := config.Get().RootDir, config.Get().AutoOrganize
+	oldRoot, oldAuto := libroot.Dir(), config.Get().AutoOrganize
 	oldStrategy := config.Get().OrganizationStrategy
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.RootDir, c.AutoOrganize = oldRoot, oldAuto
+			c.AutoOrganize = oldAuto
+			libroot.SetDirForTest(oldRoot)
 			c.OrganizationStrategy = oldStrategy
 		})
 	})
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = true
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 	})
 	// Explicit "copy" rather than the "auto" default: auto tries reflink then
 	// hardlink first, and which one succeeds depends on the filesystem the
@@ -195,7 +201,7 @@ func TestAutoOrganizeHoldsBackABookWhoseAudioIsNotKnownToRead(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(oldCfg) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = true
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.OrganizationStrategy = "copy"
 	})
 
@@ -247,7 +253,7 @@ func TestScanOrganizesAMultiFileBookWithReadableAudio(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.AutoOrganize = true
 		c.OrganizationStrategy = "copy"
 		c.SupportedExtensions = []string{".mp3"}
@@ -299,7 +305,7 @@ func TestHeldBackBookIsConsideredAgainByTheNextScan(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.AutoOrganize = false // first scan only creates the book
 		c.SupportedExtensions = []string{".mp3"}
 		// Pinned, not inherited: with a rescan-age window a file written seconds
@@ -443,7 +449,7 @@ func TestHeldBackBookWithATransientProbeFailureIsReleasedByTheHook(t *testing.T)
 	t.Cleanup(func() { config.ReplaceForTest(oldCfg) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = true
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.OrganizationStrategy = "copy"
 	})
 

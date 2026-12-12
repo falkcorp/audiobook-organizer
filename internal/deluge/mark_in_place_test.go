@@ -5,6 +5,7 @@ package deluge
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"reflect"
 	"testing"
 	"time"
@@ -110,11 +111,12 @@ func TestMarkImportedInPlace_ProtectedLeftPending(t *testing.T) {
 		return map[string]TorrentStatus{"aabbcc": {SavePath: dir}}, nil
 	}
 	cases := []struct {
-		name    string
-		cfg     *config.Config
-		checker tagger.PathChecker
+		name      string
+		cfg       *config.Config
+		protected []string
+		checker   tagger.PathChecker
 	}{
-		{name: "config protected path", cfg: &config.Config{ProtectedPaths: []string{dir}}},
+		{name: "config protected path", cfg: &config.Config{}, protected: []string{dir}},
 		{name: "iTunes library directory", cfg: func() *config.Config {
 			c := &config.Config{}
 			c.ITunes.LibraryReadPath = dir + "/iTunes Library.xml"
@@ -126,6 +128,9 @@ func TestMarkImportedInPlace_ProtectedLeftPending(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.protected != nil {
+				libroot.SetProtectedPathsForTest(t, tc.protected...)
+			}
 			row := database.BookFile{ID: "bf-1", BookID: "book-1", FilePath: path, DelugeHash: "abc"}
 			s := &modifyOnlyStore{row: &row}
 			got, err := MarkImportedInPlace(s, tc.cfg, tc.checker, "book-1", "bf-1", path, now)
@@ -156,7 +161,8 @@ func TestMarkImportedInPlace_UnprotectedStillMarked(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			row := database.BookFile{ID: "bf-1", BookID: "book-1", FilePath: path}
 			s := &modifyOnlyStore{row: &row}
-			cfg := &config.Config{ProtectedPaths: []string{"/music/iTunes"}}
+			libroot.SetProtectedPathsForTest(t, []string{"/music/iTunes"}...)
+			cfg := &config.Config{}
 			if got, err := MarkImportedInPlace(s, cfg, checker, "book-1", "bf-1", path, now); err != nil || got != InPlaceMarked {
 				t.Errorf("got %v, %v; want InPlaceMarked", got, err)
 			}

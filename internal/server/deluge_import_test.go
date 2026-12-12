@@ -6,6 +6,7 @@
 package server
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -58,8 +59,8 @@ func TestImportToLibrary_FallbackToCopy(t *testing.T) {
 	// Destination is a different temp dir (the "library root").
 	rootDir := t.TempDir()
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:           rootDir,
 		DelugeMoveEnabled: false, // no Deluge move
 	}
 	store := &fakeStore{}
@@ -104,8 +105,8 @@ func TestImportToLibrary_SameSourceAndDest(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:           rootDir,
 		DelugeMoveEnabled: false,
 	}
 	store := &fakeStore{}
@@ -137,8 +138,8 @@ func TestImportToLibrary_Idempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:           rootDir,
 		DelugeMoveEnabled: false,
 	}
 	store := &fakeStore{}
@@ -171,8 +172,8 @@ func TestImportToLibrary_MoveStorageFailureIsNonFatal(t *testing.T) {
 	}
 
 	rootDir := t.TempDir()
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:           rootDir,
 		DelugeMoveEnabled: true, // enable MoveStorage gate
 	}
 	store := &fakeStore{}

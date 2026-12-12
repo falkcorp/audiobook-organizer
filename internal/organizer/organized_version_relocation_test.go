@@ -5,6 +5,7 @@ package organizer
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -105,7 +106,7 @@ func TestCreateOrganizedVersionFollowTorrents_RefusesWithoutACreator(t *testing.
 	rootDir := t.TempDir()
 	prev := config.AppConfig
 	t.Cleanup(func() { config.AppConfig = prev })
-	config.AppConfig.RootDir = rootDir // the rollback removes only files under the root
+	libroot.SetDirForTest(rootDir) // the rollback removes only files under the root
 	landing := &Landing{Path: filepath.Join(rootDir, "organized-dark-victory.m4b")}
 	// The caller has already written the organized file when the refusal comes: the
 	// refusal removes it (the same rollback as any failed CreateBook), so neither a

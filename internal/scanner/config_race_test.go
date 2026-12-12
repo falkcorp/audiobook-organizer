@@ -19,6 +19,7 @@ package scanner
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -89,7 +90,7 @@ func TestConfigRace_SaveBookHonorsCancellation(t *testing.T) {
 	// If any worker goroutine is still alive reading config.AppConfig.RootDir,
 	// the race detector will fire here.
 	cowV1 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 }
 
 // TestConfigRace_WorkersDontReadConfigAfterCancel verifies that after the
@@ -104,16 +105,16 @@ func TestConfigRace_SaveBookHonorsCancellation(t *testing.T) {
 // NOTE: does NOT use t.Parallel() because it mutates package-level config.AppConfig.
 func TestConfigRace_WorkersDontReadConfigAfterCancel(t *testing.T) {
 	oldExts := config.Get().SupportedExtensions
-	oldRoot := config.Get().RootDir
+	oldRoot := libroot.Dir()
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
 			c.SupportedExtensions = oldExts
-			c.RootDir = oldRoot
+			libroot.SetDirForTest(oldRoot)
 		})
 	})
 	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".m4b"} })
 	cowV2 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV2 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV2) })
 
 	tmp := t.TempDir()
 	books := make([]Book, 4)
@@ -140,5 +141,5 @@ func TestConfigRace_WorkersDontReadConfigAfterCancel(t *testing.T) {
 	// After ProcessBooksParallel returns all goroutines MUST be done.
 	// Mutate RootDir here — race detector fires if a worker is still alive.
 	cowV3 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV3 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV3) })
 }

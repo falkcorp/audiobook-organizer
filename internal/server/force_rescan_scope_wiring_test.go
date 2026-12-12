@@ -5,13 +5,13 @@ package server
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,7 +24,7 @@ func TestForceRescan_WiredToTheScansScope(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 
-	rootDir := config.Snapshot().RootDir
+	rootDir := libroot.Dir()
 	require.NotEmpty(t, rootDir)
 	store := database.GetGlobalStore()
 

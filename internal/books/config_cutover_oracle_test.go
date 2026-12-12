@@ -6,6 +6,7 @@ package books
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"maps"
 	"os"
 	"path/filepath"
@@ -110,8 +111,6 @@ var oracleLossy = []struct{ path, why string }{
 	{"enabled_sort_indexes", "HEAD's loaded value is the setting; the flipped boot publishes the indexes the store built, which are the shipped pair (asserted)"},
 	{"auto_update.window_start", "dropped: HEAD's updater reads and ignores it (05-updater); the base keeps the shipped 2 (TestAppConfigBaseValuesSurvive)"},
 	{"auto_update.window_end", "dropped: HEAD's updater reads and ignores it (05-updater); the base keeps the shipped 5 (TestAppConfigBaseValuesSurvive)"},
-	{"ai_backend.embedding_mode", "HEAD stores the empty string for derive-from-the-rest; the flip stores the derived mode; the Effective mode is asserted equal"},
-	{"ai_backend.llm_mode", "HEAD stores the empty string for derive-from-the-rest; the flip stores the derived mode; the Effective mode is asserted equal"},
 	{"oauth_default_role", "HEAD spells the default role viewer; with no provider there is no entry to carry it and legacyoauth.New gives an empty role viewer (asserted equal)"},
 	{"ai_endpoints_routing", "BEHAVIOUR CHANGE (ruling 2026-11-20, 05-ai.md:803): after the flip the one path is the router over ai_endpoints, so the base sets true; an install that never turned routing on moves from the legacy path to the routed one (asserted true on a real boot)"},
 	{"scheduled.asin_backfill.enabled", "an interval-only entry runs iff its interval is above 0 and HEAD ignores enabled; the flipped Config carries the interval (scheduled.* interval is compared)"},
@@ -189,6 +188,9 @@ func isEmptyJSON(v any) bool { return v == nil || v == "" }
 
 func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 	used := map[string]bool{}
+	// flippedSources is the metadata sources the booted module's reader gave
+	// (metadata_sources left Config at the flip), read while it ran.
+	var flippedSources []config.MetadataSource
 	run := func(name string, after func(t *testing.T, fx *flipFixture, head, flipped config.Config)) {
 		t.Run(name, func(t *testing.T) {
 			golden := loadOracleGolden(t, name)
@@ -197,6 +199,7 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 			var flipped config.Config
 			fx.runFlipped(t, func(*composed) {
 				flipped = config.Snapshot()
+				flippedSources = metadata.Sources()
 				if m, ok := config.Current().(interface{ Missing() []string }); ok {
 					require.Empty(t, m.Missing(), "HEAD fields no row of the table covers")
 				} else {
@@ -251,15 +254,23 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 		require.Equal(t, "editor", head.OAuthDefaultRole)
 		require.Equal(t, head.OpenAIAPIKey, flipped.OpenAIAPIKey)
 		require.NotEmpty(t, flipped.OpenAIAPIKey, "the fixture's secret reached the flipped Config")
-		for _, c := range []config.Config{head, flipped} {
-			var got string
-			for _, ms := range c.MetadataSources {
-				if ms.ID == "google-books" {
-					got = ms.Credentials["apiKey"]
-				}
+		// metadata_sources left Config at the flip: the source list is the
+		// installed metadata.Sources() the books module builds from the
+		// integrations Registry.
+		var got string
+		for _, ms := range flippedSources {
+			if ms.ID == "google-books" {
+				got = ms.Credentials["apiKey"]
 			}
-			require.Equal(t, "nightwing-source-key", got, "a metadata source credential")
 		}
+		// The credential M6 bound under google-books' declared field: the
+		// operator's google_books_api_key when HEAD had one (HEAD's client read
+		// it before credentials["apiKey"]), else the source's own.
+		want := head.GoogleBooksAPIKey
+		if want == "" {
+			want = "nightwing-source-key"
+		}
+		require.Equal(t, want, got, "a metadata source credential")
 		require.Equal(t, "gotham-gh-client-secret", flipped.OAuthGithubClientSecret)
 	})
 

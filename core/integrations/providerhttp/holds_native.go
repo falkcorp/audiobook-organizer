@@ -6,41 +6,68 @@ package providerhttp
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-// errNamedProviderUnsupported is the refusal of a run that names a provider: the
-// native body releases every hold or none, and has no per-provider filter yet
-// (F7-09 (a)). It names no provider and no scope.
-var errNamedProviderUnsupported = errors.New("release-holds: the native body cannot release one provider's holds yet (F7-09); no hold was released, and an empty provider releases every hold")
+// errNoHoldForInstance is the refusal of a run that names an instance with no
+// active hold. Like HEAD's maintenance.throttle-reset it is an error, not an
+// empty success, so an operator who mistyped the name learns it. It names the
+// instance the run asked for and how many other holds are active, never a scope.
+var errNoHoldForInstance = errors.New("release-holds: the named instance has no active hold")
+
+// errBadProvider is the refusal of a provider param that names no instance.
+var errBadProvider = errors.New("release-holds: params.provider names no integration instance")
+
+// providerRef is the instance a release-holds run's params.provider names:
+// "<kind>/<instance>" as an integration Ref prints, or a bare instance ID,
+// which names a metadata instance. HEAD's param was a metadata source's ID
+// ("audible"), and M6 keeps those IDs as the metadata instances' IDs, so a
+// schedule or a person that passed one still names the same holds.
+func providerRef(provider string) (integrations.Ref, error) {
+	ref := integrations.Ref{Kind: integrations.KindMetadata, Instance: integrations.InstanceID(provider)}
+	if kind, id, ok := strings.Cut(provider, "/"); ok {
+		ref = integrations.Ref{Kind: integrations.Kind(kind), Instance: integrations.InstanceID(id)}
+	}
+	if err := ref.Validate(); err != nil {
+		return integrations.Ref{}, fmt.Errorf("%w: %v", errBadProvider, err)
+	}
+	return ref, nil
+}
 
 // ReleaseHolds is the NATIVE body of core.integrations.release-holds (05-metadata
 // M2.4): it lists every active hold of every scope (quota, auth and rate-limit
-// holds alike) as a line of the run's log and, in a Live run, releases each
-// through ReleaseHoldIf, so a hold replaced since it was listed is left in
-// place (and logged), never released unseen. A Preview run lists and releases nothing. Quota counters
-// and breaker state are left as they are.
+// holds alike), or with params.provider only the holds of the gate state that
+// instance is keyed by, as a line of the run's log and, in a Live run, releases
+// each through ReleaseHoldIf, so a hold replaced since it was listed is left in
+// place (and logged), never released unseen. A Preview run lists and releases
+// nothing. Quota counters and breaker state are left as they are.
 //
-// It has the kind's Run signature, so *Registry satisfies InterimHolds and
-// ReleaseHoldsTask(registry) is the native registration. F7-09 switches the
-// registration to it and deletes the interface; until then ABO registers its
-// own backend and nothing calls this.
+// The filter matches the instance's Ref through the scope its gate state is
+// keyed by (scopeOf), never a hold's Policy.Scope text, and no error or log line
+// prints a scope (F7-09 ruling R6). A named instance with no active hold is an
+// error, as HEAD's was.
 func (r *Registry) ReleaseHolds(rc *tasks.RC, p ReleaseHoldsParams) (ReleaseHoldsResult, error) {
 	var res ReleaseHoldsResult
-	// HEAD's release-holds names an optional provider and releases only that
-	// provider's holds. This body has no such filter yet, and releasing every
-	// hold for a run that named one would release the others unasked, so a named
-	// provider is refused before any hold is read or touched (fail closed). The
-	// filter is F7-09 (a): it matches the provider instance Ref only, never a
-	// hold's Policy.Scope, and no error or log line may print a scope.
-	if strings.TrimSpace(p.Provider) != "" {
-		return res, errNamedProviderUnsupported
+	holds := slices.Collect(r.Holds())
+	if name := strings.TrimSpace(p.Provider); name != "" {
+		ref, err := providerRef(name)
+		if err != nil {
+			return res, err
+		}
+		scope := r.scopeOf(ref)
+		match := slices.DeleteFunc(slices.Clone(holds), func(h integrations.Hold) bool { return h.Scope != scope })
+		if len(match) == 0 {
+			return res, fmt.Errorf("%w: %s (%d other holds active)", errNoHoldForInstance, ref, len(holds))
+		}
+		holds = match
 	}
 	var errs []error
 	live := rc.Mode() == tasks.ModeLive
-	for h := range r.Holds() {
+	for _, h := range holds {
 		res.Listed++
 		rc.Log().Info("provider hold", append(r.scopeAttrs(h.Scope),
 			"class", h.Class.String(), "until", h.Until, "reason", logDetail(h.Detail), "live", live)...)

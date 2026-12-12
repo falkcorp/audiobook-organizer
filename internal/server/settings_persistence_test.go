@@ -6,6 +6,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -192,7 +193,7 @@ func TestOLDumpDirAutoDerive(t *testing.T) {
 	// Clear the dump dir, set root dir
 	config.SetForTest(func(c *config.Config) {
 		c.OpenLibraryDumpDir = ""
-		c.RootDir = "/tmp/test-audiobooks"
+		libroot.SetForTest(t, "/tmp/test-audiobooks")
 	})
 
 	dir := metafetch.GetOLDumpDir()

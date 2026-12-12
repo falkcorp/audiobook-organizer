@@ -10,13 +10,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"context"
-	"fmt"
-
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
 	entities "github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
@@ -443,32 +439,6 @@ func TestListSeries_Success(t *testing.T) {
 	resp := envelope.Data
 	if resp.Count != 1 {
 		t.Errorf("expected count 1, got %d", resp.Count)
-	}
-}
-
-// errBrowser is a minimal FilesystemBrowser that returns an error for any path.
-type errBrowser struct{ err error }
-
-func (b *errBrowser) BrowseDirectory(_ context.Context, _ string) (*fileops.BrowseResult, error) {
-	return nil, b.err
-}
-func (b *errBrowser) CreateExclusion(_ context.Context, _ string) error { return nil }
-func (b *errBrowser) RemoveExclusion(_ context.Context, _ string) error { return nil }
-
-// TestBrowseFilesystem_NoPath tests the BrowseFilesystem handler without path.
-func TestBrowseFilesystem_NoPath(t *testing.T) {
-	browser := &errBrowser{err: fmt.Errorf("path is required")}
-	h := handlers.NewFilesystemHandler(nil, browser, nil, nil, nil, nil, "", func() bool { return false }, nil)
-
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/api/browse?path=", nil)
-	c, _ := gin.CreateTestContext(w)
-	c.Request = req
-
-	h.BrowseFilesystem(c)
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected status 400, got %d", w.Code)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
 )
 
@@ -360,12 +361,11 @@ type ITunesConfig struct {
 	// parse for PID census, stale-path checks, download) and protects its
 	// directory from deletion; it never writes it. The stored key keeps its
 	// historical name, library_write_path, so existing configs load unchanged.
-	LibraryITLPath  string          `json:"library_write_path" mapstructure:"library_write_path"`
-	LibraryReadPath string          `json:"library_read_path"  mapstructure:"library_read_path"`
-	PathTrimEnabled bool            `json:"path_trim_enabled"  mapstructure:"path_trim_enabled"`
-	WindowsRootPath string          `json:"windows_root_path"  mapstructure:"windows_root_path"`
-	MediaRoot       string          `json:"media_root"         mapstructure:"media_root"`
-	PathMappings    []ITunesPathMap `json:"path_mappings"      mapstructure:"path_mappings"`
+	LibraryITLPath  string `json:"library_write_path" mapstructure:"library_write_path"`
+	LibraryReadPath string `json:"library_read_path"  mapstructure:"library_read_path"`
+	PathTrimEnabled bool   `json:"path_trim_enabled"  mapstructure:"path_trim_enabled"`
+	WindowsRootPath string `json:"windows_root_path"  mapstructure:"windows_root_path"`
+	MediaRoot       string `json:"media_root"         mapstructure:"media_root"`
 
 	// Libraries is the explicit 4-state library model (Original/AO x .itl/.xml)
 	// plus the PointedAt/ImportSource mode facts. Inert until populated: when empty,
@@ -937,10 +937,8 @@ type ScheduledTasksConfig struct {
 // Config holds application configuration
 type Config struct {
 	// Core paths
-	RootDir      string      `json:"root_dir"`
-	PathAliases  []PathAlias `json:"path_aliases"   mapstructure:"path_aliases"`
-	DatabasePath string      `json:"database_path"`
-	DatabaseType string      `json:"database_type"` // "pebble" (default) or "sqlite"
+	DatabasePath string `json:"database_path"`
+	DatabaseType string `json:"database_type"` // "pebble" (default) or "sqlite"
 
 	// ActivityBackend names the activity-log store backend. Pebble is the only
 	// one: the SQLite activity backend and its Pebble-to-SQLite migration were
@@ -1006,8 +1004,7 @@ type Config struct {
 	// EmbedCoverArt gates metafetch.embedCoverInBookFiles. Default true: the
 	// embed ran unconditionally before the setting was wired, so true keeps
 	// behaviour unchanged on upgrade.
-	EmbedCoverArt   bool             `json:"embed_cover_art"`
-	MetadataSources []MetadataSource `json:"metadata_sources"`
+	EmbedCoverArt bool `json:"embed_cover_art"`
 
 	// Open Library data dumps
 	OpenLibraryDumpEnabled bool   `json:"openlibrary_dump_enabled"`
@@ -1110,7 +1107,6 @@ type Config struct {
 	// CLI tools, and internal/server/bench.go. Distinct from
 	// AIBackend.LocalBaseURL, which is a local LLM/embedding endpoint, not an
 	// OpenAI cloud API override.
-	OpenAIBaseURL string `json:"openai_base_url" mapstructure:"openai_base_url"`
 
 	// ABSAuthProbeEnabled turns on a verbose per-request diagnostic logging
 	// which credentials each Audiobookshelf client sends. Off by default —
@@ -1239,7 +1235,6 @@ type Config struct {
 	// Read for dispatch ONLY when AIEndpointsRouting is true, and then only by
 	// the call sites listed on that field; every other site still resolves its
 	// backend from ai_backend / openai_api_key / whisper_endpoints.
-	AIEndpoints []AIEndpoint `json:"ai_endpoints" mapstructure:"ai_endpoints"`
 
 	// AIEndpointsRouting switches the routed call sites from the legacy
 	// scalar backend fields onto the ai_endpoints pool (design rollout step
@@ -1672,21 +1667,13 @@ type Config struct {
 	ITunes ITunesConfig `json:"itunes" mapstructure:"itunes"`
 
 	// Deluge integration
-	DelugeWebURL           string `json:"deluge_web_url"`           // e.g. "http://<deluge-host>:8112"
 	DelugeWebPassword      string `json:"deluge_web_password"`      // Web UI password (default: "deluge")
 	DelugeDiscoveryLabel   string `json:"deluge_discovery_label"`   // label to filter for discovery (e.g. "audiobooks")
 	DelugeDiscoveryEnabled bool   `json:"deluge_discovery_enabled"` // enable /discover endpoint (identify unimported torrents)
 	DelugeMoveEnabled      bool   `json:"deluge_move_enabled"`      // enable MoveStorage calls when books are reorganized
-	// DelugePathMappings translates Deluge's save paths to this host's paths
-	// (see DelugePathMap). Empty means Deluge's paths are this host's paths.
-	DelugePathMappings []DelugePathMap `json:"deluge_path_mappings"`
-	// ProtectedPaths is an explicit list of filesystem path prefixes that must
-	// never be edited in-place (tag writes, renames, deletes). These are merged
-	// with the Deluge save_path set at runtime. iTunes media paths belong here.
-	// It is a list: a JSON array in the environment
-	// (ABO_CORE_LIBRARY_PROTECTED_PATHS='["/a","/b"]') and a list in the operator
-	// file.
-	ProtectedPaths []string `json:"protected_paths"` // default: empty
+	// deluge_path_mappings and protected_paths are core.library.mappings
+	// (Source "download:deluge") and core.library.protected_paths since the
+	// F7-09 flip; read them through internal/libroot.
 
 	// Auto-update
 	AutoUpdate AutoUpdateConfig `json:"auto_update" mapstructure:"auto_update"`
@@ -1695,7 +1682,6 @@ type Config struct {
 	Maintenance MaintenanceConfig `json:"maintenance" mapstructure:"maintenance"`
 
 	// Download client integration
-	DownloadClient DownloadClientConfig `json:"download_client"`
 
 	// Apply pipeline.
 	//
@@ -1713,7 +1699,6 @@ type Config struct {
 	Scheduled ScheduledTasksConfig `json:"scheduled" mapstructure:"scheduled"`
 
 	// Plugin system
-	Plugins map[string]PluginConfig `json:"plugins"`
 
 	SupportedExtensions []string `json:"supported_extensions"`
 	ExcludePatterns     []string `json:"exclude_patterns"`
@@ -1921,18 +1906,6 @@ func KeptSweepApplyEnabled() bool {
 	mu.RLock()
 	defer mu.RUnlock()
 	return AppConfig.KeptSweepApplyEnabled
-}
-
-// LibraryRootDir reports root_dir under the read lock: the fallback that
-// internal/libroot.Dir answers until books installs the library's own root
-// reader at the F7-09 flip. It reads the AppConfig mirror, as Snapshot does,
-// so a test that still assigns AppConfig.RootDir directly is seen at once
-// (config.Get would see it only at the next publish). One field under RLock,
-// not a whole-struct Snapshot copy per read. Call libroot.Dir, not this.
-func LibraryRootDir() string {
-	mu.RLock()
-	defer mu.RUnlock()
-	return AppConfig.RootDir
 }
 
 // Mutate applies fn to AppConfig under a write lock.
@@ -2199,8 +2172,12 @@ func (c *Config) problemsNormalized() []string {
 	// iTunes 4-state model: Normalized derived the legacy path shims; run the
 	// fail-closed library assertions (inert unless itunes.libraries is
 	// populated). See itunes_libraries.go / spec §2.
-	errs = append(errs, c.ITunes.ValidateLibraries(c.ProtectedPaths)...)
-	errs = append(errs, validateDelugePathMappings(c.DelugePathMappings)...)
+	// The Original tree must be covered by core.library.protected_paths: a
+	// check across the two stores, run once the library has installed its list
+	// (libroot), and skipped before (a boot validates the settings first).
+	if protected, ok := libroot.ProtectedPaths(); ok {
+		errs = append(errs, c.ITunes.ValidateLibraries(protected)...)
+	}
 
 	switch c.DatabaseType {
 	case "pebble", "sqlite":
@@ -2485,17 +2462,4 @@ func (c *Config) ResolveFragmentWindowContainmentMin() float64 {
 		return v
 	}
 	return DefaultFragmentWindowContainmentMin
-}
-
-// validateDelugePathMappings reports a deluge_path_mappings row that cannot be
-// applied: a prefix that is empty or relative maps nothing predictable, so it
-// is refused rather than skipped.
-func validateDelugePathMappings(rows []DelugePathMap) []string {
-	var errs []string
-	for i, m := range rows {
-		if !filepath.IsAbs(m.From) || !filepath.IsAbs(m.To) {
-			errs = append(errs, fmt.Sprintf("deluge_path_mappings[%d]: from and to must both be absolute paths", i))
-		}
-	}
-	return errs
 }

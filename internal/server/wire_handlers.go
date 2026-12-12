@@ -159,20 +159,22 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	organizeHolds := handlers.PermissionHolds(s.permHolds())
 	filesystemH := handlers.NewFilesystemHandler(
 		s.storeForWiring(),
-		s.filesystemService,
-		s.importPathService,
 		s.importService,
 		s.opRegistry,
 		s.booksEvents(),
 		libraryRoot,
 		autoOrganize,
 		organizeHolds,
+		// Lazy: the system handler is built below. Import paths are books'
+		// import roots in core.library.roots (R19), written as the request's
+		// user with the settings routes' own Actor.
+		func(c *gin.Context) config.Actor { return s.systemHandler.ConfigActor(c) },
 	)
 	importFolderH := handlers.NewImportFolderHandler(s.importService, s.booksEvents(), s.opRegistry, libraryRoot, autoOrganize, organizeHolds)
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
 	// One shared handler for the routes and the scheduled refresh; see collectionHandler.
 	collectionH := s.collectionHandler()
-	pluginsH := handlers.NewPluginsHandler(s.pluginRegistry, config.AppConfig.Plugins)
+	pluginsH := handlers.NewPluginsHandler(s.pluginRegistry, nil) // TODO(F7-09 stage 4): R9 deletes /api/v1/plugins
 	versionsH := handlers.NewVersionsHandler(s.storeForWiring())
 
 	// Entities domain handler (authors/series/narrators/works). Guard typed-nil

@@ -6,16 +6,16 @@ package scanner
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // ageAll sets every file under root to an old mtime, past the quiet window.
@@ -119,7 +119,7 @@ func TestNewUnfinishedSet_IgnoresEmptyAndRelativeGuards(t *testing.T) {
 // whole root. Without the guard the walk skips the root and finds nothing.
 func TestScanDirectoryParallel_AContentPathEqualToTheLibraryRootSuppressesNothing(t *testing.T) {
 	l := newUnfinishedLayout(t)
-	config.SetForTest(func(c *config.Config) { c.RootDir = l.root })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(l.root) })
 	installUnfinished(t, func(context.Context) ([]string, error) { return []string{l.root}, nil })
 
 	rec := newLevelRecorder()
@@ -134,7 +134,7 @@ func TestScanDirectoryParallel_AContentPathEqualToTheLibraryRootSuppressesNothin
 func TestScanDirectoryParallel_AContentPathAboveTheLibraryRootSuppressesNothing(t *testing.T) {
 	l := newUnfinishedLayout(t)
 	lib := filepath.Join(l.root, "Hush Returns")
-	config.SetForTest(func(c *config.Config) { c.RootDir = lib })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(lib) })
 	installUnfinished(t, func(context.Context) ([]string, error) { return []string{l.root}, nil })
 
 	books, err := ScanDirectoryParallel(context.Background(), lib, 2, logger.New("test"))
@@ -161,27 +161,20 @@ func TestEnsureFetched_GuardsAreLazyAndRunOnlyWhenThereIsSomethingToCheck(t *tes
 	require.NotNil(t, d.unfinished())
 }
 
-type importPathStub struct {
-	paths []database.ImportPath
-	err   error
-}
-
-func (s importPathStub) GetAllImportPaths() ([]database.ImportPath, error) { return s.paths, s.err }
-
 func TestUnfinishedGuardRoots_CollectsLibraryImportAndITunesRoots(t *testing.T) {
 	old := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = "/lib/audiobooks"
+		libroot.SetForTest(t, "/lib/audiobooks")
 		c.ITunes.MediaRoot = "/it/Media"
 		c.ITunes.LibraryITLPath = "/it/ao/iTunes Library.itl"
 		c.ITunes.Libraries.Original.XMLPath = "/it/orig/iTunes Music Library.xml"
 	})
-	stub := importPathStub{paths: []database.ImportPath{
+	roots.SeedForTest(t, []roots.ImportRoot{
 		{Path: "/imp/newbooks", Enabled: true},
 		{Path: "/imp/disabled", Enabled: false},
-	}}
-	got := unfinishedGuardRoots(stub, logger.New("test"))
+	}...)
+	got := unfinishedGuardRoots(logger.New("test"))
 	assert.Subset(t, got, []string{
 		"/lib/audiobooks", "/it/Media", "/it/ao", "/it/orig", "/imp/newbooks", "/imp/disabled",
 	})
@@ -191,12 +184,16 @@ func TestUnfinishedGuardRoots_CollectsLibraryImportAndITunesRoots(t *testing.T) 
 func TestUnfinishedGuardRoots_ImportPathErrorKeepsConfiguredRoots(t *testing.T) {
 	old := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(old) })
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/lib/audiobooks" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/lib/audiobooks") })
 	rec := newLevelRecorder()
-	got := unfinishedGuardRoots(importPathStub{err: errors.New("store closed")}, rec)
+	tr := roots.InstallForTest(t).FailListForTest(errors.New("store closed"))
+	got := unfinishedGuardRoots(rec)
 	assert.Contains(t, got, "/lib/audiobooks")
 	assert.True(t, anyContains(rec.warnLines(), "could not list import paths"), rec.warnLines())
 
-	// A store that cannot list import paths at all is not an error.
-	assert.Contains(t, unfinishedGuardRoots(nil, rec), "/lib/audiobooks")
+	// No import-root service at all (books not booted) is not an error.
+	tr.FailListForTest(nil)
+	restore := roots.Install(nil)
+	defer restore()
+	assert.Contains(t, unfinishedGuardRoots(rec), "/lib/audiobooks")
 }

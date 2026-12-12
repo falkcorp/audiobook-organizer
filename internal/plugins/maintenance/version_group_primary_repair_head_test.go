@@ -7,10 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
@@ -61,7 +61,7 @@ func (p *Plugin) runVersionGroupPrimaryRepair(ctx context.Context, rawParams jso
 			"version-group-primary-repair: ffprobe unavailable (%v); chapter counts come from the chapter table", perr))
 		prober = nil
 	}
-	report, err := p.versionGroupPrimaryRepair(ctx, p.deps, params, config.Snapshot().RootDir, prober, reporter)
+	report, err := p.versionGroupPrimaryRepair(ctx, p.deps, params, libroot.Dir(), prober, reporter)
 	if report != nil {
 		if serr := registry.ReporterSetResult(reporter, report); serr != nil {
 			reporter.Logger().Warn("version-group-primary-repair: report not persisted", "err", serr)

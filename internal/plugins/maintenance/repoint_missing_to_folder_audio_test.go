@@ -437,9 +437,9 @@ func TestRepointFolderAudio_ITunesLinkedConsolidationRewritesKeptRowITunesPath(t
 	store, target := seedITunesConsolidated(t, root)
 	// Through the REAL mapping: a configured path mapping and
 	// metafetch.ComputeITunesPath, as the op wires it in production.
-	prev := config.AppConfig.ITunes.PathMappings
-	config.AppConfig.ITunes.PathMappings = []config.ITunesPathMap{{From: "W:/lib", To: root}}
-	t.Cleanup(func() { config.AppConfig.ITunes.PathMappings = prev })
+	prev := config.ITunesPathMappings()
+	config.SetITunesPathMappingsForTest([]config.ITunesPathMap{{From: "W:/lib", To: root}})
+	t.Cleanup(func() { config.SetITunesPathMappingsForTest(prev) })
 	env := rfEnv{store: store, rootDir: root, queue: fsQueue{}}
 	env.itunesPathFor = rfProductionITunesPathFor()
 	wantITunes := "file://localhost/W:/lib/Author/Book/Book.m4b"

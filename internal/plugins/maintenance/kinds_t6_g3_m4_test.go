@@ -10,11 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/mediacore/tasks"
 )
 
 // A transcode-temp-cleanup PREVIEW reports what a live run would remove. The gated
@@ -37,7 +36,7 @@ func TestT6G3_TranscodeTempCleanupPreviewCountsStaleFilesWithoutTheWriter(t *tes
 	require.NoError(t, os.WriteFile(fresh, []byte("x"), 0o600))
 
 	f := newT6G3Fake(t)
-	f.store.paths = []database.ImportPath{{ID: 1, Path: root}}
+	roots.SeedForTest(t, roots.ImportRoot{ID: 1, Path: root, Enabled: true})
 	d := t6g3KindByName(t, (&Plugin{}).t6g3Kinds(f.deps(), nil), "maintenance.transcode-temp-cleanup")
 
 	_, rc := newT6G3Host(d.Kind(), tasks.ModePreview, &t6g3Gate{})
@@ -55,7 +54,7 @@ func TestT6G3_TranscodeTempCleanupPreviewCountsStaleFilesWithoutTheWriter(t *tes
 	// The live run of the same tree goes through the writer (the recording writer
 	// answers 1) and never takes the preview's read.
 	lf := newT6G3Fake(t)
-	lf.store.paths = []database.ImportPath{{ID: 1, Path: root}}
+	roots.SeedForTest(t, roots.ImportRoot{ID: 1, Path: root, Enabled: true})
 	ld := t6g3KindByName(t, (&Plugin{}).t6g3Kinds(lf.deps(), nil), "maintenance.transcode-temp-cleanup")
 	_, lrc := newT6G3Host(ld.Kind(), tasks.ModeLive, &t6g3Gate{})
 	lout, err := t6g3Run(t, ld, lrc, "")

@@ -5,6 +5,7 @@ package audiobooks
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,8 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 )
@@ -31,7 +32,7 @@ import (
 // root looks populated (libraryRootReady samples live files).
 func libraryWitnesses(t *testing.T, f *versionGuardFixture) {
 	t.Helper()
-	root := config.Get().RootDir
+	root := libroot.Dir()
 	liveBookWithFile(t, f.store, "long-halloween", filepath.Join(root, "Gotham", "long-halloween.m4b"))
 	liveBookWithFile(t, f.store, "dark-victory", filepath.Join(root, "Gotham", "dark-victory.m4b"))
 }
@@ -57,7 +58,7 @@ func unmountNested(t *testing.T, dir string) (remount func()) {
 func TestVersionPurgeRetry_EmptyMountPointStaysUnexplainedOnTheSecondRun(t *testing.T) {
 	f := newVersionGuardFixtureBookTrashed(t)
 	libraryWitnesses(t, f)
-	mnt := filepath.Join(config.Get().RootDir, "Arkham")
+	mnt := filepath.Join(libroot.Dir(), "Arkham")
 	own := filepath.Join(mnt, "arkham-asylum.m4b")
 	writeFile(t, own)
 	f.ownRow(t, own, 1)
@@ -86,7 +87,7 @@ func TestVersionPurgeRetry_EmptyMountPointStaysUnexplainedOnTheSecondRun(t *test
 func TestVersionPurgeRetry_UnmountedNestedFolderOfAnInterruptedPurgeIsNotGone(t *testing.T) {
 	f := newVersionGuardFixtureBookTrashed(t)
 	libraryWitnesses(t, f)
-	nested := filepath.Join(config.Get().RootDir, "Arkham")
+	nested := filepath.Join(libroot.Dir(), "Arkham")
 	own := filepath.Join(nested, "Asylum", "arkham.m4b")
 	writeFile(t, own)
 	f.ownRow(t, own, 1)
@@ -110,7 +111,7 @@ func TestVersionPurgeRetry_UnmountedNestedFolderOfAnInterruptedPurgeIsNotGone(t 
 func TestVersionPurgeRetry_RecordedPathReadsAsGoneEvenInAnEmptyFolder(t *testing.T) {
 	f := newVersionGuardFixture(t)
 	libraryWitnesses(t, f)
-	folder := filepath.Join(config.Get().RootDir, "Arkham", "Asylum")
+	folder := filepath.Join(libroot.Dir(), "Arkham", "Asylum")
 	own := filepath.Join(folder, "arkham.m4b")
 	writeFile(t, own)
 	f.ownRow(t, own, 1)
@@ -136,7 +137,7 @@ func TestVersionPurgeRetry_RecordedPathReadsAsGoneEvenInAnEmptyFolder(t *testing
 func TestR4210b_RetryRecordedSiblingDoesNotVouchForAnUnrecordedOneInAnUnmountedFolder(t *testing.T) {
 	f := newVersionGuardFixtureBookTrashed(t)
 	libraryWitnesses(t, f)
-	mnt := filepath.Join(config.Get().RootDir, "Arkham")
+	mnt := filepath.Join(libroot.Dir(), "Arkham")
 	joker := filepath.Join(mnt, "joker.m4b")
 	harley := filepath.Join(mnt, "harley.m4b")
 	writeFile(t, joker)
@@ -192,7 +193,7 @@ func (s *flakyAtPath) BookFilesAtPath(p string) ([]database.BookFile, error) {
 func TestR4210b_RetrySeedExemptsSibling_RealSequence(t *testing.T) {
 	f := newVersionGuardFixtureBookTrashed(t)
 	libraryWitnesses(t, f)
-	mnt := filepath.Join(config.Get().RootDir, "Arkham")
+	mnt := filepath.Join(libroot.Dir(), "Arkham")
 	joker := filepath.Join(mnt, "joker.m4b")
 	harley := filepath.Join(mnt, "harley.m4b")
 	writeFile(t, joker)
@@ -285,7 +286,7 @@ func TestR4210b_UnrecordedUnlinkEscalatesToPurgeFailedSoItCanBeHardDeleted(t *te
 func TestR4210b_AlreadyMissingFolderLeavesRestorableTrashInTheTrash(t *testing.T) {
 	f := newVersionGuardFixtureBookTrashed(t)
 	libraryWitnesses(t, f)
-	own := filepath.Join(config.Get().RootDir, "Gotham", "No Mans Land", "nml.m4b")
+	own := filepath.Join(libroot.Dir(), "Gotham", "No Mans Land", "nml.m4b")
 	f.ownRow(t, own, 1) // never on disk / folder deleted by hand
 
 	require.Equal(t, database.BookVersionStatusTrash, f.reread(t).Status)
@@ -346,7 +347,7 @@ func TestVersionPurge_LibraryRootVanishingDuringTheMergeLockWaitIsNotAVerdict(t 
 	case <-time.After(10 * time.Second):
 		t.Fatal("the purge never asked whether the library is mounted")
 	}
-	root := config.Get().RootDir
+	root := libroot.Dir()
 	away := root + ".away"
 	require.NoError(t, os.Rename(root, away)) // the mount goes away: no mount point left at root
 	merge.UnlockMergeRMW()
@@ -368,8 +369,8 @@ func TestVersionPurge_LibraryRootVanishingDuringTheMergeLockWaitIsNotAVerdict(t 
 func TestVersionPurgeGuard_UnresolvableRootIsTransientNotAPermanentKeep(t *testing.T) {
 	f := newVersionGuardFixture(t)
 	libraryWitnesses(t, f)
-	own := filepath.Join(config.Get().RootDir, "Gotham", "Year One", "year-one.m4b")
-	root := config.Get().RootDir
+	own := filepath.Join(libroot.Dir(), "Gotham", "Year One", "year-one.m4b")
+	root := libroot.Dir()
 	away := root + ".away"
 	require.NoError(t, os.Rename(root, away))
 	defer func() { require.NoError(t, os.Rename(away, root)) }()
@@ -382,11 +383,10 @@ func TestVersionPurgeGuard_UnresolvableRootIsTransientNotAPermanentKeep(t *testi
 	assert.Empty(t, reason, "no reason means it is not recorded as kept")
 }
 
-// failingImportPaths is a store whose import-path list cannot be read.
-type failingImportPaths struct{ *database.PebbleStore }
-
-func (failingImportPaths) GetAllImportPaths() ([]database.ImportPath, error) {
-	return nil, errors.New("injected import-path read failure")
+// failImportRoots makes books' import-root list unreadable for one test.
+func failImportRoots(t *testing.T) {
+	t.Helper()
+	roots.EnsureForTest(t).FailListForTest(errors.New("injected import-path read failure"))
 }
 
 func resetImportPathCache() {
@@ -402,10 +402,11 @@ func resetImportPathCache() {
 func TestVersionPurgeGuard_UnreadableImportPathListLeavesTheFileAlone(t *testing.T) {
 	f := newVersionGuardFixture(t)
 	libraryWitnesses(t, f)
-	own := filepath.Join(config.Get().RootDir, "Gotham", "Year One", "hush.m4b")
+	own := filepath.Join(libroot.Dir(), "Gotham", "Year One", "hush.m4b")
 	writeFile(t, own)
 	f.ownRow(t, own, 1)
-	svc := NewAudiobookService(failingImportPaths{f.store})
+	failImportRoots(t)
+	svc := NewAudiobookService(f.store)
 	resetImportPathCache()
 	t.Cleanup(resetImportPathCache)
 
@@ -422,9 +423,10 @@ func TestVersionPurgeGuard_UnreadableImportPathListLeavesTheFileAlone(t *testing
 func TestPlanPurgePath_UnreadableImportPathListIsAFailedLookup(t *testing.T) {
 	f := newVersionGuardFixture(t)
 	libraryWitnesses(t, f)
-	own := filepath.Join(config.Get().RootDir, "Gotham", "Year One", "hush.m4b")
+	own := filepath.Join(libroot.Dir(), "Gotham", "Year One", "hush.m4b")
 	writeFile(t, own)
-	svc := NewAudiobookService(failingImportPaths{f.store})
+	failImportRoots(t)
+	svc := NewAudiobookService(f.store)
 	resetImportPathCache()
 	t.Cleanup(resetImportPathCache)
 
@@ -441,9 +443,10 @@ func TestPlanPurgePath_UnreadableImportPathListIsAFailedLookup(t *testing.T) {
 func TestPlanPurgePath_ProtectedByOtherRulesStillWinsWhenTheListIsUnreadable(t *testing.T) {
 	f := newVersionGuardFixture(t)
 	libraryWitnesses(t, f)
-	failed := filepath.Join(config.Get().RootDir, "Gotham", ".failed", "knightfall.m4b")
+	failed := filepath.Join(libroot.Dir(), "Gotham", ".failed", "knightfall.m4b")
 	writeFile(t, failed)
-	svc := NewAudiobookService(failingImportPaths{f.store})
+	failImportRoots(t)
+	svc := NewAudiobookService(f.store)
 	resetImportPathCache()
 	t.Cleanup(resetImportPathCache)
 

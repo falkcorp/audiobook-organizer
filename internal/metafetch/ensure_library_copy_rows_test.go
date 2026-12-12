@@ -5,6 +5,7 @@ package metafetch
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
@@ -38,14 +40,13 @@ func libraryCopyFixture(t *testing.T) (*database.PebbleStore, *database.Book, st
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = libRoot
+		libroot.SetForTest(t, libRoot)
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"
 		c.OrganizationStrategy = "copy"
 	})
 
-	_, err = store.CreateImportPath(importRoot, "Imports")
-	require.NoError(t, err)
+	roots.AddImportRootForTest(t, importRoot, "Imports")
 
 	bookDir := filepath.Join(importRoot, "Protected Book")
 	require.NoError(t, os.MkdirAll(bookDir, 0o755))

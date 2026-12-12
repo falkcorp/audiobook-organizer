@@ -82,7 +82,7 @@ func register(owners map[storage.Owner]storage.OwnerSpec, m datamigrate.DataMigr
 			set  bool
 		}{
 			{"Sensitive", len(m.Sensitive) > 0}, {"Residual", len(m.Residual) > 0}, {"Preflight", m.Preflight != nil},
-			{"FixBlocker", m.FixBlocker != nil}, {"DeleteBlocker", m.DeleteBlocker != nil},
+			{"FixBlocker", m.FixBlocker != nil}, {"DeleteBlocker", m.DeleteBlocker != nil}, {"Preview", m.Preview != nil},
 		} {
 			if f.set {
 				bad("%s is for Cutover steps only", f.name)

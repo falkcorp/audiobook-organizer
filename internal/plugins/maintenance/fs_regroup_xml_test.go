@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +20,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
@@ -464,9 +464,9 @@ func TestFsRegroupLayout_DetectedAndApplyRefuses(t *testing.T) {
 // Books under the iTunes tree or a configured protected path are refused in
 // every category, before any read of their files.
 func TestFsRegroupProtectedPath_Refused(t *testing.T) {
-	old := config.AppConfig.ProtectedPaths
-	config.AppConfig.ProtectedPaths = []string{"/lib/protected"}
-	t.Cleanup(func() { config.AppConfig.ProtectedPaths = old })
+	old := libroot.ProtectedPathList()
+	libroot.SetProtectedPathsForTest(t, []string{"/lib/protected"}...)
+	t.Cleanup(func() { libroot.SetProtectedPathListForTest(old) })
 
 	s := regroupStore(t)
 	itunes := seedFragments(t, s, "/lib/books/itunes/Neil Gaiman/American Gods - American Gods", "American Gods", 3)
@@ -953,9 +953,9 @@ func TestFsRegroupApply_ProtectedAfterPlanSkipsGroup(t *testing.T) {
 	if n := len(fsGroupsOf(plan, fsCatFragments)); n != 1 {
 		t.Fatalf("fragments groups = %d (plan %s)", n, plan.summary())
 	}
-	old := config.AppConfig.ProtectedPaths
-	config.AppConfig.ProtectedPaths = []string{filepath.Dir(base)}
-	t.Cleanup(func() { config.AppConfig.ProtectedPaths = old })
+	old := libroot.ProtectedPathList()
+	libroot.SetProtectedPathsForTest(t, []string{filepath.Dir(base)}...)
+	t.Cleanup(func() { libroot.SetProtectedPathListForTest(old) })
 	res, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-prot-late"})
 	if err != nil || res.Skipped != 1 {
 		t.Fatalf("apply err=%v res=%s, want the group skipped", err, res)

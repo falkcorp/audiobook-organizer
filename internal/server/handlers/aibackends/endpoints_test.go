@@ -5,6 +5,7 @@ package aibackendshandler_test
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -49,15 +50,15 @@ func TestCapabilities_ServesRegistry(t *testing.T) {
 }
 
 func TestEndpointsStatus_RowsCoverageAndMasking(t *testing.T) {
-	orig := config.Snapshot().AIEndpoints
-	t.Cleanup(func() { config.Mutate(func(c *config.Config) { c.AIEndpoints = orig }) })
+	orig := ai.Endpoints()
+	t.Cleanup(func() { config.Mutate(func(c *config.Config) { ai.SetEndpointsForTest(orig) }) })
 	config.Mutate(func(c *config.Config) {
-		c.AIEndpoints = []config.AIEndpoint{
+		ai.SetEndpointsForTest([]config.AIEndpoint{
 			{ID: "local-llm", Protocol: "openai_compat", URL: "http://127.0.0.1:11434/v1", ChatModel: "m",
 				Priority: 10, Enabled: true, Capabilities: []string{"llm.filename_parse", "llm.from_the_future"}},
 			{ID: "cloud", Protocol: "openai_compat", URL: "https://api.openai.com/v1", ChatModel: "gpt-5-mini",
 				Priority: 20, Enabled: true, AuthRef: "openai_api_key", Capabilities: []string{"llm.filename_parse"}},
-		}
+		})
 	})
 
 	h := aibackendshandler.New(nil, nil)
@@ -94,16 +95,17 @@ func TestEndpointsStatus_RowsCoverageAndMasking(t *testing.T) {
 // work landed on a given endpoint.
 func TestEndpointsStatus_RoutingSwitchAndAttribution(t *testing.T) {
 	prev := config.Snapshot()
+	prevEndpoints := ai.Endpoints()
 	t.Cleanup(func() {
 		config.Mutate(func(c *config.Config) {
-			c.AIEndpoints = prev.AIEndpoints
+			ai.SetEndpointsForTest(prevEndpoints)
 			c.AIEndpointsRouting = prev.AIEndpointsRouting
 		})
 	})
 	const id = "attr-test-endpoint"
 	config.Mutate(func(c *config.Config) {
-		c.AIEndpoints = []config.AIEndpoint{{ID: id, Protocol: "openai_compat", URL: "http://192.0.2.9:11434/v1",
-			ChatModel: "m", Priority: 1, Enabled: true, Capabilities: []string{"llm.filename_parse"}}}
+		ai.SetEndpointsForTest([]config.AIEndpoint{{ID: id, Protocol: "openai_compat", URL: "http://192.0.2.9:11434/v1",
+			ChatModel: "m", Priority: 1, Enabled: true, Capabilities: []string{"llm.filename_parse"}}})
 		c.AIEndpointsRouting = true
 	})
 	// A ledger this test owns. The process-wide one keeps every earlier
@@ -137,14 +139,14 @@ func TestEndpointsStatus_RoutingSwitchAndAttribution(t *testing.T) {
 // Production wiring (no option) reports the process-wide ledger that every
 // dispatcher records into.
 func TestEndpointsStatus_DefaultsToTheProcessLedger(t *testing.T) {
-	prev := config.Snapshot()
-	t.Cleanup(func() { config.Mutate(func(c *config.Config) { c.AIEndpoints = prev.AIEndpoints }) })
+	prevEndpoints := ai.Endpoints()
+	t.Cleanup(func() { ai.SetEndpointsForTest(prevEndpoints) })
 	// Unique per run, so a count carried over from an earlier -count
 	// iteration cannot land on this ID.
 	id := "default-ledger-" + time.Now().Format("150405.000000000")
 	config.Mutate(func(c *config.Config) {
-		c.AIEndpoints = []config.AIEndpoint{{ID: id, Protocol: "openai_compat", URL: "http://192.0.2.9:11434/v1",
-			ChatModel: "m", Priority: 1, Enabled: true, Capabilities: []string{"llm.filename_parse"}}}
+		ai.SetEndpointsForTest([]config.AIEndpoint{{ID: id, Protocol: "openai_compat", URL: "http://192.0.2.9:11434/v1",
+			ChatModel: "m", Priority: 1, Enabled: true, Capabilities: []string{"llm.filename_parse"}}})
 	})
 	aidispatch.DefaultAttribution().Record(id, "llm.filename_parse", aidispatch.ClassOK, time.Now())
 

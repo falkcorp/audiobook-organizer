@@ -94,9 +94,9 @@ func newStrandedFakeDeluge(t *testing.T, torrents ...strandedTorrent) *httptest.
 // mapDelugeForTest maps Deluge's container prefix to dir for one test.
 func mapDelugeForTest(t *testing.T, from, dir string) {
 	t.Helper()
-	prev := config.Get().DelugePathMappings
-	config.SetForTest(func(c *config.Config) { c.DelugePathMappings = []config.DelugePathMap{{From: from, To: dir}} })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.DelugePathMappings = prev }) })
+	prev := deluge.ConfiguredPathMapperRowsForTest()
+	config.SetForTest(func(c *config.Config) { deluge.SetPathMappingsForTest([]config.DelugePathMap{{From: from, To: dir}}) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { deluge.SetPathMappingsForTest(prev) }) })
 }
 
 const (

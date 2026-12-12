@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -94,15 +95,15 @@ func TestMetadataFetchService_ApplyMetadataToBook(t *testing.T) {
 
 func TestMetadataFetchService_BuildSourceChain(t *testing.T) {
 	// Save and restore config
-	origSources := config.Get().MetadataSources
-	defer func() { config.SetForTest(func(c *config.Config) { c.MetadataSources = origSources }) }()
+	origSources := metadata.Sources()
+	defer func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(origSources) }) }()
 
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "google-books", Name: "Google Books", Enabled: true, Priority: 3},
 			{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 1},
 			{ID: "audnexus", Name: "Audnexus", Enabled: false, Priority: 2},
-		}
+		})
 	})
 
 	mockDB := &database.MockStore{}
@@ -121,13 +122,13 @@ func TestMetadataFetchService_BuildSourceChain(t *testing.T) {
 }
 
 func TestMetadataFetchService_NoSourcesEnabled(t *testing.T) {
-	origSources := config.Get().MetadataSources
-	defer func() { config.SetForTest(func(c *config.Config) { c.MetadataSources = origSources }) }()
+	origSources := metadata.Sources()
+	defer func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(origSources) }) }()
 
 	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "openlibrary", Enabled: false, Priority: 1},
-		}
+		})
 	})
 
 	authorID := 1
@@ -903,7 +904,7 @@ func TestWriteBackMetadataForBook_SingleFile(t *testing.T) {
 	mockStore.On("RecordMetadataChange", mock.AnythingOfType("*store.MetadataChangeRecord")).Return(nil)
 	// isProtectedPath (SERVER-GLOBAL-STORE-AUDIT phase 4) consults
 	// GetAllImportPaths via mfs.db before any write.
-	mockStore.On("GetAllImportPaths").Return([]database.ImportPath{}, nil).Maybe()
+	mockStore.On("GetAllImportPaths").Return([]roots.ImportRoot{}, nil).Maybe()
 
 	svc := metafetch.NewService(mockStore)
 	// The only file write fails (the file does not exist). A write-back in

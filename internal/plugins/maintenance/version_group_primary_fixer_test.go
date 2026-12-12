@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"sort"
 	"strings"
 	"sync"
@@ -217,9 +218,9 @@ func (f *vgRepairFixture) plugin(deps ServerDeps) *Plugin {
 // fixer, which reads it the way the op's Run does.
 func withRoot(t *testing.T, root string) {
 	t.Helper()
-	old := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = old }) })
+	old := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(old) }) })
 }
 
 // stubFixerProbe makes the fixer's ffprobe the fixture's stub.

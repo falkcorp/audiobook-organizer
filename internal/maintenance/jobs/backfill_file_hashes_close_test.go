@@ -6,6 +6,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -42,9 +43,9 @@ func (r *closeTestReporter) Log(_ string, msg string, _ *string) { r.logs = appe
 func TestBackfillFileHashes_CloseFailureAfterSuccessFailsTheWholeRun(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "Gotham"), 0o755))
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	prevOpen := hbOpenFile
 	hbOpenFile = func(name string, mode library.ReportOpenMode, perm os.FileMode) (hbFile, error) {
 		f, err := prevOpen(name, mode, perm)
@@ -96,9 +97,9 @@ func (failingWriteFile) Write([]byte) (int, error) {
 func TestBackfillFileHashes_ReportWriteFailureStopsTheRun(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "Gotham"), 0o755))
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	prevOpen := hbOpenFile
 	hbOpenFile = func(name string, mode library.ReportOpenMode, perm os.FileMode) (hbFile, error) {
 		f, err := prevOpen(name, mode, perm)

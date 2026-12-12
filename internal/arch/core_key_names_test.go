@@ -26,7 +26,11 @@ var coreReservedFamilies = []string{"c/", "m/"}
 
 // reviewedAppLiterals are ABO row-type and param-key literals that no family
 // prefix carries (03 R1(c), MOD7-2). Adding one is a reviewed change.
-var reviewedAppLiterals = []string{"legacy_op_id"}
+// config_blob is HEAD's settings blob row: since the F7-09 flip deleted the
+// Facade's residual (the last GetSetting("config_blob") call, which put it in
+// the name set by itself) only the cutover's const and the reset hook's
+// settingRow name it, and neither is a call the walk below recognises.
+var reviewedAppLiterals = []string{"legacy_op_id", "config_blob"}
 
 // appNames is the name set of 03 R1(c).
 type appNames struct {

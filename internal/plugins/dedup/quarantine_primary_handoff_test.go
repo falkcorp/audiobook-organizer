@@ -4,6 +4,7 @@
 package dedup
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -18,9 +19,9 @@ import (
 // explicit primary and no other live member left nil.
 func TestQuarantineChapterArtifacts_GroupEndsWithOnePrimary(t *testing.T) {
 	f := vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	p := &Plugin{store: f.S}
 
 	var ids []string

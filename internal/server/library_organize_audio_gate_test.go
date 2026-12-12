@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -123,7 +124,7 @@ func TestLibraryOrganizeHoldsBackSettledAudioFaultsUnlessAPersonPickedTheBook(t 
 	oldCfg := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(oldCfg) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.OrganizationStrategy = "copy"
 	})
 	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}

@@ -6,6 +6,7 @@ package organizer
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,8 +105,8 @@ func newCollisionMockStore(books map[string]*database.Book) *database.MockStore 
 // a downstream mitigation reshaped it into.
 func TestOrganizeBooks_LogsCollisionWhenTwoBooksShareATargetPath(t *testing.T) {
 	rootDir := t.TempDir()
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:              rootDir,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",

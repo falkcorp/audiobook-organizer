@@ -6,9 +6,9 @@ package dedup
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
@@ -69,6 +69,6 @@ func (h headScoringWriter) ModifyBook(id string, fn func(*database.Book) error) 
 
 func (h headScoringWriter) EnsureSinglePrimary(ctx context.Context, groupID string) error {
 	_, err := versionprimary.EnsureSinglePrimary(ctx, h.store, groupID,
-		versionprimary.Env{RootDir: config.AppConfig.RootDir})
+		versionprimary.Env{RootDir: libroot.Dir()})
 	return err
 }

@@ -256,10 +256,26 @@ func New(cfg Config, id string, raisesLevel int, after []storage.StepRef) (datam
 		// import_path row holds a path, a name and scan counters, never a
 		// credential, so it is not sealed: a quarantined root stays readable to a
 		// listing without the keyring.
-		Sensitive:       []string{KeyBlob},
+		Sensitive: []string{KeyBlob},
+		// The blob stays books' read-write claim through the cutover: M2
+		// rewrites it in place as its own Residual, which a retired claim would
+		// refuse. M6 deletes it, so it names the blob as its Residual too: the
+		// one Source key outside the retired claims (05-storage 5S.3.13).
+		Residual:        [][]byte{[]byte(KeyBlob)},
 		RewritesInPlace: true,
 		Step:            m.Step,
 		Verify:          m.Verify,
+		// The dry run's preview (F7-09 ruling R15): Plan's report over the
+		// scratch copy's legacy range, before the step runs there. It is the
+		// census the rehearsal reads (every instance, job, root, trust grant,
+		// note and quarantined row, a dropped AI tick included).
+		Preview: func(ctx context.Context, legacy storage.Reader) ([]string, error) {
+			rep, err := Plan(ctx, legacy, cfg)
+			if err != nil {
+				return nil, err
+			}
+			return rep.Lines(), nil
+		},
 	}, nil
 }
 

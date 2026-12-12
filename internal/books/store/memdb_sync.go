@@ -568,28 +568,6 @@ func (p *PebbleStore) ReplaceBookNarratorsInMemDB(bookID string, narrators []Boo
 	})
 }
 
-// ── ImportPath ─────────────────────────────────────────────────────────────
-
-func (p *PebbleStore) UpsertImportPathToMemDB(ip *ImportPath) {
-	if ip == nil {
-		return
-	}
-	snapshot := *ip // copy at enqueue — see the data-race rule on UpsertBookToMemDB
-	p.memSync("UpsertImportPath", func(txn memTxn) error {
-		return txn.Insert(memTableImportPaths, &snapshot)
-	})
-}
-
-func (p *PebbleStore) DeleteImportPathFromMemDB(id int) {
-	p.memSync("DeleteImportPath", func(txn memTxn) error {
-		obj, err := txn.First(memTableImportPaths, memIdxID, id)
-		if err == nil && obj != nil {
-			return txn.Delete(memTableImportPaths, obj)
-		}
-		return nil
-	})
-}
-
 // ── AuthorAlias ────────────────────────────────────────────────────────────
 
 func (p *PebbleStore) UpsertAuthorAliasToMemDB(aa *AuthorAlias) {

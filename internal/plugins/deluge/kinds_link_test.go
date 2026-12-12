@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -123,9 +124,10 @@ func TestDelugeCores_LinkBackfillParity(t *testing.T) {
 			// Native: own config, poisoned globals.
 			poisonGlobals(t)
 			w := &recWriter{modify: natStore.ModifyBookFile}
+			libroot.SetForTest(t, fx.root)
 			deps := KindDeps{
 				Store: guardedStoreOf(t, natStore.MockStore), NewWriter: w.factory, Client: &fakeClient{torrents: tors},
-				Config: &config.Config{RootDir: fx.root, DelugeDiscoveryLabel: linkTestLabel},
+				Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel},
 			}
 			mode := tasks.ModePreview
 			if sc.live {
@@ -171,8 +173,9 @@ func TestDelugeCores_LinkBackfillDelugeUnavailable(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ns := newLinkMock(rows...)
 			w := &recWriter{modify: ns.ModifyBookFile}
+			libroot.SetForTest(t, fx.root)
 			deps := KindDeps{Store: guardedStoreOf(t, ns.MockStore), NewWriter: w.factory, Client: cl,
-				Config: &config.Config{RootDir: fx.root, DelugeDiscoveryLabel: linkTestLabel}}
+				Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel}}
 			def := byKind(t, (&Plugin{}).Kinds(deps, nil), linkBackfillKind)
 			_, err := runKind(t, def, tasks.ModeLive, &sentinelWriter{}, "")
 			require.Error(t, err)
@@ -192,8 +195,9 @@ func TestDelugeCores_LinkBackfillLabel(t *testing.T) {
 	} {
 		fc := &fakeClient{}
 		ns := newLinkMock()
+		libroot.SetForTest(t, fx.root)
 		deps := KindDeps{Store: guardedStoreOf(t, ns.MockStore), NewWriter: (&recWriter{}).factory, Client: fc,
-			Config: &config.Config{RootDir: fx.root, DelugeDiscoveryLabel: linkTestLabel}}
+			Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel}}
 		def := byKind(t, (&Plugin{}).Kinds(deps, nil), linkBackfillKind)
 		_, out, err := runKindResult(t, def, tasks.ModePreview, &sentinelWriter{}, tc.params)
 		require.NoError(t, err)
@@ -211,8 +215,9 @@ func TestDelugeCores_LinkBackfillLiveNeedsWriter(t *testing.T) {
 	tors := oneToOne(t, fx)
 	ns := newLinkMock(oneRow(fx)...)
 	poisonGlobals(t)
+	libroot.SetForTest(t, fx.root)
 	deps := KindDeps{Store: guardedStoreOf(t, ns.MockStore), Client: &fakeClient{torrents: tors},
-		Config: &config.Config{RootDir: fx.root, DelugeDiscoveryLabel: linkTestLabel}}
+		Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel}}
 	def := byKind(t, (&Plugin{}).Kinds(deps, nil), linkBackfillKind)
 	_, err := runKind(t, def, tasks.ModeLive, &sentinelWriter{}, "")
 	require.ErrorContains(t, err, "KindDeps.NewWriter is not set")
@@ -287,8 +292,9 @@ func TestDelugeCores_LinkBackfillNativeProvenanceRule(t *testing.T) {
 			store = provGuarded{guardedStore: guardedStoreOf(t, ps.MockStore), FileProvenanceStore: ps}
 		}
 		w := &recWriter{modify: ps.linkMock.ModifyBookFile}
+		libroot.SetForTest(t, fx.root)
 		deps := KindDeps{Store: store, NewWriter: w.factory, Client: &fakeClient{torrents: tors},
-			Config: &config.Config{RootDir: fx.root, DelugeDiscoveryLabel: linkTestLabel}}
+			Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel}}
 		def := byKind(t, (&Plugin{}).Kinds(deps, nil), linkBackfillKind)
 		_, out, err := runKindResult(t, def, tasks.ModeLive, &sentinelWriter{}, "")
 		require.NoError(t, err)
@@ -315,9 +321,10 @@ func TestDelugeCores_LinkBackfillNativeSeamsReachCore(t *testing.T) {
 	hc := &hashCounter{}
 	var nowCalls int64
 	var mu sync.Mutex
+	libroot.SetForTest(t, fx.root)
 	deps := KindDeps{
 		Store: guardedStoreOf(t, ns.MockStore), NewWriter: (&recWriter{modify: ns.ModifyBookFile}).factory,
-		Client: &fakeClient{torrents: tors}, Config: &config.Config{RootDir: fx.root, DelugeDiscoveryLabel: linkTestLabel},
+		Client: &fakeClient{torrents: tors}, Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel},
 		LinkHash: hc.hash,
 		LinkNow:  func() time.Time { mu.Lock(); nowCalls++; mu.Unlock(); return time.Now() },
 	}
@@ -343,9 +350,10 @@ func TestDelugeCores_LinkBackfillNativeDeadlineSeams(t *testing.T) {
 	start := time.Now()
 	clock := &fakeLinkClock{step: 10 * time.Minute}
 	clock.now.Store(start.UnixNano())
+	libroot.SetForTest(t, fx.root)
 	deps := KindDeps{
 		Store: guardedStoreOf(t, ns.MockStore), NewWriter: (&recWriter{modify: ns.ModifyBookFile}).factory,
-		Client: &fakeClient{torrents: tors}, Config: &config.Config{RootDir: fx.root, DelugeDiscoveryLabel: linkTestLabel},
+		Client: &fakeClient{torrents: tors}, Config: &config.Config{DelugeDiscoveryLabel: linkTestLabel},
 		LinkHash: clock.hash, LinkNow: clock.Now, LinkRoundFiles: 1,
 	}
 	def := byKind(t, (&Plugin{}).Kinds(deps, nil), linkBackfillKind)

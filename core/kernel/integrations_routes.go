@@ -28,10 +28,9 @@ import (
 // nil, so a nil *providerhttp.Registry and a nil audit logger are passed as
 // untyped nils (seams.d/F7-10.md "Typed nil at Register").
 //
-// TODO(W-2): a Put that writes a secret needs an interactive core:admin
-// (coordinator STOP W-2). The check belongs in core/integrations/write.go, the
-// one place every secret write passes; this mount deliberately adds no
-// kernel-side gate so the follow-up is that one edit.
+// A Put that writes a secret needs an interactive core:admin; the check is in
+// core/integrations/write.go (W-2), the one place every secret write passes,
+// so this mount adds no kernel-side gate.
 //
 // The app's legacy routes (integrationsInputs.LegacyRoutes, from
 // Config.IntegrationLegacyRoutes) go to the route package as its

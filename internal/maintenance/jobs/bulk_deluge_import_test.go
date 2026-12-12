@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/deluge"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,9 +69,9 @@ func bdiFixture(t *testing.T) (root string, full *database.BookFile) {
 	srcPath := filepath.Join(srcDir, "book.m4b")
 	require.NoError(t, os.WriteFile(srcPath, []byte("audiodata"), 0o644))
 
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
 	// Pin DelugeMoveEnabled off rather than inheriting it from whatever ran
 	// before: bdi_buildDelugeClient reads the global DelugeWebURL, so a
@@ -302,10 +304,10 @@ func TestBulkDelugeImportJob_LinkedRowMarkedInPlace(t *testing.T) {
 	for _, dir := range []string{"Example Author", "..Extras"} {
 		t.Run(dir, func(t *testing.T) {
 			root := t.TempDir()
-			origRoot, origMove := config.Get().RootDir, config.Get().DelugeMoveEnabled
-			config.SetForTest(func(c *config.Config) { c.RootDir, c.DelugeMoveEnabled = root, false })
+			origRoot, origMove := libroot.Dir(), config.Get().DelugeMoveEnabled
+			config.SetForTest(func(c *config.Config) { c.DelugeMoveEnabled = false; libroot.SetDirForTest(root) })
 			t.Cleanup(func() {
-				config.SetForTest(func(c *config.Config) { c.RootDir, c.DelugeMoveEnabled = origRoot, origMove })
+				config.SetForTest(func(c *config.Config) { c.DelugeMoveEnabled = origMove; libroot.SetDirForTest(origRoot) })
 			})
 
 			ps, err := database.NewPebbleStore(t.TempDir())
@@ -413,29 +415,32 @@ func TestBulkDelugeImportJob_InPlaceProtectedLeftPending(t *testing.T) {
 			root := t.TempDir()
 			dir := filepath.Join(root, "Example Author")
 			cur := config.Get()
-			origRoot, origMove, origProt, origURL := cur.RootDir, cur.DelugeMoveEnabled, cur.ProtectedPaths, cur.DelugeWebURL
-			origHost := cur.DownloadClient.Torrent.Deluge.Host
+			origRoot, origMove, origProt, origURL := libroot.Dir(), cur.DelugeMoveEnabled, libroot.ProtectedPathList(), deluge.WebURL()
 			t.Cleanup(func() {
 				config.SetForTest(func(c *config.Config) {
-					c.RootDir, c.DelugeMoveEnabled, c.ProtectedPaths, c.DelugeWebURL = origRoot, origMove, origProt, origURL
-					c.DownloadClient.Torrent.Deluge.Host = origHost
+					c.DelugeMoveEnabled = origMove
+					libroot.SetProtectedPathListForTest(origProt)
+					libroot.SetDirForTest(origRoot)
+					deluge.SetWebURLForTest(origURL)
 				})
 			})
 			config.SetForTest(func(c *config.Config) {
-				c.RootDir, c.DelugeMoveEnabled, c.ProtectedPaths, c.DelugeWebURL = root, false, nil, ""
-				c.DownloadClient.Torrent.Deluge.Host = ""
+				c.DelugeMoveEnabled = false
+				libroot.SetProtectedPathsForTest(t)
+				libroot.SetForTest(t, root)
+				deluge.SetWebURLForTest("")
 			})
 			if tc.unloaded {
 				down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					http.Error(w, "down", http.StatusServiceUnavailable)
 				}))
 				t.Cleanup(down.Close)
-				config.SetForTest(func(c *config.Config) { c.DelugeWebURL = down.URL })
+				config.SetForTest(func(c *config.Config) { deluge.SetWebURLForTest(down.URL) })
 			} else if tc.seeding {
 				url := bdiSeedingDeluge(t, dir)
-				config.SetForTest(func(c *config.Config) { c.DelugeWebURL = url })
+				config.SetForTest(func(c *config.Config) { deluge.SetWebURLForTest(url) })
 			} else {
-				config.SetForTest(func(c *config.Config) { c.ProtectedPaths = []string{dir} })
+				config.SetForTest(func(c *config.Config) { libroot.SetProtectedPathListForTest([]string{dir}) })
 			}
 
 			ps, err := database.NewPebbleStore(t.TempDir())
@@ -481,17 +486,20 @@ func bdiPebbleWorld(t *testing.T) (root string, ps *database.PebbleStore, store 
 	t.Helper()
 	root = t.TempDir()
 	cur := config.Get()
-	origRoot, origMove, origProt, origURL := cur.RootDir, cur.DelugeMoveEnabled, cur.ProtectedPaths, cur.DelugeWebURL
-	origHost := cur.DownloadClient.Torrent.Deluge.Host
+	origRoot, origMove, origProt, origURL := libroot.Dir(), cur.DelugeMoveEnabled, libroot.ProtectedPathList(), deluge.WebURL()
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.RootDir, c.DelugeMoveEnabled, c.ProtectedPaths, c.DelugeWebURL = origRoot, origMove, origProt, origURL
-			c.DownloadClient.Torrent.Deluge.Host = origHost
+			c.DelugeMoveEnabled = origMove
+			libroot.SetProtectedPathListForTest(origProt)
+			libroot.SetDirForTest(origRoot)
+			deluge.SetWebURLForTest(origURL)
 		})
 	})
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir, c.DelugeMoveEnabled, c.ProtectedPaths, c.DelugeWebURL = root, false, nil, ""
-		c.DownloadClient.Torrent.Deluge.Host = ""
+		c.DelugeMoveEnabled = false
+		libroot.SetProtectedPathsForTest(t)
+		libroot.SetForTest(t, root)
+		deluge.SetWebURLForTest("")
 	})
 
 	ps, err := database.NewPebbleStore(t.TempDir())
@@ -571,7 +579,7 @@ func TestBulkDelugeImportJob_SameBasenameSameBytesSecondRefused(t *testing.T) {
 func TestBulkDelugeImportJob_StaticProtectedSourceNotCopied(t *testing.T) {
 	root, ps, store := bdiPebbleWorld(t)
 	srcDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.ProtectedPaths = []string{srcDir} })
+	config.SetForTest(func(c *config.Config) { libroot.SetProtectedPathListForTest([]string{srcDir}) })
 	src := filepath.Join(srcDir, "01.mp3")
 	require.NoError(t, os.WriteFile(src, []byte("audio"), 0o644))
 	book, err := ps.CreateBook(&database.Book{Title: "Example Book", FilePath: srcDir})
@@ -610,7 +618,7 @@ func TestBulkDelugeImportJob_UnloadedListProbedOnce(t *testing.T) {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 		}))
 		t.Cleanup(down.Close)
-		config.SetForTest(func(c *config.Config) { c.DelugeWebURL = down.URL })
+		config.SetForTest(func(c *config.Config) { deluge.SetWebURLForTest(down.URL) })
 		dir := filepath.Join(root, "Example Author")
 		book, err := ps.CreateBook(&database.Book{Title: "Example Book", FilePath: dir})
 		require.NoError(t, err)

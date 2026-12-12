@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 	"time"
 
@@ -445,9 +446,9 @@ func TestAudiobookService_RestoreAudiobook_Success(t *testing.T) {
 		PreTrashLibraryState: new("organized"),
 	}
 	// "organized" comes back only with present files inside the library root.
-	prevRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/lib" })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) })
+	prevRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/lib") })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) })
 	// Five reads, in order: merge.RestoreFromTrashLocked's read before the locks
 	// (to find a group a merge emptied, which it would lock too; this row
 	// has no group, so nothing more is read); versionprimary.LockBookGroups' first read (to

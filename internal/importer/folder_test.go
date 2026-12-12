@@ -15,9 +15,9 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -284,7 +284,7 @@ func TestImportFolder_RefusesOutsideAllowedDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: outside})
-	if !errors.Is(err, fileops.ErrPathNotAllowed) {
+	if !errors.Is(err, roots.ErrPathNotAllowed) {
 		t.Fatalf("want ErrPathNotAllowed, got %v", err)
 	}
 	if e.bookCount() != 0 {

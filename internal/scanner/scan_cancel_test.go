@@ -26,6 +26,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
@@ -33,15 +34,12 @@ import (
 // TestPerformScanStopsOnCanceledContext pins the loop guard. With a cancelled
 // context the scan must abort and say so, not walk every folder.
 func TestPerformScanStopsOnCanceledContext(t *testing.T) {
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{
-				{Path: "/nonexistent/one", Enabled: true},
-				{Path: "/nonexistent/two", Enabled: true},
-				{Path: "/nonexistent/three", Enabled: true},
-			}, nil
-		},
-	}
+	roots.SeedForTest(t, []roots.ImportRoot{
+		{Path: "/nonexistent/one", Enabled: true},
+		{Path: "/nonexistent/two", Enabled: true},
+		{Path: "/nonexistent/three", Enabled: true},
+	}...)
+	mockDB := &database.MockStore{}
 
 	ss := NewScanService(mockDB)
 
@@ -71,11 +69,8 @@ func TestPerformScanStopsOnCanceledContext(t *testing.T) {
 // must not abort a healthy scan. Without this, a fix that returned an error
 // unconditionally would look identical on the test above.
 func TestPerformScanRunsWhenContextIsLive(t *testing.T) {
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{}, nil
-		},
-	}
+	roots.InstallForTest(t)
+	mockDB := &database.MockStore{}
 
 	ss := NewScanService(mockDB)
 

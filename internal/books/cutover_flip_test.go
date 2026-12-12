@@ -6,6 +6,7 @@ package books
 import (
 	"context"
 	"errors"
+	"iter"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m5"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
@@ -23,8 +25,12 @@ import (
 	coreauth "github.com/falkcorp/mediacore/auth"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/coretest"
+	"github.com/falkcorp/mediacore/integrations"
+	"github.com/falkcorp/mediacore/integrations/ai"
+	"github.com/falkcorp/mediacore/integrations/notify"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
+	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -90,12 +96,12 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 	if !ok {
 		t.Fatalf("no %s in books' migrations", cutover.BooksIdentityLevelStepID)
 	}
-	// Spec.Level is the last level step's: books.level-3, the tasks flip being
-	// on for good since the F5-18 switch (TestTasksFlip_OnForGood pins it).
+	// Spec.Level is the last level step's: books.level-4, the integrations
+	// flip being on from F7-09 (TestIntegrationsFlip_OnForGood pins it).
 	if lvl2.Version != booksLevelStepVersion+1 || lvl2.RaisesLevel != cutover.BooksIdentityLevel || lvl2.Compat != storage.Breaking ||
-		man.Storage.Level != cutover.BooksTasksLevel {
+		man.Storage.Level != cutover.BooksIntegrationsLevel {
 		t.Errorf("level-2 = %+v, Spec.Level %d; want version %d raising to %d Breaking, Level %d",
-			lvl2, man.Storage.Level, booksLevelStepVersion+1, cutover.BooksIdentityLevel, cutover.BooksTasksLevel)
+			lvl2, man.Storage.Level, booksLevelStepVersion+1, cutover.BooksIdentityLevel, cutover.BooksIntegrationsLevel)
 	}
 	if man.Cutover == nil {
 		t.Fatal("no Manifest.Cutover")
@@ -143,6 +149,9 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 			retired[c.Key+c.Prefix] = true
 			continue
 		}
+		if c.Prefix == m6.PrefixRootScan && c.Mode == storage.ClaimReadWrite {
+			continue // M6's new family (TestFlip_IntegrationsSpec)
+		}
 		if mode, ok := r1[id]; !ok || mode != c.Mode {
 			t.Errorf("claim %q is %v, R1 declares %v (present %t)", c.Key+c.Prefix, c.Mode, mode, ok)
 		}
@@ -156,21 +165,27 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 		wantRetired[k] = true
 	}
 	// The tasks flip's retired claims (M4's operation families and moved
-	// setting: rows, M5's syslog:) are its own cells'; this one pins M2's and M3's.
+	// setting: rows, M5's syslog:) and the integrations flip's (M6's source
+	// families and its two nested claims) are their own cells'; this one pins
+	// M2's and M3's.
+	m6Retired := []string{m6.PrefixAIJob, m6.PrefixAIJobBatch, m6.PrefixAIJobPayload, m6.PrefixImportPath,
+		m6.PrefixDailyBudget, m6.PrefixThrottle, m6.PrefixDirty, m6.KeyImportCounter}
 	for k := range retired {
-		if k == m5.Prefix || slices.Contains(m4.SourceKeys(), k) || slices.ContainsFunc(m4.SourcePrefixes(), func(p string) bool { return strings.HasPrefix(k, p) }) {
+		if k == m5.Prefix || slices.Contains(m4.SourceKeys(), k) || slices.ContainsFunc(m4.SourcePrefixes(), func(p string) bool { return strings.HasPrefix(k, p) }) ||
+			slices.Contains(m6Retired, k) {
 			delete(retired, k)
 		}
 	}
 	if !maps.Equal(retired, wantRetired) {
 		t.Errorf("retired claims = %v, want exactly the four legacy secret rows and M3's Source %v", retired, wantRetired)
 	}
-	// The R1 steps are untouched and the three level steps come after them.
+	// The R1 steps are untouched and the four level steps come after them.
 	n := len(man.Storage.Migrations)
-	if n != len(database.BooksSpec(nil).Migrations)+3 || man.Storage.Migrations[n-3].Name != cutover.BooksCutoverLevelStepID ||
-		man.Storage.Migrations[n-2].Name != cutover.BooksIdentityLevelStepID || man.Storage.Migrations[n-1].Name != cutover.BooksTasksLevelStepID {
-		t.Errorf("migrations = %d, last %q; want the R1 steps then %s, %s and %s", n, man.Storage.Migrations[n-1].Name,
-			cutover.BooksCutoverLevelStepID, cutover.BooksIdentityLevelStepID, cutover.BooksTasksLevelStepID)
+	if n != len(database.BooksSpec(nil).Migrations)+4 || man.Storage.Migrations[n-4].Name != cutover.BooksCutoverLevelStepID ||
+		man.Storage.Migrations[n-3].Name != cutover.BooksIdentityLevelStepID || man.Storage.Migrations[n-2].Name != cutover.BooksTasksLevelStepID ||
+		man.Storage.Migrations[n-1].Name != cutover.BooksIntegrationsLevelStepID {
+		t.Errorf("migrations = %d, last %q; want the R1 steps then %s, %s, %s and %s", n, man.Storage.Migrations[n-1].Name,
+			cutover.BooksCutoverLevelStepID, cutover.BooksIdentityLevelStepID, cutover.BooksTasksLevelStepID, cutover.BooksIntegrationsLevelStepID)
 	}
 }
 
@@ -217,8 +232,35 @@ func shapeImporters() module.Importers {
 		Legacy: func(storage.Owner) storage.Reader { return nil },
 		Tasks:  stampingImporter{},
 		Log:    shapeLogImporter{},
+		// M6's (the integrations flip, F7-09): m6.New refuses a nil importer or
+		// read, and the kernel hands every Cutover func its forwarders.
+		Config:       shapeConfigImporter{},
+		Secrets:      shapeSecretsImporter{},
+		Integrations: shapeInstanceImporter{},
+		AIJobs:       shapeAIJobImporter{},
+		Notify:       shapeRuleImporter{},
+		SecretNames:  func(context.Context) ([]secrets.Name, error) { return nil, errShapeImporter },
+		SecretValue: func(context.Context, secrets.Name) (string, bool, error) {
+			return "", false, errShapeImporter
+		},
+		PassthroughValues: func() (iter.Seq2[coreconfig.Path, coreconfig.OperatorValue], error) {
+			return nil, errShapeImporter
+		},
+		Lookup: func(coreconfig.Path) (coreconfig.KeyState, bool, error) {
+			return coreconfig.KeyState{}, false, errShapeImporter
+		},
 	}
 }
+
+// The shape importers M6 needs set; no shape test runs a step, so no method is
+// called.
+type (
+	shapeConfigImporter   struct{ coreconfig.Importer }
+	shapeSecretsImporter  struct{ secrets.Importer }
+	shapeInstanceImporter struct{ integrations.Importer }
+	shapeAIJobImporter    struct{ ai.Importer }
+	shapeRuleImporter     struct{ notify.Importer }
+)
 
 var errShapeImporter = errors.New("the shape importers refuse every call")
 

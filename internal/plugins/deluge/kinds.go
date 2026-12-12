@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"strings"
 	"time"
 
@@ -461,7 +462,7 @@ func (p *Plugin) linkBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 				kindEnv:      nativeEnv(rc),
 				Store:        d.Store,
 				DefaultLabel: d.Config.DelugeDiscoveryLabel,
-				Root:         d.Config.RootDir,
+				Root:         libroot.Dir(),
 				Hash:         d.LinkHash,
 				Now:          d.LinkNow,
 				RoundFiles:   d.LinkRoundFiles,

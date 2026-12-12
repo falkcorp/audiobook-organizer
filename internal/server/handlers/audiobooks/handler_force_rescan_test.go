@@ -22,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/stretchr/testify/assert"
@@ -170,11 +171,8 @@ func TestForceRescanAudiobook_UsesTheScansOwnScope(t *testing.T) {
 	for _, dir := range []string{enabled, disabled, downloads} {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 	}
-	ss := scanner.NewScanService(&database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{{ID: 1, Path: enabled, Enabled: true}, {ID: 2, Path: disabled, Enabled: false}}, nil
-		},
-	})
+	roots.SeedForTest(t, []roots.ImportRoot{{ID: 1, Path: enabled, Enabled: true}, {ID: 2, Path: disabled, Enabled: false}}...)
+	ss := scanner.NewScanService(&database.MockStore{})
 
 	for _, tc := range []struct {
 		name     string

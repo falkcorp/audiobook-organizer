@@ -4,6 +4,7 @@
 package server
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,9 +36,9 @@ func identityABSServer(t *testing.T, opts ...ServerOption) *Server {
 	setTunnelConnectors(t, "")
 	orig := config.AppConfig
 	t.Cleanup(func() { config.AppConfig = orig })
+	libroot.SetForTest(t, t.TempDir())
 	config.AppConfig = config.Config{
 		DatabaseType:  "pebble",
-		RootDir:       t.TempDir(),
 		EnableAuth:    true,
 		ABSAPIEnabled: true,
 		ABSJWTSecret:  strings.Repeat("batcave-", 6),

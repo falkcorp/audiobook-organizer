@@ -6,6 +6,7 @@ package books
 import (
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,7 +32,7 @@ func flippedOfflineABO(t *testing.T, env *[]string) *offlineABO {
 	h := &offlineABO{t: t, state: filepath.Join(t.TempDir(), "state")}
 	h.path = filepath.Join(tempDir(t), "gotham.pebble")
 	h.root, h.dump = gotham(t)
-	h.edit = func(c *config.Config) { c.DatabasePath, c.RootDir = h.path, h.root }
+	h.edit = func(c *config.Config) { c.DatabasePath = h.path; libroot.SetDirForTest(h.root) }
 	h.disk = func(o *app.Options) {
 		o.StorageFS = storage.FS{}
 		o.StateDir = h.state

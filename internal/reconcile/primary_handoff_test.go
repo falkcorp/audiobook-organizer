@@ -4,6 +4,7 @@
 package reconcile
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"testing"
 
@@ -66,9 +67,9 @@ func TestFindBrokenSegmentBooks_HandsPrimaryOn(t *testing.T) {
 
 func withRoot(t *testing.T, root string) {
 	t.Helper()
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 }
 
 // #3764 follow-up item 5: a duplicate a user has listening state on is no

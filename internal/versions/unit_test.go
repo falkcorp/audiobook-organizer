@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/stretchr/testify/assert"
@@ -45,7 +46,7 @@ func TestCreateIngestVersion_StoreErrorOnCreate(t *testing.T) {
 
 	// Allow-all import path so the path gate passes; this test exercises
 	// version-creation error handling, not path validation.
-	mockStore.EXPECT().GetAllImportPaths().Return([]database.ImportPath{{Path: root}}, nil)
+	roots.SeedForTest(t, []roots.ImportRoot{{Path: root}}...)
 	// The row lookup runs before anything is created (idempotency check).
 	mockStore.EXPECT().GetBookFiles("book-1").Return(nil, nil)
 	// No torrent hash so fingerprint check is skipped.
@@ -69,7 +70,7 @@ func TestCreateIngestVersion_StoreErrorOnCreate(t *testing.T) {
 // row is created or file is read (go/path-injection).
 func TestCreateIngestVersion_RejectsDisallowedPath(t *testing.T) {
 	mockStore := mocks.NewMockStore(t)
-	mockStore.EXPECT().GetAllImportPaths().Return([]database.ImportPath{}, nil)
+	roots.InstallForTest(t)
 
 	_, _, err := CreateIngestVersion(mockStore, IngestVersionParams{
 		BookID:   "book-1",
@@ -87,7 +88,7 @@ func TestCreateIngestVersion_FingerprintBlocksPurgedTorrent_Mock(t *testing.T) {
 	// allow-list is a real folder and the file is a name under it.
 	root := t.TempDir()
 
-	mockStore.EXPECT().GetAllImportPaths().Return([]database.ImportPath{{Path: root}}, nil)
+	roots.SeedForTest(t, []roots.ImportRoot{{Path: root}}...)
 	mockStore.EXPECT().GetBookFiles("book-1").Return(nil, nil)
 	// Torrent hash matches a purged version.
 	mockStore.EXPECT().GetBookVersionByTorrentHash("bad-hash").Return(&database.BookVersion{
@@ -113,7 +114,7 @@ func TestCreateIngestVersion_FirstVersionIsActive_Mock(t *testing.T) {
 	// allow-list is a real folder and the file is a name under it.
 	root := t.TempDir()
 
-	mockStore.EXPECT().GetAllImportPaths().Return([]database.ImportPath{{Path: root}}, nil)
+	roots.SeedForTest(t, []roots.ImportRoot{{Path: root}}...)
 	// No unfinished swap, and no active version exists.
 	mockStore.EXPECT().GetBookVersionsByBookID("book-1").Return(nil, nil)
 	mockStore.EXPECT().GetActiveVersionForBook("book-1").Return(nil, errors.New("not found"))
@@ -149,7 +150,7 @@ func TestCreateIngestVersion_SecondVersionIsAlt_Mock(t *testing.T) {
 	// allow-list is a real folder and the file is a name under it.
 	root := t.TempDir()
 
-	mockStore.EXPECT().GetAllImportPaths().Return([]database.ImportPath{{Path: root}}, nil)
+	roots.SeedForTest(t, []roots.ImportRoot{{Path: root}}...)
 	// Active version already exists.
 	mockStore.EXPECT().GetBookVersionsByBookID("book-1").Return([]database.BookVersion{
 		{ID: "v-existing", BookID: "book-1", Status: database.BookVersionStatusActive},

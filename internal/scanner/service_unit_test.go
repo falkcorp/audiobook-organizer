@@ -6,10 +6,12 @@ package scanner
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -30,11 +32,8 @@ func TestScanService_DetermineFolders_SpecificFolderPath(t *testing.T) {
 }
 
 func TestScanService_DetermineFolders_ImportPathError(t *testing.T) {
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return nil, errors.New("db unavailable")
-		},
-	}
+	roots.InstallForTest(t).FailListForTest(errors.New("db unavailable"))
+	mockDB := &database.MockStore{}
 	ss := NewScanService(mockDB)
 	log := logger.New("test")
 
@@ -46,15 +45,12 @@ func TestScanService_DetermineFolders_ImportPathError(t *testing.T) {
 }
 
 func TestScanService_DetermineFolders_DisabledPathsExcluded(t *testing.T) {
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{
-				{Path: "/enabled1", Enabled: true},
-				{Path: "/disabled", Enabled: false},
-				{Path: "/enabled2", Enabled: true},
-			}, nil
-		},
-	}
+	roots.SeedForTest(t, []roots.ImportRoot{
+		{Path: "/enabled1", Enabled: true},
+		{Path: "/disabled", Enabled: false},
+		{Path: "/enabled2", Enabled: true},
+	}...)
+	mockDB := &database.MockStore{}
 	ss := NewScanService(mockDB)
 	log := logger.New("test")
 
@@ -65,17 +61,14 @@ func TestScanService_DetermineFolders_DisabledPathsExcluded(t *testing.T) {
 }
 
 func TestScanService_DetermineFolders_ForceUpdateIncludesRootDir(t *testing.T) {
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/library/root" })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/library/root") })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{
-				{Path: "/import/one", Enabled: true},
-			}, nil
-		},
-	}
+	roots.SeedForTest(t, []roots.ImportRoot{
+		{Path: "/import/one", Enabled: true},
+	}...)
+	mockDB := &database.MockStore{}
 	ss := NewScanService(mockDB)
 	log := logger.New("test")
 
@@ -92,15 +85,12 @@ func TestScanService_DetermineFolders_ForceUpdateIncludesRootDir(t *testing.T) {
 // "scan the whole library" and "re-hash every file in it" could not be asked for
 // separately.
 func TestScanService_DetermineFolders_IncludeRootDirWithoutForceUpdate(t *testing.T) {
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/library/root" })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/library/root") })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{{Path: "/import/one", Enabled: true}}, nil
-		},
-	}
+	roots.SeedForTest(t, []roots.ImportRoot{{Path: "/import/one", Enabled: true}}...)
+	mockDB := &database.MockStore{}
 	ss := NewScanService(mockDB)
 
 	folders, err := ss.determineFoldersToScan(nil, false, true, logger.New("test"))
@@ -113,15 +103,12 @@ func TestScanService_DetermineFolders_IncludeRootDirWithoutForceUpdate(t *testin
 
 // The default must not move. Neither flag set keeps the historical exclusion.
 func TestScanService_DetermineFolders_DefaultStillExcludesRootDir(t *testing.T) {
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/library/root" })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/library/root") })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{{Path: "/import/one", Enabled: true}}, nil
-		},
-	}
+	roots.SeedForTest(t, []roots.ImportRoot{{Path: "/import/one", Enabled: true}}...)
+	mockDB := &database.MockStore{}
 	ss := NewScanService(mockDB)
 
 	folders, err := ss.determineFoldersToScan(nil, false, false, logger.New("test"))
@@ -153,18 +140,13 @@ func TestScanService_IncludeRootDirDoesNotDisableTheScanCache(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			origRoot := config.Get().RootDir
-			config.SetForTest(func(c *config.Config) { c.RootDir = root })
-			t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) })
+			origRoot := libroot.Dir()
+			config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+			t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) })
 
 			cacheAsked := false
+			roots.SeedForTest(t, []roots.ImportRoot{{Path: root, Enabled: true}}...)
 			mockDB := &database.MockStore{
-				GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-					// Empty, so RootDir is the ONLY way this scan has work to do
-					// and the run cannot bail at the len(folders)==0 early return
-					// when include_root_dir is what put it there.
-					return []database.ImportPath{{Path: root, Enabled: true}}, nil
-				},
 				GetScanCacheMapFunc: func() (map[string]database.ScanCacheEntry, error) {
 					cacheAsked = true
 					return map[string]database.ScanCacheEntry{}, nil
@@ -184,11 +166,8 @@ func TestScanService_IncludeRootDirDoesNotDisableTheScanCache(t *testing.T) {
 }
 
 func TestScanService_PerformScan_NoFoldersReturnsNil(t *testing.T) {
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{}, nil
-		},
-	}
+	roots.InstallForTest(t)
+	mockDB := &database.MockStore{}
 	ss := NewScanService(mockDB)
 	log := logger.New("test")
 
@@ -198,9 +177,10 @@ func TestScanService_PerformScan_NoFoldersReturnsNil(t *testing.T) {
 }
 
 func TestScanService_UpdateImportPathBookCount(t *testing.T) {
-	var updatedID int
-	var updatedCount int
-
+	tr := roots.SeedForTest(t, []roots.ImportRoot{
+		{ID: 1, Path: "/path/a", BookCount: 0},
+		{ID: 2, Path: "/path/b", BookCount: 5},
+	}...)
 	mockDB := &database.MockStore{
 		CountBooksByPathPrefixFunc: func(prefix string) (int, error) {
 			if prefix == "/path/b" {
@@ -208,47 +188,34 @@ func TestScanService_UpdateImportPathBookCount(t *testing.T) {
 			}
 			return 0, nil
 		},
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{
-				{ID: 1, Path: "/path/a", BookCount: 0},
-				{ID: 2, Path: "/path/b", BookCount: 5},
-			}, nil
-		},
-		UpdateImportPathFunc: func(id int, ip *database.ImportPath) error {
-			updatedID = id
-			updatedCount = ip.BookCount
-			return nil
-		},
 	}
 	ss := NewScanService(mockDB)
 	log := logger.New("test")
 
 	ss.updateImportPathBookCount("/path/b", 42, log)
 
-	assert.Equal(t, 2, updatedID)
-	assert.Equal(t, 42, updatedCount)
+	b, err := tr.ByID(context.Background(), 2)
+	require.NoError(t, err)
+	assert.Equal(t, 42, b.BookCount, "the scan's count lands in import-2's rootscan row")
+	assert.NotNil(t, b.LastScan)
+	a, err := tr.ByID(context.Background(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, 0, a.BookCount, "another root's row is untouched")
 }
 
 func TestScanService_UpdateImportPathBookCount_NoMatch(t *testing.T) {
-	updateCalled := false
-
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{
-				{ID: 1, Path: "/other/path"},
-			}, nil
-		},
-		UpdateImportPathFunc: func(_ int, _ *database.ImportPath) error {
-			updateCalled = true
-			return nil
-		},
-	}
-	ss := NewScanService(mockDB)
+	tr := roots.SeedForTest(t, []roots.ImportRoot{
+		{ID: 1, Path: "/other/path", BookCount: 3},
+	}...)
+	ss := NewScanService(&database.MockStore{})
 	log := logger.New("test")
 
 	ss.updateImportPathBookCount("/nonexistent", 10, log)
 
-	assert.False(t, updateCalled, "UpdateImportPath should not be called for non-matching path")
+	got, err := tr.ByID(context.Background(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, 3, got.BookCount, "no root is at the path, so no row is written")
+	assert.Nil(t, got.LastScan)
 }
 
 func TestScanService_ReportCompletion_Messages(t *testing.T) {

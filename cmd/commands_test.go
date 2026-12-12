@@ -6,11 +6,13 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -33,14 +35,12 @@ func stubCommandDeps(t *testing.T) {
 
 	openCLIStore = func(context.Context, bool) (cliStore, func(), error) {
 		// Command tests only need GlobalStore to be non-nil for the
-		// startup sequence to proceed. The only store method the
-		// startup path actually touches is GetAllImportPaths (in
-		// root.go — it prints the import path count). We register
-		// it as .Maybe() so the mock tolerates both "called" and
-		// "not called". If new startup code calls additional Store
-		// methods, add them here and the test will tell you which.
+		// startup sequence to proceed. The import paths it counts are
+		// books' import roots, an empty test service here. If new
+		// startup code calls Store methods, add them here and the test
+		// will tell you which.
 		ms := mocks.NewMockStore(t)
-		ms.EXPECT().GetAllImportPaths().Return(nil, nil).Maybe()
+		roots.InstallForTest(t)
 		database.SetGlobalStore(ms)
 		return ms, func() { database.SetGlobalStore(nil) }, nil
 	}
@@ -100,7 +100,7 @@ func TestCommandsRunWithStubs(t *testing.T) {
 	config.SetForTest(func(c *config.Config) { c.DatabaseType = "sqlite" })
 	cowV1 := filepath.Join(tempDir, "db.sqlite")
 	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV1 })
-	config.SetForTest(func(c *config.Config) { c.RootDir = tempDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(tempDir) })
 	cowV2 := filepath.Join(tempDir, "playlists")
 	config.SetForTest(func(c *config.Config) { c.PlaylistDir = cowV2 })
 
@@ -133,7 +133,7 @@ func TestScanCommandErrorPaths(t *testing.T) {
 	config.SetForTest(func(c *config.Config) { c.DatabaseType = "sqlite" })
 	cowV3 := filepath.Join(tempDir, "db.sqlite")
 	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV3 })
-	config.SetForTest(func(c *config.Config) { c.RootDir = tempDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(tempDir) })
 
 	scanDirectory = func(_ context.Context, rootDir string, _ logger.Logger) ([]scanner.Book, error) {
 		return nil, fmt.Errorf("scan failed")
@@ -275,7 +275,7 @@ func serveWithStubs(t *testing.T) (started bool, in books.ServeInputs, err error
 	config.SetForTest(func(c *config.Config) { c.DatabaseType = "pebble" })
 	cowV10 := filepath.Join(tempDir, "db.pebble")
 	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV10 })
-	config.SetForTest(func(c *config.Config) { c.RootDir = tempDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(tempDir) })
 	runApp = func(_ context.Context, got books.ServeInputs) error {
 		started, in = true, got
 		return nil

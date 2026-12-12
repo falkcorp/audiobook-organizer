@@ -5,6 +5,7 @@ package organizer
 
 import (
 	"bufio"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,9 +38,9 @@ func TestRealWorldFileParsing(t *testing.T) {
 	}
 
 	tmpDir := t.TempDir()
+	libroot.SetForTest(t, tmpDir)
 	org := &Organizer{
 		config: &config.Config{
-			RootDir:             tmpDir,
 			FolderNamingPattern: "{author}/{series}",
 			FileNamingPattern:   "{title}",
 		},
@@ -189,9 +190,9 @@ func TestRealWorldPatternVariations(t *testing.T) {
 	for _, pattern := range patterns {
 		t.Run(pattern.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
+			libroot.SetForTest(t, tmpDir)
 			org := &Organizer{
 				config: &config.Config{
-					RootDir:             tmpDir,
 					FolderNamingPattern: pattern.folderPat,
 					FileNamingPattern:   pattern.filePat,
 				},

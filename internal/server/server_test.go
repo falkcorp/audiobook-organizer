@@ -11,6 +11,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/rbac"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -104,10 +106,10 @@ func setupTestServer(t *testing.T) (*Server, func()) {
 	require.NoError(t, err)
 
 	// Initialize test configuration
+	libroot.SetForTest(t, tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),
-		RootDir:      tempDir,
 	})
 
 	// Initialize database
@@ -218,7 +220,7 @@ func setupTestServerWithStore(t *testing.T, store database.Store) (*Server, func
 	// provider throttles an earlier test installed — see the helper's comment.
 	metadata.ResetThrottlesForTesting()
 	t.Cleanup(metadata.ResetThrottlesForTesting)
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 
 	// Boot registers every OperationDef unconditionally (it used to be gated
 	// on RootDir, which meant an unset RootDir silently produced a server with
@@ -1462,14 +1464,15 @@ func TestAddImportPathEmptyPath(t *testing.T) {
 
 // TestUpdateConfig tests the config update endpoint
 //
-// Run as an admin session: root_dir and the naming patterns are admin keys, and
+// Run as an admin session: playlist_dir and the naming patterns are admin keys, and
 // core's protection has no auth-off exemption, so an anonymous caller is refused
 // them (see TestUpdateConfigEndpoint).
 func TestUpdateConfig(t *testing.T) {
 	f := setupCredGuardServer(t)
 
+	playlists := filepath.Join(t.TempDir(), "playlists")
 	payload := map[string]any{"set": map[string]any{
-		"root_dir":              "/new/root",
+		"playlist_dir":          playlists,
 		"auto_organize":         true,
 		"scan_on_startup":       false,
 		"folder_naming_pattern": "{author}/{title}",
@@ -1487,10 +1490,10 @@ func TestUpdateConfig(t *testing.T) {
 	var resp map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	resp = resp["data"].(map[string]any)
-	assert.ElementsMatch(t, []any{"root_dir", "auto_organize", "scan_on_startup", "folder_naming_pattern", "file_naming_pattern", "log_level"}, resp["applied"])
-	root, ok := configKey(resp, "root_dir")
+	assert.ElementsMatch(t, []any{"playlist_dir", "auto_organize", "scan_on_startup", "folder_naming_pattern", "file_naming_pattern", "log_level"}, resp["applied"])
+	root, ok := configKey(resp, "playlist_dir")
 	require.True(t, ok)
-	assert.Equal(t, "/new/root", root["value"])
+	assert.Equal(t, playlists, root["value"])
 	auto, ok := configKey(resp, "auto_organize")
 	require.True(t, ok)
 	assert.Equal(t, true, auto["value"])
@@ -1720,8 +1723,7 @@ func TestRemoveImportPath(t *testing.T) {
 	defer cleanup()
 
 	// Create an import path directly via DB
-	importPath, err := database.GetGlobalStore().CreateImportPath("/to/remove", "Remove Me")
-	require.NoError(t, err)
+	importPath := roots.AddImportRootForTest(t, "/to/remove", "Remove Me")
 
 	// Delete via API - note route uses :id suffix on import-paths
 	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/v1/import-paths/%d", importPath.ID), nil)

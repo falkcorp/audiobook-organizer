@@ -4,7 +4,9 @@
 package m6
 
 import (
+	"fmt"
 	"sort"
+	"strings"
 	"sync"
 )
 
@@ -32,6 +34,35 @@ func (r *Report) Entries() []Entry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]Entry(nil), r.entries...)
+}
+
+// Lines renders the report for an operator (the dry run's preview): the
+// count per kind, then every entry as "<kind> <id>: <detail>" in the order
+// recorded. Detail never holds a secret or a row's value, so neither does a
+// line.
+func (r *Report) Lines() []string {
+	by := r.ByKind()
+	kinds := make([]string, 0, len(by))
+	for k := range by {
+		kinds = append(kinds, k)
+	}
+	sort.Strings(kinds)
+	counts := make([]string, 0, len(kinds))
+	for _, k := range kinds {
+		counts = append(counts, fmt.Sprintf("%s=%d", k, by[k]))
+	}
+	out := []string{"M6 plan: " + strings.Join(counts, " ")}
+	if len(kinds) == 0 {
+		out[0] = "M6 plan: nothing to migrate"
+	}
+	for _, e := range r.Entries() {
+		line := e.Kind + " " + e.ID
+		if e.Detail != "" {
+			line += ": " + e.Detail
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 // ByKind counts the entries per kind.

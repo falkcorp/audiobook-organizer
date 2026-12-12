@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"maps"
 	"os"
 	"path/filepath"
@@ -468,7 +469,7 @@ func renameableBook(t *testing.T, s *Server, root, title string, retire bool) (i
 func withRenameConfig(t *testing.T, root string) {
 	t.Helper()
 	config.Mutate(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = true
 		c.FolderNamingPattern = "{author}/{title}"
 		c.FileNamingPattern = "{title} - {track:02d}"

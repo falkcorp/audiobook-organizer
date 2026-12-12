@@ -6,6 +6,7 @@ package books
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -75,7 +76,7 @@ func TestAtomBoot_AdminSessionMayApproveARunOfAnUnregisteredFixer(t *testing.T) 
 	r := runComposedIn(t, fx.stateDir, func(cfg *config.Config) {
 		cfg.EnableAuth = true
 		cfg.DatabasePath = fx.dbPath
-		cfg.RootDir = fx.dbDir
+		libroot.SetForTest(t, fx.dbDir)
 	}, nil, func(o *app.Options) {
 		o.StorageFS = storage.FS{}
 		o.StateDir = fx.stateDir

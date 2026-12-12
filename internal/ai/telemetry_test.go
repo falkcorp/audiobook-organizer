@@ -1307,7 +1307,7 @@ func TestModelLabelFollowsLiveConfig(t *testing.T) {
 
 	config.Mutate(func(c *config.Config) {
 		c.OpenAIAPIKey = "k"
-		c.OpenAIBaseURL = ""
+		SetOpenAIBaseURLForTest("")
 		c.FilenameParseModel = "live-model-one"
 		c.MetadataReviewModel = "live-model-one"
 		c.CoverArtModel = "live-model-one"

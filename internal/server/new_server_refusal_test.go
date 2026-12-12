@@ -5,6 +5,7 @@ package server
 
 import (
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,9 +43,9 @@ func refusalConfig(t *testing.T, edit func(*config.Config)) {
 	installServerConfigFacade(t)
 	orig := config.AppConfig
 	t.Cleanup(func() { config.AppConfig = orig })
+	libroot.SetForTest(t, t.TempDir())
 	config.AppConfig = config.Config{
 		DatabaseType: "pebble",
-		RootDir:      t.TempDir(),
 	}
 	if edit != nil {
 		edit(&config.AppConfig)

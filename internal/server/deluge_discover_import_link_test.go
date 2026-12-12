@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
@@ -107,8 +108,7 @@ func newLinkImportEnv(t *testing.T) *linkImportEnv {
 	t.Cleanup(func() { store.Close() })
 
 	dir := t.TempDir()
-	_, err = store.CreateImportPath(dir, "downloads")
-	require.NoError(t, err)
+	roots.AddImportRootForTest(t, dir, "downloads")
 	content := filepath.Join(dir, "Example Book.m4b")
 	require.NoError(t, os.WriteFile(content, []byte("audiodata"), 0o644))
 
@@ -271,15 +271,13 @@ func TestDiscoverImport_DelugeUnreachable_ImportsUnlinked(t *testing.T) {
 func TestDiscoverImport_NoClient_ImportsUnlinked(t *testing.T) {
 	env := newLinkImportEnv(t)
 	t.Cleanup(deluge.SetGlobalClientForTest(nil))
-	prevURL, prevHost := config.Get().DelugeWebURL, config.Get().DownloadClient.Torrent.Deluge.Host
+	prevURL := deluge.WebURL()
 	config.SetForTest(func(c *config.Config) {
-		c.DelugeWebURL = ""
-		c.DownloadClient.Torrent.Deluge.Host = ""
+		deluge.SetWebURLForTest("")
 	})
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.DelugeWebURL = prevURL
-			c.DownloadClient.Torrent.Deluge.Host = prevHost
+			deluge.SetWebURLForTest(prevURL)
 		})
 	})
 

@@ -37,6 +37,24 @@ const phaseP4c = "P4c"
 // (crashmatrix.Rows: P7, "tasks").
 const labelDefUpsert = "tasks.def.upsert"
 
+// LabelTaskRunWrite is the crash-matrix region of the executor's run writes
+// (executor.Options.CommitRegion: each WriteRuns commit). The executor and
+// the scheduler start at Run step (5), before readiness, so an OnStart
+// schedule's run (core.outbox.relay's, on a boot with the tasks and events
+// switches) and its claim and finish can commit before the readiness record:
+// boot writes the writer table names (crashmatrix.Rows, "Run (5) to (8)").
+const LabelTaskRunWrite = "tasks.run.write"
+
+// taskRunRegion is executor.Options.CommitRegion for a boot over ctx: the
+// kit's region over the boot's seams, nil in production (no seams).
+func taskRunRegion(ctx context.Context) func() func() {
+	s := bootseam.From(ctx)
+	if s == nil || s.Labels == nil {
+		return nil
+	}
+	return func() func() { return bootseam.RegionOf(s, LabelTaskRunWrite) }
+}
+
 // taskOwnerSpec is the storage claim of core's task keyspace c/tasks/
 // (05-tasks 5T.6.1): the run, debounce, schedule and idempotency guard
 // families are Serialized. Like auditOwnerSpec it is appended to
@@ -383,11 +401,12 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 			}
 			return kt.sched.Members(window)
 		},
-		Health:  k.healthReg,
-		Metrics: ops,
-		Events:  k.taskEvents(),
-		Logger:  k.coreLog("tasks"),
-		Now:     bootClock(ctx),
+		Health:       k.healthReg,
+		Metrics:      ops,
+		Events:       k.taskEvents(),
+		Logger:       k.coreLog("tasks"),
+		Now:          bootClock(ctx),
+		CommitRegion: taskRunRegion(ctx),
 	})
 	if err != nil {
 		return fmt.Errorf("kernel: tasks: executor: %w", err)
@@ -403,6 +422,11 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	// the relay's handle (executor.OutboxRuns refuses until it is).
 	if err := executor.BindOutboxTargets(x, outboxTargetKinds(targets)); err != nil {
 		return fmt.Errorf("kernel: tasks: outbox targets: %w", err)
+	}
+	// The AI router's late stager (integrations switch, ruling R4): bound to a
+	// service stager now the executor exists; the router staged nothing before.
+	if err := k.bindIntegrationsStager(x); err != nil {
+		return err
 	}
 	// The scheduler starts through the handle that carries the schedule origin
 	// (executor.ScheduleStager), the one thing that lets a scheduled kind's

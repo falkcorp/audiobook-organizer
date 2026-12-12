@@ -45,7 +45,7 @@ func FactoryComputedFieldsForTest() []string {
 
 // FactoryCarriedFields are the fields ResetToDefaultsForTest carries over from
 // the running config instead of resetting; the generator writes them zero.
-var FactoryCarriedFields = []string{"RootDir", "DatabasePath", "PlaylistDir", "EnabledSortIndexes"}
+var FactoryCarriedFields = []string{"DatabasePath", "PlaylistDir", "EnabledSortIndexes"}
 
 // factoryDefaultConfigForTest is the Config factoryDefaultsJSON holds, with
 // the computed defaults filled in.
@@ -80,7 +80,6 @@ func ResetToDefaultsForTest() {
 		*c = defaults
 
 		// Core paths: preserve the existing ones; everything else resets.
-		c.RootDir = cur.RootDir
 		c.DatabasePath = cur.DatabasePath
 		c.PlaylistDir = cur.PlaylistDir
 

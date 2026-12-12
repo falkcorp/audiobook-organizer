@@ -6,6 +6,7 @@ package organizer
 import (
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +37,8 @@ func newListenerFixture(t *testing.T) *listenerFixture {
 	store := newLandingTestStore(t)
 	rootDir := t.TempDir()
 	prev := config.Snapshot()
-	config.ReplaceForTest(config.Config{RootDir: rootDir})
+	libroot.SetForTest(t, rootDir)
+	config.ReplaceForTest(config.Config{})
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 
 	user, err := store.CreateUser("bruce_wayne", "bruce@example.com", "argon2id", "x", []string{"user"}, "active")

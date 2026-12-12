@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -492,7 +493,7 @@ func TestRecover_SkipsConfiguredDatabaseDirWithoutDot(t *testing.T) {
 
 	root := t.TempDir()
 	elsewhere := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 	cowV1 := filepath.Join(root, "appdata", "x.pebble")
 	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV1 })
 	cowV2 := filepath.Join(elsewhere, "backups")

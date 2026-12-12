@@ -374,13 +374,24 @@ func (e *executor) WriteRuns(ctx context.Context, open func() *storage.Batch, st
 			pend.discardIf()
 			return err
 		}
-		if err := b.Commit(ctx, storage.Sync); err != nil {
+		if err := e.commit(ctx, b); err != nil {
 			pend.discardIf()
 			return err
 		}
 		pend.commitIf()
 		return nil
 	})
+}
+
+// commit is WriteRuns' Commit(storage.Sync), inside Options.CommitRegion
+// when one is set (the crash-matrix kit's label for the executor's run
+// writes).
+func (e *executor) commit(ctx context.Context, b *storage.Batch) error {
+	if e.opts.CommitRegion != nil {
+		exit := e.opts.CommitRegion()
+		defer exit()
+	}
+	return b.Commit(ctx, storage.Sync)
 }
 
 // write is WriteRuns over the executor's own batch opener.

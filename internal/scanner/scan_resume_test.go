@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/stretchr/testify/assert"
@@ -136,14 +137,12 @@ func TestLibraryScanParams_LegacyIndexKeysAreIgnored(t *testing.T) {
 // (if any) saying how many finished folders it skipped.
 func scanWalkedFolders(t *testing.T, folders []string, req *ScanRequest) (walked, skipped []string, rec *infoRecorder) {
 	t.Helper()
+	ips := make([]roots.ImportRoot, len(folders))
+	for i, f := range folders {
+		ips[i] = roots.ImportRoot{ID: i + 1, Path: f, Enabled: true}
+	}
+	roots.SeedForTest(t, ips...)
 	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			ips := make([]database.ImportPath, len(folders))
-			for i, f := range folders {
-				ips[i] = database.ImportPath{ID: i + 1, Path: f, Enabled: true}
-			}
-			return ips, nil
-		},
 		GetScanCacheMapFunc: func() (map[string]database.ScanCacheEntry, error) {
 			return map[string]database.ScanCacheEntry{}, nil
 		},

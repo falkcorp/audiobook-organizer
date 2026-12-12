@@ -6,6 +6,7 @@ package server
 import (
 	"bytes"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,7 +28,7 @@ import (
 func pinEmptyRootDir(t *testing.T) {
 	t.Helper()
 	origCfg := config.Snapshot()
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 }
 

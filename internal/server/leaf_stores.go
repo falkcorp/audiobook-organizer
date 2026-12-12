@@ -26,11 +26,6 @@ type externalIDBackfillStore interface {
 	SetSetting(key, value, typ string, isSecret bool) error
 }
 
-// importPathLister: cachedImportPaths.
-type importPathLister interface {
-	GetAllImportPaths() ([]database.ImportPath, error)
-}
-
 // userPreferenceReader: loadDismissedDedupGroups. Nothing writes the
 // dismissed-group preference since the old /dedup page's reject route was
 // retired (03-PR12); the book-dedup scan and the duplicate-copies fixer still

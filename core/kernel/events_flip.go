@@ -161,6 +161,11 @@ func (k *Kernel) outboxConsume() []module.Problem {
 		}
 	}
 	probs := ko.declareConsumers(names)
+	// Core's own handler under the integrations switch: notify's delivery
+	// consumer, declared in coreOutboxConsumers.
+	if hs := k.integrationsOutboxHandlers(); len(hs) > 0 {
+		probs = append(probs, ko.register("", hs)...)
+	}
 	for _, e := range k.entries {
 		if e.enabled && len(e.rec.OutboxHandlers) > 0 {
 			probs = append(probs, ko.register(e.man.ID, e.rec.OutboxHandlers)...)
