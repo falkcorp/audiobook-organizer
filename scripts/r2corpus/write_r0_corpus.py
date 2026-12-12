@@ -1752,6 +1752,38 @@ NOT_WRITABLE = (
 )
 
 
+# Stage-1 rows a cutover step quarantines by its own rule, not because a fault
+# was planted (F2-13's overlay cases): the store R0 writes holds them as any
+# install would. The cutover suite's quarantine report must be exactly the
+# overlay's quarantined cases plus these (internal/books r0Corpus). Each entry
+# has the overlay's case shape (build_overlay.py manifest_entry).
+STAGE1_QUARANTINES = (
+    {
+        "case": "metadata-source-credential-shadowed",
+        "label": "metadata-source-credential-shadowed",
+        "family": "setting:config_blob (metadata_sources credentials)",
+        "step": "M6",
+        "key_prefix": "setting:config_blob",
+        # metadata_sources[4] is hardcover (the blob above): M2 moves its
+        # credentials map under integrations.metadata.hardcover.credentials.*,
+        # and M6 names the member by the instance setting it would bind.
+        "keys": ["setting:config_blob#metadata_sources.4.secrets.credentials.api_key"],
+        "removed_keys": [],
+        "corrupt_keys": [],
+        "outcome": "quarantined",
+        "reported": True,
+        "expected": "hardcover's credentials apiKey in the settings blob, which HEAD never sent: "
+        "its client read the operator's hardcover_api_token first (config.yaml sets it) and "
+        "fell back to credentials only when that was empty (internal/metafetch/service_search.go). "
+        "The books hardcover adapter declares only api_token, so M6 leaves the credentials.api_key "
+        "setting unbound, quarantines the member by secret name (the value stays in the secrets "
+        "store) and reports it; the step completes",
+        "spec": "F7-09 M6 (internal/books/cutover/m6/credentials.go, reasonUnreadCredential)",
+        "store": STAGE1_REL,
+    },
+)
+
+
 def _count_books(body: Any) -> int:
     d = body.get("data", body) if isinstance(body, dict) else body
     if isinstance(d, dict):
@@ -1894,6 +1926,7 @@ def build_manifest(
             for c in cases
         ],
         "not_writable_by_r0_api": list(NOT_WRITABLE),
+        "stage1_quarantines": [dict(q) for q in STAGE1_QUARANTINES],
         "overlay": [],
         "blockers": [],
         "stores": {STAGE1_REL: store_files(store_dir)},

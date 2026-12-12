@@ -32,6 +32,10 @@ type r2Stage2Manifest struct {
 	Overlay  []r2Stage2Case `json:"overlay"`
 	Blockers []r2Stage2Case `json:"blockers"`
 	Stores   map[string]any `json:"stores"`
+	// Stage1Quarantines are stage-1 rows a cutover step quarantines by its own
+	// rule (write_r0_corpus.py STAGE1_QUARANTINES): no fault was planted, so no
+	// overlay case names them, but the quarantine report must hold them.
+	Stage1Quarantines []r2Stage2Case `json:"stage1_quarantines"`
 }
 
 type r2Stage2Case struct {
@@ -365,3 +369,24 @@ func TestR2CorpusStage2_StoresHoldTheirCases(t *testing.T) {
 
 // r2corpusDirRel is r2corpusDir as the manifest names it (repo-relative).
 const r2corpusDirRel = "internal/books/" + r2corpusDir
+
+// TestR2CorpusStage1Quarantines_AreStage1Rows: each stage-1 quarantine case is
+// a quarantine, names the settings blob or another stage-1 row that stage 1
+// holds, and writes no corrupt value (its row is as R0 wrote it).
+func TestR2CorpusStage1Quarantines_AreStage1Rows(t *testing.T) {
+	m := loadR2Stage2Manifest(t)
+	require.NotEmpty(t, m.Stage1Quarantines, "the manifest lists no stage1_quarantines")
+	rows := r2ReadStore(t, r2corpusDirRel+"/stage1")
+	for _, c := range m.Stage1Quarantines {
+		assert.Equal(t, "quarantined", c.Outcome, c.Label)
+		assert.Equal(t, r2corpusDirRel+"/stage1", c.Store, c.Label)
+		assert.Empty(t, c.CorruptKeys, c.Label)
+		require.NotEmpty(t, c.Keys, c.Label)
+		for _, k := range c.Keys {
+			assert.Truef(t, strings.HasPrefix(k, c.KeyPrefix), "%s: key %s is not under %s", c.Label, k, c.KeyPrefix)
+			row, _, _ := strings.Cut(k, "#")
+			_, ok := rows[row]
+			assert.Truef(t, ok, "%s: row %s is not in stage 1", c.Label, row)
+		}
+	}
+}
