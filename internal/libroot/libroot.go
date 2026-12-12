@@ -177,7 +177,7 @@ func SetDirForTest(dir string) {
 	if !testing.Testing() {
 		panic("libroot.SetDirForTest called outside a test binary")
 	}
-	TakeTestBaseline("libroot.dir", Install(func() string { return dir }))
+	TakeBaselineForTest("libroot.dir", Install(func() string { return dir }))
 }
 
 // SetProtectedPathListForTest installs paths as the protected-path list with
@@ -187,7 +187,7 @@ func SetProtectedPathListForTest(paths []string) {
 		panic("libroot.SetProtectedPathListForTest called outside a test binary")
 	}
 	cp := append([]string(nil), paths...)
-	TakeTestBaseline("libroot.protected", InstallProtectedPaths(func() []string { return cp }))
+	TakeBaselineForTest("libroot.protected", InstallProtectedPaths(func() []string { return cp }))
 }
 
 // The no-cleanup test setters (SetDirForTest and the class-i readers' global
@@ -195,19 +195,19 @@ func SetProtectedPathListForTest(paths []string) {
 // the way a test used to assign a config field, and the test's restore of its
 // config snapshot (config.ReplaceForTest) used to put that field back. These
 // keep that contract: the first no-cleanup change of each reader records how
-// to put back what was installed before it, and RestoreTestBaselines, which
+// to put back what was installed before it, and RestoreBaselinesForTest, which
 // config.ReplaceForTest runs, puts every recorded reader back.
 var (
 	testMu   sync.Mutex
 	testUndo = map[string]func(){}
 )
 
-// TakeTestBaseline records undo as the way back for the reader named key,
+// TakeBaselineForTest records undo as the way back for the reader named key,
 // unless one is already recorded (the first change since the last
-// RestoreTestBaselines is the baseline). Test binaries only.
-func TakeTestBaseline(key string, undo func()) {
+// RestoreBaselinesForTest is the baseline). Test binaries only.
+func TakeBaselineForTest(key string, undo func()) {
 	if !testing.Testing() {
-		panic("libroot.TakeTestBaseline called outside a test binary")
+		panic("libroot.TakeBaselineForTest called outside a test binary")
 	}
 	testMu.Lock()
 	defer testMu.Unlock()
@@ -216,10 +216,10 @@ func TakeTestBaseline(key string, undo func()) {
 	}
 }
 
-// RestoreTestBaselines puts back every reader a no-cleanup test setter
+// RestoreBaselinesForTest puts back every reader a no-cleanup test setter
 // changed since the last call. It is a no-op outside a test binary, where no
 // baseline is ever taken.
-func RestoreTestBaselines() {
+func RestoreBaselinesForTest() {
 	testMu.Lock()
 	undo := testUndo
 	testUndo = map[string]func(){}

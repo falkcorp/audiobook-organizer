@@ -1166,6 +1166,7 @@ internal/books/roots.ImportPathID
 internal/books/roots.NewReader
 internal/books/roots.NewScanStore
 internal/books/roots.NewWatcher
+internal/books/roots.NewWriter
 internal/books/roots.NextImportN
 internal/books/roots.Reader.ImportRoot
 internal/books/roots.Reader.ImportRootByLegacyID
@@ -1194,6 +1195,12 @@ internal/books/roots.Watcher.Watched
 internal/books/roots.Watcher.isClosed
 internal/books/roots.Watcher.report
 internal/books/roots.Watcher.watch
+internal/books/roots.WithImportRoot
+internal/books/roots.WithoutRoot
+internal/books/roots.Writer.AddImportRoot
+internal/books/roots.Writer.RemoveRoot
+internal/books/roots.Writer.SetLibraryRoot
+internal/books/roots.Writer.update
 internal/books/roots.changeOf
 internal/books/roots.decodeScan
 internal/books/roots.excluded

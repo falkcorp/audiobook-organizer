@@ -71,7 +71,7 @@ func SetOpenAIBaseURLForTest(url string) {
 	prev := openAIBaseURL
 	openAIBaseURL = func() string { return url }
 	classIMu.Unlock()
-	libroot.TakeTestBaseline("ai.openai_base_url", func() {
+	libroot.TakeBaselineForTest("ai.openai_base_url", func() {
 		classIMu.Lock()
 		openAIBaseURL = prev
 		classIMu.Unlock()
@@ -89,7 +89,7 @@ func SetEndpointsForTest(eps []config.AIEndpoint) {
 	prev := aiEndpoints
 	aiEndpoints = func() []config.AIEndpoint { return slices.Clone(cp) }
 	classIMu.Unlock()
-	libroot.TakeTestBaseline("ai.endpoints", func() {
+	libroot.TakeBaselineForTest("ai.endpoints", func() {
 		classIMu.Lock()
 		aiEndpoints = prev
 		classIMu.Unlock()

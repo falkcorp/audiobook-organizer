@@ -105,10 +105,10 @@ func TestUpdateConfigEndpoint(t *testing.T) {
 		return w
 	}
 
-	// An anonymous caller holds no admin role, so the path keys (root_dir,
-	// playlist_dir) are refused and, the request being all or nothing, so is
+	// An anonymous caller holds no admin role, so the path key (playlist_dir)
+	// is refused and, the request being all or nothing, so is
 	// everything beside them. There is no auth-off exemption any more.
-	w := put(map[string]any{"root_dir": "/tmp/library", "playlist_dir": "/tmp/playlists", "log_level": "debug"})
+	w := put(map[string]any{"playlist_dir": "/tmp/playlists", "log_level": "debug"})
 	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.NotEqual(t, "debug", config.Snapshot().LogLevel)
 

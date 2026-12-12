@@ -56,7 +56,7 @@ func SetWebURLForTest(url string) {
 	if !testing.Testing() {
 		panic("deluge.SetWebURLForTest called outside a test binary")
 	}
-	libroot.TakeTestBaseline("deluge.web_url", InstallWebURL(func() string { return url }))
+	libroot.TakeBaselineForTest("deluge.web_url", InstallWebURL(func() string { return url }))
 }
 
 // SetPathMappingsForTest installs rows as the Deluge path mappings
@@ -70,7 +70,7 @@ func SetPathMappingsForTest(rows []config.DelugePathMap) {
 	for _, r := range rows {
 		maps = append(maps, libroot.PathMap{From: r.From, To: r.To})
 	}
-	libroot.TakeTestBaseline("libroot.mappings", libroot.InstallMappings(func(src string) []libroot.PathMap {
+	libroot.TakeBaselineForTest("libroot.mappings", libroot.InstallMappings(func(src string) []libroot.PathMap {
 		if src == libroot.SourceDeluge {
 			return maps
 		}

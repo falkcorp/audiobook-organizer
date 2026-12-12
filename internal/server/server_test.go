@@ -1463,14 +1463,15 @@ func TestAddImportPathEmptyPath(t *testing.T) {
 
 // TestUpdateConfig tests the config update endpoint
 //
-// Run as an admin session: root_dir and the naming patterns are admin keys, and
+// Run as an admin session: playlist_dir and the naming patterns are admin keys, and
 // core's protection has no auth-off exemption, so an anonymous caller is refused
 // them (see TestUpdateConfigEndpoint).
 func TestUpdateConfig(t *testing.T) {
 	f := setupCredGuardServer(t)
 
+	playlists := filepath.Join(t.TempDir(), "playlists")
 	payload := map[string]any{"set": map[string]any{
-		"root_dir":              "/new/root",
+		"playlist_dir":          playlists,
 		"auto_organize":         true,
 		"scan_on_startup":       false,
 		"folder_naming_pattern": "{author}/{title}",
@@ -1488,10 +1489,10 @@ func TestUpdateConfig(t *testing.T) {
 	var resp map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	resp = resp["data"].(map[string]any)
-	assert.ElementsMatch(t, []any{"root_dir", "auto_organize", "scan_on_startup", "folder_naming_pattern", "file_naming_pattern", "log_level"}, resp["applied"])
-	root, ok := configKey(resp, "root_dir")
+	assert.ElementsMatch(t, []any{"playlist_dir", "auto_organize", "scan_on_startup", "folder_naming_pattern", "file_naming_pattern", "log_level"}, resp["applied"])
+	root, ok := configKey(resp, "playlist_dir")
 	require.True(t, ok)
-	assert.Equal(t, "/new/root", root["value"])
+	assert.Equal(t, playlists, root["value"])
 	auto, ok := configKey(resp, "auto_organize")
 	require.True(t, ok)
 	assert.Equal(t, true, auto["value"])
