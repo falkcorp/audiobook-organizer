@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/backfill_itunes_positions_test.go
-// version: 1.1.4
+// version: 1.1.5
 // guid: 5577372a-b3ed-4283-9217-345d654e2a57
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Package jobs_test — coverage for the backfill-itunes-positions maintenance
 // job. The owner is migrating off iTunes/Apple Books and their existing

@@ -1,7 +1,7 @@
 // file: scripts/codemods/book_file_duration/reads.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 9e1b6f40-27c8-4d35-a0b7-58f3c4d92e16
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 //go:build ignore
 

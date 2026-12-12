@@ -1,7 +1,7 @@
 // file: internal/config/state_dir.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: b5e0a4d7-1c63-4f28-9a71-3d06e8c5f294
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package config
 

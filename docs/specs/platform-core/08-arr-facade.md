@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/08-arr-facade.md -->
-<!-- version: 1.8.2 -->
+<!-- version: 1.8.3 -->
 <!-- guid: 6d9b089a-fb08-4087-9ccd-43b9aa4ec555 -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-12 -->
 
 # 08 — *arr-v3 facade: `core/arrfacade`
 

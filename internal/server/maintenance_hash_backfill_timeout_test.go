@@ -1,7 +1,7 @@
 // file: internal/server/maintenance_hash_backfill_timeout_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 9b3f7d21-5e8a-4c06-a4d9-0f1b6e2c8a73
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

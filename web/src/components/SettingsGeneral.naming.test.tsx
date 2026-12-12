@@ -1,7 +1,7 @@
 // file: web/src/components/SettingsGeneral.naming.test.tsx
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3b8f0c52-6d1e-4a97-8c43-e25a9d7b1f60
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

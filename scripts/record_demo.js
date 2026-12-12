@@ -1,6 +1,6 @@
 // file: scripts/record_demo.js
-// version: 2.3.2
-// last-edited: 2026-11-08
+// version: 2.3.3
+// last-edited: 2026-12-12
 // Playwright script to automatically record end-to-end demo with video - Phase 2 (Interactive)
 //
 // Phase 2 Approach:

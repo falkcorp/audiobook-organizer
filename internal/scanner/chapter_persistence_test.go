@@ -1,7 +1,7 @@
 // file: internal/scanner/chapter_persistence_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: cb2ed4a4-974b-4d88-8d46-0a0f365ba430
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

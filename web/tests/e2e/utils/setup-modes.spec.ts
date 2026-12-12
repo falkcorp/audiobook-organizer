@@ -1,6 +1,6 @@
 // file: web/tests/e2e/utils/setup-modes.spec.ts
-// version: 1.2.0
-// last-edited: 2026-11-08
+// version: 1.2.1
+// last-edited: 2026-12-12
 // guid: e2d3c4b5-a6f7-8901-2345-6789abcdef01
 
 import { test, expect } from '@playwright/test';

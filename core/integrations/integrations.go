@@ -1,7 +1,7 @@
 // file: core/integrations/integrations.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 1e407ce3-b439-4eda-a361-798c3530fdb0
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 // Package integrations is the kind-neutral base of every integration contract
 // (05-metadata M1): adapter descriptors, the one integration-instance

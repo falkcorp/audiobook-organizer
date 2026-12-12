@@ -1,7 +1,7 @@
 // file: core/coretest/download.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9ad40ee5-d0fe-456f-8998-36f34a9ac675
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package coretest
 

@@ -1,7 +1,7 @@
 // file: core/internal/backuparchive/legacy.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 3879a968-243a-4935-b0f7-3e82b7eb7bb0
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package backuparchive
 

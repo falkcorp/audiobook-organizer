@@ -1,7 +1,7 @@
 // file: web/tests/e2e/version-management.spec.ts
-// version: 1.4.0
+// version: 1.4.1
 // guid: 570ee522-c0f2-4d0c-ba5c-b5399cede9a9
-// last-edited: 2026-08-09
+// last-edited: 2026-12-12
 
 import { test, expect, type Page } from '@playwright/test';
 import {

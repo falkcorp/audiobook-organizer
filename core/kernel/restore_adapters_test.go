@@ -1,7 +1,7 @@
 // file: core/kernel/restore_adapters_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: c37a5e82-1d96-4b40-a2f8-5e0b9c3d7a14
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package kernel
 

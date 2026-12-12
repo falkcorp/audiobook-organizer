@@ -1,7 +1,7 @@
 // file: web/tests/e2e/library-tag-panel-layout-shift.spec.ts
-// version: 2.1.0
+// version: 2.1.1
 // guid: 6b2f8c4e-1d7a-4f93-a5c0-9e3d7b1a2c58
-// last-edited: 2026-10-21
+// last-edited: 2026-12-12
 
 import { test, expect, type Page } from '@playwright/test';
 import { generateTestBooks, setupLibraryWithBooks } from './utils/test-helpers';

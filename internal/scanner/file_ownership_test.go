@@ -1,7 +1,7 @@
 // file: internal/scanner/file_ownership_test.go
-// version: 1.2.5
+// version: 1.2.6
 // guid: 6c2a43e1-d6ec-4eae-8570-41c987062ce6
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

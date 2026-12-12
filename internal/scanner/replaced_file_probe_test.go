@@ -1,7 +1,7 @@
 // file: internal/scanner/replaced_file_probe_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 1d7c4a92-5e63-4b8f-b0a2-9c3e6f1d8b57
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

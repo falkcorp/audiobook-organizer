@@ -1,7 +1,7 @@
 // file: internal/books/store/book_sort.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 3c1f7a52-9d84-4e6b-b0a7-2f5c8e1d4a93
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 //
 // The single ordering authority for a []Book.
 //

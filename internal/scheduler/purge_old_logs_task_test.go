@@ -1,7 +1,7 @@
 // file: internal/scheduler/purge_old_logs_task_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 8c4a2f61-3d9e-4b07-a5c2-e1f7b9d03a48
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scheduler
 

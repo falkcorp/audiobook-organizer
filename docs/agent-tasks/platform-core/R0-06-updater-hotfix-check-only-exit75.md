@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/R0-06-updater-hotfix-check-only-exit75.md -->
-<!-- version: 1.1.1 -->
+<!-- version: 1.1.2 -->
 <!-- guid: 4a021d38-30be-4d6b-91b6-83afbdadd066 -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-12 -->
 
 # R0-06 — Updater hotfix: exit 75, the kept `.prev` slot, semver with local-build detection, refusal of a release that is not newer, both unattended apply paths check-only with health `auto_update_paused` and a Settings banner
 

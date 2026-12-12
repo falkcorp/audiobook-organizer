@@ -1,7 +1,7 @@
 // file: core/internal/executor/shutdown.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: fd4f7484-5479-4b62-a92e-17b97f1de5d5
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package executor
 

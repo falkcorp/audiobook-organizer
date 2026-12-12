@@ -1,7 +1,7 @@
 // file: core/storage/restorejournal/restorejournal.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 6c954a92-88a0-4242-b599-92db9a12cae7
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 // Package restorejournal holds the kinds, record types and intent of the one
 // journaled directory swap (05-backup's staged restore, revert and checkpoint

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g5_resources.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: d2a4e8b7-6f13-4c95-b0e1-3a7c95d4f208
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package maintenance
 

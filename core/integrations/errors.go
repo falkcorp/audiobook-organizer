@@ -1,7 +1,7 @@
 // file: core/integrations/errors.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 061cdbef-2b2e-4a42-9f4f-c1db219ab223
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package integrations
 

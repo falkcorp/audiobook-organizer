@@ -1,7 +1,7 @@
 // file: internal/server/metadata_candidate_unfetched_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 6add5bfa-b425-4289-9274-72a2ee56ed84
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

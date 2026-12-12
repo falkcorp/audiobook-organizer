@@ -1,7 +1,7 @@
 // file: internal/scheduler/catalog_harvest_task_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 191cfdce-5898-40bb-901c-6fb9d408282e
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scheduler
 

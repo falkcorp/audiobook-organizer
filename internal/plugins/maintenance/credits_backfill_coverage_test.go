@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/credits_backfill_coverage_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 4b0e2a0e-6b8e-4d63-9c1e-7f7c5c1a2d31
-// last-edited: 2026-11-13
+// last-edited: 2026-12-12
 
 package maintenance
 

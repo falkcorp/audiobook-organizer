@@ -1,7 +1,7 @@
 // file: web/src/pages/Authors.pagination.test.tsx
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5b0e7d52-3c1a-4d6f-9a48-2e7f1c8b6d03
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 // WEB-01: the Authors page asks the server for ONE page at a time. The table's
 // page, page size, search, filter and sort drive the request, and a refresh after

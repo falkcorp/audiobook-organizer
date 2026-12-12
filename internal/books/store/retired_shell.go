@@ -1,7 +1,7 @@
 // file: internal/books/store/retired_shell.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 873c25c2-790a-4312-b6fa-37d376699776
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

@@ -1,7 +1,7 @@
 // file: web/src/components/settings/APIKeysTab.tsx
-// version: 1.3.0
+// version: 1.3.1
 // guid: f6a7b8c9-d0e1-2345-fabc-456789012345
-// last-edited: 2026-10-07
+// last-edited: 2026-12-12
 import { useState, useEffect, useRef } from 'react';
 import {
   Box,

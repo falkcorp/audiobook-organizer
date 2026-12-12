@@ -1,7 +1,7 @@
 // file: internal/books/store/pebble_store_journal_clock.go
-// version: 3.1.1
+// version: 3.1.2
 // guid: b81c4f26-7a39-4d0e-95c2-6e1f0a3d8b57
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // The journal clock: one strictly increasing sequence for every row the
 // operation-change journal writes or marks reverted.

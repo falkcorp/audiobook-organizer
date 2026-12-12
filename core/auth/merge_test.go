@@ -1,7 +1,7 @@
 // file: core/auth/merge_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7e98df33-3742-47a9-b04a-24c79e67a40e
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package auth_test
 

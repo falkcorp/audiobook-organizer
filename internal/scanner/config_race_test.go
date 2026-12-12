@@ -1,7 +1,7 @@
 // file: internal/scanner/config_race_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 9a8b7c6d-5e4f-3a2b-1c0d-9e8f7a6b5c4d
-// last-edited: 2026-10-29
+// last-edited: 2026-12-12
 
 // Regression tests for the config.AppConfig data race introduced when
 // saveBookToDatabase read config.AppConfig.RootDir inside goroutines that

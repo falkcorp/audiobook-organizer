@@ -1,7 +1,7 @@
 // file: internal/config/dedup_signal_confidence_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9a1c4e7d-2b6f-4a83-9d0e-5c7b1f3a8e42
-// last-edited: 2026-07-18
+// last-edited: 2026-12-12
 
 package config
 

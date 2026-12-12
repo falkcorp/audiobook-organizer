@@ -1,6 +1,6 @@
 // file: web/src/pages/Diagnostics.tsx
-// version: 1.12.1
-// last-edited: 2026-11-07
+// version: 1.12.2
+// last-edited: 2026-12-12
 // guid: f2323fc4-b3e7-4298-9ec5-759447cbd643
 
 // ABO's binding of the split Diagnostics page (F9-04 slice 3): the shell frame with books'

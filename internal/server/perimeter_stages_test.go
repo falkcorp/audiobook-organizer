@@ -1,7 +1,7 @@
 // file: internal/server/perimeter_stages_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5b1e7c3a-2d84-4f69-a0b7-8c6e3f1d9a42
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 package server
 

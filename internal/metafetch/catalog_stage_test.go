@@ -1,7 +1,7 @@
 // file: internal/metafetch/catalog_stage_test.go
-// version: 1.9.1
+// version: 1.9.2
 // guid: 8a2d5f61-4c93-4e0b-b7d8-3f6a1e9c5207
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package metafetch
 

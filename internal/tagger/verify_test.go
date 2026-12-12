@@ -1,7 +1,7 @@
 // file: internal/tagger/verify_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 5b2c9e17-8a40-4d63-9f1e-d07a3c6b8e24
-// last-edited: 2026-10-11
+// last-edited: 2026-12-12
 
 package tagger
 

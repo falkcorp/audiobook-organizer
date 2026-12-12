@@ -1,7 +1,7 @@
 // file: internal/audiobooks/organize_inplace_undo_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 8d5e0c3a-2f41-4b7a-9e16-5a3c7b9d2e08
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package audiobooks
 

@@ -1,7 +1,7 @@
 // file: internal/books/store/metadata_bucket_bench_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: fa3ffdc0-5937-4635-8f29-eb38ef59bccd
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

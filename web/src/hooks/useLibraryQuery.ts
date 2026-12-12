@@ -1,7 +1,7 @@
 // file: web/src/hooks/useLibraryQuery.ts
-// version: 1.15.1
+// version: 1.15.2
 // guid: d4e5f6a7-b8c9-0123-def0-123456789003
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router';

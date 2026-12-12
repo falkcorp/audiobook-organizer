@@ -1,7 +1,7 @@
 // file: internal/server/handlers/aibackends/endpoints_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 5a7c9e13-2b4d-4f86-a0c1-7d3e5b9f2a68
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package aibackendshandler_test
 

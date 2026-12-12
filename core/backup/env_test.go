@@ -1,7 +1,7 @@
 // file: core/backup/env_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: e5b0c7d2-8a41-4f93-b6d7-2a9c1e4f8b60
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package backup_test
 

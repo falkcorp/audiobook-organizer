@@ -1,5 +1,5 @@
 // file: web/src/pages/Playlists.test.tsx
-// version: 1.0.1
+// version: 1.0.2
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';

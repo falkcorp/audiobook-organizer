@@ -1,7 +1,7 @@
 // file: internal/itunes/retired_rows_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 0b6e92d4-5a17-4c3f-8d20-e4f1a7c93b58
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package itunes
 

@@ -1,7 +1,7 @@
 // file: internal/versions/lifecycle_review_test.go
-// version: 1.0.5
+// version: 1.0.6
 // guid: 7b1e4c92-5d38-4a06-b9f7-2c6a8d0e3f15
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package versions
 

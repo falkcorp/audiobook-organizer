@@ -1,7 +1,7 @@
 // file: internal/books/store/activity_digest_aggregates_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 2a7f5c93-6d1e-4b48-9e30-a8c4d71b5f26
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

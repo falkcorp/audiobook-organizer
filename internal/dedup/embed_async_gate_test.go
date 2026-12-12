@@ -1,6 +1,6 @@
 // file: internal/dedup/embed_async_gate_test.go
-// version: 1.0.0
-// last-edited: 2026-07-03
+// version: 1.0.1
+// last-edited: 2026-12-12
 
 package dedup
 

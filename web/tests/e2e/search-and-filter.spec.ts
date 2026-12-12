@@ -1,7 +1,7 @@
 // file: web/tests/e2e/search-and-filter.spec.ts
-// version: 1.7.0
+// version: 1.7.1
 // guid: c3d4e5f6-a7b8-9012-cdef-a3b4c5d6e7f8
-// last-edited: 2026-08-09
+// last-edited: 2026-12-12
 
 import { test, expect } from '@playwright/test';
 import {

@@ -1,7 +1,7 @@
 // file: web/tests/e2e/demo-full-workflow.spec.ts
-// version: 4.1.1
+// version: 4.1.2
 // guid: a1b2c3d4-e5f6-7890-abcd-e1f2a3b4c5d6
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 import { test } from '@playwright/test';
 import { fileURLToPath } from 'url';

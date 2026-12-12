@@ -1,7 +1,7 @@
 // file: cmd/dedup_bench_crossval.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 3c4d5e6f-7a8b-9012-cdef-333333333333
-// last-edited: 2026-10-19
+// last-edited: 2026-12-12
 
 //go:build bench
 

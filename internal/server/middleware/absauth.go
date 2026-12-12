@@ -1,7 +1,7 @@
 // file: internal/server/middleware/absauth.go
-// version: 1.13.3
+// version: 1.13.4
 // guid: e7051b93-6c28-4a0f-9d34-b8f2a61c05de
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package middleware
 

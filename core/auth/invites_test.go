@@ -1,7 +1,7 @@
 // file: core/auth/invites_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 418f2c5b-2c61-42e5-a704-932003de2e96
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package auth_test
 

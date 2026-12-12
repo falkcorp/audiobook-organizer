@@ -1,7 +1,7 @@
 // file: internal/books/store/pebble_delete_bookfile_seek_test.go
-// version: 1.0.5
+// version: 1.0.6
 // guid: e8187d63-0c08-49b4-9879-6cab49841d0b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

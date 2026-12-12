@@ -1,7 +1,7 @@
 // file: cmd/shutdown_budget_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9d74254a-3c28-49d1-aa57-070a758cc2fb
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 package cmd
 

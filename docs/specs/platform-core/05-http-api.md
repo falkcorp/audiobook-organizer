@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/05-http-api.md -->
-<!-- version: 1.14.0 -->
+<!-- version: 1.14.1 -->
 <!-- guid: fcd387ab-7a8e-49e2-a4b4-a6901aaee1e3 -->
-<!-- last-edited: 2026-11-14 -->
+<!-- last-edited: 2026-12-12 -->
 
 # 05 — HTTP API framework (`core/httpapi`)
 

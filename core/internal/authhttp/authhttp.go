@@ -1,7 +1,7 @@
 // file: core/internal/authhttp/authhttp.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5d7c1e0a-3b42-4f6d-8a19-c2e47b903f51
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 // Package authhttp is the HTTP surface of core's identity: every row of
 // 05-authn §4.13 (sign-in and sign-out, setup and bootstrap, the provider list,

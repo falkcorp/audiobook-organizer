@@ -1,7 +1,7 @@
 // file: cmd/seed.go
-// version: 1.5.2
+// version: 1.5.3
 // guid: 7d2e9a4f-1b85-4c63-9f0a-3e8d7b2c1f56
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 //
 // `seed` populates a fresh database with synthetic books for local
 // development. Use it after `make build` so a dev can hit `make run`

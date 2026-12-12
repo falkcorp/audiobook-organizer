@@ -1,7 +1,7 @@
 // file: web/src/components/system/MaintenanceTab.tsx
-// version: 1.19.0
+// version: 1.19.1
 // guid: c3d4e5f6-a7b8-9012-cdef-345678901234
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 // ABO's binding of the split Maintenance tab (F9-04 slice 1, 07 §7.11 FE8-6):
 // the shell half (MaintenanceTabFrame) with the books jobs passed in. After

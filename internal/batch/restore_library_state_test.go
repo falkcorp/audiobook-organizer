@@ -1,7 +1,7 @@
 // file: internal/batch/restore_library_state_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 5c054407-02a8-465f-bb5a-c509387c20b3
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package batch
 

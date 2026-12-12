@@ -1,7 +1,7 @@
 // file: core/auth/import_check.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 28aab425-4187-44a3-965e-f9aedc5169a2
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package auth
 

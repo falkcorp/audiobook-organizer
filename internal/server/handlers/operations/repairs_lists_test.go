@@ -1,7 +1,7 @@
 // file: internal/server/handlers/operations/repairs_lists_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: c7d1a4e8-39f2-4b65-8e0a-5f6b2d9c1a73
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package operations_test
 

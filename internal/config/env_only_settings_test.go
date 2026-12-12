@@ -1,7 +1,7 @@
 // file: internal/config/env_only_settings_test.go
-// version: 1.7.0
+// version: 1.7.1
 // guid: 8c2f4a19-7d3e-4b65-9e10-a5b7c3d9e2f1
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package config
 

@@ -1,7 +1,7 @@
 // file: internal/server/batch_apply_import_roots_test.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: 9e4b27c1-5a3d-4f80-b6c2-0d7e18a9f354
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

@@ -1,7 +1,7 @@
 // file: core/auth/middleware_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: d0f1edfd-530e-47d8-b256-7194b9109d0f
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package auth_test
 

@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/sweep_pebble_metrics_ttl.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: b8c9d0e1-f2a3-0008-1234-000000000008
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 // Package jobs — maintenance job: sweep expired Pebble metrics snapshots.
 //

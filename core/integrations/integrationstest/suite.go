@@ -1,7 +1,7 @@
 // file: core/integrations/integrationstest/suite.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5f898dba-3c41-4e7a-b2d9-8e6f0a1c4b57
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 // Package integrationstest is the conformance kit of integrations.InstanceStore
 // (05-metadata M1.9, R4-1): InstanceStoreSuite runs every case an

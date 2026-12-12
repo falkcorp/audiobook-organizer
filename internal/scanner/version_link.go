@@ -1,7 +1,7 @@
 // file: internal/scanner/version_link.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 3f4ff5e2-d0d7-45eb-ac42-18142fcf22cb
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

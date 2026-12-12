@@ -1,7 +1,7 @@
 // file: internal/books/store/store_init.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 7ffff60d-2915-4c59-a775-321f8367f69b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

@@ -1,7 +1,7 @@
 // file: internal/server/wire_auth_routes.go
-// version: 1.8.3
+// version: 1.8.4
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package server
 

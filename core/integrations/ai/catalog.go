@@ -1,7 +1,7 @@
 // file: core/integrations/ai/catalog.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2f6a9c40-1b87-4d35-a0e2-6c3d8f5b9e21
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package ai
 

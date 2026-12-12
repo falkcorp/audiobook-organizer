@@ -1,7 +1,7 @@
 // file: internal/metabatch/search_query_folderparse_test.go
-// version: 1.3.4
+// version: 1.3.5
 // guid: 2b7e9d40-6a15-4c83-8f2e-d0a41c9b7e56
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package metabatch
 

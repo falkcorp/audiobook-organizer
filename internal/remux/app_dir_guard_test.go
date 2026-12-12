@@ -1,7 +1,7 @@
 // file: internal/remux/app_dir_guard_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 3a17c8d2-6b40-4e95-81af-27c50e6b93d1
-// last-edited: 2026-10-19
+// last-edited: 2026-12-12
 
 package remux
 

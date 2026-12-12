@@ -1,7 +1,7 @@
 // file: web/src/components/system/ThrottlePanel.test.tsx
-// version: 1.0.0
+// version: 1.0.1
 // guid: 0b6e9a52-84d1-4f3c-b7a9-2c5e18d6f340
-// last-edited: 2026-10-30
+// last-edited: 2026-12-12
 
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

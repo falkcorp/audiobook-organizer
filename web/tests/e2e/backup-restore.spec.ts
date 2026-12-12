@@ -1,7 +1,7 @@
 // file: web/tests/e2e/backup-restore.spec.ts
-// version: 1.6.0
+// version: 1.6.1
 // guid: 467b5537-3e41-4190-938c-e2f2ccb2e127
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 import { test, expect, type Page } from '@playwright/test';
 import { setupPhase2Interactive, signedInAdminAuth } from './utils/test-helpers';

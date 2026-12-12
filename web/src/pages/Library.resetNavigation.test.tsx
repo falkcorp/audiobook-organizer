@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.resetNavigation.test.tsx
-// version: 1.1.1
+// version: 1.1.2
 // guid: 4c8b1a2d-9e3f-4a7b-8c1d-2e3f4a5b6c7d
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router';

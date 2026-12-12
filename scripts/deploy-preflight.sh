@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # file: scripts/deploy-preflight.sh
-# version: 1.0.0
+# version: 1.0.1
 # guid: 3f0d9a5c-7b2e-4c81-9e6a-0d5b1c2f8a47
-# last-edited: 2026-09-11
+# last-edited: 2026-12-12
 #
 # Deploy pre-flight: refuse to ship unless HEAD is EXACTLY the remote main.
 #

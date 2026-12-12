@@ -1,7 +1,7 @@
 // file: internal/config/config_deepcopy.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 3f0c2b7e-9d41-4c6a-8e5b-2a7f1d9c4b60
-// last-edited: 2026-10-19
+// last-edited: 2026-12-12
 
 package config
 

@@ -1,7 +1,7 @@
 # file: scripts/tests/test_fixture_shard_weights.py
-# version: 1.0.0
+# version: 1.0.1
 # guid: 6c1e8a52-3f47-4b09-8d2a-5e7b9c0f1a34
-# last-edited: 2026-10-30
+# last-edited: 2026-12-12
 """Tests for scripts/ci/fixture_shard_weights.py: reading timings from the
 shapes CI leaves them in, and turning samples into the weights table."""
 

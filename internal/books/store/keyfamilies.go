@@ -1,7 +1,7 @@
 // file: internal/books/store/keyfamilies.go
-// version: 1.19.2
+// version: 1.19.3
 // guid: 12fbfb04-5d87-4708-8975-48081212acb1
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package store
 

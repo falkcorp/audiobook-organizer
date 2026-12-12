@@ -1,5 +1,5 @@
 // file: web/src/components/common/ServerFileBrowser.tsx
-// version: 1.6.2
+// version: 1.6.3
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
 
 // Moved to @mediacore/ui-kit (F9-05). The browser takes browse/include/exclude as props; this

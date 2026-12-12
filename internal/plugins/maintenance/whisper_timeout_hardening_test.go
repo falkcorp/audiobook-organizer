@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/whisper_timeout_hardening_test.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 3c9d7e41-5b28-4f06-a1d3-8e2f60b4c715
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

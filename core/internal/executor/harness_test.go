@@ -1,7 +1,7 @@
 // file: core/internal/executor/harness_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 55b9c132-7bf2-4ee6-a4eb-7a9f061f9aef
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package executor
 

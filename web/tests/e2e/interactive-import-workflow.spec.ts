@@ -1,7 +1,7 @@
 // file: web/tests/e2e/interactive-import-workflow.spec.ts
-// version: 1.2.0
+// version: 1.2.1
 // guid: c5d6e7f8-a9b0-1c2d-3e4f-5a6b7c8d9e0f
-// last-edited: 2026-03-02
+// last-edited: 2026-12-12
 
 import { test, expect } from '@playwright/test';
 import {

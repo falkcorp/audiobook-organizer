@@ -1,7 +1,7 @@
 // file: internal/search/index_builder.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: 8a1c2f4d-5b3e-4f70-b7d6-2e8d0f1b9a57
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 //
 // Helpers that project a database.Book (with its author, series,
 // and tag relations resolved) into a BookDocument ready for

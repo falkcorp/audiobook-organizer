@@ -1,7 +1,7 @@
 // file: web/src/components/audiobooks/MetadataSearchDialog.test.tsx
-// version: 2.2.0
+// version: 2.2.1
 // guid: b2cf5226-9131-4f1a-9fd2-5c3286e4f800
-// last-edited: 2026-10-10
+// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';

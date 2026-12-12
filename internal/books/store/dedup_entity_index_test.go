@@ -1,7 +1,7 @@
 // file: internal/books/store/dedup_entity_index_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 42d58947-e661-49b8-bdef-32b171b2b68d
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package store
 

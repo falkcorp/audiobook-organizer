@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m3/closure_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 37dd9a27-9fcd-4dbc-9a6c-f1dbc4958d38
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package m3
 

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/credits_backfill_respell_case_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 0f0c6a58-2f1c-4c53-8d0e-31b2f6d7a9b4
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g4_real_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 075c2d47-deca-45e6-8742-449c0093b857
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package maintenance
 

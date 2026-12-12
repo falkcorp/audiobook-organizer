@@ -1,7 +1,7 @@
 // file: internal/metadata/assemble_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 2c3d4e5f-6a7b-8c9d-0e1f-2a3b4c5d6e7f
-// last-edited: 2026-10-12
+// last-edited: 2026-12-12
 
 package metadata
 

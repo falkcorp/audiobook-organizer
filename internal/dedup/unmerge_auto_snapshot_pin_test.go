@@ -1,7 +1,7 @@
 // file: internal/dedup/unmerge_auto_snapshot_pin_test.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 9c4e7a21-5b83-4d06-a1f9-3e2d8b6c0f47
-// last-edited: 2026-11-17
+// last-edited: 2026-12-12
 
 package dedup
 

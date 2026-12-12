@@ -1,7 +1,7 @@
 // file: internal/server/wire_oauth.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 5c2e8b04-7a19-4d63-8f05-3b6a0c9e2d47
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package server
 

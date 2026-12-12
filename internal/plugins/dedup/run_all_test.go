@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/run_all_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: ef555d0e-38d5-4c56-ae25-d1de6f868f64
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package dedup
 

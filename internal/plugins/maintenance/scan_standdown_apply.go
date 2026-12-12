@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/scan_standdown_apply.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9f2c6a71-4b83-4de0-8c1a-5e7d0b2f3a64
-// last-edited: 2026-09-06
+// last-edited: 2026-12-12
 
 // Package maintenance — shared helpers for holding the scan stand-down (PR #3080)
 // across a write op's apply phase. Every op that rewrites book_file rows on disk

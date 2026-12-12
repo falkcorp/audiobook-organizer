@@ -1,7 +1,7 @@
 // file: web/tests/e2e/settings-embedding.spec.ts
-// version: 1.0.0
+// version: 1.0.1
 // guid: f4e3d2c1-b0a9-8765-fedc-ba9876543210
-// last-edited: 2026-06-19
+// last-edited: 2026-12-12
 
 /**
  * E2E round-trip test: toggle the "Enable embedding generation" Switch in

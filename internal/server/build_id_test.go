@@ -1,7 +1,7 @@
 // file: internal/server/build_id_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 345f4eaa-2bfb-48ec-bb06-efb4828b7c96
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 package server
 

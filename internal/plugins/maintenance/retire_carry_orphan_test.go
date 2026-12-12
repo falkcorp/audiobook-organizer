@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retire_carry_orphan_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 5a1e8c34-7d92-4f06-b3a8-0e6d29c4f175
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package maintenance
 

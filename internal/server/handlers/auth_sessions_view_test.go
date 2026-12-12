@@ -1,7 +1,7 @@
 // file: internal/server/handlers/auth_sessions_view_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: ab3c08b3-cc69-42b1-a17f-75c65d2d9430
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package handlers_test
 

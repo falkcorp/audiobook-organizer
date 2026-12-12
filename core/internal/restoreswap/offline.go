@@ -1,7 +1,7 @@
 // file: core/internal/restoreswap/offline.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 8d41e6b3-0a27-4c95-b13f-6e2a9c7d5f08
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package restoreswap
 

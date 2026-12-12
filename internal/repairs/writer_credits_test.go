@@ -1,7 +1,7 @@
 // file: internal/repairs/writer_credits_test.go
-// version: 1.3.4
+// version: 1.3.5
 // guid: 1b72196d-b654-4270-bd15-c54923102210
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package repairs
 

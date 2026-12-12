@@ -1,7 +1,7 @@
 // file: internal/config/scheduled_library_scan_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 0f6a3c81-4b52-4e97-8d10-9c74be23a5df
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package config
 

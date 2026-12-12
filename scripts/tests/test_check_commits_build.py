@@ -1,7 +1,7 @@
 # file: scripts/tests/test_check_commits_build.py
-# version: 1.1.0
+# version: 1.1.1
 # guid: 6f66fba8-e2b8-4472-80c2-7f0130d4b25d
-# last-edited: 2026-11-08
+# last-edited: 2026-12-12
 """Tests for scripts/ci/check_commits_build.py (09 §9.2.1 extraction-gates; MOD9-5).
 
 Every case builds a throwaway git repository holding two tiny Go modules, a root

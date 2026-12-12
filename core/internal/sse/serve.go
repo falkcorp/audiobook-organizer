@@ -1,7 +1,7 @@
 // file: core/internal/sse/serve.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 05e0a1b8-cca8-4e9d-9c48-f3af45a1a26e
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package sse
 

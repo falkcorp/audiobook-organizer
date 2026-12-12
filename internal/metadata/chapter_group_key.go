@@ -1,7 +1,7 @@
 // file: internal/metadata/chapter_group_key.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 7b1e4c2a-9d53-4f8e-a6b0-3c5d8e2f1a94
-// last-edited: 2026-10-03
+// last-edited: 2026-12-12
 
 package metadata
 

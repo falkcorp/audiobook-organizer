@@ -1,7 +1,7 @@
 // file: core/internal/executor/doc.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: df169df5-2bec-4c0d-8d44-9d8c78263018
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 // Package executor is core's task executor (05-tasks §5T.3–§5T.7, F2-03):
 // the one implementation of tasks.Executor. It is written fresh against

@@ -1,7 +1,7 @@
 # file: scripts/whisper_path_pipeline.py
-# version: 1.7.0
+# version: 1.7.1
 # guid: c3e91a57-2d84-4f16-b7a9-0e5d8c4b6f13
-# last-edited: 2026-11-17
+# last-edited: 2026-12-12
 #
 # The path pipeline of a Whisper worker, shared by scripts/whisper_mlx_server.py
 # (Mac, MLX) and scripts/whisper_server.py (everything else, faster-whisper).

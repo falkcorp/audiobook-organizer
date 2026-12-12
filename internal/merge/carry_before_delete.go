@@ -1,7 +1,7 @@
 // file: internal/merge/carry_before_delete.go
-// version: 1.8.3
+// version: 1.8.4
 // guid: 3f1c9a52-7d4e-4b8a-a6c0-8e2b5d7f1a93
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package merge
 

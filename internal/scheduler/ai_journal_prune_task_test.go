@@ -1,7 +1,7 @@
 // file: internal/scheduler/ai_journal_prune_task_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 2b599be4-5f4a-43b0-923b-4f443d3a4e78
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scheduler
 

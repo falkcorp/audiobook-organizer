@@ -1,7 +1,7 @@
 // file: web/src/pages/AuthorDetail.test.tsx
-// version: 1.0.1
+// version: 1.0.2
 // guid: 2c1f7a55-6d3e-4b90-9a44-0f5b8c6d1e73
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';

@@ -1,7 +1,7 @@
 // file: core/outbox/definition.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9f0fd1b8-0a2e-4c41-8f0a-7a8f5b8b0d52
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package outbox
 

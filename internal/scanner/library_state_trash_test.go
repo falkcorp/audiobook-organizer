@@ -1,7 +1,7 @@
 // file: internal/scanner/library_state_trash_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 267da50d-ed73-4d0d-856a-d8144270fd81
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

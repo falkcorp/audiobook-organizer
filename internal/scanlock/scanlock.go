@@ -1,7 +1,7 @@
 // file: internal/scanlock/scanlock.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 515417c0-cdec-4e8d-bf38-99b598b4115d
-// last-edited: 2026-10-20
+// last-edited: 2026-12-12
 
 // Package scanlock is the per-BOOK lock that lets a library scan and a
 // metadata apply run at the same time without either one reverting the other.

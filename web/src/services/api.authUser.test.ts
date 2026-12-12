@@ -1,7 +1,7 @@
 // file: web/src/services/api.authUser.test.ts
-// version: 1.0.0
+// version: 1.0.1
 // guid: 4c8e1f27-9a35-4d60-b7e2-0f3a5d9c6b18
-// last-edited: 2026-10-18
+// last-edited: 2026-12-12
 //
 // AuthUser carries the caller's effective permissions so the UI can hide write
 // controls. Core's GET /me lists them as a sibling of `user`; a response without

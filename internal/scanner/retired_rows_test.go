@@ -1,7 +1,7 @@
 // file: internal/scanner/retired_rows_test.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: 2f6a9c31-8d47-4b05-a1e3-7c9d50b2f184
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

@@ -1,7 +1,7 @@
 // file: internal/transcribe/workerfault_requeue_test.go
-// version: 1.8.4
+// version: 1.8.5
 // guid: f07c4f8d-09cb-4988-bf56-25da7f68d1e9
-// last-edited: 2026-11-17
+// last-edited: 2026-12-12
 
 package transcribe
 

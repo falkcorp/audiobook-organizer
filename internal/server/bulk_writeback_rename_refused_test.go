@@ -1,7 +1,7 @@
 // file: internal/server/bulk_writeback_rename_refused_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9c2e5a71-4f3b-4d86-a0e7-3b8d6f1c9e24
-// last-edited: 2026-09-13
+// last-edited: 2026-12-12
 
 package server
 

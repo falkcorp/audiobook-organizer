@@ -1,7 +1,7 @@
 // file: internal/server/organize_row_writers_test.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: 7f4c1a92-53d8-4a06-9c7e-1b0d2e6f84a3
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package server
 

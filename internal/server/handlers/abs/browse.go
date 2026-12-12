@@ -1,7 +1,7 @@
 // file: internal/server/handlers/abs/browse.go
-// version: 1.36.4
+// version: 1.36.5
 // guid: 5e0b83c7-2a41-4d96-b7e8-1c53fd90a2b4
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package abs
 

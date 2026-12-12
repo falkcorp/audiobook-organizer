@@ -1,7 +1,7 @@
 // file: pkg/ops/opstest/examples_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 4b6d8e21-7c3f-4a95-9e12-0f5a3b7c8d64
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package opstest
 

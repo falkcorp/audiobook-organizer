@@ -1,7 +1,7 @@
 // file: scripts/codemods/book_file_duration/literals.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 4a7d2c19-8e53-4b06-91fa-d3c6e0b85a27
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 //go:build ignore
 

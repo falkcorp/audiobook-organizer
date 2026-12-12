@@ -1,7 +1,7 @@
 // file: internal/server/handlers/system/handler_health_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 6f1b9d30-2c85-4e7a-9a43-b0d8e5c71f26
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package system_test
 

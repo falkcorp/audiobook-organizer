@@ -1,7 +1,7 @@
 // file: core/health/diagnostics/bundle_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: d8634ac0-da50-4670-b2ca-6e84e324168a
-// last-edited: 2026-11-14
+// last-edited: 2026-12-12
 
 package diagnostics_test
 

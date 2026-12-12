@@ -1,7 +1,7 @@
 // file: core/kernel/notify_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 15d28130-1cd3-469d-8990-083e81f9f9b2
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 //go:build !windows
 

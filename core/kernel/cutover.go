@@ -1,7 +1,7 @@
 // file: core/kernel/cutover.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: aa530b78-4ec9-41a1-85a3-d0075f9bcdff
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package kernel
 

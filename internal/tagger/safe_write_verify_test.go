@@ -1,7 +1,7 @@
 // file: internal/tagger/safe_write_verify_test.go
-// version: 2.1.1
+// version: 2.1.2
 // guid: 7c1e5b94-2d38-4f6a-a0b7-93e4c8d51f26
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package tagger
 

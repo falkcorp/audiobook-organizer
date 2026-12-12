@@ -1,7 +1,7 @@
 // file: internal/scanner/ai_parse_enqueue_scan_test.go
-// version: 1.5.3
+// version: 1.5.4
 // guid: 003dfb63-62eb-4147-8fbe-d3580d984034
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

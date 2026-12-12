@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/r2corpus/write_r0_corpus.py
-# version: 1.2.1
+# version: 1.2.2
 # guid: 1d61ab28-ed55-47d1-bb8a-642fbeb8b343
-# last-edited: 2026-11-10
+# last-edited: 2026-12-12
 """Write R2's fixture corpus, stage 1, with the R0 release binary itself (F2-12).
 
 09 §9.3 item 1: the corpus every R2 cutover PR migrates is written **by the R0

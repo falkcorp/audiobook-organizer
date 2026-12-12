@@ -1,7 +1,7 @@
 // file: internal/metafetch/openlibrary.go
-// version: 1.11.4
+// version: 1.11.5
 // guid: d4e5f6a7-b8c9-0d1e-2f3a-4b5c6d7e8f90
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package metafetch
 

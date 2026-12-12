@@ -1,7 +1,7 @@
 // file: internal/scanner/scan_identity_hold_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 98f7a755-16bc-4938-92bb-a032c55d1b10
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

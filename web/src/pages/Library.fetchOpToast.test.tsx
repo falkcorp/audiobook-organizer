@@ -1,7 +1,7 @@
 // file: web/src/pages/Library.fetchOpToast.test.tsx
-// version: 1.1.1
+// version: 1.1.2
 // guid: 9c2f4e71-3a5d-4b8e-b0c6-7d1e2f3a4b5c
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 /**
  * Regression tests for the effect that watches a pending metadata-fetch op.

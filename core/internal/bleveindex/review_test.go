@@ -1,7 +1,7 @@
 // file: core/internal/bleveindex/review_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 5a21dcba-39eb-4d8d-ab72-f47d2f10ccd2
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package bleveindex
 

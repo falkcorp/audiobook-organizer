@@ -1,6 +1,6 @@
 // file: web/tests/e2e/itunes-bidirectional-sync.spec.ts
-// version: 1.5.0
-// last-edited: 2026-10-08
+// version: 1.5.1
+// last-edited: 2026-12-12
 // guid: f1e2a3b4-c5d6-7890-fghi-j1k2l3m4n5o6
 
 import { test, expect } from '@playwright/test';

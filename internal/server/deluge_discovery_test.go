@@ -1,7 +1,7 @@
 // file: internal/server/deluge_discovery_test.go
-// version: 3.0.2
+// version: 3.0.3
 // guid: f7a8b9c0-d1e2-3f4a-5b6c-7d8e9f0a1b2c
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 //
 // Tests for the discovery helpers — now delegates to internal/deluge/discovery.go.
 

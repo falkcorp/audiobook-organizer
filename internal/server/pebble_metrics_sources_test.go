@@ -1,7 +1,7 @@
 // file: internal/server/pebble_metrics_sources_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 4af3bbc9-4f8d-4fe4-9da3-1c7942a13084
-// last-edited: 2026-11-07
+// last-edited: 2026-12-12
 
 package server
 

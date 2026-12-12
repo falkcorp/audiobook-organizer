@@ -1,7 +1,7 @@
 // file: core/storage/preflight.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 17127bd3-ef79-4077-aaf5-aac159db016d
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package storage
 

@@ -1,7 +1,7 @@
 // file: core/storage/spec.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 156e1b2e-7ad2-4241-b21e-71d4f21d472b
-// last-edited: 2026-11-11
+// last-edited: 2026-12-12
 
 package storage
 

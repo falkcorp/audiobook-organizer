@@ -1,7 +1,7 @@
 // file: internal/dedup/unified/config.go
-// version: 2.3.0
+// version: 2.3.1
 // guid: d8a383db-5083-4257-be54-686ac2e72d32
-// last-edited: 2026-10-11
+// last-edited: 2026-12-12
 
 package unified
 

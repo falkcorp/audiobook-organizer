@@ -1,7 +1,7 @@
 // file: internal/scanner/book_file_creation_repro_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: c5bbcdd4-c7d5-4eea-b8d5-c111e1836398
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package scanner
 

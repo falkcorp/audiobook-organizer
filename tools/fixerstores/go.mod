@@ -1,7 +1,7 @@
 // file: tools/fixerstores/go.mod
-// version: 1.0.0
+// version: 1.0.1
 // guid: b5d29e81-6f3a-4c17-9d40-2a8e1c7f0b36
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 module github.com/falkcorp/audiobook-organizer/tools/fixerstores
 

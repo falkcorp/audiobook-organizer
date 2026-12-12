@@ -1,7 +1,7 @@
 // file: core/integrations/ai/batch_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: e3b9d6f4-2a71-4c58-9d03-6f1a8e5c7b92
-// last-edited: 2026-11-12
+// last-edited: 2026-12-12
 
 package ai_test
 

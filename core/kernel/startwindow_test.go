@@ -1,7 +1,7 @@
 // file: core/kernel/startwindow_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: f332f38c-075c-4652-8581-6d592721a1fd
-// last-edited: 2026-11-08
+// last-edited: 2026-12-12
 
 package kernel
 

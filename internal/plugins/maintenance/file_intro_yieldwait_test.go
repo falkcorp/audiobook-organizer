@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/file_intro_yieldwait_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5d0a7c4e-8b1f-4e63-9a52-3f6c1d2b7e90
-// last-edited: 2026-11-15
+// last-edited: 2026-12-12
 
 package maintenance
 

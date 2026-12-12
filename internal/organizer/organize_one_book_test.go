@@ -1,7 +1,7 @@
 // file: internal/organizer/organize_one_book_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 6e2a91d4-3c58-4b7f-8a06-1d94f2e7b350
-// last-edited: 2026-11-09
+// last-edited: 2026-12-12
 
 package organizer
 

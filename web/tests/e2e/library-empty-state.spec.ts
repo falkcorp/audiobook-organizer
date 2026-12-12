@@ -1,7 +1,7 @@
 // file: web/tests/e2e/library-empty-state.spec.ts
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8f52c0d6-3b47-49ae-9c81-7a0e6d2b5143
-// last-edited: 2026-08-08
+// last-edited: 2026-12-12
 
 import { test, expect, type Page } from '@playwright/test';
 

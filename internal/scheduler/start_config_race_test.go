@@ -1,7 +1,7 @@
 // file: internal/scheduler/start_config_race_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6e2a9d41-3b8c-4d70-a5f1-7c0e8b2d4a63
-// last-edited: 2026-11-10
+// last-edited: 2026-12-12
 
 package scheduler
 
