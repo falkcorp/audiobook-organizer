@@ -4,10 +4,12 @@
 package books
 
 import (
+	"sync/atomic"
+
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"os"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/appconfig"
@@ -25,13 +27,10 @@ import (
 //
 // It is what config.AppConfig holds before serve's Facade is installed and in
 // every command that never boots the App (cmd's initConfig projects it). The
-// fields only the store holds (the class-i residual: library roots, metadata
-// sources, AI endpoints, plugins) are zero here, except a residual field an
-// operator layer sets through its passthrough name (the Deluge connection)
-// and the library root an operator layer names in core.library.roots
-// (ABO_CORE_LIBRARY_ROOTS, which the projection overlays on root_dir and
-// path_aliases), which are the operator's values, as the booted Facade has
-// them. A retired name
+// class-i inputs (library roots, metadata sources, AI endpoints, plugins) are
+// not Config fields since the F7-09 flip; the library root an operator layer
+// names in core.library.roots (ABO_CORE_LIBRARY_ROOTS or the operator file) is
+// OperatorLibraryRoot after this returns. A retired name
 // that would refuse the boot refuses here, naming it, and so do the HEAD-era
 // settings files ResolveBootPaths refuses.
 func OperatorAppConfig(ctx context.Context, mod module.Module, boot BootInputs) (config.Config, error) {
@@ -71,33 +70,41 @@ func ProjectOperatorSettings(ctx context.Context, mod module.Module, boot BootIn
 		}
 	}
 	eng := appconfig.New(acc, nil,
-		appconfig.WithBase(func() config.Config { return appConfigBase(dbPath) }),
-		appconfig.WithResidual(operatorResidual{}))
+		appconfig.WithBase(func() config.Config { return appConfigBase(dbPath) }))
 	if err := eng.Rebuild(ctx); err != nil {
 		return config.Config{}, fmt.Errorf("books: projecting the operator settings: %w", err)
 	}
+	root := ""
+	if st, ok := acc.Lookup(roots.KeyRoots); ok && st.LockedBy != "" {
+		specs, err := roots.DecodeRoots(st.Effective)
+		if err != nil {
+			return config.Config{}, fmt.Errorf("books: %s (set by %s): %w", roots.KeyRoots, st.LockedBy, err)
+		}
+		for _, sp := range specs {
+			if sp.ID == roots.BooksLibraryRoot {
+				root = sp.Path
+			}
+		}
+	}
+	operatorLibraryRoot.Store(&root)
 	return eng.Snapshot(), nil
+}
+
+// operatorLibraryRoot is the books-library root path the operator layers name,
+// as the last ProjectOperatorSettings read it.
+var operatorLibraryRoot atomic.Pointer[string]
+
+// OperatorLibraryRoot is the library root the operator layers name in
+// core.library.roots (the books-library entry), "" for none: what the last
+// OperatorAppConfig or ProjectOperatorSettings found.
+func OperatorLibraryRoot() string {
+	if p := operatorLibraryRoot.Load(); p != nil {
+		return *p
+	}
+	return ""
 }
 
 // storagePathKey is core.storage.path, the store the operator layers name ("" =
 // step 0's default under the state directory, which this does not resolve:
 // resolving creates the directory).
 const storagePathKey = "core.storage.path"
-
-// errOperatorResidualReadOnly is operatorResidual's refusal of a write.
-var errOperatorResidualReadOnly = errors.New("books: the operator settings hold no stored values; a write needs the booted App")
-
-// operatorResidual is the empty class-i store of an operator-only projection:
-// nothing is stored, so every residual field is unset and the Engine overlays
-// the operator values of the ones that have a passthrough name.
-type operatorResidual struct{}
-
-func (operatorResidual) Load(context.Context, []string) (map[string]json.RawMessage, error) {
-	return map[string]json.RawMessage{}, nil
-}
-
-func (operatorResidual) Save(context.Context, map[string]json.RawMessage, []string) error {
-	return errOperatorResidualReadOnly
-}
-
-func (operatorResidual) Redact(_ string, v json.RawMessage) json.RawMessage { return v }

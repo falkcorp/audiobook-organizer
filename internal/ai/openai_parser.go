@@ -334,11 +334,7 @@ func (p *OpenAIParser) metadataReviewModel() string {
 // unconditionally regardless of which cfg instance a caller passed, and this
 // preserves that behavior now that it is viper-bound instead of read live.
 func NewOpenAIParser(cfg *config.Config, apiKey string, enabled bool) *OpenAIParser {
-	baseURL := config.AppConfig.OpenAIBaseURL
-	if cfg != nil && cfg.OpenAIBaseURL != "" {
-		baseURL = cfg.OpenAIBaseURL
-	}
-	return NewOpenAIParserWithBaseURL(cfg, apiKey, baseURL, defaultModel, enabled)
+	return NewOpenAIParserWithBaseURL(cfg, apiKey, OpenAIBaseURL(), defaultModel, enabled)
 }
 
 // NewOpenAIParserWithBaseURL creates an OpenAI parser pinned to an explicit

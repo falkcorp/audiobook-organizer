@@ -9,12 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/secrets"
@@ -186,27 +186,16 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 	}
 	patch := coreconfig.Patch{Set: map[coreconfig.Path]json.RawMessage{}}
 	var secretSets, secretClears []secretOp
-	resSet, resUnset := map[string]json.RawMessage{}, []string{}
-	var adminHeads, aiHeads []string
+	var adminHeads []string
 	var unknown, readOnly []string
 	var locked []*coreconfig.LockedError
 	locks := e.Locks()
 	var invalid []error
 	byPath := map[coreconfig.Path]string{}
 	foldVals := map[string]json.RawMessage{}
-	aiVals := map[string]json.RawMessage{}     // ai_backend.<name> -> value
 	memberVals := map[string]json.RawMessage{} // a member row's head -> its canonical value
 	add := func(head string, raw json.RawMessage, clear bool) {
 		p, ok := e.byHead[head]
-		if ok && p.kind == kindAI {
-			adminHeads = append(adminHeads, head)
-			if clear {
-				invalid = append(invalid, &coreconfig.FieldError{Path: coreconfig.Path(head), Err: errors.New("cannot be cleared: set the mode or the model you want")})
-				return
-			}
-			aiVals[strings.TrimPrefix(head, "ai_backend.")] = raw
-			return
-		}
 		if ok && p.kind == kindMember {
 			// A member of a map-valued core key: checked against its Config type,
 			// converted, and merged into the map below. Clearing one is its zero
@@ -264,32 +253,6 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 		case !ok:
 			unknown = append(unknown, head)
 			return
-		case p.residual:
-			if by, isLocked := locks[head]; isLocked {
-				// The blob is not core's store, so core's lock does not stop this
-				// write: an operator-set value is refused here instead of stored
-				// and overridden at the next boot, which HEAD did.
-				locked = append(locked, &coreconfig.LockedError{Path: coreconfig.Path(head), By: by})
-				return
-			}
-			if p.row.Admin {
-				adminHeads = append(adminHeads, head)
-			}
-			if clear {
-				resUnset = append(resUnset, head)
-				return
-			}
-			var probe config.Config
-			if f, ok := fieldAt(&probe, p.segs); !ok || json.Unmarshal(raw, f.Addr().Interface()) != nil {
-				invalid = append(invalid, &coreconfig.FieldError{Path: coreconfig.Path(head), Err: errors.New("the value does not fit the setting")})
-				return
-			}
-			if head == "root_dir" && badLibraryRoot(probe.RootDir) {
-				invalid = append(invalid, &coreconfig.FieldError{Path: "root_dir", Err: errors.New("the library root must be an absolute path")})
-				return
-			}
-			resSet[head] = raw
-			return
 		case p.target.Kind == cutover.TargetPassthrough:
 			readOnly = append(readOnly, head)
 			return
@@ -344,11 +307,38 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 		}
 		patch.Set[path] = out
 	}
+	// root_dir is no setting of its own since the F7-09 flip: the library root
+	// is the books-library entry of core.library.roots. HEAD's first-run wizard
+	// and settings page still send it, so a write of it is a write of that
+	// entry's path (ruling R13), admin like the key, and allowed in the
+	// first-run window (firstRunKeys). Nothing projects it back.
+	if raw, set := u.Set[rootDirHead]; set || slices.Contains(u.Unset, rootDirHead) {
+		adminHeads = append(adminHeads, rootDirHead)
+		var dir string
+		if set && json.Unmarshal(raw, &dir) != nil {
+			invalid = append(invalid, &coreconfig.FieldError{Path: rootDirHead, Err: errors.New("the library root is a string")})
+		} else if specs, err := roots.CurrentRoots(e.acc); err != nil {
+			invalid = append(invalid, &coreconfig.FieldError{Path: rootDirHead, Err: err})
+		} else if next, err := roots.WithLibraryRoot(specs, dir); err != nil {
+			invalid = append(invalid, &coreconfig.FieldError{Path: rootDirHead, Err: err})
+		} else if rp, err := roots.RootsPatch(next); err != nil {
+			invalid = append(invalid, err)
+		} else {
+			patch.Set[roots.KeyRoots] = rp.Set[roots.KeyRoots]
+			byPath[roots.KeyRoots] = rootDirHead
+		}
+	}
 	sets := e.expandHolders(before, u.Set)
 	for _, head := range slices.Sorted(maps.Keys(sets)) {
+		if head == rootDirHead {
+			continue
+		}
 		add(head, sets[head], false)
 	}
 	for _, head := range u.Unset {
+		if head == rootDirHead {
+			continue
+		}
 		if _, dup := u.Set[head]; dup {
 			invalid = append(invalid, &coreconfig.FieldError{Path: coreconfig.Path(head), Err: errors.New("both set and unset in one update")})
 			continue
@@ -363,35 +353,18 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 		invalid = append(invalid, err)
 	}
 	e.dropUnchangedOwnerKeys(&patch)
-	// The ai_backend.* fields are one write of the ai_endpoints list.
-	checked := u
-	if len(aiVals) > 0 {
-		out, err := e.foldAIBackend(ctx, aiVals, resSet)
-		if err != nil {
-			invalid = append(invalid, err)
-		} else if out != nil {
-			resSet["ai_endpoints"] = out
-			checked.Set = maps.Clone(u.Set)
-			if checked.Set == nil {
-				checked.Set = map[string]json.RawMessage{}
-			}
-			checked.Set["ai_endpoints"] = out
-			aiHeads = slices.Sorted(maps.Keys(aiVals))
-		}
-	}
 	// Clearing the owner commits in one core batch and leaves no owner set, so a
 	// later step of the same save that failed could not undo it: core refuses an
 	// owner-only key to every caller while no owner is set. A save that clears
 	// the owner therefore carries nothing the save commits after core's keys (a
-	// secret put or clear, a residual write), and is refused before any write.
+	// secret put or clear), and is refused before any write.
 	// Only a clear of an owner that is set: with none set, an empty owner_email
 	// resent by a whole-form save changes nothing.
-	if hooks && strings.TrimSpace(before.OwnerEmail) != "" && clearsOwner(u) && len(secretSets)+len(secretClears)+len(resSet)+len(resUnset) > 0 {
+	if hooks && strings.TrimSpace(before.OwnerEmail) != "" && clearsOwner(u) && len(secretSets)+len(secretClears) > 0 {
 		invalid = append(invalid, &coreconfig.FieldError{Path: ownerEmailHead, Err: errors.New(ownerClearAloneMessage)})
 	}
-	// Credentials follow their URL (egress.go): beyond HEAD parity. It sees the
-	// list the write ends with, so a model or URL folded in is checked too.
-	invalid = append(invalid, egressViolations(before, checked)...)
+	// Credentials follow their URL (egress.go): beyond HEAD parity.
+	invalid = append(invalid, egressViolations(before, u)...)
 	if hooks {
 		invalid = append(invalid, endpointsProblems(u)...)
 		invalid = append(invalid, maskedCredentialProblems(u)...)
@@ -439,7 +412,7 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 	// naming patterns, the dedup ladder, a path's parent directory ...). Only a
 	// caller authorized for the keys reaches it: some checks look at the filesystem.
 	if hooks {
-		if err := e.validateCandidate(before, u, resSet["ai_endpoints"]); err != nil {
+		if err := e.validateCandidate(before, u); err != nil {
 			return config.UpdateResult{}, headErr(errors.Join(coreconfig.ErrInvalid, err), byPath)
 		}
 	}
@@ -449,11 +422,9 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 		return config.UpdateResult{}, headErr(errors.Join(coreconfig.ErrInvalid, errors.Join(v...)), byPath)
 	}
 	// Update is all or nothing: its steps commit in different stores (core's
-	// rows, the secret store, the residual blob), so what each would replace is
-	// read first, before anything is written, and a failing step undoes the ones
-	// before it (compensate). The residual save is last because nothing can fail
-	// after it that needs undoing (a single batch, so a failed save wrote nothing),
-	// which is why it has no snapshot or undo of its own.
+	// rows, the secret store), so what each would replace is read first, before
+	// anything is written, and a failing step undoes the ones before it
+	// (compensate).
 	undo, err := e.snapshotForUndo(ctx, patch, secretSets, secretClears)
 	if err != nil {
 		return config.UpdateResult{}, err
@@ -493,32 +464,12 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 		res.Applied = append(res.Applied, coreconfig.Path(op.name))
 		byPath[coreconfig.Path(op.name)] = op.head
 	}
-	if len(resSet)+len(resUnset) > 0 {
-		if err := e.res.Save(ctx, resSet, resUnset); err != nil {
-			return fail(fmt.Errorf("appconfig: saving the residual settings: %w", err))
-		}
-		for h := range resSet {
-			res.Applied = append(res.Applied, coreconfig.Path(h))
-			byPath[coreconfig.Path(h)] = h
-			if h == "ai_endpoints" && len(aiHeads) > 0 {
-				// The list was written for the fields; name them, not the list.
-				byPath[coreconfig.Path(h)] = "ai_backend." + aiHeads[0]
-				for _, n := range aiHeads[1:] {
-					also[coreconfig.Path(h)] = append(also[coreconfig.Path(h)], "ai_backend."+n)
-				}
-			}
-		}
-		for _, h := range resUnset {
-			res.Applied = append(res.Applied, coreconfig.Path(h))
-			byPath[coreconfig.Path(h)] = h
-		}
-	}
 	// An Update that leaves every value as it is is a no-op, not an error (HEAD
 	// answered 200 to an idempotent save, and a form that re-sends every field
 	// is one): core committed nothing and moved no generation, so nothing was
 	// applied, no hook has anything to start, and the current generation is the
 	// answer.
-	if res.Generation == genBefore && len(secretSets)+len(secretClears)+len(resSet)+len(resUnset) == 0 {
+	if res.Generation == genBefore && len(secretSets)+len(secretClears) == 0 {
 		return config.UpdateResult{Generation: genBefore}, nil
 	}
 	// An Apply re-projects through OnCommit; a secret write outside Apply moves
@@ -571,14 +522,9 @@ func runHook(ctx context.Context, h namedHook, before, after config.Config) (ops
 	return h.fn(ctx, before, after)
 }
 
-// badLibraryRoot reports whether p is a library root M6 would quarantine at F7
-// (internal/books/cutover/m6/roots.go badRootPath): one that holds a NUL or is
-// not an absolute path. Blank is HEAD's "no root" and is not refused. root_dir
-// is a residual row with no quarantine on the write path, so what M6 cannot
-// move is refused when it is saved rather than stored and set aside later.
-func badLibraryRoot(p string) bool {
-	return strings.TrimSpace(p) != "" && (strings.ContainsRune(p, 0) || !filepath.IsAbs(p))
-}
+// rootDirHead is HEAD's library-root setting, a write of core.library.roots'
+// books-library entry since the F7-09 flip.
+const rootDirHead = "root_dir"
 
 // secretOp is one secret-store write the update makes outside Apply.
 type secretOp struct {
@@ -658,14 +604,11 @@ func mustMarshal(v any) json.RawMessage {
 // value it replaces, and an unset (a return to the default, which is valid) is
 // judged by what remains. At boot the projection passed Validate, so for every
 // stored state a running server can be in this is HEAD's rule exactly.
-//
-// aiOut is the ai_endpoints list an ai_backend.* write folds into, already
-// built; the candidate carries it, not the five scalar fields.
-func (e *Engine) validateCandidate(before config.Config, u config.Update, aiOut json.RawMessage) error {
+func (e *Engine) validateCandidate(before config.Config, u config.Update) error {
 	cand := before.Clone()
 	for head, raw := range u.Set {
 		p, ok := e.byHead[head]
-		if !ok || p.kind == kindAI {
+		if !ok {
 			continue
 		}
 		if f, has := fieldAt(cand, p.segs); has && f.CanSet() {
@@ -683,20 +626,13 @@ func (e *Engine) validateCandidate(before config.Config, u config.Update, aiOut 
 		def := e.base()
 		for _, head := range u.Unset {
 			p, ok := e.byHead[head]
-			if !ok || p.kind == kindAI {
+			if !ok {
 				continue
 			}
 			dst, hasDst := fieldAt(cand, p.segs)
 			src, hasSrc := fieldAt(&def, p.segs)
 			if hasDst && hasSrc && dst.CanSet() {
 				dst.Set(src) // the same field of the same type; def is this call's own copy
-			}
-		}
-	}
-	if aiOut != nil {
-		if f, has := fieldAt(cand, []string{"ai_endpoints"}); has {
-			if err := json.Unmarshal(aiOut, f.Addr().Interface()); err != nil {
-				return &coreconfig.FieldError{Path: "ai_endpoints", Err: err}
 			}
 		}
 	}

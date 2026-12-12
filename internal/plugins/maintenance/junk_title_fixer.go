@@ -4,6 +4,7 @@
 package maintenance
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -409,8 +410,8 @@ func (f *junkTitleFixer) buildJunkIndexSnapshotVia(st FixerStores) (*junkIndex, 
 		}
 	}
 	cfg := config.Snapshot()
-	if cfg.RootDir != "" {
-		root := filepath.Clean(cfg.RootDir)
+	if libroot.Dir() != "" {
+		root := filepath.Clean(libroot.Dir())
 		idx.roots = append(idx.roots, root)
 		pattern := strings.TrimSpace(cfg.FolderNamingPattern)
 		if pattern == "" {

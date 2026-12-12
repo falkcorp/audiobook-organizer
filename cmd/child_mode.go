@@ -103,9 +103,6 @@ func RunOperationRunner() {
 		if v := os.Getenv(registry.EnvChildDBType); v != "" {
 			c.DatabaseType = v
 		}
-		if v := os.Getenv(registry.EnvChildRootDir); v != "" {
-			c.RootDir = v
-		}
 		if c.DatabasePath == "" {
 			c.DatabasePath = "audiobooks.pebble"
 		}
@@ -157,7 +154,7 @@ func RunOperationRunner() {
 	// gate in server.go requires to be non-empty.
 	if libroot.Dir() == "" {
 		if v := os.Getenv(registry.EnvChildRootDir); v != "" {
-			config.Mutate(func(c *config.Config) { c.RootDir = v })
+			libroot.Install(func() string { return v })
 		}
 	}
 

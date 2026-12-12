@@ -117,7 +117,7 @@ func configuredModelPairs(cfg *config.Config) []modelPair {
 		if cfg.OpenAIAPIKey != "" {
 			base := cfg.Embedding.BaseURL
 			if base == "" {
-				base = cfg.OpenAIBaseURL
+				base = OpenAIBaseURL()
 			}
 			add(providerForBaseURL(base), embedModel)
 		}
@@ -147,7 +147,7 @@ func configuredModelPairs(cfg *config.Config) []modelPair {
 	// here: dedup submits its review through the Batch API (aijobs), which no
 	// ai_* metric observes.
 	if cfg.OpenAIAPIKey != "" {
-		provider := providerForBaseURL(cfg.OpenAIBaseURL)
+		provider := providerForBaseURL(OpenAIBaseURL())
 		for _, m := range []string{cfg.FilenameParseModel, cfg.MetadataReviewModel, cfg.CoverArtModel} {
 			add(provider, first(m, defaultModel))
 		}
@@ -202,7 +202,7 @@ func poolTargets(cfg *config.Config, c aidispatch.Capability, opts ...aidispatch
 		aidispatch.WithHealth(aidispatch.NewHealth()),
 		aidispatch.WithSlots(aidispatch.NewSlots()),
 	}, opts...)
-	d := aidispatch.New(config.DispatchEndpoints(cfg.AIEndpoints), opts...)
+	d := aidispatch.New(config.DispatchEndpoints(Endpoints()), opts...)
 	eps, _, err := d.Candidates(c)
 	if err != nil {
 		return nil

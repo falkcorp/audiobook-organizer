@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -249,11 +250,11 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 		}
 
 		var destDir string
-		rel, relErr := filepath.Rel(cfg.RootDir, filepath.Dir(srcPath))
+		rel, relErr := filepath.Rel(libroot.Dir(), filepath.Dir(srcPath))
 		if relErr == nil && !filepath.IsAbs(rel) && !pathutil.RelEscapesBase(rel) {
-			destDir = filepath.Join(cfg.RootDir, rel)
+			destDir = filepath.Join(libroot.Dir(), rel)
 		} else {
-			destDir = cfg.RootDir
+			destDir = libroot.Dir()
 		}
 
 		dest := filepath.Join(destDir, filepath.Base(srcPath))

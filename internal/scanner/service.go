@@ -505,7 +505,7 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 		//
 		// The log line below states the exclusion out loud so this is a
 		// visible behaviour, not a silent one.
-		rootDir := ss.config().RootDir
+		rootDir := libroot.Dir()
 		if (forceUpdate || includeRootDir) && rootDir != "" {
 			foldersToScan = append(foldersToScan, rootDir)
 			if forceUpdate {

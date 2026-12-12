@@ -39,7 +39,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
 // Provider endpoints, the second segment of a P1 key. Each names one call
@@ -206,7 +206,7 @@ func endpointMarketplaceSuffix(endpoint string) string {
 // providerMarketplace is the host of the provider's configured base URL, or
 // "" when none is configured (the provider's built-in default store).
 func providerMarketplace(provider string) string {
-	for _, s := range config.AppConfig.MetadataSources {
+	for _, s := range metadata.Sources() {
 		if s.ID != provider || strings.TrimSpace(s.BaseURL) == "" {
 			continue
 		}

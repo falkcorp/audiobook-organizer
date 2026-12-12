@@ -80,7 +80,6 @@ func ResetToDefaultsForTest() {
 		*c = defaults
 
 		// Core paths: preserve the existing ones; everything else resets.
-		c.RootDir = cur.RootDir
 		c.DatabasePath = cur.DatabasePath
 		c.PlaylistDir = cur.PlaylistDir
 

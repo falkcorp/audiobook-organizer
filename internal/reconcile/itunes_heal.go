@@ -1014,7 +1014,7 @@ func RunITunesHealVia(ctx context.Context, env HealEnv, cp ITunesHealParams) err
 	var missing []iTunesTrack
 	alreadyGood, untranslatable := 0, 0
 	for _, t := range allTracks {
-		expected := TranslateITunesPath(t.Location, cfg.PathMappings)
+		expected := TranslateITunesPath(t.Location, config.ITunesPathMappings())
 		if expected == t.Location {
 			untranslatable++
 			continue
@@ -1109,7 +1109,7 @@ func RunITunesHealVia(ctx context.Context, env HealEnv, cp ITunesHealParams) err
 	},
 		func(ctx context.Context, i int) error {
 			t := slice[i]
-			expected := TranslateITunesPath(t.Location, cfg.PathMappings)
+			expected := TranslateITunesPath(t.Location, config.ITunesPathMappings())
 
 			if _, err := os.Stat(expected); err == nil {
 				healed.Add(1)

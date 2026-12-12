@@ -57,7 +57,7 @@ func ConfigPool() *PoolSource {
 	return &PoolSource{
 		Active: func() bool { return config.Snapshot().AIEndpointsRouting },
 		Endpoints: func() []aidispatch.Endpoint {
-			return config.DispatchEndpoints(config.Snapshot().AIEndpoints)
+			return config.DispatchEndpoints(Endpoints())
 		},
 		Secret: func(authRef string) string {
 			cfg := config.Snapshot()

@@ -3,14 +3,57 @@
 
 package metadata
 
-import "github.com/falkcorp/audiobook-organizer/internal/config"
+import (
+	"sync"
+
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+)
+
+// metadata_sources left config.Config at the F7-09 flip: the sources are the
+// metadata/<id> integration instances. Books installs a reader over the
+// integrations Registry (internal/books/classi_sources.go); with none
+// installed there are no sources.
+//
+// TODO(F7-09 stage 4): metafetch's source walk moves onto the books metadata
+// chain (internal/books/adapters/metadata), which reads each instance's
+// credentials through its adapter, and this reader goes. Until then the rows
+// carry no credentials: the instance secrets are core's.
+var (
+	sourcesMu sync.RWMutex
+	sourcesFn func() []config.MetadataSource
+)
+
+// InstallSources sets the metadata-source reader and returns a func that puts
+// the previous one back.
+func InstallSources(fn func() []config.MetadataSource) (restore func()) {
+	sourcesMu.Lock()
+	prev := sourcesFn
+	sourcesFn = fn
+	sourcesMu.Unlock()
+	return func() {
+		sourcesMu.Lock()
+		sourcesFn = prev
+		sourcesMu.Unlock()
+	}
+}
+
+// Sources returns the configured metadata sources (HEAD's metadata_sources
+// rows), nil when none are installed. The slice is the caller's.
+func Sources() []config.MetadataSource {
+	sourcesMu.RLock()
+	fn := sourcesFn
+	sourcesMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn()
+}
 
 // resolveBaseURL returns the configured BaseURL override for the given
-// metadata provider ID (config.AppConfig.MetadataSources — settable via the
-// AcousticDedup/Metadata Sources UI or the provider's *_BASE_URL env var,
-// see viper.BindEnv in InitConfig), falling back to fallback when unset.
+// metadata provider ID (the instance's base_url setting), falling back to
+// fallback when unset.
 func resolveBaseURL(providerID, fallback string) string {
-	for _, s := range config.AppConfig.MetadataSources {
+	for _, s := range Sources() {
 		if s.ID == providerID && s.BaseURL != "" {
 			return s.BaseURL
 		}
