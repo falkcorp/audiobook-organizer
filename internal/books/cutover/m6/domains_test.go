@@ -384,16 +384,31 @@ func TestWebhookMigration_RuleNamesOnlyWhatWasImported(t *testing.T) {
 	}
 }
 
-// TestMetadataMigration_MaxConcurrentReportedDropped: HEAD's per-source bound
-// on searches in flight has no field in core's Limits, so a set value is
-// reported as dropped on the instance, not lost without a word.
-func TestMetadataMigration_MaxConcurrentReportedDropped(t *testing.T) {
-	r, _ := runFixture(t, withBlob(func(tree map[string]any) {
+// TestMetadataMigration_MaxConcurrentCarried: HEAD's per-source bound on
+// searches in flight is carried into the instance's stored Limits as
+// max_concurrent (core's metadata Chain enforces it per instance), and is not
+// reported as dropped. A source that sets none stores none, so the adapter's
+// HEAD default of 2 applies.
+func TestMetadataMigration_MaxConcurrentCarried(t *testing.T) {
+	r, s := runFixture(t, withBlob(func(tree map[string]any) {
 		src := tree["metadata_sources"].([]any)[1].(map[string]any)
 		src["rate_limit"] = map[string]any{"max_concurrent": 3}
 	}))
-	if !strings.Contains(reportText(r), "note|metadata/google-books|dropped: rate_limit.max_concurrent 3 has no native field") {
-		t.Errorf("the dropped max_concurrent is not reported:\n%s", reportText(r))
+	if strings.Contains(reportText(r), "max_concurrent") {
+		t.Errorf("max_concurrent is still reported:\n%s", reportText(r))
+	}
+	rows := instances(t, s)
+	lim, _ := rows["metadata/google-books"]["limits"].(map[string]any)
+	if got, _ := lim["max_concurrent"].(float64); got != 3 {
+		t.Errorf("metadata/google-books limits = %v, want max_concurrent 3", lim)
+	}
+	for ref, row := range rows {
+		if !strings.HasPrefix(ref, "metadata/") || ref == "metadata/google-books" {
+			continue
+		}
+		if lim, _ := row["limits"].(map[string]any); lim["max_concurrent"] != nil {
+			t.Errorf("%s stored max_concurrent %v; it set none, so the adapter's default applies", ref, lim["max_concurrent"])
+		}
 	}
 }
 
