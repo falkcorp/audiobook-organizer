@@ -2738,6 +2738,19 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 	if len(bookFiles) > 0 {
 		newFiles = make([]*database.BookFile, 0, len(bookFiles))
 		for _, bf := range bookFiles {
+			// A row already flagged missing that this organize did not land
+			// names no file, and the copy must not inherit it. Copying it kept
+			// its source path on the organized version, so a stale row (on
+			// prod, a 2026-04 mangled nested path) followed the book into its
+			// new library folder and resurfaced as a live row of the primary.
+			// The row stays on the source, which still describes where the file
+			// used to be.
+			if isDir && bf.Missing {
+				if _, landed := landing.Files[bf.FilePath]; !landed {
+					log.Info("organize: %q is flagged missing and did not land; leaving its row on the source %s, not copying it to the organized version", bf.FilePath, book.ID)
+					continue
+				}
+			}
 			newBF := bf
 			newBF.ID = ulid.Make().String()
 			newBF.BookID = newBookID
