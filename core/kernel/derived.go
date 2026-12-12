@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/mediacore/internal/bleveindex"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
@@ -66,12 +67,28 @@ func DerivedLabels() []string {
 }
 
 // derivedDecl is one registered derived index: a Registrar.DerivedIndex call.
+//
+// RebuiltBy, when set, names a CORE task that rebuilds the index, and the
+// registration then carries no Hooks and no Build: the index is one core's own
+// engine maintains (a full-text index, index.RebuildTaskKind), declared in
+// Spec.Derived only because the engine takes its generation handle from there
+// (core/internal/bleveindex Engine.Opener). F7-09 ruling R17: an index rebuilt
+// by a named core task needs no Load hook. The engine checks such an index at
+// its own open (mapping version, Degraded) and queues its rebuild itself
+// (Engine.PendingRebuilds), so step (3a) skips it: runDerived neither loads it
+// nor writes its record, and unbuiltBlocking never waits for it.
 type derivedDecl struct {
-	Module string
-	Name   string
-	Hooks  storage.DerivedHooks
-	Build  tasks.Definition
+	Module    string
+	Name      string
+	Hooks     storage.DerivedHooks
+	Build     tasks.Definition
+	RebuiltBy tasks.Kind
 }
+
+// coreDerivedRebuilds are the core task kinds a derivedDecl's RebuiltBy may
+// name: the kinds that rebuild a module's derived index from core's side. A
+// function, not a package map (03 R5).
+func coreDerivedRebuilds() []tasks.Kind { return []tasks.Kind{bleveindex.RebuildKind} }
 
 // derivedBuildKind is the one kind a derived index's build may have
 // (05-storage §5S.3.9: "<module>.derived.<name>.build").
@@ -90,7 +107,19 @@ func derivedBuildKind(module, name string) tasks.Kind {
 //   - a registration for an index the module did not declare;
 //   - a registration twice;
 //   - a registration with no build task, or whose kind is not exactly
-//     "<module>.derived.<name>.build".
+//     "<module>.derived.<name>.build";
+//   - a registration rebuilt by a core task (RebuiltBy) that names no core
+//     rebuild kind, also carries hooks or a build task (step (3a) would never
+//     run them), or is declared Blocking (readiness waits on the record step
+//     (3a) writes, and step (3a) writes none for it, so it would wait forever).
+//
+// The exemption of RebuiltBy is F7-09 ruling R17. 05-storage §5S.3.9 ("When the
+// hooks run") and 06's ProblemDerivedIndex row refuse "a declared index with no
+// hooks" because "readiness gating would wait forever, or an index would be
+// unknown while disabled" (06 §6.10): an index core rebuilds is still declared,
+// so it is known while disabled, and it may not be Blocking, so readiness never
+// waits on it. What a Load hook buys (the check that an artifact still
+// describes storage) the engine does at its own open.
 func derivedProblems(specs map[string]storage.Spec, decls []derivedDecl) []module.Problem {
 	type ref struct{ module, name string }
 	var out []module.Problem
@@ -112,6 +141,10 @@ func derivedProblems(specs map[string]storage.Spec, decls []derivedDecl) []modul
 			continue
 		}
 		registered[r] = true
+		if d.RebuiltBy != "" {
+			coreRebuiltProblems(specs, d, add)
+			continue
+		}
 		if d.Hooks.Load == nil {
 			add(d.Module, "derived index %q has no Load hook: Registrar.DerivedIndex must be given hooks with Load (Snapshot is optional)", d.Name)
 		}
@@ -135,6 +168,25 @@ func derivedProblems(specs map[string]storage.Spec, decls []derivedDecl) []modul
 		return strings.Compare(a.Detail, b.Detail)
 	})
 	return out
+}
+
+// coreRebuiltProblems is derivedProblems for a registration rebuilt by a core
+// task (derivedDecl.RebuiltBy, ruling R17).
+func coreRebuiltProblems(specs map[string]storage.Spec, d derivedDecl, add func(mod, format string, args ...any)) {
+	if kinds := coreDerivedRebuilds(); !slices.Contains(kinds, d.RebuiltBy) {
+		add(d.Module, "derived index %q is registered as rebuilt by %q, which is not a core task that rebuilds a derived index (want one of %v)", d.Name, d.RebuiltBy, kinds)
+	}
+	if d.Hooks.Load != nil || d.Hooks.Snapshot != nil {
+		add(d.Module, "derived index %q is rebuilt by the core task %q and also has hooks, which step (3a) never runs for it: drop the hooks or the core rebuild", d.Name, d.RebuiltBy)
+	}
+	if d.Build != nil {
+		add(d.Module, "derived index %q is rebuilt by the core task %q and also has a build task of kind %q: register one or the other", d.Name, d.RebuiltBy, d.Build.Kind())
+	}
+	for _, di := range specs[d.Module].Derived {
+		if di.Name == d.Name && di.Blocking {
+			add(d.Module, "derived index %q is rebuilt by the core task %q and declared Blocking: readiness would wait for a record step (3a) never writes for it; declare it non-Blocking", d.Name, d.RebuiltBy)
+		}
+	}
 }
 
 type derivedConfig struct{ log *slog.Logger }
@@ -186,6 +238,9 @@ func runDerived(ctx context.Context, db *storage.DB, dir string, decls []derived
 		now = time.Now
 	}
 	for _, d := range decls {
+		if d.RebuiltBy != "" {
+			continue // the engine's index: it checks and rebuilds it itself (R17)
+		}
 		owed, block, err := runDerivedOne(ctx, db, dir, d, restored, start, now, cfg.log)
 		if err != nil {
 			return blocking, err
@@ -282,6 +337,9 @@ func markDerivedBuilt(ctx context.Context, db *storage.DB, module, name string, 
 func unbuiltBlocking(ctx context.Context, db *storage.DB, decls []derivedDecl) ([]string, error) {
 	var out []string
 	for _, d := range decls {
+		if d.RebuiltBy != "" {
+			continue // no record is kept for the engine's index (R17)
+		}
 		owner := storage.Owner(d.Module)
 		decl, err := db.DerivedDeclaration(owner, d.Name)
 		if err != nil {

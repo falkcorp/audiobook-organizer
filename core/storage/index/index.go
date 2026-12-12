@@ -23,6 +23,19 @@ import (
 	"github.com/falkcorp/mediacore/storage/keys"
 )
 
+// RebuildTaskKind is the kind of core's task that fully rebuilds a module's
+// full-text index (core/internal/bleveindex's RebuildKind; its params name the
+// module and the index). It is a string, not a tasks.Kind, because this package
+// is L1 and tasks is not.
+//
+// A module declares its full-text index in Manifest.Storage.Derived (the engine
+// takes the index's generation handle from that declaration) and registers it
+// as rebuilt by this kind, with no Load hook and no build task of its own: the
+// engine decides when the index is rebuilt (its mapping version and its open)
+// and queues this kind itself, so the kernel's derived-index step (3a) leaves
+// it alone (F7-09 ruling R17).
+const RebuildTaskKind = "core.index.rebuild"
+
 // Spec declares one named index owned by a module.
 type Spec struct {
 	Name           string // "books"; on disk <db parent>/index/<module>/<name>.bleve
