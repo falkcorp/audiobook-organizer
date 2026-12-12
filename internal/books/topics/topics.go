@@ -6,9 +6,10 @@
 // (internal/plugin/events.go), each as a typed payload, a topic and a catalog
 // entry that marks it notifiable (05-notify section 10, 05-events section 5E.3).
 //
-// It is dark. Nothing declares these entries until the flip registers them with
-// Registrar.Topics and books publishes through Deps.Notify; until then HEAD's
-// plugin bus and the webhook plugin stay in force and this package has no caller.
+// The catalog is dark. Nothing declares these entries until the flip registers
+// them with Registrar.Topics and books publishes through Deps.Notify. The publish
+// sites already call Publisher (publisher.go) with these payloads; until the flip
+// its implementation is HEAD's plugin bus, and the webhook plugin stays in force.
 //
 // The topics are bus topics with Notify metadata, not durable ones: a notification
 // is made durable when Deps.Notify.Publish stages its delivery, in the batch of
@@ -92,20 +93,22 @@ type FileOrganizedV1 struct {
 }
 
 // DedupDetectedV1 is the payload of books.dedup.detected.v1. HEAD has no
-// publisher.
+// publisher. CandidateID is the dedup candidate's numeric ID, as in
+// DedupMergedV1.
 type DedupDetectedV1 struct {
-	CandidateID string `json:"candidate_id"`
+	CandidateID int64  `json:"candidate_id"`
 	EntityType  string `json:"entity_type"`
 }
 
 // DedupMergedV1 is the payload of books.dedup.merged.v1. EntityAID is the book
 // HEAD keyed the event by. AlreadyMerged is true when the source book had been
-// merged away before the merge ran and nothing changed.
+// merged away before the merge ran and nothing changed. CandidateID is the dedup
+// candidate's numeric ID, a JSON number as HEAD sent it.
 type DedupMergedV1 struct {
 	EntityAID     string `json:"entity_a_id"`
 	EntityBID     string `json:"entity_b_id"`
 	EntityType    string `json:"entity_type"`
-	CandidateID   string `json:"candidate_id"`
+	CandidateID   int64  `json:"candidate_id"`
 	AlreadyMerged bool   `json:"already_merged,omitempty"`
 }
 

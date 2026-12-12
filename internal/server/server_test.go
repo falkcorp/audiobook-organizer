@@ -2264,7 +2264,7 @@ func TestUpdateAudiobookWithMetadata(t *testing.T) {
 	require.NotNil(t, updated.Narrator)
 	assert.Equal(t, narrator, *updated.Narrator)
 	require.NotNil(t, updated.Language)
-	assert.Equal(t, language, *updated.Language)
+	assert.Equal(t, "English", *updated.Language, "stored spelling (langnorm.Name)")
 }
 
 // TestListAudiobooksWithSearchAndPagination tests search and pagination

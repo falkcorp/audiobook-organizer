@@ -160,7 +160,7 @@ func newAudiobooksHandler(s *Server) *audiobookshandler.Handler {
 			}
 			return eid
 		},
-		s.publishEvent,
+		s.booksEvents(),
 	)
 }
 
