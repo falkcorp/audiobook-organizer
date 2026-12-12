@@ -83,7 +83,7 @@ func buildDedupEngineFromContainer(t *testing.T, cfg *config.Config) (dedupWirin
 }
 
 // headOrderWithDatabase is the order the production container resolved its 45
-// names, less configupdate (F3-07 deleted config.UpdateService, so 44, and filesystem and importpath since F7-09, so 42 now), at R1-34's base (R1-15's head, fc21cd0ca) with DatabasePath set. It is
+// names, less configupdate (F3-07 deleted config.UpdateService, so 44, and filesystem and importpath since F7-09, so 42, and searchindex at the F7-09 flip; the list below holds 39), at R1-34's base (R1-15's head, fc21cd0ca) with DatabasePath set. It is
 // Container.Names() unsorted, so it pins the build, start and stop order as well
 // as the set. Captured by resolving that base's group-based container (the
 // core, ai, scheduler and plugins groups, plus activity) with NewServer's seven
@@ -91,7 +91,9 @@ func buildDedupEngineFromContainer(t *testing.T, cfg *config.Config) (dedupWirin
 // with identical output (the order is a topological sort with a lexically sorted
 // ready queue, so it does not depend on the order of the list). Less filesystem
 // and importpath since F7-09: the fileops browse service and the import-path
-// service were deleted when import paths became books' import roots (R19). An earlier
+// service were deleted when import paths became books' import roots (R19). Less
+// searchindex since the F7-09 flip: HEAD's Bleve index service (internal/search
+// register.go) was deleted (R20) and books' module opens the core index. An earlier
 // capture at b91bfec17 gave the same 45 names, so R1-15's review fixes and R1-20
 // changed neither services nor overrides.
 var headOrderWithDatabase = []string{
@@ -104,7 +106,6 @@ var headOrderWithDatabase = []string{
 	"olservice",
 	"ophub",
 	"opregistry",
-	"searchindex",
 	"store",
 	"aijobsstore",
 	"aiscanstore",
@@ -138,7 +139,7 @@ var headOrderWithDatabase = []string{
 }
 
 // headOrderWithoutDatabase is the same capture with DatabasePath unset: the
-// four activity defs are absent. It is not headOrderWithDatabase minus those
+// four activity defs are absent (and searchindex is gone, as above). It is not headOrderWithDatabase minus those
 // names, because the sort is over the remaining graph.
 var headOrderWithoutDatabase = []string{
 	"appversion",
@@ -150,7 +151,6 @@ var headOrderWithoutDatabase = []string{
 	"olservice",
 	"ophub",
 	"opregistry",
-	"searchindex",
 	"store",
 	"aijobsstore",
 	"aiscanstore",

@@ -6,8 +6,8 @@ package server
 import (
 	"context"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
 
 // These helpers reach package-private state that production code never touches
@@ -28,10 +28,10 @@ func applyCachedCandidateForBook(
 	return applyCachedCandidateForBookTimed(context.Background(), svc, books, id, writeBack, checkpoint, metafetch.NewApplyPhaseTimings(), nil, nil, "")
 }
 
-// setSearchIndex replaces the server's search index, so a test can wire a
-// pre-built Bleve index without running the real Start() lifecycle, which opens
-// the index itself.
-func (s *Server) setSearchIndex(idx *search.BleveIndex) {
+// setSearchIndex replaces the server's book searcher, so a test can wire a
+// searcher over its own core index without booting the books module, which
+// opens the production one.
+func (s *Server) setSearchIndex(idx *searchindex.Searcher) {
 	s.searchIndex = idx
 }
 
@@ -41,6 +41,3 @@ func (pl *pathLocks) setTrace(fn func(event string)) {
 	pl.trace = fn
 	pl.mu.Unlock()
 }
-
-// SearchIndexDroppedCount reports index events dropped since process start.
-func SearchIndexDroppedCount() int64 { return searchIndexDropped.Load() }

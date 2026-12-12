@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/gin-gonic/gin"
@@ -34,18 +35,11 @@ func setupPlaylistTestServer(t *testing.T) *Server {
 		store.Close()
 	})
 
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	if err != nil {
-		t.Fatalf("bleve open: %v", err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
 	// Fixture indexes every book itself, so it is complete by construction.
-	if err := idx.MarkRebuilt(); err != nil {
-		t.Fatalf("MarkRebuilt: %v", err)
-	}
+	idx := searchindextest.NewIndex(t)
 
 	srv := newTestServer(t, store)
-	srv.setSearchIndex(idx) // test-only setter
+	srv.setSearchIndex(idx.Searcher) // test-only setter
 
 	seedRows := []struct {
 		id, title, author, format string
