@@ -5,6 +5,7 @@ package books
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -99,8 +100,13 @@ func TestBooksWritesEveryFamily(t *testing.T) {
 	svc := roots.Installed()
 	require.NotNil(t, svc, "the booted module installs books' import-root service")
 	ctx := context.Background()
-	ip, err := svc.Add(ctx, roots.TestActor, t.TempDir(), "Batcave", true)
-	require.NoError(t, err, "adding an import root was refused")
+	batcave := t.TempDir()
+	_, err := svc.AllowedPath(filepath.Join(batcave, "book.m4b"))
+	require.ErrorIs(t, err, roots.ErrPathNotAllowed, "the directory is outside every root before it is added")
+	ip, err := svc.Add(ctx, roots.TestActor, batcave, "Batcave", true)
+	require.NoError(t, err, "adding an import root outside every root was refused (R23: the root being added defines scope)")
+	_, err = svc.AllowedPath(filepath.Join(batcave, "book.m4b"))
+	require.NoError(t, err, "a path under the added import root is in books' scope on the booted module")
 	now := time.Now().UTC()
 	require.NoError(t, svc.RecordScan(ctx, ip.ID, 42, now), "a scan's import-root statistics write was refused")
 	got, err := svc.ByID(ctx, ip.ID)
