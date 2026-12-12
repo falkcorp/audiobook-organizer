@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -22,6 +21,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
@@ -541,13 +542,7 @@ func colGatedRouter(
 func colEvalRouter(t *testing.T, store handlers.CollectionStore, bookIDs ...string) *gin.Engine {
 	t.Helper()
 
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = idx.Close() })
-	// Fixture indexes every book itself, so it is complete by construction.
-	if err := idx.MarkRebuilt(); err != nil {
-		t.Fatalf("MarkRebuilt: %v", err)
-	}
+	idx := searchindextest.NewIndex(t)
 
 	docs := make([]search.BookDocument, 0, len(bookIDs))
 	for _, id := range bookIDs {
@@ -564,7 +559,7 @@ func colEvalRouter(t *testing.T, store handlers.CollectionStore, bookIDs ...stri
 		return books, nil
 	}).Maybe()
 
-	h := handlers.NewCollectionHandler(store, nil, evalStore, func() *search.BleveIndex { return idx })
+	h := handlers.NewCollectionHandler(store, nil, evalStore, func() *searchindex.Searcher { return idx.Searcher })
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	g := r.Group("/api/v1")
@@ -835,10 +830,7 @@ type viewerRig struct {
 
 func newViewerRig(t *testing.T, store *colFakeStore, states map[string]*database.UserBookState) *viewerRig {
 	t.Helper()
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = idx.Close() })
-	require.NoError(t, idx.MarkRebuilt())
+	idx := searchindextest.NewIndex(t)
 	// Added 2, 20 and 60 days ago, so a date_added window picks a known subset.
 	added := func(days int) *time.Time { d := time.Now().AddDate(0, 0, -days); return &d }
 	require.NoError(t, idx.IndexBookBatch([]search.BookDocument{
@@ -849,7 +841,7 @@ func newViewerRig(t *testing.T, store *colFakeStore, states map[string]*database
 
 	gin.SetMode(gin.TestMode)
 	h := handlers.NewCollectionHandler(store, nil,
-		&colFakeBooks{states: states}, func() *search.BleveIndex { return idx })
+		&colFakeBooks{states: states}, func() *searchindex.Searcher { return idx.Searcher })
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		if id := c.GetHeader("X-Test-User"); id != "" {
