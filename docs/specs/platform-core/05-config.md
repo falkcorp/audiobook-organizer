@@ -201,7 +201,7 @@ Field metadata is struct tags on `T` (reflected once at `Register`):
 | `json:"name"` | key segment; decoding uses `encoding/json`, so there is **one** decoder (today: dual `json` + `mapstructure` tags, e.g. `config.go:1636,1773`) | `json:"interval"` |
 | `reload:"restart\|boot"` | `ReloadRestart` / `ReloadBoot`; default live | `reload:"restart"` |
 | `protect:"interactive\|admin\|owner\|operator"` | `Protection`; default none | `protect:"admin"` |
-| `schema:"…"` | JSON-Schema keywords: `minimum=`, `maximum=`, `enum=a\|b`, `format=duration\|uri\|cidr\|path\|email`, `pattern=` | `schema:"minimum=1,maximum=64"` |
+| `schema:"…"` | JSON-Schema keywords: `minimum=`, `maximum=`, `enum=a\|b`, `format=duration\|uri\|cidr\|path\|email`, `pattern=`; `required=false` takes the field out of its struct's `required` list, for a field whose absence means something other than its zero value (`library.RootSpec.MinFree`). A type that `encoding/json` writes through a value `MarshalText` (and not `MarshalJSON`) reflects as a `string` | `schema:"minimum=1,maximum=64"` |
 | `sensitive:"true"` | not a secret, but redacted in diagnostics bundles and logs (emails, allow-lists) | owner e-mail |
 | field type `secrets.Ref` | secret; schema `writeOnly: true`; value lives in `secrets` (Part 2); never `reload:"boot"` (the boot record holds no secret; `Register` refuses the combination) | `APIKey secrets.Ref \`json:"api_key"\`` |
 

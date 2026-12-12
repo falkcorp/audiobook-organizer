@@ -32,6 +32,8 @@ const (
 //	sensitive:"true"                               -> x-mediacore-sensitive: true
 //	schema:"minimum=,maximum=,enum=a|b,format=,pattern="
 //	                                               -> the standard keywords
+//	schema:"required=false"                        -> the field leaves its
+//	                                                  struct's "required" list
 //
 // A schema tag is a comma-separated list of key=value pairs. enum separates
 // its values with "|" and types them by the field's schema type (integer,
@@ -41,6 +43,10 @@ const (
 // enum a scalar field; format and pattern a string field. A malformed tag, an
 // unknown key or value, or a keyword on a field of the wrong type is an error
 // naming the field: a tag the pass cannot honour never silently drops.
+// required takes only "false": jsonschema-go requires every field without
+// omitempty or omitzero, and a field whose absence means something other than
+// its zero value (library.RootSpec.MinFree: absent is the default floor, 0 is
+// no floor) can be neither omitempty nor required.
 //
 // The pass walks the reflected type beside the schema (struct fields by JSON
 // name, slice and array elements, map values, pointers dereferenced) and
@@ -80,6 +86,9 @@ func walk(path string, t reflect.Type, s *jsonschema.Schema) error {
 			fp := path + "." + f.Name
 			if err := applyField(fp, f, ps); err != nil {
 				return err
+			}
+			if optionalField(f) {
+				s.Required = slices.DeleteFunc(s.Required, func(r string) bool { return r == name })
 			}
 			if err := walk(fp, f.Type, ps); err != nil {
 				return err
@@ -228,8 +237,13 @@ func applyKeyword(ps *jsonschema.Schema, typ, key, val string) error {
 			return fmt.Errorf("pattern needs a string field, this one is %q", typ)
 		}
 		ps.Pattern = val
+	case "required":
+		if val != "false" {
+			return fmt.Errorf("required %q: only \"false\" (a field is required unless omitempty or omitzero)", val)
+		}
+		// Applied to the parent struct's list by walk (optionalField).
 	default:
-		return fmt.Errorf("unknown key %q (want minimum, maximum, enum, format, pattern)", key)
+		return fmt.Errorf("unknown key %q (want minimum, maximum, enum, format, pattern, required)", key)
 	}
 	return nil
 }
@@ -268,4 +282,26 @@ func enumValues(typ, val string) ([]any, error) {
 		}
 	}
 	return out, nil
+}
+
+// optionalField reports whether f's schema tag holds required=false. The tag
+// was checked by applyField first, so a pattern's text (the rest of the tag)
+// is never read as a key here: pattern must be the last pair.
+func optionalField(f reflect.StructField) bool {
+	tag, ok := f.Tag.Lookup("schema")
+	if !ok {
+		return false
+	}
+	for rest := tag; rest != ""; {
+		key, after, _ := strings.Cut(rest, "=")
+		if key == "pattern" {
+			return false
+		}
+		var val string
+		val, rest, _ = strings.Cut(after, ",")
+		if key == "required" && val == "false" {
+			return true
+		}
+	}
+	return false
 }

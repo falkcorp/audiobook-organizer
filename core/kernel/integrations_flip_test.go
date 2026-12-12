@@ -104,7 +104,7 @@ func TestLibrarySource(t *testing.T) {
 	var set librarySettings
 	set.Transfer.Workers = 3
 	set.ProtectedPaths = []string{"/gotham/vault"}
-	set.Mappings = []json.RawMessage{json.RawMessage(`{"source":"download:alfred","remote":"/dl/complete","local":{"root":"batcave","rel":"books"}}`)}
+	set.Mappings = []library.Mapping{{Source: "download:alfred", Remote: "/dl/complete", Local: library.Path{Root: "batcave", Rel: "books"}}}
 	live := librarySource{get: func() librarySettings { return set }}
 
 	lookup := func(p string) (string, bool) {
@@ -139,11 +139,11 @@ func TestLibrarySource(t *testing.T) {
 // reaches the Manager through the adapter at build time, and a later change
 // reaches the live mapper after a Reload but not a mapper captured earlier.
 func TestBuildIntegrations_LibraryReadsTheSection(t *testing.T) {
-	mapping := func(remote string) json.RawMessage {
-		return json.RawMessage(`{"source":"download:alfred","remote":"` + remote + `","local":{"root":"batcave","rel":"books"}}`)
+	mapping := func(remote string) library.Mapping {
+		return library.Mapping{Source: "download:alfred", Remote: remote, Local: library.Path{Root: "batcave", Rel: "books"}}
 	}
 	r, in := newIntegRig(t, nil)
-	r.setLibrary(func(v *librarySettings) { v.Mappings = []json.RawMessage{mapping("/dl/complete")} })
+	r.setLibrary(func(v *librarySettings) { v.Mappings = []library.Mapping{mapping("/dl/complete")} })
 	s := r.build(in)
 
 	live := liveMapper{m: s.library}
@@ -153,7 +153,7 @@ func TestBuildIntegrations_LibraryReadsTheSection(t *testing.T) {
 	}
 
 	r.setLibrary(func(v *librarySettings) {
-		v.Mappings = []json.RawMessage{mapping("/dl/complete"), mapping("/dl/incomplete")}
+		v.Mappings = []library.Mapping{mapping("/dl/complete"), mapping("/dl/incomplete")}
 	})
 	if err := s.library.(library.Reloader).Reload(context.Background()); err != nil {
 		t.Fatalf("Reload: %v", err)
@@ -337,29 +337,25 @@ func TestRouteCollaborators_UntypedNilWhenAbsent(t *testing.T) {
 	}
 }
 
-// TestBuildIntegrations_LibraryEntryErrorIsNotABootFailure: a root or mapping
-// entry that does not decode is reported and skipped; the build still
-// succeeds (05-library 5L.4 step 3).
+// TestBuildIntegrations_LibraryEntryErrorIsNotABootFailure: a root entry that
+// cannot register (its path does not exist) is registered disabled, and the
+// build still succeeds (05-library 5L.4 step 3). An entry that does not decode
+// can no longer reach the kernel: core.library.roots and mappings are typed
+// (library.RootSpec, library.Mapping), so config refuses it before it is saved;
+// library's own TestConfigRoots cells cover the decode-and-skip path.
 func TestBuildIntegrations_LibraryEntryErrorIsNotABootFailure(t *testing.T) {
 	r, in := newIntegRig(t, nil)
-	r.setLibrary(func(v *librarySettings) { v.Mappings = []json.RawMessage{json.RawMessage(`"not a mapping"`)} })
+	gone := filepath.Join(t.TempDir(), "arkham")
+	r.setLibrary(func(v *librarySettings) {
+		v.Roots = []library.RootSpec{{ID: "arkham", Path: gone, Role: library.RoleImport, Owner: "core", Sentinel: library.SentinelBootstrap, MinFree: library.MinFreeDefault}}
+	})
 	s := r.build(in)
 	if s.library == nil {
 		t.Fatal("no library Manager")
 	}
-	var line string
-	for l := range strings.SplitSeq(r.logs.String(), "\n") {
-		if strings.Contains(l, "library roots loaded with errors") {
-			line = l
-		}
-	}
-	if line == "" {
-		t.Fatalf("the decode error was not reported:\n%s", r.logs.String())
-	}
-	// A skipped entry can change where a download maps, so it is an error, not
-	// a warning.
-	if !strings.Contains(line, "level=ERROR") {
-		t.Fatalf("the decode error was not logged at ERROR: %s", line)
+	roots := s.library.Roots(library.RootFilter{})
+	if len(roots) != 1 || roots[0].ID() != "arkham" || roots[0].Disabled() == nil {
+		t.Fatalf("roots = %v, want arkham registered disabled", roots)
 	}
 }
 
@@ -397,22 +393,22 @@ func TestLibrarySource_DefaultSectionReachesLibrary(t *testing.T) {
 // (a sparse file, so nothing is written) is larger than the disk, and the
 // refusal names the floor it applied.
 func TestBuildIntegrations_LibraryFloorIsTheEffectiveDefault(t *testing.T) {
-	root := func(id, role string) json.RawMessage {
+	// The entries decode from the stored form with no min_free, which is what
+	// gives them the default floor (library.MinFreeDefault).
+	root := func(id, role string) library.RootSpec {
 		b, err := json.Marshal(map[string]any{"id": id, "path": t.TempDir(), "role": role, "owner": "core", "sentinel": "bootstrap"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return b
+		var spec library.RootSpec
+		if err := json.Unmarshal(b, &spec); err != nil {
+			t.Fatal(err)
+		}
+		return spec
 	}
 	var inPath string
 	in1, lib1 := root("gotham-in", "import"), root("gotham-lib", "library")
-	pathOf := func(raw json.RawMessage) string {
-		var spec struct{ Path string }
-		if err := json.Unmarshal(raw, &spec); err != nil {
-			t.Fatal(err)
-		}
-		return spec.Path
-	}
+	pathOf := func(spec library.RootSpec) string { return spec.Path }
 	inPath = pathOf(in1)
 	// A bootstrap root is accepted once it has content (an unmounted share does not).
 	if err := os.Mkdir(filepath.Join(pathOf(lib1), "Arkham"), 0o755); err != nil {
@@ -420,7 +416,7 @@ func TestBuildIntegrations_LibraryFloorIsTheEffectiveDefault(t *testing.T) {
 	}
 
 	r, in := newIntegRig(t, nil)
-	r.setLibrary(func(v *librarySettings) { v.Roots = []json.RawMessage{in1, lib1} })
+	r.setLibrary(func(v *librarySettings) { v.Roots = []library.RootSpec{in1, lib1} })
 	s := r.build(in)
 
 	big := filepath.Join(inPath, "big.m4b")
@@ -456,8 +452,8 @@ func TestBuildIntegrations_LibraryFloorIsTheEffectiveDefault(t *testing.T) {
 func TestBuildIntegrations_ZeroLibrarySectionIsRefused(t *testing.T) {
 	for name, zero := range map[string]librarySettings{
 		"zero":          {},
-		"empty lists":   {Roots: []json.RawMessage{}, Mappings: []json.RawMessage{}, ProtectedPaths: []string{}},
-		"empty and nil": {Roots: []json.RawMessage{}},
+		"empty lists":   {Roots: []library.RootSpec{}, Mappings: []library.Mapping{}, ProtectedPaths: []string{}},
+		"empty and nil": {Roots: []library.RootSpec{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, in := newIntegRig(t, func(in *integrationsInputs) { in.Library = func() librarySettings { return zero } })
