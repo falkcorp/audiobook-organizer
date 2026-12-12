@@ -1,0 +1,163 @@
+// file: internal/books/aicall/aicall.go
+// guid: 22d6554d-b997-43fa-a8d5-5def743e0d67
+
+// Package aicall is books' AI layer over core's router (05-ai, F7-09): the
+// feature methods internal/ai exposes to the scanner, dedup, metafetch, aiscan
+// and the maintenance ops, implemented by capability ID on an ai.Router instead
+// of on an OpenAI SDK client, plus the batch submits and the BatchHandlers that
+// apply their results.
+//
+// It is DARK. Nothing in production constructs a Layer or registers its batch
+// tasks; HEAD's internal/ai and internal/aidispatch stay the path in force. The
+// interfaces below (MetadataParser, AuthorReviewer, MetadataReranker,
+// TextEmbedder) are the method sets those callers use today, and HEAD's
+// *ai.OpenAIParser and *ai.EmbeddingClient satisfy them (pinned by the tests),
+// so the flip re-types each caller's field to the interface and then swaps the
+// value it is given: from HEAD's client to a Layer.
+//
+// What changes at the swap, and what does not:
+//   - The prompts, token limits, request chunking and reply decoding are HEAD's:
+//     the prompts and limits come from internal/books/aiprompts, which HEAD
+//     reads too, and the decoders are HEAD's own (headai.DecodeParsedMetadata
+//     and friends).
+//   - Endpoint choice, failover, cooldowns and concurrency are the router's.
+//     HEAD's in-process retry loops (DoWithRetry, embedWithRetry) are not
+//     carried: the router fails over to a peer and benches a failing endpoint,
+//     and a second retry layer above it would multiply attempts.
+//   - The model is the endpoint's (its text_model, embed_model or per-capability
+//     override), not HEAD's config.AppConfig model fields.
+package aicall
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	headai "github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
+	"github.com/falkcorp/mediacore/integrations/ai"
+)
+
+// MetadataParser is the metadata-parse surface (HEAD: *ai.OpenAIParser).
+type MetadataParser interface {
+	ParseFilename(ctx context.Context, filename string) (*headai.ParsedMetadata, error)
+	ParseAudiobook(ctx context.Context, abCtx headai.AudiobookContext) (*headai.ParsedMetadata, error)
+	ParseBatch(ctx context.Context, filenames []string) ([]*headai.ParsedMetadata, error)
+	ParseCoverArt(ctx context.Context, imageBytes []byte, mimeType string) (*headai.ParsedMetadata, error)
+}
+
+// AuthorReviewer is the synchronous author dedup surface (HEAD: *ai.OpenAIParser).
+type AuthorReviewer interface {
+	ReviewAuthorDuplicates(ctx context.Context, groups []headai.AuthorDedupInput) ([]headai.AuthorDedupSuggestion, error)
+	DiscoverAuthorDuplicates(ctx context.Context, inputs []headai.AuthorDiscoveryInput) ([]headai.AuthorDiscoverySuggestion, error)
+}
+
+// MetadataReranker is the metadata candidate rerank (HEAD: *ai.OpenAIParser,
+// behind ai.LLMScorer).
+type MetadataReranker interface {
+	ScoreMetadataCandidates(ctx context.Context, query headai.MetadataLLMQuery, candidates []headai.MetadataLLMCandidate) ([]headai.MetadataLLMScore, error)
+}
+
+// TextEmbedder is the text embedding surface (HEAD: *ai.EmbeddingClient).
+type TextEmbedder interface {
+	EmbedBatch(ctx context.Context, texts []string) ([][]float32, error)
+	EmbedOne(ctx context.Context, text string) ([]float32, error)
+	Model() string
+}
+
+// Caps are books' capability handles on one router.
+type Caps struct {
+	FilenameParse    ai.Capability
+	AudiobookParse   ai.Capability
+	CoverArtVision   ai.Capability
+	AuthorReview     ai.Capability
+	AuthorDiscovery  ai.Capability
+	MetadataRerank   ai.Capability
+	DedupReview      ai.Capability
+	AuthorDedupBatch ai.Capability
+	EmbedText        ai.Capability
+}
+
+// fields maps a catalog ID to the handle it fills.
+func (c *Caps) fields() map[string]*ai.Capability {
+	return map[string]*ai.Capability{
+		"books.filename_parse":     &c.FilenameParse,
+		"books.audiobook_parse":    &c.AudiobookParse,
+		"books.cover_art_vision":   &c.CoverArtVision,
+		"books.author_review":      &c.AuthorReview,
+		"books.author_discovery":   &c.AuthorDiscovery,
+		"books.metadata_rerank":    &c.MetadataRerank,
+		"books.dedup_review":       &c.DedupReview,
+		"books.author_dedup_batch": &c.AuthorDedupBatch,
+		"books.embed_text":         &c.EmbedText,
+	}
+}
+
+// Register registers books' 13 capabilities (aicaps.Specs) on r under module
+// books, as Registrar.AICapability will at the flip, and returns the handles
+// this layer calls. It must run before r.FreezeCatalog.
+func Register(r *ai.Router) (Caps, error) {
+	var c Caps
+	f := c.fields()
+	for _, s := range aicaps.Specs() {
+		h, err := r.RegisterCapability(aicaps.Module, s)
+		if err != nil {
+			return Caps{}, fmt.Errorf("aicall: register %s: %w", s.ID, err)
+		}
+		if p, ok := f[s.ID]; ok {
+			*p = h
+		}
+	}
+	return c, nil
+}
+
+// Bind returns the handles of capabilities already registered on r (the
+// flip's path, where the kernel's registrar did the registering).
+func Bind(r *ai.Router) (Caps, error) {
+	var c Caps
+	var missing []error
+	for id, p := range c.fields() {
+		h, _, ok := r.Lookup(id)
+		if !ok {
+			missing = append(missing, fmt.Errorf("%w: %s", ai.ErrUnknownCapability, id))
+			continue
+		}
+		*p = h
+	}
+	if err := errors.Join(missing...); err != nil {
+		return Caps{}, fmt.Errorf("aicall: bind: %w", err)
+	}
+	return c, nil
+}
+
+// ParseCache is the optional parse-response cache (HEAD keeps one for 24h);
+// *cache.Cache[*ai.ParsedMetadata] satisfies it.
+type ParseCache interface {
+	Get(key string) (*headai.ParsedMetadata, bool)
+	Set(key string, value *headai.ParsedMetadata)
+}
+
+// Options are a Layer's optional parts.
+type Options struct {
+	// Cache, when set, serves repeat ParseFilename and ParseAudiobook calls.
+	Cache ParseCache
+}
+
+// Layer is books' AI feature set over one router. Its methods are safe for
+// concurrent use.
+type Layer struct {
+	r    *ai.Router
+	caps Caps
+	opts Options
+}
+
+// New is the layer over r with caps (from Register or Bind on the same r).
+func New(r *ai.Router, caps Caps, opts Options) *Layer {
+	return &Layer{r: r, caps: caps, opts: opts}
+}
+
+var (
+	_ MetadataParser   = (*Layer)(nil)
+	_ AuthorReviewer   = (*Layer)(nil)
+	_ MetadataReranker = (*Layer)(nil)
+)
