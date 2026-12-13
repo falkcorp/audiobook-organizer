@@ -304,6 +304,11 @@ func (k *Kernel) describeIdentity() error {
 		if k.cfg.BackupBoot {
 			describeBackupRoutes(k.router.CoreGroup())
 		}
+		// The updater's routes mount with the task routes when the app ships
+		// an updater (updaterDeclared).
+		if k.updaterDeclared() {
+			describeUpdaterRoutes(k.router.CoreGroup())
+		}
 	}
 	if err := k.describeEventsRoutes(); err != nil {
 		return err

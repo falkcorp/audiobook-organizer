@@ -1375,6 +1375,83 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/core/v1/updater": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the updater's status */
+        get: operations["core_getUpdater"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/updater/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enqueue the install of a release
+         * @description Body (optional) {version?}: a release tag such as v1.2.3, or empty for the release the last check offered. This needs core:admin and an interactive session. 422 invalid_version for a malformed tag; 409 updater_off, unversioned_build, local_build_needs_version, no_update, not_newer, binary_not_writable (this process cannot write its binary's directory; nothing is written). 202 {task_id}: the install runs as a task and restarts the service when it is done.
+         */
+        post: operations["core_applyUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/updater/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enqueue a check for a newer release
+         * @description 202 {task_id}: the check runs as a task, never on this request. It only records what it finds; nothing is installed.
+         */
+        post: operations["core_checkUpdater"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/core/v1/updater/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enqueue the return to the previous binary
+         * @description This needs core:admin and an interactive session. 409 binary_not_writable when this process cannot write its binary's directory. 202 {task_id}: the rollback runs as a task, checks that the previous binary can read the store, and restarts the service when it is done.
+         */
+        post: operations["core_rollbackUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/core/v1/users": {
         parameters: {
             query?: never;
@@ -2485,6 +2562,21 @@ export type components = {
             not_ready: null | string[];
             ready: boolean;
         };
+        "core.StatusView": {
+            auto_apply_paused?: boolean;
+            available: boolean;
+            channel: string;
+            current: string;
+            disabled_reason?: string;
+            /** Format: date-time */
+            last_checked?: null | string;
+            last_error?: string;
+            latest?: string;
+            local_build?: boolean;
+            local_build_note?: string;
+            mode: string;
+            previous_kept?: string;
+        };
         "core.TempLoginConsume": {
             new_password?: string;
             token: string;
@@ -2492,6 +2584,12 @@ export type components = {
         "core.UIDiagnostic": {
             kind: string;
             module?: string;
+        };
+        "core.updaterApplyRequest": {
+            version?: string;
+        };
+        "core.updaterStartResponse": {
+            task_id: string;
         };
         "core.User": {
             /** Format: date-time */
@@ -5114,6 +5212,126 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_getUpdater: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.StatusView"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_applyUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["core.updaterApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.updaterStartResponse"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_checkUpdater: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.updaterStartResponse"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_rollbackUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.updaterStartResponse"];
+                };
             };
             /** @description Problem */
             default: {

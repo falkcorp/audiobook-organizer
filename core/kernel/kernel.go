@@ -50,6 +50,7 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/ui"
+	"github.com/falkcorp/mediacore/updater"
 	"github.com/falkcorp/mediacore/version"
 
 	"go.opentelemetry.io/otel/metric"
@@ -117,6 +118,14 @@ type Config struct {
 	// stages, so a refused restore never runs it. nil runs nothing. Read only
 	// with BackupBoot.
 	BackupBeforeStage backup.BeforeStageFunc
+	// Updater is app.Options.Updater: the app's release source, binary name and
+	// asset namer for core's updater (05-updater §5U.3). The kernel claims
+	// c/updater/ when it is set and the identity boot is declared, and with
+	// the tasks switch also on builds the updater, registers the three
+	// core.updater.* kinds, the core.updater component and the four
+	// /api/core/v1/updater routes (updater.go, updaterDeclared). nil = no
+	// updater; an offline command carries it for `updater fetch-release`.
+	Updater *updater.Options
 	// Logger replaces the log.Logging the kernel would build (tests).
 	Logger *slog.Logger
 	// LogOutput is where the kernel's log.Logging writes; nil = the stream of
@@ -419,6 +428,9 @@ type Kernel struct {
 	// backup is core backup (backup_wire.go), built at P6 before the modules
 	// register when Config.BackupBoot holds; nil otherwise.
 	backup *backup.Svc
+	// updater is core's updater (updater.go), built at P6 by registerCoreKinds
+	// when updaterDeclared holds; nil otherwise.
+	updater *updater.Updater
 	// diag is core.diagnostics (diagnostics_wire.go): the directory the
 	// identity boot opens at P5 for the health routes, and the exporter
 	// registerCoreKinds builds at P6; nil until then and in every other boot.

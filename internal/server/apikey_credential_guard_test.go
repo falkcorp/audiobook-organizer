@@ -281,7 +281,6 @@ func TestCredentialGuard_SiblingRoutesRefuseKey(t *testing.T) {
 		{http.MethodPatch, "/api/v1/auth/api-keys/" + f.targetKeyID},
 		{http.MethodPost, "/api/v1/tools/fpcalc/install"},
 		{http.MethodPost, "/api/v1/import-paths"},
-		{http.MethodPost, "/api/v1/update/apply"},
 	}
 	for _, r := range routes {
 		t.Run(r.method+" "+r.path, func(t *testing.T) {

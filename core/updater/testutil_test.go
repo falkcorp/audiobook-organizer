@@ -192,16 +192,16 @@ type rig struct {
 }
 
 type rigConfig struct {
-	settings func() Settings
-	reader   ReaderCheck
-	metrics  *Metrics
-	noState  bool
-	legacy   bool
-	mode     Mode
-	version  string
-	dbPath   string
-	asTag    bool // serve through tagSource
-	source   Source
+	settings   func() Settings
+	reader     ReaderCheck
+	metrics    *Metrics
+	noState    bool
+	noSelfTest bool
+	mode       Mode
+	version    string
+	dbPath     string
+	asTag      bool // serve through tagSource
+	source     Source
 }
 
 type rigOpt func(*rigConfig)
@@ -210,7 +210,7 @@ func withSettings(f func() Settings) rigOpt { return func(c *rigConfig) { c.sett
 func withReader(r ReaderCheck) rigOpt       { return func(c *rigConfig) { c.reader = r } }
 func withMetrics(m *Metrics) rigOpt         { return func(c *rigConfig) { c.metrics = m } }
 func withoutState() rigOpt                  { return func(c *rigConfig) { c.noState = true } }
-func withLegacySelfTestOff() rigOpt         { return func(c *rigConfig) { c.legacy = true } }
+func withSelfTestOff() rigOpt               { return func(c *rigConfig) { c.noSelfTest = true } }
 func withMode(m Mode) rigOpt                { return func(c *rigConfig) { c.mode = m } }
 func withoutTagAPI() rigOpt                 { return func(c *rigConfig) { c.asTag = false } }
 func withSource(s Source) rigOpt            { return func(c *rigConfig) { c.source = s } }
@@ -248,14 +248,12 @@ func newRig(t *testing.T, current string, src *fakeSource, opts ...rigOpt) *rig 
 	if cfg.settings != nil {
 		with = append(with, WithSettings(cfg.settings))
 	}
-	if cfg.legacy {
-		with = append(with, LegacySkipSelfTest())
-	}
 	u, err := New(Options{AppID: testApp, BinaryName: testBinary, Source: source, DefaultMode: cfg.mode},
 		Deps{Restarter: rst, ReaderCheck: cfg.reader}, with...)
 	if err != nil {
 		t.Fatal(err)
 	}
+	u.skipSelfTest = cfg.noSelfTest
 	return &rig{t: t, u: u, src: src, exe: exe, rst: rst, state: state}
 }
 

@@ -2,8 +2,8 @@
 // guid: 0f54884e-2956-4484-b207-a90e6b8aa7ca
 
 // Public surface of the core updater client (F8-04b SPA pre-slice).
-// UNWIRED: no running code imports this until the F8-04b flip replaces the
-// /api/v1/update/* calls in services/api.ts and SettingsGeneral.tsx.
+// Settings' update panel (components/settings/AutoUpdateSection.tsx) uses it since
+// the F8-04b flip deleted HEAD's legacy update routes.
 
 export {
   DEFAULT_TIMEOUT_MS,

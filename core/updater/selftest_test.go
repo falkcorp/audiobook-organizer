@@ -159,19 +159,13 @@ func TestApply_OnlyPathIsManualTask(t *testing.T) {
 		}
 	}
 	only("Apply", "taskApply")
-	only("install", "Apply", "Install")
+	only("install", "Apply")
 	only("swap", "install")
 	only("Rollback", "taskRollback")
 	only("writeExecutable", "download")
 	only("download", "install", "FetchRelease")
-	// Install is the R0 gin path's entry (deprecated, deleted with that path by
-	// F8-04): nothing in this package may call it, so the task path stays the
-	// only way in from here.
-	if got := callers["Install"]; len(got) != 0 {
-		t.Errorf("Install is called from %v inside the package", got)
-	}
 	// A check, scheduled or not, never reaches the pipeline.
-	for _, banned := range []string{"Apply", "Install", "install", "download", "swap", "FetchRelease", "Rollback"} {
+	for _, banned := range []string{"Apply", "install", "download", "swap", "FetchRelease", "Rollback"} {
 		for _, c := range callers[banned] {
 			if c == "runCheck" || c == "check" || c == "taskCheck" || c == "announce" {
 				t.Errorf("%s calls %s: a check must never install", c, banned)
