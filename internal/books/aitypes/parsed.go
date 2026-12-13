@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
@@ -231,17 +230,21 @@ func decodeParsedMetadataLeniently(raw []byte) (*ParsedMetadata, error) {
 // logged at Info so a model regression is visible in the normal log; an
 // accepted numeric string at Debug. Only the field's own raw value is
 // logged, never the whole reply.
+// parsedLog is the AI parse reply log (internal/logger, the log-injection
+// barrier; the raw values are sanitized as well).
+var parsedLog = logger.New("ai-parse")
+
 func logNumericCoercions(source string, m *ParsedMetadata) {
 	if m == nil || m.numericCoercions == nil {
 		return
 	}
 	for _, c := range *m.numericCoercions {
 		if c.Dropped {
-			slog.Info("AI parse: dropped a non-numeric value for a numeric field; field left empty",
-				"file", sanitizeReplyText(source), "field", c.Field, "raw", sanitizeReplyText(c.Raw))
+			parsedLog.Info("AI parse: dropped a non-numeric value for a numeric field; field left empty: file=%q field=%s raw=%q",
+				sanitizeReplyText(source), c.Field, sanitizeReplyText(c.Raw))
 		} else {
-			slog.Debug("AI parse: accepted a numeric field sent as a string or non-integer literal",
-				"file", sanitizeReplyText(source), "field", c.Field, "raw", sanitizeReplyText(c.Raw))
+			parsedLog.Debug("AI parse: accepted a numeric field sent as a string or non-integer literal: file=%q field=%s raw=%q",
+				sanitizeReplyText(source), c.Field, sanitizeReplyText(c.Raw))
 		}
 	}
 	m.numericCoercions = nil
