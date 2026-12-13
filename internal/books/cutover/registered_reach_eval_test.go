@@ -1670,7 +1670,7 @@ var registeredCanaryNarrowing = map[string][2]int{
 
 const (
 	registeredR0Routes     = 574
-	registeredProbed       = 462 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until F6-03 deleted GET /api/events, 470 until the backup flip deleted the 4 gin backup routes, 466 until the diagnostics flip deleted the export start and download , 464 until the F7-09 flip deleted HEAD's filesystem home and browse (registeredDeletedAtFlip)
+	registeredProbed       = 456 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until F6-03 deleted GET /api/events, 470 until the backup flip deleted the 4 gin backup routes, 466 until the diagnostics flip deleted the export start and download , 464 until the F7-09 flip deleted HEAD's filesystem home and browse, 462 until the F7-09 flip deleted the 6 /api/v1/plugins routes (registeredDeletedAtFlip)
 	registeredDelegated    = 68
 	registeredPrincipals   = 36 // the recorded abk_ keys, sessions and the anonymous caller
 	registeredCoreKeys     = 18 // core-native mck_ twins, held to their imported twin's recording
