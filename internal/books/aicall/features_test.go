@@ -15,8 +15,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/coretest"
 	"github.com/falkcorp/mediacore/integrations/ai"

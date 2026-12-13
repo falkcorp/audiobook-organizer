@@ -57,8 +57,6 @@ func NewSlots() *Slots {
 
 var defaultSlots = NewSlots()
 
-
-
 // EffectiveConcurrency maps a configured per-endpoint concurrency to the slot
 // count actually enforced: values < 1 mean 1.
 func EffectiveConcurrency(n int) int {

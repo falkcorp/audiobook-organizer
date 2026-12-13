@@ -4,13 +4,14 @@
 package aicaps_test
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"context"
 	"errors"
 	"iter"
 	"maps"
 	"slices"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
