@@ -10,8 +10,7 @@ import * as perm from '../../hooks/useLibraryPermission';
 vi.mock('../../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/api')>()),
   getProviderThrottles: vi.fn(),
-  startThrottleReset: vi.fn(),
-  pollOperationV2: vi.fn(),
+  releaseProviderHold: vi.fn(),
 }));
 
 const holds: api.ProviderThrottle[] = [
@@ -34,12 +33,7 @@ describe('ThrottlePanel', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.mocked(api.getProviderThrottles).mockReset().mockResolvedValue(holds);
-    vi.mocked(api.startThrottleReset).mockReset().mockResolvedValue({ operation_id: 'op-1' });
-    vi.mocked(api.pollOperationV2)
-      .mockReset()
-      .mockResolvedValue({ id: 'op-1', status: 'completed' } as Awaited<
-        ReturnType<typeof api.pollOperationV2>
-      >);
+    vi.mocked(api.releaseProviderHold).mockReset().mockResolvedValue(undefined);
   });
 
   it('renders each hold with its reason, detail and time left', async () => {
@@ -58,26 +52,30 @@ describe('ThrottlePanel', () => {
     expect(screen.getByRole('button', { name: 'Reset all' })).toBeDisabled();
   });
 
-  it('Reset now starts the op for that provider for that provider, then refetches', async () => {
+  it("Reset now releases that provider's hold, then refetches", async () => {
     render(<ThrottlePanel />);
     const row = await screen.findByTestId('throttle-audible');
     fireEvent.click(row.querySelector('button') as HTMLButtonElement);
-    await waitFor(() => expect(api.startThrottleReset).toHaveBeenCalledWith('audible'));
+    await waitFor(() => expect(api.releaseProviderHold).toHaveBeenCalledWith('audible'));
+    expect(api.releaseProviderHold).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(api.getProviderThrottles).toHaveBeenCalledTimes(2));
   });
 
-  it('Reset all starts the op with no provider', async () => {
+  it('Reset all releases every listed hold', async () => {
     render(<ThrottlePanel />);
     await screen.findByTestId('throttle-audible');
     fireEvent.click(screen.getByRole('button', { name: 'Reset all' }));
-    await waitFor(() => expect(api.startThrottleReset).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.startThrottleReset).mock.calls[0][0]).toBeUndefined();
+    await waitFor(() => expect(api.releaseProviderHold).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.releaseProviderHold).mock.calls.map((c) => c[0])).toEqual([
+      'audible',
+      'google-books',
+    ]);
   });
 
-  it('disables every reset button while the op is running', async () => {
-    let finish: (v: Awaited<ReturnType<typeof api.pollOperationV2>>) => void = () => {};
-    vi.mocked(api.pollOperationV2).mockReturnValue(
-      new Promise((resolve) => {
+  it('disables every reset button while a release is in flight', async () => {
+    let finish: () => void = () => {};
+    vi.mocked(api.releaseProviderHold).mockReturnValue(
+      new Promise<void>((resolve) => {
         finish = resolve;
       })
     );
@@ -87,29 +85,20 @@ describe('ThrottlePanel', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Resetting…' })).toBeDisabled());
     expect(screen.getByRole('button', { name: 'Reset all' })).toBeDisabled();
     expect(within(screen.getByTestId('throttle-google-books')).getByRole('button')).toBeDisabled();
-    finish({ id: 'op-1', status: 'completed' } as Awaited<ReturnType<typeof api.pollOperationV2>>);
+    finish();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Reset all' })).toBeEnabled());
   });
 
-  it('shows the error when the op fails to start', async () => {
-    vi.mocked(api.startThrottleReset).mockRejectedValue(new Error('provider has no active hold'));
+  it('shows the error when a release is refused, and keeps going', async () => {
+    vi.mocked(api.releaseProviderHold)
+      .mockRejectedValueOnce(new Error('hold_changed'))
+      .mockResolvedValueOnce(undefined);
     render(<ThrottlePanel />);
     await screen.findByTestId('throttle-audible');
     fireEvent.click(screen.getByRole('button', { name: 'Reset all' }));
-    expect(await screen.findByText('provider has no active hold')).toBeInTheDocument();
+    expect(await screen.findByText('audible: hold_changed')).toBeInTheDocument();
+    expect(api.releaseProviderHold).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('button', { name: 'Reset all' })).toBeEnabled();
-  });
-
-  it('shows the op error when the run ends failed', async () => {
-    vi.mocked(api.pollOperationV2).mockResolvedValue({
-      id: 'op-1',
-      status: 'failed',
-      error_message: 'store unavailable',
-    } as Awaited<ReturnType<typeof api.pollOperationV2>>);
-    render(<ThrottlePanel />);
-    await screen.findByTestId('throttle-audible');
-    fireEvent.click(screen.getByRole('button', { name: 'Reset all' }));
-    expect(await screen.findByText('store unavailable')).toBeInTheDocument();
   });
 
   it('shows the load error', async () => {
@@ -118,7 +107,7 @@ describe('ThrottlePanel', () => {
     expect(await screen.findByText('boom')).toBeInTheDocument();
   });
 
-  it('disables reset buttons for a caller without scan.trigger', async () => {
+  it('disables reset buttons for a caller without settings.manage', async () => {
     vi.spyOn(perm, 'useHasPermission').mockReturnValue(false);
     render(<ThrottlePanel />);
     const row = await screen.findByTestId('throttle-audible');
