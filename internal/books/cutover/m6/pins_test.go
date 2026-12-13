@@ -97,7 +97,7 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 		t.Errorf("fallback: M6 has %+v, providerhttp has %+v", fallbackLimits, fb)
 	}
 
-	// A tier scales RPS and burst the way config's Multiplier says, for every
+	// A tier scales RPS and burst the way HEAD's Multiplier said (headTierMultiplier), for every
 	// tier and for an unknown one (which scales nothing).
 	for _, tier := range []config.RateLimitTier{config.RateLimitTierLow, config.RateLimitTierMedium, config.RateLimitTierHigh, "turbo", ""} {
 		src := headMetadataSource{}
@@ -110,7 +110,7 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 			}
 			continue
 		}
-		if want := base.RPS * tier.Multiplier(); l == nil || l.RPS != want {
+		if want := base.RPS * headTierMultiplier(tier); l == nil || l.RPS != want {
 			t.Errorf("tier %q: RPS %v, want %v", tier, l, want)
 		}
 	}
@@ -125,7 +125,7 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 			l := metadataLimits(id, src)
 			want := base.Burst
 			if tier != config.RateLimitTierMedium {
-				if scaled := int(math.Round(float64(base.Burst) * tier.Multiplier())); scaled >= 1 {
+				if scaled := int(math.Round(float64(base.Burst) * headTierMultiplier(tier))); scaled >= 1 {
 					want = scaled
 				}
 			}
@@ -717,5 +717,19 @@ func TestOpenAIRename_NoSecretCanSitUnderARenamedSpelling(t *testing.T) {
 	}
 	if renamed != 1<<len(word)-1 {
 		t.Errorf("%d renamed spellings, want %d", renamed, 1<<len(word)-1)
+	}
+}
+
+// headTierMultiplier is HEAD's config.RateLimitTier.Multiplier, frozen here
+// when the F7-09 flip deleted it with HEAD's throttle registry: low 0.5, high
+// 2.0, medium and any unknown or empty tier 1.0.
+func headTierMultiplier(t config.RateLimitTier) float64 {
+	switch t {
+	case config.RateLimitTierLow:
+		return 0.5
+	case config.RateLimitTierHigh:
+		return 2.0
+	default:
+		return 1.0
 	}
 }

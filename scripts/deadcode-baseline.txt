@@ -159,16 +159,11 @@ internal/maintenance.ProgressAdapter.SeedProgress
 internal/maintenance.ProgressAdapter.SetTotal
 internal/maintenance/jobs.kindsRoot
 internal/metadata.BookFileHashOptions
-internal/metadata.NewAudibleClientWithBaseURL
-internal/metadata.NewGoogleBooksClientWithBaseURL
 internal/metadata.ReadTagValues
 internal/metadata.SetMetadataExtractor
 internal/metadata.WriteMetadataToFile
 internal/metadata.WriteTagProperties
 internal/metadata.samePropertyValue
-internal/metadata/dailyquota.DailyBudget.SetClock
-internal/metadata/providerhttp.HasOverride
-internal/metadata/providerhttp.KnownProviders
 internal/metafetch.BestTitleMatch
 internal/metafetch.BestTitleMatchWithContext
 internal/metafetch.NewOpenLibraryServiceWithStore
