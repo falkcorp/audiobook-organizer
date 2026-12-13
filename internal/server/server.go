@@ -1393,18 +1393,9 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		}
 	}
 
-	// Start embedding backfill if dedup engine is ready. Tracked via
-	// bgWG so Shutdown() can wait for it to finish before the database
-	// closes — without this, a backfill still iterating Pebble when the
-	// server stops will leave iterators open and panic inside Pebble's
-	// FileCache.Unref during Close(). Could move into a Starter on
-	// dedup.Engine; deferred for now because the goroutine wants the
-	// server's bgWG for Shutdown coordination.
-	if server.dedupEngine != nil {
-		server.bgWG.Go("embedding-backfill", func() {
-			server.runEmbeddingBackfill()
-		})
-	}
+	// The embedding backfill starts after the listener (afterListen,
+	// startEmbeddingBackfill), not here: it writes its marker, and the
+	// constructor commits no write (05-storage §5S.4 step 12).
 
 	// The file I/O pool is a Server field. (Hub A, the SSE event hub, and the
 	// books.changed coalescer that fed it are gone: books publishes
