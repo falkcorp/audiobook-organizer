@@ -138,8 +138,6 @@ var headOrderWithDatabase = []string{
 	"quarantine",
 	"scan",
 	"system",
-	"updater",
-	"updatescheduler",
 	"work",
 }
 
@@ -179,15 +177,15 @@ var headOrderWithoutDatabase = []string{
 	"quarantine",
 	"scan",
 	"system",
-	"updater",
-	"updatescheduler",
 	"work",
 }
 
 // TestServiceDefs_BuildsHEADSet pins what the production container builds:
 // serviceDefs(true) resolves to HEAD's 45 names in HEAD's order and
-// serviceDefs(false) to HEAD's 41, each less configupdate, filesystem and importpath (42 and 38), with no def listed twice. The container is
-// made the way NewServer makes it, with the same seven overrides, so the names
+// serviceDefs(false) to HEAD's 41, each less configupdate, filesystem and importpath, and
+// less the updater and updatescheduler overrides F8-04b deleted with HEAD's gin
+// update routes (40 and 36), with no def listed twice. The container is
+// made the way NewServer makes it, with the same overrides, so the names
 // include them.
 func TestServiceDefs_BuildsHEADSet(t *testing.T) {
 	for _, tc := range []struct {
@@ -219,8 +217,6 @@ func TestServiceDefs_BuildsHEADSet(t *testing.T) {
 				Override("appversion", "test").
 				Override(serviceregistry.KeyOpHub, struct{}{}).
 				Override("opregistry", struct{}{}).
-				Override(serviceregistry.KeyUpdater, struct{}{}).
-				Override("updatescheduler", struct{}{}).
 				// NewServer overrides books' AI layer (WithAI); nil is a
 				// server without one.
 				Override(keyAILayer, (*aicall.Layer)(nil)).

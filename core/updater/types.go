@@ -15,7 +15,6 @@ import (
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/integrations/notify"
-	"github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -152,8 +151,18 @@ type Status struct {
 
 // Deps are core services, injected by the kernel (05-updater §5U.3).
 type Deps struct {
-	HTTP        *providerhttp.Client // instance-scoped outbound client
-	Restarter   Restarter            // kernel: Lifecycle.RequestRestart, graceful shutdown then restart
+	// HTTP is the updater's own outbound client (05-updater §5U.13 item 7,
+	// owner ruling 2026-12-13: an updater-specific policy, not the shared
+	// default). The kernel builds it on core's guarded egress
+	// (providerhttp.NewClient: the private-address guard, the scheme and
+	// redirect checks) with no whole-request timeout: a download is bounded
+	// by DownloadIdleTimeout, DownloadMaxDuration and the size cap instead.
+	// It is not an integrations Registry client: no integrations.Ref names the
+	// updater, and the Registry's integrations switch, holds and default 32
+	// MiB / 30 s limits must not stand between the server and its own update.
+	// nil: the source's own client.
+	HTTP        *http.Client
+	Restarter   Restarter // kernel: Lifecycle.RequestRestart, graceful shutdown then restart
 	Health      *health.Registry
 	Events      *events.Bus
 	Notify      *notify.Service  // stages core.update.found.v1 notifications (outbox-backed)

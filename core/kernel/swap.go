@@ -91,6 +91,11 @@ func (k *Kernel) storageOwners() []storage.OwnerSpec {
 	}
 	// The integrations switch's owners and the index owner (F7-09).
 	owners = append(owners, k.integrationsStorageOwners()...)
+	// core/updater's c/updater/ (F8-04b), for an app that declared the
+	// identity boot and ships an updater (updaterOwned).
+	if k.updaterOwned() {
+		owners = append(owners, updaterOwnerSpec())
+	}
 	for _, e := range k.entries {
 		if DeclaresStorage(e.man) {
 			owners = append(owners, storage.OwnerSpec{Owner: storage.Owner(e.man.ID), Spec: e.man.Storage, Enabled: e.enabled})

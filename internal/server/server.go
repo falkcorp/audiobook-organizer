@@ -84,7 +84,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
-	"github.com/falkcorp/audiobook-organizer/internal/updater"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	"github.com/falkcorp/audiobook-organizer/internal/work"
 	"github.com/quic-go/quic-go/http3"
@@ -235,12 +234,10 @@ type Server struct {
 	facetsCache    *cache.Cache[gin.H]
 	// facetsFlight shares one library-wide facets build between the startup
 	// warmer and concurrent handler misses (buildFacetsResponse).
-	facetsFlight    flight.Group[gin.H]
-	authorsCache    *cache.Cache[*audiobookspkg.AuthorWithCountListResponse]
-	seriesCache     *cache.Cache[*audiobookspkg.SeriesWithCountsResponse]
-	itunesSvc       *itunesservice.Service
-	updater         *updater.Updater
-	updateScheduler *updater.Scheduler
+	facetsFlight flight.Group[gin.H]
+	authorsCache *cache.Cache[*audiobookspkg.AuthorWithCountListResponse]
+	seriesCache  *cache.Cache[*audiobookspkg.SeriesWithCountsResponse]
+	itunesSvc    *itunesservice.Service
 	// scheduler is assigned by afterListen, on its own goroutine, after the
 	// routes were wired, and read per request by the lazy providers (wire_*.go)
 	// and by the maintenance-window op: an atomic pointer, not a plain field,
@@ -1099,7 +1096,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		facetsCache:  cache.NewWithLimit[gin.H]("facets", 24*time.Hour, 100),
 		authorsCache: cache.NewWithLimit[*audiobookspkg.AuthorWithCountListResponse]("authors", 24*time.Hour, 1),
 		seriesCache:  cache.NewWithLimit[*audiobookspkg.SeriesWithCountsResponse]("series", 24*time.Hour, 1),
-		// olService, updater, updateScheduler are container-built;
+		// olService is container-built;
 		// wireServerFromContainer populates the fields.
 		diagnosticsService: diagnostics.NewService(store, nil, config.AppConfig.ITunes.LibraryReadPath),
 		changelogService:   activity.NewChangelogService(store),
@@ -1176,10 +1173,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	if err != nil {
 		return fail(fmt.Errorf("NewServer: ops registry: %w", err))
 	}
-	// The state directory is the one the kernel was given (books.Options
-	// checked core's against EnsureSecureStateDir's): the updater reads the
-	// swap slot under it and refuses an apply while a swap is staged.
-	appUpdater := updater.NewService(appVersion, updater.WithStateDir(config.SecureStateDir()))
 	// The activity defs (`activity` + `activitystore`) are in the list only
 	// when DatabasePath is set: the activitystore Build errors on an empty one.
 	regContainer := serviceregistry.NewContainerFrom(serviceDefs(config.AppConfig.DatabasePath != "")...).
@@ -1188,10 +1181,8 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		Override("appversion", appVersion).
 		Override(serviceregistry.KeyOpHub, opHub).
 		Override("opregistry", opRegistry).
-		Override(serviceregistry.KeyUpdater, appUpdater).
 		Override(keyAILayer, so.ai.Layer).
 		Override(serviceregistry.KeyBookEvents, server.bookEvents).
-		Override("updatescheduler", updater.NewSchedulerService(appUpdater)).
 		WithStepExtender(so.extend)
 	if activityStoreOverrideForTest != nil {
 		regContainer.Override(serviceregistry.KeyActivityStore, activityStoreOverrideForTest)
@@ -1286,10 +1277,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// "itunes"). Its plugin registers no HEAD operation since the tasks flip
 	// (F5-18 step 4b): the plugin's kind is books'. No inline wiring is needed
 	// here.
-
-	// updater + updateScheduler are container-built and started by
-	// Container.Start() during Server.Start (SERVER-LIFECYCLE-FLIP).
-	// No inline Start() needed.
 
 	// OL dump store + ISBN enrichment wiring moved into metafetch.Service
 	// PostInit (internal/metafetch/lifecycle.go). The container drives

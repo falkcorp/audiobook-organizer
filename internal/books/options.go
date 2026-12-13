@@ -22,7 +22,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	system "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
-	"github.com/falkcorp/audiobook-organizer/internal/updater"
 	"github.com/falkcorp/mediacore/app"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/httpapi"
@@ -191,6 +190,14 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 			return app.Options{}, err
 		}
 	}
+	// Core's updater (F8-04b): this app's release source and the asset name
+	// its releases publish (CoreOptions). The kernel registers the three
+	// core.updater.* kinds, the core.updater health component and the
+	// /api/core/v1/updater routes over it only on a boot with the identity
+	// flip and the tasks switch both on (kernel.updaterDeclared); HEAD's gin
+	// update routes and their scheduler are gone.
+	coreOpts := CoreOptions()
+	ao.Updater = &coreOpts
 	// The integrations switch (integrations_flip.go): the store's directory and
 	// the state directory are the app's own, skipped by the library walkers.
 	if integrationsFlipOn() {
@@ -285,7 +292,7 @@ func OfflineOptions(boot BootInputs, readOnly bool) (app.Options, error) {
 	// the CLI's own prints) get the store the layers named, as HEAD's
 	// InitConfig gave them the database_path it resolved.
 	config.Mutate(func(c *config.Config) { c.DatabasePath, c.DatabaseType = dbPath, "pebble" })
-	coreOpts := updater.CoreOptions()
+	coreOpts := CoreOptions()
 	o := bootOptions(boot)
 	ao := app.Options{
 		RetiredConfigNames: o.RetiredConfigNames,

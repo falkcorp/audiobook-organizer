@@ -248,7 +248,6 @@ var layerOf = map[string]int{
 	"internal/transcribe":               3, // computed: max of imports=3, floored at 3
 	"internal/undo":                     3, // table: domain
 	"internal/usermerge":                3, // table: domain
-	"internal/updater":                  3, // computed: max of imports=1, floored at 3
 	"internal/versionprimary":           3, // table: domain
 	"internal/versionprimary/vptest":    3, // computed: max of imports=2, floored at 3
 	"internal/versions":                 3, // table: domain

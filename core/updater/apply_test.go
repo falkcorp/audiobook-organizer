@@ -14,6 +14,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -269,24 +270,6 @@ func TestApply_SelfTestFailsKeepsOldBinary(t *testing.T) {
 	}
 }
 
-// TestApply_LegacySkipSelfTest: the gin path keeps R0's behaviour until F8-04
-// deletes it, so a release from before --version-json still applies there.
-func TestApply_LegacySkipSelfTest(t *testing.T) {
-	src := newFakeSource()
-	src.add("v0.224.0", []byte("a binary that predates --version-json"), true)
-	r := newRig(t, "v0.223.0", src, withLegacySelfTestOff())
-	if _, err := r.u.Check(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := r.u.Apply(r.rc(KindApply), ""); err != nil {
-		t.Fatalf("the legacy path refused a pre-self-test release: %v", err)
-	}
-	if got := readFile(t, r.exe); got != "a binary that predates --version-json" {
-		t.Errorf("<exe> = %q, want the downloaded bytes", got)
-	}
-}
-
 func TestApply_BinaryDirNotWritableRefusedAndDegraded(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes anywhere")
@@ -318,6 +301,57 @@ func TestApply_BinaryDirNotWritableRefusedAndDegraded(t *testing.T) {
 	if res := r.u.Probe(t.Context()); res.Reason != "binary_not_writable" {
 		t.Errorf("probe reason = %q, want binary_not_writable", res.Reason)
 	}
+}
+
+// TestCheckWritable_NotWritableLeavesNothing: the routes' precondition on a
+// directory the process cannot write (a root-owned /usr/local/bin under a
+// service user) returns ErrBinaryNotWritable, marks the status and the probe
+// Degraded binary_not_writable, and leaves the directory exactly as it was:
+// no probe file, no <exe>.new, no <exe>.prev, the binary untouched. On a
+// writable directory it passes and leaves nothing either.
+func TestCheckWritable_NotWritableLeavesNothing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	r := applyRig(t)
+	dir := filepath.Dir(r.exe)
+	before := dirNames(t, dir)
+	if err := r.u.CheckWritable(); err != nil {
+		t.Fatalf("a writable directory: %v", err)
+	}
+	if got := dirNames(t, dir); !slices.Equal(got, before) {
+		t.Errorf("the probe left %v, want %v", got, before)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := r.u.CheckWritable(); !errors.Is(err, ErrBinaryNotWritable) {
+		t.Fatalf("CheckWritable = %v, want ErrBinaryNotWritable", err)
+	}
+	if got := r.u.Status().DisabledReason; got != "binary_not_writable" {
+		t.Errorf("DisabledReason = %q, want binary_not_writable", got)
+	}
+	if res := r.u.Probe(t.Context()); res.Reason != "binary_not_writable" {
+		t.Errorf("probe reason = %q, want binary_not_writable", res.Reason)
+	}
+	if got := dirNames(t, dir); !slices.Equal(got, before) {
+		t.Errorf("the directory holds %v after a refusal, want %v", got, before)
+	}
+	r.assertUntouched()
+}
+
+func dirNames(t *testing.T, dir string) []string {
+	t.Helper()
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]string, 0, len(es))
+	for _, e := range es {
+		out = append(out, e.Name())
+	}
+	return out
 }
 
 func TestApply_Refusals(t *testing.T) {
@@ -469,10 +503,10 @@ func TestApply_SwapStagedDuringDownloadRefuses(t *testing.T) {
 // TestApply_CancelledBeforeSwapKeepsOldBinary: a cancel that lands after the
 // download and before the first rename stops the apply and leaves nothing.
 func TestApply_CancelledBeforeSwapKeepsOldBinary(t *testing.T) {
-	// The legacy path skips the self-test, so the cancel is first seen by the
-	// check just before the rename (the self-test has its own: a cancelled
-	// probe is a failed probe).
-	r := applyRig(t, withLegacySelfTestOff())
+	// With the self-test off the cancel is first seen by the check just
+	// before the rename (the self-test has its own: a cancelled probe is a
+	// failed probe).
+	r := applyRig(t, withSelfTestOff())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r.u.source = stagingSource{Source: r.u.source, onOpen: cancel}
@@ -482,36 +516,4 @@ func TestApply_CancelledBeforeSwapKeepsOldBinary(t *testing.T) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 	r.assertUntouched()
-}
-
-// TestInstall_LegacyEntryHasNoRestart: the gin path's entry runs the same
-// pipeline and leaves the restart to its caller; it needs no Restarter.
-func TestInstall_LegacyEntryHasNoRestart(t *testing.T) {
-	r := applyRig(t, withLegacySelfTestOff())
-	r.u.d.Restarter = nil
-
-	if err := r.u.Install(t.Context(), "v0.224.0"); err != nil {
-		t.Fatal(err)
-	}
-	if got := readFile(t, r.exe); got != string(fakeBinary(testApp, "v0.224.0")) {
-		t.Errorf("<exe> = %q, want the new release", got)
-	}
-	if got := readFile(t, r.exe+".prev"); got != oldBinary {
-		t.Errorf("<exe>.prev = %q, want the previous binary", got)
-	}
-	if got := r.rst.calls(); len(got) != 0 {
-		t.Errorf("Install restarted: %v", got)
-	}
-
-	// The same refusals as Apply.
-	r2 := applyRig(t, withLegacySelfTestOff(), withMode(ModeOff))
-	if err := r2.u.Install(t.Context(), "v0.224.0"); !errors.Is(err, ErrDisabled) {
-		t.Errorf("an off updater installed: %v", err)
-	}
-	r3 := applyRig(t, withLegacySelfTestOff())
-	writeIntent(t, restorejournal.PendingPath(r3.state), "reset")
-	if err := r3.u.Install(t.Context(), ""); !errors.Is(err, restorejournal.ErrSwapPending) {
-		t.Errorf("Install under a staged swap = %v, want ErrSwapPending", err)
-	}
-	r3.assertUntouched()
 }

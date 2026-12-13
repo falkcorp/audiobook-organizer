@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/falkcorp/mediacore/events"
@@ -76,8 +77,8 @@ func newKernelEvents(p *metrics.Provider, l *slog.Logger, queueSize int, closeDr
 // the three core.task.* specs are tasks' (F6-03 E6a), published by the
 // executor (taskEvents, F5-18); the rest do not exist yet. Nothing declares any of them until F4-08 wires declareCore.
 func coreTopics() []events.TopicSpec {
-	return append([]events.TopicSpec{health.StatusTopicSpec(), tasks.RunChangedTopicSpec(), tasks.LogAppendedTopicSpec(), tasks.FinishedTopicSpec()},
-		identityTopicSpecs()...)
+	return slices.Concat([]events.TopicSpec{health.StatusTopicSpec(), tasks.RunChangedTopicSpec(), tasks.LogAppendedTopicSpec(), tasks.FinishedTopicSpec()},
+		identityTopicSpecs(), updaterTopicSpecs())
 }
 
 // declareCore declares core's topics; a refusal is a core problem (Module "").

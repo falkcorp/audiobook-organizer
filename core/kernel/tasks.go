@@ -491,6 +491,12 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 		// /api/core/v1/backups*, whose create starts through this executor
 		// (the backup switch; nothing without it).
 		k.mountBackupRoutes(k.router.CoreGroup(), x)
+		// /api/core/v1/updater*, whose check, apply and rollback start
+		// through this executor (nothing unless registerCoreKinds built the
+		// updater).
+		if err := k.mountUpdaterRoutes(k.router.CoreGroup(), x); err != nil {
+			return err
+		}
 		// The journal is a core kind's store: it exists only under the tasks
 		// flip (registerCoreKinds), as Describe's route list says.
 		if k.tasksFlipOn() {

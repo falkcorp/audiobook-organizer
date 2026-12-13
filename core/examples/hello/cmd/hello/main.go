@@ -22,6 +22,8 @@ import (
 
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/examples/hello"
+	"github.com/falkcorp/mediacore/updater"
+	"github.com/falkcorp/mediacore/updater/github"
 )
 
 // version is the example's release version. No build path links a value
@@ -64,7 +66,15 @@ func options(args []string) app.Options {
 		// Registry, library and index engine, and the integration and
 		// library-browse routes, which its OpenAPI document carries.
 		IntegrationsBoot: true,
-		Args:             args,
+		// hello ships core's updater (F8-04b): the three core.updater.* kinds,
+		// the core.updater component and the /api/core/v1/updater routes,
+		// which its OpenAPI document carries. Its mode defaults to off, so it
+		// makes no network call unless an operator sets core.updater.mode.
+		Updater: &updater.Options{
+			AppID: "hello", BinaryName: "hello", DefaultMode: updater.ModeOff,
+			Source: github.New("gotham-city", "hello"),
+		},
+		Args: args,
 	}
 }
 
