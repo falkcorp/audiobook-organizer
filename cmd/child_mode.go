@@ -15,7 +15,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/server"
 )
 
 // newServer is already defined in root.go as a package-level var pointing
@@ -157,11 +156,6 @@ func RunOperationRunner() {
 			libroot.Install(func() string { return v })
 		}
 	}
-
-	// An op run in this child process counts its Google Books lookups on the
-	// same persisted daily budget as the parent: without the attach it would
-	// count against an in-memory zero and bypass the shared quota.
-	server.AttachGoogleBooksBudgetStore(store)
 
 	srv, err := newServer(store)
 	if err != nil {

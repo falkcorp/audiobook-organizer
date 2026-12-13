@@ -9,8 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log/slog"
-	"math"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -27,8 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/foldernames"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
-	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/time/rate"
 )
@@ -37,8 +34,8 @@ import (
 // concurrently for ONE book when config.MetadataScoring.SourceFanoutWorkers is
 // unset. Kept small on purpose: this multiplies with the per-book pool
 // (BulkFetchWorkers), so 4 books × 4 sources is already 16 provider requests in
-// flight. Each provider enforces its own token bucket in
-// internal/metadata/providerhttp, so raising this past the source count buys
+// flight. Each instance's gate (core providerhttp) enforces its own token
+// bucket, so raising this past the source count buys
 // nothing — it only makes requests queue behind a limiter instead of a channel.
 const defaultSourceFanout = 4
 
@@ -53,9 +50,6 @@ func sourceFanoutLimit() int {
 	return defaultSourceFanout
 }
 
-// BuildSourceChain returns metadata sources ordered by config priority.
-// Each source is wrapped with a circuit breaker that opens after 5 consecutive
-// failures and retries after 30 seconds.
 // buildSearchContext gathers the richer context fields from a Book
 // that metadata.ContextualSearch implementations can use to do better
 // than plain title+author lookups. Empty fields are left empty so
@@ -88,34 +82,14 @@ func (mfs *Service) buildSearchContext(book *database.Book, searchTitle, author,
 	return ctx
 }
 
-// BuildSourceChain returns the metadata-source chain, MEMOIZED on the Service so
-// the same *ProtectedSource (and the underlying source clients) are reused across
-// every per-book fetch in a batch. This is what makes the Hardcover 60-rpm limiter
-// and the per-source circuit breakers accumulate across a batch instead of being
-// recreated fresh on each book (which let a thundering herd through and prevented
-// the breaker from ever tripping for a down source).
-//
-// The memo is keyed on a fingerprint of the metadata-source config, so a runtime
-// settings change (enabling/disabling a source, editing a token/priority) rebuilds
-// the chain; an unchanged config returns the identical chain instances. The
-// returned slice must be treated as read-only (callers append to NEW slices, never
-// mutate in place) — the underlying clients are shared and concurrency-safe.
+// BuildSourceChain returns the enabled metadata instances by priority, then
+// instance ID (the books metadata adapters, F7-09). Each source leases its
+// instance per call, so a reordered, disabled or re-keyed instance takes effect
+// on the next request, and every request goes through the instance's gate
+// (token bucket, retries, holds, breaker, daily quota). The slice is the
+// caller's.
 func (mfs *Service) BuildSourceChain() []metadata.MetadataSource {
-	// A per-run service (ForRunStore) uses its process service's chain, so the
-	// Hardcover limiter and the circuit breakers stay process-wide.
-	if mfs.chainFrom != nil {
-		return mfs.chainFrom.BuildSourceChain()
-	}
-	fp := sourceChainFingerprint()
-	mfs.chainMu.Lock()
-	defer mfs.chainMu.Unlock()
-	if mfs.cachedChain != nil && mfs.cachedChainFP == fp {
-		return mfs.cachedChain
-	}
-	chain := buildSourceChainFromConfig(mfs.liveOLStore)
-	mfs.cachedChain = chain
-	mfs.cachedChainFP = fp
-	return chain
+	return metadata.Installed().Chain()
 }
 
 // waitForLimiter acquires one token from limiter, blocking until a token is
@@ -127,59 +101,6 @@ func waitForLimiter(ctx context.Context, limiter *rate.Limiter) error {
 		return nil
 	}
 	return limiter.Wait(ctx)
-}
-
-// sourceChainFingerprint is a deterministic digest of the config that
-// BuildSourceChain reads, so the memoized chain is rebuilt exactly when that
-// config changes. encoding/json sorts map keys (the per-source Credentials map),
-// so the marshaled form is stable for equal configs.
-func sourceChainFingerprint() string {
-	payload := struct {
-		Sources   []config.MetadataSource
-		Hardcover string
-		Google    string
-	}{
-		Sources:   metadata.Sources(),
-		Hardcover: config.AppConfig.HardcoverAPIToken,
-		Google:    config.AppConfig.GoogleBooksAPIKey,
-	}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		// Marshal of plain config structs shouldn't fail; on the off chance it
-		// does, return a unique-ish value so we rebuild rather than serve stale.
-		return fmt.Sprintf("fp-error-%d", time.Now().UnixNano())
-	}
-	return string(b)
-}
-
-// applyProviderLimits resolves one provider's configured request budget and
-// installs it, so the client built moments later picks it up.
-//
-// Resolution order, most specific first: an explicit advanced value for a
-// field, else the tier-scaled built-in for that field, else the built-in. The
-// tier is a MULTIPLIER over the provider's own built-in figure rather than an
-// absolute rate, because the built-ins differ for real reasons -- Hardcover
-// documents 60 requests/minute, Audible is an unofficial surface -- and one
-// absolute number would be reckless for one provider and needlessly slow for
-// another.
-func applyProviderLimits(src config.MetadataSource) {
-	// The config id IS the budget key -- providerhttp stores budgets under the
-	// same ids config uses, so nothing is translated here. An unrecognised but
-	// non-empty id still gets a budget (providerhttp falls back to a
-	// deliberately conservative default), which is the safe direction for a
-	// source we do not ship.
-	key := strings.TrimSpace(src.ID)
-	if key == "" {
-		slog.Warn("metadata source has no id; cannot apply a rate-limit budget")
-		return
-	}
-	eff := effectiveProviderLimits(src)
-	providerhttp.SetLimits(key, eff)
-	// Drop the cached client/limiter so the next Client() rebuilds on the new
-	// budget. Without this the setting is stored and never takes effect.
-	providerhttp.ResetProvider(key)
-	slog.Debug("applied provider rate limit", "provider", key, "tier", src.RateLimit.Tier,
-		"rps", eff.RPS, "burst", eff.Burst, "timeout", eff.Timeout)
 }
 
 // SourcesBudget is the effective request budget (effectiveProviderLimits) of
@@ -210,145 +131,39 @@ type SourcesBudget struct {
 }
 
 // EnabledSourcesBudget returns the SourcesBudget of every enabled metadata
-// source. A batch op sizes its own gate and worker pool from it, so the op
+// instance (its effective limits: the adapter's merged with the instance's
+// own). A batch op sizes its own gate and worker pool from it, so the op
 // never throttles below what the providers themselves permit and never
 // queues more callers on one provider than its timeout lets drain. It has no
 // side effects.
 func EnabledSourcesBudget() SourcesBudget {
 	var b SourcesBudget
-	for _, src := range metadata.Sources() {
-		if !src.Enabled || strings.TrimSpace(src.ID) == "" {
+	for _, l := range metadata.Installed().Limits() {
+		id := strings.TrimSpace(l.ID)
+		if id == "" {
 			continue
 		}
-		eff := effectiveProviderLimits(src)
-		b.RPS += eff.RPS
-		b.Burst += eff.Burst
-		calls := MaxSearchCallsPerBook(strings.TrimSpace(src.ID))
+		b.RPS += l.RPS
+		b.Burst += l.Burst
+		calls := MaxSearchCallsPerBook(id)
 		b.CallsPerBook = max(b.CallsPerBook, calls)
-		if bps := eff.RPS / float64(calls); b.BindingID == "" || bps < b.BooksPerSec {
-			b.BindingID, b.BooksPerSec = strings.TrimSpace(src.ID), bps
+		if bps := l.RPS / float64(calls); b.BindingID == "" || bps < b.BooksPerSec {
+			b.BindingID, b.BooksPerSec = id, bps
 		}
-		timeout := eff.Timeout
+		timeout := l.Timeout
 		if timeout <= 0 {
-			timeout = providerhttp.BuiltinLimitsFor("").Timeout
+			timeout = defaultSourceTimeout
 		}
-		if b.SlowestID == "" || eff.RPS*timeout.Seconds() < b.SlowestRPS*b.SlowestTimeout.Seconds() {
-			b.SlowestID, b.SlowestRPS, b.SlowestTimeout = strings.TrimSpace(src.ID), eff.RPS, timeout
+		if b.SlowestID == "" || l.RPS*timeout.Seconds() < b.SlowestRPS*b.SlowestTimeout.Seconds() {
+			b.SlowestID, b.SlowestRPS, b.SlowestTimeout = id, l.RPS, timeout
 		}
 	}
 	return b
 }
 
-// effectiveProviderLimits is applyProviderLimits' resolution without
-// installing anything.
-func effectiveProviderLimits(src config.MetadataSource) providerhttp.Limits {
-	key := strings.TrimSpace(src.ID)
-	base := providerhttp.BuiltinLimitsFor(key)
-	rl := src.RateLimit
-	mult := rl.Tier.Multiplier()
-
-	eff := providerhttp.Limits{
-		RPS:        base.RPS * mult,
-		Burst:      base.Burst,
-		MaxRetries: base.MaxRetries,
-		Timeout:    base.Timeout,
-		// The attempt bound is a property of the provider, not of the budget
-		// the user tunes; an override of the budget keeps it.
-		AttemptTimeout: base.AttemptTimeout,
-	}
-	// Scale burst with the tier too. Raising RPS while leaving Burst at 1 is
-	// close to a no-op for the bursty, one-request-per-book traffic a bulk
-	// fetch generates.
-	if mult != 1.0 {
-		if scaled := int(math.Round(float64(base.Burst) * mult)); scaled >= 1 {
-			eff.Burst = scaled
-		}
-	}
-
-	// Advanced overrides win per field, so entering only an RPS keeps the
-	// tier-derived burst rather than silently resetting it.
-	if rl.RPS > 0 {
-		eff.RPS = rl.RPS
-	}
-	if rl.Burst > 0 {
-		eff.Burst = rl.Burst
-	}
-	if rl.MaxRetries > 0 {
-		eff.MaxRetries = rl.MaxRetries
-	}
-	if rl.TimeoutSeconds > 0 {
-		eff.Timeout = time.Duration(rl.TimeoutSeconds) * time.Second
-	}
-	return eff
-}
-
-// buildSourceChainFromConfig constructs a fresh source chain from the current
-// config. Extracted from BuildSourceChain so the memoization wrapper stays small;
-// olStore, the source of the local Open Library store, is passed explicitly
-// (rather than reading mfs) to keep it a pure builder.
-func buildSourceChainFromConfig(olStore func() *openlibrary.OLStore) []metadata.MetadataSource {
-	// Copy and sort by priority
-	sources := metadata.Sources()
-	sort.Slice(sources, func(i, j int) bool {
-		return sources[i].Priority < sources[j].Priority
-	})
-
-	var chain []metadata.MetadataSource
-	for _, src := range sources {
-		if !src.Enabled {
-			continue
-		}
-		// Apply this provider's configured request budget BEFORE its client is
-		// constructed. providerhttp.Client caches per provider and a client
-		// keeps the limiter it was built with, so a budget applied afterwards
-		// would never reach the client actually issuing requests.
-		applyProviderLimits(src)
-		var rawSource metadata.MetadataSource
-		switch src.ID {
-		case "openlibrary":
-			client := metadata.NewOpenLibraryClient()
-			if olStore != nil {
-				client.SetOLStoreSource(olStore)
-			}
-			rawSource = client
-		case "google-books":
-			apiKey := config.AppConfig.GoogleBooksAPIKey
-			if apiKey == "" {
-				if k, ok := src.Credentials["apiKey"]; ok && k != "" {
-					apiKey = k
-				}
-			}
-			rawSource = metadata.NewGoogleBooksClient(apiKey)
-		case "audible":
-			rawSource = metadata.NewAudibleClient()
-		case "audnexus":
-			rawSource = metadata.NewAudnexusClient()
-		case "hardcover":
-			token := config.AppConfig.HardcoverAPIToken
-			if token == "" {
-				// Also check credentials map from metadata source config
-				if apiToken, ok := src.Credentials["api_token"]; ok && apiToken != "" {
-					token = apiToken
-				} else if apiKey, ok := src.Credentials["apiKey"]; ok && apiKey != "" {
-					token = apiKey
-				}
-			}
-			if token != "" {
-				rawSource = metadata.NewHardcoverClient(token)
-			} else {
-				slog.Warn("Hardcover source enabled but no API token configured")
-			}
-		case "wikipedia":
-			rawSource = metadata.NewWikipediaClient()
-		default:
-			slog.Warn("Unknown metadata source", "id", src.ID)
-		}
-		if rawSource != nil {
-			chain = append(chain, metadata.NewChainSource(rawSource))
-		}
-	}
-	return chain
-}
+// defaultSourceTimeout is the request bound assumed for an instance whose
+// limits name none: core providerhttp's fallback (core.providerhttp.fallback).
+const defaultSourceTimeout = 30 * time.Second
 
 // SearchMetadataForBook searches all configured metadata sources and returns
 // scored candidates for manual matching.
@@ -1160,10 +975,10 @@ func (mfs *Service) searchMetadataForBook(
 	// through, so no caller can honour the flag on one path and drop it on
 	// another.
 	if opts.BypassProviderThrottle {
-		ctx = metadata.WithThrottleBypass(ctx)
-		// A person is waiting: the daily quota budgets count this search's
-		// lookups as interactive (SearchOptions.BypassProviderThrottle).
-		ctx = metadata.WithInteractiveQuota(ctx)
+		ctx = cphttp.WithBypassHold(ctx)
+		// A person is waiting: the daily quota counts this search's lookups
+		// as interactive (SearchOptions.BypassProviderThrottle).
+		ctx = cphttp.WithInteractive(ctx)
 	}
 
 	book, err := mfs.db.GetBookByID(id)

@@ -13,8 +13,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 )
 
 // AudibleClient fetches audiobook metadata from Audible's undocumented catalog API.
@@ -22,23 +20,6 @@ import (
 type AudibleClient struct {
 	httpClient *http.Client
 	baseURL    string
-}
-
-// NewAudibleClient creates a new Audible API client.
-func NewAudibleClient() *AudibleClient {
-	baseURL := resolveBaseURL("audible", "https://api.audible.com/1.0")
-	return &AudibleClient{
-		httpClient: providerhttp.Client(SourceIDAudible),
-		baseURL:    strings.TrimRight(baseURL, "/"),
-	}
-}
-
-// NewAudibleClientWithBaseURL creates a client with a custom base URL (for testing).
-func NewAudibleClientWithBaseURL(baseURL string) *AudibleClient {
-	return &AudibleClient{
-		httpClient: providerhttp.Client(SourceIDAudible),
-		baseURL:    strings.TrimRight(baseURL, "/"),
-	}
 }
 
 // Name returns the display name for this metadata source.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"net"
 	"net/url"
 	"strings"
@@ -74,54 +75,8 @@ func TestDetailForError_NilAndPlain(t *testing.T) {
 	}
 }
 
-// Redaction runs before truncation, so a cut can never leave half a secret.
-func TestRegistry_RecordFailureRedactsBeforeTruncating(t *testing.T) {
-	secret := "SECRETVALUE123456"
-	// The secret straddles the 300-byte cut: a truncate-first order would keep
-	// its leading characters.
-	u := "https://books.example.test/" + strings.Repeat("p", 251) + "?q=batman&key=" + secret + "&tail=" + strings.Repeat("z", 100)
-	err := &url.Error{Op: "Get", URL: u, Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}
-
-	r := NewThrottleRegistry()
-	got, ok := r.RecordFailure("google-books", err)
-	if !ok {
-		t.Fatal("transport failure should install a hold")
-	}
-	if strings.Contains(got.Detail, "SECR") || strings.Contains(got.Detail, secret) {
-		t.Fatalf("secret fragment survived in %q", got.Detail)
-	}
-	if !strings.Contains(got.Detail, "?***") {
-		t.Fatalf("expected the redacted query in %q", got.Detail)
-	}
-}
-
-func TestRegistry_AttachStoreScrubsLegacyDetail(t *testing.T) {
-	store := newFakeThrottleStore()
-	seed := NewThrottleRegistry()
-	if _, err := seed.AttachStore(store); err != nil {
-		t.Fatalf("AttachStore: %v", err)
-	}
-	seed.RecordFailure("hardcover", statusErrorFor(t, "hardcover", 503, "down", nil))
-	raw, _ := store.LoadProviderThrottles()
-	var row ProviderThrottle
-	if err := jsonUnmarshalForTest(raw["hardcover"], &row); err != nil {
-		t.Fatal(err)
-	}
-	row.Detail = `Get "https://h.example.test/p?key=LEAKED": EOF`
-	_ = store.SaveProviderThrottle("hardcover", jsonMarshalForTest(t, row))
-
-	restarted := NewThrottleRegistry()
-	if _, err := restarted.AttachStore(store); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := restarted.Get("hardcover")
-	if strings.Contains(got.Detail, "LEAKED") {
-		t.Fatalf("legacy row served its secret: %q", got.Detail)
-	}
-}
-
 // A *url.Error wrapped for redaction must classify exactly as the original:
-// ClassifyProviderError walks the chain with errors.AsType, never the text.
+// the gate (providerhttp.Classify) walks the chain, never the text.
 func TestRedactProviderError_ClassificationUnchanged(t *testing.T) {
 	const u = "https://books.example.test/v1?key=LEAKED"
 	cases := []struct {
@@ -143,10 +98,8 @@ func TestRedactProviderError_ClassificationUnchanged(t *testing.T) {
 			if _, ok := errors.AsType[*url.Error](red); !ok {
 				t.Fatal("errors.As lost the *url.Error")
 			}
-			wr, wh, wok := ClassifyProviderError(tc.err)
-			gr, gh, gok := ClassifyProviderError(red)
-			if wr != gr || wh != gh || wok != gok {
-				t.Fatalf("classification changed: (%v,%v,%v) -> (%v,%v,%v)", wr, wh, wok, gr, gh, gok)
+			if w, g := cphttp.Classify(context.Background(), nil, nil, tc.err), cphttp.Classify(context.Background(), nil, nil, red); w != g {
+				t.Fatalf("classification changed: %v -> %v", w, g)
 			}
 			if errors.Is(tc.err, context.Canceled) != errors.Is(red, context.Canceled) ||
 				errors.Is(tc.err, context.DeadlineExceeded) != errors.Is(red, context.DeadlineExceeded) {
@@ -160,29 +113,5 @@ func TestRedactProviderError_ClassificationUnchanged(t *testing.T) {
 	}
 	if RedactProviderError(nil) != nil {
 		t.Fatal("nil must stay nil")
-	}
-}
-
-// Every error leaving a chain-built source is redacted, and the hold is still
-// recorded, because the registry classifies the unredacted original.
-func TestProtectedSource_ReturnsRedactedErrorAndStillThrottles(t *testing.T) {
-	resetDefaultThrottles(t)
-	stub := &stubSource{id: "google-books", err: &url.Error{
-		Op: "Get", URL: "https://books.example.test/v1?key=LEAKED",
-		Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("refused")},
-	}}
-	ps := NewChainSource(stub)
-	_, err := ps.SearchByTitle(context.Background(), "dune")
-	if err == nil || strings.Contains(err.Error(), "LEAKED") {
-		t.Fatalf("err = %v", err)
-	}
-	if _, ok := errors.AsType[*url.Error](err); !ok {
-		t.Fatal("the *url.Error is no longer reachable with errors.As")
-	}
-	if !DefaultThrottleRegistry().Throttled("google-books") {
-		t.Fatal("a transport failure did not install a hold")
-	}
-	if h, _ := DefaultThrottleRegistry().Get("google-books"); strings.Contains(h.Detail, "LEAKED") {
-		t.Fatalf("hold detail leaks: %q", h.Detail)
 	}
 }

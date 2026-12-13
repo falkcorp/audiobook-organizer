@@ -495,7 +495,7 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// boot and the server read any of them (classi_sources.go).
 	restoreClassI, rootsReader := installClassISources(classISources{
 		scope: r.Deps().Library, legacy: legacy, config: configLookup(r.Deps().Config), registry: r.Deps().Integrations,
-		secret: secretReader(r.Deps().Config), rootsConfig: rootsConfigOf(r.Deps().Config),
+		secret: secretReader(r.Deps().Config), rootsConfig: rootsConfigOf(r.Deps().Config), gate: r.Deps().HTTP,
 	})
 	m.classIRestore.Store(&restoreClassI)
 	m.rootsReader = rootsReader
@@ -540,12 +540,6 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if err := server.ValidateABSConfig(config.Snapshot()); err != nil {
 		return fmt.Errorf("%w: %w", errABSMisconfigured, err)
 	}
-	// The shared Google Books daily budget persists its count in this store
-	// for the life of the process: attached BEFORE the server is built, so
-	// no Google call made while it starts counts against an in-memory zero
-	// the attach would then discard. Process-scoped, so not inside
-	// NewServer (see AttachProviderThrottleStore).
-	server.AttachGoogleBooksBudgetStore(store)
 	// The registry's and the flight recorder's logger is the module logger: it
 	// reaches the journal, the log file and the per-op log store, but its
 	// records are not Process, so the registry's per-run info lines (enqueued,

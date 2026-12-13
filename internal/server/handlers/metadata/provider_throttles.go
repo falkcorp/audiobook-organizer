@@ -27,10 +27,10 @@ type providerThrottleView struct {
 	SecondsRemaining int64  `json:"seconds_remaining"`
 }
 
-func toThrottleView(t metadatapkg.ProviderThrottle, now time.Time) providerThrottleView {
+func toThrottleView(t metadatapkg.ProviderHold, now time.Time) providerThrottleView {
 	return providerThrottleView{
 		ProviderID:       t.ProviderID,
-		Reason:           string(t.Reason),
+		Reason:           t.Reason,
 		Detail:           metadatapkg.RedactProviderDetail(t.Detail),
 		Until:            t.Until.UTC().Format(time.RFC3339),
 		SetAt:            t.SetAt.UTC().Format(time.RFC3339),
@@ -38,10 +38,13 @@ func toThrottleView(t metadatapkg.ProviderThrottle, now time.Time) providerThrot
 	}
 }
 
-// listProviderThrottlesImpl handles GET /api/v1/metadata/providers/throttles.
+// listProviderThrottlesImpl handles GET /api/v1/metadata/providers/throttles:
+// the active gate holds of the metadata instances (core providerhttp
+// HoldFor), in HEAD's shape. A hold is released with
+// DELETE /api/core/v1/integrations/metadata/instances/{id}/hold.
 func (h *Handler) listProviderThrottlesImpl(c *gin.Context) {
 	now := time.Now()
-	active := metadatapkg.DefaultThrottleRegistry().List()
+	active := metadatapkg.Installed().Holds()
 	views := make([]providerThrottleView, 0, len(active))
 	for _, t := range active {
 		views = append(views, toThrottleView(t, now))

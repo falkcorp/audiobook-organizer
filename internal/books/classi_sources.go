@@ -16,6 +16,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/integrations"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
@@ -57,6 +58,9 @@ type classISources struct {
 	// ruling R19); nil with no core config, which installs a read-only
 	// service whose adds and removes fail.
 	rootsConfig roots.ConfigStore
+	// gate is core's provider gate (Deps.HTTP): the metadata instances' holds
+	// and daily quotas. nil: none to read.
+	gate *cphttp.Registry
 	// secret is a secret's value by name, "" when unset or unreadable; nil
 	// with no core config.
 	secret func(name string) string
@@ -89,6 +93,8 @@ func installClassISources(src classISources) (restore func(), reader *roots.Read
 		undo = append(undo, deluge.InstallWebURL(func() string { return instanceURL(reg, integrations.KindDownload, "deluge") }))
 		undo = append(undo, config.InstallOpenAIBaseURL(func() string { return instanceURL(reg, integrations.KindAI, "openai") }))
 		undo = append(undo, metadata.InstallSources(func() []config.MetadataSource { return metadataSourcesOf(reg, src.secret) }))
+		// metafetch's source walk leases the metadata instances (stage 4b).
+		undo = append(undo, metadata.InstallProviders(metadataProviders{reg: reg, gate: src.gate}))
 	}
 	return func() {
 		for _, u := range slices.Backward(undo) {

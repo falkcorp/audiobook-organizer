@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/falkcorp/mediacore/integrations"
 )
 
 // ErrASINNotFound is a provider's answer that it has no product for an ASIN:
@@ -21,7 +23,7 @@ var ErrASINNotFound = errors.New("no product for this ASIN")
 
 // IsNotFound reports whether err is a provider saying it has no such item --
 // ErrASINNotFound, or a 404 or 410 whose body is the provider's own JSON. It
-// is an answer about the QUERY, not a provider failure: ClassifyProviderError
+// is an answer about the QUERY, not a provider failure: the gate
 // sets no hold for it, and a caller must not record it as the provider
 // failing. A 404 with an HTML or empty body is NOT one: that is a proxy, an
 // edge or a misrouted request answering for a provider that never saw the
@@ -110,7 +112,7 @@ func FailureCause(err error) string {
 		return CauseBadASIN
 	case IsDailyBudgetRefusal(err):
 		return CauseQuota
-	case errors.Is(err, ErrProviderThrottled), errors.Is(err, ErrCircuitOpen):
+	case IsHeld(err):
 		return CauseHeld
 	case errors.Is(err, context.Canceled):
 		return CauseCanceled
@@ -124,9 +126,10 @@ func FailureCause(err error) string {
 		case se.Status >= 500:
 			return CauseUpstream
 		case se.Status >= 400:
-			if reason, _, _ := ClassifyProviderError(se); reason == ThrottleDailyQuota {
+			switch StatusClass(se) {
+			case integrations.ClassQuota:
 				return CauseQuota
-			} else if reason == ThrottleRateLimit {
+			case integrations.ClassRateLimited:
 				return CauseRateLimited
 			}
 			return CauseClientError
@@ -232,11 +235,33 @@ var graphQLAuthMarkers = []string{
 // source out of the chain until someone noticed.
 func GraphQLRefusal(provider, message string) error {
 	switch {
-	case bodyNames(message, dailyQuotaMarkers), bodyNames(message, rateLimitMarkers):
+	case graphQLNamesLimit(message):
 		return &ProviderStatusError{Provider: provider, Status: 429, Body: message}
-	case bodyNames(message, graphQLAuthMarkers):
+	case containsAnyFold(message, graphQLAuthMarkers):
 		return &ProviderStatusError{Provider: provider, Status: 401, Body: message}
 	default:
 		return fmt.Errorf("%s GraphQL error: %s", provider, message)
 	}
+}
+
+// graphQLNamesLimit reports whether a GraphQL error message names a daily
+// quota or a burst limit, by core's vocabulary (providerhttp.Classify reads a
+// 403 body for it).
+func graphQLNamesLimit(message string) bool {
+	switch StatusClass(&ProviderStatusError{Status: http.StatusForbidden, Body: message}) {
+	case integrations.ClassQuota, integrations.ClassRateLimited:
+		return true
+	}
+	return false
+}
+
+// containsAnyFold reports whether s contains any of markers, ignoring case.
+func containsAnyFold(s string, markers []string) bool {
+	low := strings.ToLower(s)
+	for _, m := range markers {
+		if strings.Contains(low, m) {
+			return true
+		}
+	}
+	return false
 }

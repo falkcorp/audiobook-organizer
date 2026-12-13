@@ -13,7 +13,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/gin-gonic/gin"
@@ -39,10 +38,6 @@ func SetupIntegration(t *testing.T) (*IntegrationEnv, func()) {
 	t.Helper()
 
 	gin.SetMode(gin.TestMode)
-
-	// A fresh integration env stands in for a fresh PROCESS: it must not inherit
-	// provider throttles installed by an earlier test in the same binary.
-	metadata.ResetThrottlesForTesting()
 
 	tmpBase := t.TempDir()
 	dbPath := filepath.Join(tmpBase, "test.pebble")

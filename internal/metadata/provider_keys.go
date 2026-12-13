@@ -36,8 +36,8 @@ type ProviderIdentified interface {
 	ProviderID() string
 }
 
-// ProviderIDOf returns a source's canonical provider id, unwrapping decorators
-// such as ProtectedSource. It returns "" when the source does not declare one
+// ProviderIDOf returns a source's canonical provider id, or the leased
+// instance's ID. It returns "" when the source does not declare one
 // (test stubs, mocks), which callers must treat as "use the default budget"
 // rather than as a usable key — a budget stored under "" applies to no traffic
 // at all, which looks exactly like a limit being honoured.
