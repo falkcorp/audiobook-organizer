@@ -187,11 +187,19 @@ type Recorder struct {
 	events   []Event
 	clones   []Clone
 	ordinals map[string]int
+	// written holds a channel per label a caller waits for (Written), closed
+	// when a region of that label that recorded a durable operation exits.
+	written map[string]chan struct{}
+	// wrote is the labels of the regions that have exited after recording a
+	// durable operation; regionOps counts the operations of the outermost
+	// region open now.
+	wrote     map[string]bool
+	regionOps int
 }
 
 // New wraps mem, which must be crashable when opts.Clones is set.
 func New(mem *vfs.MemFS, opts Options) *Recorder {
-	r := &Recorder{mem: mem, opts: opts, ordinals: map[string]int{}, pebbleRE: pebbleName()}
+	r := &Recorder{mem: mem, opts: opts, ordinals: map[string]int{}, written: map[string]chan struct{}{}, wrote: map[string]bool{}, pebbleRE: pebbleName()}
 	r.fs = errorfs.Wrap(&gatedMem{MemFS: mem, gate: &r.cloneGate}, r)
 	return r
 }
@@ -241,6 +249,7 @@ func (r *Recorder) Enter(label string) func() {
 	r.mu.Lock()
 	if r.depth == 0 {
 		r.label = label
+		r.regionOps = 0
 	}
 	r.depth++
 	r.mu.Unlock()
@@ -250,6 +259,9 @@ func (r *Recorder) Enter(label string) func() {
 			r.mu.Lock()
 			r.depth--
 			if r.depth == 0 {
+				if r.regionOps > 0 && !r.frozen {
+					r.markWritten(r.label)
+				}
 				r.label = ""
 			}
 			r.mu.Unlock()
@@ -265,6 +277,43 @@ func (r *Recorder) Freeze() {
 	r.mu.Lock()
 	r.frozen = true
 	r.mu.Unlock()
+}
+
+// Written returns a channel closed once a region labelled label has exited
+// after recording at least one durable operation: the labelled write has been
+// made whole (all its operations, its syncs included, are recorded and each
+// kill point cloned). It is closed at once when one already has. A wait on it
+// synchronises on the write itself, so a test that must see a writer racing
+// another goroutine waits for the writer instead of retrying boots until the
+// race goes its way. A frozen recorder records nothing more, so a channel not
+// closed by then never is.
+func (r *Recorder) Written(label string) <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ch, ok := r.written[label]
+	if !ok {
+		ch = make(chan struct{})
+		r.written[label] = ch
+		if r.wrote[label] {
+			close(ch)
+		}
+	}
+	return ch
+}
+
+// markWritten records that a region labelled label wrote, closing its Written
+// channel when one is open. r.mu is held.
+func (r *Recorder) markWritten(label string) {
+	r.wrote[label] = true
+	ch, ok := r.written[label]
+	if !ok {
+		return
+	}
+	select {
+	case <-ch:
+	default:
+		close(ch)
+	}
 }
 
 // Events is every durable operation recorded so far.
@@ -318,6 +367,9 @@ func (r *Recorder) MaybeError(op errorfs.Op) error {
 		r.cloneGate.Unlock()
 		r.clones = append(r.clones, Clone{Event: ev, FS: clone})
 		r.clones = append(r.clones, mixed...)
+	}
+	if r.depth > 0 {
+		r.regionOps++
 	}
 	fail := r.opts.Fail
 	r.mu.Unlock()

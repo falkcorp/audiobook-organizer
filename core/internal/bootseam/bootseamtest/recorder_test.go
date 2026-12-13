@@ -302,3 +302,78 @@ func TestRecorderCloneDoesNotDeadlockLockOrReuse(t *testing.T) {
 		t.Fatal("a crash clone deadlocked with MemFS.Lock or ReuseForWrite")
 	}
 }
+
+// TestRecorderWritten: Written's channel closes when a region of the label
+// that recorded a durable operation exits (so its sync and kill points are
+// recorded first), whether the wait began before it (another goroutine's
+// write) or after it (already closed); a region that wrote nothing, or one
+// that exits after Freeze, closes nothing.
+func TestRecorderWritten(t *testing.T) {
+	r := New(vfs.NewCrashableMem(), Options{Clones: true})
+	fs := r.FS()
+	if err := fs.MkdirAll("/cave", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	early := r.Written("tasks.run.write")
+	r.Enter("tasks.run.write")() // an empty region: nothing written
+	select {
+	case <-early:
+		t.Fatal("closed by a region that wrote nothing")
+	default:
+	}
+	inside := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		exit := r.Enter("tasks.run.write")
+		defer exit()
+		f, err := fs.Create("/cave/run", vfs.WriteCategoryUnspecified)
+		if err == nil {
+			close(inside)
+			<-release
+			err = errors.Join(f.Sync(), f.Close())
+		}
+		done <- err
+	}()
+	<-inside
+	select {
+	case <-early:
+		t.Fatal("closed while the region was still writing (its sync not yet made)")
+	default:
+	}
+	close(release)
+	select {
+	case <-early:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the region exited and Written never closed")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	syncs := 0
+	for _, c := range r.Clones() {
+		if c.Event.Label == "tasks.run.write" && c.Event.Kind == errorfs.OpFileSync {
+			syncs++
+		}
+	}
+	if syncs == 0 {
+		t.Error("Written closed before the region's sync was cloned")
+	}
+	select {
+	case <-r.Written("tasks.run.write"):
+	default:
+		t.Error("a wait begun after the write is not closed")
+	}
+	never := r.Written("swap.never")
+	r.Freeze()
+	exit := r.Enter("swap.never")
+	if err := create(t, fs, "/cave/late"); err != nil {
+		t.Fatal(err)
+	}
+	exit()
+	select {
+	case <-never:
+		t.Error("a write after Freeze closed Written")
+	default:
+	}
+}

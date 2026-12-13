@@ -125,32 +125,19 @@ func load(f Fixture) (*vfs.MemFS, error) {
 // such as a crash loop's open checkpoint for the next boot to reuse, or an
 // upgrade attempt stranded before its completion (R1-21 review M4). That
 // boot runs once, here, and fails tb when it reaches fewer such kill
-// points; every run then starts from its own copy of the crash clone.
+// points; every run then starts from its own copy of the crash clone. For a
+// writer that races the readiness record (the task executor's run writes,
+// kernel.LabelTaskRunWrite), build calls Injector.HoldReadyUntil so the one
+// boot always reaches it.
 func KillAt(tb testing.TB, f Fixture, build func(testing.TB, *Injector) error, label string, nth int) func(*vfs.MemFS) (*vfs.MemFS, error) {
 	tb.Helper()
-	return KillAtWithin(tb, f, build, label, nth, 1)
-}
-
-// KillAtWithin is KillAt for a writer that races the readiness record (the
-// task executor's run writes, kernel.LabelTaskRunWrite: an OnStart fire may
-// commit before the record or after it, so one boot reaches the label and the
-// next does not). It boots f afresh up to boots times and keeps the first boot
-// that reaches the nth kill point labelled label, failing tb when none of them
-// does.
-func KillAtWithin(tb testing.TB, f Fixture, build func(testing.TB, *Injector) error, label string, nth, boots int) func(*vfs.MemFS) (*vfs.MemFS, error) {
-	tb.Helper()
 	f.Mutate = nil
-	var reached []int
-	var errs []error
-	for range max(boots, 1) {
-		killed, n, err := killAtOnce(tb, f, build, label, nth)
-		if killed != nil {
-			return func(*vfs.MemFS) (*vfs.MemFS, error) { return killed.CrashClone(vfs.CrashCloneCfg{}), nil }
-		}
-		reached, errs = append(reached, n), append(errs, err)
+	killed, n, err := killAtOnce(tb, f, build, label, nth)
+	if killed == nil {
+		tb.Fatalf("crashmatrix: KillAt %s: the boot reached %d kill points labelled %s, not %d (boot: %v)", f.Name, n, label, nth+1, err)
+		return nil
 	}
-	tb.Fatalf("crashmatrix: KillAt %s: in %d boots the boot reached %v kill points labelled %s, not %d (boots: %v)", f.Name, max(boots, 1), reached, label, nth+1, errors.Join(errs...))
-	return nil
+	return func(*vfs.MemFS) (*vfs.MemFS, error) { return killed.CrashClone(vfs.CrashCloneCfg{}), nil }
 }
 
 // killAtOnce boots f once over a fresh copy and returns the clone taken before
