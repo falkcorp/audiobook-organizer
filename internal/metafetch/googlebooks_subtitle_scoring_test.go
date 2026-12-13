@@ -25,7 +25,7 @@ func TestGoogleBooksSubtitle_ScoredTitleNamesTheBook(t *testing.T) {
 	}))
 	defer server.Close()
 
-	results, err := metadata.NewGoogleBooksClientWithBaseURL(server.URL).
+	results, err := googleBooksAt(server.URL).
 		SearchByTitleAndAuthor(context.Background(), "A New Dawn", "John Jackson Miller")
 	if err != nil {
 		t.Fatalf("search: %v", err)

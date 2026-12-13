@@ -35,7 +35,6 @@ func TestTaskInputs_OverARealServer(t *testing.T) {
 	assert.NotNil(t, in.Maintenance.AuxStores)
 	assert.NotNil(t, in.Maintenance.G7.UserMerge, "the user-merge input is the server's")
 	assert.NotNil(t, in.Metafetch.Candidates)
-	assert.NotNil(t, in.Metafetch.BuildSourceChain, "the booted server has the metadata fetch service")
 	assert.NotNil(t, in.Deluge.Source)
 	assert.NotNil(t, in.Deluge.Config)
 	assert.NotNil(t, in.Acoustid.Plugin, "a build without the acoustid plugin still gets a plugin to no-op")
@@ -58,7 +57,6 @@ func TestTaskInputs_AbsentMetadataFetchServiceRefusesAtTheRun(t *testing.T) {
 	in, err := srv.TaskInputs()
 	require.NoError(t, err)
 
-	assert.Nil(t, in.Metafetch.BuildSourceChain)
 	_, _, err = in.Metafetch.Candidates.GetCachedCandidates("book-1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "metafetch service not available")

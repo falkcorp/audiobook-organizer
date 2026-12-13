@@ -4,9 +4,12 @@
 package server
 
 import (
+	"sync"
+	"time"
+
+	"github.com/falkcorp/mediacore/integrations"
+
 	"context"
-	"io"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -17,8 +20,8 @@ import (
 // throttleTestSource is a minimal chain member with a stable provider id.
 type throttleTestSource struct{ id string }
 
-// Name deliberately DIFFERS from ProviderID — see the note on stubSource in
-// internal/metadata/throttle_test.go.
+// Name deliberately DIFFERS from ProviderID: every real source has that
+// divergence ("Audible" vs "audible").
 func (s *throttleTestSource) Name() string       { return "Stub " + s.id }
 func (s *throttleTestSource) ProviderID() string { return s.id }
 func (s *throttleTestSource) SearchByTitle(context.Context, string) ([]metadata.BookMetadata, error) {
@@ -29,22 +32,44 @@ func (s *throttleTestSource) SearchByTitleAndAuthor(context.Context, string, str
 	return nil, nil
 }
 
-func throttleProvider(t *testing.T, id string, status int, body string) {
-	t.Helper()
-	resp := &http.Response{
-		StatusCode: status,
-		Header:     http.Header{},
-		Body:       io.NopCloser(strings.NewReader(body)),
+// serverHolds are the gate holds the tests install, by instance ID, read
+// through holdsProviders (metadata.Installed().Hold and Holds).
+var serverHolds sync.Map
+
+// holdsProviders is metadata.Providers whose holds are serverHolds.
+type holdsProviders struct{ metadata.Providers }
+
+func (holdsProviders) Hold(id string) (metadata.ProviderHold, bool) {
+	v, ok := serverHolds.Load(id)
+	if !ok {
+		return metadata.ProviderHold{}, false
 	}
-	if _, ok := metadata.DefaultThrottleRegistry().RecordFailure(id, metadata.StatusError(id, resp)); !ok {
-		t.Fatalf("setup: %d did not throttle %s", status, id)
-	}
+	return v.(metadata.ProviderHold), true
 }
 
+func (holdsProviders) Holds() []metadata.ProviderHold {
+	var out []metadata.ProviderHold
+	serverHolds.Range(func(_, v any) bool { out = append(out, v.(metadata.ProviderHold)); return true })
+	return out
+}
+
+// throttleProvider holds instance id, as the gate does after the refusal
+// status and body name.
+func throttleProvider(t *testing.T, id string, status int, body string) {
+	t.Helper()
+	se := &metadata.ProviderStatusError{Provider: id, Status: status, Body: body}
+	if c := metadata.StatusClass(se); c != integrations.ClassQuota && c != integrations.ClassRateLimited && c != integrations.ClassAuth {
+		t.Fatalf("setup: %d %q classifies %v, which sets no hold", status, body, c)
+	}
+	serverHolds.Store(id, metadata.ProviderHold{ProviderID: id, Reason: "held", Until: time.Now().Add(time.Hour), SetAt: time.Now()})
+}
+
+// resetThrottles starts the test with no holds and installs holdsProviders.
 func resetThrottles(t *testing.T) {
 	t.Helper()
-	metadata.ResetThrottlesForTesting()
-	t.Cleanup(metadata.ResetThrottlesForTesting)
+	serverHolds.Clear()
+	t.Cleanup(serverHolds.Clear)
+	t.Cleanup(metadata.InstallProviders(holdsProviders{metadata.Installed()}))
 }
 
 const quotaBody = `{"error":{"message":"Quota exceeded for quota metric 'Queries' and limit 'Queries per day'"}}`
@@ -56,8 +81,8 @@ const quotaBody = `{"error":{"message":"Quota exceeded for quota metric 'Queries
 func TestPrepareFetchChain_AllThrottledRefusesToStart(t *testing.T) {
 	resetThrottles(t)
 	chain := []metadata.MetadataSource{
-		metadata.NewChainSource(&throttleTestSource{id: "google-books"}),
-		metadata.NewChainSource(&throttleTestSource{id: "hardcover"}),
+		&throttleTestSource{id: "google-books"},
+		&throttleTestSource{id: "hardcover"},
 	}
 	throttleProvider(t, "google-books", 429, quotaBody)
 	throttleProvider(t, "hardcover", 401, "bad token")
@@ -87,8 +112,8 @@ func TestPrepareFetchChain_AllThrottledRefusesToStart(t *testing.T) {
 func TestPrepareFetchChain_PartialThrottleKeepsTheRest(t *testing.T) {
 	resetThrottles(t)
 	chain := []metadata.MetadataSource{
-		metadata.NewChainSource(&throttleTestSource{id: "google-books"}),
-		metadata.NewChainSource(&throttleTestSource{id: "hardcover"}),
+		&throttleTestSource{id: "google-books"},
+		&throttleTestSource{id: "hardcover"},
 	}
 	throttleProvider(t, "google-books", 429, quotaBody)
 
@@ -107,8 +132,8 @@ func TestPrepareFetchChain_PartialThrottleKeepsTheRest(t *testing.T) {
 func TestPrepareFetchChain_CleanChainIsUntouched(t *testing.T) {
 	resetThrottles(t)
 	chain := []metadata.MetadataSource{
-		metadata.NewChainSource(&throttleTestSource{id: "google-books"}),
-		metadata.NewChainSource(&throttleTestSource{id: "hardcover"}),
+		&throttleTestSource{id: "google-books"},
+		&throttleTestSource{id: "hardcover"},
 	}
 	got, err := prepareFetchChain(context.Background(), chain, false)
 	if err != nil {
@@ -124,7 +149,7 @@ func TestPrepareFetchChain_CleanChainIsUntouched(t *testing.T) {
 // quota-exhausted run was dispatched with.
 func TestPrepareFetchChain_PreferAudibleIsWrappedAndThrottleable(t *testing.T) {
 	resetThrottles(t)
-	chain := []metadata.MetadataSource{metadata.NewChainSource(&throttleTestSource{id: "hardcover"})}
+	chain := []metadata.MetadataSource{&throttleTestSource{id: "hardcover"}}
 
 	got, err := prepareFetchChain(context.Background(), chain, true)
 	if err != nil {
@@ -155,8 +180,8 @@ func TestPrepareFetchChain_PreferAudibleIsWrappedAndThrottleable(t *testing.T) {
 func TestPrepareFetchChain_PreferAudibleDoesNotDuplicateAnExistingAudible(t *testing.T) {
 	resetThrottles(t)
 	chain := []metadata.MetadataSource{
-		metadata.NewChainSource(metadata.NewAudibleClient()),
-		metadata.NewChainSource(&throttleTestSource{id: "hardcover"}),
+		metadata.Installed().Source(metadata.SourceIDAudible),
+		&throttleTestSource{id: "hardcover"},
 	}
 	got, err := prepareFetchChain(context.Background(), chain, true)
 	if err != nil {
@@ -183,8 +208,8 @@ func TestPrepareFetchChain_PreferAudibleDoesNotDuplicateAnExistingAudible(t *tes
 func TestChainOutcome_AllThrottledIsReportedMidRun(t *testing.T) {
 	resetThrottles(t)
 	chain := []metadata.MetadataSource{
-		metadata.NewChainSource(&throttleTestSource{id: "google-books"}),
-		metadata.NewChainSource(&throttleTestSource{id: "hardcover"}),
+		&throttleTestSource{id: "google-books"},
+		&throttleTestSource{id: "hardcover"},
 	}
 	// Chain is clean at dispatch — the pre-flight check passes.
 	if _, err := prepareFetchChain(context.Background(), chain, false); err != nil {

@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
@@ -263,12 +262,9 @@ func TestLookupASIN_AudnexusFallsBackToTheOtherRegions(t *testing.T) {
 		_, _ = w.Write([]byte(`{"statusCode":404}`))
 	}))
 	defer server.Close()
-	prev := metadata.Sources()
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(prev) }) })
-	config.SetForTest(func(c *config.Config) {
-		metadata.SetSourcesForTest([]config.MetadataSource{{ID: metadata.SourceIDAudnexus, Enabled: true, BaseURL: server.URL}})
-	})
-	metadata.DefaultThrottleRegistry().RecordSuccess(metadata.SourceIDAudnexus, time.Now())
+	t.Cleanup(metadata.InstallProviders(clientProviders{Providers: metadata.Installed(), clients: map[string]metadata.MetadataSource{
+		metadata.SourceIDAudnexus: metadata.NewAudnexusClientFrom(server.Client(), server.URL),
+	}}))
 
 	svc := NewService(&database.MockStore{})
 	got, err := svc.lookupASIN(context.Background(), nil, metadata.SourceIDAudnexus, "B000GERMAN")
@@ -555,4 +551,28 @@ func TestSearchFanoutProbe_VariantAnswerKeepsItsNumbers(t *testing.T) {
 	resp, err = svc.searchMetadataForBook(context.Background(), nil, "b1", "", "Brandon Sanderson", "", "", SearchOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"The Way of Kings"}, resultTitles(resp), "queries %v", src.queries)
+}
+
+// clientProviders is metadata.Providers leasing the given clients by
+// instance ID (Providers.With).
+type clientProviders struct {
+	metadata.Providers
+	clients map[string]metadata.MetadataSource
+}
+
+func (p clientProviders) With(_ context.Context, id string, fn func(metadata.MetadataSource) error) error {
+	c, ok := p.clients[id]
+	if !ok {
+		return metadata.ErrNoProvider
+	}
+	return fn(c)
+}
+
+// googleBooksAt and openLibraryAt are HEAD's clients at a test server's URL.
+func googleBooksAt(url string) *metadata.GoogleBooksClient {
+	return metadata.NewGoogleBooksClientFrom(http.DefaultClient, url, "")
+}
+
+func openLibraryAt(url string) *metadata.OpenLibraryClient {
+	return metadata.NewOpenLibraryClientFrom(http.DefaultClient, url)
 }

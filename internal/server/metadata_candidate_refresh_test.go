@@ -36,8 +36,6 @@ func newRefreshFixture(t *testing.T, lookup func(provider string) error) (*fallb
 // and ends with it cleared.
 func newRefreshFixtureRecord(t *testing.T, lookup func(provider string) (*metadata.BookMetadata, error)) (*fallbackFixture, *callCounter) {
 	t.Helper()
-	metadata.ResetThrottlesForTesting()
-	t.Cleanup(metadata.ResetThrottlesForTesting)
 	f := newFallbackFixture(t, 800)
 	audnexus := &idSource{id: metadata.SourceIDAudnexus, name: "Audnexus (Audible)", log: f.log}
 	f.mfs.SetOverrideSources([]metadata.MetadataSource{f.audible, audnexus, f.openlib, f.google})

@@ -82,11 +82,9 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 	mfs := s.metadataFetchService
 
 	var candidates metafetchplugin.CandidateReads = unavailableCandidates{}
-	var buildChain func()
 	var upgrader scheduler.MetadataUpgrader = unavailableUpgrader{}
 	if mfs != nil {
 		candidates = mfs
-		buildChain = func() { mfs.BuildSourceChain() }
 		upgrader = metabatch.NewMetadataUpgradeService(store, mfs)
 	}
 
@@ -180,11 +178,10 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 			ITunesRoots:            maintenanceplugin.ITunesProtectedRoots,
 		},
 		Metafetch: metafetchplugin.BooksTaskInputs{
-			Source:           store,
-			Candidates:       candidates,
-			Scoring:          func() config.MetadataScoringConfig { return config.Snapshot().MetadataScoring },
-			NewAudible:       func() metafetchplugin.AudibleSearcher { return metadata.AudibleIdentities() },
-			BuildSourceChain: buildChain,
+			Source:     store,
+			Candidates: candidates,
+			Scoring:    func() config.MetadataScoringConfig { return config.Snapshot().MetadataScoring },
+			NewAudible: func() metafetchplugin.AudibleSearcher { return metadata.AudibleIdentities() },
 		},
 		Deluge: delugeplugin.BooksTaskInputs{
 			Source: delugeSrc,

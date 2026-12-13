@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	metadataadapters "github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
@@ -94,7 +95,7 @@ func installClassISources(src classISources) (restore func(), reader *roots.Read
 		undo = append(undo, config.InstallOpenAIBaseURL(func() string { return instanceURL(reg, integrations.KindAI, "openai") }))
 		undo = append(undo, metadata.InstallSources(func() []config.MetadataSource { return metadataSourcesOf(reg, src.secret) }))
 		// metafetch's source walk leases the metadata instances (stage 4b).
-		undo = append(undo, metadata.InstallProviders(metadataProviders{reg: reg, gate: src.gate}))
+		undo = append(undo, metadata.InstallProviders(metadataadapters.NewProviders(reg, src.gate)))
 	}
 	return func() {
 		for _, u := range slices.Backward(undo) {

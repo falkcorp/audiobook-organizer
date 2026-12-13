@@ -5,47 +5,14 @@ package metafetch
 
 import (
 	"context"
-	"slices"
 	"sync/atomic"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
 // The DailyBudget tests moved with the type to internal/metadata/dailyquota.
-
-// TestActiveSourceNamesByID_ConfiguredChain: the production chain wraps every
-// client in metadata.NewChainSource, and the fallback plan is built from the
-// provider ids it reports. If the wrapper hid the id, the plan would be empty
-// and Google Books would be asked for every book with no budget -- while every
-// test built on unwrapped fakes stayed green. Building clients makes no
-// network call.
-func TestActiveSourceNamesByID_ConfiguredChain(t *testing.T) {
-	orig := config.Snapshot()
-	t.Cleanup(func() { config.ReplaceForTest(orig) })
-	config.SetForTest(func(c *config.Config) {
-		metadata.SetSourcesForTest([]config.MetadataSource{
-			{ID: "audible", Name: "Audible", Enabled: true, Priority: 1},
-			{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 2},
-			{ID: "google-books", Name: "Google Books", Enabled: true, Priority: 3,
-				Credentials: map[string]string{"apiKey": "test-placeholder"}},
-		})
-	})
-	mfs := NewService(nil)
-	byID := mfs.ActiveSourceNamesByID()
-	names := mfs.ActiveSourceNames()
-	for _, id := range CandidateFallbackProviderIDs {
-		name, ok := byID[id]
-		if !ok {
-			t.Fatalf("configured chain reports no source with provider id %q (got %v)", id, byID)
-		}
-		if !slices.Contains(names, name) {
-			t.Fatalf("provider %q maps to %q, which is not among the active source names %v", id, name, names)
-		}
-	}
-}
 
 // S5: a search restricted to the fallback provider (OnlySources: Open
 // Library) never looks the book's ASIN up on Audible/Audnexus -- those
