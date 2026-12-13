@@ -33,6 +33,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -186,6 +187,9 @@ type booksModule struct {
 	cfg atomic.Pointer[server.ServerConfig]
 	// srv is the server Register built.
 	srv atomic.Pointer[server.Server]
+	// aiCaps are books' AI capability handles, bound by registerIntegrations
+	// when the kernel hands a router (ai_flip.go); nil otherwise.
+	aiCaps *aicall.Caps
 	// bookIndex is the full-text index Register opened (derived_flip.go), nil
 	// without the engine. The engine closes it.
 	bookIndex index.Index
@@ -250,7 +254,7 @@ func (m *booksModule) Manifest() module.Manifest {
 		// routes are the legacy manifest's Public rows).
 	}
 	// Every kind the task lists carry, under the tasks flip (task_ledger.go).
-	mf.TaskLedger = append(taskLedgerForManifest(), derivedTaskLedger()...)
+	mf.TaskLedger = append(append(taskLedgerForManifest(), derivedTaskLedger()...), aiTaskLedger()...)
 	if identityOn() {
 		// The scopes the atom table, the seed sets and the ambient list name,
 		// and books' one seed role (identity_declarations.go): declared only
@@ -550,6 +554,9 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if m.cloudflareHTTP != nil {
 		srvOpts = append(srvOpts, server.WithCloudflareHTTPClient(m.cloudflareHTTP))
 	}
+	if ais := m.aiServices(deps); ais.Layer != nil {
+		srvOpts = append(srvOpts, server.WithAI(ais))
+	}
 	if derivedIndexesOn() {
 		// The full-text index over the store, and the index stager on it
 		// (derived_flip.go); the vector store's hydrate is the derived build's.
@@ -604,6 +611,8 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// Stored before any check can fail, so Release tears it down when New
 	// then refuses.
 	m.srv.Store(srv)
+	// Books' batch apply tasks, over the server's sinks (ai_flip.go).
+	m.registerAIBatchTasks(r, srv)
 	// Books' sections of core's diagnostics bundle: HEAD's whole export zip,
 	// narrowed per bundle to what its viewer may read (F8-04a).
 	r.Diagnostics(m.diagnosticsSections()...)

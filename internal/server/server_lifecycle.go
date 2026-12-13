@@ -3453,15 +3453,6 @@ func (s *Server) schedulerDeps() scheduler.SchedulerDeps {
 		HasActivitySvc: func() bool {
 			return s.activityService != nil
 		},
-		HasBatchPoller: func() bool {
-			return s.batchPoller != nil
-		},
 		CollectionsRefreshPending: s.collectionsRefreshPending,
-		PollBatches: func(ctx context.Context) (int, error) {
-			if s.batchPoller == nil {
-				return 0, nil
-			}
-			return s.batchPoller.Poll(ctx)
-		},
 	}
 }

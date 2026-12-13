@@ -544,6 +544,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		aiUpdater,
 		opReg,
 		func(b *database.Book) any { return s.enrichBookForResponseSingle(b) },
+		s.aiParserOrDisabled(),
+		s.testAIConnection(),
 	)
 
 	// Diagnostics handlers. Resolve the AI batch parser from the (unexported)

@@ -54,7 +54,7 @@ var (
 // either way and completeness then has only what is registered to cover.
 func taskStartCoRequirements() []tasks.StartCoRequirement {
 	return append(append(append([]tasks.StartCoRequirement(nil), coreStartCoRequirements...), booksStartCoRequirements...),
-		derivedStartCoRequirements()...)
+		append(derivedStartCoRequirements(), aiStartCoRequirements()...)...)
 }
 
 // reasonDerivedBuild is the None reason of books' derived-index build kinds.
