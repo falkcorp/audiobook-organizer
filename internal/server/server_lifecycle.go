@@ -1796,7 +1796,9 @@ const hnswUnmeasuredExport = 5 * time.Second
 
 // importHNSWSnapshot loads the HNSW snapshot in hnswDir into the container's
 // vector store, at boot and BEFORE PostInit, so dedup.Engine.PostInit can see
-// the populated store and skip HydrateChromem. Loading after PostInit caused a
+// the populated store and skip HydrateChromem (with books' derived builds it
+// runs at the kernel's Run step (3a) instead, after PostInit wired the store
+// empty: LoadVectorANN). Loading after PostInit caused a
 // crash loop: HydrateChromem re-inserted all ~38K existing keys into the
 // already-populated graph, triggering a nil-deref in coder/hnsw v0.6.1 when
 // Delete+Add violates the per-layer node invariant (HNSW-CRASH-2026-06-18).
@@ -1833,10 +1835,7 @@ const hnswUnmeasuredExport = 5 * time.Second
 // only cost: the parent took it at its own boot, so every child would find
 // none and run a full reconcile against Pebble for each op it runs.
 func importHNSWSnapshot(c *serviceregistry.Container, hnswDir string) {
-	var hnswStore *database.HNSWEmbeddingStore
-	if raw, ok := serviceregistry.TryGet[database.VectorANNStore](c, "chromemstore"); ok && raw != nil {
-		hnswStore, _ = raw.(*database.HNSWEmbeddingStore)
-	}
+	hnswStore := hnswVectorStore(c)
 	var truthCount func(string) (int, error)
 	var truthDB *database.GatedDB
 	if embStore, ok := serviceregistry.TryGet[*database.EmbeddingStore](c, serviceregistry.KeyEmbeddingStore); ok && embStore != nil {
@@ -1872,6 +1871,61 @@ func importHNSWSnapshot(c *serviceregistry.Container, hnswDir string) {
 	// reconcile_pending: the snapshot was stale and the dedup engine's
 	// PostInit brings it up to date in the background.
 	lifecycleLog.Info("hnsw: loaded from on-disk snapshot in %s (reconcile_pending=%t)", hnswDir, hnswStore.NeedsReconcile())
+}
+
+// hnswVectorStore is the container's vector ANN store when it is the HNSW
+// store, nil otherwise.
+func hnswVectorStore(c *serviceregistry.Container) *database.HNSWEmbeddingStore {
+	raw, ok := serviceregistry.TryGet[database.VectorANNStore](c, "chromemstore")
+	if !ok || raw == nil {
+		return nil
+	}
+	s, _ := raw.(*database.HNSWEmbeddingStore)
+	return s
+}
+
+// deferredHNSWLoad is the HNSW snapshot import NewServer left to the kernel's
+// Run step (3a) (F7-09 ruling R27). It runs once: a second import over the
+// graph the first installed is the HNSW-CRASH-2026-06-18 re-insert.
+//
+// It asks for no start time of its own: a module's start extension reaches
+// the service manager only inside one of its hooks, and step (3a) asks for
+// the time its Loads take itself ("kernel: run derived indexes").
+type deferredHNSWLoad struct {
+	once sync.Once
+	// trusted is the import's outcome (LoadVectorANN), set inside once.
+	trusted bool
+}
+
+// LoadVectorANN runs the HNSW snapshot import NewServer deferred, then the
+// dedup engine's decision over what it left (dedup.Engine.SettleANNLoad): a
+// stale snapshot's background reconcile, or the empty store the derived build
+// hydrates. Books' derived hnsw index's Load calls it at the kernel's Run step
+// (3a), after the integration instances are loaded, so the embedding model
+// bound to the store (BindTruthSource) is the router's, and a marker that
+// records another model (a model change since the last clean stop) does not
+// vouch: the snapshot is reconciled, and the Load refuses, so the index's
+// build is owed (it waits for the reconcile, and hydrates from Pebble when
+// that cannot finish in place).
+//
+// It reports whether the import installed the snapshot as current: true only
+// for a trusted snapshot, never for a stale one (even when its background
+// reconcile ends before this returns) or an empty store. It runs once, and a
+// later call reports the first one's outcome; a server that deferred nothing
+// (no HNSW store, no derived builds, an operation-runner child) imports
+// nothing and reports whether the dedup engine's store is ready.
+func (s *Server) LoadVectorANN(ctx context.Context) (trusted bool) {
+	if s == nil {
+		return false
+	}
+	if s.hnswLoad == nil {
+		return s.dedupEngine.ANNReady()
+	}
+	s.hnswLoad.once.Do(func() {
+		importHNSWSnapshot(s.container, s.hnswPersistDir)
+		s.hnswLoad.trusted = s.dedupEngine.SettleANNLoad(ctx)
+	})
+	return s.hnswLoad.trusted
 }
 
 // annEmbeddingModel is the embedding model the dedup engine classifies

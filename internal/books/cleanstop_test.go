@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -26,7 +27,9 @@ import (
 // core storage): the kernel opens, prepares and migrates the store inside
 // app.New; the first books migration step discards the marker before it
 // writes, and Register takes what is left, under the store's lock, for the
-// server's snapshot import (R1-15 round-9 review). A migration that ran, or
+// server's snapshot import (R1-15 round-9 review), which runs at the kernel's
+// Run step (3a), in books' derived hnsw index's Load (F7-09 ruling R27), once
+// the integration instances are loaded. A migration that ran, or
 // a swap the slot held when Options ran (R1-25), voids it.
 
 // cleanStopTruth is the Pebble truth count the tests' snapshots record: the
@@ -137,13 +140,13 @@ func TestCleanStopClaimWaitsForTheStoreLock(t *testing.T) {
 		require.NoError(t, os.MkdirAll(dir, 0o700))
 
 		edit, boot := r2StoreBootConfig(t, work)
-		c := bootComposedWith(t, false, r2StoreState(work), edit, nil, func(o *app.Options) {
+		c := runComposedIn(t, r2StoreState(work), edit, nil, func(o *app.Options) {
 			boot(o)
 			// After Options, before app.New opens the store: the holder's
 			// clean stop writes its marker, then lets the store go.
 			plantCleanStopAs(t, dir, r2StoreEmbeddingDims, r2StoreEmbeddingModel)
 			require.NoError(t, holder.Close())
-		})
+		}, nil)
 		cleanStopGone(t, dir, "after the boot")
 		require.False(t, c.mod.migrated.Load(), "a books step ran in New: the case proves nothing")
 		want := fmt.Sprintf("hnsw: loaded from on-disk snapshot in %s (reconcile_pending=false)", dir)
@@ -184,10 +187,10 @@ func TestSwapBootVoidsTheCleanStopClaim(t *testing.T) {
 			require.NoError(t, os.MkdirAll(dir, 0o700))
 			plantCleanStop(t, dir)
 
-			c := bootComposedWith(t, false, h.state, func(cfg *config.Config) {
+			c := runComposedIn(t, h.state, func(cfg *config.Config) {
 				h.edit(cfg)
 				cfg.Embedding.Dimensions = 4
-			}, nil, h.disk)
+			}, nil, h.disk, nil)
 			require.False(t, h.slot().Busy(), "the boot did not apply the staged restore")
 			require.False(t, c.mod.migrated.Load(), "a books step ran in New: the case proves nothing")
 			require.Equal(t, staged, c.mod.swapVoid != "", "the swap void: %q", c.mod.swapVoid)
@@ -199,8 +202,9 @@ func TestSwapBootVoidsTheCleanStopClaim(t *testing.T) {
 }
 
 // TestServedBootHandsTheCleanStopMarkerToTheImport boots the composition over
-// a store on disk with a snapshot and its marker beside it, and reads what
-// the server's own snapshot import, inside Register, made of it. A store the
+// a store on disk with a snapshot and its marker beside it, runs it, and
+// reads what the server's own snapshot import, at Run step (3a) in the
+// derived hnsw index's Load (F7-09 ruling R27), made of it. A store the
 // boot does not migrate keeps the marker for the import, which loads the
 // snapshot as fresh; a HEAD store, whose books steps run inside New, voids
 // it, and the import reconciles.
@@ -242,12 +246,12 @@ func TestServedBootHandsTheCleanStopMarkerToTheImport(t *testing.T) {
 				stateDir, dims, model = r2StoreState(work), r2StoreEmbeddingDims, r2StoreEmbeddingModel
 				plantCleanStopAs(t, dir, dims, model)
 			}
-			c := bootComposedWith(t, false, stateDir, func(cfg *config.Config) {
+			c := runComposedIn(t, stateDir, func(cfg *config.Config) {
 				edit(cfg)
 				if tc.head {
 					cfg.Embedding.Dimensions = 4
 				}
-			}, nil, disk)
+			}, nil, disk, nil)
 			cleanStopGone(t, dir, "after the boot")
 			require.Equal(t, tc.head, c.mod.migrated.Load(), "whether a books step ran in New: the case proves nothing")
 
@@ -389,4 +393,50 @@ func TestSwapVoidReason(t *testing.T) {
 	unreadable := t.TempDir()
 	require.NoError(t, os.MkdirAll(restorejournal.PendingPath(unreadable), 0o700))
 	require.Contains(t, swapVoidReason(unreadable), "could not be read")
+}
+
+// TestServedBootAModelChangeRebuildsTheVectorIndex (F7-09 ruling R27): the
+// snapshot import runs at Run step (3a), in the derived hnsw index's Load,
+// once the integration instances are loaded, so the embedding model the
+// marker is checked against is the router's (the R2 store's endpoints pin
+// r2StoreEmbeddingModel). A marker from that model is trusted and the Load
+// accepts; a marker from another model (the model changed between the stop and
+// this boot) does not vouch: the snapshot is reconciled and the Load refuses,
+// so the index's build is owed.
+func TestServedBootAModelChangeRebuildsTheVectorIndex(t *testing.T) {
+	for name, tc := range map[string]struct {
+		model   string
+		trusted bool
+	}{
+		"the same model": {model: r2StoreEmbeddingModel, trusted: true},
+		"another model":  {model: "bge-m3", trusted: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			work := copyR2Store(t)
+			path := r2StoreDB(work)
+			store, err := database.OpenStandalone(path, StandaloneOptions(database.StandaloneOptions{}))
+			require.NoError(t, err)
+			seedCleanStopRowsDims(t, store, path, r2StoreEmbeddingDims)
+			require.NoError(t, store.Close())
+			dir := database.HNSWSnapshotDir(path)
+			require.NoError(t, os.MkdirAll(dir, 0o700))
+			plantCleanStopAs(t, dir, r2StoreEmbeddingDims, tc.model)
+
+			edit, boot := r2StoreBootConfig(t, work)
+			c := runComposedIn(t, r2StoreState(work), edit, nil, boot, nil)
+			cleanStopGone(t, dir, "after the boot")
+			require.False(t, c.mod.migrated.Load(), "a books step ran in New: the case proves nothing")
+
+			// The import ran once, at step (3a); a later Load reports its
+			// outcome and imports nothing again.
+			require.Equal(t, tc.trusted, c.srv.LoadVectorANN(t.Context()),
+				"whether the hnsw Load trusted the snapshot (false: the build is owed)")
+			want := fmt.Sprintf("hnsw: loaded from on-disk snapshot in %s (reconcile_pending=%t)", dir, !tc.trusted)
+			require.Contains(t, c.newLog.String(), want, "the server's snapshot import")
+			require.Equal(t, 1, strings.Count(c.newLog.String(), "hnsw: loaded from on-disk snapshot"), "the snapshot was imported more than once")
+			// The log line is logfmt, so the models' quotes are escaped.
+			changed := fmt.Sprintf(`records embedding model \"%s\", and this process classifies rows against \"%s\"`, tc.model, r2StoreEmbeddingModel)
+			require.Equal(t, !tc.trusted, strings.Contains(c.newLog.String(), changed), "whether the boot saw the model change")
+		})
+	}
 }

@@ -1,0 +1,11 @@
+### Fixed
+
+#### AI flip follow-ups (F7-09 flip, stage 4a.2)
+
+- The HNSW snapshot import moved from books' Register into the derived
+  `hnsw` index's Load, which runs at the kernel's Run step (3a) after the
+  integration instances load (ruling R27). The clean-stop marker is now
+  checked against the router's embedding model, so a change of embedding
+  model between boots is detected: the snapshot is reconciled and the
+  index's build is owed. The kernel asks for start time for step (3a)
+  itself ("kernel: run derived indexes").

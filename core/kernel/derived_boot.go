@@ -167,6 +167,11 @@ func (k *Kernel) runDerivedStep(ctx context.Context) {
 	if (len(decls) == 0 && k.index == nil) || k.store == nil || k.store.db == nil {
 		return
 	}
+	// The Loads run here, outside every module hook, so a module's own
+	// start extension does not reach the service manager (extendStart): ask
+	// for their time once, as the kernel's own step. A Load may read an
+	// artifact that scales with the library (books' HNSW snapshot).
+	k.sendExtend(coreOwner, kernelStepPrefix+"run derived indexes")
 	log := k.coreLog("derived")
 	kt := k.tasks
 	stager := k.derivedStager
