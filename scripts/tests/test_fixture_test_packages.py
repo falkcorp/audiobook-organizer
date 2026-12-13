@@ -109,6 +109,7 @@ class AssignedButUnbuildableTest(unittest.TestCase):
             ftp.main()
         self.assertIn("refusing to skip", str(cm.exception))
 
+
 class TimingAndWeightsTest(unittest.TestCase):
     def _res(self, label, out, ok=True, is_slice=False, secs=9.0):
         return ftp.Result(label, 0 if ok else 1, secs, out, ok, is_slice)
@@ -136,7 +137,9 @@ class TimingAndWeightsTest(unittest.TestCase):
 
     def test_a_slice_without_an_ok_line_falls_back_to_wall_time(self):
         res = self._res(f"{M}/internal/server#2/2", "", is_slice=True, secs=41.0)
-        self.assertEqual([(t.unit, t.seconds) for t in ftp.result_timings(res)], [("internal/server#2/2", 41.0)])
+        self.assertEqual(
+            [(t.unit, t.seconds) for t in ftp.result_timings(res)], [("internal/server#2/2", 41.0)]
+        )
 
     def test_a_failed_package_reports_no_timing_but_its_passing_mates_do(self):
         res = self._res(
@@ -190,6 +193,11 @@ class NumberedPiecesTest(unittest.TestCase):
         # slices than pieces would put two pieces in one process again.
         pieces = 6
         slices = ftp.split_count(f"{M}/internal/books")
-        self.assertGreaterEqual(slices, pieces, "internal/books runs as fewer slices than the flip matrix has pieces")
-        parts = {ftp.part_of(f"TestBootCrashMatrix_ABOFlip_Part{i}", slices) for i in range(1, pieces + 1)}
+        self.assertGreaterEqual(
+            slices, pieces, "internal/books runs as fewer slices than the flip matrix has pieces"
+        )
+        parts = {
+            ftp.part_of(f"TestBootCrashMatrix_ABOFlip_Part{i}", slices)
+            for i in range(1, pieces + 1)
+        }
         self.assertEqual(len(parts), pieces)
