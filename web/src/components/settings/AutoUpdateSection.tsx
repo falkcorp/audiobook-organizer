@@ -1,7 +1,7 @@
 // file: web/src/components/settings/AutoUpdateSection.tsx
 // guid: f8e2d4c6-b3a1-4f7e-9c2d-5a8b6e3f1d90
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Box,
   Paper,
@@ -78,8 +78,6 @@ function errorText(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback;
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 export function AutoUpdateSection({
   settings,
   setSettings,
@@ -102,11 +100,29 @@ export function AutoUpdateSection({
   const notWritable = updateInfo?.disabled_reason === 'binary_not_writable';
   const namedVersion = applyVersion.trim();
   const canApply =
-    !updaterOff && !notWritable && (localBuild ? namedVersion !== '' : updateInfo?.available === true);
+    !updaterOff &&
+    !notWritable &&
+    (localBuild ? namedVersion !== '' : updateInfo?.available === true);
   const applyTarget = localBuild ? namedVersion : updateInfo?.latest;
   // The setting asks for automatic apply, which this build pauses. The saved
   // setting comes back from the server; the switch shows an unsaved change.
   const autoApplyPaused = settings.autoUpdateEnabled || updateInfo?.auto_apply_paused === true;
+
+  // The check's poll wait: cleared on unmount, and the poll stops there, so no
+  // timer or status read outlives the panel.
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (pollTimerRef.current !== null) clearTimeout(pollTimerRef.current);
+    };
+  }, []);
+  const waitForPoll = (ms: number) =>
+    new Promise<void>((resolve) => {
+      pollTimerRef.current = setTimeout(resolve, ms);
+    });
 
   useEffect(() => {
     client
@@ -126,9 +142,11 @@ export function AutoUpdateSection({
       await client.check();
       let latest = before;
       for (let i = 0; i < CHECK_POLLS; i++) {
-        await sleep(pollMs);
+        await waitForPoll(pollMs);
+        if (!mountedRef.current) return;
         latest = await client.status();
-        if (latest.last_checked !== before.last_checked || latest.last_error !== before.last_error) break;
+        if (latest.last_checked !== before.last_checked || latest.last_error !== before.last_error)
+          break;
       }
       setUpdateInfo(latest);
       if (latest.last_error) setError(`Check failed: ${latest.last_error}`);
@@ -152,7 +170,9 @@ export function AutoUpdateSection({
     } catch (e) {
       if (gate.refuse(e)) return;
       if (e instanceof UpdaterRequestError && e.code === 'binary_not_writable') {
-        setUpdateInfo((prev) => (prev ? { ...prev, disabled_reason: 'binary_not_writable' } : prev));
+        setUpdateInfo((prev) =>
+          prev ? { ...prev, disabled_reason: 'binary_not_writable' } : prev
+        );
         return;
       }
       setError(errorText(e, 'Update failed'));
@@ -160,7 +180,6 @@ export function AutoUpdateSection({
       setApplying(false);
     }
   };
-
 
   return (
     <Paper sx={{ mt: 4, p: 3 }}>
