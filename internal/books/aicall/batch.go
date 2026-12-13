@@ -271,9 +271,18 @@ func BatchApplyKinds() []tasks.Kind {
 }
 
 // unionEffects is the Effects of a task that does a's and b's work: b's
-// reads, writes and deletes added to a. An undeclared side adds nothing; two
-// read-only sides stay read-only.
+// reads and writes added to a. An undeclared side adds nothing; two read-only
+// sides stay read-only.
+//
+// It carries no deletes: neither side it joins (the author dedup and the AI
+// scan sinks) deletes, and a delete set needs the owner review tasklint asks
+// for on every AlsoDeletes call, which a generic join cannot give. A side that
+// declares deletes is a wiring error, refused at registration rather than
+// dropped from the declaration.
 func unionEffects(a, b tasks.Effects) tasks.Effects {
+	if len(a.DeleteSet()) > 0 || len(b.DeleteSet()) > 0 {
+		panic("aicall: unionEffects joins effects without deletes; declare a deleting batch task's Effects directly")
+	}
 	switch {
 	case !b.Declared():
 		return a
@@ -286,11 +295,7 @@ func unionEffects(a, b tasks.Effects) tasks.Effects {
 	} else {
 		out = tasks.ReadOnly()
 	}
-	out = out.AlsoReads(append(a.ReadSet(), b.ReadSet()...)...)
-	if ds := append(a.DeleteSet(), b.DeleteSet()...); len(ds) > 0 {
-		out = out.AlsoDeletes(ds...)
-	}
-	return out
+	return out.AlsoReads(append(a.ReadSet(), b.ReadSet()...)...)
 }
 
 // DedupVerdictApplier applies LLM dedup verdicts back to the candidate store.

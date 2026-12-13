@@ -294,3 +294,26 @@ func TestBind(t *testing.T) {
 }
 
 func nilLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
+// unionEffects joins two sides' reads and writes, keeps an undeclared side
+// out, and refuses a side that declares deletes rather than dropping them.
+func TestUnionEffects(t *testing.T) {
+	scans := tasks.Res("books", "ai_scans")
+	books := tasks.Res("books", "books")
+	got := unionEffects(tasks.Writes(scans), tasks.ReadOnly().AlsoReads(books))
+	if ws := got.WriteSet(); len(ws) != 1 || ws[0] != scans {
+		t.Fatalf("WriteSet = %v, want [%v]", ws, scans)
+	}
+	if rs := got.ReadSet(); len(rs) != 1 || rs[0] != books {
+		t.Fatalf("ReadSet = %v, want [%v]", rs, books)
+	}
+	if got := unionEffects(tasks.Writes(scans), tasks.Effects{}); len(got.WriteSet()) != 1 {
+		t.Fatalf("an undeclared side changed the union: %v", got.WriteSet())
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a side with deletes was joined, want a panic")
+		}
+	}()
+	unionEffects(tasks.Writes(scans), tasks.Writes(books).AlsoDeletes(books))
+}

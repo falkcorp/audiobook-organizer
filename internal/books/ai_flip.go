@@ -111,14 +111,15 @@ func aiRes(rs ...ops.Resource) []tasks.Resource {
 	return out
 }
 
-// registerAIBatchTasks registers the batch apply tasks over srv's sinks. With
+// aiBatchTasks is the batch apply tasks over srv's sinks, which
+// registerTaskLists registers with the task lists. With
 // no bound capabilities (no router) there is nothing to apply.
-func (m *booksModule) registerAIBatchTasks(r *module.Registrar, srv *server.Server) {
+func (m *booksModule) aiBatchTasks(srv *server.Server) []tasks.Definition {
 	if m.aiCaps == nil {
-		return
+		return nil
 	}
 	sinks := srv.AIBatchSinks()
-	r.Tasks(aicall.BatchTasks(*m.aiCaps, aicall.BatchDeps{
+	return aicall.BatchTasks(*m.aiCaps, aicall.BatchDeps{
 		// Verdicts update the candidates and may auto-merge a pair.
 		DedupVerdicts: sinks.DedupVerdicts,
 		DedupEffects:  tasks.Writes(aiRes(ops.ResReviewItems, ops.ResBooks, ops.ResBookFiles)...),
@@ -131,5 +132,5 @@ func (m *booksModule) registerAIBatchTasks(r *module.Registrar, srv *server.Serv
 		EmbedEffects:       tasks.Writes(aiRes(ops.ResEmbeddings)...),
 		DiagnosticsSink:    sinks.DiagnosticsSink,
 		DiagnosticsEffects: tasks.Writes(aiRes(ops.ResAIJournal)...),
-	})...)
+	})
 }

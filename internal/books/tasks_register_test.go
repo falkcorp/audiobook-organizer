@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/mediacore/health"
 	corelog "github.com/falkcorp/mediacore/log"
@@ -72,7 +73,8 @@ func TestTasksRegister_LedgerEqualsTheListsKinds(t *testing.T) {
 	got := flipOn().Manifest().TaskLedger
 	require.NotEmpty(t, got)
 	want := append(listKinds(t), "books.derived.chromem.build", "books.derived.hnsw.build", "books.derived.memdb.build")
-	assert.Equal(t, want, got, "Manifest.TaskLedger is not the kinds of bookTaskLists and the derived builds")
+	want = append(want, aicall.BatchApplyKinds()...)
+	assert.Equal(t, want, got, "Manifest.TaskLedger is not the kinds of bookTaskLists, the derived builds and the AI batch apply kinds")
 	assert.Empty(t, flipOn().Manifest().TaskStarts, "books' system actor starts only its own kinds")
 }
 
