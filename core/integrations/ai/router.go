@@ -440,6 +440,7 @@ type EndpointStatus struct {
 	Concurrency   int
 	CooldownUntil time.Time
 	Locality      Locality // effective: LocalityLocal or LocalityCloud
+	Model         string   // the model the endpoint uses for the capability (its override, else its model of the kind)
 }
 
 // Candidates returns the endpoints that may serve c right now, in the order a
@@ -455,6 +456,7 @@ func (r *Router) Candidates(c Capability, opts ...CallOption) ([]EndpointStatus,
 		out = append(out, EndpointStatus{
 			Ref: ep.ref(), Priority: ep.cfg.Priority, InFlight: r.slots.depth(ep.ref()),
 			Concurrency: ep.set.Concurrency, CooldownUntil: r.bench.benchedUntil(ep.ref()), Locality: ep.locality,
+			Model: ep.model,
 		})
 	}
 	return out, refusals, nil
