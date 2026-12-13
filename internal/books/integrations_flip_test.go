@@ -14,6 +14,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/mediacore/app"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/integrations"
@@ -100,6 +101,18 @@ func TestDeclareIntegrations_WiresTheCredentialsRepair(t *testing.T) {
 	// than reading nothing.
 	if err := ao.CutoverCatalogs[0].Repair(t.Context(), app.CutoverRepair{}); err == nil {
 		t.Error("the repair accepted empty inputs")
+	}
+}
+
+// TestDeclareIntegrations_DeclaresTheExclusionMarker: core's library browse
+// route marks a folder excluded by the scanner's own marker (R33).
+func TestDeclareIntegrations_DeclaresTheExclusionMarker(t *testing.T) {
+	var ao app.Options
+	if err := declareIntegrations(&ao, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(ao.LibraryExclusionMarkers) != 1 || ao.LibraryExclusionMarkers[0] != roots.ExclusionMarker {
+		t.Fatalf("LibraryExclusionMarkers = %v, want [%s]", ao.LibraryExclusionMarkers, roots.ExclusionMarker)
 	}
 }
 

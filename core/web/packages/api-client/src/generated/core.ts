@@ -559,8 +559,8 @@ export type paths = {
             cookie?: never;
         };
         /**
-         * List the library roots, or the directories under one root path
-         * @description Without root, the roots the caller may read; with root and rel, the directories directly under that path. Directories only; symlinks are never followed.
+         * List the library roots, or the entries under one root path
+         * @description Without root, the roots the caller may read; with root and rel, the directories directly under that path, each marked excluded when it holds one of the app's exclusion markers, and the root's disk figures. files=true lists the regular files there too, with size and mod_time. Symlinks are never followed or listed.
          */
         get: operations["core_browseLibrary"];
         put?: never;
@@ -3564,6 +3564,7 @@ export interface operations {
     core_browseLibrary: {
         parameters: {
             query?: {
+                files?: string;
                 rel?: string;
                 root?: string;
             };

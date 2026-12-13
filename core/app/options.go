@@ -217,6 +217,13 @@ type Options struct {
 	// skipped by the root walkers. Read only with IntegrationsBoot.
 	LibraryExcludePaths []string
 
+	// LibraryExclusionMarkers are file names whose presence in a directory
+	// marks it excluded from the app's scans (books: ".jabexclude"). The
+	// library browse route reports a listed directory that holds one as
+	// excluded, so the picker can mark it and offer to include it again.
+	// Each must be a single file name. Read only with IntegrationsBoot.
+	LibraryExclusionMarkers []string
+
 	// CutoverCatalogs are what the cutover's validation Registry (F7-09
 	// ruling R3) is built from at P4b, before any module's Register: for each
 	// module whose cutover imports integration instances, AI jobs or notify

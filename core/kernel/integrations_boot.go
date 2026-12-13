@@ -424,7 +424,7 @@ func (k *Kernel) buildIntegrationsBoot(ctx context.Context) error {
 		return err
 	}
 	mountIntegrationRoutes(k.router.CoreGroup(), s)
-	return mountLibraryRoutes(k.router.CoreGroup(), s.library, k.coreLog("library"))
+	return mountLibraryRoutes(k.router.CoreGroup(), s.library, k.coreLog("library"), k.cfg.LibraryExclusionMarkers)
 }
 
 // describeIntegrations is Describe's counterpart: the same routes over inputs
