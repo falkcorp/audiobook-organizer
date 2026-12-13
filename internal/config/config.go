@@ -1290,7 +1290,12 @@ type Config struct {
 	// GoogleBooksDailyLimit is the ONE Google Books daily lookup counter's
 	// total (quota day: midnight Pacific). Since the F7-09 integrations flip
 	// this field is not read: the google-books instance's Limits.Daily at
-	// core's gate (core/integrations/providerhttp) is the counter's total.
+	// core's gate (core/integrations/providerhttp) is the counter's total;
+	// M6 carried this value into it. The field stays only because the books
+	// schema row modules.books.metadata.google_books_daily_limit still
+	// projects here (appconfig refuses a row naming no field) and M6 reads
+	// that row at cutover: it goes when the row is retired, after the flip
+	// has run. Before the flip it was the counter
 	// shared by every Google Books caller: the candidate fetch's fallback, the
 	// interactive search dialog, the bulk fetch and any other. An interactive
 	// lookup (a person waiting) may use the count up to this. Owner decision
@@ -1967,23 +1972,6 @@ type WhisperEndpoint struct {
 	// probe instead. Kind failed as a control precisely because an operator
 	// could assert "gpu" on a CPU box and be believed.
 	Capabilities []string `json:"capabilities" mapstructure:"capabilities"`
-}
-
-// DefaultMetadataSources is the metadata source list a settings blob without
-// metadata_sources runs with: HEAD's configFromViper fallback (the list it
-// used when the key was not set), carried by books' projection base
-// (appConfigBase) since F3-07, so an unset metadata_sources still means these
-// six and a stored list, even an empty one, replaces them.
-func DefaultMetadataSources() []MetadataSource {
-	return []MetadataSource{
-		{ID: "audible", Name: "Audible", Enabled: true, Priority: 1, Credentials: map[string]string{}},
-		{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 2, Credentials: map[string]string{}},
-		{ID: "audnexus", Name: "Audnexus", Enabled: true, Priority: 3, Credentials: map[string]string{}},
-		{ID: "google-books", Name: "Google Books", Enabled: false, Priority: 4, RequiresAuth: true, Credentials: map[string]string{"apiKey": ""}},
-		{ID: "hardcover", Name: "Hardcover", Enabled: false, Priority: 5, RequiresAuth: true, Credentials: map[string]string{}},
-		// Disabled by default: Wikipedia's API returns 403.
-		{ID: "wikipedia", Name: "Wikipedia", Enabled: false, Priority: 6, Credentials: map[string]string{}},
-	}
 }
 
 // ValidateActivityBackend reports whether v is an accepted ActivityBackend
