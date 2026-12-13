@@ -131,7 +131,7 @@ func newFallbackFixture(t *testing.T, limit int) *fallbackFixture {
 	f.mfs = metafetch.NewService(f.store)
 	f.mfs.SetOverrideSources([]metadata.MetadataSource{f.audible, f.openlib, f.google})
 	s.metadataFetchService = f.mfs
-	f.budget = &testQuota{total: f.limit + 200, background: f.limit}
+	f.budget = &testQuota{f: f}
 	f.google.quota = f.budget
 	f.holds = map[string]metadata.ProviderHold{}
 	t.Cleanup(metadata.InstallProviders(fixtureProviders{Providers: metadata.Installed(), f: f}))
@@ -149,22 +149,40 @@ const (
 // testQuota is one instance's daily quota as the gate keeps it: one counter,
 // background requests stopping at their share, interactive ones (the
 // context's providerhttp.WithInteractive) at the total.
+// The background share is the fixture's limit as it stands (a test raises it
+// mid-run), the total 200 more; the count starts over on a new quota day of the
+// fixture's clock.
 type testQuota struct {
-	mu                      sync.Mutex
-	used, total, background int
+	mu   sync.Mutex
+	used int
+	day  string
+	f    *fallbackFixture
 }
 
 func (q *testQuota) limit(t quotaTier) int {
 	if t == tierInteractive {
-		return q.total
+		return q.f.limit + 200
 	}
-	return q.background
+	return q.f.limit
+}
+
+// roll starts the count over on a new quota day (midnight Pacific, as HEAD's
+// and core's daily quotas both keep it). Called with mu held.
+func (q *testQuota) roll() {
+	pacific, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		pacific = time.UTC
+	}
+	if d := q.f.clock.In(pacific).Format(time.DateOnly); d != q.day {
+		q.day, q.used = d, 0
+	}
 }
 
 func (q *testQuota) reserve(ctx context.Context) error {
 	interactive, _, _ := cphttp.GateFlags(ctx)
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.roll()
 	if q.used >= q.limit(quotaTier(interactive)) {
 		return &cphttp.Refusal{Reason: cphttp.ReasonQuota, Err: cphttp.ErrQuotaSpent}
 	}
@@ -176,6 +194,7 @@ func (q *testQuota) reserve(ctx context.Context) error {
 func (q *testQuota) Used() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.roll()
 	return q.used
 }
 
@@ -183,6 +202,7 @@ func (q *testQuota) Used() int {
 func (q *testQuota) Remaining(t quotaTier) int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.roll()
 	return max(q.limit(t)-q.used, 0)
 }
 

@@ -227,7 +227,10 @@ func TestCandidateOwed_PermanentFailureBacksOffAndStopsAtTheCap(t *testing.T) {
 func TestCandidateOwed_AHoldDoesNotSpendAnAsk(t *testing.T) {
 	f, cc, _ := newOwedServerFixture(t)
 	b := f.book(t, owedTitle, withASIN(refreshASIN))
-	f.run(t, b.ID) // ask 1; the failure holds Audnexus
+	f.run(t, b.ID) // ask 1
+	// Audnexus is held. HEAD held it on that one failure; core's gate opens its
+	// breaker only after Threshold (5) failures in a row, so the hold is set here.
+	holdAudnexus(f)
 	ageOwed(t, f, b.ID, 7*time.Hour)
 	before := cc.get(metadata.SourceIDAudnexus)
 
@@ -794,4 +797,12 @@ func TestCandidateOwed_SelectionReadsTheServiceClock(t *testing.T) {
 	if sel := pick(); !slices.Contains(sel.IDs, b.ID) || sel.OwedDue != 1 {
 		t.Fatalf("selection 7 h on the service clock = %+v, want the book due", sel)
 	}
+}
+
+// holdAudnexus puts Audnexus on hold as core's gate does when its breaker
+// opens (holdReason "unavailable" for a transient failure).
+func holdAudnexus(f *fallbackFixture) {
+	now := time.Now()
+	f.holds[metadata.SourceIDAudnexus] = metadata.ProviderHold{ProviderID: metadata.SourceIDAudnexus,
+		Reason: "unavailable", Until: now.Add(time.Hour), SetAt: now}
 }

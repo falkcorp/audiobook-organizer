@@ -253,7 +253,7 @@ func TestShutdown_ReleasesObserverAndProviderAfterWritersStop(t *testing.T) {
 		sig     string
 		earlier []string
 	}{
-		{"func (s *Server) stopSteps(", []string{"s.opRegistry.Shutdown(", "s.bgCancel()", "s.bgWG.Wait()", "p.Stop()", "s.pluginRegistry.ShutdownAll("}},
+		{"func (s *Server) stopSteps(", []string{"s.opRegistry.Shutdown(", "s.bgCancel()", "s.bgWG.Wait()", "p.Stop()"}}, // the plugin registry and its ShutdownAll went at the F7-09 flip
 		{"func (s *Server) releaseUnstarted(", []string{"s.bgCancel()", "s.bgWG.Wait()"}},
 	} {
 		fn := body(c.sig)
