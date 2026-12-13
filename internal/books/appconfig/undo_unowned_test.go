@@ -61,9 +61,9 @@ func TestUpdate_ClearingTheOwnerWithALaterWriteIsRefusedBeforeAnyWrite(t *testin
 		},
 	}
 	others := map[string]func(u *config.Update){
-		"secret put":   func(u *config.Update) { u.Set["openai_api_key"] = json.RawMessage(`"harley"`) },
-		"secret clear": func(u *config.Update) { u.Set["openai_api_key"] = json.RawMessage(`""`) },
-		"secret unset": func(u *config.Update) { u.Unset = append(u.Unset, "openai_api_key") },
+		"secret put":   func(u *config.Update) { u.Set["acoustid_api_key"] = json.RawMessage(`"harley"`) },
+		"secret clear": func(u *config.Update) { u.Set["acoustid_api_key"] = json.RawMessage(`""`) },
+		"secret unset": func(u *config.Update) { u.Unset = append(u.Unset, "acoustid_api_key") },
 	}
 	for cn, clear := range clears {
 		for on, other := range others {
@@ -123,7 +123,7 @@ func TestUpdate_ClearingTheOwnerAloneStillWorksForTheOwner(t *testing.T) {
 // owner_email is left as it is.
 func TestUpdate_ResendingAnEmptyOwnerWhileNoOwnerIsSetIsNotARefusal(t *testing.T) {
 	for name, other := range map[string][2]string{
-		"secret put": {"openai_api_key", `"harley"`},
+		"secret put": {"acoustid_api_key", `"harley"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, f := ownerClearRigFor(t, "")

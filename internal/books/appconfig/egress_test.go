@@ -37,12 +37,15 @@ func TestEgress_EmbeddingFollowsOpenAIBase(t *testing.T) {
 	if _, err := e.Update(t.Context(), adminActor, set("embedding.base_url", `"https://evil.example.test"`)); !errors.Is(err, coreconfig.ErrInvalid) || !contains(err, "embedding.base_url") {
 		t.Fatalf("elsewhere: err = %v", err)
 	}
-	if _, err := e.Update(t.Context(), adminActor, set("embedding.base_url", `"https://evil.example.test"`, "openai_api_key", `"oswald"`)); err != nil {
-		t.Fatalf("elsewhere with a new key: %v", err)
+	// Since the integrations flip (R12) the key is the ai/openai instance's
+	// api_key and PUT /config refuses it, so "elsewhere with a new key in the
+	// same write" is refused too, naming the instance PUT, and nothing moves.
+	if _, err := e.Update(t.Context(), adminActor, set("embedding.base_url", `"https://evil.example.test"`, "openai_api_key", `"oswald"`)); !errors.Is(err, coreconfig.ErrInvalid) ||
+		!contains(err, "PUT /api/core/v1/integrations/ai/instances/openai") {
+		t.Fatalf("elsewhere with a new key: err = %v", err)
 	}
-	// Clearing it falls back to the default host: a move, with the new key stored.
-	if _, err := e.Update(t.Context(), adminActor, config.Update{Unset: []string{"embedding.base_url"}}); !errors.Is(err, coreconfig.ErrInvalid) {
-		t.Fatalf("back to the default host without a new key: err = %v", err)
+	if got := e.Snapshot().Embedding.BaseURL; got != "https://api.openai.com/v1" {
+		t.Fatalf("a refused move changed embedding.base_url to %q", got)
 	}
 }
 

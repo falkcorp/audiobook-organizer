@@ -187,27 +187,27 @@ func TestEngine_UpdateErrorsSpeakHEADNames(t *testing.T) {
 		t.Fatalf("set and unset: %v", err)
 	}
 	user := config.Actor{Subject: "user:robin", Interactive: true, Can: func(string) bool { return false }}
-	_, err = e.Update(ctx, user, config.Update{Set: map[string]json.RawMessage{"openai_api_key": json.RawMessage(`"x"`)}})
-	if !errors.Is(err, coreconfig.ErrForbidden) || !contains(err, "openai_api_key") || len(f.puts) != 0 {
+	_, err = e.Update(ctx, user, config.Update{Set: map[string]json.RawMessage{"acoustid_api_key": json.RawMessage(`"x"`)}})
+	if !errors.Is(err, coreconfig.ErrForbidden) || !contains(err, "acoustid_api_key") || len(f.puts) != 0 {
 		t.Fatalf("secret write without admin: err=%v puts=%v", err, f.puts)
 	}
-	_, err = e.Update(ctx, adminActor, config.Update{Set: map[string]json.RawMessage{"openai_api_key": json.RawMessage(`7`)}})
+	_, err = e.Update(ctx, adminActor, config.Update{Set: map[string]json.RawMessage{"acoustid_api_key": json.RawMessage(`7`)}})
 	if !errors.Is(err, coreconfig.ErrInvalid) {
 		t.Fatalf("a non-string secret: %v", err)
 	}
-	res, err := e.Update(ctx, adminActor, config.Update{Set: map[string]json.RawMessage{"log_level": json.RawMessage(`"error"`), "openai_api_key": json.RawMessage(`"bane"`)}})
+	res, err := e.Update(ctx, adminActor, config.Update{Set: map[string]json.RawMessage{"log_level": json.RawMessage(`"error"`), "acoustid_api_key": json.RawMessage(`"bane"`)}})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	if !slices.Equal(res.Applied, []string{"log_level", "openai_api_key"}) && !slices.Equal(res.Applied, []string{"openai_api_key", "log_level"}) {
+	if !slices.Equal(res.Applied, []string{"log_level", "acoustid_api_key"}) && !slices.Equal(res.Applied, []string{"acoustid_api_key", "log_level"}) {
 		t.Fatalf("Applied = %v, want HEAD keys", res.Applied)
 	}
 	// An empty secret clears.
-	if _, err := e.Update(ctx, adminActor, config.Update{Set: map[string]json.RawMessage{"openai_api_key": json.RawMessage(`""`)}}); err != nil {
+	if _, err := e.Update(ctx, adminActor, config.Update{Set: map[string]json.RawMessage{"acoustid_api_key": json.RawMessage(`""`)}}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.dels, []secrets.Name{"integrations.ai.openai.api_key"}) || e.Snapshot().OpenAIAPIKey != "" {
-		t.Fatalf("clear: dels=%v key=%q", f.dels, e.Snapshot().OpenAIAPIKey)
+	if !slices.Equal(f.dels, []secrets.Name{"modules.books.acoustid.api_key"}) || e.Snapshot().AcoustIDAPIKey != "" {
+		t.Fatalf("clear: dels=%v key=%q", f.dels, e.Snapshot().AcoustIDAPIKey)
 	}
 }
 
@@ -350,8 +350,12 @@ func TestEngine_RebuildErrorsKeepTheProjection(t *testing.T) {
 		t.Fatalf("no-op Mutate moved the generation %d -> %d (err %v)", g, e.Generation(), err)
 	}
 	f.putFail["integrations.ai.openai.api_key"] = true // hardcover sorts first, so it commits before this fails
-	_, err := e.Update(t.Context(), adminActor, config.Update{Set: map[string]json.RawMessage{
-		"openai_api_key": json.RawMessage(`"joker"`), "hardcover_api_token": json.RawMessage(`"penguin"`)}})
+	// The internal write (Mutate's path): since the integrations flip (R12) PUT
+	// /config refuses these instance credentials, see undoRig.write.
+	e.writeMu.Lock()
+	_, err := e.write(t.Context(), adminActor, config.Update{Set: map[string]json.RawMessage{
+		"openai_api_key": json.RawMessage(`"joker"`), "hardcover_api_token": json.RawMessage(`"penguin"`)}}, false)
+	e.writeMu.Unlock()
 	if err == nil {
 		t.Fatal("expected openai_api_key's failure")
 	}
