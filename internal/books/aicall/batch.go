@@ -12,7 +12,7 @@ import (
 	"iter"
 	"log/slog"
 
-	headai "github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
@@ -29,14 +29,14 @@ import (
 
 // dedupReviewPayload is a dedup review job's payload (HEAD's, field for field).
 type dedupReviewPayload struct {
-	Inputs  []headai.DedupPairInput `json:"inputs"`
+	Inputs  []aitypes.DedupPairInput `json:"inputs"`
 	ByIndex map[int]int64           `json:"by_index"` // pair Index -> DedupCandidate.ID
 }
 
 // authorDedupPayload is an author dedup job's payload (HEAD's, field for field).
 type authorDedupPayload struct {
 	SourceID string                        `json:"source_id"`
-	Inputs   []headai.AuthorDiscoveryInput `json:"inputs"`
+	Inputs   []aitypes.AuthorDiscoveryInput `json:"inputs"`
 }
 
 // authorDedupCustomID is the one item of an author dedup batch.
@@ -44,7 +44,7 @@ const authorDedupCustomID = "author-dedup-full"
 
 // dedupReviewItems are the batch items of a review: one per
 // aiprompts.DedupReviewChunk pairs.
-func dedupReviewItems(inputs []headai.DedupPairInput) ([]ai.BatchItem, error) {
+func dedupReviewItems(inputs []aitypes.DedupPairInput) ([]ai.BatchItem, error) {
 	var items []ai.BatchItem
 	for start := 0; start < len(inputs); start += aiprompts.DedupReviewChunk {
 		end := min(start+aiprompts.DedupReviewChunk, len(inputs))
@@ -65,7 +65,7 @@ func dedupReviewItems(inputs []headai.DedupPairInput) ([]ai.BatchItem, error) {
 // batch finishes. byIndex maps each pair's Index to its candidate ID. An error
 // wrapping ai.ErrSubmitUnconfirmed comes with the job ID: the provider may hold
 // the batch, so the caller must not resubmit.
-func (l *Layer) SubmitDedupReview(ctx context.Context, inputs []headai.DedupPairInput, byIndex map[int]int64) (string, error) {
+func (l *Layer) SubmitDedupReview(ctx context.Context, inputs []aitypes.DedupPairInput, byIndex map[int]int64) (string, error) {
 	if len(inputs) == 0 {
 		return "", fmt.Errorf("no inputs to review")
 	}
@@ -85,7 +85,7 @@ func (l *Layer) SubmitDedupReview(ctx context.Context, inputs []headai.DedupPair
 // (books.author_dedup_batch) and returns the job ID. sourceID names the
 // submitting run; AuthorDedupHandler hands it to the sink, which is idempotent
 // on it.
-func (l *Layer) SubmitAuthorDedup(ctx context.Context, sourceID string, inputs []headai.AuthorDiscoveryInput) (string, error) {
+func (l *Layer) SubmitAuthorDedup(ctx context.Context, sourceID string, inputs []aitypes.AuthorDiscoveryInput) (string, error) {
 	if len(inputs) == 0 {
 		return "", fmt.Errorf("no inputs provided")
 	}
@@ -133,13 +133,13 @@ func rows[T any](results iter.Seq2[ai.BatchResult, error]) (ok []T, failed int, 
 // still pending, and a candidate gone since the submit is skipped. Outcome
 // counts are rows: Applied the rows whose verdicts were handed on, Failed the
 // rows that carried none.
-func DedupReviewHandler(applier headai.DedupVerdictApplier) ai.BatchHandler {
+func DedupReviewHandler(applier DedupVerdictApplier) ai.BatchHandler {
 	return func(rc *tasks.RC, job ai.BatchJob, results iter.Seq2[ai.BatchResult, error]) (ai.BatchOutcome, error) {
 		return applyDedupReview(logOf(rc), applier, job, results)
 	}
 }
 
-func applyDedupReview(log *slog.Logger, applier headai.DedupVerdictApplier, job ai.BatchJob, results iter.Seq2[ai.BatchResult, error]) (ai.BatchOutcome, error) {
+func applyDedupReview(log *slog.Logger, applier DedupVerdictApplier, job ai.BatchJob, results iter.Seq2[ai.BatchResult, error]) (ai.BatchOutcome, error) {
 	if applier == nil {
 		return ai.BatchOutcome{}, errors.New("dedup review: no verdict applier")
 	}
@@ -154,12 +154,12 @@ func applyDedupReview(log *slog.Logger, applier headai.DedupVerdictApplier, job 
 		}
 	}
 	got, failed, err := rows[struct {
-		Verdicts []headai.DedupPairVerdict `json:"verdicts"`
+		Verdicts []aitypes.DedupPairVerdict `json:"verdicts"`
 	}](results)
 	if err != nil {
 		return ai.BatchOutcome{}, err
 	}
-	var verdicts []headai.DedupPairVerdict
+	var verdicts []aitypes.DedupPairVerdict
 	for _, g := range got {
 		verdicts = append(verdicts, g.Verdicts...)
 	}
@@ -174,13 +174,13 @@ func applyDedupReview(log *slog.Logger, applier headai.DedupVerdictApplier, job 
 // would put an empty "complete" scan in the review queue and supersede the last
 // real one (HEAD's rule), so the job stays Applying and core's attempt cap
 // fails it in the end.
-func AuthorDedupHandler(sink headai.AuthorDedupResultSink) ai.BatchHandler {
+func AuthorDedupHandler(sink AuthorDedupResultSink) ai.BatchHandler {
 	return func(rc *tasks.RC, job ai.BatchJob, results iter.Seq2[ai.BatchResult, error]) (ai.BatchOutcome, error) {
 		return applyAuthorDedup(rc.Context(), logOf(rc), sink, job, results)
 	}
 }
 
-func applyAuthorDedup(ctx context.Context, log *slog.Logger, sink headai.AuthorDedupResultSink, job ai.BatchJob, results iter.Seq2[ai.BatchResult, error]) (ai.BatchOutcome, error) {
+func applyAuthorDedup(ctx context.Context, log *slog.Logger, sink AuthorDedupResultSink, job ai.BatchJob, results iter.Seq2[ai.BatchResult, error]) (ai.BatchOutcome, error) {
 	if sink == nil {
 		return ai.BatchOutcome{}, errors.New("author dedup: no result sink")
 	}
@@ -189,7 +189,7 @@ func applyAuthorDedup(ctx context.Context, log *slog.Logger, sink headai.AuthorD
 		return ai.BatchOutcome{}, fmt.Errorf("author dedup job %s: decode payload: %w", job.ID, err)
 	}
 	got, failed, err := rows[struct {
-		Suggestions []headai.AuthorDiscoverySuggestion `json:"suggestions"`
+		Suggestions []aitypes.AuthorDiscoverySuggestion `json:"suggestions"`
 	}](results)
 	if err != nil {
 		return ai.BatchOutcome{}, err
@@ -197,7 +197,7 @@ func applyAuthorDedup(ctx context.Context, log *slog.Logger, sink headai.AuthorD
 	if len(got) == 0 {
 		return ai.BatchOutcome{Failed: failed}, fmt.Errorf("no usable rows in author dedup batch (%d failed)", failed)
 	}
-	var suggestions []headai.AuthorDiscoverySuggestion
+	var suggestions []aitypes.AuthorDiscoverySuggestion
 	for _, g := range got {
 		suggestions = append(suggestions, g.Suggestions...)
 	}
@@ -220,9 +220,9 @@ func logOf(rc *tasks.RC) *slog.Logger {
 // BatchDeps is what books' batch apply tasks write through, and the Effects
 // each declares (the module's own resources; the flip's wiring names them).
 type BatchDeps struct {
-	DedupVerdicts      headai.DedupVerdictApplier
+	DedupVerdicts      DedupVerdictApplier
 	DedupEffects       tasks.Effects
-	AuthorDedupSink    headai.AuthorDedupResultSink
+	AuthorDedupSink    AuthorDedupResultSink
 	AuthorDedupEffects tasks.Effects
 }
 
@@ -238,3 +238,18 @@ func BatchTasks(caps Caps, d BatchDeps) []tasks.Definition {
 		ai.BatchApplyTask(caps.AuthorDedupBatch, AuthorDedupHandler(d.AuthorDedupSink), d.AuthorDedupEffects, manage),
 	}
 }
+
+// DedupVerdictApplier applies LLM dedup verdicts back to the candidate store.
+// Implemented by *dedup.Engine.
+type DedupVerdictApplier interface {
+	// ApplyVerdicts persists verdicts and may trigger auto-merges. It must
+	// leave alone any candidate that is no longer pending.
+	ApplyVerdicts(verdicts []aitypes.DedupPairVerdict, byIndex map[int]database.DedupCandidate) aitypes.ApplyVerdictsResult
+	// LookupCandidate reloads a candidate by ID. Returns ok=false if the
+	// candidate has since been deleted or purged.
+	LookupCandidate(id int64) (database.DedupCandidate, bool)
+}
+
+// AuthorDedupResultSink applies one completed author dedup batch. sourceID
+// is the caller's correlation ID from SubmitAuthorDedup (the AI scan ID).
+type AuthorDedupResultSink func(ctx context.Context, sourceID string, suggestions []aitypes.AuthorDiscoverySuggestion) error

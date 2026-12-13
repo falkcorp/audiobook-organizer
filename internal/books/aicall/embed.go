@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 
-	headai "github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/mediacore/integrations/ai"
 )
 
@@ -19,7 +19,7 @@ import (
 type Embedder struct {
 	l     *Layer
 	model string
-	cache headai.EmbeddingCache
+	cache aitypes.EmbeddingCache
 }
 
 var _ TextEmbedder = (*Embedder)(nil)
@@ -27,7 +27,7 @@ var _ TextEmbedder = (*Embedder)(nil)
 // Embedder is the embedder for model. cache, when non-nil, is consulted per
 // text hash before the router is asked and written after (HEAD's
 // EmbeddingClient.WithCache); a cache error is logged and treated as a miss.
-func (l *Layer) Embedder(model string, cache headai.EmbeddingCache) *Embedder {
+func (l *Layer) Embedder(model string, cache aitypes.EmbeddingCache) *Embedder {
 	return &Embedder{l: l, model: model, cache: cache}
 }
 
@@ -45,7 +45,7 @@ func (e *Embedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32,
 	var miss []string
 	for i, t := range texts {
 		if e.cache != nil {
-			vec, err := e.cache.GetCachedEmbedding(headai.TextHash(t), e.model)
+			vec, err := e.cache.GetCachedEmbedding(aitypes.TextHash(t), e.model)
 			if err != nil {
 				embedLog.Warn("embedding cache get failed: %v", err)
 			}
@@ -70,7 +70,7 @@ func (e *Embedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32,
 	for j, vec := range resp.Vectors {
 		out[missAt[j]] = vec
 		if e.cache != nil {
-			if err := e.cache.PutCachedEmbedding(headai.TextHash(miss[j]), e.model, vec); err != nil {
+			if err := e.cache.PutCachedEmbedding(aitypes.TextHash(miss[j]), e.model, vec); err != nil {
 				embedLog.Warn("embedding cache put failed: %v", err)
 			}
 		}

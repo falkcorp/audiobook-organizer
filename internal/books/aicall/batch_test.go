@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	headai "github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -29,7 +29,7 @@ import (
 // fakeApplier is a DedupVerdictApplier over a fixed candidate set.
 type fakeApplier struct {
 	candidates map[int64]database.DedupCandidate
-	verdicts   []headai.DedupPairVerdict
+	verdicts   []aitypes.DedupPairVerdict
 	byIndex    map[int]database.DedupCandidate
 	calls      int
 }
@@ -39,10 +39,10 @@ func (a *fakeApplier) LookupCandidate(id int64) (database.DedupCandidate, bool) 
 	return c, ok
 }
 
-func (a *fakeApplier) ApplyVerdicts(v []headai.DedupPairVerdict, byIndex map[int]database.DedupCandidate) headai.ApplyVerdictsResult {
+func (a *fakeApplier) ApplyVerdicts(v []aitypes.DedupPairVerdict, byIndex map[int]database.DedupCandidate) aitypes.ApplyVerdictsResult {
 	a.calls++
 	a.verdicts, a.byIndex = v, byIndex
-	return headai.ApplyVerdictsResult{Applied: len(v)}
+	return aitypes.ApplyVerdictsResult{Applied: len(v)}
 }
 
 // batchText is a harness with one batch-capable FakeAI text endpoint.
@@ -72,7 +72,7 @@ func finished(t *testing.T, h *harness, f *coretest.FakeAI, id string) (ai.Batch
 // verdictReply answers each dedup review row with a duplicate verdict for
 // every pair the row carried.
 func verdictReply(it ai.BatchItem) ai.BatchResult {
-	var pairs []headai.DedupPairInput
+	var pairs []aitypes.DedupPairInput
 	raw := strings.TrimPrefix(it.Request.Messages[0].Parts[0].Text, "Review these candidate duplicate pairs:\n\n")
 	_ = json.Unmarshal([]byte(raw), &pairs)
 	var b strings.Builder
@@ -93,10 +93,10 @@ func verdictReply(it ai.BatchItem) ai.BatchResult {
 func TestDedupReview_SubmitThenApply(t *testing.T) {
 	h, f := batchText(t, harnessOptions{})
 	f.AnswerBatchItems(verdictReply)
-	inputs := make([]headai.DedupPairInput, 30)
+	inputs := make([]aitypes.DedupPairInput, 30)
 	byIndex := map[int]int64{}
 	for i := range inputs {
-		inputs[i] = headai.DedupPairInput{Index: i, EntityType: "book", A: headai.DedupEntity{Title: "Batman"}, B: headai.DedupEntity{Title: "The Batman"}}
+		inputs[i] = aitypes.DedupPairInput{Index: i, EntityType: "book", A: aitypes.DedupEntity{Title: "Batman"}, B: aitypes.DedupEntity{Title: "The Batman"}}
 		byIndex[i] = int64(100 + i)
 	}
 	id, err := h.l.SubmitDedupReview(context.Background(), inputs, byIndex)
@@ -140,7 +140,7 @@ func TestDedupReview_SubmitThenApply(t *testing.T) {
 
 // The batch rows carry HEAD's request: system prompt, json mode, token limit.
 func TestDedupReviewItems_AreHEADRequests(t *testing.T) {
-	inputs := make([]headai.DedupPairInput, 26)
+	inputs := make([]aitypes.DedupPairInput, 26)
 	items, err := dedupReviewItems(inputs)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func TestAuthorDedup_SubmitThenApply(t *testing.T) {
 		return ai.BatchResult{CustomID: it.CustomID, Text: &ai.TextResponse{
 			Text: `{"suggestions":[{"author_ids":[1,2],"action":"merge","canonical_name":"Harvey Dent"}]}`}}
 	})
-	inputs := []headai.AuthorDiscoveryInput{{ID: 1, Name: "Harvey Dent"}, {ID: 2, Name: "Two-Face"}}
+	inputs := []aitypes.AuthorDiscoveryInput{{ID: 1, Name: "Harvey Dent"}, {ID: 2, Name: "Two-Face"}}
 	id, err := h.l.SubmitAuthorDedup(context.Background(), "run-42", inputs)
 	if err != nil {
 		t.Fatal(err)
@@ -210,8 +210,8 @@ func TestAuthorDedup_SubmitThenApply(t *testing.T) {
 		t.Errorf("apply kind %s", job.ApplyKind)
 	}
 	var source string
-	var got []headai.AuthorDiscoverySuggestion
-	sink := func(_ context.Context, s string, sug []headai.AuthorDiscoverySuggestion) error {
+	var got []aitypes.AuthorDiscoverySuggestion
+	sink := func(_ context.Context, s string, sug []aitypes.AuthorDiscoverySuggestion) error {
 		source, got = s, sug
 		return nil
 	}
@@ -225,7 +225,7 @@ func TestAuthorDedup_SubmitThenApply(t *testing.T) {
 	bad := func(yield func(ai.BatchResult, error) bool) {
 		yield(ai.BatchResult{CustomID: authorDedupCustomID, Text: &ai.TextResponse{Text: "truncated {"}}, nil)
 	}
-	_, err = applyAuthorDedup(context.Background(), nilLog(), func(context.Context, string, []headai.AuthorDiscoverySuggestion) error {
+	_, err = applyAuthorDedup(context.Background(), nilLog(), func(context.Context, string, []aitypes.AuthorDiscoverySuggestion) error {
 		called = true
 		return nil
 	}, job, bad)
@@ -239,7 +239,7 @@ func TestAuthorDedup_SubmitThenApply(t *testing.T) {
 // be paid for and dropped). Their kinds are aicaps.JobTypes' apply kinds.
 func TestBatchTasks_EnableSubmitAndCarryTheApplyKinds(t *testing.T) {
 	h, f := batchText(t, harnessOptions{noBatchTasks: true})
-	_, err := h.l.SubmitAuthorDedup(context.Background(), "run-1", []headai.AuthorDiscoveryInput{{ID: 1, Name: "Jim Gordon"}})
+	_, err := h.l.SubmitAuthorDedup(context.Background(), "run-1", []aitypes.AuthorDiscoveryInput{{ID: 1, Name: "Jim Gordon"}})
 	if !errors.Is(err, ai.ErrNoBatchApply) || f.BatchCallCount() != 0 {
 		t.Fatalf("submit without apply task: %v, %d batch calls", err, f.BatchCallCount())
 	}

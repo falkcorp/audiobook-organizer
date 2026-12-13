@@ -18,7 +18,7 @@
 // What changes at the swap, and what does not:
 //   - The prompts, token limits, request chunking and reply decoding are HEAD's:
 //     the prompts and limits come from internal/books/aiprompts, which HEAD
-//     reads too, and the decoders are HEAD's own (headai.DecodeParsedMetadata
+//     reads too, and the decoders are HEAD's own (aitypes.DecodeParsedMetadata
 //     and friends).
 //   - Endpoint choice, failover, cooldowns and concurrency are the router's.
 //     HEAD's in-process retry loops (DoWithRetry, embedWithRetry) are not
@@ -33,29 +33,29 @@ import (
 	"errors"
 	"fmt"
 
-	headai "github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
 	"github.com/falkcorp/mediacore/integrations/ai"
 )
 
 // MetadataParser is the metadata-parse surface (HEAD: *ai.OpenAIParser).
 type MetadataParser interface {
-	ParseFilename(ctx context.Context, filename string) (*headai.ParsedMetadata, error)
-	ParseAudiobook(ctx context.Context, abCtx headai.AudiobookContext) (*headai.ParsedMetadata, error)
-	ParseBatch(ctx context.Context, filenames []string) ([]*headai.ParsedMetadata, error)
-	ParseCoverArt(ctx context.Context, imageBytes []byte, mimeType string) (*headai.ParsedMetadata, error)
+	ParseFilename(ctx context.Context, filename string) (*aitypes.ParsedMetadata, error)
+	ParseAudiobook(ctx context.Context, abCtx aitypes.AudiobookContext) (*aitypes.ParsedMetadata, error)
+	ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error)
+	ParseCoverArt(ctx context.Context, imageBytes []byte, mimeType string) (*aitypes.ParsedMetadata, error)
 }
 
 // AuthorReviewer is the synchronous author dedup surface (HEAD: *ai.OpenAIParser).
 type AuthorReviewer interface {
-	ReviewAuthorDuplicates(ctx context.Context, groups []headai.AuthorDedupInput) ([]headai.AuthorDedupSuggestion, error)
-	DiscoverAuthorDuplicates(ctx context.Context, inputs []headai.AuthorDiscoveryInput) ([]headai.AuthorDiscoverySuggestion, error)
+	ReviewAuthorDuplicates(ctx context.Context, groups []aitypes.AuthorDedupInput) ([]aitypes.AuthorDedupSuggestion, error)
+	DiscoverAuthorDuplicates(ctx context.Context, inputs []aitypes.AuthorDiscoveryInput) ([]aitypes.AuthorDiscoverySuggestion, error)
 }
 
 // MetadataReranker is the metadata candidate rerank (HEAD: *ai.OpenAIParser,
 // behind ai.LLMScorer).
 type MetadataReranker interface {
-	ScoreMetadataCandidates(ctx context.Context, query headai.MetadataLLMQuery, candidates []headai.MetadataLLMCandidate) ([]headai.MetadataLLMScore, error)
+	ScoreMetadataCandidates(ctx context.Context, query aitypes.MetadataLLMQuery, candidates []aitypes.MetadataLLMCandidate) ([]aitypes.MetadataLLMScore, error)
 }
 
 // TextEmbedder is the text embedding surface (HEAD: *ai.EmbeddingClient).
@@ -133,8 +133,8 @@ func Bind(r *ai.Router) (Caps, error) {
 // ParseCache is the optional parse-response cache (HEAD keeps one for 24h);
 // *cache.Cache[*ai.ParsedMetadata] satisfies it.
 type ParseCache interface {
-	Get(key string) (*headai.ParsedMetadata, bool)
-	Set(key string, value *headai.ParsedMetadata)
+	Get(key string) (*aitypes.ParsedMetadata, bool)
+	Set(key string, value *aitypes.ParsedMetadata)
 }
 
 // Options are a Layer's optional parts.
