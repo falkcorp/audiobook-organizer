@@ -98,20 +98,6 @@ const (
 	RateLimitTierHigh   RateLimitTier = "high"
 )
 
-// Multiplier maps a tier onto its scaling factor. Medium is 1.0 -- the built-in
-// budget, which is the documented or deliberately-polite figure. An unknown or
-// empty tier is also 1.0 so a typo slows nothing down and speeds nothing up.
-func (t RateLimitTier) Multiplier() float64 {
-	switch t {
-	case RateLimitTierLow:
-		return 0.5
-	case RateLimitTierHigh:
-		return 2.0
-	default:
-		return 1.0
-	}
-}
-
 // MetadataSourceRateLimit is the per-provider request budget.
 //
 // Two levels by design. Tier is the control most people want. The explicit

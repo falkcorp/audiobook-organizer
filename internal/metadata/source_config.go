@@ -55,18 +55,6 @@ func Sources() []config.MetadataSource {
 	return fn()
 }
 
-// resolveBaseURL returns the configured BaseURL override for the given
-// metadata provider ID (the instance's base_url setting), falling back to
-// fallback when unset.
-func resolveBaseURL(providerID, fallback string) string {
-	for _, s := range Sources() {
-		if s.ID == providerID && s.BaseURL != "" {
-			return s.BaseURL
-		}
-	}
-	return fallback
-}
-
 // SetSourcesForTest installs sources as the metadata sources with no cleanup.
 // Test binaries only.
 func SetSourcesForTest(sources []config.MetadataSource) {
@@ -75,18 +63,18 @@ func SetSourcesForTest(sources []config.MetadataSource) {
 	}
 	cp := slices.Clone(sources)
 	libroot.TakeBaselineForTest("metadata.sources", InstallSources(func() []config.MetadataSource { return slices.Clone(cp) }))
-	libroot.TakeBaselineForTest("metadata.providers", InstallProviders(sourceProviders(cp)))
+	libroot.TakeBaselineForTest("metadata.providers", InstallProviders(sourceProvidersForTest(cp)))
 }
 
-// sourceProviders is SetSourcesForTest's Providers: the rows' enabled sources
+// sourceProvidersForTest is SetSourcesForTest's Providers: the rows' enabled sources
 // by Priority, each an ungated client at the row's BaseURL (the default host
 // when empty), with no holds and no quota; Limits are the rows' rate limits. Production leases the
 // books metadata instances through core's gate instead
 // (internal/books/adapters/metadata); this keeps the tests that configure a
 // mock server per source working without a Registry.
-type sourceProviders []config.MetadataSource
+type sourceProvidersForTest []config.MetadataSource
 
-func (p sourceProviders) client(id string) MetadataSource {
+func (p sourceProvidersForTest) client(id string) MetadataSource {
 	for _, s := range p {
 		if s.ID != id || !s.Enabled {
 			continue
@@ -110,7 +98,7 @@ func (p sourceProviders) client(id string) MetadataSource {
 	return nil
 }
 
-func (p sourceProviders) Chain() []MetadataSource {
+func (p sourceProvidersForTest) Chain() []MetadataSource {
 	var out []MetadataSource
 	for _, s := range p.rows() {
 		out = append(out, p.client(s.ID))
@@ -118,14 +106,14 @@ func (p sourceProviders) Chain() []MetadataSource {
 	return out
 }
 
-func (p sourceProviders) Source(id string) MetadataSource {
+func (p sourceProvidersForTest) Source(id string) MetadataSource {
 	if c := p.client(id); c != nil {
 		return c
 	}
 	return MissingSource(id)
 }
 
-func (p sourceProviders) With(_ context.Context, id string, fn func(MetadataSource) error) error {
+func (p sourceProvidersForTest) With(_ context.Context, id string, fn func(MetadataSource) error) error {
 	c := p.client(id)
 	if c == nil {
 		return ErrNoProvider
@@ -133,14 +121,14 @@ func (p sourceProviders) With(_ context.Context, id string, fn func(MetadataSour
 	return fn(c)
 }
 
-func (sourceProviders) Hold(string) (ProviderHold, bool) { return ProviderHold{}, false }
-func (sourceProviders) Holds() []ProviderHold            { return nil }
-func (sourceProviders) QuotaRemaining(context.Context, string, bool) (int, bool, error) {
+func (sourceProvidersForTest) Hold(string) (ProviderHold, bool) { return ProviderHold{}, false }
+func (sourceProvidersForTest) Holds() []ProviderHold            { return nil }
+func (sourceProvidersForTest) QuotaRemaining(context.Context, string, bool) (int, bool, error) {
 	return 0, false, nil
 }
 
 // Limits is each enabled row's configured rate limit, in chain order.
-func (p sourceProviders) Limits() []SourceLimits {
+func (p sourceProvidersForTest) Limits() []SourceLimits {
 	var out []SourceLimits
 	for _, s := range p.rows() {
 		out = append(out, SourceLimits{ID: s.ID, RPS: s.RateLimit.RPS, Burst: s.RateLimit.Burst,
@@ -150,7 +138,7 @@ func (p sourceProviders) Limits() []SourceLimits {
 }
 
 // rows is the enabled rows with a client, by Priority.
-func (p sourceProviders) rows() []config.MetadataSource {
+func (p sourceProvidersForTest) rows() []config.MetadataSource {
 	rows := slices.Clone([]config.MetadataSource(p))
 	slices.SortStableFunc(rows, func(a, b config.MetadataSource) int { return a.Priority - b.Priority })
 	return slices.DeleteFunc(rows, func(s config.MetadataSource) bool { return p.client(s.ID) == nil })

@@ -65,3 +65,16 @@ func newWikipediaTestClient(baseURL, wikidataURL string) *WikipediaClient {
 		wikidataURL: strings.TrimRight(wikidataURL, "/"),
 	}
 }
+
+// resolveBaseURL (test-only since the F7-09 flip: production clients take
+// the instance's base_url from their adapter) returns the configured BaseURL override for the given
+// metadata provider ID (the instance's base_url setting), falling back to
+// fallback when unset.
+func resolveBaseURL(providerID, fallback string) string {
+	for _, s := range Sources() {
+		if s.ID == providerID && s.BaseURL != "" {
+			return s.BaseURL
+		}
+	}
+	return fallback
+}
