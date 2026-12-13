@@ -7,12 +7,41 @@ import {
 } from './utils/test-helpers';
 import { paths } from './utils/paths';
 
+// Since the F7-09 flip the dialog's picker lists over core's GET
+// /api/core/v1/library/browse (web/src/services/libraryBrowse.ts): "/" lists
+// the registered roots (here the library root, /library, and the import root
+// below), and inside a root only directories come back, with no sizes, no disk
+// figures and no exclusion flags. So the dialog can browse but cannot list or
+// pick a file; a file is imported by typing its path. The fixture keeps its
+// files (the mock drops them as core does) and the tests that need them are
+// fixme'd until a books route serves files again (TODO.md
+// F7-09-PICKER).
+const IMPORT_ROOT = '/Users/owner/Audiobooks';
+
 const filesystem = {
-  '/': {
-    path: '/',
+  [IMPORT_ROOT]: {
+    path: IMPORT_ROOT,
     items: [
-      { name: 'Users', path: '/Users', is_dir: true, excluded: false },
-      { name: 'tmp', path: '/tmp', is_dir: true, excluded: false },
+      {
+        name: 'Brandon Sanderson',
+        path: `${IMPORT_ROOT}/Brandon Sanderson`,
+        is_dir: true,
+        excluded: false,
+      },
+      {
+        name: 'Terry Pratchett',
+        path: `${IMPORT_ROOT}/Terry Pratchett`,
+        is_dir: true,
+        excluded: false,
+      },
+      {
+        name: 'standalone.m4b',
+        path: `${IMPORT_ROOT}/standalone.m4b`,
+        is_dir: false,
+        size: 250 * 1024 * 1024,
+        mod_time: 1640000000,
+        excluded: false,
+      },
     ],
     disk_info: {
       exists: true,
@@ -23,77 +52,21 @@ const filesystem = {
       library_bytes: 45 * 1024 * 1024 * 1024,
     },
   },
-  '/Users': {
-    path: '/Users',
-    items: [
-      { name: 'jdfalk', path: '/Users/owner', is_dir: true, excluded: false },
-    ],
-  },
-  '/Users/owner': {
-    path: '/Users/owner',
+  [`${IMPORT_ROOT}/Brandon Sanderson`]: {
+    path: `${IMPORT_ROOT}/Brandon Sanderson`,
     items: [
       {
-        name: 'Audiobooks',
-        path: '/Users/owner/Audiobooks',
+        name: 'Mistborn',
+        path: `${IMPORT_ROOT}/Brandon Sanderson/Mistborn`,
         is_dir: true,
         excluded: false,
       },
-      {
-        name: 'Documents',
-        path: '/Users/owner/Documents',
-        is_dir: true,
-        excluded: false,
-      },
-    ],
-  },
-  '/Users/owner/Audiobooks': {
-    path: '/Users/owner/Audiobooks',
-    items: [
-      {
-        name: 'Brandon Sanderson',
-        path: '/Users/owner/Audiobooks/Brandon Sanderson',
-        is_dir: true,
-        excluded: false,
-      },
-      {
-        name: 'standalone.m4b',
-        path: '/Users/owner/Audiobooks/standalone.m4b',
-        is_dir: false,
-        size: 250 * 1024 * 1024,
-        mod_time: 1640000000,
-        excluded: false,
-      },
-    ],
-  },
-  '/Users/owner/Audiobooks/Brandon Sanderson': {
-    path: '/Users/owner/Audiobooks/Brandon Sanderson',
-    items: [
       {
         name: 'Mistborn 01 - The Final Empire.m4b',
-        path: '/Users/owner/Audiobooks/Brandon Sanderson/Mistborn 01 - The Final Empire.m4b',
+        path: `${IMPORT_ROOT}/Brandon Sanderson/Mistborn 01 - The Final Empire.m4b`,
         is_dir: false,
         size: 400 * 1024 * 1024,
         mod_time: 1640000000,
-        excluded: false,
-      },
-      {
-        name: 'Mistborn 02 - The Well of Ascension.m4b',
-        path: '/Users/owner/Audiobooks/Brandon Sanderson/Mistborn 02 - The Well of Ascension.m4b',
-        is_dir: false,
-        size: 450 * 1024 * 1024,
-        mod_time: 1640100000,
-        excluded: false,
-      },
-    ],
-  },
-  '/tmp': {
-    path: '/tmp',
-    items: [
-      {
-        name: 'test-audio.m4b',
-        path: '/tmp/test-audio.m4b',
-        is_dir: false,
-        size: 100 * 1024 * 1024,
         excluded: false,
       },
     ],
@@ -102,12 +75,13 @@ const filesystem = {
 
 /**
  * Helper to open the Import Audiobook File dialog.
- * The dialog is inside a ServerFileBrowser starting at "/".
+ * The dialog is inside a ServerFileBrowser starting at "/" (the root list).
  */
 const openImportFileBrowser = async (page: Page) => {
   await setupMockApi(page, {
     filesystem,
     books: [],
+    importPaths: [{ id: 1, path: IMPORT_ROOT, book_count: 0 }],
   });
   await page.goto(paths.library);
   await page.waitForLoadState('networkidle');
@@ -125,71 +99,51 @@ const openImportFileBrowser = async (page: Page) => {
 const dialog = (page: Page) =>
   page.getByRole('dialog').filter({ hasText: 'Import Audiobook File' });
 
+/** The import root as the root listing names it. */
+const importRoot = (page: Page) =>
+  dialog(page).getByRole('button', { name: IMPORT_ROOT, exact: true });
+
+const openImportRoot = async (page: Page) => {
+  await openImportFileBrowser(page);
+  await importRoot(page).click();
+  await expect(dialog(page).getByRole('button', { name: 'Brandon Sanderson' })).toBeVisible();
+};
+
 test.describe('Import Audiobook File - Interactive Navigation', () => {
-  test.beforeEach(async () => {
-    // Setup handled by openImportFileBrowser() which calls setupMockApi()
-  });
-
-  // TODO(jdfalk): Enable once ServerFileBrowser supports a home-directory button
-  // The home icon in breadcrumbs navigates to "/" (filesystem root), not the
-  // user's home directory. There is no dedicated home-directory button yet.
-  test.skip('navigates to home directory when home icon is clicked', async ({
-    page,
-  }) => {
+  test('lists the registered roots at the top', async ({ page }) => {
     await openImportFileBrowser(page);
-    await expect(dialog(page).getByText('Users')).toBeVisible();
-    await expect(dialog(page).getByText('tmp')).toBeVisible();
 
-    const homeButton = dialog(page).getByRole('button', { name: 'Filesystem root' }).first();
-    await homeButton.click();
-
-    await expect(dialog(page).getByText('Audiobooks')).toBeVisible();
-    await expect(dialog(page).getByText('Documents')).toBeVisible();
+    await expect(importRoot(page)).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: 'Library', exact: true })).toBeVisible();
   });
 
   test('navigates through directories by clicking folders', async ({
     page,
   }) => {
-    await openImportFileBrowser(page);
+    await openImportRoot(page);
 
-    // Navigate through folder structure by clicking
-    await dialog(page).getByRole('button', { name: 'Users' }).click();
-    await expect(dialog(page).getByText('jdfalk')).toBeVisible();
+    // Folders only: core's listing carries no files.
+    await expect(dialog(page).getByText('standalone.m4b')).not.toBeVisible();
 
-    await dialog(page).getByRole('button', { name: 'jdfalk' }).click();
-    // Use exact match to avoid "No Audiobooks Found" on the Library page behind
-    await expect(
-      dialog(page).getByRole('button', { name: 'Audiobooks' })
-    ).toBeVisible();
-
-    await dialog(page).getByRole('button', { name: 'Audiobooks' }).click();
-    await expect(dialog(page).getByText('Brandon Sanderson')).toBeVisible();
-
-    // Final directory contents visible
-    await expect(dialog(page).getByText('standalone.m4b')).toBeVisible();
+    await dialog(page).getByRole('button', { name: 'Brandon Sanderson' }).click();
+    await expect(dialog(page).getByRole('button', { name: 'Mistborn', exact: true })).toBeVisible();
   });
 
   test('navigates using breadcrumb links', async ({ page }) => {
-    await openImportFileBrowser(page);
-    await dialog(page).getByRole('button', { name: 'Users' }).click();
-    await dialog(page).getByRole('button', { name: 'jdfalk' }).click();
-    await dialog(page).getByRole('button', { name: 'Audiobooks' }).click();
+    await openImportRoot(page);
     await dialog(page).getByRole('button', { name: 'Brandon Sanderson' }).click();
 
     // We're in the deep folder
-    await expect(
-      dialog(page).getByText('Mistborn 01 - The Final Empire.m4b')
-    ).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: 'Mistborn', exact: true })).toBeVisible();
 
-    // Click "Audiobooks" in breadcrumb to go back (first match is breadcrumb)
+    // Click "Audiobooks" in breadcrumb to go back to the root's directory
     await dialog(page)
       .locator('nav')
       .getByRole('button', { name: 'Audiobooks' })
       .click();
 
-    // Should be back at Audiobooks folder
-    await expect(dialog(page).getByText('Brandon Sanderson')).toBeVisible();
-    await expect(dialog(page).getByText('standalone.m4b')).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: 'Brandon Sanderson' })).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: 'Terry Pratchett' })).toBeVisible();
   });
 
   test('edits path manually and navigates', async ({ page }) => {
@@ -205,98 +159,56 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
     // The textbox is a sibling of the check button in the same Stack
     const pathInput = checkButton.locator('..').getByRole('textbox');
     await pathInput.clear();
-    await pathInput.fill('/tmp');
+    await pathInput.fill(`${IMPORT_ROOT}/Brandon Sanderson`);
 
     // Save the path
     await checkButton.click();
 
-    // Should navigate to /tmp
-    await expect(dialog(page).getByText('test-audio.m4b')).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: 'Mistborn', exact: true })).toBeVisible();
   });
 
-  test('filters files by extension', async ({ page }) => {
-    await openImportFileBrowser(page);
-    await dialog(page).getByRole('button', { name: 'Users' }).click();
-    await dialog(page).getByRole('button', { name: 'jdfalk' }).click();
-    await dialog(page).getByRole('button', { name: 'Audiobooks' }).click();
+  test('filters entries by regex', async ({ page }) => {
+    await openImportRoot(page);
 
-    // Enter filter — the extension filter is now a regex search box labelled
-    // "Search (regex)" and it applies to directories as well as files, so a
-    // ".m4b$" pattern hides the "Brandon Sanderson" folder too.
-    await dialog(page).getByLabel('Search (regex)').fill('\\.m4b$');
+    await dialog(page).getByLabel('Search (regex)').fill('^Brandon');
 
-    // Only .m4b files visible
-    await expect(dialog(page).getByText('standalone.m4b')).toBeVisible();
-    await expect(
-      dialog(page).getByText('Brandon Sanderson')
-    ).not.toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: 'Brandon Sanderson' })).toBeVisible();
+    await expect(dialog(page).getByText('Terry Pratchett')).not.toBeVisible();
   });
 
-  test('single-clicks file to select it', async ({ page }) => {
-    await openImportFileBrowser(page);
-    await dialog(page).getByRole('button', { name: 'Users' }).click();
-    await dialog(page).getByRole('button', { name: 'jdfalk' }).click();
-    await dialog(page).getByRole('button', { name: 'Audiobooks' }).click();
+  // Core's listing carries no files, so none can be clicked; a file is
+  // imported by typing its path in "Import file path".
+  test.fixme('single-clicks file to select it', async ({ page }) => {
+    await openImportRoot(page);
 
-    // Single-click the file (allowFileSelect is true, so click triggers onSelect)
     await dialog(page).getByRole('button', { name: /standalone\.m4b/ }).click();
 
-    // File should appear in the "Selected Files" list below
     await expect(dialog(page).getByText('Selected Files')).toBeVisible();
-    await expect(
-      dialog(page).getByText('/Users/owner/Audiobooks/standalone.m4b')
-    ).toBeVisible();
+    await expect(dialog(page).getByText(`${IMPORT_ROOT}/standalone.m4b`)).toBeVisible();
   });
 
-  test('navigates from root to specific file through clicks only', async ({
+  // As above: no file reaches the listing.
+  test.fixme('navigates from root to specific file through clicks only', async ({
     page,
   }) => {
-    await openImportFileBrowser(page);
-
-    // Start at root
-    await expect(dialog(page).getByText('Users')).toBeVisible();
-
-    // Navigate: Users → jdfalk → Audiobooks → Brandon Sanderson
-    await dialog(page).getByRole('button', { name: 'Users' }).click();
-    await expect(dialog(page).getByText('jdfalk')).toBeVisible();
-
-    await dialog(page).getByRole('button', { name: 'jdfalk' }).click();
-    await expect(
-      dialog(page).getByRole('button', { name: 'Audiobooks' })
-    ).toBeVisible();
-
-    await dialog(page).getByRole('button', { name: 'Audiobooks' }).click();
-    await expect(dialog(page).getByText('Brandon Sanderson')).toBeVisible();
-
+    await openImportRoot(page);
     await dialog(page).getByRole('button', { name: 'Brandon Sanderson' }).click();
-    await expect(
-      dialog(page).getByText('Mistborn 01 - The Final Empire.m4b')
-    ).toBeVisible();
+    await dialog(page).getByRole('button', { name: /Mistborn 01/ }).click();
 
-    // Select a file by clicking (single click triggers selection in this dialog)
-    await dialog(page)
-      .getByRole('button', { name: /Mistborn 01/ })
-      .click();
-
-    // File should appear in selected files list
     await expect(dialog(page).getByText('Selected Files')).toBeVisible();
   });
 
-  test('shows disk space information', async ({ page }) => {
-    await openImportFileBrowser(page);
+  // Core's listing carries no disk figures.
+  test.fixme('shows disk space information', async ({ page }) => {
+    await openImportRoot(page);
 
-    // Disk info chips should be visible within the dialog
     await expect(dialog(page).getByText(/Available/)).toBeVisible();
-    await expect(dialog(page).getByText(/Library/)).toBeVisible();
     await expect(dialog(page).getByText('Readable')).toBeVisible();
     await expect(dialog(page).getByText('Writable')).toBeVisible();
   });
 
-  test('handles clicking on excluded folders', async ({ page }) => {
-    await openImportFileBrowser(page);
-    await dialog(page).getByRole('button', { name: 'Users' }).click();
-    await dialog(page).getByRole('button', { name: 'jdfalk' }).click();
-    await dialog(page).getByRole('button', { name: 'Audiobooks' }).click();
+  test('offers exclusion from a folder context menu', async ({ page }) => {
+    await openImportRoot(page);
 
     // Right-click on a folder to open context menu
     await dialog(page)
@@ -310,55 +222,38 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
   });
 
   test('preserves navigation state when filtering', async ({ page }) => {
-    await openImportFileBrowser(page);
-    await dialog(page).getByRole('button', { name: 'Users' }).click();
-    await dialog(page).getByRole('button', { name: 'jdfalk' }).click();
-    await dialog(page).getByRole('button', { name: 'Audiobooks' }).click();
+    await openImportRoot(page);
 
-    // Apply filter — the search box is a regex over every entry name, so match
-    // both the .m4b file and the folder to keep the folder navigable.
-    await dialog(page).getByLabel('Search (regex)').fill('m4b|Brandon');
+    // The search box is a regex over every entry name.
+    await dialog(page).getByLabel('Search (regex)').fill('Brandon|Terry');
 
-    // Should still be in the same directory
-    await expect(dialog(page).getByText('standalone.m4b')).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: 'Terry Pratchett' })).toBeVisible();
 
     // Folder should still be navigable
     await dialog(page).getByRole('button', { name: 'Brandon Sanderson' }).click();
-    await expect(
-      dialog(page).getByText('Mistborn 01 - The Final Empire.m4b')
-    ).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: 'Mistborn', exact: true })).toBeVisible();
   });
 
-  test('displays file size and modification time', async ({ page }) => {
-    await openImportFileBrowser(page);
-    await dialog(page).getByRole('button', { name: 'Users' }).click();
-    await dialog(page).getByRole('button', { name: 'jdfalk' }).click();
-    await dialog(page).getByRole('button', { name: 'Audiobooks' }).click();
+  // Core's listing carries no files, so no size or time.
+  test.fixme('displays file size and modification time', async ({ page }) => {
+    await openImportRoot(page);
 
-    // File metadata should be visible (size in MB)
     await expect(dialog(page).getByText(/MB/)).toBeVisible();
   });
 
   test('handles empty directories gracefully', async ({ page }) => {
-    await openImportFileBrowser(page);
+    await openImportRoot(page);
 
-    // Navigate to /Users/owner/Documents which has no items in our mock
-    // (it's not in the filesystem map so mock returns empty items)
-    await dialog(page).getByRole('button', { name: 'Users' }).click();
-    await dialog(page).getByRole('button', { name: 'jdfalk' }).click();
-    await dialog(page).getByRole('button', { name: 'Documents' }).click();
+    // Terry Pratchett is not in the fixture, so the mock lists nothing.
+    await dialog(page).getByRole('button', { name: 'Terry Pratchett' }).click();
 
-    // Should show empty state message
     await expect(dialog(page).getByText('No items found')).toBeVisible();
   });
 
   test('maintains current path after closing and reopening dialog', async ({
     page,
   }) => {
-    await openImportFileBrowser(page);
-    await dialog(page).getByRole('button', { name: 'Users' }).click();
-    await dialog(page).getByRole('button', { name: 'jdfalk' }).click();
-    await dialog(page).getByRole('button', { name: 'Audiobooks' }).click();
+    await openImportRoot(page);
 
     // Close dialog
     const closeButton = dialog(page).getByRole('button', { name: 'Cancel' });
@@ -367,22 +262,19 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
     // Reopen dialog (use .first() for the "Import Files" button)
     await page.getByRole('button', { name: 'Import Files' }).first().click();
 
-    // Dialog should reopen (starts at root again since component remounts)
+    // Dialog should reopen (starts at the root list again since component remounts)
     await expect(
       page.getByRole('dialog').filter({ hasText: 'Import Audiobook File' })
     ).toBeVisible();
+    await expect(importRoot(page)).toBeVisible();
   });
 });
 
 test.describe('Import Audiobook File - Error Handling', () => {
-  test.beforeEach(async () => {
-    // Setup handled by openImportFileBrowser() which calls setupMockApi()
-  });
-
-  test('handles invalid path entry gracefully', async ({ page }) => {
+  test('a path outside every root falls back to the root list', async ({ page }) => {
     await openImportFileBrowser(page);
 
-    // Enter invalid path via edit mode
+    // Enter a path under no registered root via edit mode
     const editButton = dialog(page).getByRole('button', { name: 'Edit path' }).first();
     await editButton.click();
 
@@ -393,7 +285,7 @@ test.describe('Import Audiobook File - Error Handling', () => {
 
     await checkButton.click();
 
-    // Mock returns empty items for unknown paths; verify the empty state
-    await expect(dialog(page).getByText('No items found')).toBeVisible();
+    // Browsing outside the roots is operator-only (R23), so the picker lists the roots.
+    await expect(importRoot(page)).toBeVisible();
   });
 });
