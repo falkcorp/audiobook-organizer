@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
+
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	databasemocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
@@ -216,6 +218,21 @@ func TestAIHandler_StartScan_NoRegistry_500(t *testing.T) {
 	// asserts expectations on cleanup, and CreateScan has none.
 }
 
+// TestAIHandler_StartScan_NoCapableEndpoint_503: a scan no endpoint can run is
+// refused before a scan row is created (the mock pipeline expects no
+// CreateScan), with the readiness refusal in the message.
+func TestAIHandler_StartScan_NoCapableEndpoint_503(t *testing.T) {
+	pipe := handlersmocks.NewMockAIPipeline(t)
+	reg := handlersmocks.NewMockOperationsRegistry(t)
+	h := newAIHandlerWithRegistry(nil, pipe, reg).WithScanReadiness(func() error {
+		return &coreai.NoCapableEndpointError{Capability: "books.author_discovery"}
+	})
+	c, w := newAICtx(http.MethodPost, "/ai/scans", `{"mode":"realtime"}`, nil)
+	h.StartScan(c)
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	assert.Contains(t, w.Body.String(), "books.author_discovery")
+}
+
 // TestAIHandler_StartScan_OK_202 pins the whole ordering: create the scan (so
 // its id can be returned now), enqueue the op that runs it, then link the two.
 func TestAIHandler_StartScan_OK_202(t *testing.T) {
@@ -227,7 +244,7 @@ func TestAIHandler_StartScan_OK_202(t *testing.T) {
 		Return("op-abc", nil).Once()
 	pipe.EXPECT().LinkOperation(7, "op-abc").Return(nil).Once()
 
-	h := newAIHandlerWithRegistry(nil, pipe, reg)
+	h := newAIHandlerWithRegistry(nil, pipe, reg).WithScanReadiness(func() error { return nil })
 	c, w := newAICtx(http.MethodPost, "/ai/scans", `{"mode":"realtime"}`, nil)
 	h.StartScan(c)
 

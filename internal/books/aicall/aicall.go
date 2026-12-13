@@ -174,6 +174,28 @@ func (l *Layer) IsEnabled() bool {
 	return l != nil && (l.opts.Enabled == nil || l.opts.Enabled())
 }
 
+// ScanReadiness is nil when an AI author scan can run: some endpoint serves
+// both the capabilities its phases call, author review and author discovery.
+// Otherwise it is the router's refusal for the first one none serves
+// (errors.Is ai.ErrNoCapableEndpoint), naming each endpoint and why; a nil
+// layer is refused the same way. HEAD refused a scan with no OpenAI key ("AI
+// scan pipeline not configured"); this is that check on the router.
+func (l *Layer) ScanReadiness() error {
+	if l == nil {
+		return fmt.Errorf("%w: books has no AI layer", ai.ErrNoCapableEndpoint)
+	}
+	for _, c := range []ai.Capability{l.caps.AuthorReview, l.caps.AuthorDiscovery} {
+		cands, refusals, err := l.r.Candidates(c)
+		if err != nil {
+			return err
+		}
+		if len(cands) == 0 {
+			return &ai.NoCapableEndpointError{Capability: c.ID(), Refusals: refusals}
+		}
+	}
+	return nil
+}
+
 var (
 	_ MetadataParser   = (*Layer)(nil)
 	_ AuthorReviewer   = (*Layer)(nil)

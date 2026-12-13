@@ -547,12 +547,13 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.aiParserOrDisabled(),
 		s.testAIConnection(),
 	)
+	if s.ai.Layer != nil {
+		aiH = aiH.WithScanReadiness(s.ai.Layer.ScanReadiness)
+	}
 
-	// Diagnostics handlers. Resolve the AI batch parser from the (unexported)
-	// batchPoller field — the handler cannot import package server, so the
-	// controller reads parser here and passes it in. Guard typed-nil boxing of
-	// the diagnostics/merge services so the handler's nil-fallback (lazy
-	// construction) fires correctly.
+	// Diagnostics handlers. Guard typed-nil boxing of the diagnostics/merge
+	// services so the handler's nil-fallback (lazy construction) fires
+	// correctly.
 	var diagMergeSvc handlers.MergeService
 	if s.mergeService != nil {
 		diagMergeSvc = s.mergeService
