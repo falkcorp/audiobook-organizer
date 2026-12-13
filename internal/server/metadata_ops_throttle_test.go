@@ -58,10 +58,13 @@ func (holdsProviders) Holds() []metadata.ProviderHold {
 func throttleProvider(t *testing.T, id string, status int, body string) {
 	t.Helper()
 	se := &metadata.ProviderStatusError{Provider: id, Status: status, Body: body}
-	if c := metadata.StatusClass(se); c != integrations.ClassQuota && c != integrations.ClassRateLimited && c != integrations.ClassAuth {
-		t.Fatalf("setup: %d %q classifies %v, which sets no hold", status, body, c)
+	// The reason is the one the books providers give the class (holdReason in
+	// internal/books/adapters/metadata/providers.go).
+	reason := map[integrations.Class]string{integrations.ClassQuota: "daily-quota", integrations.ClassRateLimited: "rate-limit", integrations.ClassAuth: "auth"}[metadata.StatusClass(se)]
+	if reason == "" {
+		t.Fatalf("setup: %d %q classifies %v, which sets no hold", status, body, metadata.StatusClass(se))
 	}
-	serverHolds.Store(id, metadata.ProviderHold{ProviderID: id, Reason: "held", Until: time.Now().Add(time.Hour), SetAt: time.Now()})
+	serverHolds.Store(id, metadata.ProviderHold{ProviderID: id, Reason: reason, Until: time.Now().Add(time.Hour), SetAt: time.Now()})
 }
 
 // resetThrottles starts the test with no holds and installs holdsProviders.
@@ -101,10 +104,9 @@ func TestPrepareFetchChain_AllThrottledRefusesToStart(t *testing.T) {
 			t.Errorf("error message does not mention %q: %v", want, err)
 		}
 	}
-	// The DELETE reset routes are retired (01-P81f); never point operators at them.
-	if strings.Contains(err.Error(), "DELETE") {
-		t.Errorf("error message names a retired DELETE route: %v", err)
-	}
+	// HEAD's DELETE reset routes are retired (01-P81f); the release is core's
+	// instance hold route.
+	assertNamesOnlyTheCoreHoldRelease(t, err)
 }
 
 // A partial throttle must NOT stop the run — the remaining providers can still
@@ -225,8 +227,20 @@ func TestChainOutcome_AllThrottledIsReportedMidRun(t *testing.T) {
 			t.Errorf("mid-run error does not mention %q: %v", want, err)
 		}
 	}
-	if strings.Contains(err.Error(), "DELETE") {
-		t.Errorf("mid-run error names a retired DELETE route: %v", err)
+	assertNamesOnlyTheCoreHoldRelease(t, err)
+}
+
+// assertNamesOnlyTheCoreHoldRelease: the message points at core's hold release
+// (DELETE /api/core/v1/integrations/metadata/instances/{id}/hold) and at no
+// retired HEAD reset route (01-P81f: DELETE /api/v1/metadata/providers/...).
+func assertNamesOnlyTheCoreHoldRelease(t *testing.T, err error) {
+	t.Helper()
+	const release = "DELETE /api/core/v1/integrations/metadata/instances/{id}/hold"
+	if !strings.Contains(err.Error(), release) {
+		t.Errorf("message does not name the hold release %q: %v", release, err)
+	}
+	if strings.Count(err.Error(), "DELETE") != 1 {
+		t.Errorf("message names a DELETE route other than core's hold release: %v", err)
 	}
 }
 

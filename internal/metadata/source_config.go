@@ -80,7 +80,7 @@ func SetSourcesForTest(sources []config.MetadataSource) {
 
 // sourceProviders is SetSourcesForTest's Providers: the rows' enabled sources
 // by Priority, each an ungated client at the row's BaseURL (the default host
-// when empty), with no holds, no quota and no limits. Production leases the
+// when empty), with no holds and no quota; Limits are the rows' rate limits. Production leases the
 // books metadata instances through core's gate instead
 // (internal/books/adapters/metadata); this keeps the tests that configure a
 // mock server per source working without a Registry.
@@ -111,13 +111,9 @@ func (p sourceProviders) client(id string) MetadataSource {
 }
 
 func (p sourceProviders) Chain() []MetadataSource {
-	rows := slices.Clone([]config.MetadataSource(p))
-	slices.SortStableFunc(rows, func(a, b config.MetadataSource) int { return a.Priority - b.Priority })
 	var out []MetadataSource
-	for _, s := range rows {
-		if c := p.client(s.ID); c != nil {
-			out = append(out, c)
-		}
+	for _, s := range p.rows() {
+		out = append(out, p.client(s.ID))
 	}
 	return out
 }
@@ -142,4 +138,20 @@ func (sourceProviders) Holds() []ProviderHold            { return nil }
 func (sourceProviders) QuotaRemaining(context.Context, string, bool) (int, bool, error) {
 	return 0, false, nil
 }
-func (sourceProviders) Limits() []SourceLimits { return nil }
+
+// Limits is each enabled row's configured rate limit, in chain order.
+func (p sourceProviders) Limits() []SourceLimits {
+	var out []SourceLimits
+	for _, s := range p.rows() {
+		out = append(out, SourceLimits{ID: s.ID, RPS: s.RateLimit.RPS, Burst: s.RateLimit.Burst,
+			Timeout: time.Duration(s.RateLimit.TimeoutSeconds) * time.Second})
+	}
+	return out
+}
+
+// rows is the enabled rows with a client, by Priority.
+func (p sourceProviders) rows() []config.MetadataSource {
+	rows := slices.Clone([]config.MetadataSource(p))
+	slices.SortStableFunc(rows, func(a, b config.MetadataSource) int { return a.Priority - b.Priority })
+	return slices.DeleteFunc(rows, func(s config.MetadataSource) bool { return p.client(s.ID) == nil })
+}
