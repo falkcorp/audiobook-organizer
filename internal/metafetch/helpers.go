@@ -5,7 +5,6 @@ package metafetch
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -638,13 +637,12 @@ func LedgerResultJSON(status, source, variant string) string {
 	return string(b)
 }
 
-// providerSentinel reports a control-plane refusal — a throttle hold, an
-// open circuit breaker or a spent daily budget (dailyquota) — that every
+// providerSentinel reports a control-plane refusal — a gate hold, an open
+// circuit breaker, a spent daily quota or no usable instance — that every
 // later attempt against the same source in this ladder would repeat
 // verbatim. Callers stop the ladder on one.
 func providerSentinel(err error) bool {
-	return errors.Is(err, metadata.ErrProviderThrottled) || errors.Is(err, metadata.ErrCircuitOpen) ||
-		metadata.IsDailyBudgetRefusal(err)
+	return metadata.IsGateRefusal(err)
 }
 
 // keepDiagnosis is the error to carry forward after next: a sentinel never

@@ -30,6 +30,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"maps"
 	"sort"
 	"strings"
@@ -120,7 +121,7 @@ func (mfs *Service) BrowseSearch(ctx context.Context, bookID string, q BrowseQue
 
 	if !q.CatalogOnly {
 		// A person is waiting on this search (as in the per-book dialog).
-		lctx := metadata.WithInteractiveQuota(metadata.WithThrottleBypass(ctx))
+		lctx := cphttp.WithInteractive(cphttp.WithBypassHold(ctx))
 		lctx, cancel := context.WithTimeout(lctx, browseLiveTimeout)
 		defer cancel()
 		if title == "" {

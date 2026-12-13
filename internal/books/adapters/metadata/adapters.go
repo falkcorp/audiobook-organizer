@@ -7,9 +7,9 @@
 // behind core's metadata.Provider contract (05-metadata M3.10), and the chain
 // constructor that replaces HEAD's `switch src.ID`.
 //
-// It is dark. Nothing registers the descriptors until the flip hands them to
-// Registrar.Adapter, and HEAD's chain (internal/metafetch) stays the one in
-// force; this package has no caller.
+// The flip registers the descriptors (internal/books integrations_flip.go),
+// and internal/metafetch's source walk leases these instances
+// (internal/books metadata_providers.go, HEADSource).
 //
 // The adapters take everything HEAD's clients read from process globals from
 // the instance instead: the HTTP client is Env.HTTP (core's gate, not
@@ -94,7 +94,10 @@ type source struct {
 	egress  integrations.EgressPolicy
 	limits  integrations.Limits
 	accepts func(Query) bool
-	newInst func(env integrations.Env, cfg integrations.InstanceConfig) (*provider, error)
+	// contextual: the HEAD client implements headmeta.ContextualSearch
+	// (Audnexus's ASIN lookup, Hardcover's ISBN/ID lookup).
+	contextual bool
+	newInst    func(env integrations.Env, cfg integrations.InstanceConfig) (*provider, error)
 }
 
 // Options are what the adapters need from the app that no instance setting can
@@ -136,7 +139,7 @@ func (s source) build(_ context.Context, env integrations.Env, cfg integrations.
 	if err != nil {
 		return nil, err
 	}
-	p.ref, p.accepts = env.Ref, s.accepts
+	p.ref, p.accepts, p.contextual = env.Ref, s.accepts, s.contextual
 	if p.wrap != nil {
 		return p.wrap(p), nil
 	}
@@ -243,7 +246,7 @@ func sources(opts Options) []source {
 		},
 		{
 			id: Audnexus, display: "Audnexus (Audible)", info: "https://api.audnex.us/",
-			schema: config.SchemaFor[urlSettings], limits: limits(2, 2, 3, 10*time.Second), accepts: byASIN,
+			schema: config.SchemaFor[urlSettings], limits: limits(2, 2, 3, 10*time.Second), accepts: byASIN, contextual: true,
 			newInst: func(env integrations.Env, cfg integrations.InstanceConfig) (*provider, error) {
 				hc, err := httpClient(env)
 				if err != nil {
@@ -273,7 +276,7 @@ func sources(opts Options) []source {
 		{
 			egress: integrations.EgressPublicOnly,
 			id:     Hardcover, display: "Hardcover", info: "https://docs.hardcover.app/api/getting-started/",
-			schema: config.SchemaFor[hardcoverSettings], limits: limits(1, 1, 3, 30*time.Second), accepts: titleOrID,
+			schema: config.SchemaFor[hardcoverSettings], limits: limits(1, 1, 3, 30*time.Second), accepts: titleOrID, contextual: true,
 			newInst: func(env integrations.Env, cfg integrations.InstanceConfig) (*provider, error) {
 				hc, err := httpClient(env)
 				if err != nil {

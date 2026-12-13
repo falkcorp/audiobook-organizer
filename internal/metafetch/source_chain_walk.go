@@ -15,7 +15,6 @@ package metafetch
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -365,7 +364,7 @@ func WalkSourceChain(
 					pkeys.add(slotKey, a.key)
 				}
 				if err != nil {
-					if errors.Is(err, metadata.ErrProviderThrottled) {
+					if metadata.IsHeld(err) {
 						throttled++
 					}
 					if next := keepDiagnosis(out.Err, err); next != out.Err {

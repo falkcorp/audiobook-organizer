@@ -19,6 +19,8 @@ type provider struct {
 	ref     integrations.Ref
 	src     func(ctx context.Context) (headmeta.MetadataSource, error)
 	accepts func(Query) bool
+	// contextual: the client implements headmeta.ContextualSearch.
+	contextual bool
 	// wrap, when set, is the provider the adapter returns instead of this one
 	// (books.audible's, which adds the author listing).
 	wrap func(*provider) cmeta.Provider[Query, Result]
@@ -44,6 +46,17 @@ func (*provider) Close() error { return nil }
 func (*provider) Health(context.Context) integrations.Health {
 	return integrations.Health{Status: integrations.HealthOK, Message: "not probed: a request spends the source's budget"}
 }
+
+// HEADSource is the instance's HEAD client, built with the credential read
+// now: internal/metafetch's source walk calls it on a leased instance, so its
+// requests go through this instance's gate.
+func (p *provider) HEADSource(ctx context.Context) (headmeta.MetadataSource, error) {
+	return p.src(ctx)
+}
+
+// SupportsContextSearch says whether HEADSource's client implements
+// headmeta.ContextualSearch, without building it.
+func (p *provider) SupportsContextSearch() bool { return p.contextual }
 
 // Accepts says whether the query has what this source can ask by.
 func (p *provider) Accepts(q Query) bool { return p.accepts(q) }
@@ -125,6 +138,10 @@ func (*audibleProvider) ProviderID() string { return headmeta.SourceIDAudible }
 func (p *audibleProvider) ListByAuthor(ctx context.Context, name string, page, pageSize int) (headmeta.AuthorPage, error) {
 	return p.client.ListByAuthor(ctx, name, page, pageSize)
 }
+
+// AudibleClient is the instance's client, for the ASIN lookup and the
+// author-catalog harvest.
+func (p *audibleProvider) AudibleClient() *headmeta.AudibleClient { return p.client }
 
 // LookupProduct is one product by its provider id.
 func (p *audibleProvider) LookupProduct(ctx context.Context, asin string) (*headmeta.CatalogProduct, error) {

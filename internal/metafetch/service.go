@@ -224,23 +224,6 @@ type Service struct {
 	// Zero-value = no guard (writes proceed in-place). Set via SetSafeWriteDeps.
 	safeWriteDeps tagger.SafeWriteDeps
 
-	// Memoized metadata-source chain. BuildSourceChain builds the client chain
-	// (each source wrapped in a circuit breaker) ONCE and reuses it across every
-	// per-book fetch so the Hardcover 60-rpm limiter (its requestLog) and the
-	// per-source circuit breakers accumulate/persist across a whole batch instead
-	// of being recreated per book. cachedChainFP is a fingerprint of the metadata
-	// source config; the chain is rebuilt only when that changes (settings edit),
-	// so runtime config changes are still honored. Guarded by chainMu. The chain
-	// itself is safe for concurrent use by the worker pools that share it: every
-	// source client is stateless (http.Client + immutable config), and the
-	// Hardcover limiter and CircuitBreaker each carry their own mutex.
-	chainMu       sync.Mutex
-	cachedChain   []metadata.MetadataSource
-	cachedChainFP string
-	// chainFrom, set only by ForRunStore, is the process service whose memoized
-	// chain this one uses instead of its own.
-	chainFrom *Service
-
 	// The organize service ensureLibraryCopy routes through, built on first
 	// use by libraryOrganizeService.
 	organizeOnce sync.Once

@@ -10,7 +10,7 @@ import (
 )
 
 // PrepareFetchChain applies the chain policy every bulk-fetch path needs:
-// honour prefer_audible, then drop providers under a global throttle. It
+// honour prefer_audible, then drop providers whose instance the gate holds. It
 // returns the ids it dropped so the caller can log them with its own context,
 // and an error when nothing callable is left.
 //
@@ -23,11 +23,13 @@ import (
 // fixed in one place.
 func PrepareFetchChain(chain []metadata.MetadataSource, preferAudible bool) (live []metadata.MetadataSource, skipped []string, err error) {
 	if preferAudible {
-		// NewChainSource, not the bare client: a raw prepend would be the ONE
-		// source in the chain with neither a circuit breaker nor a throttle,
-		// and prefer_audible is exactly the flag the quota-exhausted run of
-		// 2026-09-03 was dispatched with.
-		audible := metadata.NewChainSource(metadata.NewAudibleClient())
+		// The Audible instance, leased per call, so its requests go through
+		// its own gate like every other source's (prefer_audible is exactly
+		// the flag the quota-exhausted run of 2026-09-03 was dispatched
+		// with). A disabled or missing Audible instance fails each call with
+		// metadata.ErrNoProvider: HEAD built a client even for a disabled
+		// source, core leases only an enabled instance.
+		audible := metadata.Installed().Source(metadata.SourceIDAudible)
 		rest := make([]metadata.MetadataSource, 0, len(chain))
 		for _, src := range chain {
 			// Dedupe by provider id where both sides have one, falling back to
@@ -42,7 +44,7 @@ func PrepareFetchChain(chain []metadata.MetadataSource, preferAudible bool) (liv
 		chain = append([]metadata.MetadataSource{audible}, rest...)
 	}
 
-	live, skipped = metadata.UnthrottledSources(chain)
+	live, skipped = metadata.UnheldSources(chain)
 	if len(live) > 0 || len(skipped) == 0 {
 		// An EMPTY chain is not an error here, deliberately. Nothing was held —
 		// there is simply nothing configured — and the two callers already have
@@ -54,8 +56,8 @@ func PrepareFetchChain(chain []metadata.MetadataSource, preferAudible bool) (liv
 		return live, skipped, nil
 	}
 	return nil, skipped, fmt.Errorf(
-		"every configured metadata provider is throttled, so no book would be fetched; not starting. Holds: %s. Holds expire on their own (time left is shown above); a single-book metadata search bypasses holds and releases one on success; check state at GET /api/v1/metadata/providers/throttles",
-		metadata.ThrottleSummary(skipped))
+		"every configured metadata provider is held, so no book would be fetched; not starting. Holds: %s. Holds expire on their own (time left is shown above); a single-book metadata search bypasses holds; release one with DELETE /api/core/v1/integrations/metadata/instances/{id}/hold; check state at GET /api/v1/metadata/providers/throttles",
+		metadata.HoldSummary(skipped))
 }
 
 // AllThrottledMidRunError reports that every provider became throttled while a
@@ -72,8 +74,8 @@ func PrepareFetchChain(chain []metadata.MetadataSource, preferAudible bool) (liv
 // picks it up. Marking books as tried when they were not is the outcome worth
 // avoiding.
 func AllThrottledMidRunError(chain []metadata.MetadataSource) error {
-	_, skipped := metadata.UnthrottledSources(chain)
+	_, skipped := metadata.UnheldSources(chain)
 	return fmt.Errorf(
-		"every metadata provider became throttled mid-run, so no further book could be fetched; stopping with the remainder untouched and retryable. Holds: %s. Holds expire on their own (time left is shown above); a single-book metadata search bypasses holds and releases one on success; check state at GET /api/v1/metadata/providers/throttles",
-		metadata.ThrottleSummary(skipped))
+		"every metadata provider became held mid-run, so no further book could be fetched; stopping with the remainder untouched and retryable. Holds: %s. Holds expire on their own (time left is shown above); a single-book metadata search bypasses holds; release one with DELETE /api/core/v1/integrations/metadata/instances/{id}/hold; check state at GET /api/v1/metadata/providers/throttles",
+		metadata.HoldSummary(skipped))
 }

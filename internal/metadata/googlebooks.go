@@ -12,8 +12,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 )
 
 // GoogleBooksClient fetches metadata from the Google Books Volume API.
@@ -22,24 +20,6 @@ type GoogleBooksClient struct {
 	httpClient *http.Client
 	baseURL    string
 	apiKey     string
-}
-
-// NewGoogleBooksClient creates a new Google Books API client.
-func NewGoogleBooksClient(apiKey string) *GoogleBooksClient {
-	baseURL := resolveBaseURL("google-books", "https://www.googleapis.com/books/v1")
-	return &GoogleBooksClient{
-		httpClient: providerhttp.Client(SourceIDGoogleBooks),
-		baseURL:    strings.TrimRight(baseURL, "/"),
-		apiKey:     apiKey,
-	}
-}
-
-// NewGoogleBooksClientWithBaseURL creates a client with a custom base URL (for testing).
-func NewGoogleBooksClientWithBaseURL(baseURL string) *GoogleBooksClient {
-	return &GoogleBooksClient{
-		httpClient: providerhttp.Client(SourceIDGoogleBooks),
-		baseURL:    strings.TrimRight(baseURL, "/"),
-	}
 }
 
 // Name returns the display name for this metadata source.
@@ -277,3 +257,13 @@ func googleBooksFullTitle(title, subtitle string) string {
 	}
 	return title + ": " + subtitle
 }
+
+// DefaultGoogleBooksDailyLimit is the Google Books instance's daily total
+// (integrations.DailyLimits.Total, books.google-books): the API key's 1,000
+// queries/day.
+const DefaultGoogleBooksDailyLimit = 1000
+
+// DefaultGoogleBooksBackgroundDailyLimit is where background lookups stop
+// (integrations.DailyLimits.Background), so 200 of the day's queries stay for a
+// person waiting on the search dialog.
+const DefaultGoogleBooksBackgroundDailyLimit = 800

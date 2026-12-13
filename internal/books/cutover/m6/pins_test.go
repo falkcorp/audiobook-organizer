@@ -18,7 +18,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/whisper"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/library"
@@ -30,11 +29,55 @@ import (
 // sources, so a change to either is a failing test and not a silent drift. HEAD's
 // own packages are imported by the test only: the step reads none of them.
 
+// headBudget is one row of HEAD's internal/metadata/providerhttp
+// defaultLimits table.
+type headBudget struct {
+	RPS        float64
+	Burst      int
+	MaxRetries int
+	Timeout    time.Duration
+}
+
+// headBudgets is HEAD's internal/metadata/providerhttp defaultLimits table,
+// frozen here when the flip deleted that package (stage 4b), and
+// headFallbackBudget its fallbackLimits.
+var (
+	headBudgets = map[string]headBudget{
+		"hardcover":    {RPS: 1.0, Burst: 1, MaxRetries: 3, Timeout: 30 * time.Second},
+		"audible":      {RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second},
+		"audnexus":     {RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second},
+		"google-books": {RPS: 3.0, Burst: 3, MaxRetries: 3, Timeout: 30 * time.Second},
+		"openlibrary":  {RPS: 3.0, Burst: 3, MaxRetries: 3, Timeout: 30 * time.Second},
+		"wikipedia":    {RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second},
+		"cover":        {RPS: 4.0, Burst: 4, MaxRetries: 2, Timeout: 60 * time.Second},
+	}
+	headFallbackBudget = headBudget{RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second}
+)
+
+// headBudgetFor is HEAD's providerhttp.BuiltinLimitsFor over the frozen table.
+func headBudgetFor(name string) headBudget {
+	if b, ok := headBudgets[name]; ok {
+		return b
+	}
+	return headFallbackBudget
+}
+
+// headBudgetNames is HEAD's providerhttp.KnownProviders over the frozen table.
+func headBudgetNames() []string {
+	names := make([]string, 0, len(headBudgets))
+	for n := range headBudgets {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	return names
+}
+
 // TestMetadataLimits_BuiltinTableMatchesProviderhttp pins builtinLimits and
-// fallbackLimits to providerhttp's defaults, and the tier scaling to config's.
+// fallbackLimits to HEAD's providerhttp defaults (frozen above), and the tier
+// scaling to config's.
 func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
-	for _, name := range providerhttp.KnownProviders() {
-		want := providerhttp.BuiltinLimitsFor(name)
+	for _, name := range headBudgetNames() {
+		want := headBudgetFor(name)
 		got, ok := builtinLimits[name]
 		if !ok {
 			t.Errorf("providerhttp has a budget for %q that M6's table lacks", name)
@@ -45,11 +88,11 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 		}
 	}
 	for name := range builtinLimits {
-		if !slices.Contains(providerhttp.KnownProviders(), name) {
+		if !slices.Contains(headBudgetNames(), name) {
 			t.Errorf("M6's table names %q, which providerhttp has no budget for", name)
 		}
 	}
-	fb := providerhttp.BuiltinLimitsFor("a-provider-nobody-registered")
+	fb := headBudgetFor("a-provider-nobody-registered")
 	if fallbackLimits.RPS != fb.RPS || fallbackLimits.Burst != fb.Burst || fallbackLimits.MaxRetries != fb.MaxRetries || fallbackLimits.Timeout != fb.Timeout {
 		t.Errorf("fallback: M6 has %+v, providerhttp has %+v", fallbackLimits, fb)
 	}
@@ -60,7 +103,7 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 		src := headMetadataSource{}
 		src.RateLimit.Tier = string(tier)
 		l := metadataLimits("hardcover", src)
-		base := providerhttp.BuiltinLimitsFor("hardcover")
+		base := headBudgetFor("hardcover")
 		if tier == "" {
 			if l != nil {
 				t.Errorf("an empty rate_limit became %+v, want none", l)
@@ -75,7 +118,7 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 	// above one and for one whose burst is one, and an unlisted provider uses the
 	// fallback's.
 	for _, id := range []string{"google-books", "hardcover", "a-provider-nobody-registered"} {
-		base := providerhttp.BuiltinLimitsFor(id)
+		base := headBudgetFor(id)
 		for _, tier := range []config.RateLimitTier{config.RateLimitTierLow, config.RateLimitTierMedium, config.RateLimitTierHigh} {
 			src := headMetadataSource{}
 			src.RateLimit.Tier = string(tier)
@@ -92,7 +135,7 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 		}
 	}
 	// Each explicit field alone replaces only itself.
-	base := providerhttp.BuiltinLimitsFor("google-books")
+	base := headBudgetFor("google-books")
 	for name, c := range map[string]struct {
 		set  func(src *headMetadataSource)
 		want integrations.Limits

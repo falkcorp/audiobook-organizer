@@ -248,17 +248,17 @@ func (p *booksT7Parts) seriesNormalize() headSeriesNormalize {
 	return p.norm
 }
 
-// harvest is HEAD's harvest wiring over the server's store, the process-wide
-// Audible client and throttle registry, reporting to rep (nil for the reads,
+// harvest is HEAD's harvest wiring over the server's store and the Audible
+// instance (leased per call, its gate's hold), reporting to rep (nil for the reads,
 // which never report).
 func (p *booksT7Parts) harvest(rep opsregistry.Reporter) headCatalogHarvest {
 	store := p.store()
 	return headCatalogHarvest{
-		store:     store,
-		cat:       database.NewCatalogStoreFromStore(store),
-		lister:    metadata.NewAudibleClient(),
-		throttles: metadata.DefaultThrottleRegistry(),
-		reporter:  rep,
+		store:    store,
+		cat:      database.NewCatalogStoreFromStore(store),
+		lister:   metadata.AudibleLister(),
+		held:     metadata.AudibleHeld,
+		reporter: rep,
 	}
 }
 

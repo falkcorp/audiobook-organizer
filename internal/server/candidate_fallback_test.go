@@ -15,8 +15,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/dailyquota"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 )
 
 // callLog records the order providers are first asked in.
@@ -41,9 +41,9 @@ func (l *callLog) order() []string {
 
 // idSource is a fake provider that declares a provider id, so the fallback
 // plan recognises it. No network: every answer is canned. A Google Books
-// fake reserves from the process's Google Books budget per request, exactly
-// as the real client's transport does (providerhttp + dailyquota), and
-// counts only the requests the budget let through.
+// fake reserves from the fixture's quota per request, as the instance's gate
+// does (core providerhttp Limits.Daily), and counts only the requests the
+// quota let through.
 type idSource struct {
 	id, name string
 	log      *callLog
@@ -52,13 +52,17 @@ type idSource struct {
 	// answer returns the results for a title query; nil = nothing.
 	answer func(title string) []metadata.BookMetadata
 	err    error
+	// quota, when set, is reserved from per request (Google Books).
+	quota *testQuota
 }
 
 func (f *idSource) ProviderID() string { return f.id }
 func (f *idSource) Name() string       { return f.name }
 func (f *idSource) search(ctx context.Context, title string) ([]metadata.BookMetadata, error) {
-	if err := dailyquota.ReserveFor(ctx, f.id); err != nil {
-		return nil, err
+	if f.quota != nil {
+		if err := f.quota.reserve(ctx); err != nil {
+			return nil, err
+		}
 	}
 	f.calls.Add(1)
 	if f.log != nil {
@@ -103,7 +107,8 @@ type fallbackFixture struct {
 	audible   *idSource
 	openlib   *idSource
 	google    *idSource
-	budget    *dailyquota.DailyBudget
+	budget    *testQuota
+	holds     map[string]metadata.ProviderHold
 	clock     time.Time
 	limit     int
 	opCounter int
@@ -111,9 +116,9 @@ type fallbackFixture struct {
 
 // newFallbackFixture builds a server with Audible, Open Library and Google
 // Books fakes (in that chain order) and installs a process Google Books
-// budget whose BACKGROUND share is limit lookups per day (total limit+200),
-// persisted in the server's own store. Not parallel: the budget is
-// process-wide.
+// quota whose BACKGROUND share is limit lookups per day (total limit+200),
+// read through metadata.Installed (fixtureProviders) as the gate's is. Not
+// parallel: the installed Providers are process-wide.
 func newFallbackFixture(t *testing.T, limit int) *fallbackFixture {
 	t.Helper()
 	s, cleanup := setupTestServer(t)
@@ -126,12 +131,78 @@ func newFallbackFixture(t *testing.T, limit int) *fallbackFixture {
 	f.mfs = metafetch.NewService(f.store)
 	f.mfs.SetOverrideSources([]metadata.MetadataSource{f.audible, f.openlib, f.google})
 	s.metadataFetchService = f.mfs
-	f.budget = dailyquota.New(f.store, metadata.SourceIDGoogleBooks, func() dailyquota.Limits {
-		return dailyquota.Limits{Total: f.limit + 200, Background: f.limit}
-	})
-	f.budget.SetClock(func() time.Time { return f.clock })
-	t.Cleanup(dailyquota.Install(f.budget))
+	f.budget = &testQuota{total: f.limit + 200, background: f.limit}
+	f.google.quota = f.budget
+	f.holds = map[string]metadata.ProviderHold{}
+	t.Cleanup(metadata.InstallProviders(fixtureProviders{Providers: metadata.Installed(), f: f}))
 	return f
+}
+
+// quotaTier is the tier a quota count is read at.
+type quotaTier bool
+
+const (
+	tierBackground  quotaTier = false
+	tierInteractive quotaTier = true
+)
+
+// testQuota is one instance's daily quota as the gate keeps it: one counter,
+// background requests stopping at their share, interactive ones (the
+// context's providerhttp.WithInteractive) at the total.
+type testQuota struct {
+	mu                      sync.Mutex
+	used, total, background int
+}
+
+func (q *testQuota) limit(t quotaTier) int {
+	if t == tierInteractive {
+		return q.total
+	}
+	return q.background
+}
+
+func (q *testQuota) reserve(ctx context.Context) error {
+	interactive, _, _ := cphttp.GateFlags(ctx)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.used >= q.limit(quotaTier(interactive)) {
+		return &cphttp.Refusal{Reason: cphttp.ReasonQuota, Err: cphttp.ErrQuotaSpent}
+	}
+	q.used++
+	return nil
+}
+
+// Used is the day's count.
+func (q *testQuota) Used() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.used
+}
+
+// Remaining is what the tier has left today.
+func (q *testQuota) Remaining(t quotaTier) int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return max(q.limit(t)-q.used, 0)
+}
+
+// fixtureProviders is metadata.Providers reading the fixture's Google Books
+// quota and holds.
+type fixtureProviders struct {
+	metadata.Providers
+	f *fallbackFixture
+}
+
+func (p fixtureProviders) Hold(id string) (metadata.ProviderHold, bool) {
+	h, ok := p.f.holds[id]
+	return h, ok
+}
+
+func (p fixtureProviders) QuotaRemaining(_ context.Context, id string, interactive bool) (int, bool, error) {
+	if id != metadata.SourceIDGoogleBooks {
+		return 0, false, nil
+	}
+	return p.f.budget.Remaining(quotaTier(interactive)), true, nil
 }
 
 func (f *fallbackFixture) book(t *testing.T, title string, mutate ...func(*database.Book)) *database.Book {
@@ -190,7 +261,7 @@ func TestCandidateFallback_AsksOpenLibraryThenGoogleAfterAudibleMiss(t *testing.
 	if got := f.google.calls.Load(); got != 1 {
 		t.Fatalf("Google Books calls = %d, want 1", got)
 	}
-	if got := f.budget.Remaining(dailyquota.Background); got != 799 {
+	if got := f.budget.Remaining(tierBackground); got != 799 {
 		t.Fatalf("budget remaining = %d, want 799", got)
 	}
 	entry, err := f.store.GetMetadataCache(b.ID)
@@ -217,7 +288,7 @@ func TestCandidateFallback_NoFallbackWhenAudibleMatched(t *testing.T) {
 	if len(r.Fallback) != 0 {
 		t.Fatalf("fallback steps = %v, want none", stepOutcomes(r.Fallback))
 	}
-	if got := f.budget.Remaining(dailyquota.Background); got != 800 {
+	if got := f.budget.Remaining(tierBackground); got != 800 {
 		t.Fatalf("budget remaining = %d, want 800 (untouched)", got)
 	}
 }
@@ -314,13 +385,10 @@ func TestCandidateFallback_BudgetExhaustionDefersAndNextDayAsksOnlyGoogle(t *tes
 // A throttle hold on Google Books defers without spending budget or calling.
 func TestCandidateFallback_GoogleThrottleHoldDefers(t *testing.T) {
 	f := newFallbackFixture(t, 800)
-	if _, ok := metadata.DefaultThrottleRegistry().RecordFailure(metadata.SourceIDGoogleBooks, &metadata.ProviderStatusError{
-		Provider: metadata.SourceIDGoogleBooks, Status: 429,
-		Body: "Quota exceeded for quota metric 'Queries' and limit 'Queries per day'",
-	}); !ok {
-		t.Fatal("could not install a Google Books throttle hold")
+	f.holds[metadata.SourceIDGoogleBooks] = metadata.ProviderHold{
+		ProviderID: metadata.SourceIDGoogleBooks, Reason: "daily-quota",
+		Until: time.Now().Add(time.Hour), SetAt: time.Now(),
 	}
-	t.Cleanup(metadata.ResetThrottlesForTesting)
 	b := f.book(t, "Held Title")
 
 	r := f.run(t, b.ID)[b.ID]
@@ -330,7 +398,7 @@ func TestCandidateFallback_GoogleThrottleHoldDefers(t *testing.T) {
 	if got := f.google.calls.Load(); got != 0 {
 		t.Fatalf("Google Books calls = %d, want 0 while held", got)
 	}
-	if got := f.budget.Remaining(dailyquota.Background); got != 800 {
+	if got := f.budget.Remaining(tierBackground); got != 800 {
 		t.Fatalf("budget remaining = %d, want 800 (no reservation while held)", got)
 	}
 }
@@ -346,7 +414,7 @@ func TestCandidateFallback_GoogleFailureDefers(t *testing.T) {
 	if r.Status != candidateStatusDeferred {
 		t.Fatalf("status = %q (%s), want deferred", r.Status, r.Error)
 	}
-	if got := f.budget.Remaining(dailyquota.Background); got != 799 {
+	if got := f.budget.Remaining(tierBackground); got != 799 {
 		t.Fatalf("budget remaining = %d, want 799 (a failed lookup still counts)", got)
 	}
 }
@@ -377,7 +445,7 @@ func TestCandidateFallback_Exclusions(t *testing.T) {
 	if r := res[rejected.ID]; r.Status != "skipped" {
 		t.Fatalf("owner-rejected book status = %q, want skipped", r.Status)
 	}
-	if got := f.budget.Remaining(dailyquota.Background); got != 800 {
+	if got := f.budget.Remaining(tierBackground); got != 800 {
 		t.Fatalf("budget remaining = %d, want 800", got)
 	}
 }
@@ -401,24 +469,6 @@ func TestCandidateFallback_ConcurrentWorkersSpendExactlyTheBudget(t *testing.T) 
 	}
 	if deferred != 9 {
 		t.Fatalf("deferred = %d, want 9", deferred)
-	}
-}
-
-// A process restart keeps the day's count: a budget rebuilt from the same
-// store, as the serve path rebuilds it (metadata.AttachGoogleBooksBudgetStore),
-// sees the lookup the previous one spent. (The on-disk close/reopen case is
-// dailyquota.TestDailyBudget_SurvivesRestart.)
-func TestCandidateFallback_RestartKeepsBudgetCount(t *testing.T) {
-	f := newFallbackFixture(t, 800)
-	b := f.book(t, "Restart Survivor")
-	f.run(t, b.ID)
-	if got := f.google.calls.Load(); got != 1 {
-		t.Fatalf("Google Books calls = %d, want 1", got)
-	}
-	rebuilt := dailyquota.New(f.store, metadata.SourceIDGoogleBooks, metadata.GoogleBooksBudgetLimits)
-	rebuilt.SetClock(func() time.Time { return f.clock })
-	if got := rebuilt.Used(); got != 1 {
-		t.Fatalf("rebuilt budget used = %d, want 1 (one lookup spent before the restart)", got)
 	}
 }
 

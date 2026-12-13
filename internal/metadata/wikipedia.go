@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 )
 
 // WikipediaClient fetches metadata from the MediaWiki API and Wikidata.
@@ -20,15 +18,6 @@ type WikipediaClient struct {
 	httpClient  *http.Client
 	baseURL     string
 	wikidataURL string
-}
-
-// NewWikipediaClient creates a new Wikipedia/Wikidata metadata client.
-func NewWikipediaClient() *WikipediaClient {
-	return &WikipediaClient{
-		httpClient:  providerhttp.Client(SourceIDWikipedia),
-		baseURL:     "https://en.wikipedia.org/w/api.php",
-		wikidataURL: "https://www.wikidata.org/w/api.php",
-	}
 }
 
 // Name returns the display name for this metadata source.

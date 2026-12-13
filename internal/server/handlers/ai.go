@@ -19,9 +19,11 @@ import (
 	"errors"
 	stderrors "errors"
 	"fmt"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -332,6 +334,9 @@ func (h *AIHandler) TestConnection(c *gin.Context) {
 	httputil.RespondWithOK(c, gin.H{"success": true, "message": "AI endpoint connection successful"})
 }
 
+// metadataTestTimeout bounds one metadata-source test search.
+const metadataTestTimeout = 30 * time.Second
+
 // TestMetadataSource tests a metadata source API key by performing a simple search.
 func (h *AIHandler) TestMetadataSource(c *gin.Context) {
 	var req struct {
@@ -348,13 +353,16 @@ func (h *AIHandler) TestMetadataSource(c *gin.Context) {
 	}
 
 	testQuery := "The Hobbit" // well-known book for test queries
-	// A person clicked Test and is waiting: the lookup is interactive for the
-	// daily quota budgets (Google Books' shared 1,000/day).
-	ctx := metadata.WithInteractiveQuota(c.Request.Context())
+	// The pasted key belongs to no instance yet, so the test asks over a
+	// plain egress-guarded client (core providerhttp.NewClient), outside every
+	// instance's gate and daily quota; a saved instance is tested through
+	// POST /api/core/v1/integrations/metadata/instances/{id}/test.
+	ctx := c.Request.Context()
+	hc := cphttp.NewClient(metadataTestTimeout)
 
 	switch req.SourceID {
 	case "google-books":
-		client := metadata.NewGoogleBooksClient(req.APIKey)
+		client := metadata.NewGoogleBooksClientFrom(hc, "", req.APIKey)
 		results, err := client.SearchByTitle(ctx, testQuery)
 		if err != nil {
 			httputil.RespondWithOK(c, gin.H{"success": false, "error": fmt.Sprintf("Google Books API error: %v", err)})
@@ -363,7 +371,7 @@ func (h *AIHandler) TestMetadataSource(c *gin.Context) {
 		httputil.RespondWithOK(c, gin.H{"success": true, "message": fmt.Sprintf("Google Books connection successful (%d results)", len(results))})
 
 	case "hardcover":
-		client := metadata.NewHardcoverClient(req.APIKey)
+		client := metadata.NewHardcoverClientFrom(hc, req.APIKey)
 		results, err := client.SearchByTitle(ctx, testQuery)
 		if err != nil {
 			httputil.RespondWithOK(c, gin.H{"success": false, "error": fmt.Sprintf("Hardcover API error: %v", err)})
