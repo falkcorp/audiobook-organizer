@@ -256,7 +256,6 @@ export interface MockApiOptions {
   backups?: MockBackup[];
   blockedHashes?: MockBlockedHash[];
   filesystem?: Record<string, MockFilesystemEntry>;
-  homeDirectory?: string;
   operations?: {
     active?: MockActiveOperation[];
     history?: MockOperation[];
@@ -281,15 +280,107 @@ export interface MockApiOptions {
   dedupStats?: Array<{ entity_type: string; layer: string; status: string; count: number }>;
   /** Rows for GET /dedup/candidates — also fetched on mount by the Duplicates lane. */
   dedupCandidates?: unknown[];
-  aiBackendsStatus?: {
-    embedding_mode?: string;
-    llm_mode?: string;
-    local_base_url?: string;
-    local_reachable?: boolean;
-    embedding_model?: { name: string; pulled: boolean };
-    llm_model?: { name: string; pulled: boolean };
-    fallback_reason?: string;
+  /** GET /api/v1/ai/backends/status: one row per enabled local ai instance. */
+  aiBackendsStatus?: { backends: MockAIBackendStatus[] };
+  /**
+   * Integration instances served by core's /api/core/v1/integrations routes, by
+   * kind, beyond the ones seeded from the config fixture (metadata_sources seeds
+   * kind metadata; openai_api_key seeds ai/openai's api_key).
+   */
+  integrations?: Partial<Record<MockIntegrationKind, MockIntegrationInstance[]>>;
+}
+
+export interface MockAIBackendStatus {
+  ref: string;
+  name?: string;
+  url?: string;
+  reachable: boolean;
+  error?: string;
+  embedding_model?: { name: string; pulled: boolean };
+  llm_model?: { name: string; pulled: boolean };
+}
+
+export type MockIntegrationKind = 'ai' | 'metadata' | 'download' | 'notify';
+
+/** One instance as core's integration routes answer it (core.IntegrationInstance). */
+export interface MockIntegrationInstance {
+  kind: MockIntegrationKind;
+  id: string;
+  adapter: string;
+  name: string;
+  enabled: boolean;
+  priority: number;
+  origin: string;
+  local: boolean;
+  settings: Record<string, unknown>;
+  secrets_set: Record<string, boolean>;
+  limits: Record<string, unknown>;
+  version: number;
+  stored: boolean;
+  locked?: Record<string, string>;
+}
+
+/** The secret field of a metadata source's instance (books.hardcover takes a token). */
+const metadataSecretField = (id: string) => (id === 'hardcover' ? 'api_token' : 'api_key');
+
+/**
+ * The instances the mock serves at setup: the config fixture's metadata
+ * sources and OpenAI key become the instances that own them since the F7-09
+ * flip, then options.integrations is added (an instance of the same kind/id
+ * replaces the seeded one).
+ */
+export function seedIntegrations(
+  config: MockConfig,
+  extra: MockApiOptions['integrations'] = {}
+): Record<MockIntegrationKind, MockIntegrationInstance[]> {
+  const base = (
+    kind: MockIntegrationKind,
+    id: string,
+    adapter: string,
+    name: string,
+    priority: number
+  ): MockIntegrationInstance => ({
+    kind,
+    id,
+    adapter,
+    name,
+    enabled: true,
+    priority,
+    origin: 'operator',
+    local: false,
+    settings: {},
+    secrets_set: {},
+    limits: {},
+    version: 1,
+    stored: true,
+  });
+  const out: Record<MockIntegrationKind, MockIntegrationInstance[]> = {
+    metadata: (config.metadata_sources ?? []).map((src) => {
+      const field = metadataSecretField(src.id);
+      const saved = Object.values(src.credentials ?? {}).some((v) => v !== '');
+      return {
+        ...base('metadata', src.id, `books.${src.id}`, src.name, src.priority),
+        enabled: src.enabled,
+        secrets_set: saved ? { [field]: true } : {},
+      };
+    }),
+    ai: [
+      {
+        ...base('ai', 'openai', 'core.openai_compat', 'OpenAI', 0),
+        settings: { url: 'https://api.openai.com/v1' },
+      },
+    ],
+    download: [],
+    notify: [],
   };
+  for (const [kind, list] of Object.entries(extra ?? {}) as Array<
+    [MockIntegrationKind, MockIntegrationInstance[]]
+  >) {
+    for (const inst of list) {
+      out[kind] = [...out[kind].filter((i) => i.id !== inst.id), JSON.parse(JSON.stringify(inst))];
+    }
+  }
+  return out;
 }
 
 export interface TestBook {
@@ -406,27 +497,56 @@ export async function skipWelcomeWizard(page: Page) {
 /** Secrets the key-shaped /config serves as status, never as a value. */
 const MOCK_SECRET_KEYS = ['openai_api_key', 'acoustid_api_key'];
 
+/** Keys PUT /config no longer accepts (unknown since the F7-09 flip): the whole save is refused. */
+const CONFIG_REFUSED_KEYS = ['metadata_sources', 'protected_paths'];
+
+/**
+ * Credentials an integration instance owns since the F7-09 flip: PUT /config
+ * refuses them with 422 naming the instance route (R12).
+ */
+const CONFIG_INSTANCE_SECRETS: Record<string, string> = {
+  openai_api_key: 'ai/openai',
+  google_books_api_key: 'metadata/google-books',
+  hardcover_api_token: 'metadata/hardcover',
+  deluge_web_password: 'download/deluge',
+  smtp_password: 'notify/email',
+};
+
+/** The refusal PUT /config answers for body, or null when the server would take it. */
+export function configUpdateRefusal(body: {
+  set?: Record<string, unknown>;
+  unset?: string[];
+}): { status: number; error: string } | null {
+  const named = [...Object.keys(body.set ?? {}), ...(body.unset ?? [])];
+  for (const key of named) {
+    if (CONFIG_REFUSED_KEYS.includes(key)) {
+      return { status: 400, error: `unknown setting ${key}` };
+    }
+    const owner = CONFIG_INSTANCE_SECRETS[key];
+    if (owner) {
+      const [kind, id] = owner.split('/');
+      return {
+        status: 422,
+        error: `${key} is no longer a setting: set it with PUT /api/core/v1/integrations/${kind}/instances/${id}`,
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * GET /api/v1/config as the server answers it: one entry per setting. A secret
  * carries only whether it is set; a metadata source's credentials keep their
  * key names with blank values (and are left out when there are none).
  */
 export function configToView(config: object) {
-  const keys = Object.entries(config as Record<string, unknown>).map(([name, value]) => {
+  // metadata_sources and protected_paths are integration/library state since
+  // the F7-09 flip: GET /config does not serve them.
+  const keys = Object.entries(config as Record<string, unknown>)
+    .filter(([name]) => !CONFIG_REFUSED_KEYS.includes(name))
+    .map(([name, value]) => {
     if (MOCK_SECRET_KEYS.includes(name)) {
       return { name, class: 's', secret: { set: Boolean(value), source: 'stored' } };
-    }
-    if (name === 'metadata_sources' && Array.isArray(value)) {
-      const served = (value as MockMetadataSource[]).map((src) => {
-        const { credentials, ...rest } = src;
-        const names = Object.entries(credentials ?? {})
-          .filter(([, v]) => v !== '')
-          .map(([k]) => k);
-        return names.length > 0
-          ? { ...rest, credentials: Object.fromEntries(names.map((k) => [k, ''])) }
-          : rest;
-      });
-      return { name, class: 'i', value: served };
     }
     return { name, class: 'k', value };
   });
@@ -434,30 +554,14 @@ export function configToView(config: object) {
 }
 
 /**
- * PUT /api/v1/config: {set, unset}. A secret is stored (or cleared by unset); a
- * metadata source's credential is replaced when non-empty, kept when blank and
- * deleted when null.
+ * PUT /api/v1/config: {set, unset}, once configUpdateRefusal has let it through.
+ * A books secret (acoustid_api_key) is stored, or cleared by unset.
  */
 export function applyConfigUpdate(
   config: Record<string, unknown>,
   body: { set?: Record<string, unknown>; unset?: string[] }
 ) {
   for (const [name, value] of Object.entries(body.set ?? {})) {
-    if (name === 'metadata_sources' && Array.isArray(value)) {
-      const before = (config.metadata_sources ?? []) as MockMetadataSource[];
-      config.metadata_sources = (value as Array<Record<string, unknown>>).map((src) => {
-        const old = before.find((b) => b.id === src.id)?.credentials ?? {};
-        const next: Record<string, string> = {};
-        const sent = (src.credentials ?? {}) as Record<string, string | null>;
-        for (const k of new Set([...Object.keys(old), ...Object.keys(sent)])) {
-          if (sent[k] === null) continue;
-          const v = sent[k] !== undefined && sent[k] !== '' ? sent[k] : old[k];
-          if (v) next[k] = v as string;
-        }
-        return { ...src, credentials: next };
-      });
-      continue;
-    }
     const segs = name.split('.');
     let node = config;
     for (const seg of segs.slice(0, -1)) {
@@ -484,7 +588,6 @@ export async function setupMockApiRoutes(
     backups: options.backups || [],
     blockedHashes: options.blockedHashes || [],
     filesystem: JSON.parse(JSON.stringify(options.filesystem || {})),
-    homeDirectory: options.homeDirectory || '/',
     operations: JSON.parse(JSON.stringify(options.operations || {})) as Record<string, unknown>,
     activity: JSON.parse(JSON.stringify(options.activity || [])) as Array<Record<string, unknown>>,
     itunes: options.itunes || {},
@@ -494,14 +597,12 @@ export async function setupMockApiRoutes(
     seriesDedup: options.seriesDedup || { groups: [], total_series: 0 },
     dedupStats: options.dedupStats || [],
     dedupCandidates: options.dedupCandidates || [],
-    aiBackendsStatus: {
-      embedding_mode: 'disabled',
-      llm_mode: 'disabled',
-      local_base_url: '',
-      local_reachable: false,
-      ...options.aiBackendsStatus,
-    },
+    aiBackendsStatus: JSON.parse(
+      JSON.stringify(options.aiBackendsStatus ?? { backends: [] })
+    ) as { backends: MockAIBackendStatus[] },
+    integrations: {} as Record<MockIntegrationKind, MockIntegrationInstance[]>,
   };
+  mockState.integrations = seedIntegrations(mockState.config, options.integrations);
 
   // Use addInitScript to set localStorage and basic state
   // This is lightweight and runs before page navigation
@@ -528,6 +629,8 @@ export async function setupMockApiRoutes(
     if (
       pathname.startsWith('/api/core/') &&
       !pathname.startsWith(`${CORE_TASKS}/`) &&
+      !pathname.startsWith('/api/core/v1/integrations/') &&
+      pathname !== '/api/core/v1/library/browse' &&
       coreAuthMockInstalled.has(page)
     ) {
       return route.fallback();
@@ -805,7 +908,8 @@ export async function setupMockApiRoutes(
         (mockState.systemStatus as { disk_total_bytes?: number })
           .disk_total_bytes || 500 * 1024 * 1024 * 1024;
       const storagePayload = {
-        path: '/library',
+        // The books-library root's host path (root_dir is write-only on /config).
+        path: mockState.config.root_dir,
         total_bytes: diskTotal,
         used_bytes: librarySize,
         free_bytes: Math.max(0, diskTotal - librarySize),
@@ -813,6 +917,159 @@ export async function setupMockApiRoutes(
       };
       return route.fulfill(
         jsonResponse({ ...storagePayload, data: storagePayload })
+      );
+    }
+
+    // Core's integration instance routes (F7-09): bare bodies, problem+json
+    // refusals. ai/openai's api_key is the config fixture's openai_api_key, so
+    // GET /config's secret status follows an instance write.
+    if (pathname === '/api/core/v1/integrations/adapters' && method === 'GET') {
+      return route.fulfill(jsonResponse({ items: [] }));
+    }
+    const integ = pathname.match(
+      /^\/api\/core\/v1\/integrations\/(ai|metadata|download|notify)\/instances(?:\/([^/]+))?(\/hold|\/health|\/test)?$/
+    );
+    if (integ) {
+      const kind = integ[1] as MockIntegrationKind;
+      const id = integ[2] ? decodeURIComponent(integ[2]) : undefined;
+      const list = mockState.integrations[kind];
+      const cfg = mockState.config as unknown as Record<string, unknown>;
+      const served = (inst: MockIntegrationInstance) =>
+        kind === 'ai' && inst.id === 'openai'
+          ? { ...inst, secrets_set: { ...inst.secrets_set, api_key: Boolean(cfg.openai_api_key) } }
+          : inst;
+      const missing = () =>
+        route.fulfill(coreProblem(404, 'not_found', `there is no ${kind}/${id} integration`));
+      if (!id) {
+        if (method === 'GET') return route.fulfill(jsonResponse({ items: list.map(served) }));
+        if (method === 'POST') {
+          const body = route.request().postDataJSON() as Record<string, unknown>;
+          if (list.some((i) => i.id === body.id)) {
+            return route.fulfill(coreProblem(409, 'conflict', `${kind}/${body.id} already exists`));
+          }
+          const secrets = (body.secrets ?? {}) as Record<string, string>;
+          const created: MockIntegrationInstance = {
+            kind,
+            id: String(body.id),
+            adapter: String(body.adapter),
+            name: String(body.name ?? body.id),
+            enabled: Boolean(body.enabled),
+            priority: Number(body.priority ?? 0),
+            origin: 'operator',
+            local: Boolean(body.local),
+            settings: (body.settings ?? {}) as Record<string, unknown>,
+            secrets_set: Object.fromEntries(
+              Object.entries(secrets).filter(([, v]) => v).map(([k]) => [k, true])
+            ),
+            limits: (body.limits ?? {}) as Record<string, unknown>,
+            version: 1,
+            stored: true,
+          };
+          if (kind === 'ai' && created.id === 'openai' && secrets.api_key) cfg.openai_api_key = secrets.api_key;
+          list.push(created);
+          return route.fulfill(jsonResponse(served(created), 201));
+        }
+      }
+      const idx = list.findIndex((i) => i.id === id);
+      if (integ[3] === '/hold' && method === 'DELETE') {
+        return idx < 0 ? missing() : route.fulfill({ status: 204, body: '' });
+      }
+      if (integ[3] === '/health' && method === 'GET') {
+        return idx < 0 ? missing() : route.fulfill(jsonResponse({ status: 'ok' }));
+      }
+      if (integ[3] === '/test' && method === 'POST') {
+        return idx < 0 ? missing() : route.fulfill(jsonResponse({ ok: true }));
+      }
+      if (!integ[3] && method === 'GET') {
+        return idx < 0 ? missing() : route.fulfill(jsonResponse(served(list[idx])));
+      }
+      if (!integ[3] && method === 'DELETE') {
+        if (idx < 0) return missing();
+        list.splice(idx, 1);
+        return route.fulfill({ status: 204, body: '' });
+      }
+      if (!integ[3] && method === 'PUT') {
+        if (idx < 0) return missing();
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        const stored = list[idx];
+        if (body.version !== stored.version) {
+          return route.fulfill(
+            coreProblem(409, 'version_conflict', `${kind}/${id} changed since it was read`)
+          );
+        }
+        const settings: Record<string, unknown> = {};
+        const secretsSet = { ...stored.secrets_set };
+        for (const [k, v] of Object.entries((body.settings ?? {}) as Record<string, unknown>)) {
+          if (v === null) {
+            delete secretsSet[k];
+            if (kind === 'ai' && id === 'openai' && k === 'api_key') cfg.openai_api_key = '';
+          } else {
+            settings[k] = v;
+          }
+        }
+        for (const [k, v] of Object.entries((body.secrets ?? {}) as Record<string, string>)) {
+          if (!v) continue;
+          secretsSet[k] = true;
+          if (kind === 'ai' && id === 'openai' && k === 'api_key') cfg.openai_api_key = v;
+        }
+        list[idx] = {
+          ...stored,
+          name: String(body.name ?? stored.name),
+          enabled: Boolean(body.enabled),
+          priority: Number(body.priority ?? stored.priority),
+          local: Boolean(body.local),
+          settings,
+          secrets_set: secretsSet,
+          limits: (body.limits ?? {}) as Record<string, unknown>,
+          version: stored.version + 1,
+        };
+        return route.fulfill(jsonResponse(served(list[idx])));
+      }
+    }
+
+    // Core's library browse route (F7-09): the registered roots without root,
+    // the directories under root/rel with it. The roots are books-library (the
+    // config's root_dir) and import-<n> (the import paths); a directory's
+    // children come from the filesystem fixture, keyed by host path.
+    if (pathname === '/api/core/v1/library/browse' && method === 'GET') {
+      if (typeof mockState.failures.filesystem === 'number') {
+        return route.fulfill(
+          coreProblem(mockState.failures.filesystem, 'library.not_found', 'Directory does not exist.')
+        );
+      }
+      const roots = [
+        { id: 'books-library', name: 'Library', role: 'library', host: String(mockState.config.root_dir) },
+        ...mockState.importPaths.map((p) => ({
+          id: `import-${p.id}`,
+          name: p.path,
+          role: 'import',
+          host: p.path,
+        })),
+      ];
+      const rootId = url.searchParams.get('root');
+      if (!rootId) {
+        return route.fulfill(
+          jsonResponse({
+            roots: roots.map(({ id, name, role }) => ({ id, name, role, path: `${id}:` })),
+          })
+        );
+      }
+      const root = roots.find((r) => r.id === rootId);
+      if (!root) return route.fulfill(coreProblem(404, 'library.root_not_found', `no root ${rootId}`));
+      const rel = url.searchParams.get('rel') || '';
+      const host = rel ? `${root.host.replace(/\/+$/, '')}/${rel}` : root.host;
+      const stored = (mockState.filesystem as Record<string, MockFilesystemEntry>)[host];
+      const entries = (stored?.items ?? [])
+        .filter((item) => item.is_dir)
+        .map((item) => ({ name: item.name, rel: rel ? `${rel}/${item.name}` : item.name, is_dir: true }));
+      const parentRel = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+      return route.fulfill(
+        jsonResponse({
+          root: rootId,
+          rel,
+          parent: rel ? { root: rootId, rel: parentRel } : null,
+          entries,
+        })
       );
     }
 
@@ -826,13 +1083,36 @@ export async function setupMockApiRoutes(
       if (method === 'PUT') {
         const t = maybeTimeout(mockState.failures.updateConfig); if (t) return t;
         const f = maybeFailStatus(mockState.failures.updateConfig, 'Failed to update config'); if (f) return f;
+        let body: { set?: Record<string, unknown>; unset?: string[] } | null = null;
         try {
-          const body = route.request().postDataJSON();
-          if (body && typeof body === 'object') {
-            applyConfigUpdate(mockState.config as unknown as Record<string, unknown>, body);
-          }
+          body = route.request().postDataJSON();
         } catch {
           // ignore parse errors
+        }
+        if (body && typeof body === 'object') {
+          const refused = configUpdateRefusal(body);
+          // The server checks a written root_dir (a books-library root) exists;
+          // failures.filesystem stands for "that directory does not exist".
+          if (
+            body.set &&
+            'root_dir' in body.set &&
+            typeof mockState.failures.filesystem === 'number'
+          ) {
+            return route.fulfill(
+              jsonResponse(
+                {
+                  error: 'root_dir: must be an absolute path that exists — nothing was saved',
+                  code: 'config_invalid',
+                  fields: [{ key: 'root_dir', error: 'must be an absolute path that exists' }],
+                },
+                422
+              )
+            );
+          }
+          if (refused) {
+            return route.fulfill(jsonResponse({ error: refused.error }, refused.status));
+          }
+          applyConfigUpdate(mockState.config as unknown as Record<string, unknown>, body);
         }
         return route.fulfill(jsonResponse({ data: configToView(mockState.config) }));
       }
@@ -1623,30 +1903,9 @@ export async function setupMockApiRoutes(
       return route.fulfill(jsonResponse({ ...series, data: series }));
     }
 
-    // Filesystem endpoints
-    // NOTE: api.getHomeDirectory/browseFilesystem/excludeFilesystemPath all read
-    // `body.data`, so these responses must carry the { data: ... } envelope. The
-    // top-level fields are kept for any legacy reader.
-    if (pathname === '/api/v1/filesystem/home') {
-      const homeData = {
-        path: mockState.homeDirectory,
-        home: mockState.homeDirectory,
-      };
-      return route.fulfill(jsonResponse({ ...homeData, data: homeData }));
-    }
-
-    if (pathname === '/api/v1/filesystem/browse') {
-      const f = maybeFailStatus(mockState.failures.filesystem, 'Directory does not exist.'); if (f) return f;
-      const browsePath = url.searchParams.get('path') || '/';
-      const stored = mockState.filesystem[browsePath] || { path: browsePath, items: [] };
-      const fsData = {
-        ...(stored as Record<string, unknown>),
-        items: (stored as { items?: unknown[] }).items || [],
-        count: ((stored as { items?: unknown[] }).items || []).length,
-      };
-      return route.fulfill(jsonResponse({ ...fsData, data: fsData }));
-    }
-
+    // Filesystem exclusions (books' routes). Browsing is core's library
+    // browse route above; /filesystem/home and /filesystem/browse are deleted.
+    // excludeFilesystemPath reads `body.data`.
     if (pathname === '/api/v1/filesystem/exclude' && method === 'POST') {
       try {
         const body = route.request().postDataJSON();
@@ -1817,12 +2076,9 @@ export async function setupMockApiRoutes(
       } catch {
         // ignore parse errors
       }
-      const status = mockState.aiBackendsStatus as Record<string, unknown>;
-      if (status.embedding_model && (status.embedding_model as { name: string }).name === model) {
-        status.embedding_model = { name: model, pulled: true };
-      }
-      if (status.llm_model && (status.llm_model as { name: string }).name === model) {
-        status.llm_model = { name: model, pulled: true };
+      for (const b of mockState.aiBackendsStatus.backends) {
+        if (b.embedding_model?.name === model) b.embedding_model = { name: model, pulled: true };
+        if (b.llm_model?.name === model) b.llm_model = { name: model, pulled: true };
       }
       return route.fulfill(jsonResponse({ data: { model, pulled: true } }));
     }

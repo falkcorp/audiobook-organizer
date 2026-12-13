@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreJson, coreProblem, stubCoreFetch } from '../test/coreFetch';
 import { browseLibrary, locate, resetLibraryBrowseClientForTest } from './libraryBrowse';
 
-vi.mock('./api', () => ({
+vi.mock('./api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api')>()),
   getImportPaths: vi.fn(async () => [
     { id: 7, path: '/media/drop/', name: 'Drop', enabled: true, created_at: '', book_count: 0 },
   ]),

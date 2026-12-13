@@ -2,7 +2,7 @@
 // guid: f1e2d3c4-b5a6-7890-abcd-123456789abc
 
 import { test, expect, type Page } from '@playwright/test';
-import { setupMockApi } from './utils/test-helpers';
+import { setupMockApi, type MockIntegrationInstance } from './utils/test-helpers';
 import { paths, settingsPath } from './utils/paths';
 
 const openSettings = async (
@@ -101,56 +101,75 @@ test.describe('AI Key Persistence', () => {
   });
 });
 
-test.describe('AI Backends (TASK-11)', () => {
-  test('switching embedding mode to local reveals local fields', async ({ page }) => {
-    await openSettings(page);
+test.describe('AI Backends (TASK-11, ai integration instances since F7-09)', () => {
+  // A local Ollama endpoint is an ai integration instance; the section edits
+  // its url and models through core's instance PUT.
+  const ollama: MockIntegrationInstance = {
+    kind: 'ai',
+    id: 'ollama',
+    adapter: 'core.openai_compat',
+    name: 'Ollama',
+    enabled: true,
+    priority: 1,
+    origin: 'operator',
+    local: true,
+    settings: {
+      url: 'http://192.168.0.20:11434/v1',
+      text_model: 'llama3',
+      embed_model: 'nomic-embed-text',
+    },
+    secrets_set: {},
+    limits: {},
+    version: 1,
+    stored: true,
+  };
+
+  test('lists the ai instances with their endpoint fields', async ({ page }) => {
+    await openSettings(page, { integrations: { ai: [ollama] } });
 
     await page.getByRole('tab', { name: 'Dedup' }).click();
-    await expect(page.getByLabel('Local base URL')).not.toBeVisible();
-
-    await page.getByLabel('Embedding mode').click();
-    await page.getByRole('option', { name: 'Local (Ollama)' }).click();
-
-    await expect(page.getByLabel('Local base URL')).toBeVisible();
-    await expect(page.getByLabel('Local embedding model')).toBeVisible();
-    await expect(page.getByLabel('Local LLM model')).toBeVisible();
+    const card = page.getByTestId('ai-backend-ollama');
+    await expect(card).toBeVisible();
+    await expect(card.getByLabel('Base URL')).toHaveValue('http://192.168.0.20:11434/v1');
+    await expect(card.getByLabel('Embedding model')).toHaveValue('nomic-embed-text');
+    await expect(card.getByLabel('LLM model')).toHaveValue('llama3');
   });
 
-  test('saves local mode and endpoint fields, and they persist on reload', async ({ page }) => {
-    await openSettings(page);
+  test('saves an edited endpoint through the instance, and it persists on reload', async ({ page }) => {
+    await openSettings(page, { integrations: { ai: [ollama] } });
 
     await page.getByRole('tab', { name: 'Dedup' }).click();
-    await page.getByLabel('Embedding mode').click();
-    await page.getByRole('option', { name: 'Local (Ollama)' }).click();
-
-    await page.getByLabel('Local base URL').fill('http://192.168.0.20:11434/v1');
-    await page.getByLabel('Local embedding model').fill('bge-m3');
-
-    await page.getByRole('button', { name: 'Save Settings' }).click();
-    await expect(page.getByText('Settings saved successfully!')).toBeVisible();
+    const card = page.getByTestId('ai-backend-ollama');
+    await card.getByLabel('Embedding model').fill('bge-m3');
+    const put = page.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().endsWith('/api/core/v1/integrations/ai/instances/ollama')
+    );
+    await card.getByRole('button', { name: 'Save' }).click();
+    const body = (await put).postDataJSON();
+    expect(body.settings.embed_model).toBe('bge-m3');
+    expect(body.version).toBe(1);
 
     await page.reload();
     await page.waitForLoadState('networkidle');
     await page.getByRole('tab', { name: 'Dedup' }).click();
-
-    await expect(page.getByLabel('Local base URL')).toHaveValue('http://192.168.0.20:11434/v1');
-    await expect(page.getByLabel('Local embedding model')).toHaveValue('bge-m3');
+    await expect(
+      page.getByTestId('ai-backend-ollama').getByLabel('Embedding model')
+    ).toHaveValue('bge-m3');
   });
 
   test('Test Connection with an absent local model shows the pull-model dialog', async ({ page }) => {
     await openSettings(page, {
-      config: {
-        ai_backend: {
-          embedding_mode: 'local',
-          local_base_url: 'http://192.168.0.20:11434/v1',
-          local_embedding_model: 'bge-m3',
-        },
-      },
+      integrations: { ai: [ollama] },
       aiBackendsStatus: {
-        embedding_mode: 'local',
-        local_base_url: 'http://192.168.0.20:11434/v1',
-        local_reachable: true,
-        embedding_model: { name: 'bge-m3', pulled: false },
+        backends: [
+          {
+            ref: 'ollama',
+            name: 'Ollama',
+            url: 'http://192.168.0.20:11434/v1',
+            reachable: true,
+            embedding_model: { name: 'bge-m3', pulled: false },
+          },
+        ],
       },
     });
 
