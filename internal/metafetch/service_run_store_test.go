@@ -33,10 +33,6 @@ var runStoreFieldClass = map[string]string{
 	"metadataScorer":          "copied",
 	"llmScorer":               "copied",
 	"safeWriteDeps":           "copied",
-	"chainMu":                 "own (unused: the chain is the process service's)",
-	"cachedChain":             "own (unused)",
-	"cachedChainFP":           "own (unused)",
-	"chainFrom":               "set to the process service",
 	"organizeOnce":            "own: built lazily over the gated store",
 	"organizeSvc":             "own: built lazily over the gated store",
 	"tagWriter":               "left out: test hook of the file work",
@@ -81,9 +77,6 @@ func TestForRunStore_CopiesTheWiringAndNoRouteToTheStore(t *testing.T) {
 	if run.db != runDB {
 		t.Fatal("the run's service does not use the run's store")
 	}
-	if run.chainFrom != proc {
-		t.Fatal("the run's service does not share the process source chain")
-	}
 	if run.liveOLStore() != nil || run.olStoreSource.Load() == nil {
 		t.Fatal("the Open Library source was not copied")
 	}
@@ -101,9 +94,5 @@ func TestForRunStore_CopiesTheWiringAndNoRouteToTheStore(t *testing.T) {
 	}
 	if run.provenance != nil || run.fileWorkScheduler != nil || run.fileWriteSlot != nil {
 		t.Fatal("file work reached the run's service")
-	}
-	// A service made from a run's service still shares the process chain.
-	if again := run.ForRunStore(runDB); again.chainFrom != proc {
-		t.Fatal("a nested ForRunStore does not point at the process service")
 	}
 }

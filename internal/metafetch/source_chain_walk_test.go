@@ -9,8 +9,12 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/mediacore/integrations"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -187,18 +191,77 @@ func (s idSource) SearchByTitleAndAuthor(ctx context.Context, _, _ string) ([]me
 
 const walkQuotaBody = `{"error":{"message":"Quota exceeded for quota metric 'Queries' and limit 'Queries per day'"}}`
 
-func walkThrottle(t *testing.T, id string, status int, body string) {
-	t.Helper()
-	resp := &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
-	if _, ok := metadata.DefaultThrottleRegistry().RecordFailure(id, metadata.StatusError(id, resp)); !ok {
-		t.Fatalf("setup: %d did not throttle %s", status, id)
+// testHolds are the gate holds the tests install, by instance ID: read by
+// holdProviders (metadata.Installed().Hold) and refused by gatedSource, as the
+// instance's gate refuses a held instance's requests.
+var testHolds sync.Map
+
+// holdProviders is metadata.Providers whose holds are testHolds.
+type holdProviders struct{ metadata.Providers }
+
+func (holdProviders) Hold(id string) (metadata.ProviderHold, bool) {
+	v, ok := testHolds.Load(id)
+	if !ok {
+		return metadata.ProviderHold{}, false
 	}
+	return v.(metadata.ProviderHold), true
 }
 
+// gatedSource is a source behind a stand-in for its instance's gate: a held
+// instance's request is refused before it reaches the source, unless the
+// context bypasses holds (providerhttp.WithBypassHold).
+type gatedSource struct{ metadata.MetadataSource }
+
+func (g gatedSource) ProviderID() string { return metadata.ProviderIDOf(g.MetadataSource) }
+
+func (g gatedSource) refuse(ctx context.Context) error {
+	if _, bypass, _ := cphttp.GateFlags(ctx); bypass {
+		return nil
+	}
+	if _, held := (holdProviders{}).Hold(g.ProviderID()); held {
+		return &cphttp.Refusal{Reason: cphttp.ReasonHold}
+	}
+	return nil
+}
+
+func (g gatedSource) SearchByTitle(ctx context.Context, title string) ([]metadata.BookMetadata, error) {
+	if err := g.refuse(ctx); err != nil {
+		return nil, err
+	}
+	return g.MetadataSource.SearchByTitle(ctx, title)
+}
+
+func (g gatedSource) SearchByTitleAndAuthor(ctx context.Context, title, author string) ([]metadata.BookMetadata, error) {
+	if err := g.refuse(ctx); err != nil {
+		return nil, err
+	}
+	return g.MetadataSource.SearchByTitleAndAuthor(ctx, title, author)
+}
+
+// errHeld and errBreakerOpen are the gate's refusals of a held instance and
+// of one whose breaker is open.
+var (
+	errHeld        error = &cphttp.Refusal{Reason: cphttp.ReasonHold}
+	errBreakerOpen error = &cphttp.Refusal{Reason: cphttp.ReasonBreaker}
+)
+
+// walkThrottle holds instance id, as the gate does after the refusal status
+// and body name.
+func walkThrottle(t *testing.T, id string, status int, body string) {
+	t.Helper()
+	se := &metadata.ProviderStatusError{Provider: id, Status: status, Body: body}
+	if c := metadata.StatusClass(se); c != integrations.ClassQuota && c != integrations.ClassRateLimited && c != integrations.ClassAuth {
+		t.Fatalf("setup: %d %q classifies %v, which sets no hold", status, body, c)
+	}
+	testHolds.Store(id, metadata.ProviderHold{ProviderID: id, Reason: "held", Until: time.Now().Add(time.Hour), SetAt: time.Now()})
+}
+
+// resetWalkThrottles starts the test with no holds and installs holdProviders.
 func resetWalkThrottles(t *testing.T) {
 	t.Helper()
-	metadata.ResetThrottlesForTesting()
-	t.Cleanup(metadata.ResetThrottlesForTesting)
+	testHolds.Clear()
+	t.Cleanup(testHolds.Clear)
+	t.Cleanup(metadata.InstallProviders(holdProviders{metadata.Installed()}))
 }
 
 // AllThrottled is the mid-run counterpart to the pre-flight refusal, and it is
@@ -210,8 +273,8 @@ func TestWalkSourceChain_AllThrottledIsReportedMidRun(t *testing.T) {
 	resetWalkThrottles(t)
 	var googleCalls, hardcoverCalls int
 	chain := []metadata.MetadataSource{
-		metadata.NewChainSource(idSource{id: "google-books", calls: &googleCalls}),
-		metadata.NewChainSource(idSource{id: "hardcover", calls: &hardcoverCalls}),
+		gatedSource{idSource{id: "google-books", calls: &googleCalls}},
+		gatedSource{idSource{id: "hardcover", calls: &hardcoverCalls}},
 	}
 	sem := NewProviderSemaphore(chain, DefaultPerProviderFetchCap)
 
@@ -235,8 +298,8 @@ func TestWalkSourceChain_AllThrottledIsReportedMidRun(t *testing.T) {
 func TestWalkSourceChain_PartialThrottleIsNotAllThrottled(t *testing.T) {
 	resetWalkThrottles(t)
 	chain := []metadata.MetadataSource{
-		metadata.NewChainSource(idSource{id: "google-books"}),
-		metadata.NewChainSource(idSource{id: "hardcover", results: []metadata.BookMetadata{{Title: "Dune"}}}),
+		gatedSource{idSource{id: "google-books"}},
+		gatedSource{idSource{id: "hardcover", results: []metadata.BookMetadata{{Title: "Dune"}}}},
 	}
 	sem := NewProviderSemaphore(chain, DefaultPerProviderFetchCap)
 	walkThrottle(t, "google-books", 429, walkQuotaBody)
@@ -257,7 +320,7 @@ func TestWalkSourceChain_PartialThrottleIsNotAllThrottled(t *testing.T) {
 // book absent from every catalog would abort the run.
 func TestWalkSourceChain_NoResultsIsNotAllThrottled(t *testing.T) {
 	resetWalkThrottles(t)
-	chain := []metadata.MetadataSource{metadata.NewChainSource(idSource{id: "google-books"})}
+	chain := []metadata.MetadataSource{gatedSource{idSource{id: "google-books"}}}
 	sem := NewProviderSemaphore(chain, DefaultPerProviderFetchCap)
 
 	out, err := WalkSourceChain(context.Background(), emptyKV{}, chain, sem, "b1", "Dune", "Herbert", "", time.Hour)
@@ -280,7 +343,7 @@ func TestWalkSourceChain_SentinelDoesNotDisplaceTheDiagnosis(t *testing.T) {
 		Body:       io.NopCloser(strings.NewReader(walkQuotaBody)),
 	}
 	quotaErr := metadata.StatusError("google-books", resp)
-	chain := []metadata.MetadataSource{metadata.NewChainSource(idSource{id: "google-books", err: quotaErr})}
+	chain := []metadata.MetadataSource{gatedSource{idSource{id: "google-books", err: quotaErr}}}
 	sem := NewProviderSemaphore(chain, DefaultPerProviderFetchCap)
 
 	out, err := WalkSourceChain(context.Background(), emptyKV{}, chain, sem, "b1", "Dune", "Herbert", "", time.Hour)

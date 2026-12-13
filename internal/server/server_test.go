@@ -98,8 +98,6 @@ func setupTestServer(t *testing.T, opts ...ServerOption) (*Server, func()) {
 
 	// A fresh test server stands in for a fresh PROCESS, so it must not inherit
 	// provider throttles an earlier test installed — see the helper's comment.
-	metadata.ResetThrottlesForTesting()
-	t.Cleanup(metadata.ResetThrottlesForTesting)
 
 	// Create temporary directory for test database
 	tempDir, err := os.MkdirTemp("", "audiobook-test-*")
@@ -218,8 +216,6 @@ func setupTestServerWithStore(t *testing.T, store database.Store) (*Server, func
 
 	// A fresh test server stands in for a fresh PROCESS, so it must not inherit
 	// provider throttles an earlier test installed — see the helper's comment.
-	metadata.ResetThrottlesForTesting()
-	t.Cleanup(metadata.ResetThrottlesForTesting)
 	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 
 	// Boot registers every OperationDef unconditionally (it used to be gated

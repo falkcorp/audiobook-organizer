@@ -128,7 +128,6 @@ var layerOf = map[string]int{
 	"internal/logger/mocks":            0, // computed: imports no module package
 	"internal/masterlist":              0, // computed: imports no module package
 	"internal/matcher":                 0, // reclassified from domain: imports only internal/personname
-	"internal/metadata/dailyquota":     0, // computed: imports no module package
 	"internal/metastate":               0, // computed: imports no module package
 	"internal/nameident":               3, // classification rule: domain (imports internal/masterlist)
 	"internal/metrics":                 0, // table: leaf
@@ -223,7 +222,6 @@ var layerOf = map[string]int{
 	"internal/merge":                    3, // table: domain
 	"internal/metadata":                 3, // table: domain
 	"internal/metadata/mocks":           3, // computed: max of imports=3, floored at 3
-	"internal/metadata/providerhttp":    3, // computed: max of imports=0, floored at 3
 	"internal/metafetch":                3, // table: domain
 	"internal/metrics/metricstest":      3, // computed: max of imports=0, floored at 3
 	"internal/operations":               3, // computed: max of imports=0, floored at 3

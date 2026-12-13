@@ -41,8 +41,8 @@ type SourceLimits struct {
 }
 
 // Providers is the process's metadata instances: core's integrations registry
-// and gate, installed by books at the flip (internal/books
-// metadata_providers.go). Every MetadataSource it returns leases its instance
+// and gate, installed by books at the flip (internal/books/
+// adapters/metadata providers.go). Every MetadataSource it returns leases its instance
 // per call, so a reordered, disabled, re-keyed or edited instance takes effect
 // on the next request.
 type Providers interface {

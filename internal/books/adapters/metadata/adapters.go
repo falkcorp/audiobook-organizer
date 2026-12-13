@@ -9,7 +9,7 @@
 //
 // The flip registers the descriptors (internal/books integrations_flip.go),
 // and internal/metafetch's source walk leases these instances
-// (internal/books metadata_providers.go, HEADSource).
+// (providers.go, HEADSource).
 //
 // The adapters take everything HEAD's clients read from process globals from
 // the instance instead: the HTTP client is Env.HTTP (core's gate, not
