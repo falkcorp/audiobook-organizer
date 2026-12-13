@@ -179,7 +179,8 @@ var layerOf = map[string]int{
 	"internal/books/searchindex/searchindextest": 3, // computed: max of imports=3 (searchindex), floored at 3
 
 	"internal/books/appconfig":          3, // computed: the config Facade's projection engine; imports internal/config (1), the layer-0 cutover table and logger, and core only; internal/books wires it
-	"internal/books/aicall":             3, // computed: max of imports=3 (internal/ai), floored at 3; books' AI layer over core's router, dark until the F7-09 flip
+	"internal/books/aicall":             3, // computed: max of imports=3, floored at 3; books' AI layer over core's router
+	"internal/books/aitypes":            3, // computed: imports leaves only, floored at 3; books' AI request and reply types
 	"internal/abandonedcalls":           3, // computed: max of imports=0 (telemetry), floored at 3 (books' ops.abandoned_calls gauge, off opsmetrics at F5-18 4c)
 	"internal/activity":                 3, // computed: max of imports=3, floored at 3
 	"internal/ai":                       3, // computed: max of imports=3, floored at 3

@@ -15,7 +15,7 @@ import (
 	"sync"
 	"testing"
 
-	headai "github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/coretest"
@@ -25,10 +25,7 @@ import (
 // HEAD's clients satisfy the interfaces the layer implements, so the flip can
 // re-type each caller to the interface first and swap the value after.
 var (
-	_ MetadataParser   = (*headai.OpenAIParser)(nil)
-	_ AuthorReviewer   = (*headai.OpenAIParser)(nil)
-	_ MetadataReranker = (*headai.OpenAIParser)(nil)
-	_ TextEmbedder     = (*headai.EmbeddingClient)(nil)
+	_ TextEmbedder = (*Embedder)(nil)
 )
 
 // oneText is a harness with one FakeAI endpoint serving books' text work with
@@ -63,17 +60,17 @@ func userText(c coretest.FakeAICall) string {
 // mapCache is a ParseCache.
 type mapCache struct {
 	mu sync.Mutex
-	m  map[string]*headai.ParsedMetadata
+	m  map[string]*aitypes.ParsedMetadata
 }
 
-func (c *mapCache) Get(k string) (*headai.ParsedMetadata, bool) {
+func (c *mapCache) Get(k string) (*aitypes.ParsedMetadata, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	v, ok := c.m[k]
 	return v, ok
 }
 
-func (c *mapCache) Set(k string, v *headai.ParsedMetadata) {
+func (c *mapCache) Set(k string, v *aitypes.ParsedMetadata) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.m[k] = v
@@ -83,7 +80,7 @@ func (c *mapCache) Set(k string, v *headai.ParsedMetadata) {
 // the endpoint's model, and decodes the reply with HEAD's lenient decoder (a
 // year sent as a string is a year). A repeat is served from the cache.
 func TestParseFilename_HEADPromptAndDecoder(t *testing.T) {
-	h, f := oneText(t, harnessOptions{layer: Options{Cache: &mapCache{m: map[string]*headai.ParsedMetadata{}}}})
+	h, f := oneText(t, harnessOptions{layer: Options{Cache: &mapCache{m: map[string]*aitypes.ParsedMetadata{}}}})
 	f.ScriptText(reply(`{"title":"Year One","author":"Frank Miller","year":"1987","confidence":"high"}`))
 	got, err := h.l.ParseFilename(context.Background(), "Frank Miller - Year One (1987).m4b")
 	if err != nil {
@@ -112,7 +109,7 @@ func TestParseFilename_HEADPromptAndDecoder(t *testing.T) {
 func TestParseAudiobook_SendsTheFacts(t *testing.T) {
 	h, f := oneText(t, harnessOptions{})
 	f.ScriptText(reply(`{"title":"The Killing Joke","author":"Alan Moore","confidence":"medium"}`))
-	abc := headai.AudiobookContext{FilePath: "/lib/Alan Moore/The Killing Joke", Title: "Killing Joke", FileCount: 3, TotalDuration: 7260}
+	abc := aitypes.AudiobookContext{FilePath: "/lib/Alan Moore/The Killing Joke", Title: "Killing Joke", FileCount: 3, TotalDuration: 7260}
 	got, err := h.l.ParseAudiobook(context.Background(), abc)
 	if err != nil || got.Title != "The Killing Joke" {
 		t.Fatalf("parsed %+v, %v", got, err)
@@ -134,8 +131,8 @@ func TestParseBatch_CountAndCeiling(t *testing.T) {
 	f.ScriptText(reply(`{"results":[{"title":"Gotham Central","series_number":1}]}`),
 		reply(`{"results":[{"title":"Gotham Central","series_number":1},{"title":"Gotham Central","series_number":"2"}]}`))
 	_, err := h.l.ParseBatch(context.Background(), names)
-	var rpe *headai.ReplyParseError
-	var rce *headai.ResultCountError
+	var rpe *aitypes.ReplyParseError
+	var rce *aitypes.ResultCountError
 	if !errors.As(err, &rpe) || !errors.As(err, &rce) || rce.Got != 1 || rce.Expected != 2 {
 		t.Fatalf("short reply: %v", err)
 	}
@@ -180,11 +177,11 @@ func TestParseCoverArt_NeedsVision(t *testing.T) {
 func TestReplyFailuresAreReplyParseErrors(t *testing.T) {
 	h, f := oneText(t, harnessOptions{})
 	f.ScriptText(reply(""), reply("not json"))
-	var rpe *headai.ReplyParseError
+	var rpe *aitypes.ReplyParseError
 	if _, err := h.l.ParseFilename(context.Background(), "a"); !errors.As(err, &rpe) {
 		t.Errorf("empty reply: %v", err)
 	}
-	if _, err := h.l.ReviewAuthorDuplicates(context.Background(), []headai.AuthorDedupInput{{CanonicalName: "Bruce Wayne"}}); !errors.As(err, &rpe) {
+	if _, err := h.l.ReviewAuthorDuplicates(context.Background(), []aitypes.AuthorDedupInput{{CanonicalName: "Bruce Wayne"}}); !errors.As(err, &rpe) {
 		t.Errorf("undecodable reply: %v", err)
 	}
 }
@@ -193,14 +190,14 @@ func TestAuthorReviewAndDiscovery(t *testing.T) {
 	h, f := oneText(t, harnessOptions{})
 	f.ScriptText(reply(`{"suggestions":[{"group_index":0,"action":"merge","canonical_name":"J. R. R. Tolkien"}]}`),
 		reply(`{"suggestions":[{"author_ids":[1,2],"action":"merge","canonical_name":"Selina Kyle"}]}`))
-	rev, err := h.l.ReviewAuthorDuplicates(context.Background(), []headai.AuthorDedupInput{{CanonicalName: "J.R.R. Tolkien"}})
+	rev, err := h.l.ReviewAuthorDuplicates(context.Background(), []aitypes.AuthorDedupInput{{CanonicalName: "J.R.R. Tolkien"}})
 	if err != nil || len(rev) != 1 || rev[0].Action != "merge" {
 		t.Fatalf("review %+v, %v", rev, err)
 	}
 	if c := lastText(t, f); c.Text.System != aiprompts.AuthorReviewSystem || c.Text.MaxOutputTokens != aiprompts.AuthorReviewMaxTokens {
 		t.Error("review request is not HEAD's")
 	}
-	dis, err := h.l.DiscoverAuthorDuplicates(context.Background(), []headai.AuthorDiscoveryInput{{ID: 1, Name: "Selina Kyle"}, {ID: 2, Name: "Kyle, Selina"}})
+	dis, err := h.l.DiscoverAuthorDuplicates(context.Background(), []aitypes.AuthorDiscoveryInput{{ID: 1, Name: "Selina Kyle"}, {ID: 2, Name: "Kyle, Selina"}})
 	if err != nil || len(dis) != 1 || len(dis[0].AuthorIDs) != 2 {
 		t.Fatalf("discovery %+v, %v", dis, err)
 	}
@@ -217,11 +214,11 @@ func TestAuthorReviewAndDiscovery(t *testing.T) {
 func TestScoreMetadataCandidates_ChunksAndRenumbers(t *testing.T) {
 	h, f := oneText(t, harnessOptions{})
 	f.ScriptText(reply(`{"scores":[{"index":0,"score":0.9}]}`), reply(`{"scores":[{"index":25,"score":0.2}]}`))
-	cands := make([]headai.MetadataLLMCandidate, 30)
+	cands := make([]aitypes.MetadataLLMCandidate, 30)
 	for i := range cands {
-		cands[i] = headai.MetadataLLMCandidate{Index: 99, Title: fmt.Sprintf("Batman #%d", i)}
+		cands[i] = aitypes.MetadataLLMCandidate{Index: 99, Title: fmt.Sprintf("Batman #%d", i)}
 	}
-	got, err := h.l.ScoreMetadataCandidates(context.Background(), headai.MetadataLLMQuery{Title: "Batman"}, cands)
+	got, err := h.l.ScoreMetadataCandidates(context.Background(), aitypes.MetadataLLMQuery{Title: "Batman"}, cands)
 	if err != nil || len(got) != 2 || got[1].Index != 25 {
 		t.Fatalf("scores %+v, %v", got, err)
 	}
@@ -230,7 +227,7 @@ func TestScoreMetadataCandidates_ChunksAndRenumbers(t *testing.T) {
 		t.Fatalf("%d calls, want 2 chunks", len(calls))
 	}
 	var sent struct {
-		Candidates []headai.MetadataLLMCandidate `json:"candidates"`
+		Candidates []aitypes.MetadataLLMCandidate `json:"candidates"`
 	}
 	payload := strings.TrimPrefix(userText(calls[1]), "Rank these candidate metadata search results against the query book:\n\n")
 	if err := json.Unmarshal([]byte(payload), &sent); err != nil {
@@ -240,13 +237,13 @@ func TestScoreMetadataCandidates_ChunksAndRenumbers(t *testing.T) {
 		t.Fatalf("second chunk %+v", sent.Candidates)
 	}
 	f.ScriptText(reply(`{"scores":[{"index":0,"score":0.9}]}`), reply("nope"))
-	got, err = h.l.ScoreMetadataCandidates(context.Background(), headai.MetadataLLMQuery{Title: "Batman"}, cands)
+	got, err = h.l.ScoreMetadataCandidates(context.Background(), aitypes.MetadataLLMQuery{Title: "Batman"}, cands)
 	if err == nil || len(got) != 1 {
 		t.Fatalf("partial failure: %+v, %v", got, err)
 	}
 }
 
-// memEmbedCache is a headai.EmbeddingCache.
+// memEmbedCache is a aitypes.EmbeddingCache.
 type memEmbedCache struct {
 	mu sync.Mutex
 	m  map[string][]float32
