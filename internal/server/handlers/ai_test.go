@@ -4,6 +4,7 @@
 package handlers_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -70,6 +71,8 @@ func newAIHandler(
 		updater,
 		nil, // registry; see newAIHandlerWithRegistry
 		func(b *database.Book) any { return b },
+		nil, // parser: disabled
+		nil, // connection test: unavailable
 	)
 }
 
@@ -88,6 +91,8 @@ func newAIHandlerWithRegistry(
 		nil,
 		registry,
 		func(b *database.Book) any { return b },
+		nil,
+		nil,
 	)
 }
 
@@ -111,13 +116,30 @@ func TestAIHandler_ParseFilename_AIDisabled_400(t *testing.T) {
 
 // ── TestConnection ────────────────────────────────────────────────────────
 
-func TestAIHandler_TestConnection_NoAPIKey_400(t *testing.T) {
-	defer disableAI(t)() // also clears OpenAIAPIKey
+// Without the integrations engine there is nothing to test: 503.
+func TestAIHandler_TestConnection_Unavailable_503(t *testing.T) {
 	h := newAIHandler(nil, nil, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/test-connection", `{}`, nil)
 	h.TestConnection(c)
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "API key not provided")
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+}
+
+// The route runs the injected test (the ai instances' health, R12: a key in
+// the body is ignored) and reports its verdict.
+func TestAIHandler_TestConnection_ReportsTheTest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		code int
+	}{
+		"healthy":   {nil, http.StatusOK},
+		"unhealthy": {errors.New("no enabled AI endpoint reported healthy"), http.StatusInternalServerError},
+	} {
+		h := handlers.NewAIHandler(nil, nil, nil, nil, nil, func(b *database.Book) any { return b }, nil,
+			func(context.Context) error { return tc.err })
+		c, w := newAICtx(http.MethodPost, "/ai/test-connection", `{"api_key":"ignored"}`, nil)
+		h.TestConnection(c)
+		assert.Equal(t, tc.code, w.Code, name)
+	}
 }
 
 // ── TestMetadataSource ────────────────────────────────────────────────────
@@ -436,7 +458,7 @@ func TestAIHandler_ApplyScanResults_EnqueuesTheApplyOpLive(t *testing.T) {
 			p.DryRun != nil && !*p.DryRun
 	})).Return("op-apply", nil).Once()
 
-	h := handlers.NewAIHandler(nil, scanStore, pipe, nil, reg, func(b *database.Book) any { return b })
+	h := handlers.NewAIHandler(nil, scanStore, pipe, nil, reg, func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1,2,2]}`, gin.Params{{Key: "id", Value: "9"}})
 	h.ApplyScanResults(c)
 
@@ -451,7 +473,7 @@ func TestAIHandler_ApplyScanResults_Superseded_409(t *testing.T) {
 	scanStore := handlersmocks.NewMockAIScanStore(t)
 	reg := handlersmocks.NewMockOperationsRegistry(t)
 	scanStore.EXPECT().GetScan(9).Return(&database.Scan{ID: 9, Status: "superseded", SupersededBy: 12}, nil).Once()
-	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b })
+	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1,2]}`, gin.Params{{Key: "id", Value: "9"}})
 	h.ApplyScanResults(c)
 	assert.Equal(t, http.StatusConflict, w.Code)
@@ -462,7 +484,7 @@ func TestAIHandler_ApplyScanResults_ScanNotFinished_409(t *testing.T) {
 	scanStore := handlersmocks.NewMockAIScanStore(t)
 	reg := handlersmocks.NewMockOperationsRegistry(t)
 	scanStore.EXPECT().GetScan(9).Return(&database.Scan{ID: 9, Status: "scanning"}, nil).Once()
-	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b })
+	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1]}`, gin.Params{{Key: "id", Value: "9"}})
 	h.ApplyScanResults(c)
 	assert.Equal(t, http.StatusConflict, w.Code)
@@ -480,7 +502,7 @@ func TestAIHandler_ApplyScanResults_NonMergeRowIsRefused_400(t *testing.T) {
 			row.Suggestion.Action = action
 			scanStore.EXPECT().GetScan(9).Return(&database.Scan{ID: 9, Status: "complete"}, nil).Once()
 			scanStore.EXPECT().GetScanResults(9).Return([]database.ScanResult{mergeResult(1, 10, 10, 11), row}, nil).Once()
-			h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b })
+			h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
 			c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1,3]}`, gin.Params{{Key: "id", Value: "9"}})
 			h.ApplyScanResults(c)
 			assert.Equal(t, http.StatusBadRequest, w.Code)
@@ -498,7 +520,7 @@ func TestAIHandler_ApplyScanResults_UnknownAppliedAndKeeplessRows(t *testing.T) 
 	applied.Applied = true
 	scanStore.EXPECT().GetScan(9).Return(&database.Scan{ID: 9, Status: "complete"}, nil).Times(3)
 	scanStore.EXPECT().GetScanResults(9).Return([]database.ScanResult{applied, mergeResult(2, 0, 20, 21)}, nil).Times(3)
-	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b })
+	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
 
 	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1]}`, gin.Params{{Key: "id", Value: "9"}})
 	h.ApplyScanResults(c)
@@ -518,7 +540,7 @@ func TestAIHandler_ApplyScanResults_UnknownAppliedAndKeeplessRows(t *testing.T) 
 
 func TestAIHandler_ApplyScanResults_EmptySelectionIsRefused_400(t *testing.T) {
 	reg := handlersmocks.NewMockOperationsRegistry(t)
-	h := handlers.NewAIHandler(nil, handlersmocks.NewMockAIScanStore(t), nil, nil, reg, func(b *database.Book) any { return b })
+	h := handlers.NewAIHandler(nil, handlersmocks.NewMockAIScanStore(t), nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[]}`, gin.Params{{Key: "id", Value: "9"}})
 	h.ApplyScanResults(c)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
@@ -527,7 +549,7 @@ func TestAIHandler_ApplyScanResults_EmptySelectionIsRefused_400(t *testing.T) {
 func TestAIHandler_ApplyScanResults_InvalidID_400(t *testing.T) {
 	scanStore := handlersmocks.NewMockAIScanStore(t)
 	reg := handlersmocks.NewMockOperationsRegistry(t)
-	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b })
+	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans/x/apply", `{"result_ids":[1]}`, gin.Params{{Key: "id", Value: "x"}})
 	h.ApplyScanResults(c)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
@@ -553,7 +575,7 @@ func TestAIHandler_GetScanResults_NamesAuthorsAndPairsDisagreements(t *testing.T
 	// GetAuthorByID follows the tombstone: 30 was merged away and answers as 10.
 	store.EXPECT().GetAuthorByID(30).Return(&database.Author{ID: 10, Name: "Kept One"}, nil).Once()
 
-	h := handlers.NewAIHandler(store, scanStore, pipe, nil, nil, func(b *database.Book) any { return b })
+	h := handlers.NewAIHandler(store, scanStore, pipe, nil, nil, func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodGet, "/ai/scans/3/results", "", gin.Params{{Key: "id", Value: "3"}})
 	h.GetScanResults(c)
 

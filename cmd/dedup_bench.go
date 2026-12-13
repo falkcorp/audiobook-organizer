@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -210,7 +209,7 @@ func runDedupBenchCheck(cmd *cobra.Command, args []string) error {
 	}
 
 	clientOpts := []option.RequestOption{option.WithAPIKey(apiKey)}
-	if baseURL := ai.OpenAIBaseURL(); baseURL != "" {
+	if baseURL := config.OpenAIBaseURL(); baseURL != "" {
 		clientOpts = append(clientOpts, option.WithBaseURL(baseURL))
 	}
 	client := openai.NewClient(clientOpts...)

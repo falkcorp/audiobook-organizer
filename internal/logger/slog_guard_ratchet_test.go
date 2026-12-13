@@ -198,7 +198,6 @@ var slogRatchet = map[string]int{
 	"internal/server/absauth/audit.go":                           3,
 	"internal/server/apikey_expiry_sweep.go":                     4,
 	"internal/server/audiobooks_helpers.go":                      6,
-	"internal/server/batch_poller_register.go":                   2,
 	"internal/server/bench.go":                                   6,
 	"internal/server/bootstrap.go":                               13,
 	"internal/server/cache_snapshotter.go":                       2,

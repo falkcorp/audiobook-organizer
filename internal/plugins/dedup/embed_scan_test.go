@@ -15,13 +15,14 @@ package dedup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -74,14 +75,7 @@ func newEmbedScanFixture(t *testing.T, n int) (*Plugin, *database.MockStore, *da
 	}
 
 	ms := merge.NewService(mock)
-	client := ai.NewEmbeddingClientWithOptions("test-key", "test-model", "")
-	client.SetRawEmbedForTest(func(ctx context.Context, texts []string) ([][]float32, error) {
-		out := make([][]float32, len(texts))
-		for i := range out {
-			out[i] = fakeEmbedVector
-		}
-		return out, nil
-	})
+	client := fixedEmbedClient{}
 
 	engine, err := dedupengine.NewEngine(es, mock, client, nil, ms, unified.DefaultScoreConfig())
 	require.NoError(t, err)
@@ -185,4 +179,25 @@ func TestRunEmbedScanMode_ReEmbedIsCachedBothSequentiallyAndInParallel(t *testin
 	require.Equal(t, numBooks, cached2)
 	require.Zero(t, skipped2)
 	require.Zero(t, errs2)
+}
+
+// fixedEmbedClient embeds every text as fakeEmbedVector, with one slot of
+// capacity and a ready endpoint.
+type fixedEmbedClient struct{}
+
+func (fixedEmbedClient) EmbedBatch(_ context.Context, texts []string) ([][]float32, error) {
+	out := make([][]float32, len(texts))
+	for i := range out {
+		out[i] = fakeEmbedVector
+	}
+	return out, nil
+}
+func (fixedEmbedClient) EmbedOne(context.Context, string) ([]float32, error) {
+	return fakeEmbedVector, nil
+}
+func (fixedEmbedClient) Model() string    { return "test-model" }
+func (fixedEmbedClient) Capacity() int    { return 1 }
+func (fixedEmbedClient) Readiness() error { return nil }
+func (fixedEmbedClient) SubmitBatch(context.Context, []aitypes.EmbedBatchItem) (string, error) {
+	return "", errors.New("fixedEmbedClient: no batch")
 }

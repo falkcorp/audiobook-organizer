@@ -1,14 +1,15 @@
-// file: internal/aidispatch/health.go
+// file: internal/transcribe/endpoint_health.go
 // guid: eacb4ad5-2ec7-46df-b430-903591356e6c
 
-package aidispatch
+package transcribe
 
 import (
 	"sync"
 	"time"
 )
 
-// Cooldown policy, lifted unchanged from internal/transcribe/dispatcher.go: an
+// Cooldown policy (back in transcribe from internal/aidispatch, deleted at the
+// F7-09 flip): an
 // endpoint that fails is benched for CooldownBase × consecutive-failures,
 // capped at CooldownMax, so a dead box is retried occasionally without being
 // hammered on every page.
@@ -52,8 +53,7 @@ func newHealthWithClock(now func() time.Time) *Health {
 
 var defaultHealth = NewHealth()
 
-// DefaultHealth is the process-wide tracker.
-func DefaultHealth() *Health { return defaultHealth }
+
 
 func (h *Health) entry(id string) *endpointHealth {
 	e := h.m[id]

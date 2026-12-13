@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -30,7 +29,7 @@ func runDedupBenchStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	clientOpts := []option.RequestOption{option.WithAPIKey(apiKey)}
-	if baseURL := ai.OpenAIBaseURL(); baseURL != "" {
+	if baseURL := config.OpenAIBaseURL(); baseURL != "" {
 		clientOpts = append(clientOpts, option.WithBaseURL(baseURL))
 	}
 	client := openai.NewClient(clientOpts...)

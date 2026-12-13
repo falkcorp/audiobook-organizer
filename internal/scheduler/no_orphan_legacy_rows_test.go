@@ -169,7 +169,6 @@ func TestTranscodeTriggerFailsWithoutWritingARow(t *testing.T) {
 func TestEveryEnqueueingTaskHasADefIDEntry(t *testing.T) {
 	exempt := map[string]string{
 		"transcode":    "fails by design without a book_id; never enqueues",
-		"batch_poller": "polls an external batch API; not an operation",
 	}
 
 	ts := NewTaskScheduler(testDeps())

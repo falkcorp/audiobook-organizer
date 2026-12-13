@@ -18,7 +18,6 @@ func testDeps() SchedulerDeps {
 		Store:               func() SchedulerStore { return nil },
 		HasMetadataFetchSvc: func() bool { return false },
 		HasActivitySvc:      func() bool { return false },
-		HasBatchPoller:      func() bool { return false },
 	}
 }
 

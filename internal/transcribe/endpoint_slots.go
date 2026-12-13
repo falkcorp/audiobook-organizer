@@ -1,7 +1,7 @@
-// file: internal/aidispatch/inflight.go
+// file: internal/transcribe/endpoint_slots.go
 // guid: 78ddb327-a1f6-4c52-bcce-bd87a4eaf13c
 
-package aidispatch
+package transcribe
 
 import (
 	"context"
@@ -10,8 +10,8 @@ import (
 	"sync"
 )
 
-// Per-endpoint in-flight caps, lifted unchanged from internal/transcribe and
-// now keyed by endpoint ID instead of URL.
+// Per-endpoint in-flight caps, keyed by endpoint ID (back in transcribe from
+// internal/aidispatch, deleted at the F7-09 flip).
 //
 // The cap has to live at the last shared choke point -- the request itself --
 // in state that outlives any one dispatch. An allocation weight is a ratio
@@ -57,8 +57,7 @@ func NewSlots() *Slots {
 
 var defaultSlots = NewSlots()
 
-// DefaultSlots is the process-wide registry.
-func DefaultSlots() *Slots { return defaultSlots }
+
 
 // EffectiveConcurrency maps a configured per-endpoint concurrency to the slot
 // count actually enforced: values < 1 mean 1.
@@ -86,7 +85,7 @@ func (s *Slots) totalPool(total TotalCap) *slotPool {
 	} else if pool.limit != total.Limit {
 		// Same reasoning as the per-endpoint pool: replacing it installs an
 		// empty channel and silently removes the cap. Takes effect at restart.
-		slog.Warn("aidispatch: pool-wide in-flight cap changed; keeping the established cap until restart",
+		slog.Warn("transcribe: pool-wide in-flight cap changed; keeping the established cap until restart",
 			"group", total.Group, "established", pool.limit, "requested", total.Limit)
 	}
 	return pool
@@ -107,7 +106,7 @@ func (s *Slots) endpointPool(id string, limit int) *slotPool {
 		// an in-flight dispatch -- every acquire re-creates the pool and admits
 		// immediately. The cap silently disappears while every signal still
 		// says it is working. A changed concurrency takes effect at restart.
-		slog.Warn("aidispatch: conflicting in-flight limits for one endpoint; keeping the established one",
+		slog.Warn("transcribe: conflicting in-flight limits for one endpoint; keeping the established one",
 			"endpoint", id, "established", pool.limit, "requested", limit)
 	}
 	return pool

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 )
 
 func clearCooldownsAtEnd(t *testing.T, p *faultPool) {
@@ -421,7 +420,7 @@ func TestRunCanaries_ACooldownThatStartsAndEndsInsideOneRoundStillGetsAProbeBefo
 			port0, port1 = p.h.eps[0].URL, p.h.eps[1].URL
 			// The cooldowns the dispatch and the test start while the clock is moved are
 			// measured by it: the ports are cleared before the wall clock is put back.
-			restore := aidispatchClock(&offset)
+			restore := poolClock(&offset)
 			t.Cleanup(func() {
 				for _, ep := range p.h.eps {
 					clearCooldown(ep.URL)
@@ -501,10 +500,10 @@ func TestRunCanaries_ACooldownThatStartsAndEndsInsideOneRoundStillGetsAProbeBefo
 	}
 }
 
-// aidispatchClock moves the clock the pool's cooldowns are measured by forward by
+// poolClock moves the clock the pool's cooldowns are measured by forward by
 // *offset (nanoseconds), and returns the function that puts the wall clock back.
-func aidispatchClock(offset *atomic.Int64) func() {
-	return aidispatch.DefaultHealth().SetClockForTest(func() time.Time {
+func poolClock(offset *atomic.Int64) func() {
+	return defaultHealth.SetClockForTest(func() time.Time {
 		return time.Now().Add(time.Duration(offset.Load()))
 	})
 }

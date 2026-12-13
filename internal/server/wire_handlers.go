@@ -563,7 +563,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.embeddingStore,
 		s.aiScanStore,
 		opReg,
-	).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow)
+	).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow).
+		WithAIReady(func() bool { return s.aiLayer() != nil })
 	// Runtime flight recorder snapshots (list + download). Guard typed-nil
 	// boxing so a Server built without NewServer lists nothing.
 	var traceStore handlers.TraceStore
@@ -732,7 +733,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// AI backend-mode status/pull-model handler (TASK-11, FE half of TASK-10's
 	// AIBackendConfig toggle). Reuses the same ToolRegistry/OllamaDaemon
 	// lifecycle as the tools handler above.
-	aiBackendsH := aibackendshandler.New(s.toolRegistry, s.ollamaDaemon)
+	aiBackendsH := aibackendshandler.New(s.toolRegistry, s.ollamaDaemon, aibackendshandler.WithAI(s.ai.Router, s.ai.Registry))
 
 	// Review-queue handler (PR-A1). The store is the wide database.Store, which
 	// embeds database.ReviewStore. s.Ops() returns the interface so a nil store
