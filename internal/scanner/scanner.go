@@ -1629,10 +1629,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		scanLog.Info("scan complete: %d books processed", total)
 	})
 
-	// Build the AI fallback parser from the configured LLM backend. The routing
-	// logic, and the incident that produced it, live on newAIParser in
-	// ai_parse_async.go -- shared with the queued library.ai-parse operation so
-	// the two paths cannot drift apart.
+	// The AI fallback parser is the installed AI layer (SetAIParser), built by
+	// newAIParser in ai_parse_async.go -- shared with the queued
+	// library.ai-parse operation so the two paths cannot drift apart.
 	aiParser, aiEnabled := newAIParser(scanLog)
 
 	// Resolved once here rather than per book: the nomination gate runs inside
