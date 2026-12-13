@@ -26,7 +26,6 @@ audiobook_organizer_cache_evictions_total	counter	cache,reason
 audiobook_organizer_cache_size	gauge	cache
 audiobook_organizer_cache_get_duration_seconds	histogram	cache
 audiobook_organizer_organize_target_path_collision_total	counter	
-audiobook_organizer_ai_backend_available	gauge	backend
 audiobook_organizer_op_items_processed	gauge	op_id,op_type
 audiobook_organizer_op_items_total	gauge	op_id,op_type
 audiobook_organizer_abs_listening_stats_read_failures_total	counter	
@@ -44,15 +43,6 @@ audiobook_organizer_ops_zombies	gauge		otel
 audiobook_organizer_ops_abandoned_calls	gauge	source	otel
 audiobook_organizer_ops_schedule_lag_seconds	histogram	def_id	otel
 audiobook_organizer_ops_schedule_missed_total	counter	def_id	otel
-ai_dispatch_requests_total	counter	capability,endpoint,outcome	otel
-ai_dispatch_inflight	gauge	endpoint	otel
-ai_dispatch_failover_total	counter	capability,class,endpoint	otel
-ai_dispatch_no_capable_total	counter	capability	otel
-ai_dispatch_slot_wait_seconds	histogram	endpoint	otel
-ai_requests_total	counter	model,outcome,provider,task	otel
-ai_request_duration_seconds	histogram	model,provider,task	otel
-ai_tokens_total	counter	direction,model,provider,task	otel
-ai_failures_total	counter	model,provider,reason,task	otel
 ai_parse_results_total	counter	accepted,task	otel
 audiobook_organizer_pebble_block_cache_bytes	gauge	store
 audiobook_organizer_pebble_block_cache_blocks	gauge	store

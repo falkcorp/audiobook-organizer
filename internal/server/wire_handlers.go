@@ -564,7 +564,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.aiScanStore,
 		opReg,
 	).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow).
-		WithAIReady(func() bool { return s.aiLayer() != nil })
+		WithAIReady(s.HasAIParsing)
 	// Runtime flight recorder snapshots (list + download). Guard typed-nil
 	// boxing so a Server built without NewServer lists nothing.
 	var traceStore handlers.TraceStore

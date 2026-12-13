@@ -17,9 +17,10 @@ package server
 import (
 	"context"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"slices"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"

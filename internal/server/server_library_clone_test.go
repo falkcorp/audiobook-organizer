@@ -6,12 +6,13 @@ package server
 import (
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/stretchr/testify/require"
 

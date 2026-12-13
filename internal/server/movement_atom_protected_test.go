@@ -6,11 +6,12 @@ package server
 import (
 	"bytes"
 	"context"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/stretchr/testify/require"
 	taglib "go.senan.xyz/taglib"

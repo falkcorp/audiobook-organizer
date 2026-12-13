@@ -7,13 +7,14 @@ package server
 
 import (
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

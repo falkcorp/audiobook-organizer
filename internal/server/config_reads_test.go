@@ -11,47 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
-
-// withAIConfig publishes a config with the given key and switch for the test
-// and puts the old one back after it.
-func withAIConfig(t *testing.T, key string, on bool) {
-	t.Helper()
-	orig := config.Snapshot()
-	t.Cleanup(func() { config.ReplaceForTest(orig) })
-	cfg := config.Snapshot()
-	cfg.OpenAIAPIKey, cfg.EnableAIParsing = key, on
-	config.ReplaceForTest(cfg)
-}
-
-// The batch parser is on only when the switch is on AND a key is set: the same
-// rule diagnostics.ai-analyze tested by hand before it read the config through
-// batchSubmitParser.
-func TestBatchSubmitParser_OnOnlyWithKeyAndSwitch(t *testing.T) {
-	cases := []struct {
-		name string
-		key  string
-		on   bool
-		want bool
-	}{
-		{"switch off, no key", "", false, false},
-		{"switch on, no key", "", true, false},
-		{"switch off, key set", "sk-test-alfred", false, false},
-		{"switch on, key set", "sk-test-alfred", true, true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			withAIConfig(t, tc.key, tc.on)
-			parser, enabled := batchSubmitParser()
-			require.NotNil(t, parser)
-			assert.Equal(t, tc.want, enabled)
-			assert.Equal(t, tc.want, parser.IsEnabled(), "the flag and the parser must agree")
-		})
-	}
-}
 
 // failingDiagnosticsAIStore fails the test if the core reads books: a refused
 // run must stop before it collects anything.
@@ -62,12 +24,15 @@ func (f failingDiagnosticsAIStore) CollectDiagnosticsBooks() ([]database.BookCor
 	return nil, nil
 }
 
+// Without books' AI layer (or with enable_ai_parsing off) the run refuses
+// before it collects a book: HEAD's nil-parser branch reported success having
+// submitted nothing.
 func TestDiagnosticsAICore_RefusesWhenBatchSubmissionIsOff(t *testing.T) {
-	withAIConfig(t, "sk-test-alfred", false)
 	_, err := diagnosticsAICore(context.Background(), handlers.DiagnosticsAIOpParams{},
-		diagnosticsAIEnv{Store: failingDiagnosticsAIStore{t: t}})
+		diagnosticsAIEnv{Store: failingDiagnosticsAIStore{t: t},
+			Batch: func() (diagnosticsAIBatchAPI, error) { return diagnosticsAIBatchFor(&Server{}) }})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "OpenAI batch submission is not enabled")
+	assert.Contains(t, err.Error(), "AI batch submission is not enabled")
 }
 
 // The wired diagnostics service is used when there is one; a new one over the

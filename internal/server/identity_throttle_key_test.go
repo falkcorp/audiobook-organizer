@@ -4,12 +4,13 @@
 package server
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"

@@ -4,15 +4,15 @@
 package books
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/mediacore/integrations"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 )
 
 // TestConfigCutover_AIRoutingContinuity is the oracle cell for the flip forcing
@@ -24,8 +24,8 @@ import (
 // answered after the flip: the scanner's filename parse (cloud first, then
 // local, as the chain ran) and local embeddings. Cover vision was dark in HEAD
 // with the switch off (the cover reader refused to run), so it must STAY dark:
-// the flip must not start paid vision calls. The cell asks the router (the
-// dispatcher over the flipped Config's rows), not the rows' JSON.
+// the flip must not start paid vision calls. The cell asks the router (core's
+// router over the ai instances M6 wrote), not the rows' JSON.
 func TestConfigCutover_AIRoutingContinuity(t *testing.T) {
 	const blob = `{"enable_ai_parsing":true,"openai_api_key":"synthetic-continuity-key",` +
 		`"ai_backend":{"llm_mode":"openai-fallback-local","embedding_mode":"local",` +
@@ -36,37 +36,48 @@ func TestConfigCutover_AIRoutingContinuity(t *testing.T) {
 		require.NoError(t, s.SetSetting("config_blob", blob, "json", false))
 	}, "")
 	var flipped config.Config
-	var endpoints []config.AIEndpoint
-	// The endpoint rows are the ai/<id> instances, read through the reader the
-	// booted module installs (and puts back at close): read them while it runs.
-	fx.runFlipped(t, func(*composed) { flipped, endpoints = config.Snapshot(), ai.Endpoints() })
+	type cands struct {
+		eps []coreai.EndpointStatus
+		err error
+	}
+	var parse, embed, vision, transcribe cands
+	// The router is the kernel's, bound by the booted module: ask it while
+	// the app runs.
+	fx.runFlipped(t, func(c *composed) {
+		flipped = config.Snapshot()
+		r, caps := c.mod.aiRouter, c.mod.aiCaps
+		require.NotNil(t, r, "the flipped boot bound no AI router")
+		for _, q := range []struct {
+			cap coreai.Capability
+			out *cands
+		}{{caps.FilenameParse, &parse}, {caps.EmbedText, &embed}, {caps.CoverArtVision, &vision}, {caps.TranscribeBatch, &transcribe}} {
+			q.out.eps, _, q.out.err = r.Candidates(q.cap)
+		}
+	})
 
 	require.True(t, flipped.AIEndpointsRouting, "routing is always on after the flip")
-	require.NotEmpty(t, flipped.OpenAIAPIKey, "the key did not survive the flip")
 
-	d := aidispatch.New(config.DispatchEndpoints(endpoints))
+	ref := func(id string) integrations.Ref {
+		return integrations.Ref{Kind: integrations.KindAI, Instance: integrations.InstanceID(id)}
+	}
 
 	// Served by HEAD's legacy path, answered after the flip, in the chain's order.
-	eps, _, err := d.Candidates(aidispatch.LLMFilenameParse)
-	require.NoError(t, err)
-	require.Len(t, eps, 2, "filename parse lost an endpoint of the chain the legacy path ran")
-	assert.Equal(t, "openai_api_key", eps[0].AuthRef, "the chain tries the cloud first")
-	assert.Equal(t, "http://192.0.2.9:11434/v1", eps[1].URL)
+	require.NoError(t, parse.err)
+	require.Len(t, parse.eps, 2, "filename parse lost an endpoint of the chain the legacy path ran")
+	assert.Equal(t, ref(config.AIEndpointIDOpenAI), parse.eps[0].Ref, "the chain tries the cloud first")
+	assert.Equal(t, ref(config.AIEndpointIDLocalLLM), parse.eps[1].Ref)
 
-	eps, _, err = d.Candidates(aidispatch.EmbedText)
-	require.NoError(t, err)
-	require.NotEmpty(t, eps, "local embeddings have no endpoint after the flip")
-	assert.Equal(t, "http://192.0.2.9:11434/v1", eps[0].URL)
+	require.NoError(t, embed.err)
+	require.NotEmpty(t, embed.eps, "local embeddings have no endpoint after the flip")
+	assert.Equal(t, ref(config.AIEndpointIDLocalLLM), embed.eps[0].Ref)
+	assert.Equal(t, "synthetic-embed", embed.eps[0].Model)
 
 	// Dark in HEAD with the switch off: dark after the flip.
-	eps, _, err = d.Candidates(aidispatch.LLMCoverArtVision)
-	require.NoError(t, err)
-	assert.Empty(t, eps, "cover vision was not served by HEAD with routing off; the flip started it")
+	require.NoError(t, vision.err)
+	assert.Empty(t, vision.eps, "cover vision was not served by HEAD with routing off; the flip started it")
 
-	// The whisper row HEAD stored is still there, untouched.
-	var whisper bool
-	for _, r := range endpoints {
-		whisper = whisper || (r.ID == "whisper-1" && r.URL == "http://192.0.2.7:9000")
-	}
-	assert.True(t, whisper, "the stored whisper row changed")
+	// The whisper row HEAD stored is still there, serving what it served.
+	require.NoError(t, transcribe.err)
+	require.NotEmpty(t, transcribe.eps)
+	assert.Equal(t, ref("whisper-1"), transcribe.eps[0].Ref, "the stored whisper row changed")
 }

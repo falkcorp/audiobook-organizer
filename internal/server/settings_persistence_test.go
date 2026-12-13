@@ -6,13 +6,14 @@ package server
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"

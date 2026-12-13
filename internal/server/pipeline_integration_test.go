@@ -5,13 +5,14 @@ package server
 
 import (
 	"context"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"

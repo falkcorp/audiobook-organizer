@@ -231,15 +231,6 @@ var (
 		Help:      "Total times generateTargetPath produced a path already claimed by a DIFFERENT book within the same organize run (detection-only; the fix is deferred — see docs/plans/DECISIONS-PENDING.md row 11)",
 	})
 
-	// aiBackendAvailable exports the reachability of AI backends (e.g. Ollama)
-	// so it can be alerted on (OPS-4). Values are 0/1, set at server-init time
-	// from the same signal that already feeds EmbeddingClient.SetOllamaAvailable.
-	aiBackendAvailable = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "ai_backend_available",
-		Help:      "1 if the named AI backend was reachable/available at last check, else 0",
-	}, []string{"backend"})
-
 	// opItemsProcessed/opItemsTotal export per-operation *progress* while an op
 	// is still running (OPS-5 op-stall detection). Unlike the started/completed/
 	// failed/canceled counters above (count of ops by type, only incremented at
@@ -296,7 +287,7 @@ func Register(reg prometheus.Registerer) error {
 		catalogHarvestAuthorsGauge, catalogEntriesStaleGauge,
 		opActivityMirrorDroppedTotal, sortByRequestedTotal, operationDeprecatedDefIDTotal,
 		cacheHits, cacheMisses, cacheSets, cacheInvalidations, cacheEvictions, cacheSize, cacheGetDuration,
-		organizeTargetPathCollision, aiBackendAvailable,
+		organizeTargetPathCollision,
 		opItemsProcessed, opItemsTotal,
 		absListeningStatsReadFailures,
 		pebbleCollectorInstance,
@@ -325,17 +316,6 @@ func Register(reg prometheus.Registerer) error {
 // row 11). It does not influence which books organize or how.
 func RecordOrganizeTargetPathCollision() {
 	organizeTargetPathCollision.Inc()
-}
-
-// SetBackendAvailable records whether the named AI backend (e.g. "ollama")
-// was reachable/available at last check. Purely additive to the existing
-// in-memory EmbeddingClient.SetOllamaAvailable signal (OPS-4).
-func SetBackendAvailable(backend string, ok bool) {
-	v := 0.0
-	if ok {
-		v = 1.0
-	}
-	aiBackendAvailable.WithLabelValues(backend).Set(v)
 }
 
 // IncOperationDeprecatedDefID counts one resolution of a former op ID to its
@@ -379,7 +359,7 @@ func IncOpActivityMirrorDropped() { opActivityMirrorDroppedTotal.Inc() }
 // passing a raw query-string value would let clients mint unbounded series.
 func IncSortByRequested(field string) { sortByRequestedTotal.WithLabelValues(field).Inc() }
 
-func SetMergeUserStatePending(n int)   { mergeUserStatePendingGauge.Set(float64(n)) }
+func SetMergeUserStatePending(n int) { mergeUserStatePendingGauge.Set(float64(n)) }
 
 // SetOpChangeByBookIndexTrusted publishes whether GetBookChanges is reading the
 // opchange_by_book index (1) or the full scan (0).

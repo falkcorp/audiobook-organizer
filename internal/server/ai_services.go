@@ -116,6 +116,9 @@ func (s *Server) aiLayer() *aicall.Layer { return s.ai.Layer }
 // aiParserOrDisabled is the AI layer as the handlers' parser: never nil, and
 // never enabled without a layer.
 func (s *Server) aiParserOrDisabled() aiParser {
+	if s.aiParserOverride != nil {
+		return s.aiParserOverride
+	}
 	if l := s.aiLayer(); l != nil {
 		return l
 	}

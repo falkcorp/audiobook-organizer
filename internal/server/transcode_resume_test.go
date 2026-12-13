@@ -5,10 +5,11 @@ package server
 
 import (
 	"context"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"

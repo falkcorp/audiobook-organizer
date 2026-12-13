@@ -62,7 +62,7 @@ func (m *booksModule) bindAI(r *module.Registrar) error {
 	if err != nil {
 		return fmt.Errorf("books: %w", err)
 	}
-	m.aiCaps = &caps
+	m.aiCaps, m.aiRouter = &caps, router
 	return nil
 }
 

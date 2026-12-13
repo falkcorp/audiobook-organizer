@@ -31,6 +31,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
+
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
@@ -190,6 +192,9 @@ type booksModule struct {
 	// aiCaps are books' AI capability handles, bound by registerIntegrations
 	// when the kernel hands a router (ai_flip.go); nil otherwise.
 	aiCaps *aicall.Caps
+	// aiRouter is the kernel's router the handles are bound on (Deps.AI),
+	// set with aiCaps.
+	aiRouter *coreai.Router
 	// bookIndex is the full-text index Register opened (derived_flip.go), nil
 	// without the engine. The engine closes it.
 	bookIndex index.Index

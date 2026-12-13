@@ -6,10 +6,11 @@ package server
 import (
 	"context"
 	"encoding/json"
-	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 	"time"
+
+	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/gin-gonic/gin"

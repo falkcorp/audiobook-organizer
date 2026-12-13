@@ -4,9 +4,10 @@
 package server
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
