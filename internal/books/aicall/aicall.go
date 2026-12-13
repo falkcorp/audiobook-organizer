@@ -149,6 +149,9 @@ type ParseCache interface {
 type Options struct {
 	// Cache, when set, serves repeat ParseFilename and ParseAudiobook calls.
 	Cache ParseCache
+	// Enabled, when set, is IsEnabled's answer (books: the enable_ai_parsing
+	// setting, read live); nil is always enabled.
+	Enabled func() bool
 }
 
 // Layer is books' AI feature set over one router. Its methods are safe for
@@ -162,6 +165,13 @@ type Layer struct {
 // New is the layer over r with caps (from Register or Bind on the same r).
 func New(r *ai.Router, caps Caps, opts Options) *Layer {
 	return &Layer{r: r, caps: caps, opts: opts}
+}
+
+// IsEnabled reports whether books' AI features may run (Options.Enabled). It
+// says nothing about endpoints: a call with none capable fails with
+// ai.ErrNoCapableEndpoint.
+func (l *Layer) IsEnabled() bool {
+	return l != nil && (l.opts.Enabled == nil || l.opts.Enabled())
 }
 
 var (

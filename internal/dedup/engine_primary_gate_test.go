@@ -18,7 +18,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -188,7 +187,7 @@ func TestEmbedBook_NonPrimary_KeepsEmbeddingInsteadOfDeleting(t *testing.T) {
 	book := bareBook("NP_BOOK", "A Non-Primary Version", &primary)
 	wireMinimalMock(mock, map[string]*database.Book{"NP_BOOK": book})
 
-	client := ai.NewEmbeddingClientWithOptions("test-key", "test-model", "")
+	client := newFakeEmbedder("test-model")
 	client.SetRawEmbedForTest(func(ctx context.Context, texts []string) ([][]float32, error) {
 		out := make([][]float32, len(texts))
 		for i := range out {
@@ -239,7 +238,7 @@ func TestEmbedBook_NonPrimary_PreExistingEmbeddingSurvives(t *testing.T) {
 		t.Fatalf("seed pre-existing embedding: %v", err)
 	}
 
-	client := ai.NewEmbeddingClientWithOptions("test-key", "test-model", "")
+	client := newFakeEmbedder("test-model")
 	client.SetRawEmbedForTest(func(ctx context.Context, texts []string) ([][]float32, error) {
 		out := make([][]float32, len(texts))
 		for i := range out {
@@ -300,7 +299,7 @@ func TestCheckBook_NonPrimary_SkipsFindSimilarBooks_ButPrimaryStillMatches(t *te
 		t.Fatalf("seed OTHER embedding: %v", err)
 	}
 
-	client := ai.NewEmbeddingClientWithOptions("test-key", "test-model", "")
+	client := newFakeEmbedder("test-model")
 	client.SetRawEmbedForTest(func(ctx context.Context, texts []string) ([][]float32, error) {
 		out := make([][]float32, len(texts))
 		for i := range out {
@@ -382,7 +381,7 @@ func TestFullScan_NonPrimary_EmbedsButSkipsFindSimilarBooks(t *testing.T) {
 		t.Fatalf("seed FS_OTHER embedding: %v", err)
 	}
 
-	client := ai.NewEmbeddingClientWithOptions("test-key", "test-model", "")
+	client := newFakeEmbedder("test-model")
 	client.SetRawEmbedForTest(func(ctx context.Context, texts []string) ([][]float32, error) {
 		out := make([][]float32, len(texts))
 		for i := range out {

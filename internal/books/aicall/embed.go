@@ -119,3 +119,40 @@ func (e *Embedder) EmbedOne(ctx context.Context, text string) ([]float32, error)
 
 // embedLog carries the embedder's cache warnings through books' logger.
 var embedLog = logger.New("aicall")
+
+// Capacity is how many embed requests can be in flight at once across the
+// endpoints serving the pinned model right now (0 when none can): a fan-out
+// sizes its worker pool from it.
+func (e *Embedder) Capacity() int {
+	model := e.Model()
+	if model == "" {
+		return 0
+	}
+	return e.l.r.Capacity(e.l.caps.EmbedText, ai.WithPinnedModel(model))
+}
+
+// Readiness is nil when an embed fan-out can start: some endpoint serves the
+// pinned model now. Otherwise it is the router's refusal, naming each endpoint
+// and why (errors.Is ai.ErrNoCapableEndpoint), so an op fails once at start
+// instead of once per book.
+func (e *Embedder) Readiness() error {
+	model := e.Model()
+	var opts []ai.CallOption
+	if model != "" {
+		opts = append(opts, ai.WithPinnedModel(model))
+	}
+	cands, refusals, err := e.l.r.Candidates(e.l.caps.EmbedText, opts...)
+	if err != nil {
+		return err
+	}
+	if len(cands) == 0 || model == "" {
+		return &ai.NoCapableEndpointError{Capability: e.l.caps.EmbedText.ID(), Refusals: refusals}
+	}
+	return nil
+}
+
+// SubmitBatch submits items for async embedding on the pinned model
+// (Layer.SubmitEmbedBatch) and returns the job ID.
+func (e *Embedder) SubmitBatch(ctx context.Context, items []aitypes.EmbedBatchItem) (string, error) {
+	return e.l.SubmitEmbedBatch(ctx, e.Model(), items)
+}
