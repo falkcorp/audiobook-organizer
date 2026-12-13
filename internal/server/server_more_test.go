@@ -249,14 +249,13 @@ func TestSearchAndFetchMetadata(t *testing.T) {
 		ASIN: "B0TESTSRF1", Title: "Test Book", Authors: []string{"Test Author"},
 		Publisher: "Test Publisher", Language: "eng", ReleaseDate: "2020-01-01",
 	}, "Test Book"))
-	origSources := metadata.Sources()
+	metadata.KeepProvidersForTest(t)
 	config.SetForTest(func(c *config.Config) {
 		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 1, BaseURL: openLibrary.URL},
 			{ID: "audible", Name: "Audible", Enabled: true, Priority: 2, BaseURL: audible.URL},
 		})
 	})
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(origSources) }) })
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/metadata/search", nil)
 	w := httptest.NewRecorder()

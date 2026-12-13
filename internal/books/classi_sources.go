@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 
 	metadataadapters "github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
@@ -62,9 +61,6 @@ type classISources struct {
 	// gate is core's provider gate (Deps.HTTP): the metadata instances' holds
 	// and daily quotas. nil: none to read.
 	gate *cphttp.Registry
-	// secret is a secret's value by name, "" when unset or unreadable; nil
-	// with no core config.
-	secret func(name string) string
 }
 
 // installClassISources installs every reader and returns the func that puts
@@ -93,7 +89,6 @@ func installClassISources(src classISources) (restore func(), reader *roots.Read
 	if reg := src.registry; reg != nil {
 		undo = append(undo, deluge.InstallWebURL(func() string { return instanceURL(reg, integrations.KindDownload, "deluge") }))
 		undo = append(undo, config.InstallOpenAIBaseURL(func() string { return instanceURL(reg, integrations.KindAI, "openai") }))
-		undo = append(undo, metadata.InstallSources(func() []config.MetadataSource { return metadataSourcesOf(reg, src.secret) }))
 		// metafetch's source walk leases the metadata instances (stage 4b).
 		undo = append(undo, metadata.InstallProviders(metadataadapters.NewProviders(reg, src.gate)))
 	}
@@ -149,51 +144,6 @@ func instanceURL(reg *integrations.Registry, kind integrations.Kind, id integrat
 func stringSetting(s map[string]any, k string) string {
 	v, _ := s[k].(string)
 	return v
-}
-
-// metadataCredentials maps a metadata instance's declared secret field to the
-// Credentials key HEAD's client reads (m6/credentials.go binds every source's
-// credential under the declared field).
-var metadataCredentials = map[string]struct{ field, key string }{
-	"google-books": {field: "api_key", key: "apiKey"},
-	"hardcover":    {field: "api_token", key: "api_token"},
-}
-
-// metadataSourcesOf is HEAD's metadata_sources list over the metadata
-// instances, in priority order, each with the credential its secret holds.
-// A Registry with no metadata instance at all gives HEAD's defaults, as an
-// unset metadata_sources did; an instance list the operator emptied is
-// impossible to tell from that, and HEAD's behaviour was the same.
-func metadataSourcesOf(reg *integrations.Registry, secret func(string) string) []config.MetadataSource {
-	var out []config.MetadataSource
-	for inst := range reg.Instances(integrations.KindMetadata) {
-		ms := config.MetadataSource{
-			ID: string(inst.Ref.Instance), Name: inst.Name, Enabled: inst.Enabled, Priority: inst.Priority,
-			BaseURL: stringSetting(inst.Settings, "base_url"),
-		}
-		if inst.Limits != nil {
-			ms.RateLimit.MaxConcurrent = inst.Limits.MaxConcurrent
-		}
-		if c, ok := metadataCredentials[ms.ID]; ok {
-			ms.RequiresAuth = true
-			if secret != nil {
-				if v := secret("integrations.metadata." + ms.ID + "." + c.field); v != "" {
-					ms.Credentials = map[string]string{c.key: v}
-				}
-			}
-		}
-		out = append(out, ms)
-	}
-	if out == nil {
-		return config.DefaultMetadataSources()
-	}
-	slices.SortStableFunc(out, func(a, b config.MetadataSource) int {
-		if a.Priority != b.Priority {
-			return a.Priority - b.Priority
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
-	return out
 }
 
 // configLookup is acc as the Lookup the readers need, nil when there is no

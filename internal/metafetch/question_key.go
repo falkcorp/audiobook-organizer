@@ -206,14 +206,12 @@ func endpointMarketplaceSuffix(endpoint string) string {
 // providerMarketplace is the host of the provider's configured base URL, or
 // "" when none is configured (the provider's built-in default store).
 func providerMarketplace(provider string) string {
-	for _, s := range metadata.Sources() {
-		if s.ID != provider || strings.TrimSpace(s.BaseURL) == "" {
-			continue
-		}
-		if u, err := url.Parse(strings.TrimSpace(s.BaseURL)); err == nil && u.Host != "" {
-			return strings.ToLower(u.Host)
-		}
-		return strings.ToLower(strings.TrimSpace(s.BaseURL))
+	base := strings.TrimSpace(metadata.Installed().BaseURL(provider))
+	if base == "" {
+		return ""
 	}
-	return ""
+	if u, err := url.Parse(base); err == nil && u.Host != "" {
+		return strings.ToLower(u.Host)
+	}
+	return strings.ToLower(base)
 }

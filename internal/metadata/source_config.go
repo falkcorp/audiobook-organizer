@@ -7,7 +7,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -16,44 +15,9 @@ import (
 )
 
 // metadata_sources left config.Config at the F7-09 flip: the sources are the
-// metadata/<id> integration instances. Books installs a reader over the
-// integrations Registry (internal/books/classi_sources.go); with none
-// installed there are no sources.
-//
-// TODO(F7-09 stage 4): metafetch's source walk moves onto the books metadata
-// chain (internal/books/adapters/metadata), which reads each instance's
-// credentials through its adapter, and this reader goes. Until then the rows
-// carry no credentials: the instance secrets are core's.
-var (
-	sourcesMu sync.RWMutex
-	sourcesFn func() []config.MetadataSource
-)
-
-// InstallSources sets the metadata-source reader and returns a func that puts
-// the previous one back.
-func InstallSources(fn func() []config.MetadataSource) (restore func()) {
-	sourcesMu.Lock()
-	prev := sourcesFn
-	sourcesFn = fn
-	sourcesMu.Unlock()
-	return func() {
-		sourcesMu.Lock()
-		sourcesFn = prev
-		sourcesMu.Unlock()
-	}
-}
-
-// Sources returns the configured metadata sources (HEAD's metadata_sources
-// rows), nil when none are installed. The slice is the caller's.
-func Sources() []config.MetadataSource {
-	sourcesMu.RLock()
-	fn := sourcesFn
-	sourcesMu.RUnlock()
-	if fn == nil {
-		return nil
-	}
-	return fn()
-}
+// metadata/<id> integration instances, which books installs as the process's
+// Providers (internal/books/adapters/metadata). What remains here is the
+// tests' stand-in for them, built from HEAD-shaped rows.
 
 // SetSourcesForTest installs sources as the metadata sources with no cleanup.
 // Test binaries only.
@@ -61,9 +25,24 @@ func SetSourcesForTest(sources []config.MetadataSource) {
 	if !testing.Testing() {
 		panic("metadata.SetSourcesForTest called outside a test binary")
 	}
-	cp := slices.Clone(sources)
-	libroot.TakeBaselineForTest("metadata.sources", InstallSources(func() []config.MetadataSource { return slices.Clone(cp) }))
-	libroot.TakeBaselineForTest("metadata.providers", InstallProviders(sourceProvidersForTest(cp)))
+	libroot.TakeBaselineForTest("metadata.providers", InstallProviders(sourceProvidersForTest(slices.Clone(sources))))
+}
+
+// KeepProvidersForTest puts the Providers installed now back at the test's
+// cleanup, whatever the test installs meanwhile. Test binaries only.
+func KeepProvidersForTest(t testing.TB) {
+	t.Helper()
+	if !testing.Testing() {
+		panic("metadata.KeepProvidersForTest called outside a test binary")
+	}
+	providersMu.RLock()
+	prev := providersCur
+	providersMu.RUnlock()
+	t.Cleanup(func() {
+		providersMu.Lock()
+		providersCur = prev
+		providersMu.Unlock()
+	})
 }
 
 // sourceProvidersForTest is SetSourcesForTest's Providers: the rows' enabled sources
@@ -132,9 +111,19 @@ func (p sourceProvidersForTest) Limits() []SourceLimits {
 	var out []SourceLimits
 	for _, s := range p.rows() {
 		out = append(out, SourceLimits{ID: s.ID, RPS: s.RateLimit.RPS, Burst: s.RateLimit.Burst,
-			Timeout: time.Duration(s.RateLimit.TimeoutSeconds) * time.Second})
+			Timeout: time.Duration(s.RateLimit.TimeoutSeconds) * time.Second, MaxConcurrent: s.RateLimit.MaxConcurrent})
 	}
 	return out
+}
+
+// BaseURL is the row's base_url, enabled or not.
+func (p sourceProvidersForTest) BaseURL(id string) string {
+	for _, s := range p {
+		if s.ID == id {
+			return s.BaseURL
+		}
+	}
+	return ""
 }
 
 // rows is the enabled rows with a client, by Priority.

@@ -45,9 +45,9 @@ type ProviderSemaphore struct{ byName map[string]chan struct{} }
 // two can never disagree -- which they would if one used the display name.
 func NewProviderSemaphore(chain []metadata.MetadataSource, defaultCap int) *ProviderSemaphore {
 	configured := make(map[string]int)
-	for _, cs := range metadata.Sources() {
-		if cs.ID != "" && cs.RateLimit.MaxConcurrent > 0 {
-			configured[cs.ID] = cs.RateLimit.MaxConcurrent
+	for _, l := range metadata.Installed().Limits() {
+		if l.ID != "" && l.MaxConcurrent > 0 {
+			configured[l.ID] = l.MaxConcurrent
 		}
 	}
 

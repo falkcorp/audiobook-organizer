@@ -95,8 +95,7 @@ func TestMetadataFetchService_ApplyMetadataToBook(t *testing.T) {
 
 func TestMetadataFetchService_BuildSourceChain(t *testing.T) {
 	// Save and restore config
-	origSources := metadata.Sources()
-	defer func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(origSources) }) }()
+	metadata.KeepProvidersForTest(t)
 
 	config.SetForTest(func(c *config.Config) {
 		metadata.SetSourcesForTest([]config.MetadataSource{
@@ -122,8 +121,7 @@ func TestMetadataFetchService_BuildSourceChain(t *testing.T) {
 }
 
 func TestMetadataFetchService_NoSourcesEnabled(t *testing.T) {
-	origSources := metadata.Sources()
-	defer func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(origSources) }) }()
+	metadata.KeepProvidersForTest(t)
 
 	config.SetForTest(func(c *config.Config) {
 		metadata.SetSourcesForTest([]config.MetadataSource{

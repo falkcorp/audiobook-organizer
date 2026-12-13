@@ -19,8 +19,7 @@ import (
 // configured, and never past what the slowest source drains within its
 // timeout.
 func TestCandidateFetchBudget(t *testing.T) {
-	prev := metadata.Sources()
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(prev) }) })
+	metadata.KeepProvidersForTest(t)
 	config.SetForTest(func(c *config.Config) {
 		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "audible", Enabled: true, RateLimit: config.MetadataSourceRateLimit{RPS: 8, Burst: 4}},

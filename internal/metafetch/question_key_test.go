@@ -122,8 +122,7 @@ func TestNormalizeQuestion_KeyShape(t *testing.T) {
 // A provider pointed at another store keys apart from the default store; the
 // default store adds nothing to the endpoint.
 func TestNormalizeQuestion_MarketplaceIsAPrefix(t *testing.T) {
-	prev := metadata.Sources()
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(prev) }) })
+	metadata.KeepProvidersForTest(t)
 
 	q := Question{Title: "Title 000123"}
 	config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(nil) })

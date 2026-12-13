@@ -27,13 +27,12 @@ import (
 // from viper defaults and discard this single-source override.
 func useOnlyOpenLibrary(t *testing.T, baseURL string) {
 	t.Helper()
-	orig := metadata.Sources()
+	metadata.KeepProvidersForTest(t)
 	config.SetForTest(func(c *config.Config) {
 		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 1, BaseURL: baseURL},
 		})
 	})
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(orig) }) })
 }
 
 // useOnlyAudible sets config to only use a mock Audible as metadata source.
@@ -42,13 +41,12 @@ func useOnlyOpenLibrary(t *testing.T, baseURL string) {
 // the auto-fetch.
 func useOnlyAudible(t *testing.T, baseURL string) {
 	t.Helper()
-	orig := metadata.Sources()
+	metadata.KeepProvidersForTest(t)
 	config.SetForTest(func(c *config.Config) {
 		metadata.SetSourcesForTest([]config.MetadataSource{
 			{ID: "audible", Name: "Audible", Enabled: true, Priority: 1, BaseURL: baseURL},
 		})
 	})
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(orig) }) })
 }
 
 // audibleAnswersTitle is a MockAudibleServer answer: p for any of titles.

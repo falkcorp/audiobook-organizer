@@ -6,7 +6,6 @@ package books
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"maps"
 	"os"
 	"path/filepath"
@@ -221,18 +220,22 @@ func unreadCredentialRecord(raw string) (string, bool) {
 
 func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 	used := map[string]bool{}
-	// flippedSources is the metadata sources the booted module's reader gave
-	// (metadata_sources left Config at the flip), read while it ran.
-	var flippedSources []config.MetadataSource
+	// flippedGoogleKey is the google-books instance's api_key secret the booted
+	// module read (metadata_sources left Config at the flip and the instance
+	// secrets are core's), read while it ran.
+	var flippedGoogleKey string
 	run := func(name string, after func(t *testing.T, fx *flipFixture, head, flipped config.Config)) {
 		t.Run(name, func(t *testing.T) {
 			golden := loadOracleGolden(t, name)
 			fx := newFlipFixture(t, golden.seedRows(t), "")
 			head := golden.Config
 			var flipped config.Config
-			fx.runFlipped(t, func(*composed) {
+			fx.runFlipped(t, func(c *composed) {
 				flipped = config.Snapshot()
-				flippedSources = metadata.Sources()
+				flippedGoogleKey = ""
+				if c.mod.secret != nil {
+					flippedGoogleKey = c.mod.secret("integrations.metadata.google-books.api_key")
+				}
 				if m, ok := config.Current().(interface{ Missing() []string }); ok {
 					require.Empty(t, m.Missing(), "HEAD fields no row of the table covers")
 				} else {
@@ -303,15 +306,9 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 		require.Equal(t, "editor", head.OAuthDefaultRole)
 		require.Equal(t, head.OpenAIAPIKey, flipped.OpenAIAPIKey)
 		require.NotEmpty(t, flipped.OpenAIAPIKey, "the fixture's secret reached the flipped Config")
-		// metadata_sources left Config at the flip: the source list is the
-		// installed metadata.Sources() the books module builds from the
-		// integrations Registry.
-		var got string
-		for _, ms := range flippedSources {
-			if ms.ID == "google-books" {
-				got = ms.Credentials["apiKey"]
-			}
-		}
+		// metadata_sources left Config at the flip: the credential is the
+		// google-books instance's api_key secret, read through core's config.
+		got := flippedGoogleKey
 		// The credential M6 bound under google-books' declared field: the
 		// operator's google_books_api_key when HEAD had one (HEAD's client read
 		// it before credentials["apiKey"]), else the source's own.
