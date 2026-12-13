@@ -15,8 +15,8 @@
 - The throttle panel releases a held provider with
   `DELETE /api/core/v1/integrations/metadata/instances/{id}/hold`.
 - The server folder picker lists through `GET /api/core/v1/library/browse`
-  (`/filesystem/home` and `/filesystem/browse` are deleted): it shows the
-  directories inside the registered roots (the library and each import
-  path), and no longer lists files or folders outside those roots.
+  (`/filesystem/home` and `/filesystem/browse` are deleted): it shows what is
+  inside the registered roots (the library and each import path), and no
+  longer lists anything outside those roots.
 - Protected paths are shown read-only: they are a core library setting now
   and no route edits them yet.

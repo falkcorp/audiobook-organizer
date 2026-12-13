@@ -40,8 +40,7 @@ const dirReadChunk = 256
 // size and time, a directory's exclusion markers). A listing holds at most
 // maxEntries entries and each probe is a filesystem round trip that may be a
 // network one, so the fan-out is small and fixed: parallel enough to hide the
-// latency of a share, too small to hammer it. It matches books'
-// roots.ExcludedAmong.
+// latency of a share, too small to hammer it.
 const probeConcurrency = 8
 
 // registryCaller filters the registry for the roots listing: core sees every

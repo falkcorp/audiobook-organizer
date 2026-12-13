@@ -4,15 +4,11 @@
 package roots_test
 
 import (
-	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/falkcorp/mediacore/library"
 
@@ -75,9 +71,11 @@ func TestExclusion_CreateListRemoveThroughTheConfinedFS(t *testing.T) {
 	if err := roots.CreateExclusion(rg.books, year); err != nil {
 		t.Errorf("CreateExclusion twice = %v; want idempotent", err)
 	}
-	got, err := roots.ExcludedAmong(context.Background(), rg.books, []library.Path{year, book})
-	if err != nil || len(got) != 2 || !got[0] || got[1] {
-		t.Fatalf("ExcludedAmong = %v, %v; want [true false]", got, err)
+	if ex, err := roots.Excluded(rg.books, year); err != nil || !ex {
+		t.Fatalf("Excluded after CreateExclusion = %v, %v", ex, err)
+	}
+	if ex, err := roots.Excluded(rg.books, book); err != nil || ex {
+		t.Fatalf("a child of an excluded directory = %v, %v; the marker is per directory", ex, err)
 	}
 	if err := roots.RemoveExclusion(rg.books, year); err != nil {
 		t.Fatal(err)
@@ -114,27 +112,15 @@ func TestExclusion_TheRootItselfAndRefusals(t *testing.T) {
 	}
 }
 
-// probeFS is a RootFS whose Stat is the test's: it counts concurrent probes and
-// fails the names it is told to.
+// probeFS is a RootFS whose Stat is the test's: it fails the name it is told
+// to and finds the markers it holds.
 type probeFS struct {
 	library.RootFS
-	cur, peak atomic.Int64
-	calls     atomic.Int64
-	excluded  map[string]bool
-	failOn    string
+	excluded map[string]bool
+	failOn   string
 }
 
 func (p *probeFS) Stat(name string) (fs.FileInfo, error) {
-	p.calls.Add(1)
-	n := p.cur.Add(1)
-	defer p.cur.Add(-1)
-	for {
-		old := p.peak.Load()
-		if n <= old || p.peak.CompareAndSwap(old, n) {
-			break
-		}
-	}
-	time.Sleep(2 * time.Millisecond)
 	switch {
 	case name == p.failOn:
 		return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrPermission}
@@ -151,66 +137,13 @@ type probeSource struct {
 
 func (s probeSource) FS(library.RootID) (library.RootFS, error) { return s.fs, nil }
 
-func TestExcludedAmong_OrderedBoundedAndStrict(t *testing.T) {
-	pfs := &probeFS{excluded: map[string]bool{}}
-	var dirs []library.Path
-	var want []bool
-	for i := range 60 {
-		rel := fmt.Sprintf("Author %02d", i)
-		dirs = append(dirs, library.Path{Root: "books-library", Rel: rel})
-		ex := i%3 == 0
-		want = append(want, ex)
-		if ex {
-			pfs.excluded[rel+"/"+roots.ExclusionMarker] = true
-		}
-	}
-	src := probeSource{fs: pfs}
-	got, err := roots.ExcludedAmong(context.Background(), src, dirs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("result %d = %v; want %v (results must stay in input order)", i, got[i], want[i])
-		}
-	}
-	if peak := pfs.peak.Load(); peak > 8 || peak < 2 {
-		t.Errorf("peak concurrent probes = %d; want bounded by 8 and actually parallel", peak)
-	}
-
-	// A permission error is an error, never "not excluded".
-	pfs.failOn = "Author 17/" + roots.ExclusionMarker
-	if _, err := roots.ExcludedAmong(context.Background(), src, dirs); !errors.Is(err, fs.ErrPermission) {
-		t.Errorf("ExcludedAmong with an unreadable marker = %v; want the permission error", err)
-	}
-	if ex, err := roots.Excluded(probeSource{fs: pfs}, library.Path{Root: "books-library", Rel: "Author 17"}); err == nil || ex {
+// TestExcluded_UnreadableMarkerIsAnError: a permission error is an error,
+// never "not excluded" (a directory whose marker cannot be checked must not be
+// scanned as if it had none).
+func TestExcluded_UnreadableMarkerIsAnError(t *testing.T) {
+	pfs := &probeFS{excluded: map[string]bool{}, failOn: "Author 17/" + roots.ExclusionMarker}
+	if ex, err := roots.Excluded(probeSource{fs: pfs}, library.Path{Root: "books-library", Rel: "Author 17"}); !errors.Is(err, fs.ErrPermission) || ex {
 		t.Errorf("Excluded with an unreadable marker = %v, %v", ex, err)
-	}
-}
-
-func TestExcludedAmong_CancelledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	src := probeSource{fs: &probeFS{excluded: map[string]bool{}}}
-	if _, err := roots.ExcludedAmong(ctx, src, []library.Path{{Root: "books-library", Rel: "A"}}); !errors.Is(err, context.Canceled) {
-		t.Errorf("ExcludedAmong on a cancelled context = %v", err)
-	}
-}
-
-// A dead share fails every probe; the pool must stop launching after the first
-// failure rather than Stat every directory in the listing.
-func TestExcludedAmong_AnErrorStopsLaunchingProbes(t *testing.T) {
-	pfs := &probeFS{excluded: map[string]bool{}}
-	var dirs []library.Path
-	for i := range 2000 {
-		dirs = append(dirs, library.Path{Root: "books-library", Rel: fmt.Sprintf("Author %04d", i)})
-	}
-	pfs.failOn = "Author 0000/" + roots.ExclusionMarker
-	if _, err := roots.ExcludedAmong(context.Background(), probeSource{fs: pfs}, dirs); !errors.Is(err, fs.ErrPermission) {
-		t.Fatalf("ExcludedAmong = %v; want the permission error", err)
-	}
-	if n := pfs.calls.Load(); n >= 200 {
-		t.Errorf("%d of %d directories were probed after the first one failed; want the pool cancelled", n, len(dirs))
 	}
 }
 

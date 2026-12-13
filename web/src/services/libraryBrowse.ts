@@ -16,10 +16,15 @@
 //   - import-<n>: GET /api/v1/import-paths, entry n (roots.RootIDFor).
 // A root with no known host path (a download root) is not offered.
 //
-// What the route cannot do, and so the picker cannot:
-//   - list files: only directories come back, whatever showFiles asks;
-//   - browse outside a registered root (R23: operator-only, no route yet).
-// "/" or any path outside every root lists the roots.
+// Inside a root the listing carries what HEAD's picker showed (R33): with
+// files=true the regular files too, with size and mod_time; excluded on a
+// folder that holds books' .jabexclude marker; and the root's disk figures
+// (readable, writable, total and free bytes). HEAD's library_bytes chip has no
+// source: HEAD's own route never served it.
+//
+// What the route cannot do, and so the picker cannot: browse outside a
+// registered root (R23: operator-only, no route yet). "/" or any path outside
+// every root lists the roots.
 
 import { createCoreClient, readPageBuildId, type CoreClient, type Problem } from '@mediacore/api-client';
 import type { BrowseEntry, BrowseResult } from '@mediacore/ui-kit';
@@ -42,8 +47,22 @@ interface CoreRoot {
 interface CoreListing {
   root: string;
   rel: string;
-  entries?: Array<{ name: string; rel: string; is_dir: boolean }> | null;
+  entries?: Array<{
+    name: string;
+    rel: string;
+    is_dir: boolean;
+    size?: number;
+    mod_time?: number;
+    excluded?: boolean;
+  }> | null;
   truncated?: boolean;
+  disk?: { readable: boolean; writable: boolean; total_bytes?: number; free_bytes?: number } | null;
+}
+
+/** What one listing asks for beyond the directories. */
+export interface BrowseOptions {
+  /** List the files beside the directories (core's files=true). */
+  files?: boolean;
 }
 
 /** A registered root with the host path books knows it by. */
@@ -68,7 +87,7 @@ function trimSlash(p: string): string {
   return p.length > 1 ? p.replace(/\/+$/, '') : p;
 }
 
-async function getBrowse<T>(query: { root?: string; rel?: string }): Promise<T> {
+async function getBrowse<T>(query: { root?: string; rel?: string; files?: 'true' }): Promise<T> {
   const { data, error, response } = (await core().GET(LIBRARY_BROWSE_PATH as '/api/core/v1/library/browse', {
     params: { query },
     signal: AbortSignal.timeout(BROWSE_TIMEOUT_MS),
@@ -121,22 +140,51 @@ function joinHost(base: string, rel: string): string {
 }
 
 /**
- * Lists hostPath for ServerFileBrowser. Inside a root: its directories, with
- * host paths. Anywhere else ("/" included): the roots themselves, as "/".
+ * Lists hostPath for ServerFileBrowser. Inside a root: its directories (and
+ * with files its files), with host paths, exclusion marks and the root's disk
+ * figures. Anywhere else ("/" included): the roots themselves, as "/".
  * The roots are read again on each call so a root added meanwhile shows up.
  */
-export async function browseLibrary(hostPath: string): Promise<BrowseResult> {
+export async function browseLibrary(hostPath: string, opts: BrowseOptions = {}): Promise<BrowseResult> {
   const roots = await listHostRoots();
   const at = locate(roots, hostPath || '/');
   if (!at) {
     const items: BrowseEntry[] = roots.map((r) => ({ name: r.name, path: r.hostPath, is_dir: true }));
     return { path: '/', items, count: items.length };
   }
-  const listing = await getBrowse<CoreListing>({ root: at.root.id, ...(at.rel ? { rel: at.rel } : {}) });
-  const items: BrowseEntry[] = (listing?.entries ?? []).map((e) => ({
-    name: e.name,
-    path: joinHost(at.root.hostPath, e.rel),
-    is_dir: true,
-  }));
-  return { path: joinHost(at.root.hostPath, listing?.rel ?? at.rel), items, count: items.length };
+  const listing = await getBrowse<CoreListing>({
+    root: at.root.id,
+    ...(at.rel ? { rel: at.rel } : {}),
+    ...(opts.files ? { files: 'true' as const } : {}),
+  });
+  const items: BrowseEntry[] = (listing?.entries ?? []).map((e) => {
+    const item: BrowseEntry = {
+      name: e.name,
+      path: joinHost(at.root.hostPath, e.rel),
+      is_dir: e.is_dir,
+      excluded: e.is_dir ? e.excluded === true : false,
+    };
+    if (!e.is_dir) {
+      if (e.size !== undefined) item.size = e.size;
+      if (e.mod_time !== undefined) item.mod_time = e.mod_time;
+    }
+    return item;
+  });
+  const disk = listing?.disk;
+  return {
+    path: joinHost(at.root.hostPath, listing?.rel ?? at.rel),
+    items,
+    count: items.length,
+    ...(disk
+      ? {
+          disk_info: {
+            exists: true,
+            readable: disk.readable,
+            writable: disk.writable,
+            ...(disk.total_bytes !== undefined ? { total_bytes: disk.total_bytes } : {}),
+            ...(disk.free_bytes !== undefined ? { free_bytes: disk.free_bytes } : {}),
+          },
+        }
+      : {}),
+  };
 }

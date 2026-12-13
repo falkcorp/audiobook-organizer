@@ -37,12 +37,10 @@ not deployed. It must pass a rehearsal on a copy of the production data first.
   single server error paused it. Releasing a paused source works as before
   from the throttle panel.
 - **Adding or removing an import folder** needs a signed-in administrator.
-- **The folder picker** shows only folders inside the library and the import
-  folders. Three things it used to do are missing:
-  - In the "Import Audiobook File" window, a file cannot be picked from the
-    list. Its path can still be typed in.
-  - Excluded folders are not marked.
-  - Disk space is not shown.
+- **The folder picker** shows only what is inside the library and the import
+  folders. Inside them it works as before: files can be picked in the "Import
+  Audiobook File" window, excluded folders are marked and can be included
+  again, and free disk space is shown.
 
   A proposed fix is waiting on an owner decision.
 - **AI scans** report "not available" when no AI service is set up for author

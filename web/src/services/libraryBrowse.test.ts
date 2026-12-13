@@ -59,9 +59,50 @@ describe('libraryBrowse', () => {
     expect(calls[1].path).toBe('/library/browse?root=books-library&rel=Pratchett');
     expect(out).toEqual({
       path: '/library/gotham/Pratchett',
-      items: [{ name: 'Mort', path: '/library/gotham/Pratchett/Mort', is_dir: true }],
+      items: [{ name: 'Mort', path: '/library/gotham/Pratchett/Mort', is_dir: true, excluded: false }],
       count: 1,
     });
+  });
+
+  it('asks for files on request and carries sizes, exclusion marks and disk figures', async () => {
+    const { calls } = stubCoreFetch({
+      'GET /library/browse': (call) =>
+        call.path === '/library/browse'
+          ? coreJson(ROOTS)
+          : coreJson({
+              root: 'import-7',
+              rel: '',
+              parent: null,
+              entries: [
+                { name: 'Discworld', rel: 'Discworld', is_dir: true, excluded: true },
+                { name: 'Mort', rel: 'Mort', is_dir: true },
+                { name: 'mort.m4b', rel: 'mort.m4b', is_dir: false, size: 0, mod_time: 1640000000 },
+              ],
+              disk: { readable: true, writable: false, total_bytes: 1000, free_bytes: 400 },
+            }),
+    });
+    const out = await browseLibrary('/media/drop', { files: true });
+    expect(calls[1].path).toBe('/library/browse?root=import-7&files=true');
+    expect(out).toEqual({
+      path: '/media/drop',
+      items: [
+        { name: 'Discworld', path: '/media/drop/Discworld', is_dir: true, excluded: true },
+        { name: 'Mort', path: '/media/drop/Mort', is_dir: true, excluded: false },
+        { name: 'mort.m4b', path: '/media/drop/mort.m4b', is_dir: false, excluded: false, size: 0, mod_time: 1640000000 },
+      ],
+      count: 3,
+      disk_info: { exists: true, readable: true, writable: false, total_bytes: 1000, free_bytes: 400 },
+    });
+  });
+
+  it('does not ask for files unless told to', async () => {
+    const { calls } = stubCoreFetch({
+      'GET /library/browse': (call) =>
+        call.path === '/library/browse' ? coreJson(ROOTS) : coreJson({ root: 'import-7', rel: '', entries: [] }),
+    });
+    const out = await browseLibrary('/media/drop');
+    expect(calls[1].path).toBe('/library/browse?root=import-7');
+    expect(out.disk_info).toBeUndefined();
   });
 
   it('lists the roots for a path outside every root', async () => {
