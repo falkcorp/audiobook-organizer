@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
@@ -68,6 +69,31 @@ func (s *Service) AllowedPath(abs string) (string, error) {
 		return "", err
 	}
 	return filepath.Clean(abs), nil
+}
+
+// StatAllowed gates abs as AllowedPath does and then stats it through its
+// root's confined filesystem (library.RootFS), never os.Stat on the request's
+// path: the cleaned path and its FileInfo, or an error wrapping
+// ErrPathNotAllowed for a path under no root, or the stat's error (fs.ErrNotExist
+// when nothing is there). A nil Service refuses every path (fail closed).
+func (s *Service) StatAllowed(abs string) (string, fs.FileInfo, error) {
+	if s == nil || s.paths == nil {
+		_, err := s.AllowedPath(abs)
+		return "", nil, err
+	}
+	p, err := AllowedPath(s.paths, abs)
+	if err != nil {
+		return "", nil, err
+	}
+	fsys, err := s.paths.FS(p.Root)
+	if err != nil {
+		return "", nil, err
+	}
+	fi, err := fsys.Stat(statName(p))
+	if err != nil {
+		return "", nil, err
+	}
+	return filepath.Clean(abs), fi, nil
 }
 
 // IsAllowed is AllowedPath as a bool.

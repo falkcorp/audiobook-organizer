@@ -213,3 +213,31 @@ func TestExcludedAmong_AnErrorStopsLaunchingProbes(t *testing.T) {
 		t.Errorf("%d of %d directories were probed after the first one failed; want the pool cancelled", n, len(dirs))
 	}
 }
+
+// StatAllowed gates a host path like AllowedPath and stats it through its
+// root's confined filesystem: a file under a root answers its cleaned path, a
+// missing one fs.ErrNotExist, a path under no root ErrPathNotAllowed before
+// anything is stat'ed, and a nil Service refuses.
+func TestStatAllowed_StatsThroughTheConfinedFS(t *testing.T) {
+	rg := newRig(t, nil)
+	mkdir(t, rg.libDir, "Year One")
+	file := filepath.Join(rg.libDir, "Year One", "book.m4b")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := roots.NewService(nil, nil, nil, rg.books)
+	got, fi, err := svc.StatAllowed(filepath.Join(rg.libDir, "Year One", ".", "book.m4b"))
+	if err != nil || got != file || fi == nil || fi.Size() != 1 {
+		t.Fatalf("StatAllowed of a file under the library = %q, %v, %v", got, fi, err)
+	}
+	if _, _, err := svc.StatAllowed(filepath.Join(rg.libDir, "Year One", "missing.m4b")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("StatAllowed of a missing file = %v; want fs.ErrNotExist", err)
+	}
+	if _, _, err := svc.StatAllowed("/etc/passwd"); !errors.Is(err, roots.ErrPathNotAllowed) {
+		t.Errorf("StatAllowed outside every root = %v; want ErrPathNotAllowed", err)
+	}
+	var none *roots.Service
+	if _, _, err := none.StatAllowed(file); !errors.Is(err, roots.ErrPathNotAllowed) {
+		t.Errorf("a nil Service's StatAllowed = %v; want ErrPathNotAllowed", err)
+	}
+}
