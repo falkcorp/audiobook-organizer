@@ -259,9 +259,9 @@ func (ts *TaskScheduler) IsTaskRunning(name string) bool {
 // maintenance window skips a task when isTaskRunning says it is already going,
 // and the tasks page renders IsRunning from it.
 //
-// Only tasks that actually enqueue an operation appear. transcode and
-// batch_poller do not — transcode fails by design without a book_id, and
-// batch_poller polls an external batch API.
+// Only tasks that actually enqueue an operation appear. transcode does not: it
+// fails by design without a book_id. (HEAD's batch_poller, which polled an
+// external batch API, is core.ai.batch-poll since the F7-09 flip.)
 //
 // A test asserts this map against what each task's TriggerFn really enqueues, so
 // it cannot drift the way opTypeMap did. That one covered 14 of the 24 tasks

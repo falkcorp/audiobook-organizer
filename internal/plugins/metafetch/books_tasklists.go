@@ -58,8 +58,6 @@ type BooksTaskInputs struct {
 	Scoring func() config.MetadataScoringConfig
 	// NewAudible builds the Audible client per book (asin-backfill).
 	NewAudible func() AudibleSearcher
-	// BuildSourceChain installs the configured Audible budget; optional.
-	BuildSourceChain func()
 	// Schedules is books' schedule hook.
 	Schedules func(tasks.Kind) *tasks.Schedule
 }
@@ -141,7 +139,6 @@ func newBooksKindDeps(in BooksTaskInputs) (KindDeps, error) {
 		NewWriter: func(w tasks.Writer) kindWriter {
 			return &booksKindWriter{src: src, gate: writer.ForRun(w, rows)}
 		},
-		BuildSourceChain: in.BuildSourceChain,
 	}, nil
 }
 

@@ -9,9 +9,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
@@ -43,34 +40,20 @@ func (p *Plugin) aiDedupBatchDef() sdk.OperationDef {
 }
 
 // runAIDedupBatch is the v2 shell around runAIDedupBatchCore (rule R2 item 2).
-func (p *Plugin) runAIDedupBatch(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	if !p.deps.HasAIParsing() {
-		return fmt.Errorf("AI parsing is not enabled")
-	}
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	jobs := database.GetAIJobs(store)
-	if jobs == nil {
-		return fmt.Errorf("store %T has no ai_jobs capability; the batch could not be collected after a restart", store)
-	}
-	cfg := config.Snapshot()
-	parser := ai.NewOpenAIParser(&cfg, cfg.OpenAIAPIKey, cfg.EnableAIParsing)
-	if !parser.IsEnabled() {
-		return fmt.Errorf("AI parsing is not enabled")
-	}
-	return p.runAIDedupBatchHEAD(ctx, raw, reporter, store, jobs, parser)
+// HEAD built an OpenAI parser from config here; that client is gone at the
+// F7-09 flip, so the shell's tests drive runAIDedupBatchHEAD with a submitter.
+func (p *Plugin) runAIDedupBatch(context.Context, json.RawMessage, sdk.Reporter) error {
+	return fmt.Errorf("AI parsing is not enabled")
 }
 
-// runAIDedupBatchHEAD is runAIDedupBatch after it resolved the store, the
-// ai_jobs capability and the parser: it decodes HEAD's params and runs the core
-// with HEAD's checkpoint. HEAD checkpointed the submitted job id through
+// runAIDedupBatchHEAD is runAIDedupBatch after it resolved the store and the
+// submitter: it decodes HEAD's params and runs the core with HEAD's
+// checkpoint. HEAD checkpointed the submitted job id through
 // reporter.Checkpoint (submitAuthorDedupOnce's checkpoint argument), and the
 // registry merged that checkpoint back into the params of a resumed run, so the
 // env's SaveCheckpoint is the reporter's.
 func (p *Plugin) runAIDedupBatchHEAD(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter,
-	store OpsStore, jobs database.AIJobsStore, submitter t6g4AIBatchSubmitter,
+	store OpsStore, submitter t6g4AIBatchSubmitter,
 ) error {
 	var params aiDedupBatchParams
 	if len(raw) > 0 {
@@ -79,8 +62,8 @@ func (p *Plugin) runAIDedupBatchHEAD(ctx context.Context, raw json.RawMessage, r
 		}
 	}
 	base := t6g4HeadBase(reporter, true,
-		headT6G4Store{OpsStore: store, deps: p.deps, aiJobs: jobs},
-		headT6G4Writer{store: store, aiParser: submitter, aiJobs: jobs})
+		headT6G4Store{OpsStore: store, deps: p.deps, aiParser: submitter},
+		headT6G4Writer{store: store, aiParser: submitter})
 	base.SaveCheckpoint = reporter.Checkpoint
 	res, err := p.runAIDedupBatchCore(ctx, params, aiDedupBatchEnv{t6g4Base: base})
 	if err != nil {

@@ -115,7 +115,7 @@ func r2StoreFreshRecords(t *testing.T, ids []string) map[string]string {
 	require.NoError(t, os.MkdirAll(filepath.Join(work, "db"), 0o700))
 	path := storeDB(work)
 	stateDir := filepath.Join(work, "state")
-	edit := func(c *config.Config) { c.DatabasePath, c.RootDir = path, filepath.Dir(path) }
+	edit := func(c *config.Config) { c.DatabasePath = path }
 	mod, opts, _ := composedOptions(t, false, stateDir, edit, nil)
 	opts.StorageFS = storage.FS{}
 	opts.ProcessDefaults = false

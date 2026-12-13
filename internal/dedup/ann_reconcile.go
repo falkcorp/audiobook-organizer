@@ -146,7 +146,9 @@ func (de *Engine) runANNReconcile(bgCtx context.Context, r database.SnapshotReco
 			if !report.Complete {
 				lifecycleLog.Warn("vector ANN store stays marked incomplete; no snapshot will be exported until it is rebuilt: %s",
 					reconcileIncompleteReason(report, st))
+				return
 			}
+			de.ann.ready.Store(true)
 			return
 		}
 	}

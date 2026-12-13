@@ -53,6 +53,10 @@ type groupRun struct {
 	// openAIKeyUsed: a written AI instance refers to, or copies, the stored
 	// OpenAI key.
 	openAIKeyUsed bool
+	// googleBooks is HEAD's Google Books daily-quota settings, read once
+	// (googleBooksRead) on the first google-books row (carryGoogleBooksLimits).
+	googleBooks     GoogleBooksLimits
+	googleBooksRead bool
 }
 
 func (g *groupRun) quarantineMember(member string, raw []byte, reason string) error {
@@ -242,6 +246,9 @@ func (g *groupRun) instances(ctx context.Context) error {
 					return err
 				}
 				continue
+			}
+			if err := g.carryGoogleBooksLimits(ctx, p); err != nil {
+				return err
 			}
 			if err := g.instance(ctx, p); err != nil {
 				return err

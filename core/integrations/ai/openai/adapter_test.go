@@ -359,6 +359,70 @@ func TestGenerate_Wire(t *testing.T) {
 	}
 }
 
+// TestGenerate_PromptCacheKeyAndUser (F7-09 ruling R28): a text request's
+// optional prompt cache key and user tag go out on the wire as
+// prompt_cache_key and user, on a chat completion and on a batch line alike,
+// and are absent when unset.
+func TestGenerate_PromptCacheKeyAndUser(t *testing.T) {
+	t.Parallel()
+	msgs := []ai.Message{{Role: ai.RoleUser, Parts: []ai.Part{{Text: "Who left the riddle?"}}}}
+	t.Run("set", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t)
+		r.on("POST /v1/chat/completions", func(w http.ResponseWriter, _ *http.Request) { writeJSON(t, w, 200, completion("The Riddler")) })
+		if _, err := r.inst.Generate(context.Background(), "m", ai.TextRequest{Messages: msgs, PromptCacheKey: "gotham-riddles-v1", User: "ao-metadata"}); err != nil {
+			t.Fatal(err)
+		}
+		body := r.only().json(t)
+		if body["prompt_cache_key"] != "gotham-riddles-v1" || body["user"] != "ao-metadata" {
+			t.Errorf("prompt_cache_key = %v, user = %v", body["prompt_cache_key"], body["user"])
+		}
+	})
+	t.Run("unset", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t)
+		r.on("POST /v1/chat/completions", func(w http.ResponseWriter, _ *http.Request) { writeJSON(t, w, 200, completion("The Riddler")) })
+		if _, err := r.inst.Generate(context.Background(), "m", ai.TextRequest{Messages: msgs}); err != nil {
+			t.Fatal(err)
+		}
+		body := r.only().json(t)
+		for _, k := range []string{"prompt_cache_key", "user"} {
+			if v, ok := body[k]; ok {
+				t.Errorf("%s = %v, want it absent", k, v)
+			}
+		}
+	})
+	t.Run("a batch line", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t)
+		r.on("POST /v1/files", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(t, w, 200, `{"id":"file-in-1","object":"file","bytes":1,"created_at":1,"filename":"batch.jsonl","purpose":"batch"}`)
+		})
+		r.on("POST /v1/batches", func(w http.ResponseWriter, _ *http.Request) { writeJSON(t, w, 200, batchAnswer("validating", "", "")) })
+		if _, err := r.inst.SubmitBatch(context.Background(), "m", []ai.BatchItem{
+			{CustomID: "q1", Request: ai.TextRequest{Messages: msgs, PromptCacheKey: "gotham-riddles-v1", User: "ao-metadata"}},
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+		reqs := r.requests()
+		if len(reqs) == 0 || reqs[0].Path != "/v1/files" {
+			t.Fatalf("requests = %+v, want the upload first", reqs)
+		}
+		f, _ := multipartOf(t, reqs[0]).File["file"][0].Open()
+		raw, _ := io.ReadAll(f)
+		_ = f.Close()
+		var line struct {
+			Body map[string]any `json:"body"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimSpace(string(raw))), &line); err != nil {
+			t.Fatal(err)
+		}
+		if line.Body["prompt_cache_key"] != "gotham-riddles-v1" || line.Body["user"] != "ao-metadata" {
+			t.Errorf("batch line body = %v", line.Body)
+		}
+	})
+}
+
 func TestGenerate_OutputFormats(t *testing.T) {
 	t.Parallel()
 	schema := json.RawMessage(`{"type":"object","properties":{"villain":{"type":"string"}},"required":["villain"]}`)

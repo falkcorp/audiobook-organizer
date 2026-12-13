@@ -694,7 +694,7 @@ const (
 // resolveProductionAuthorsWorkers is the apply's book pool size. Network-bound,
 // so deliberately below NumCPU: each fetch already fans out over the metadata
 // source chain (source_fanout_workers per book), and every provider has its own
-// token bucket in internal/metadata/providerhttp, so the buckets are the rate
+// token bucket at core's gate (core/integrations/providerhttp), so the buckets are the rate
 // limit and the pool only keeps them busy.
 func resolveProductionAuthorsWorkers() int {
 	w := config.Snapshot().MetadataScoring.BulkFetchWorkers

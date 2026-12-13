@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -69,7 +70,6 @@ type fieldLockReader interface {
 }
 
 type importPathReader interface {
-	GetAllImportPaths() ([]database.ImportPath, error)
 }
 
 // UpdateOperationResultData is deliberately ABSENT: it wrote the run's output
@@ -722,7 +722,7 @@ func FindUntrackedFiles(ctx context.Context, store Store, knownPaths map[string]
 	}
 
 	// Priority 2: Import paths
-	importPaths, err := store.GetAllImportPaths()
+	importPaths, err := roots.Installed().List(context.Background())
 	if err != nil {
 		slog.Warn("reconcile failed to get import paths", "err", err)
 	} else {

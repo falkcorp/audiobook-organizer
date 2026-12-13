@@ -28,10 +28,9 @@ import (
 // nil, so a nil *providerhttp.Registry and a nil audit logger are passed as
 // untyped nils (seams.d/F7-10.md "Typed nil at Register").
 //
-// TODO(W-2): a Put that writes a secret needs an interactive core:admin
-// (coordinator STOP W-2). The check belongs in core/integrations/write.go, the
-// one place every secret write passes; this mount deliberately adds no
-// kernel-side gate so the follow-up is that one edit.
+// A Put that writes a secret needs an interactive core:admin; the check is in
+// core/integrations/write.go (W-2), the one place every secret write passes,
+// so this mount adds no kernel-side gate.
 //
 // The app's legacy routes (integrationsInputs.LegacyRoutes, from
 // Config.IntegrationLegacyRoutes) go to the route package as its
@@ -64,18 +63,19 @@ func (s *integrationsServices) routeCollaborators() (integrationhttp.HoldRelease
 // principal), so a mounting mistake still answers closed. g must be the
 // router's CoreGroup(): the route's path is /library/browse under it, and the
 // mount refuses a group whose base does not put it where libraryhttp.BasePath
-// says.
-func mountLibraryRoutes(g *httpapi.Group, m library.Manager, log *slog.Logger) error {
+// says. markers are the app's exclusion markers (Config.LibraryExclusionMarkers),
+// which the listing reports per directory.
+func mountLibraryRoutes(g *httpapi.Group, m library.Manager, log *slog.Logger, markers []string) error {
 	if isNil(m) {
 		return errors.New("kernel: library routes: no library manager")
 	}
-	return mountLibraryBrowse(g, m, log)
+	return mountLibraryBrowse(g, m, log, markers)
 }
 
 // mountLibraryBrowse is mountLibraryRoutes over the part of the Manager the
 // routes read, so Describe can mount it over a stub.
-func mountLibraryBrowse(g *httpapi.Group, lib libraryhttp.Library, log *slog.Logger) error {
-	srv, err := libraryhttp.New(libraryhttp.Deps{Library: lib, Log: log})
+func mountLibraryBrowse(g *httpapi.Group, lib libraryhttp.Library, log *slog.Logger, markers []string) error {
+	srv, err := libraryhttp.New(libraryhttp.Deps{Library: lib, Log: log, ExclusionMarkers: markers})
 	if err != nil {
 		return fmt.Errorf("kernel: library routes: %w", err)
 	}
@@ -86,8 +86,8 @@ func mountLibraryBrowse(g *httpapi.Group, lib libraryhttp.Library, log *slog.Log
 		}
 		httpapi.HandleRaw(g, httpapi.Route{
 			Method: rt.Method, Path: path, Name: rt.Name, Perm: rt.Perm, Summary: rt.Summary,
-			Doc: "Without root, the roots the caller may read; with root and rel, the directories directly under that path. Directories only; symlinks are never followed.",
-		}, httpapi.RawDoc{Query: []string{"root", "rel"}}, rt.Handler)
+			Doc: "Without root, the roots the caller may read; with root and rel, the directories directly under that path, each marked excluded when it holds one of the app's exclusion markers, and the root's disk figures. files=true lists the regular files there too, with size and mod_time. Symlinks are never followed or listed.",
+		}, httpapi.RawDoc{Query: []string{"root", "rel", "files"}}, rt.Handler)
 	}
 	return nil
 }
@@ -104,5 +104,5 @@ func (emptyLibrary) Roots(library.RootFilter) []*library.Root   { return nil }
 // which the documentation of a probe core does not serve names.
 func describeIntegrationRoutes(r *httpapi.Router, legacy IntegrationLegacyRoutes) error {
 	mountIntegrationRoutes(r.CoreGroup(), &integrationsServices{in: integrationsInputs{LegacyRoutes: legacy}})
-	return mountLibraryBrowse(r.CoreGroup(), emptyLibrary{}, nil)
+	return mountLibraryBrowse(r.CoreGroup(), emptyLibrary{}, nil, nil)
 }

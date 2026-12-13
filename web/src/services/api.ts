@@ -10,6 +10,7 @@ import type { BackupArchive } from './coreBackups';
 import { withOptimisticOperation } from '../utils/withOptimisticOperation';
 import { apiFetch } from '../utils/apiFetch';
 import { followOperation } from '../utils/followOperation';
+import { releaseHold as releaseIntegrationHold } from './coreIntegrations';
 import {
   buildUpdateBody,
   diffUpdate,
@@ -870,15 +871,6 @@ export interface MetadataSource {
   };
 }
 
-/**
- * A metadata source as a save writes it. A credential is write-only: a
- * non-empty string replaces the saved one, an empty string leaves it, null
- * deletes it.
- */
-export type MetadataSourceWrite = Omit<MetadataSource, 'credentials'> & {
-  credentials?: { [key: string]: string | null };
-};
-
 export interface EmbeddingConfig {
   enabled: boolean;
   model: string;
@@ -890,17 +882,13 @@ export interface EmbeddingConfig {
   request_timeout_seconds: number;
 }
 
-// AI backend-mode toggle (TASK-10). embedding_mode/llm_mode select,
-// independently, whether the embedding/LLM pipeline runs against OpenAI, a
-// local OpenAI-compatible endpoint (e.g. Ollama), or is disabled.
-export type AIBackendMode = 'disabled' | 'openai' | 'local' | 'openai-fallback-local';
-
+// The scanner's AI batch knobs (ai_backend.parse_batch_*). HEAD's backend modes
+// (embedding_mode, llm_mode, local_*) were folded into the ai integration
+// instances at the F7-09 flip and are no settings any more.
 export interface AIBackendConfig {
-  embedding_mode: string;
-  llm_mode: string;
-  local_base_url: string;
-  local_embedding_model: string;
-  local_llm_model: string;
+  parse_batch_size?: number;
+  parse_batch_timeout_seconds?: number;
+  parse_batch_workers?: number;
 }
 
 export interface DedupSignalConfig {
@@ -1102,8 +1090,9 @@ export interface Config {
   disk_quota_percent: number;
   enable_user_quotas: boolean;
 
-  // Metadata
-  metadata_sources: MetadataSource[];
+  // Metadata sources are the metadata integration instances since the F7-09
+  // flip (services/coreIntegrations, utils/metadataSources); GET /config no
+  // longer serves metadata_sources and PUT refuses it.
 
   // AI parsing
   enable_ai_parsing: boolean;
@@ -3433,9 +3422,10 @@ type ConfigPatch<T> = {
 export type ConfigUpdate = ConfigPatch<
   Omit<
     Config,
-    'env_locked' | 'setting_locks' | 'secret_status' | 'naming_pattern_tokens' | 'metadata_sources'
+    'env_locked' | 'setting_locks' | 'secret_status' | 'naming_pattern_tokens'
   >
-> & { metadata_sources?: MetadataSourceWrite[] } & SecretWrites;
+> &
+  SecretWrites;
 
 /**
  * PUT /config. Only the settings that differ from what the server last said
@@ -4676,49 +4666,8 @@ export async function parseAudiobookWithAI(
   return body.data;
 }
 
-// Filesystem Browsing
-export interface FileSystemItem {
-  name: string;
-  path: string;
-  is_dir: boolean;
-  size?: number;
-  mod_time?: number;
-  excluded: boolean;
-}
-
-export interface FilesystemBrowseResult {
-  path: string;
-  items: FileSystemItem[];
-  count: number;
-  disk_info?: {
-    exists: boolean;
-    readable: boolean;
-    writable: boolean;
-    total_bytes?: number;
-    free_bytes?: number;
-    library_bytes?: number;
-  };
-}
-
-export async function browseFilesystem(path: string): Promise<FilesystemBrowseResult> {
-  const response = await apiFetch(`${API_BASE}/filesystem/browse?path=${encodeURIComponent(path)}`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to browse filesystem');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-/** Fetches the server user's home directory path. */
-export async function getHomeDirectory(): Promise<string> {
-  const response = await apiFetch(`${API_BASE}/filesystem/home`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to fetch home directory');
-  }
-  const body = await response.json();
-  return body.data.path as string;
-}
-
+// Filesystem browsing is core's library browse route since the F7-09 flip:
+// services/libraryBrowse. The folder exclusions stay books' routes.
 export async function excludeFilesystemPath(
   path: string,
   reason?: string
@@ -8238,21 +8187,13 @@ export async function getProviderThrottles(): Promise<ProviderThrottle[]> {
 }
 
 /**
- * Starts maintenance.throttle-reset for real (dry_run=false). `provider` scopes
- * it to one hold; omitted, it releases every active hold. The op is preview by
- * default, so dry_run is always sent explicitly.
+ * Releases one metadata provider's active hold early:
+ * DELETE /api/core/v1/integrations/metadata/instances/{id}/hold (F7-09). 204
+ * whether a hold was released or none was active; a 409 hold_changed means a
+ * new hold replaced the one read, and the caller re-reads the list.
  */
-export async function startThrottleReset(provider?: string): Promise<{ operation_id: string }> {
-  const params: Record<string, unknown> = { dry_run: false };
-  if (provider) params.provider = provider;
-  return wrapTrigger('maintenance.throttle-reset', async () => {
-    const { id } = await triggerOp(
-      'maintenance.throttle-reset',
-      params,
-      'Failed to start throttle reset'
-    );
-    return { operation_id: id };
-  });
+export async function releaseProviderHold(provider: string): Promise<void> {
+  await releaseIntegrationHold('metadata', provider);
 }
 
 // QuickQuery matches the QuickQuery interface defined in web/src/types/index.ts.
@@ -8393,21 +8334,32 @@ export async function installTool(name: string): Promise<{ path: string; version
   return response.json();
 }
 
-// --- AI backend-mode toggle (TASK-11: FE for TASK-10's AIBackendConfig) ---
+// --- Local AI backend status (GET /ai/backends/status) ---
 
 export interface AIBackendModelStatus {
   name: string;
   pulled: boolean;
 }
 
-export interface AIBackendsStatus {
-  embedding_mode: string;
-  llm_mode: string;
-  local_base_url: string;
-  local_reachable: boolean;
+/** One enabled local OpenAI-compatible ai instance, as the server probed it. */
+export interface AIBackendStatus {
+  /** The instance, "ai/<id>". */
+  ref: string;
+  name: string;
+  url: string;
+  reachable: boolean;
+  error?: string;
   embedding_model?: AIBackendModelStatus;
   llm_model?: AIBackendModelStatus;
-  fallback_reason?: string;
+}
+
+/**
+ * Since the F7-09 flip the route reports every enabled local
+ * OpenAI-compatible ai instance; HEAD reported one backend chosen by the
+ * removed ai_backend modes.
+ */
+export interface AIBackendsStatus {
+  backends: AIBackendStatus[];
 }
 
 export async function getAIBackendsStatus(): Promise<AIBackendsStatus> {
@@ -8418,7 +8370,8 @@ export async function getAIBackendsStatus(): Promise<AIBackendsStatus> {
     throw await buildApiError(response, 'Failed to fetch AI backend status');
   }
   const body = await response.json();
-  return body.data;
+  const data = (body?.data ?? body) as Partial<AIBackendsStatus> | undefined;
+  return { backends: Array.isArray(data?.backends) ? data.backends : [] };
 }
 
 export async function pullAIBackendModel(

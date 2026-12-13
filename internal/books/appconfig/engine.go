@@ -38,11 +38,9 @@ type Engine struct {
 	// and oidcSecret each provider's client-secret key (the entry's reference).
 	foldHeads  map[string]bool
 	oidcSecret map[string]string
-	// below is, for a row whose field holds other rows' fields (download_client
-	// holds the Deluge password, a secret row of its own), their paths: the
-	// holder's own value leaves them out, so a secret never lands in the residual.
+	// below is, for a row whose field holds other rows' fields, their paths:
+	// the holder's own value leaves them out.
 	below   map[string][][]string
-	res     Residual
 	publish func(config.Config)
 	log     *logger.StandardLogger
 
@@ -106,7 +104,7 @@ func New(acc Store, publish func(config.Config), opts ...Option) *Engine {
 		o(e)
 	}
 	tab := cutover.Table()
-	rows := plan(tab, e.res != nil)
+	rows := plan(tab)
 	byHead := make(map[string]projRow, len(rows))
 	for _, p := range rows {
 		byHead[p.row.Head] = p
@@ -157,28 +155,21 @@ func (e *Engine) Start(ctx context.Context) error {
 // projRow is one rename-table row the projection reads: where its value is
 // stored and which HEAD field it fills.
 type projRow struct {
-	row      *cutover.Row
-	segs     []string // Head split into the JSON path of the field
-	target   cutover.Target
-	residual bool // class i: read from and written to the Residual, no core key
-	kind     rowKind
+	row    *cutover.Row
+	segs   []string // Head split into the JSON path of the field
+	target cutover.Target
+	kind   rowKind
 }
 
 // rowKind says how a row is read and written when it is not a plain key.
 type rowKind uint8
 
 const (
-	// kindKey is an ordinary row: one key, one secret, a passthrough or a
-	// residual field.
+	// kindKey is an ordinary row: one key, one secret or a passthrough.
 	kindKey rowKind = iota
 	// kindFold is an oauth_* field that lives inside core's OIDC provider list
 	// (projectFolds reads it, FoldOIDC writes it).
 	kindFold
-	// kindAI is one of the five ai_backend.* fields, a view over the
-	// ai_endpoints list in the residual (projectAI reads them, FoldAIBackend
-	// writes them). The table has one class-x row, ai_backend; plan makes these
-	// rows from it.
-	kindAI
 	// kindMember is a row stored as a member of a registered map-valued key
 	// (core.tasks.windows.nightly.start): read by decoding the whole map, written
 	// by merging the member into it (cutover.MemberOf, WithMember).
@@ -188,34 +179,32 @@ const (
 // plan lists the rows the projection reads, in table order. A row is read when
 // it names a field of Config (not a container, a removed key, a process name or
 // a map/array element) and a concrete canonical location of class k, s or o. The
-// fold and entry rows, and the class-i fields that stay in the residual blob,
-// have their own readers.
-func plan(tab *cutover.RenameTable, residual bool) []projRow {
+// fold rows have their own reader. The class-i fields are not HEAD's any more:
+// M6 moved them to the library and integrations stores at the F7-09 flip and
+// they left Config, so neither they nor a row nested under one (the Deluge
+// password inside download_client) is projected.
+func plan(tab *cutover.RenameTable) []projRow {
 	var out []projRow
+	var inputs []string
+	for i := range tab.Rows {
+		if r := &tab.Rows[i]; r.Class == cutover.ClassInput {
+			inputs = append(inputs, r.Head)
+		}
+	}
+	underInput := func(head string) bool {
+		for _, h := range inputs {
+			if head == h || strings.HasPrefix(head, h+".") {
+				return true
+			}
+		}
+		return false
+	}
 	for i := range tab.Rows {
 		r := &tab.Rows[i]
-		if r.Head == "ai_backend" && residual {
-			// A class-x row HEAD still saves five scalars of: served as a fold of
-			// ai_endpoints (cutover.UnfoldAIBackend / FoldAIBackend). Admin only,
-			// like the endpoint list it edits.
-			for _, name := range cutover.AIBackendNames() {
-				row := *r
-				row.Head, row.Class, row.Admin, row.Targets = "ai_backend."+name, cutover.ClassInput, true, nil
-				out = append(out, projRow{row: &row, segs: []string{"ai_backend", name}, kind: kindAI})
-			}
-			continue
-		}
 		if r.Container || r.Removed || r.Process || strings.ContainsAny(r.Head, "[]<>") {
 			continue
 		}
-		if r.Class == cutover.ClassInput {
-			// root_dir and path_aliases among them: M2 leaves them in the blob for
-			// M6, which F7 ships, so until then the blob is their home for reads
-			// and writes (05-config 1.12.1 "Class-i fields"); core.library.roots
-			// only overlays them when an operator layer sets it (projectRoots).
-			if segs := strings.Split(r.Head, "."); residual && concrete(r.Head) && hasField(segs) {
-				out = append(out, projRow{row: r, segs: segs, residual: true})
-			}
+		if r.Class == cutover.ClassInput || underInput(r.Head) {
 			continue
 		}
 		var want func(cutover.Target) bool
@@ -295,19 +284,6 @@ func (e *Engine) project(ctx context.Context) (*projection, error) {
 		out.cfg = e.base()
 	}
 	pass := maps.Collect(e.acc.PassthroughValues())
-	var resv map[string]json.RawMessage
-	if e.res != nil {
-		heads := make([]string, 0, len(e.rows))
-		for _, p := range e.rows {
-			if p.residual {
-				heads = append(heads, p.row.Head)
-			}
-		}
-		var err error
-		if resv, err = e.res.Load(ctx, heads); err != nil {
-			return nil, fmt.Errorf("appconfig: reading the residual settings: %w", err)
-		}
-	}
 	set := func(head string, val json.RawMessage) error {
 		f, ok := fieldAt(&out.cfg, strings.Split(head, "."))
 		if !ok {
@@ -340,34 +316,7 @@ func (e *Engine) project(ctx context.Context) (*projection, error) {
 		if p.kind != kindKey && p.kind != kindMember {
 			continue // projectFolds reads these
 		}
-		var (
-			val   json.RawMessage
-			by    string
-			state readState
-			rerr  error
-		)
-		if p.residual {
-			state = readOK
-			if val = resv[p.row.Head]; val == nil {
-				state = readUnset
-			}
-			// A residual setting HEAD's environment could also supply (the Deluge
-			// connection: DELUGE_WEB_URL, now its canonical ABO_ name) keeps that
-			// operator value authoritative and locked, as HEAD's envLockedSettings
-			// did. The blob holds only what no operator layer sets.
-			for _, t := range p.row.Targets {
-				if t.Kind != cutover.TargetPassthrough {
-					continue
-				}
-				if ov, ok := pass[coreconfig.Path(t.Path)]; ok {
-					if op, err := cutover.Unconvert(t, ov.Value); err == nil {
-						val, by, state = op, ov.By, readOK
-					}
-				}
-			}
-		} else {
-			val, by, state, rerr = e.read(ctx, p, pass)
-		}
+		val, by, state, rerr := e.read(ctx, p, pass)
 		switch {
 		case errors.Is(rerr, cutover.ErrNotRepresentable):
 			notHeld = append(notHeld, unheldRow{head: p.row.Head, path: p.target.Path, err: rerr})
@@ -393,9 +342,7 @@ func (e *Engine) project(ctx context.Context) (*projection, error) {
 		if err := set(p.row.Head, val); err != nil {
 			return nil, err
 		}
-		if !p.residual {
-			heldBy[p.target.Path] = true // read from the canonical key, not the blob
-		}
+		heldBy[p.target.Path] = true
 	}
 	for _, u := range notHeld {
 		if heldBy[u.path] {
@@ -407,47 +354,13 @@ func (e *Engine) project(ctx context.Context) (*projection, error) {
 	if err := e.projectFolds(out, set); err != nil {
 		return nil, err
 	}
-	if err := e.projectRoots(out, set); err != nil {
-		return nil, err
-	}
-	if err := e.projectAI(out, set, resv); err != nil {
-		return nil, err
-	}
 	return out, nil
 }
 
-// projectAI reads the five ai_backend.* fields off the ai_endpoints list. No list
-// stored means the base holds them; a list the view cannot read (malformed, or
-// holding a shape HEAD's fields cannot say) keeps the base values and is recorded
-// as unrepresentable, so one bad row never freezes the rest of the projection.
-func (e *Engine) projectAI(out *projection, set func(string, json.RawMessage) error, resv map[string]json.RawMessage) error {
-	list := resv["ai_endpoints"]
-	if e.res == nil || len(list) == 0 {
-		return nil
-	}
-	vals, err := cutover.UnfoldAIBackend(list)
-	if err != nil {
-		e.noteUnrepresentable(out, "ai_backend", err)
-		return nil
-	}
-	for _, name := range cutover.AIBackendNames() {
-		if v, ok := vals[name]; ok {
-			if err := set("ai_backend."+name, v); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// The two list keys whose entries fold several HEAD fields (the rows with a
-// fold or entry target): core's OIDC providers, which M2 writes and the Engine
-// reads and writes, and the library roots, which M6 writes at F7 and an
-// operator layer may set before it (projectRoots).
-const (
-	oidcProvidersKey = "core.auth.oidc.providers"
-	libraryRootsKey  = "core.library.roots"
-)
+// oidcProvidersKey is the list key whose entries fold several HEAD fields (the
+// rows with a fold target): core's OIDC providers, which M2 writes and the
+// Engine reads and writes.
+const oidcProvidersKey = "core.auth.oidc.providers"
 
 // projectFolds unfolds the OIDC providers into the oauth_* fields, with the
 // inverse function of M2's planner (cutover.UnfoldOIDC).
@@ -472,41 +385,6 @@ func (e *Engine) projectFolds(out *projection, set func(string, json.RawMessage)
 			}
 		}
 	}
-	return nil
-}
-
-// projectRoots overlays the library root an operator layer names. root_dir and
-// path_aliases are residual rows (the blob holds them until M6 at F7), so
-// core.library.roots holds nothing books stored before then; an operator layer
-// that sets it (ABO_CORE_LIBRARY_ROOTS, ROOT_DIR's canonical name, or the
-// operator file) is authoritative over the stored root and locks both fields,
-// as a passthrough operator value locks a residual field (project). A stored
-// value of the key is not read: nothing writes one before M6, and M6 stages
-// the list from the blob. Without a Residual the class-i rows are not
-// projected, so there is nothing to overlay.
-func (e *Engine) projectRoots(out *projection, set func(string, json.RawMessage) error) error {
-	if e.res == nil {
-		return nil
-	}
-	st, ok := e.acc.Lookup(libraryRootsKey)
-	if !ok || st.LockedBy == "" || len(st.Effective) == 0 {
-		return nil
-	}
-	rootDir, aliases, err := cutover.UnfoldRoots(st.Effective)
-	switch {
-	case errors.Is(err, cutover.ErrNotRepresentable):
-		e.noteUnrepresentable(out, "root_dir", err)
-		return nil
-	case err != nil:
-		return fmt.Errorf("appconfig: %s (set by %s): %w", libraryRootsKey, st.LockedBy, err)
-	}
-	if err := set("root_dir", mustMarshal(rootDir)); err != nil {
-		return err
-	}
-	if err := set("path_aliases", aliases); err != nil {
-		return err
-	}
-	out.locks["root_dir"], out.locks["path_aliases"] = st.LockedBy, st.LockedBy
 	return nil
 }
 
@@ -659,20 +537,6 @@ func (e *Engine) View() config.View {
 		// or, for a secret, its metadata.
 		shown := exposed(p.segs)
 		switch {
-		case p.kind == kindAI:
-			// Not a credential: the models, the URL and the two modes. (A URL
-			// the list holds is the local server's; auth_ref is never shown.)
-			if f, ok := e.own(cur, p); ok && shown {
-				if raw, err := json.Marshal(f.Interface()); err == nil {
-					kv.Value = raw
-				}
-			}
-		case p.residual:
-			if f, ok := e.own(cur, p); ok && shown {
-				if raw, err := json.Marshal(f.Interface()); err == nil {
-					kv.Value = e.res.Redact(p.row.Head, raw)
-				}
-			}
 		case p.target.Kind == cutover.TargetSecret:
 			// A secret HEAD's GET never returned (json:"-") shows not even whether
 			// it is set or its fingerprint.

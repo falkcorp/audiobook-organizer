@@ -15,9 +15,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -98,9 +97,9 @@ type fakeCoverAI struct {
 }
 
 func (f *fakeCoverAI) IsEnabled() bool { return true }
-func (f *fakeCoverAI) ParseCoverArt(context.Context, []byte, string) (*ai.ParsedMetadata, error) {
+func (f *fakeCoverAI) ParseCoverArt(context.Context, []byte, string) (*aitypes.ParsedMetadata, error) {
 	f.calls.Add(1)
-	return &ai.ParsedMetadata{Author: resolveRetiredAuthor, Confidence: "high"}, nil
+	return &aitypes.ParsedMetadata{Author: resolveRetiredAuthor, Confidence: "high"}, nil
 }
 
 // writeCoverFile writes a file whose ID3v2.3 tag carries one APIC frame, which
@@ -166,12 +165,7 @@ func runResolve(t *testing.T, src metadata.MetadataSource, withCover bool, wrap 
 	}
 
 	fake := &fakeCoverAI{}
-	prevAI, prevKey, prevEnable := newAIParser, config.Get().OpenAIAPIKey, config.Get().EnableAIParsing
-	newAIParser = func(string, bool) aiParser { return fake }
-	config.SetForTest(func(c *config.Config) { c.EnableAIParsing = true })
-	t.Cleanup(func() {
-		config.SetForTest(func(c *config.Config) { newAIParser, c.OpenAIAPIKey, c.EnableAIParsing = prevAI, prevKey, prevEnable })
-	})
+	s.aiParserOverride = fake
 
 	reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
 	require.NoError(t, s.RegisterResolveProductionAuthorOp(reg))

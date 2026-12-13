@@ -52,6 +52,7 @@ func booksInputs(src KindSource) BooksTaskInputs {
 		Source:    src,
 		Cache:     booksFakeCache{},
 		Config:    &config.Config{},
+		RootDir:   func() string { return "/gotham/library" },
 		Schedules: func(tasks.Kind) *tasks.Schedule { return nil },
 	}
 }
@@ -169,6 +170,7 @@ func TestBooksTaskLists_MissingInputsRefuseAndDefinitionsAreClean(t *testing.T) 
 		"Source":    func(in *BooksTaskInputs) { in.Source = nil },
 		"Cache":     func(in *BooksTaskInputs) { in.Cache = nil },
 		"Config":    func(in *BooksTaskInputs) { in.Config = nil },
+		"RootDir":   func(in *BooksTaskInputs) { in.RootDir = nil },
 		"Schedules": func(in *BooksTaskInputs) { in.Schedules = nil },
 	} {
 		in := full
@@ -192,7 +194,7 @@ func TestBooksKindWriter_LinkBackfillDeclaresExactlyItsWriteRow(t *testing.T) {
 func TestBooksTaskLists_MissingInputsAreNamedInSortedOrder(t *testing.T) {
 	for range 20 {
 		_, err := BooksTaskLists(BooksTaskInputs{})
-		require.ErrorContains(t, err, "missing input(s): [Cache Config Schedules Source]")
+		require.ErrorContains(t, err, "missing input(s): [Cache Config RootDir Schedules Source]")
 	}
 }
 

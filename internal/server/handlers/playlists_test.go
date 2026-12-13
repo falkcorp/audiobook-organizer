@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
 	"github.com/gin-gonic/gin"
@@ -20,7 +20,7 @@ import (
 
 // noSearchIndex is the index getter for handlers built without a search index:
 // smart-playlist evaluation is disabled, exactly as with a nil index.
-func noSearchIndex() *search.BleveIndex { return nil }
+func noSearchIndex() *searchindex.Searcher { return nil }
 
 // newPlaylistCtxAs builds a gin context whose CallingUserID resolves to userID
 // (via the "auth_user" context key read by servermiddleware.CurrentUser).

@@ -93,6 +93,12 @@ type Field struct {
 	// query-time weight, so changing it needs no rebuild (it is not part of
 	// the mapping fingerprint).
 	Boost float64
+	// NotInAll keeps the field out of the composite every MatchAnyField
+	// searches (bleve's _all), which a Text or Keyword field is otherwise in:
+	// a machine field (an ID, a partition key) that a free-text search must
+	// not find. It changes indexed terms, so it is part of the mapping
+	// fingerprint.
+	NotInAll bool
 }
 
 // Doc is one document: field name to value (string, int64, float64,

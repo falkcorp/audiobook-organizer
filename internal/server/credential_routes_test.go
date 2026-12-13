@@ -58,8 +58,6 @@ var exemptRoutes = map[string]string{
 	"POST /api/v1/filesystem/exclude":                           "narrows what a scan reads; opens nothing new",
 	"DELETE /api/v1/filesystem/exclude":                         "narrows what a scan reads; opens nothing new",
 	"DELETE /api/v1/import-paths/:id":                           "removes a scan root; opens nothing new",
-	"POST /api/v1/plugins/:id/enable":                           "toggles code already in the binary",
-	"POST /api/v1/plugins/:id/disable":                          "toggles code already in the binary",
 	"POST /api/v1/update/check":                                 "checks for an update; installs nothing",
 	"POST /api/v1/openlibrary/upload":                           "uploads dump content to the configured dump dir",
 	"PUT /api/v1/preferences/:key":                              "the caller's own UI preferences",

@@ -1,127 +1,126 @@
 // file: web/src/utils/metadataSources.test.ts
 // guid: 3d8b5f27-6a41-4e90-b2c8-7f1a9d4e0c53
 
-import { describe, expect, it } from 'vitest';
-import type * as api from '../services/api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  credentialField,
   defaultMetadataSources,
   hasSavedCredential,
-  sourcesPayload,
-  uiSourcesFromConfig,
+  saveMetadataSources,
+  sourceChange,
+  uiSourcesFromInstances,
 } from './metadataSources';
+import {
+  resetCoreIntegrationsClientForTest,
+  type IntegrationInstance,
+} from '../services/coreIntegrations';
+import { coreJson, coreProblem, stubCoreFetch } from '../test/coreFetch';
 
-const served: api.MetadataSource[] = [
-  {
-    id: 'google-books',
-    name: 'Google Books',
-    enabled: true,
-    priority: 1,
-    requires_auth: true,
-    // A saved credential is served as its key with a blank value.
-    credentials: { apiKey: '' },
-    base_url: 'https://books.mirror.example.test',
-    rate_limit: { tier: 'low' },
-  } as unknown as api.MetadataSource,
-  // A source with no credentials is served without the key at all.
-  {
-    id: 'audible',
-    name: 'Audible',
-    enabled: true,
-    priority: 2,
-    requires_auth: false,
-  },
-  // An API-key source whose stored entry says requires_auth: false.
-  {
-    id: 'hardcover',
-    name: 'Hardcover',
-    enabled: false,
-    priority: 3,
-    requires_auth: false,
-  },
-];
+const inst = (id: string, over: Partial<IntegrationInstance> = {}): IntegrationInstance => ({
+  kind: 'metadata',
+  id,
+  adapter: `books.${id}`,
+  name: id,
+  enabled: true,
+  priority: 1,
+  origin: 'stored',
+  local: false,
+  settings: {},
+  secrets_set: {},
+  limits: {},
+  version: 2,
+  stored: true,
+  ...over,
+});
 
-describe('uiSourcesFromConfig', () => {
-  it('starts from the defaults when nothing is stored', () => {
-    expect(uiSourcesFromConfig(undefined).map((s) => s.id)).toEqual([
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetCoreIntegrationsClientForTest();
+});
+
+describe('uiSourcesFromInstances', () => {
+  it('starts from the defaults when there is no instance', () => {
+    expect(uiSourcesFromInstances(undefined).map((s) => s.id)).toEqual([
       'audible',
       'openlibrary',
       'audnexus',
       'google-books',
       'hardcover',
     ]);
-    expect(uiSourcesFromConfig([])).toEqual(defaultMetadataSources());
+    expect(uiSourcesFromInstances([])).toEqual(defaultMetadataSources());
   });
 
-  it('reads a saved credential from the key being present, and holds no value for it', () => {
-    const [google, audible] = uiSourcesFromConfig(served);
-    expect(google.savedCredentials).toEqual(['apiKey']);
-    expect(google.credentials).toEqual({});
-    expect(hasSavedCredential(google, 'apiKey')).toBe(true);
-    expect(audible.savedCredentials).toEqual([]);
-    expect(hasSavedCredential(audible, 'apiKey')).toBe(false);
-  });
-
-  it('keeps the fields the page has no control for', () => {
-    const [google] = uiSourcesFromConfig(served);
-    expect(google.extra).toEqual({
-      base_url: 'https://books.mirror.example.test',
-      rate_limit: { tier: 'low' },
-    });
-  });
-
-  it('keeps an API-key source marked as needing auth even when the stored entry says not', () => {
-    const [s] = uiSourcesFromConfig([
-      {
-        id: 'hardcover',
-        name: 'Hardcover',
-        enabled: false,
-        priority: 1,
-        requires_auth: false,
-        credentials: {},
-      },
+  it('orders by priority and reads a saved key from secrets_set, holding no value', () => {
+    const list = uiSourcesFromInstances([
+      inst('hardcover', { priority: 3, secrets_set: { api_token: true } }),
+      inst('google-books', { priority: 1, secrets_set: { api_key: false } }),
     ]);
-    expect(s.requiresAuth).toBe(true);
+    expect(list.map((s) => s.id)).toEqual(['google-books', 'hardcover']);
+    expect(hasSavedCredential(list[1], 'apiKey')).toBe(true);
+    expect(hasSavedCredential(list[0], 'apiKey')).toBe(false);
+    expect(list[1].credentials).toEqual({});
+    expect(list.every((s) => s.requiresAuth)).toBe(true);
+  });
+
+  it('maps the page key to the adapter field', () => {
+    expect(credentialField('hardcover')).toBe('api_token');
+    expect(credentialField('google-books')).toBe('api_key');
   });
 });
 
-describe('sourcesPayload', () => {
-  it('sends an untouched list exactly as served, so a save of it changes nothing', () => {
-    const payload = sourcesPayload(uiSourcesFromConfig(served));
-    expect(payload).toEqual(served);
-    // Not just equal under toEqual: no invented credentials key, and the stored
-    // requires_auth survives the page forcing it on for display.
-    expect(payload[1]).not.toHaveProperty('credentials');
-    expect(payload[2].requires_auth).toBe(false);
-    expect(uiSourcesFromConfig(served)[2].requiresAuth).toBe(true);
+describe('sourceChange', () => {
+  it('is null for an untouched stored source', () => {
+    expect(sourceChange(uiSourcesFromInstances([inst('audible')])[0])).toBeNull();
   });
 
-  it('keeps an explicitly served empty credentials object', () => {
-    const withEmpty = [{ ...served[1], credentials: {} }];
-    expect(sourcesPayload(uiSourcesFromConfig(withEmpty))).toEqual(withEmpty);
+  it('names only what moved, a typed key as its field, a clear as clearSecrets', () => {
+    const [s] = uiSourcesFromInstances([inst('hardcover', { secrets_set: { api_token: true } })]);
+    expect(sourceChange({ ...s, enabled: false, credentials: { apiKey: 'tok' } })).toEqual({
+      enabled: false,
+      secrets: { api_token: 'tok' },
+    });
+    expect(sourceChange({ ...s, clearCredentials: ['apiKey'] })).toEqual({
+      clearSecrets: ['api_token'],
+    });
   });
+});
 
-  it('replaces a saved credential with the typed one', () => {
-    const ui = uiSourcesFromConfig(served);
-    ui[0].credentials = { apiKey: 'sk-penguin-0009' };
-    expect(sourcesPayload(ui)[0].credentials).toEqual({ apiKey: 'sk-penguin-0009' });
-  });
-
-  it('sends a typed credential for a source that had none', () => {
-    const ui = uiSourcesFromConfig(served);
-    ui[1].credentials = { apiKey: 'sk-penguin-0010' };
-    expect(sourcesPayload(ui)[1].credentials).toEqual({ apiKey: 'sk-penguin-0010' });
-  });
-
-  it('deletes a staged credential with null, not an empty string', () => {
-    const ui = uiSourcesFromConfig(served);
-    ui[0].clearCredentials = ['apiKey'];
-    expect(sourcesPayload(ui)[0].credentials).toEqual({ apiKey: null });
-    expect(hasSavedCredential(ui[0], 'apiKey')).toBe(false);
-  });
-
-  it('never invents a credential for a field the user left blank', () => {
-    const ui = uiSourcesFromConfig(served);
-    ui[1].credentials = { apiKey: '' };
-    expect(sourcesPayload(ui)[1]).not.toHaveProperty('credentials');
+describe('saveMetadataSources', () => {
+  it('PUTs a changed source, POSTs a missing one, skips an unchanged one, and reports a refusal', async () => {
+    const { calls } = stubCoreFetch({
+      'PUT /integrations/metadata/instances/google-books': (c) =>
+        coreJson({
+          ...inst('google-books'),
+          ...(c.body as object),
+          secrets_set: { api_key: true },
+          version: 3,
+        }),
+      'POST /integrations/metadata/instances': coreProblem(409, 'conflict', 'already exists'),
+    });
+    const [audible, google] = uiSourcesFromInstances([
+      inst('audible'),
+      inst('google-books', { priority: 2 }),
+    ]);
+    const fresh = defaultMetadataSources().find((s) => s.id === 'hardcover')!;
+    const res = await saveMetadataSources([
+      audible,
+      { ...google, credentials: { apiKey: 'gk' } },
+      fresh,
+    ]);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'PUT /integrations/metadata/instances/google-books',
+      'POST /integrations/metadata/instances',
+    ]);
+    expect(calls[0].body).toMatchObject({ version: 2, secrets: { api_key: 'gk' } });
+    expect(calls[1].body).toMatchObject({
+      id: 'hardcover',
+      adapter: 'books.hardcover',
+      enabled: false,
+    });
+    expect(res.failures).toEqual([
+      { id: 'hardcover', message: expect.stringContaining('already exists') },
+    ]);
+    expect(hasSavedCredential(res.sources[1], 'apiKey')).toBe(true);
+    expect(res.sources[1].credentials).toEqual({});
   });
 });

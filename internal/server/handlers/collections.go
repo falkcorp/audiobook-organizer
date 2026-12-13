@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -171,7 +172,7 @@ type CollectionHandler struct {
 	// indexFn is resolved at request time, not construction time, so the handler
 	// works when the search index is opened later in Start(). A dynamic
 	// collection answers 503 rather than 500 while it is nil.
-	indexFn func() *search.BleveIndex
+	indexFn func() *searchindex.Searcher
 	// log receives scheduled-refresh warnings.
 	log collectionWarner
 	// warnMu guards warnedAt, when each kind of per-viewer evaluation failure
@@ -196,10 +197,10 @@ func NewCollectionHandler(
 	store CollectionStore,
 	members CollectionMembers,
 	evalStore CollectionEvalStore,
-	indexFn func() *search.BleveIndex,
+	indexFn func() *searchindex.Searcher,
 ) *CollectionHandler {
 	if indexFn == nil {
-		indexFn = func() *search.BleveIndex { return nil }
+		indexFn = func() *searchindex.Searcher { return nil }
 	}
 	return &CollectionHandler{
 		store: store, members: members,

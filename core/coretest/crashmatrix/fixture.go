@@ -125,34 +125,53 @@ func load(f Fixture) (*vfs.MemFS, error) {
 // such as a crash loop's open checkpoint for the next boot to reuse, or an
 // upgrade attempt stranded before its completion (R1-21 review M4). That
 // boot runs once, here, and fails tb when it reaches fewer such kill
-// points; every run then starts from its own copy of the crash clone.
+// points; every run then starts from its own copy of the crash clone. For a
+// writer that races the readiness record (the task executor's run writes,
+// kernel.LabelTaskRunWrite), build calls Injector.HoldReadyUntil so the one
+// boot always reaches it.
 func KillAt(tb testing.TB, f Fixture, build func(testing.TB, *Injector) error, label string, nth int) func(*vfs.MemFS) (*vfs.MemFS, error) {
 	tb.Helper()
 	f.Mutate = nil
+	killed, n, err := killAtOnce(tb, f, build, label, nth)
+	if killed == nil {
+		tb.Fatalf("crashmatrix: KillAt %s: the boot reached %d kill points labelled %s, not %d (boot: %v)", f.Name, n, label, nth+1, err)
+		return nil
+	}
+	return func(*vfs.MemFS) (*vfs.MemFS, error) { return killed.CrashClone(vfs.CrashCloneCfg{}), nil }
+}
+
+// killAtOnce boots f once over a fresh copy and returns the clone taken before
+// the nth kill point labelled label, or nil and how many it reached.
+func killAtOnce(tb testing.TB, f Fixture, build func(testing.TB, *Injector) error, label string, nth int) (*vfs.MemFS, int, error) {
+	tb.Helper()
 	mem, err := load(f)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	rec := bootseamtest.New(mem, bootseamtest.Options{Clones: true, Stores: []string{f.dbPath()}})
+	// Clone only the nth kill point labelled label. Cloning before every kill
+	// point kept one whole in-memory store per kill point for the rest of the
+	// boot: a flip boot that runs every data migration reaches thousands, and
+	// the mid-M3 matrix ran a fixture runner out of memory that way.
+	seen := 0 // guarded by the recorder's lock: CloneIf runs under it
+	rec := bootseamtest.New(mem, bootseamtest.Options{
+		Stores: []string{f.dbPath()},
+		CloneIf: func(ev bootseamtest.Event) bool {
+			if ev.Label != label {
+				return false
+			}
+			seen++
+			return seen == nth+1
+		},
+	})
 	inj := newInjector(f, rec, nil, nil)
 	berr := build(tb, inj)
 	ferr := inj.finish(context.Background())
-	var killed *vfs.MemFS
-	n := 0
 	for _, c := range rec.Clones() {
-		if c.Event.Label != label {
-			continue
+		if c.Event.Label == label {
+			return c.FS, nth, nil
 		}
-		if n == nth {
-			killed = c.FS
-			break
-		}
-		n++
 	}
-	if killed == nil {
-		tb.Fatalf("crashmatrix: KillAt %s: the boot reached %d kill points labelled %s, not %d (boot: %v)", f.Name, n, label, nth+1, errors.Join(berr, ferr))
-	}
-	return func(*vfs.MemFS) (*vfs.MemFS, error) { return killed.CrashClone(vfs.CrashCloneCfg{}), nil }
+	return nil, seen, errors.Join(berr, ferr)
 }
 
 // syncTree syncs every file and directory under root, root included.

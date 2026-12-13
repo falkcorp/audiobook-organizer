@@ -10,7 +10,7 @@ Dashboards for the Prometheus metrics audiobook-organizer serves on `/metrics`
 | File | What |
 |---|---|
 | `dashboards/audiobook-organizer-overnight.json` | "Audiobook Organizer — Overnight" (uid `aorg-overnight`): review-page p50/p95, number-leading titles, metadata fetch by provider/source, repairs/maintenance op and fixer durations, `books_total`. |
-| `dashboards/audiobook-organizer-ai.json` | "Audiobook Organizer — AI" (uid `aorg-ai`): AI request rate and failure ratio by task, failures by reason, reply-quality failures, latency p50/p95/p99, tokens per minute, parse accepted ratio, and `ai_dispatch_*` beside them. Reads only the `ai_*` and `ai_dispatch_*` families on `/metrics`. |
+| `dashboards/audiobook-organizer-ai.json` | "Audiobook Organizer — AI" (uid `aorg-ai`): AI request rate and failure ratio by capability, failures by class, unusable replies, latency p50/p95/p99, tokens per minute, parse accepted ratio, and the router's routing state beside them. Reads core's AI router families (`audiobook_organizer_ai_*`, F7-09) and books' `ai_parse_results_total` on `/metrics`. |
 | `provisioning/dashboards/audiobook-organizer.yaml` | A Grafana file-provider pointing at `/var/lib/grafana/dashboards`, for a host with no dashboard provider yet. |
 | `TRACING-RUNBOOK.md` | How to stand up Grafana Tempo next to the Loki+Alloy stack and turn on OTLP tracing. **Not done tonight**; tracing stays off in prod. |
 

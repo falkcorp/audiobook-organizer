@@ -35,8 +35,10 @@ const ScopePrefix = "audiobook-organizer/"
 //     the exporter adds no suffix to a gauge; they use a bracket unit
 //     ("{book}"), never "1", which would append "_ratio";
 //   - attribute keys come from attr.go;
-//   - the aidispatch family ("ai_dispatch.") and the AI call family ("ai.")
-//     are the unprefixed legacy exceptions.
+//   - books' scan-phase parse counter ("ai.parse_results") is the one
+//     unprefixed legacy exception left: HEAD's other "ai." and "ai_dispatch."
+//     families became core's router families (<namespace>_ai_*) at the F7-09
+//     flip, and TestNoHEADAIFamilies keeps them gone.
 func Meter(name string) metric.Meter {
 	return meterFrom(otel.GetMeterProvider(), name)
 }

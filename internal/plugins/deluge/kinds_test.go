@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"slices"
 	"sort"
@@ -483,18 +484,19 @@ func (c *fakeCache) refreshCount() int {
 func setGlobals(t *testing.T, root, label string, moveEnabled bool, protected []string) {
 	t.Helper()
 	orig := config.Snapshot()
+	origRoot, origProtected := libroot.Dir(), libroot.ProtectedPathList()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.DelugeDiscoveryLabel = label
 		c.DelugeMoveEnabled = moveEnabled
-		c.ProtectedPaths = protected
+		libroot.SetProtectedPathsForTest(t, protected...)
 	})
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.RootDir = orig.RootDir
+			libroot.SetDirForTest(origRoot)
 			c.DelugeDiscoveryLabel = orig.DelugeDiscoveryLabel
 			c.DelugeMoveEnabled = orig.DelugeMoveEnabled
-			c.ProtectedPaths = orig.ProtectedPaths
+			libroot.SetProtectedPathListForTest(origProtected)
 		})
 	})
 }
@@ -523,7 +525,7 @@ func newSharedDeps(t *testing.T) (sharedProbeEnv, string) {
 	t.Helper()
 	fx := newLinkFixture(t) // sets the globals; poisoned below
 	cfg := &config.Config{
-		RootDir: fx.root, DelugeDiscoveryLabel: linkTestLabel, DelugeMoveEnabled: true,
+		DelugeDiscoveryLabel: linkTestLabel, DelugeMoveEnabled: true,
 	}
 	poisonGlobals(t)
 
@@ -563,6 +565,9 @@ func newSharedDeps(t *testing.T) (sharedProbeEnv, string) {
 		Client:    client,
 		Cache:     cache,
 		Config:    cfg,
+		// The fixture's root, handed to the kinds: the global one is poisoned
+		// above, so a kind that read it instead (rule R10) would miss the row.
+		RootDir: func() string { return fx.root },
 	}
 	return sharedProbeEnv{deps: deps, writer: w, client: client, store: m}, book.ID
 }
@@ -702,7 +707,7 @@ func TestDelugeKinds_WritesThroughShell(t *testing.T) {
 			require.NoError(t, err)
 			if pr.viaClient {
 				require.Empty(t, e.writer.writers(), "path-update writes through Deluge: no store writer is built")
-				require.Equal(t, []string{linkTorrentID(7) + " -> " + e.deps.Config.RootDir + "/Long Halloween"}, e.client.moveList(),
+				require.Equal(t, []string{linkTorrentID(7) + " -> " + e.deps.RootDir() + "/Long Halloween"}, e.client.moveList(),
 					"the move reached the client")
 			} else {
 				ws := e.writer.writers()

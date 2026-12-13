@@ -13,8 +13,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// wireMediaRoutes registers iTunes, AI, diagnostics, tools, AI-backend, and
-// plugins routes on the protected group. Handler instantiation stays in
+// wireMediaRoutes registers iTunes, AI, diagnostics, tools and AI-backend
+// routes on the protected group. Handler instantiation stays in
 // wireHandlers.
 func (s *Server) wireMediaRoutes(
 	protected *gin.RouterGroup,
@@ -24,7 +24,6 @@ func (s *Server) wireMediaRoutes(
 	tracesH *handlers.DiagnosticsTracesHandler,
 	toolsH *toolshandler.Handler,
 	aiBackendsH *aibackendshandler.Handler,
-	pluginsH *handlers.PluginsHandler,
 ) {
 	// iTunes (9 migrated routes; survivors stay in server_lifecycle.go). The
 	// write-back routes (write-back, write-back-all, write-back/preview) went
@@ -82,15 +81,4 @@ func (s *Server) wireMediaRoutes(
 	// Capability routing (PR 2): read-only registry + ai_endpoints status.
 	protected.GET("/ai/capabilities", s.perm(auth.PermSettingsManage), aiBackendsH.Capabilities)
 	protected.GET("/ai/endpoints/status", s.perm(auth.PermSettingsManage), aiBackendsH.EndpointsStatus)
-
-	// Plugins
-	plugins := protected.Group("/plugins")
-	{
-		plugins.GET("", s.perm(auth.PermSettingsManage), pluginsH.ListPlugins)
-		plugins.GET("/:id", s.perm(auth.PermSettingsManage), pluginsH.GetPlugin)
-		plugins.POST("/:id/enable", s.perm(auth.PermSettingsManage), pluginsH.EnablePlugin)
-		plugins.POST("/:id/disable", s.perm(auth.PermSettingsManage), pluginsH.DisablePlugin)
-		plugins.GET("/:id/health", s.perm(auth.PermSettingsManage), pluginsH.PluginHealth)
-		s.credRoute(plugins, http.MethodPut, "/:id/settings", s.perm(auth.PermSettingsManage), pluginsH.UpdatePluginSettings)
-	}
 }

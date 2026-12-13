@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"sync"
@@ -82,7 +83,7 @@ func TestSaveBookToDatabase_RescanDoesNotRevertConcurrentWrite(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(prevConfig) })
 
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = rootDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rootDir) })
 
 	filePath := filepath.Join(rootDir, "raced-book.m4b")
 	if err := os.WriteFile(filePath, []byte("raced book content"), 0o644); err != nil {
@@ -181,7 +182,7 @@ func seedHashDupRace(t *testing.T, onRead func(base *database.PebbleStore, bookI
 	t.Cleanup(func() { config.ReplaceForTest(prevConfig) })
 
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = rootDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rootDir) })
 
 	firstPath := filepath.Join(rootDir, "first-copy.m4b")
 	secondPath := filepath.Join(rootDir, "second-copy.m4b")

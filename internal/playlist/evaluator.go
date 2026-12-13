@@ -39,6 +39,7 @@ import (
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/search/query"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
@@ -163,11 +164,6 @@ func (v *ViewerStates) lookup(bookID string) (*database.UserBookState, error) {
 	return v.reader.GetUserBookState(v.userID, bookID)
 }
 
-// evalWindowOverride, when positive, replaces the initial result window of an
-// uncapped search. Tests set it tiny to prove the follow-up pass returns every
-// hit; production leaves it zero, so the window is the index's document count.
-var evalWindowOverride int
-
 // EvaluateSmartPlaylist parses the playlist query, runs it against
 // the Bleve index, applies any per-user post-filters, sorts, caps
 // to Limit, and returns the ordered list of matching book IDs.
@@ -185,7 +181,7 @@ var evalWindowOverride int
 func EvaluateSmartPlaylist(
 	ctx context.Context,
 	store playlistEvalStore,
-	idx *search.BleveIndex,
+	idx *searchindex.Searcher,
 	query string,
 	sortJSON string,
 	limit int,
@@ -200,7 +196,7 @@ func EvaluateSmartPlaylist(
 func EvaluateSmartPlaylistFor(
 	ctx context.Context,
 	store playlistEvalStore,
-	idx *search.BleveIndex,
+	idx *searchindex.Searcher,
 	query string,
 	sortJSON string,
 	limit int,
@@ -212,7 +208,7 @@ func EvaluateSmartPlaylistFor(
 func evaluate(
 	ctx context.Context,
 	store playlistEvalStore,
-	idx *search.BleveIndex,
+	idx *searchindex.Searcher,
 	query string,
 	sortJSON string,
 	limit int,
@@ -249,7 +245,7 @@ func evaluate(
 	}
 	// A rebuilding index (created empty, not yet drained) would yield a
 	// partial membership that callers persist and push; refuse instead.
-	if idx == nil || idx.Rebuilding() {
+	if !idx.Searchable() {
 		return nil, ErrSearchIndexUnavailable
 	}
 	if ast == nil {
@@ -307,7 +303,7 @@ func evaluate(
 	var ids []string
 	switch {
 	case len(perUserFilters) == 0:
-		ids, err = searchAllIDs(ctx, idx, bleveQ, 0)
+		ids, err = searchAllIDs(ctx, idx, bleveQ)
 	case userID == "":
 		// NO VIEWER, NO STATE, NO MATCH. With no user there is no state row to
 		// read, and a nil state is evaluated as the zero value, which satisfies
@@ -347,61 +343,20 @@ func evaluate(
 }
 
 // searchAllIDs returns the id of EVERY document matching q, with no result window
-// to truncate it and no highlighting (the hits are used for their ids alone; the
-// highlighted form loaded each hit's stored document for nothing).
-//
-// The first pass asks for `window` hits, or the index's document count when
-// window is 0, which no query can exceed. The search reports the total it matched,
-// so if documents were indexed between the count and the search (total above the
-// hits returned) it asks again for the full total: a short answer is never
-// returned as if it were complete. Order is the index's (score, then id); every
-// caller sorts afterwards, so only the set matters.
-func searchAllIDs(ctx context.Context, idx *search.BleveIndex, q query.Query, window int) ([]string, error) {
-	if window <= 0 {
-		window = evalWindowOverride
-	}
-	if window <= 0 {
-		n, err := idx.DocCount()
-		if err != nil {
-			return nil, fmt.Errorf("bleve doc count: %w", err)
+// to truncate it (Searcher.AllIDs walks past the engine's window). Every caller
+// sorts afterwards, so only the set matters. An index that cannot answer is
+// ErrSearchIndexUnavailable; a query that expands past the engine's term cap
+// keeps index.ErrTooBroad (searchindex.Dispose) under it.
+func searchAllIDs(ctx context.Context, idx *searchindex.Searcher, q query.Query) ([]string, error) {
+	ids, err := idx.AllIDs(ctx, q)
+	if err != nil {
+		if searchindex.Dispose(err) == searchindex.Fallback {
+			return nil, fmt.Errorf("search index: %w: %w", ErrSearchIndexUnavailable, err)
 		}
-		window = int(n)
+		return nil, fmt.Errorf("search index: %w", err)
 	}
-	if window < 1 {
-		window = 1 // a size of 0 means "the default page" to the search layer
-	}
-	return collectAllHits(window, func(size int) ([]search.SearchResult, uint64, error) {
-		return idx.SearchNativeIDsContext(ctx, q, 0, size)
-	})
+	return ids, nil
 }
-
-// collectAllHits runs fetch with a window of size and, if the search reports more
-// matches than it returned (documents were indexed between the count and the
-// search), again with the reported total. The second pass ends the loop unless the
-// index grew again in between; a bounded number of passes keeps an index that is
-// indexed faster than it is searched from holding the caller (and a shared
-// evaluation slot) forever. Running out of passes is an error, never a short list.
-func collectAllHits(window int, fetch func(size int) ([]search.SearchResult, uint64, error)) ([]string, error) {
-	for range searchAllIDsMaxPasses {
-		hits, total, err := fetch(window)
-		if err != nil {
-			return nil, fmt.Errorf("bleve search: %w", err)
-		}
-		if uint64(len(hits)) >= total {
-			ids := make([]string, len(hits))
-			for i, h := range hits {
-				ids[i] = h.BookID
-			}
-			return ids, nil
-		}
-		window = int(total)
-	}
-	return nil, fmt.Errorf("bleve search: the index kept growing during %d passes: %w", searchAllIDsMaxPasses, ErrSearchIndexUnavailable)
-}
-
-// searchAllIDsMaxPasses bounds searchAllIDs's re-query when documents are indexed
-// between its count and its search. One re-query is the normal worst case.
-const searchAllIDsMaxPasses = 4
 
 // matchViewerStates answers a query with per-user filters for one viewer: the
 // books that satisfy the indexed part AND every per-user filter, judged against
@@ -427,7 +382,7 @@ const searchAllIDsMaxPasses = 4
 // read per candidate; a read error fails the evaluation (see judgeByPointReads).
 func matchViewerStates(
 	ctx context.Context,
-	idx *search.BleveIndex,
+	idx *searchindex.Searcher,
 	bleveQ query.Query,
 	filters []search.PerUserFilter,
 	viewer *ViewerStates,
@@ -447,11 +402,10 @@ func matchViewerStates(
 		if _, all := bleveQ.(*query.MatchAllQuery); !all {
 			q = bleve.NewConjunctionQuery(bleveQ, q)
 		}
-		// The window is the candidate count: no hit can exceed it.
-		return searchAllIDs(ctx, idx, q, len(candidates))
+		return searchAllIDs(ctx, idx, q)
 	}
 
-	ids, err := searchAllIDs(ctx, idx, bleveQ, 0)
+	ids, err := searchAllIDs(ctx, idx, bleveQ)
 	if err != nil {
 		return nil, err
 	}
@@ -474,11 +428,11 @@ func matchViewerStates(
 // index is read by id (a point read each, spread over workers) and the ones that
 // have a row are kept: the same answer, library-scale cost, and never taken by the
 // Pebble store. A read error fails the evaluation, as in judgeByPointReads.
-func viewerRows(ctx context.Context, idx *search.BleveIndex, viewer *ViewerStates, workers int) (map[string]*database.UserBookState, error) {
+func viewerRows(ctx context.Context, idx *searchindex.Searcher, viewer *ViewerStates, workers int) (map[string]*database.UserBookState, error) {
 	if viewer.rows != nil {
 		return viewer.rows, nil
 	}
-	ids, err := searchAllIDs(ctx, idx, bleve.NewMatchAllQuery(), 0)
+	ids, err := searchAllIDs(ctx, idx, bleve.NewMatchAllQuery())
 	if err != nil {
 		return nil, err
 	}

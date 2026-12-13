@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/covertext"
@@ -27,7 +29,7 @@ func setupCoverTextServer(t *testing.T) (*Server, database.Store) {
 
 	origCfg := config.Snapshot()
 	cowV1 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 
 	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "pebble"))
 	if err != nil {

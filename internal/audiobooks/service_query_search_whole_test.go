@@ -7,13 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
@@ -52,9 +52,7 @@ var wholeSendStatuses = map[string]string{
 // count the calls the search makes.
 func wholeSendServiceOver(t *testing.T, wrap func(database.Store) database.Store) *AudiobookService {
 	t.Helper()
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = idx.Close() })
+	idx := searchindextest.NewIndex(t)
 	docs := []search.BookDocument{
 		{BookID: "b1", Title: "Hush", Author: "kyle", Tags: []string{"noir", "gotham", "dark-knight"}},
 		{BookID: "b2", Title: "Year One", Author: "kyle", Tags: []string{"noir", "batman"}},

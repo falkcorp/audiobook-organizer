@@ -1,11 +1,13 @@
 // file: internal/search/multiword_repro_test.go
 // guid: 6f2b9d41-8c05-4e37-a1d9-3b7e0c5a824f
 
-package search
+package search_test
 
 import (
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
 
 // Reported 2026-08-11: "when there are spaces in the word search doesn't find
@@ -18,7 +20,7 @@ import (
 func TestMultiWordFreeTextFindsTheBook(t *testing.T) {
 	idx := openTestIndex(t)
 
-	docs := []BookDocument{
+	docs := []search.BookDocument{
 		{BookID: "ascend", Title: "Ascend Online", Author: "Luke Chmilenko"},
 		{BookID: "other", Title: "Completely Different", Author: "Nobody"},
 		{BookID: "shards", Title: "Shards of Oblivion", Author: "Some Author"},
@@ -50,11 +52,11 @@ func TestMultiWordFreeTextFindsTheBook(t *testing.T) {
 		{"trailing space", "shards of oblivion ", "shards"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ast, err := ParseQuery(tc.query)
+			ast, err := search.ParseQuery(tc.query)
 			if err != nil {
 				t.Fatalf("parse %q: %v", tc.query, err)
 			}
-			bq, _, err := TranslateAt(ast, time.Now())
+			bq, _, err := search.TranslateAt(ast, time.Now())
 			if err != nil {
 				t.Fatalf("translate %q: %v", tc.query, err)
 			}

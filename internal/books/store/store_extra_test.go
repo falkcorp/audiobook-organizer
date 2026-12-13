@@ -352,28 +352,6 @@ func exerciseStoreCommon(t *testing.T, store Store) {
 		t.Fatalf("SearchBooks failed: %v", err)
 	}
 
-	importPath, err := store.CreateImportPath("/tmp/coverage", "Coverage Import")
-	if err != nil {
-		t.Fatalf("CreateImportPath failed: %v", err)
-	}
-	if _, err := store.GetImportPathByID(importPath.ID); err != nil {
-		t.Fatalf("GetImportPathByID failed: %v", err)
-	}
-	if _, err := store.GetImportPathByPath(importPath.Path); err != nil {
-		t.Fatalf("GetImportPathByPath failed: %v", err)
-	}
-	importPath.Enabled = false
-	importPath.BookCount = 2
-	if err := store.UpdateImportPath(importPath.ID, importPath); err != nil {
-		t.Fatalf("UpdateImportPath failed: %v", err)
-	}
-	if _, err := store.GetAllImportPaths(); err != nil {
-		t.Fatalf("GetAllImportPaths failed: %v", err)
-	}
-	if err := store.DeleteImportPath(importPath.ID); err != nil {
-		t.Fatalf("DeleteImportPath failed: %v", err)
-	}
-
 	folderPath := "/tmp/coverage"
 	op, err := store.CreateOperation("op-coverage", "scan", &folderPath)
 	if err != nil {

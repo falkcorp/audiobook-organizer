@@ -60,6 +60,7 @@ import (
 
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
@@ -1650,6 +1651,13 @@ func respondSearchLimit(c *gin.Context, err error) bool {
 	// it for every caller; parseListRequest already did for this one).
 	if search.IsQueryTermError(err) {
 		httputil.RespondWithBadRequest(c, "invalid search: "+search.QueryTermReason(err))
+		return true
+	}
+	// A search the full-text index refused as too broad (a short prefix or a
+	// leading wildcard over a large field): the person narrows it; it is never
+	// a 5xx or a fallback that would run the same scan (searchindex.Dispose).
+	if searchindex.Dispose(err) == searchindex.Narrow {
+		httputil.RespondWithBadRequest(c, searchindex.NarrowMessage)
 		return true
 	}
 	if slow, ok := errors.AsType[*querygrammar.TooSlowError](err); ok {

@@ -6,7 +6,7 @@ package maintenance
 import (
 	"context"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 )
@@ -133,7 +133,7 @@ func (w spyT6G4Writer) SetFileProvExportCursor(a0 uint64) error {
 	return w.inner.SetFileProvExportCursor(a0)
 }
 
-func (w spyT6G4Writer) SubmitAuthorDedupJob(a0 context.Context, a1 string, a2 []ai.AuthorDiscoveryInput) (string, error) {
+func (w spyT6G4Writer) SubmitAuthorDedupJob(a0 context.Context, a1 string, a2 []aitypes.AuthorDiscoveryInput) (string, error) {
 	w.rec.add("SubmitAuthorDedupJob")
 	return w.inner.SubmitAuthorDedupJob(a0, a1, a2)
 }

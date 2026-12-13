@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -360,10 +361,10 @@ func otherSweepEntries(ctx context.Context) []retentionEntry {
 				res0, err := kv.EnsureOpChangeByBookIndex(ctx, nil)
 				require.NoError(t, err)
 				require.True(t, res0.Trusted, "ledger index not trusted: %+v", res0)
-				prev := config.Get().RootDir
-				t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+				prev := libroot.Dir()
+				t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 				cowV1 := t.TempDir()
-				config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+				config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 				res, err := audiobooks.NewAudiobookService(kv).PurgeSoftDeletedUnattended(ctx, false, nil)
 				if err != nil {
 					return 0, err

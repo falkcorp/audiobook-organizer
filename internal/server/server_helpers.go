@@ -10,8 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"context"
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -40,7 +41,7 @@ func (s *Server) warmLibrarySizes() {
 	if s.Ops() == nil {
 		return
 	}
-	folders, err := s.Ops().GetAllImportPaths()
+	folders, err := roots.Installed().List(context.Background())
 	if err != nil {
 		slog.Info("library size warm-up skipped", "err", err)
 		return
@@ -58,7 +59,7 @@ func (s *Server) warmLibrarySizes() {
 	)
 }
 
-func calculateLibrarySizes(rootDir string, importFolders []database.ImportPath) (librarySize, importSize int64) {
+func calculateLibrarySizes(rootDir string, importFolders []roots.ImportRoot) (librarySize, importSize int64) {
 	cacheLock.RLock()
 	if time.Since(cachedSizeComputedAt) < librarySizeCacheTTL {
 		librarySize = cachedLibrarySize

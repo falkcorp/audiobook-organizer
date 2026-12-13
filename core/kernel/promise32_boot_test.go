@@ -556,7 +556,7 @@ func TestPromise32_EveryResumePolicyIsEndedAcrossARestore(t *testing.T) {
 func TestPromise32_EveryKindIsEndedAcrossARestore(t *testing.T) {
 	backends := &startRecorder{}
 	h, c := identityHost(t)
-	c.TasksBoot, c.Interim = true, InterimBackends{Holds: backends, Poll: backends}
+	c.TasksBoot, c.lateOwners = true, lateOwnerBodies{Holds: backends, Poll: backends}
 	first := h.mustBoot(c)
 	var kinds []tasks.Kind
 	for _, d := range first.tasks.defs {

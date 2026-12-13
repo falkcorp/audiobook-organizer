@@ -190,6 +190,11 @@ type KindDeps struct {
 	Cache protectedCache
 	// Config is the live configuration (HEAD read config.AppConfig).
 	Config *config.Config
+	// RootDir is the library root, read when a run starts (HEAD read
+	// Config.RootDir, which left config.Config with the class-i fields): the
+	// destination centralize copies into and the root link-backfill indexes.
+	// A native run reads it here, never the process-global libroot (rule R10).
+	RootDir func() string
 	// RelocationConsumer says the owner declares the relocation consumer
 	// (RelocationConsumer, listed in the manifest's OutboxConsumers) for this
 	// boot. Only then does path-update carry Permissions.SystemStart: the flag
@@ -313,6 +318,9 @@ func (p *Plugin) centralizeNative(d KindDeps, sched func(tasks.Kind) *tasks.Sche
 			if err := errNeed(centralizeKind, "Config", d.Config != nil); err != nil {
 				return centralizeResult{}, err
 			}
+			if err := errNeed(centralizeKind, "RootDir", d.RootDir != nil); err != nil {
+				return centralizeResult{}, err
+			}
 			w, err := writerFor(centralizeKind, d, rc)
 			if err != nil {
 				return centralizeResult{}, err
@@ -320,6 +328,7 @@ func (p *Plugin) centralizeNative(d KindDeps, sched func(tasks.Kind) *tasks.Sche
 			env := centralizeEnv{
 				kindEnv: nativeEnv(rc),
 				Cfg:     d.Config,
+				Root:    d.RootDir(),
 				Store:   d.Store,
 				Writer:  w,
 				// HEAD handed ImportToLibraryWith a possibly nil *Client, which it
@@ -457,11 +466,14 @@ func (p *Plugin) linkBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 			if err := errNeed(linkBackfillKind, "Config", d.Config != nil); err != nil {
 				return linkBackfillResult{}, err
 			}
+			if err := errNeed(linkBackfillKind, "RootDir", d.RootDir != nil); err != nil {
+				return linkBackfillResult{}, err
+			}
 			env := linkBackfillEnv{
 				kindEnv:      nativeEnv(rc),
 				Store:        d.Store,
 				DefaultLabel: d.Config.DelugeDiscoveryLabel,
-				Root:         d.Config.RootDir,
+				Root:         d.RootDir(),
 				Hash:         d.LinkHash,
 				Now:          d.LinkNow,
 				RoundFiles:   d.LinkRoundFiles,

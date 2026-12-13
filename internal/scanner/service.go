@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -20,12 +21,11 @@ import (
 
 // scanServiceStore is the narrow slice of scannerStore this service uses.
 // scanServiceStore is what this package actually calls, measured by emptying the
-// interface and reading the compiler's enumeration: 5 methods. It was a
-// pure pass-through of database.* embeds — 93 methods, none of them declared
-// here and almost none of them used.
+// interface and reading the compiler's enumeration. It was a pure
+// pass-through of database.* embeds — 93 methods, none of them declared here
+// and almost none of them used. The import paths are books' import roots
+// (roots.Installed(), ruling R19), not the store's.
 type scanServiceStore interface {
-	GetAllImportPaths() ([]database.ImportPath, error)
-	UpdateImportPath(id int, importPath *database.ImportPath) error
 	// The Context variants, not the plain ones: both walk a whole table in the
 	// scan's startup, and a stand-down cancel must be seen during the walk.
 	GetScanCacheMapContext(ctx context.Context) (map[string]database.ScanCacheEntry, error)
@@ -374,7 +374,7 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		}()
 	}
 	deferrals.ensureFetched(ctx, log, func() []string {
-		return unfinishedGuardRoots(ss.db, log)
+		return unfinishedGuardRoots(log)
 	})
 
 	// Scan each folder, in sorted order: the resume cursor is a folder path
@@ -505,7 +505,7 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 		//
 		// The log line below states the exclusion out loud so this is a
 		// visible behaviour, not a silent one.
-		rootDir := ss.config().RootDir
+		rootDir := libroot.Dir()
 		if (forceUpdate || includeRootDir) && rootDir != "" {
 			foldersToScan = append(foldersToScan, rootDir)
 			if forceUpdate {
@@ -517,7 +517,7 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 		}
 
 		// Add all import paths
-		folders, err := ss.db.GetAllImportPaths()
+		folders, err := roots.Installed().List(context.Background())
 		if err != nil {
 			return nil, fmt.Errorf("failed to get import paths: %w", err)
 		}
@@ -718,15 +718,16 @@ func (ss *ScanService) updateImportPathBookCount(folderPath string, _ int, log l
 		log.Warn("Failed to count books for folder %s: %v", folderPath, err)
 		return
 	}
-	folders, _ := ss.db.GetAllImportPaths()
-	for _, folder := range folders {
-		if folder.Path == folderPath {
-			folder.BookCount = total
-			if err := ss.db.UpdateImportPath(folder.ID, &folder); err != nil {
-				log.Warn("Failed to update book count for folder %s: %v", folderPath, err)
-			}
-			break
-		}
+	// The count and the scan time land in the root's rootscan row, a
+	// field-level write (RecordScan) under the root's lock: HEAD's
+	// read-modify-write of the whole import_path row could lose a concurrent
+	// enable toggle.
+	ir, err := roots.Installed().ByPath(context.Background(), folderPath)
+	if err != nil {
+		return
+	}
+	if err := roots.Installed().RecordScan(context.Background(), ir.ID, total, time.Now()); err != nil {
+		log.Warn("Failed to update book count for folder %s: %v", folderPath, err)
 	}
 }
 

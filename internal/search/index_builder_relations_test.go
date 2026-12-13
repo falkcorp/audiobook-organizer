@@ -12,11 +12,11 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
-// TestBookToDocWithRelations_MatchesBookToDoc: the batch path must
-// produce a document field-for-field identical to the per-book path for
-// the same rows — with authors, series and tags present, and with each
-// of them absent.
-func TestBookToDocWithRelations_MatchesBookToDoc(t *testing.T) {
+// TestBookToDocWithRelations_ResolvesEachRelation: the batch path fills a
+// document's author, series and tags from the rows, with each of them present
+// and absent. (HEAD held it to its per-book BookToDoc, which R20 deleted with
+// its only caller, the server's index worker.)
+func TestBookToDocWithRelations_ResolvesEachRelation(t *testing.T) {
 	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "db"))
 	if err != nil {
 		t.Fatalf("pebble: %v", err)
@@ -47,11 +47,16 @@ func TestBookToDocWithRelations_MatchesBookToDoc(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadBookRelations: %v", err)
 	}
+	want := map[string][3]any{
+		"r1": {"Relations Author", "Relations Series", []string{"fantasy"}},
+		"r2": {"Relations Author", "", []string(nil)},
+		"r3": {"", "", []string{"untagged-author"}},
+	}
 	for i := range books {
-		want := BookToDoc(store, &books[i])
-		got := BookToDocWithRelations(&books[i], rel)
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: batch doc %+v\n  want per-book doc %+v", books[i].ID, got, want)
+		got := BookToDocWithRelations(&books[i], rel, 0)
+		w := want[books[i].ID]
+		if got.Author != w[0] || got.Series != w[1] || !reflect.DeepEqual(got.Tags, w[2]) {
+			t.Errorf("%s: author/series/tags = %q/%q/%v, want %v", books[i].ID, got.Author, got.Series, got.Tags, w)
 		}
 	}
 	if rel.Authors[author.ID] == nil || rel.Series[series.ID] == nil || len(rel.Tags["r1"]) != 1 {
@@ -85,7 +90,7 @@ func TestLoadBookRelations_PartialFailureIsReturnedNotSwallowed(t *testing.T) {
 	if rel == nil {
 		t.Fatal("relations must be non-nil on partial failure")
 	}
-	doc := BookToDocWithRelations(&books[0], rel)
+	doc := BookToDocWithRelations(&books[0], rel, 0)
 	if doc.Author != "" || doc.Series != "Still Resolved" || len(doc.Tags) != 0 {
 		t.Fatalf("partial doc = %+v", doc)
 	}

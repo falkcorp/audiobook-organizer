@@ -6,6 +6,7 @@ package deluge
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,9 +24,12 @@ func TestImportToLibrary_StaticProtectedSourceRefused(t *testing.T) {
 	writeFile(t, src)
 	root := t.TempDir()
 
+	libroot.SetForTest(t, root)
+	libroot.SetForTest(t, root)
+	libroot.SetProtectedPathsForTest(t, []string{itunes}...)
 	cases := map[string]*config.Config{
-		"config.ProtectedPaths": {RootDir: root, ProtectedPaths: []string{itunes}},
-		"iTunes library":        {RootDir: root, ITunes: config.ITunesConfig{LibraryReadPath: filepath.Join(itunes, "iTunes Library.xml")}},
+		"config.ProtectedPaths": {},
+		"iTunes library":        {ITunes: config.ITunesConfig{LibraryReadPath: filepath.Join(itunes, "iTunes Library.xml")}},
 	}
 	for name, cfg := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -50,7 +54,8 @@ func TestImportToLibrary_CacheStaticPathRefused(t *testing.T) {
 	src := filepath.Join(keep, "book.m4b")
 	writeFile(t, src)
 	cache := NewProtectedPathCache(nil, []string{keep})
-	_, err := ImportToLibrary(&config.Config{RootDir: t.TempDir()}, nil, &fakeDelugStore{}, &database.BookFile{ID: "x", FilePath: src}, cache)
+	libroot.SetForTest(t, t.TempDir())
+	_, err := ImportToLibrary(&config.Config{}, nil, &fakeDelugStore{}, &database.BookFile{ID: "x", FilePath: src}, cache)
 	if !errors.Is(err, tagger.ErrProtectedPathWrite) {
 		t.Fatalf("err = %v, want ErrProtectedPathWrite", err)
 	}
@@ -64,7 +69,8 @@ func TestImportToLibrary_RowAtSourceIsAnotherRow_Refused(t *testing.T) {
 	src := filepath.Join(seeding, "book.m4b")
 	writeFile(t, src)
 	store := &fakeDelugStore{owners: map[string]*database.BookFile{src: {ID: "other", BookID: "b2", FilePath: src}}}
-	_, err := ImportToLibrary(&config.Config{RootDir: t.TempDir()}, nil, store, &database.BookFile{ID: "mine", BookID: "b1", FilePath: src}, dirProtected{dir: seeding})
+	libroot.SetForTest(t, t.TempDir())
+	_, err := ImportToLibrary(&config.Config{}, nil, store, &database.BookFile{ID: "mine", BookID: "b1", FilePath: src}, dirProtected{dir: seeding})
 	if err == nil || store.updated != nil {
 		t.Fatalf("err=%v updated=%+v, want a refusal and no row update", err, store.updated)
 	}
@@ -76,7 +82,8 @@ func TestImportToLibraryWith_ExpectedRowMismatch_Refused(t *testing.T) {
 	src := filepath.Join(seeding, "book.m4b")
 	writeFile(t, src)
 	store := &fakeDelugStore{}
-	_, err := ImportToLibraryWith(&config.Config{RootDir: t.TempDir()}, nil, store, &database.BookFile{ID: "mine", FilePath: src},
+	libroot.SetForTest(t, t.TempDir())
+	_, err := ImportToLibraryWith(&config.Config{}, nil, store, &database.BookFile{ID: "mine", FilePath: src},
 		ImportOptions{Protected: dirProtected{dir: seeding}, ExpectedBookFileID: "caller"})
 	if err == nil || store.updated != nil {
 		t.Fatalf("err=%v updated=%+v, want a refusal and no row update", err, store.updated)
@@ -91,7 +98,8 @@ func TestLibraryImporterAdapter_CallerRowMismatch_Refused(t *testing.T) {
 	writeFile(t, src)
 	root := t.TempDir()
 	store := &fakeDelugStore{owners: map[string]*database.BookFile{src: {ID: "indexed", FilePath: src}}}
-	a := NewLibraryImporterAdapter(store, nil, &config.Config{RootDir: root}, dirProtected{dir: seeding})
+	libroot.SetForTest(t, root)
+	a := NewLibraryImporterAdapter(store, nil, &config.Config{}, dirProtected{dir: seeding})
 	if _, err := a.ImportPath(context.Background(), src, "caller-row"); err == nil {
 		t.Fatal("want a refusal: the row at the path is not the caller's")
 	}

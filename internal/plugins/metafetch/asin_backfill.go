@@ -24,13 +24,11 @@ package metafetch
 // asinBackfillDefaultWorkers concurrent books, and writes an ASIN only when
 // exactly one Audible product passes the gate.
 //
-// Rate: every request goes through providerhttp.Client("audible"), the same
-// per-provider token bucket candidate-fetch uses, so the op's workers queue on
-// that bucket and can never push Audible past its configured rate. The client
-// is rebuilt per book (providerhttp caches it, so this is a map lookup): a
-// client held across a provider-limit change would keep the OLD limiter while
-// candidate-fetch moved to the new one, and the two would no longer share one
-// bucket.
+// Rate: every request goes through the Audible instance's gate (core
+// providerhttp), the same token bucket candidate-fetch uses, so the op's
+// workers queue on that bucket and can never push Audible past its configured
+// rate. The instance is leased per request, so an edited instance's limits take
+// effect at once for both.
 //
 // Writes: Book.ASIN and Book.ISBN13 only, each only when empty and not
 // user-locked (ISBN-13 only when the book has no ISBN-10 either), through

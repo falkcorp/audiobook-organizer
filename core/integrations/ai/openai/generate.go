@@ -59,6 +59,12 @@ func chatParams(model string, req ai.TextRequest) (oai.ChatCompletionNewParams, 
 	if len(req.Stop) > 0 {
 		p.Stop = oai.ChatCompletionNewParamsStopUnion{OfStringArray: req.Stop}
 	}
+	if req.PromptCacheKey != "" {
+		p.PromptCacheKey = param.NewOpt(req.PromptCacheKey)
+	}
+	if req.User != "" {
+		p.User = param.NewOpt(req.User)
+	}
 	switch req.Output.Kind {
 	case ai.OutputJSONObject:
 		f := shared.NewResponseFormatJSONObjectParam()

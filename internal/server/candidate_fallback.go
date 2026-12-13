@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"slices"
 	"strings"
@@ -29,8 +30,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/dailyquota"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/mediacore/integrations"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 )
 
 // googleBooksFallbackOn reports whether the Google Books fallback step is on
@@ -38,10 +40,19 @@ import (
 func googleBooksFallbackOn() bool { return config.AppConfig.GoogleBooksFallbackDailyLimit >= 0 }
 
 // googleBackgroundRemaining is how many background Google Books lookups
-// today's shared budget has left -- what the scheduled candidate fetch (a
-// background op) may still spend.
-func googleBackgroundRemaining() int {
-	return metadata.GoogleBooksBudget().Remaining(dailyquota.Background)
+// today's quota has left (the instance's gate, core providerhttp
+// QuotaRemaining) -- what the scheduled candidate fetch (a background op) may
+// still spend. A count that cannot be read is 0, as the gate would refuse
+// every lookup; an instance with no daily quota is unbounded.
+func googleBackgroundRemaining(ctx context.Context) int {
+	left, limited, err := metadata.Installed().QuotaRemaining(ctx, metadata.SourceIDGoogleBooks, false)
+	switch {
+	case err != nil:
+		return 0
+	case !limited:
+		return math.MaxInt32
+	}
+	return left
 }
 
 // googleRequestsPerBook is the most Google Books requests one fallback lookup
@@ -227,8 +238,7 @@ func fallbackDeferrable(err error) bool {
 	case err == nil:
 		return false
 	case metadata.IsDailyBudgetRefusal(err),
-		errors.Is(err, metadata.ErrProviderThrottled),
-		errors.Is(err, metadata.ErrCircuitOpen),
+		metadata.IsHeld(err),
 		errors.Is(err, context.Canceled),
 		errors.Is(err, context.DeadlineExceeded):
 		return true
@@ -237,8 +247,8 @@ func fallbackDeferrable(err error) bool {
 		if se.Status == 429 || se.Status >= 500 {
 			return true
 		}
-		reason, _, _ := metadata.ClassifyProviderError(se)
-		return reason == metadata.ThrottleDailyQuota || reason == metadata.ThrottleRateLimit
+		c := metadata.StatusClass(se)
+		return c == integrations.ClassQuota || c == integrations.ClassRateLimited
 	}
 	var ne net.Error
 	return errors.As(err, &ne)
@@ -356,15 +366,20 @@ func (s *Server) runCandidateFallback(ctx context.Context, mfs *metafetch.Servic
 				steps = append(steps, step)
 				return finish(deferredResult(in.bookInfo, step))
 			}
-			if hold, held := metadata.DefaultThrottleRegistry().Get(fb.id); held {
-				return defer1(fmt.Sprintf("held by a %s throttle until %s", hold.Reason, hold.Until.UTC().Format(time.RFC3339)))
+			if hold, held := metadata.Installed().Hold(fb.id); held {
+				return defer1(fmt.Sprintf("held by a %s hold until %s", hold.Reason, hold.Until.UTC().Format(time.RFC3339)))
 			}
-			// The run's tier (dailyquota.PriorityOf): a single-book "Search
+			// The run's tier (providerhttp.GateFlags): a single-book "Search
 			// again" is interactive, everything else background.
-			tier := dailyquota.PriorityOf(ctx)
-			if b := metadata.GoogleBooksBudget(); b.Remaining(tier) <= 0 {
-				return defer1(fmt.Sprintf("daily budget's %s share spent (%d used today, cap %d); left for the next quota day",
-					tier, b.Used(), b.Limit(tier)))
+			interactive, _, _ := cphttp.GateFlags(ctx)
+			tier := "background"
+			if interactive {
+				tier = "interactive"
+			}
+			if left, limited, qerr := metadata.Installed().QuotaRemaining(ctx, fb.id, interactive); qerr != nil {
+				return defer1(fmt.Sprintf("daily quota could not be read (%v); left for a later run", qerr))
+			} else if limited && left <= 0 {
+				return defer1(fmt.Sprintf("daily quota's %s share spent; left for the next quota day", tier))
 			}
 		}
 		// The row merged into is the one this book was served or fetched --

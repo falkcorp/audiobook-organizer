@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/stretchr/testify/require"
@@ -82,10 +82,10 @@ func TestPlausibleAIYear_Bounds(t *testing.T) {
 // yearByFileParser answers each filename with the year mapped to it.
 type yearByFileParser map[string]int
 
-func (p yearByFileParser) ParseBatch(_ context.Context, filenames []string) ([]*ai.ParsedMetadata, error) {
-	out := make([]*ai.ParsedMetadata, len(filenames))
+func (p yearByFileParser) ParseBatch(_ context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
+	out := make([]*aitypes.ParsedMetadata, len(filenames))
 	for i, f := range filenames {
-		out[i] = &ai.ParsedMetadata{Year: p[f]}
+		out[i] = &aitypes.ParsedMetadata{Year: p[f]}
 	}
 	return out, nil
 }

@@ -5,6 +5,7 @@ package metafetch
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -34,9 +35,9 @@ var retiredCopyShapes = []retiredCopyShape{
 
 func withRootDir(t *testing.T, root string) {
 	t.Helper()
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 }
 
 func versionPair() (book, cp *database.Book) {

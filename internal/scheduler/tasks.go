@@ -1570,43 +1570,6 @@ func (ts *TaskScheduler) registerAllTasks() {
 		RunInMaintenanceWindow: func() bool { return false },
 	})
 
-	// Unified Batch Poller — discovers all project-tagged OpenAI batches and routes
-	// completed ones to the appropriate handler (author_dedup, author_review,
-	// diagnostics, pipeline, etc.)
-	//
-	// This inline task is the ONLY batch poller. There is deliberately no
-	// operation-registry twin: maintenance.batch-poller was deleted (D26,
-	// opscatalog.Tombstones) because it never ran: nothing enqueued it and its declared
-	// */5 Schedule was never driven (Schedule is read by nothing, see below).
-	ts.registerTask(TaskDefinition{
-		Name:        "batch_poller",
-		Description: "Poll OpenAI for completed batch jobs",
-		Category:    "maintenance",
-		TriggerFn: func(source string) (*database.Operation, error) {
-			if ts.deps.PollBatches == nil {
-				return nil, nil
-			}
-			// The lifecycle context, not Background: collection starts AI-scan
-			// enrichment and cross-validation that must stop with the server.
-			processed, err := ts.deps.PollBatches(ts.lifecycleContext())
-			if err != nil {
-				slog.Warn("batch_poller", "error", err)
-			}
-			if processed > 0 {
-				slog.Info("batch_poller processed completed batches", "processed", processed)
-			}
-			return nil, nil
-		},
-		IsEnabled: func() bool {
-			return config.Snapshot().OpenAIAPIKey != "" && ts.deps.HasBatchPoller()
-		},
-		GetInterval: func() time.Duration {
-			return 5 * time.Minute
-		},
-		RunOnStart:             func() bool { return true },
-		RunInMaintenanceWindow: func() bool { return false },
-	})
-
 	// Log Retention Pruning — prune old system logs and legacy operation log
 	// rows. Never the undo journal (opchange:), which gets its own undo window.
 	ts.registerTask(TaskDefinition{

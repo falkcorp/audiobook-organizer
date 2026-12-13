@@ -103,49 +103,6 @@ func TestPerUserAlternation_LastPlayed(t *testing.T) {
 	}
 }
 
-// For one instant and one alternation the Go matcher (last_played, per-user) and
-// the Bleve translation (date_added, indexed) must give the same answer: the two
-// engines read their bounds from one interval, and an alternation is an OR in both.
-func TestPerUserAlternation_AgreesWithBleveOnDates(t *testing.T) {
-	instants := []time.Time{
-		time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 3, 31, 15, 0, 0, 0, time.UTC),
-		time.Date(2026, 3, 31, 23, 59, 59, 999_999_999, time.UTC),
-		time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC),
-		time.Date(2026, 2, 14, 8, 0, 0, 0, time.UTC),
-	}
-	terms := []string{
-		"(2026-03-31|2026-01-01)",
-		"(2026-03-31|2026-04-01)",
-		"(2026-03-31T15:00:00Z|2026-01-01)",
-		"(2026-01-01|2026-03-31T23:59:59.999999999Z)",
-		"(2026-03-30|2026-02-14)",
-		"(2026-02-14)",
-	}
-	for _, at := range instants {
-		idx := openTestIndex(t)
-		a := at
-		if err := idx.IndexBook(BookDocument{BookID: "b1", Title: "Edge", DateAdded: &a}); err != nil {
-			t.Fatal(err)
-		}
-		state := &database.UserBookState{LastActivityAt: at}
-		for _, term := range terms {
-			bleve := len(dateSearch(t, idx, "date_added:"+term)) == 1
-			goMatch := matchPerUser(t, state, "last_played:"+term)
-			if bleve != goMatch {
-				t.Errorf("%s %s: bleve date_added=%v but matcher last_played=%v", at.Format(time.RFC3339Nano), term, bleve, goMatch)
-			}
-			// And the negated forms agree with each other and invert the plain one.
-			bleveNot := len(dateSearch(t, idx, "-date_added:"+term)) == 1
-			goNot := matchPerUser(t, state, "-last_played:"+term)
-			if bleveNot != goNot || goNot == goMatch {
-				t.Errorf("%s -%s: bleve=%v matcher=%v (plain %v)", at.Format(time.RFC3339Nano), term, bleveNot, goNot, goMatch)
-			}
-		}
-	}
-}
-
 // The translator hands the matcher one group per alternation, not one filter per value.
 func TestTranslate_PerUserAlternationIsOneFilter(t *testing.T) {
 	ast, err := ParseQuery("read_status:(finished|in_progress) -progress_pct:>50")

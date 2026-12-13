@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -30,7 +29,7 @@ func TestEmbedBooks_ReembedsOnModelChange(t *testing.T) {
 	}
 
 	// First embed at model-A.
-	clientA := ai.NewEmbeddingClientWithOptions("k", "model-A", "")
+	clientA := newFakeEmbedder("model-A")
 	clientA.SetRawEmbedForTest(func(_ context.Context, texts []string) ([][]float32, error) {
 		out := make([][]float32, len(texts))
 		for i := range out {
@@ -50,7 +49,7 @@ func TestEmbedBooks_ReembedsOnModelChange(t *testing.T) {
 	// Switch the client to model-B. Content hash is UNCHANGED, so the only reason
 	// to re-embed is the model change. Before the fix this was skipped (cached).
 	bCalls := 0
-	clientB := ai.NewEmbeddingClientWithOptions("k", "model-B", "")
+	clientB := newFakeEmbedder("model-B")
 	clientB.SetRawEmbedForTest(func(_ context.Context, texts []string) ([][]float32, error) {
 		bCalls++
 		out := make([][]float32, len(texts))
@@ -102,7 +101,7 @@ func TestEmbedAuthor_ReembedsOnModelChange(t *testing.T) {
 	}
 
 	// First embed at model-A.
-	clientA := ai.NewEmbeddingClientWithOptions("k", "model-A", "")
+	clientA := newFakeEmbedder("model-A")
 	clientA.SetRawEmbedForTest(func(_ context.Context, texts []string) ([][]float32, error) {
 		out := make([][]float32, len(texts))
 		for i := range out {
@@ -123,7 +122,7 @@ func TestEmbedAuthor_ReembedsOnModelChange(t *testing.T) {
 	// not change), so the only reason to re-embed is the model change. Before
 	// the fix this was skipped (cached).
 	bCalls := 0
-	clientB := ai.NewEmbeddingClientWithOptions("k", "model-B", "")
+	clientB := newFakeEmbedder("model-B")
 	clientB.SetRawEmbedForTest(func(_ context.Context, texts []string) ([][]float32, error) {
 		bCalls++
 		out := make([][]float32, len(texts))

@@ -85,13 +85,6 @@ type SchedulerDeps struct {
 	// the cleanup_activity_log task's IsEnabled guard.
 	HasActivitySvc func() bool
 
-	// PollBatches calls the batch poller's Poll method. May be nil when no
-	// batch poller is configured — the batch_poller task will no-op.
-	PollBatches func(ctx context.Context) (int, error)
-
-	// HasBatchPoller returns true when a batch poller is available.
-	HasBatchPoller func() bool
-
 	// CollectionsRefreshPending reports whether the hourly collections_refresh
 	// task has anything to do: a relative-date dynamic collection exists and the
 	// search index is open. The task enqueues nothing when it says false. Nil

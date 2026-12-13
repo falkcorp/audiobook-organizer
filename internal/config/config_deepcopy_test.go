@@ -17,14 +17,13 @@ import (
 // other. A plain `copy := *c` passes nothing here.
 func TestConfigClone_MapsAndSlicesAreIndependent(t *testing.T) {
 	orig := &Config{
-		RootDir:  "/lib",
-		LogLevel: "info",
+		PlaylistDir: "/lib",
+		LogLevel:    "info",
 	}
 	orig.Dedup.Signals.Confidence = map[string]DedupKindConfidence{
 		string(unified.SigEmbedMedium): {MinConfidence: 0.7, MaxConfidence: 0.8},
 	}
-	orig.MetadataSources = []MetadataSource{{ID: "openlibrary", Name: "OpenLibrary", Enabled: true,
-		Credentials: map[string]string{"api_key": "real-key"}}}
+	orig.WhisperEndpoints = []WhisperEndpoint{{URL: "http://192.0.2.4:9000", Label: "gpu"}}
 
 	clone := orig.Clone()
 	if !reflect.DeepEqual(*orig, *clone) {
@@ -33,9 +32,8 @@ func TestConfigClone_MapsAndSlicesAreIndependent(t *testing.T) {
 
 	clone.Dedup.Signals.Confidence["embeding_medium"] = DedupKindConfidence{MinConfidence: 0.1}
 	clone.Dedup.Signals.Confidence[string(unified.SigEmbedMedium)] = DedupKindConfidence{MinConfidence: 0.99}
-	clone.MetadataSources[0].Enabled = false
-	clone.MetadataSources[0].Credentials["api_key"] = "clobbered"
-	clone.RootDir = "/other"
+	clone.WhisperEndpoints[0].Label = "clobbered"
+	clone.PlaylistDir = "/other"
 
 	if _, leaked := orig.Dedup.Signals.Confidence["embeding_medium"]; leaked {
 		t.Errorf("writing a NEW key to the clone's map reached the original: %+v", orig.Dedup.Signals.Confidence)
@@ -43,14 +41,11 @@ func TestConfigClone_MapsAndSlicesAreIndependent(t *testing.T) {
 	if got := orig.Dedup.Signals.Confidence[string(unified.SigEmbedMedium)].MinConfidence; got != 0.7 {
 		t.Errorf("overwriting an EXISTING key in the clone reached the original: min_confidence = %v, want 0.7", got)
 	}
-	if !orig.MetadataSources[0].Enabled {
-		t.Errorf("mutating the clone's slice element reached the original")
+	if got := orig.WhisperEndpoints[0].Label; got != "gpu" {
+		t.Errorf("mutating the clone's slice element reached the original: %q", got)
 	}
-	if got := orig.MetadataSources[0].Credentials["api_key"]; got != "real-key" {
-		t.Errorf("mutating a map INSIDE a cloned slice element reached the original: %q", got)
-	}
-	if orig.RootDir != "/lib" {
-		t.Errorf("scalar write leaked: RootDir = %q", orig.RootDir)
+	if orig.PlaylistDir != "/lib" {
+		t.Errorf("scalar write leaked: PlaylistDir = %q", orig.PlaylistDir)
 	}
 
 	// And the reverse direction: the original must not be able to reach into

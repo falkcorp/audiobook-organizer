@@ -5,7 +5,6 @@ package metafetch
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -20,6 +19,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/seqnum"
 
+	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
@@ -75,7 +76,7 @@ func (mfs *Service) importPathRoots() ([]string, error) {
 	if mfs == nil || mfs.db == nil {
 		return nil, nil
 	}
-	importPaths, err := mfs.db.GetAllImportPaths()
+	importPaths, err := roots.Installed().List(context.Background())
 	if err != nil {
 		logImportPathReadFailure(err)
 		return nil, err
@@ -636,13 +637,12 @@ func LedgerResultJSON(status, source, variant string) string {
 	return string(b)
 }
 
-// providerSentinel reports a control-plane refusal — a throttle hold, an
-// open circuit breaker or a spent daily budget (dailyquota) — that every
+// providerSentinel reports a control-plane refusal — a gate hold, an open
+// circuit breaker, a spent daily quota or no usable instance — that every
 // later attempt against the same source in this ladder would repeat
 // verbatim. Callers stop the ladder on one.
 func providerSentinel(err error) bool {
-	return errors.Is(err, metadata.ErrProviderThrottled) || errors.Is(err, metadata.ErrCircuitOpen) ||
-		metadata.IsDailyBudgetRefusal(err)
+	return metadata.IsGateRefusal(err)
 }
 
 // keepDiagnosis is the error to carry forward after next: a sentinel never

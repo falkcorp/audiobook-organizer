@@ -90,8 +90,7 @@ func (o BookSigMigrateOutcome) String() string {
 }
 
 // BookSigMigrateStore is a narrow capability interface, deliberately kept OUT
-// of database.Store — same rationale as SearchIndexDirtyStore: adding methods
-// to database.Store forces every implementation and generated mock to grow with
+// of database.Store: adding methods to database.Store forces every implementation and generated mock to grow with
 // it. Reach it through AsBookSigMigrateStore, which looks through any
 // store decorator.
 type BookSigMigrateStore interface {

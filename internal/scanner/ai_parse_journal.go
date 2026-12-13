@@ -8,8 +8,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
@@ -68,8 +68,8 @@ type journalledParser struct {
 
 // ParseBatch serves journal hits, sends only misses to the model, and journals
 // every fresh result before returning.
-func (p *journalledParser) ParseBatch(ctx context.Context, filenames []string) ([]*ai.ParsedMetadata, error) {
-	out := make([]*ai.ParsedMetadata, len(filenames))
+func (p *journalledParser) ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
+	out := make([]*aitypes.ParsedMetadata, len(filenames))
 
 	// Positions whose result must still be fetched, in input order.
 	misses := make([]int, 0, len(filenames))
@@ -164,11 +164,11 @@ func (p *journalledParser) ParseBatch(ctx context.Context, filenames []string) (
 // logNumericCoercions can report a coercion once, and it clears the field
 // afterwards precisely "so a cached copy does not log again"
 // (ai/openai_parser.go). Nothing reads it for behaviour.
-func decodeParsedMetadata(raw json.RawMessage) (*ai.ParsedMetadata, error) {
+func decodeParsedMetadata(raw json.RawMessage) (*aitypes.ParsedMetadata, error) {
 	if len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return nil, nil
 	}
-	var md ai.ParsedMetadata
+	var md aitypes.ParsedMetadata
 	if err := json.Unmarshal(raw, &md); err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func decodeParsedMetadata(raw json.RawMessage) (*ai.ParsedMetadata, error) {
 
 // mergeParseResults places whatever the parser returned back at the positions
 // it was asked about, without assuming the two slices are the same length.
-func mergeParseResults(out []*ai.ParsedMetadata, misses []int, results []*ai.ParsedMetadata) []*ai.ParsedMetadata {
+func mergeParseResults(out []*aitypes.ParsedMetadata, misses []int, results []*aitypes.ParsedMetadata) []*aitypes.ParsedMetadata {
 	for i, idx := range misses {
 		if i >= len(results) {
 			break

@@ -24,7 +24,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
@@ -300,23 +299,6 @@ func TestMetafetchNative_UnsetDepsAreRefused(t *testing.T) {
 		}
 		require.NoError(t, run(d, kind, tasks.ModePreview), kind)
 	}
-}
-
-// BuildSourceChain runs once, before any Audible client is built, and only when
-// the run reaches the books (HEAD built the chain right before the client).
-func TestMetafetchNative_ASINBackfillBuildsSourceChainBeforeTheClient(t *testing.T) {
-	fx := newBatmanASINFixture(t)
-	var order []string
-	var mu sync.Mutex
-	add := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
-	deps, _ := fx.deps(t, &recWriter{store: fx.store})
-	deps.BuildSourceChain = func() { add("chain") }
-	deps.NewAudible = func() audibleIdentitySearcher { add("client"); return fx.audible }
-	_, _, err := runKind(t, byKind(t, (&Plugin{}).Kinds(deps, nil), asinBackfillKind), tasks.ModePreview, &sentinelWriter{}, "")
-	require.NoError(t, err)
-	require.Equal(t, "chain", order[0])
-	require.Equal(t, 1, strings.Count(strings.Join(order, ","), "chain"))
-	require.Contains(t, order, "client")
 }
 
 // The pool's declared worker count is the workers param, default 4, clamped 1..8.
@@ -869,22 +851,6 @@ func TestMetafetchNative_ASINBackfillCountsFailedHistoryRows(t *testing.T) {
 	require.Positive(t, modified)
 	require.Equal(t, 2*modified, len(w.keysOf("RecordMetadataChange")), "each history row was retried once")
 	require.Equal(t, modified, res.HistoryFailed, "every unrecorded history row is counted")
-}
-
-// HEAD's shell builds the configured source chain before it builds the Audible
-// client (that is what installs the configured budget into providerhttp): an
-// enabled source in the config has its budget applied by the run.
-func TestMetafetchEnv_HEADASINShellBuildsTheSourceChainFirst(t *testing.T) {
-	id := fmt.Sprintf("gotham-probe-%d", time.Now().UnixNano())
-	saved := config.Get().MetadataSources
-	config.SetForTest(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{{ID: id, Enabled: true, Priority: 1}}
-	})
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.MetadataSources = saved }) })
-	_, s := newASINTestPlugin(t, &fakeAudible{})
-	p := newHeadPlugin(s, metafetch.NewService(s)) // no newAudible seam: the shell builds the chain
-	require.NoError(t, p.runASINBackfill(context.Background(), nil, &asinTestReporter{}))
-	require.True(t, providerhttp.HasOverride(id), "the run applied the configured source's budget")
 }
 
 // calibrateRankFixture is one applied book whose runtime (3000 s) matches the rival

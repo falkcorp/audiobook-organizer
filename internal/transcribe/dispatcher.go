@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
@@ -64,31 +63,33 @@ type Endpoint struct {
 	Capabilities []string
 }
 
-// Cooldown policy moved to internal/aidispatch (Health), keyed by endpoint ID:
-// an endpoint that fails a batch is benched for aidispatch.CooldownBase ×
-// consecutive-failures, capped at aidispatch.CooldownMax, so a dead box is
+// Cooldown policy lives in endpoint_health.go (Health), keyed by endpoint ID
+// (it came back here from internal/aidispatch when the F7-09 flip deleted
+// that package; transcription is the one caller left):
+// an endpoint that fails a batch is benched for CooldownBase ×
+// consecutive-failures, capped at CooldownMax, so a dead box is
 // retried occasionally without being hammered on every page. The process-wide
 // tracker persists the bench across TranscribeBatch calls. These wrappers keep
 // the URL-keyed call sites below unchanged, via the same URL→ID shim as the
 // in-flight slots.
 
 func markEndpointFailure(url string) {
-	aidispatch.DefaultHealth().MarkFailure(endpointIDForURL(url))
+	defaultHealth.MarkFailure(endpointIDForURL(url))
 }
 
 func markEndpointSuccess(url string) {
-	aidispatch.DefaultHealth().MarkSuccess(endpointIDForURL(url))
+	defaultHealth.MarkSuccess(endpointIDForURL(url))
 }
 
 func endpointInCooldown(url string) bool {
-	return aidispatch.DefaultHealth().InCooldown(endpointIDForURL(url))
+	return defaultHealth.InCooldown(endpointIDForURL(url))
 }
 
 // endpointFailureGeneration is how many failures have ever been marked for url
-// (aidispatch.Health.FailureGeneration): it moves when a cooldown starts, and
+// (Health.FailureGeneration): it moves when a cooldown starts, and
 // stays moved however briefly the cooldown lasted.
 func endpointFailureGeneration(url string) uint64 {
-	return aidispatch.DefaultHealth().FailureGeneration(endpointIDForURL(url))
+	return defaultHealth.FailureGeneration(endpointIDForURL(url))
 }
 
 // transcribePool distributes jobs across the endpoint pool.
@@ -2551,7 +2552,7 @@ func IsPoolUnavailable(err error) bool { return errors.Is(err, ErrPoolUnavailabl
 
 // poolPaceInterval is how often a paced dispatch asks a refusing pool again, and
 // poolPaceMax how long one dispatch may wait in total for an endpoint to come
-// back. poolPaceMax is longer than aidispatch.CooldownMax and than the worker's
+// back. poolPaceMax is longer than CooldownMax and than the worker's
 // default child-fault window (300 s), so a pool that is merely cooling down or
 // restarting a decoder is always waited out. Variables only so tests can shorten
 // them; production never writes them.
@@ -2604,7 +2605,7 @@ func earliestCooldownEnd(urls []string) time.Time {
 		if !endpointInCooldown(url) {
 			continue
 		}
-		until := aidispatch.DefaultHealth().CooldownUntil(endpointIDForURL(url))
+		until := defaultHealth.CooldownUntil(endpointIDForURL(url))
 		if earliest.IsZero() || until.Before(earliest) {
 			earliest = until
 		}
@@ -2621,7 +2622,7 @@ func latestCooldownEnd(urls []string) time.Time {
 		if !endpointInCooldown(url) {
 			continue
 		}
-		if until := aidispatch.DefaultHealth().CooldownUntil(endpointIDForURL(url)); until.After(latest) {
+		if until := defaultHealth.CooldownUntil(endpointIDForURL(url)); until.After(latest) {
 			latest = until
 		}
 	}

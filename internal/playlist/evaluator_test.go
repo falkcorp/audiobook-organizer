@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
@@ -16,7 +17,7 @@ import (
 // buildEvalFixture seeds a PebbleStore with three books and a
 // Bleve index with matching docs. Returns the store, index, and
 // book IDs in insertion order.
-func buildEvalFixture(t *testing.T) (*database.PebbleStore, *search.BleveIndex, []string) {
+func buildEvalFixture(t *testing.T) (*database.PebbleStore, *searchindextest.Index, []string) {
 	t.Helper()
 	store, err := database.NewPebbleStore(filepath.Join(t.TempDir(), "db"))
 	if err != nil {
@@ -24,15 +25,8 @@ func buildEvalFixture(t *testing.T) (*database.PebbleStore, *search.BleveIndex, 
 	}
 	t.Cleanup(func() { store.Close() })
 
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	if err != nil {
-		t.Fatalf("bleve open: %v", err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
+	idx := searchindextest.NewIndex(t)
 	// Fixture indexes every book itself, so it is complete by construction.
-	if err := idx.MarkRebuilt(); err != nil {
-		t.Fatalf("MarkRebuilt: %v", err)
-	}
 
 	type seed struct {
 		id     string
@@ -70,7 +64,7 @@ func buildEvalFixture(t *testing.T) (*database.PebbleStore, *search.BleveIndex, 
 func TestEvaluate_BasicAuthorQuery(t *testing.T) {
 	store, idx, _ := buildEvalFixture(t)
 
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "author:kyle", "", 0, "_local")
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:kyle", "", 0, "_local")
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
@@ -91,7 +85,7 @@ func TestEvaluate_NilIndexErrors(t *testing.T) {
 func TestEvaluate_EmptyQueryErrors(t *testing.T) {
 	store, idx, _ := buildEvalFixture(t)
 
-	if _, err := EvaluateSmartPlaylist(context.Background(), store, idx, "   ", "", 0, "_local"); err == nil {
+	if _, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "   ", "", 0, "_local"); err == nil {
 		t.Error("empty query should error")
 	}
 }
@@ -99,7 +93,7 @@ func TestEvaluate_EmptyQueryErrors(t *testing.T) {
 func TestEvaluate_LimitTruncates(t *testing.T) {
 	store, idx, _ := buildEvalFixture(t)
 
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "format:m4b", "", 1, "_local")
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "format:m4b", "", 1, "_local")
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
@@ -112,7 +106,7 @@ func TestEvaluate_SortByYearDesc(t *testing.T) {
 	store, idx, _ := buildEvalFixture(t)
 
 	sortJSON := `[{"field":"year","direction":"desc"}]`
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "author:kyle", sortJSON, 0, "_local")
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:kyle", sortJSON, 0, "_local")
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
@@ -126,7 +120,7 @@ func TestEvaluate_SortByTitleAsc(t *testing.T) {
 	store, idx, _ := buildEvalFixture(t)
 
 	sortJSON := `[{"field":"title","direction":"asc"}]`
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "*", sortJSON, 0, "_local")
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "*", sortJSON, 0, "_local")
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
@@ -146,7 +140,7 @@ func TestEvaluate_PerUserFilterReadStatus(t *testing.T) {
 	})
 
 	// Query targets all Kyle, but filter to finished only.
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "author:kyle read_status:finished", "", 0, "alice")
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:kyle read_status:finished", "", 0, "alice")
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
@@ -155,7 +149,7 @@ func TestEvaluate_PerUserFilterReadStatus(t *testing.T) {
 	}
 
 	// Different user — no state, so no match.
-	got, err = EvaluateSmartPlaylist(context.Background(), store, idx, "author:kyle read_status:finished", "", 0, "bob")
+	got, err = EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:kyle read_status:finished", "", 0, "bob")
 	if err != nil {
 		t.Fatalf("evaluate (bob): %v", err)
 	}
@@ -173,7 +167,7 @@ func TestEvaluate_PerUserFilterNegated(t *testing.T) {
 	})
 
 	// NOT read_status:finished should exclude b1 but include b2 (unstarted).
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "author:kyle -read_status:finished", "", 0, "alice")
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:kyle -read_status:finished", "", 0, "alice")
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
@@ -194,7 +188,7 @@ func TestEvaluate_PerUserFilterProgressRange(t *testing.T) {
 		ProgressPct: 10, LastActivityAt: time.Now(),
 	})
 
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "author:kyle progress_pct:>25", "", 0, "alice")
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "author:kyle progress_pct:>25", "", 0, "alice")
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
@@ -206,7 +200,7 @@ func TestEvaluate_PerUserFilterProgressRange(t *testing.T) {
 func TestEvaluate_YearRangeQuery(t *testing.T) {
 	store, idx, _ := buildEvalFixture(t)
 
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, "year:[2013 TO 2020]", "", 0, "_local")
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "year:[2013 TO 2020]", "", 0, "_local")
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
@@ -227,7 +221,7 @@ func TestEvaluate_MalformedQueryErrors(t *testing.T) {
 	store, idx, _ := buildEvalFixture(t)
 
 	// Unterminated quote — parser should reject.
-	if _, err := EvaluateSmartPlaylist(context.Background(), store, idx, `title:"unterminated`, "", 0, "_local"); err == nil {
+	if _, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, `title:"unterminated`, "", 0, "_local"); err == nil {
 		t.Error("expected parse error on unterminated quote")
 	}
 }

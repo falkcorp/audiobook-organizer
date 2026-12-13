@@ -437,3 +437,23 @@ type fatalRecorder struct {
 
 func (f *fatalRecorder) Fatalf(string, ...any) { f.failed = true; panic("fatal") }
 func (f *fatalRecorder) Helper()               {}
+
+// TestNotInAllKeepsAFieldOutOfMatchAnyField: a field declared NotInAll is
+// searchable by name, but an unfielded MatchAnyField never finds a document by
+// it. The control is TestAllAndMatchAnyField's "any field keyword" case, the
+// same search finding joker by format.
+func TestNotInAllKeepsAFieldOutOfMatchAnyField(t *testing.T) {
+	fields := caseFields(false)
+	for i := range fields {
+		if fields[i].Name == "format" {
+			fields[i].NotInAll = true
+		}
+	}
+	_, ix := openCases(t, coretest.IndexEngineOptions{}, caseSpec(fields, bookish))
+	if got := hitIDs(t, ix, index.MatchAnyField("M4B"), "_id"); !slices.Equal(got, []string{}) {
+		t.Errorf("MatchAnyField over a NotInAll field = %v, want nothing", got)
+	}
+	if got := hitIDs(t, ix, index.Term("format", "M4B"), "_id"); !slices.Equal(got, []string{"joker"}) {
+		t.Errorf("Term on the NotInAll field itself = %v, want [joker]", got)
+	}
+}

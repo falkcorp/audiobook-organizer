@@ -235,6 +235,9 @@ type DiagnosticsHandler struct {
 	// it (WithOpAccess); nil withholds text that could name a user.
 	access *opaccess.Repairs
 
+	// aiReady is SubmitAI's precondition (WithAIReady); nil refuses.
+	aiReady func() bool
+
 	// coreRun reads an AI analysis run that is core's under the tasks flip
 	// (WithCoreRuns). Nil: v2 rows only.
 	coreRun CoreRunRow
@@ -256,6 +259,14 @@ func (h *DiagnosticsHandler) aiRun(ctx context.Context, opID string) (*database.
 		return op, err
 	}
 	return h.coreRun(ctx, opID, DiagnosticsAIDefID)
+}
+
+// WithAIReady wires the check SubmitAI refuses on: whether books' AI layer
+// exists (HEAD checked the scalar OpenAI key, which the F7-09 flip moved into
+// the ai/openai instance). Unwired, SubmitAI refuses.
+func (h *DiagnosticsHandler) WithAIReady(ready func() bool) *DiagnosticsHandler {
+	h.aiReady = ready
+	return h
 }
 
 // WithOpAccess wires the reader of an operation's free text (its progress
@@ -293,8 +304,8 @@ func NewDiagnosticsHandler(
 
 // SubmitAI generates a diagnostics export and submits it to OpenAI batch API.
 func (h *DiagnosticsHandler) SubmitAI(c *gin.Context) {
-	if config.AppConfig.OpenAIAPIKey == "" {
-		httputil.RespondWithBadRequest(c, "OpenAI API key not configured")
+	if h.aiReady == nil || !h.aiReady() {
+		httputil.RespondWithBadRequest(c, "AI is not configured")
 		return
 	}
 

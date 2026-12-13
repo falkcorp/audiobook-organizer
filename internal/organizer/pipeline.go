@@ -6,6 +6,7 @@ package organizer
 import (
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -505,7 +506,7 @@ func planPass(rootDir, folderPattern, filePattern string, sorted []database.Book
 // which is the only durable form of "the two agree".
 func (o *Organizer) ComputeTargetPaths(book *database.Book, files []database.BookFile) ([]FileRenameEntry, error) {
 	return ComputeTargetPaths(
-		o.config.RootDir,
+		libroot.Dir(),
 		o.config.FolderNamingPattern,
 		o.config.FileNamingPattern,
 		files,

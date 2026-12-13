@@ -11,11 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -88,9 +89,9 @@ func newICFixture(t *testing.T) *icFixture {
 	base := t.TempDir()
 	root := filepath.Join(base, "books", "audiobook-organizer")
 	require.NoError(t, os.MkdirAll(root, 0o755))
-	prev := config.AppConfig.RootDir
-	config.AppConfig.RootDir = root
-	t.Cleanup(func() { config.AppConfig.RootDir = prev })
+	prev := libroot.Dir()
+	libroot.SetForTest(t, root)
+	t.Cleanup(func() { libroot.SetDirForTest(prev) })
 	// In-memory store: the on-disk one fsyncs every write, and the rollback
 	// matrix (20 subtests, serialised by the RootDir swap above) spent its
 	// time waiting on the disk, not computing. The book files these tests

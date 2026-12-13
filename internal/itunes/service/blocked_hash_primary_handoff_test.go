@@ -4,6 +4,7 @@
 package itunesservice
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -18,9 +19,9 @@ import (
 // group's library copy instead of leaving the group with none.
 func TestSoftDeleteBlockedBook_HandsPrimaryOn(t *testing.T) {
 	f := vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	blocked := f.Book(t, vptest.Spec{ID: "blocked", Group: "g", Primary: "true"})
 	lib := f.Book(t, vptest.Spec{ID: "lib", Group: "g", Primary: "false"})
 	b, err := f.S.GetBookByID(blocked)

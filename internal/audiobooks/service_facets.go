@@ -10,7 +10,10 @@
 
 package audiobooks
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
 // ErrSearchIndexUnavailable indicates the Bleve index is not open yet (e.g.
 // early startup, before Server.Start finishes opening it). Mirrors
@@ -30,5 +33,5 @@ func (svc *AudiobookService) FacetCounts() (genres, languages, tags map[string]i
 	if !svc.bleveSearchable() {
 		return nil, nil, nil, ErrSearchIndexUnavailable
 	}
-	return svc.searchIndex.FacetCounts(0)
+	return svc.searchIndex.FacetCounts(context.Background(), 0)
 }

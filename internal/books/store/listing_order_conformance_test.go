@@ -165,28 +165,6 @@ func TestGetAllSeries_CaseOnlyDuplicatesTieBreakByID(t *testing.T) {
 	}
 }
 
-func TestGetAllImportPaths_OrderMatchesOnBothPaths(t *testing.T) {
-	store, p := newOrderConformanceStore(t)
-
-	names := namesOutOfOrder("Folder")
-	for i, n := range names {
-		_, err := store.CreateImportPath(fmt.Sprintf("/import/p%02d", i), n)
-		require.NoError(t, err)
-	}
-
-	got := runBothPaths(t, p, func() ([]ImportPath, error) { return p.GetAllImportPaths() })
-
-	want := sortedLower(names)
-	for _, useMemDB := range []bool{true, false} {
-		actual := make([]string, 0, len(got[useMemDB]))
-		for _, ip := range got[useMemDB] {
-			actual = append(actual, ip.Name)
-		}
-		require.Equal(t, want, actual,
-			"import paths must come back name-sorted (useMemDB=%v)", useMemDB)
-	}
-}
-
 func TestListSoftDeletedBooks_OrderMatchesOnBothPaths(t *testing.T) {
 	store, p := newOrderConformanceStore(t)
 

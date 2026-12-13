@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/mediacore/lifecycle"
 	"github.com/stretchr/testify/require"
@@ -20,8 +20,8 @@ import (
 
 // --- 1: a batch created or found after a cancel is canceled, not attached ----
 
-// TestBatchCreatedAfterCancelIsCanceled: the operator cancels while CreateBatch
-// is in flight. When CreateBatch returns, its batch id must not be written
+// TestBatchCreatedAfterCancelIsCanceled: the operator cancels while SubmitBatch
+// is in flight. When SubmitBatch returns, its batch id must not be written
 // onto the canceled phase; the batch it just paid for is canceled instead.
 func TestBatchCreatedAfterCancelIsCanceled(t *testing.T) {
 	main := newFakeMainStore(3)
@@ -29,7 +29,7 @@ func TestBatchCreatedAfterCancelIsCanceled(t *testing.T) {
 	acct := newFakeAccount()
 	llm := newFakeLLM(acct)
 	llm.createGate = make(chan struct{})
-	pm := NewPipelineManager(store, main, llm)
+	pm := newTestPM(store, main, llm)
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	run := runAsync(pm, scan.ID)
@@ -55,7 +55,7 @@ func TestCancelScanCancelsBatchOfSubmittingPhase(t *testing.T) {
 	acct := newFakeAccount()
 	llm1 := newFakeLLM(acct)
 	llm1.blockAfterCreate = true
-	pm1 := NewPipelineManager(store, main, llm1)
+	pm1 := newTestPM(store, main, llm1)
 	scan, err := pm1.CreateScan("batch")
 	require.NoError(t, err)
 	_ = runAsync(pm1, scan.ID)
@@ -64,7 +64,7 @@ func TestCancelScanCancelsBatchOfSubmittingPhase(t *testing.T) {
 	awaitGroupsSettled(t, pm1, store, scan.ID)
 
 	llm2 := newFakeLLM(acct)
-	pm2 := NewPipelineManager(store, main, finderLLM{fakeLLM: llm2})
+	pm2 := newTestPM(store, main, finderLLM{fakeLLM: llm2})
 	require.NoError(t, pm2.CancelScan(scan.ID), "a live scan row is cancelable without an attached op")
 	require.Equal(t, []string{"batch_1"}, llm2.canceled())
 	got, err := store.GetScan(scan.ID)
@@ -79,7 +79,7 @@ func TestFailedPhaseCancelsSiblingBatch(t *testing.T) {
 	store := newScanStore(t)
 	acct := newFakeAccount()
 	llm := newFakeLLM(acct)
-	pm := NewPipelineManager(store, main, llm)
+	pm := newTestPM(store, main, llm)
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	run := runAsync(pm, scan.ID)
@@ -101,7 +101,10 @@ func TestFailedPhaseCancelsSiblingBatch(t *testing.T) {
 		return slices.Contains(llm.canceled(), groups.BatchID)
 	}, 5*time.Second, 5*time.Millisecond, "the sibling's live batch must be canceled")
 	require.NotEqual(t, "submitted", phaseStatus(t, pm, scan.ID, "groups_scan"))
-	require.NoError(t, pm.CollectBatch(context.Background(), groups.BatchID), "a dead scan's batch is handled, not retried forever")
+	scan, err = store.GetScan(scan.ID)
+	require.NoError(t, err)
+	require.NoError(t, pm.ApplyGroupsBatch(context.Background(), scanBatchOwner(scan, "groups_scan"), groups.BatchID, nil),
+		"a dead scan's batch is handled, not retried forever")
 }
 
 // --- 3: slow collection never starves the heartbeat ---------------------------
@@ -142,7 +145,7 @@ func TestSlowCollectionKeepsHeartbeat(t *testing.T) {
 	store := newScanStore(t)
 	acct := newFakeAccount()
 	llm := newFakeLLM(acct)
-	pm := NewPipelineManager(store, main, llm)
+	pm := newTestPM(store, main, llm)
 	pm.heartbeat = 10 * time.Millisecond
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
@@ -207,7 +210,7 @@ func TestSlowCollectionKeepsHeartbeat(t *testing.T) {
 // results and mark it complete again.
 func TestRecordFullScanResultsReplayOfSupersededScanIsDone(t *testing.T) {
 	store := newScanStore(t)
-	sugg := []ai.AuthorDiscoverySuggestion{{AuthorIDs: []int{1, 2}, Action: "merge", CanonicalName: "A", Confidence: "high"}}
+	sugg := []aitypes.AuthorDiscoverySuggestion{{AuthorIDs: []int{1, 2}, Action: "merge", CanonicalName: "A", Confidence: "high"}}
 	first, err := RecordFullScanResults(store, "night-1", sugg, nil)
 	require.NoError(t, err)
 	_, err = RecordFullScanResults(store, "night-2", sugg, nil)
@@ -251,7 +254,7 @@ func shortStoreRetries(pm *PipelineManager) {
 func TestRunScan_ADriveErrorEndsTheScanSoANewOneCanStart(t *testing.T) {
 	main := &authorsFailAfterCreate{fakeMainStore: newFakeMainStore(3)}
 	store := newScanStore(t)
-	pm := NewPipelineManager(store, main, newFakeLLM(newFakeAccount()))
+	pm := newTestPM(store, main, newFakeLLM(newFakeAccount()))
 	shortStoreRetries(pm)
 	scan, err := pm.CreateScan("realtime")
 	require.NoError(t, err)
@@ -280,7 +283,7 @@ func TestAbortScan_CancelsTheBatchOfASubmittingPhaseAndFailsTheScan(t *testing.T
 	acct := newFakeAccount()
 	llm1 := newFakeLLM(acct)
 	llm1.blockAfterCreate = true
-	pm1 := NewPipelineManager(store, main, llm1)
+	pm1 := newTestPM(store, main, llm1)
 	scan, err := pm1.CreateScan("batch")
 	require.NoError(t, err)
 	_ = runAsync(pm1, scan.ID)
@@ -289,7 +292,7 @@ func TestAbortScan_CancelsTheBatchOfASubmittingPhaseAndFailsTheScan(t *testing.T
 	awaitGroupsSettled(t, pm1, store, scan.ID)
 
 	llm2 := newFakeLLM(acct)
-	pm2 := NewPipelineManager(store, main, finderLLM{fakeLLM: llm2})
+	pm2 := newTestPM(store, main, finderLLM{fakeLLM: llm2})
 	pm2.abortScan(context.Background(), scan.ID, errors.New("could not be driven"))
 
 	require.Equal(t, []string{"batch_1"}, llm2.canceled())
@@ -303,7 +306,7 @@ func TestAbortScan_CancelsTheBatchOfASubmittingPhaseAndFailsTheScan(t *testing.T
 func TestAbortScan_LeavesTheScanForTheResumeOnShutdown(t *testing.T) {
 	main := newFakeMainStore(3)
 	store := newScanStore(t)
-	pm := NewPipelineManager(store, main, newFakeLLM(newFakeAccount()))
+	pm := newTestPM(store, main, newFakeLLM(newFakeAccount()))
 	scan, err := pm.CreateScan("realtime")
 	require.NoError(t, err)
 
@@ -341,7 +344,7 @@ func TestRunScan_ATransientDriveErrorIsRetriedAndLaunchesEachPhaseOnce(t *testin
 		main := &authorsFailNTimes{fakeMainStore: newFakeMainStore(3)}
 		store := newScanStore(t)
 		llm := newFakeLLM(newFakeAccount())
-		pm := NewPipelineManager(store, main, llm)
+		pm := newTestPM(store, main, llm)
 		shortStoreRetries(pm)
 		scan, err := pm.CreateScan("realtime")
 		require.NoError(t, err)
@@ -374,7 +377,7 @@ func TestRunScan_ATransientDriveErrorIsRetriedAndLaunchesEachPhaseOnce(t *testin
 // retryStore stops waiting when its context ends: a canceled scan does not sit
 // out the backoff before it is let go.
 func TestRetryStore_StopsWaitingWhenTheContextEnds(t *testing.T) {
-	pm := NewPipelineManager(newScanStore(t), newFakeMainStore(1), newFakeLLM(newFakeAccount()))
+	pm := newTestPM(newScanStore(t), newFakeMainStore(1), newFakeLLM(newFakeAccount()))
 	pm.retryDelays = []time.Duration{time.Hour, time.Hour}
 	ctx, cancel := context.WithCancel(context.Background())
 	calls := 0
@@ -395,7 +398,7 @@ func TestRetryStore_StopsWaitingWhenTheContextEnds(t *testing.T) {
 
 // retryStore makes one attempt more than it has delays, and no more.
 func TestRetryStore_IsBounded(t *testing.T) {
-	pm := NewPipelineManager(newScanStore(t), newFakeMainStore(1), newFakeLLM(newFakeAccount()))
+	pm := newTestPM(newScanStore(t), newFakeMainStore(1), newFakeLLM(newFakeAccount()))
 	shortStoreRetries(pm)
 	calls := 0
 	err := pm.retryStore(context.Background(), 1, "testing", func() error { calls++; return errors.New("down") })
@@ -410,7 +413,7 @@ func TestRetryStore_IsBounded(t *testing.T) {
 func TestRunScan_ACancelDuringTheStartRetryEndsTheScanCanceled(t *testing.T) {
 	main := &authorsFailNTimes{fakeMainStore: newFakeMainStore(3)}
 	store := newScanStore(t)
-	pm := NewPipelineManager(store, main, newFakeLLM(newFakeAccount()))
+	pm := newTestPM(store, main, newFakeLLM(newFakeAccount()))
 	pm.retryDelays = []time.Duration{time.Hour, time.Hour, time.Hour}
 	scan, err := pm.CreateScan("realtime")
 	require.NoError(t, err)

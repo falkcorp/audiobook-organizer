@@ -1,12 +1,14 @@
 // file: internal/search/zz_repro_wildcard_phrase_test.go
 // guid: 8c4d1f06-2b93-4a57-91e8-73f5a0c6d284
 
-package search
+package search_test
 
 import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
 
 // Repro for two defects reported by the owner on 2026-08-13, both reproduced
@@ -26,10 +28,10 @@ import (
 // Both assert PRECISION (decoys absent), not merely presence: a MatchAll
 // satisfies a presence-only assertion, which is exactly how these survived.
 
-func wildcardPhraseCorpus(t *testing.T) *BleveIndex {
+func wildcardPhraseCorpus(t *testing.T) *testIndex {
 	t.Helper()
 	idx := openTestIndex(t)
-	for _, d := range []BookDocument{
+	for _, d := range []search.BookDocument{
 		{BookID: "hyperion", Title: "Hyperion", Author: "Dan Simmons"},
 		{BookID: "alljobs", Title: "All Jobs and Classes", Author: "Comedian0 L"},
 		{BookID: "sidejobs", Title: "Side Jobs", Author: "Jim Butcher"},
@@ -81,13 +83,13 @@ func wildcardPhraseCorpus(t *testing.T) *BleveIndex {
 	return idx
 }
 
-func runQuery(t *testing.T, idx *BleveIndex, q string) []string {
+func runQuery(t *testing.T, idx *testIndex, q string) []string {
 	t.Helper()
-	ast, err := ParseQuery(q)
+	ast, err := search.ParseQuery(q)
 	if err != nil {
 		t.Fatalf("parse %q: %v", q, err)
 	}
-	bq, _, err := TranslateAt(ast, time.Now())
+	bq, _, err := search.TranslateAt(ast, time.Now())
 	if err != nil {
 		t.Fatalf("translate %q: %v", q, err)
 	}

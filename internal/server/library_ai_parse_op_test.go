@@ -13,9 +13,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall/aicalltest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/stretchr/testify/mock"
@@ -172,20 +173,9 @@ func (r *aiParseStubReporter) seen() []string {
 func TestLibraryAIParseOpReportsPerBatchProgressToTheReporter(t *testing.T) {
 	restoreEnqueueHook(t)
 
-	oldAI := config.Get().EnableAIParsing
-	oldBackend := config.Get().AIBackend
-	t.Cleanup(func() {
-		config.SetForTest(func(c *config.Config) {
-			c.EnableAIParsing = oldAI
-			c.AIBackend = oldBackend
-		})
-	})
-	config.SetForTest(func(c *config.Config) {
-		c.EnableAIParsing = true
-		c.AIBackend.LLMMode = config.AIBackendModeLocal
-		c.AIBackend.LocalBaseURL = "http://127.0.0.1:1"
-		c.AIBackend.LocalLLMModel = "test-model"
-	})
+	// Books' AI layer over one local endpoint at "http://127.0.0.1:1" (the scanner
+	// parses through whatever layer is installed, scanner.SetAIParser).
+	installAIParseLayer(t, "http://127.0.0.1:1")
 
 	reg := aiParseTestReg(t)
 	require.NoError(t, (&Server{opRegistry: reg}).RegisterLibraryAIParseOp(reg))
@@ -278,20 +268,9 @@ func TestLibraryAIParseOpReportsDiscardedRowsNotAFullyGreenParse(t *testing.T) {
 	}))
 	t.Cleanup(llm.Close)
 
-	oldAI := config.Get().EnableAIParsing
-	oldBackend := config.Get().AIBackend
-	t.Cleanup(func() {
-		config.SetForTest(func(c *config.Config) {
-			c.EnableAIParsing = oldAI
-			c.AIBackend = oldBackend
-		})
-	})
-	config.SetForTest(func(c *config.Config) {
-		c.EnableAIParsing = true
-		c.AIBackend.LLMMode = config.AIBackendModeLocal
-		c.AIBackend.LocalBaseURL = llm.URL
-		c.AIBackend.LocalLLMModel = "test-model"
-	})
+	// Books' AI layer over one local endpoint at llm.URL (the scanner
+	// parses through whatever layer is installed, scanner.SetAIParser).
+	installAIParseLayer(t, llm.URL)
 
 	reg := aiParseTestReg(t)
 	// After aiParseTestReg, which clears the scanner store: this test needs a
@@ -317,4 +296,13 @@ func TestLibraryAIParseOpReportsDiscardedRowsNotAFullyGreenParse(t *testing.T) {
 	require.Contains(t, logged, "3 discarded")
 	require.NotContains(t, logged, "3/3 book(s) parsed")
 	require.Contains(t, logged, "gotham-2.m4b", "the discarded books must be named in the operation record")
+}
+
+// installAIParseLayer installs books' AI layer, over one local endpoint whose
+// OpenAI-compatible root is base, as the scanner's parser for the test.
+func installAIParseLayer(t *testing.T, base string) {
+	t.Helper()
+	h := aicalltest.New(t, aicall.Options{}, aicalltest.TextEndpoint("local", base+"/v1", "test-model"))
+	scanner.SetAIParser(h.Layer)
+	t.Cleanup(func() { scanner.SetAIParser(nil) })
 }

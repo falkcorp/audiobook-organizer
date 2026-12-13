@@ -155,7 +155,7 @@ func TestLegacyManifest_MatchesGinRoutes(t *testing.T) {
 				assert.Equal(t, limited[key], lr.RateClass == httpapi.RateDefault,
 					"%s: RateDefault iff the /api rate limiter is in the chain", key)
 			}
-			assert.Equal(t, 423, atoms, "s.perm routes: the 418 s.perm call sites plus the five worker routes of its one shared s.perm")
+			assert.Equal(t, 415, atoms, "s.perm routes: the 410 s.perm call sites plus the five worker routes of its one shared s.perm (421 until the F7-09 flip deleted the 6 /api/v1/plugins routes)")
 		})
 	}
 }
@@ -401,11 +401,11 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 				_, ok := served[gr.Method+" "+gr.Path]
 				assert.True(t, ok, "gin route %s %s is not served by a mux pattern", gr.Method, gr.Path)
 			}
-			want := 491
+			want := 483 // 489 and 568 until the F7-09 flip deleted the 6 /api/v1/plugins routes
 			if abs {
-				want = 570
+				want = 562
 			}
-			assert.Equal(t, want, n, "gin routes besides GET / (492 and 571 with it)")
+			assert.Equal(t, want, n, "gin routes besides GET / (484 and 563 with it)")
 			assert.Len(t, served, n)
 
 			gen, kept := generalised(abs)

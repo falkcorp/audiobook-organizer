@@ -91,10 +91,6 @@ func (p *pairRegistration) Register(r *module.Registrar) error {
 		return err
 	}
 	p.client = r.Deps().Tasks
-	p.defs = dedupKindsForPairCell(r.Deps())
-	// run-all declares books.acoustid.scan as a child, and bookTaskLists withholds
-	// that kind (withheldKinds): the real definition is built from the same
-	// inputs here, so the pair has a registered child to be judged against.
 	bm, ok := p.Module.(*booksModule)
 	if !ok {
 		return fmt.Errorf("pairRegistration wraps %T, not the books module", p.Module)
@@ -103,6 +99,32 @@ func (p *pairRegistration) Register(r *module.Registrar) error {
 	if err != nil {
 		return err
 	}
+	// A server with a dedup plugin (since stage 4a, any boot with books' AI
+	// layer: registry_wire.go's KeyDedup) has its real lists register the dedup
+	// kinds already; the cell judges those and registers no second copy.
+	// Without one, the cell registers the plugin's kinds itself.
+	var register []tasks.Definition
+	if in.DedupEnabled {
+		want := map[tasks.Kind]bool{}
+		for _, d := range dedupKindsForPairCell(module.Deps{}) {
+			want[d.Kind()] = true
+		}
+		real, err := bookTaskLists(in)
+		if err != nil {
+			return err
+		}
+		for _, d := range real {
+			if want[d.Kind()] {
+				p.defs = append(p.defs, d)
+			}
+		}
+	} else {
+		p.defs = dedupKindsForPairCell(r.Deps())
+		register = append(register, p.defs...)
+	}
+	// run-all declares books.acoustid.scan as a child, and bookTaskLists withholds
+	// that kind (withheldKinds): the real definition is built from the same
+	// inputs here, so the pair has a registered child to be judged against.
 	ac := in.Acoustid
 	ac.Schedules = NewSchedules(ScheduleDeps{Config: r.Deps().Config, Log: r.Deps().Log})
 	all, err := acoustid.BooksTaskLists(ac)
@@ -112,12 +134,13 @@ func (p *pairRegistration) Register(r *module.Registrar) error {
 	for _, d := range all {
 		if _, withheld := withheldKinds()[d.Kind()]; withheld {
 			p.defs = append(p.defs, d)
+			register = append(register, d)
 		}
 	}
 	for _, d := range p.defs {
 		p.kinds = append(p.kinds, d.Kind())
 	}
-	r.Tasks(p.defs...)
+	r.Tasks(register...)
 	return nil
 }
 

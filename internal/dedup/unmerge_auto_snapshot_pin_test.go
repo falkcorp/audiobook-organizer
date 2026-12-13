@@ -5,6 +5,7 @@ package dedup
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,9 +26,9 @@ import (
 func pinEngine(t *testing.T) (*Engine, *vptest.Fixture, *database.EmbeddingStore) {
 	t.Helper()
 	f := vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	es := database.NewEmbeddingStoreFromStore(f.S)
 	require.NotNil(t, es)
 	engine, err := NewEngine(es, f.S, nil, nil, merge.NewService(f.S), unified.DefaultScoreConfig())

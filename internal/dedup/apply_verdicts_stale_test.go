@@ -4,17 +4,15 @@
 package dedup
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
-	"github.com/falkcorp/audiobook-organizer/internal/ai/aijobs"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -52,7 +50,7 @@ func autoMergeFixture(t *testing.T) (*Engine, *database.EmbeddingStore, database
 	return engine, es, cands[0], updates
 }
 
-var highDup = []ai.DedupPairVerdict{{Index: 0, IsDuplicate: true, Confidence: "high", Reason: "identical"}}
+var highDup = []aitypes.DedupPairVerdict{{Index: 0, IsDuplicate: true, Confidence: "high", Reason: "identical"}}
 
 // An owner-dismissed pair must not be merged or have its verdict rewritten by
 // an LLM verdict that arrives later — even one computed while it was pending.
@@ -235,62 +233,34 @@ func TestApplyVerdicts_PinnedBeforeMerge_NotMerged(t *testing.T) {
 	assert.Equal(t, "pending", got.Status)
 }
 
-// lostAppliedMarkStore is a real PebbleStore (as the AIJobsStore) whose next
-// MarkAIJobApplied is lost, modelling a kill after the callback applied its
-// verdicts but before the job recorded that.
-type lostAppliedMarkStore struct {
-	*database.PebbleStore
-	loseNext bool
-}
-
-func (s *lostAppliedMarkStore) MarkAIJobApplied(id string, sc, ec int, re []database.AIJobRowError) error {
-	if s.loseNext {
-		s.loseNext = false
-		return errors.New("killed before the applied mark")
-	}
-	return s.PebbleStore.MarkAIJobApplied(id, sc, ec, re)
-}
-
-// The REAL dedup_review callback, replayed through aijobs.Dispatch after the
-// crash window, with auto-merge on: the pair is merged once, its verdict is
-// not rewritten, and the job completes.
+// The REAL dedup review apply (books' DedupReviewHandler, which core's apply
+// task runs), replayed after a crash that lost the job's completed mark, with
+// auto-merge on: the pair is merged once, its verdict is not rewritten.
 func TestDedupReviewCallback_ReplayAfterCrashIsNoOp(t *testing.T) {
 	engine, es, cand, updates := autoMergeFixture(t)
-	ai.SetDedupVerdictApplier(engine)
-	t.Cleanup(func() { ai.SetDedupVerdictApplier(nil) })
-
-	ps, err := database.NewPebbleStore(t.TempDir())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = ps.Close() })
-	jobs := &lostAppliedMarkStore{PebbleStore: ps, loseNext: true}
+	handler := aicall.DedupReviewHandler(engine)
 
 	payload, err := json.Marshal(map[string]any{"inputs": []any{}, "by_index": map[string]int64{"0": cand.ID}})
 	require.NoError(t, err)
-	require.NoError(t, jobs.CreateAIJob(database.AIJob{ID: "JDR", Type: "dedup_review", Status: "pending", CreatedAt: time.Now()}, payload))
-	require.NoError(t, jobs.MarkAIJobSubmitted("JDR", "batch_dr"))
-	results := []aijobs.RowResult{{CustomID: "JDR-0", Content: `{"verdicts":[{"index":0,"is_duplicate":true,"confidence":"high","reason":"identical"}]}`}}
+	job := coreai.BatchJob{ID: "JDR", Capability: "books.dedup_review", State: coreai.JobApplying, Payload: payload}
+	results := func(yield func(coreai.BatchResult, error) bool) {
+		yield(coreai.BatchResult{CustomID: "dedup-review-0", Text: &coreai.TextResponse{
+			Text: `{"verdicts":[{"index":0,"is_duplicate":true,"confidence":"high","reason":"identical"}]}`}}, nil)
+	}
 
-	require.Error(t, aijobs.Dispatch(context.Background(), jobs, "batch_dr", results))
+	_, err = handler(nil, job, results)
+	require.NoError(t, err)
 	merged := updates.Load()
 	require.Positive(t, merged, "first apply should have merged")
 	first, _ := es.GetCandidateByID(cand.ID)
 	require.Equal(t, "merged", first.Status)
 
-	// Restart after the backoff: the job was never marked applied, so Dispatch
-	// replays the real callback once.
-	job, err := jobs.GetAIJob("JDR")
+	// The restart replays the apply once (the job's completed mark was lost).
+	_, err = handler(nil, job, results)
 	require.NoError(t, err)
-	require.False(t, job.Applied)
-	job.LastApplyAt = time.Now().Add(-2 * time.Hour)
-	raw, _ := json.Marshal(job)
-	require.NoError(t, ps.SetRaw("aijob:JDR", raw))
-
-	require.NoError(t, aijobs.Dispatch(context.Background(), jobs, "batch_dr", results))
 	assert.Equal(t, merged, updates.Load(), "replay merged again")
 	again, _ := es.GetCandidateByID(cand.ID)
 	assert.Equal(t, "merged", again.Status)
 	assert.Equal(t, first.LLMVerdict, again.LLMVerdict)
 	assert.Equal(t, first.LLMReason, again.LLMReason)
-	job, _ = jobs.GetAIJob("JDR")
-	assert.Equal(t, "completed", job.Status)
 }

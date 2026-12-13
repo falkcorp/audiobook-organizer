@@ -11,9 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/mediacore/integrations"
 )
 
 type fakeAIParser struct {
@@ -26,7 +27,7 @@ type fakeAIParser struct {
 	errNTimes int64
 }
 
-func (f *fakeAIParser) ParseBatch(ctx context.Context, filenames []string) ([]*ai.ParsedMetadata, error) {
+func (f *fakeAIParser) ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
 	f.mu.Lock()
 	f.inFlight++
 	if f.inFlight > f.maxSeen {
@@ -42,9 +43,9 @@ func (f *fakeAIParser) ParseBatch(ctx context.Context, filenames []string) ([]*a
 	if f.err != nil && (f.errNTimes == 0 || n <= f.errNTimes) {
 		return nil, f.err
 	}
-	out := make([]*ai.ParsedMetadata, len(filenames))
+	out := make([]*aitypes.ParsedMetadata, len(filenames))
 	for i := range out {
-		out[i] = &ai.ParsedMetadata{Title: "parsed"}
+		out[i] = &aitypes.ParsedMetadata{Title: "parsed"}
 	}
 	return out, nil
 }
@@ -93,7 +94,7 @@ func TestRunAIBatchPhase_PermanentFailureAbortsRemainingBatches(t *testing.T) {
 	// by call count alone (verified: that was this test's original, useless
 	// form). A single permanent failure can never reach a threshold of 3 by
 	// itself -- only the immediate-abort path stops the run over it.
-	f := &fakeAIParser{err: errors.New("insufficient_quota: credit balance exhausted"), errNTimes: 1}
+	f := &fakeAIParser{err: classErr(integrations.ClassQuota, "insufficient_quota: credit balance exhausted"), errNTimes: 1}
 
 	runAIBatchPhase(context.Background(), f, books, cands, logger.New("test"), saveBookAndReportPath)
 
@@ -163,8 +164,8 @@ func TestRunAIBatchPhase_HonoursContextCancellation(t *testing.T) {
 // the LLM answered, but had nothing to say about these filenames.
 type nilResultParser struct{}
 
-func (nilResultParser) ParseBatch(_ context.Context, filenames []string) ([]*ai.ParsedMetadata, error) {
-	return make([]*ai.ParsedMetadata, len(filenames)), nil
+func (nilResultParser) ParseBatch(_ context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
+	return make([]*aitypes.ParsedMetadata, len(filenames)), nil
 }
 
 // TestRunAIBatchPhaseSavesBooksTheLLMHadNothingFor is what stops an unparseable

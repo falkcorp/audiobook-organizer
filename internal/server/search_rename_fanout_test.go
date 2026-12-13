@@ -60,9 +60,9 @@ func TestServerChangeObserver_RenameFanOutIsBounded(t *testing.T) {
 	}
 	close(gate)
 	deadline := time.Now().Add(5 * time.Second)
-	for atomic.LoadInt32(&srv.indexWorkerBusy) != 0 {
+	for atomic.LoadInt32(&srv.searchFanOutBusy) != 0 {
 		if time.Now().After(deadline) {
-			t.Fatalf("indexWorkerBusy = %d after every fan-out ended", atomic.LoadInt32(&srv.indexWorkerBusy))
+			t.Fatalf("indexWorkerBusy = %d after every fan-out ended", atomic.LoadInt32(&srv.searchFanOutBusy))
 		}
 		time.Sleep(time.Millisecond)
 	}

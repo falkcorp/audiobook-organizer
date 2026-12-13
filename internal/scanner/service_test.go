@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
@@ -30,15 +31,12 @@ func TestScanService_DetermineFoldersToScan_SpecificFolder(t *testing.T) {
 }
 
 func TestScanService_DetermineFoldersToScan_AllImportPaths(t *testing.T) {
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{
-				{Path: "/import/path1", Enabled: true},
-				{Path: "/import/path2", Enabled: false},
-				{Path: "/import/path3", Enabled: true},
-			}, nil
-		},
-	}
+	roots.SeedForTest(t, []roots.ImportRoot{
+		{Path: "/import/path1", Enabled: true},
+		{Path: "/import/path2", Enabled: false},
+		{Path: "/import/path3", Enabled: true},
+	}...)
+	mockDB := &database.MockStore{}
 	ss := NewScanService(mockDB)
 
 	testLog := logger.New("test")
@@ -54,11 +52,8 @@ func TestScanService_DetermineFoldersToScan_AllImportPaths(t *testing.T) {
 }
 
 func TestScanService_PerformScan_NoFolders(t *testing.T) {
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{}, nil
-		},
-	}
+	roots.InstallForTest(t)
+	mockDB := &database.MockStore{}
 	ss := NewScanService(mockDB)
 
 	ctx := context.Background()

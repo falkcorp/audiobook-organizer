@@ -139,7 +139,7 @@ func (r *recordingService) Stop(ctx context.Context) error {
 }
 
 // TestTypedAccessor_UndeclaredDepStillPanics pins the invariant the real
-// typed accessors (config.GetConfig, plugin.GetEventBus — ARCH-8) depend
+// typed accessors (config.GetConfig — ARCH-8) depend
 // on: a named wrapper function that just calls Get[T](c, name) internally
 // preserves Get's panic-on-undeclared-Needs behavior byte for byte,
 // because it's still the same call, just spelled once instead of at every
@@ -181,7 +181,7 @@ func TestTypedAccessor_UndeclaredDepStillPanics(t *testing.T) {
 }
 
 // getWidget stands in for a real owning-package typed accessor like
-// config.GetConfig or plugin.GetEventBus: a named function with a fixed
+// config.GetConfig: a named function with a fixed
 // key and fixed return type that wraps Get[T].
 func getWidget(c *Container) string {
 	return Get[string](c, "widget")

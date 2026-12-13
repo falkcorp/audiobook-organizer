@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -70,7 +70,7 @@ func TestScoreOneResult_RefactorEquivalence(t *testing.T) {
 }
 
 // newScoringTestService creates a metafetch.Service with the given scorer(s) set.
-func newScoringTestService(scorer, llmScorer ai.MetadataCandidateScorer) *metafetch.Service {
+func newScoringTestService(scorer, llmScorer aitypes.MetadataCandidateScorer) *metafetch.Service {
 	svc := metafetch.NewService(nil)
 	if scorer != nil {
 		svc.SetMetadataScorer(scorer)
@@ -89,7 +89,7 @@ type scorerStub struct {
 	callCount int
 }
 
-func (s *scorerStub) Score(ctx context.Context, q ai.Query, cands []ai.Candidate) ([]float64, error) {
+func (s *scorerStub) Score(ctx context.Context, q aitypes.Query, cands []aitypes.Candidate) ([]float64, error) {
 	s.callCount++
 	if s.err != nil {
 		return nil, s.err

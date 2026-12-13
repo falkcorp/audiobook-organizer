@@ -12,6 +12,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/stretchr/testify/require"
@@ -31,11 +32,10 @@ import (
 // silently no-ops.
 func withLibraryRoot(t *testing.T, root string, appDirs bool) {
 	t.Helper()
-	prevRoot := config.Get().RootDir
 	prevBackup := config.Get().BackupDir
 	prevDump := config.Get().OpenLibraryDumpDir
 	prevDB, prevPlaylist := config.Get().DatabasePath, config.Get().PlaylistDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
+	libroot.SetForTest(t, root)
 	if appDirs {
 		cowV1 := filepath.Join(root, "backups")
 		config.SetForTest(func(c *config.Config) { c.BackupDir = cowV1 })
@@ -60,7 +60,6 @@ func withLibraryRoot(t *testing.T, root string, appDirs bool) {
 	}
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
-			c.RootDir = prevRoot
 			c.BackupDir = prevBackup
 			c.OpenLibraryDumpDir = prevDump
 			c.DatabasePath, c.PlaylistDir = prevDB, prevPlaylist

@@ -6,6 +6,7 @@ package remux
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,9 +92,9 @@ func TestRemuxMalformedFilesAlreadyCompleted(t *testing.T) {
 // setup failure (no RootDir configured) now returns an error instead of
 // being swallowed as a Warn log, so the op can actually fail.
 func TestRemuxMalformedFilesRootDirNotConfigured(t *testing.T) {
-	origRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) }()
+	origRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) }()
 
 	store := &MockStore{}
 	remuxer := New(store)
@@ -112,10 +113,10 @@ func TestRemuxMalformedFilesRootDirNotConfigured(t *testing.T) {
 func TestRemuxMalformedFilesProgressCallback(t *testing.T) {
 	tooltest.Require(t, "ffmpeg")
 
-	origRoot := config.Get().RootDir
+	origRoot := libroot.Dir()
 	tmpDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = tmpDir })
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = origRoot }) }()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(tmpDir) })
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(origRoot) }) }()
 
 	// Files that taglib can't parse are "malformed" candidates; plain text
 	// content is enough to exercise the walk + progress path (ffmpeg will

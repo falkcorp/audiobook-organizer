@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/mediacore/integrations"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"io"
 	"net"
 	"net/http"
@@ -17,8 +19,6 @@ import (
 	"time"
 
 	"golang.org/x/time/rate"
-
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 )
 
 // These build the client on a plain http.Client: the 2 rps token bucket of the
@@ -94,8 +94,10 @@ func TestAudnexusLookup_BadASIN400StopsAtTheFirstRegion(t *testing.T) {
 	if rl.n() != 1 {
 		t.Fatalf("server saw %d requests, want 1 (was 3 on the search path, 9 on the full list)", rl.n())
 	}
-	if _, _, hold := ClassifyProviderError(err); hold {
-		t.Fatalf("a bad ASIN must not hold the provider: %v", err)
+	if se, ok := errors.AsType[*ProviderStatusError](err); ok {
+		if c := StatusClass(se); c != integrations.ClassInvalid {
+			t.Fatalf("a bad ASIN classifies %v, want invalid (no hold, no breaker failure): %v", c, err)
+		}
 	}
 }
 
@@ -219,8 +221,9 @@ func TestFailureCause(t *testing.T) {
 				errors.New("rate: Wait(n=1) would exceed context deadline"))), CauseTimeout},
 		{"cancel", context.Canceled, CauseCanceled},
 		{"429", &ProviderStatusError{Provider: "x", Status: 429}, CauseRateLimited},
-		{"throttled", ErrProviderThrottled, CauseHeld},
-		{"breaker open", ErrCircuitOpen, CauseHeld},
+		{"held", &cphttp.Refusal{Reason: cphttp.ReasonHold}, CauseHeld},
+		{"breaker open", fmt.Errorf("wrapped: %w", &cphttp.Refusal{Reason: cphttp.ReasonBreaker}), CauseHeld},
+		{"quota", &cphttp.Refusal{Reason: cphttp.ReasonQuota, Err: cphttp.ErrQuotaSpent}, CauseQuota},
 		{"502", &ProviderStatusError{Provider: "x", Status: 502}, CauseUpstream},
 		{"plain 403", &ProviderStatusError{Provider: "x", Status: 403, Body: "forbidden"}, CauseClientError},
 		{"non-JSON 400", &ProviderStatusError{Provider: "x", Status: 400, Body: "<html>"}, CauseClientError},
@@ -265,7 +268,6 @@ func TestFailureCause_LimiterDeadlineRefusal(t *testing.T) {
 type regionTransport struct {
 	mu      sync.Mutex
 	regions []string
-	budgets []time.Duration
 }
 
 func (rt *regionTransport) asked() []string {
@@ -284,10 +286,8 @@ func regionClient(answer func(region string, r *http.Request) (*http.Response, e
 	c := &AudnexusClient{baseURL: "http://192.0.2.1"}
 	c.httpClient = &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 		region := r.URL.Query().Get("region")
-		left, _ := providerhttp.AttemptBudgetLeftForTest(r.Context())
 		rt.mu.Lock()
 		rt.regions = append(rt.regions, region)
-		rt.budgets = append(rt.budgets, left)
 		rt.mu.Unlock()
 		return answer(region, r)
 	})}
@@ -329,15 +329,19 @@ func TestAudnexusLookup_EveryRegionHangingIsOneRequestEachAndATimeout(t *testing
 	}
 }
 
-// The walk carries one 30 s budget on the context every region's request sees,
-// which the transport charges and honours (providerhttp's tests pin that).
-func TestAudnexusLookup_EveryRegionSharesOneBudget(t *testing.T) {
-	c, rt := regionClient(func(string, *http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded })
-	_, _ = c.LookupByASINInRegions(context.Background(), "B0GOTHAM99", []string{"", "uk", "au"})
-	for i, left := range rt.budgets {
-		if left != audnexusLookupBudget {
-			t.Fatalf("request %d saw budget %v, want the shared %v (the fake spends none)", i, left, audnexusLookupBudget)
-		}
+// The walk stops sending once the regions that failed have spent its 30 s
+// budget between them.
+func TestAudnexusLookup_SpentBudgetEndsTheWalk(t *testing.T) {
+	c, rt := regionClient(func(string, *http.Request) (*http.Response, error) {
+		time.Sleep(audnexusLookupBudget / 2)
+		return nil, context.DeadlineExceeded
+	})
+	if testing.Short() {
+		t.Skip("sleeps for the 30 s budget")
+	}
+	_, _ = c.LookupByASINInRegions(context.Background(), "B0GOTHAM99", []string{"", "uk", "au", "ca"})
+	if got := rt.asked(); len(got) != 2 {
+		t.Fatalf("requests = %v, want 2: the budget is spent after two 15 s failures", got)
 	}
 	if audnexusLookupBudget != 30*time.Second {
 		t.Fatalf("audnexusLookupBudget = %v, want main's worst case of 30 s", audnexusLookupBudget)
@@ -345,11 +349,10 @@ func TestAudnexusLookup_EveryRegionSharesOneBudget(t *testing.T) {
 }
 
 // What cannot be sent ends the walk at once: the limiter refusing a call that
-// could not be served before the caller's deadline, and a spent budget.
-func TestAudnexusLookup_LimiterRefusalAndSpentBudgetEndTheWalk(t *testing.T) {
+// could not be served before the caller's deadline.
+func TestAudnexusLookup_LimiterRefusalEndsTheWalk(t *testing.T) {
 	for name, terr := range map[string]error{
 		"limiter refusal": errors.New("rate limit wait: rate: Wait(n=1) would exceed context deadline"),
-		"budget spent":    fmt.Errorf("providerhttp audnexus: %w", providerhttp.ErrAttemptBudgetSpent),
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, rt := regionClient(func(string, *http.Request) (*http.Response, error) { return nil, terr })

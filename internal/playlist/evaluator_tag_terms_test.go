@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
@@ -25,7 +26,7 @@ import (
 //	b2  noir, knight
 //	b3  the-batman
 //	b4  batman
-func tagFixture(t *testing.T) (*database.PebbleStore, *search.BleveIndex) {
+func tagFixture(t *testing.T) (*database.PebbleStore, *searchindextest.Index) {
 	t.Helper()
 	store, idx, _ := collectionFixture(t)
 	tags := map[string][]string{
@@ -106,7 +107,7 @@ func TestEvaluate_AGroupedOrNegatedTagTermIsRefused(t *testing.T) {
 	} {
 		t.Run(q, func(t *testing.T) {
 			for _, user := range []string{"alice", ""} {
-				ids, err := EvaluateSmartPlaylist(context.Background(), store, idx, q, "", 0, user)
+				ids, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, q, "", 0, user)
 				require.Error(t, err, "user %q", user)
 				assert.True(t, search.IsTagTermError(err), "user %q: %v", user, err)
 				assert.True(t, IsDefinitionError(err), "a refused definition, not a server failure")
@@ -130,11 +131,11 @@ func (n noTagStore) GetUserBookState(u, b string) (*database.UserBookState, erro
 
 func TestEvaluate_ATagTermFailsClosedOnAStoreThatCannotListATag(t *testing.T) {
 	store, idx := tagFixture(t)
-	_, err := EvaluateSmartPlaylist(context.Background(), noTagStore{store}, idx, `tag:noir`, "", 0, "alice")
+	_, err := EvaluateSmartPlaylist(context.Background(), noTagStore{store}, idx.Searcher, `tag:noir`, "", 0, "alice")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot list a tag's books")
 	// a query with no tag: term does not need the capability
-	got, err := EvaluateSmartPlaylist(context.Background(), noTagStore{store}, idx, `read_status:finished`, "", 0, "alice")
+	got, err := EvaluateSmartPlaylist(context.Background(), noTagStore{store}, idx.Searcher, `read_status:finished`, "", 0, "alice")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"b1", "b2"}, got)
 }
@@ -152,7 +153,7 @@ func TestEvaluate_AnUnparsableRegexReadsAsTheRegexRefusal(t *testing.T) {
 	} {
 		t.Run(q, func(t *testing.T) {
 			for _, user := range []string{"alice", ""} {
-				ids, err := EvaluateSmartPlaylist(context.Background(), store, idx, q, "", 0, user)
+				ids, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, q, "", 0, user)
 				require.Error(t, err, "user %q", user)
 				if q == "metadata:/(audible|google)/" {
 					// metadata is not a field the index holds: the plain parse error
@@ -166,7 +167,7 @@ func TestEvaluate_AnUnparsableRegexReadsAsTheRegexRefusal(t *testing.T) {
 		})
 	}
 	for _, q := range []string{"title:(unclosed", "Batman (Year One", "http://example.invalid/a(b)/"} {
-		_, err := EvaluateSmartPlaylist(context.Background(), store, idx, q, "", 0, "alice")
+		_, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, q, "", 0, "alice")
 		require.Error(t, err, q)
 		assert.False(t, search.IsRegexValueError(err), "%s: %v", q, err)
 		assert.Contains(t, err.Error(), "parse query", q)

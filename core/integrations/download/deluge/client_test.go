@@ -415,3 +415,50 @@ func TestResponseTooLargeAndMalformedAreBadOutput(t *testing.T) {
 		}
 	}
 }
+
+// TestLogin_UnsetPasswordUsesTheDefault: R22. An instance whose password
+// field holds no secret (the Registry's auth-class ErrNotConfigured) logs in
+// with "deluge", as HEAD did with an empty deluge_web_password. A withheld
+// secret or a bare local refusal still sends nothing.
+func TestLogin_UnsetPasswordUsesTheDefault(t *testing.T) {
+	notSet := &integrations.Error{Op: "secret", Class: integrations.ClassAuth,
+		Err: fmt.Errorf("%w: secret field %q is not set", integrations.ErrNotConfigured, "password")}
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rq rpcRequest
+		_ = json.NewDecoder(r.Body).Decode(&rq)
+		res := "true"
+		if rq.Method == "auth.login" {
+			if len(rq.Params) > 0 {
+				got, _ = rq.Params[0].(string)
+			}
+			res = map[bool]string{true: "true", false: "false"}[got == DefaultPassword]
+			http.SetCookie(w, &http.Cookie{Name: "_session_id", Value: "gotham", Path: "/"})
+		}
+		_ = json.NewEncoder(w).Encode(rpcResponse{ID: rq.ID, Result: json.RawMessage(res)})
+	}))
+	t.Cleanup(srv.Close)
+	c, err := newRPC(srv.URL, plainHTTP{srv.Client()}, staticSecret{err: notSet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.login(context.Background()); err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	if got != "deluge" {
+		t.Errorf("login password = %q, want the default %q", got, "deluge")
+	}
+
+	for _, refuse := range []error{
+		integrations.ErrNotConfigured, // a bare local refusal (no *Error): no instance
+		&integrations.Error{Op: "secret", Class: integrations.ClassRefusedLocal, Err: integrations.ErrNotConfigured},
+		integrations.ErrOperatorSecretWithheld,
+	} {
+		c, _ := newRPC(srv.URL, plainHTTP{srv.Client()}, staticSecret{err: refuse})
+		if err := c.login(context.Background()); err == nil {
+			t.Errorf("%v: login succeeded, want refused", refuse)
+		} else if _, ok := errors.AsType[*secretError](err); !ok {
+			t.Errorf("%v: err = %v, want a secretError", refuse, err)
+		}
+	}
+}

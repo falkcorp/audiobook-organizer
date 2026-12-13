@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/stretchr/testify/require"
@@ -492,7 +494,7 @@ func TestRecover_SkipsConfiguredDatabaseDirWithoutDot(t *testing.T) {
 
 	root := t.TempDir()
 	elsewhere := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 	cowV1 := filepath.Join(root, "appdata", "x.pebble")
 	config.SetForTest(func(c *config.Config) { c.DatabasePath = cowV1 })
 	cowV2 := filepath.Join(elsewhere, "backups")

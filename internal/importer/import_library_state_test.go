@@ -6,6 +6,7 @@ package importer
 import (
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 )
@@ -27,9 +28,7 @@ func TestImportFile_NewBookGetsTheScannersImportedState(t *testing.T) {
 		t.Fatalf("store: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := st.CreateImportPath(dir, "staging"); err != nil {
-		t.Fatalf("import path: %v", err)
-	}
+	roots.AddImportRootForTest(t, dir, "staging")
 
 	resp, err := NewImportService(st).ImportFile(&ImportFileRequest{FilePath: path})
 	if err != nil {

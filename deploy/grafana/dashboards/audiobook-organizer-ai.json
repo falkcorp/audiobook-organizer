@@ -2,7 +2,7 @@
   "annotations": {
     "list": []
   },
-  "description": "AI call metrics (11-PR7): request rate, failures by reason, latency, tokens and parse acceptance, all from the existing /metrics scrape. Source: deploy/grafana/dashboards/audiobook-organizer-ai.json in the audiobook-organizer repo (file header lives in deploy/grafana/README.md because JSON has no comments).",
+  "description": "AI call metrics (11-PR7; core's AI router since the F7-09 flip): request rate, failures by class, latency, tokens, routing and parse acceptance, all from the existing /metrics scrape. Source: deploy/grafana/dashboards/audiobook-organizer-ai.json in the audiobook-organizer repo (file header lives in deploy/grafana/README.md because JSON has no comments).",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -12,8 +12,8 @@
     {
       "id": 1,
       "type": "timeseries",
-      "title": "AI request rate by task and outcome",
-      "description": "Attempts that reached the SDK, per second. A retry is a new attempt. outcome=canceled is the caller giving up, not a failure.",
+      "title": "AI request rate by capability and class",
+      "description": "Attempts core's AI router made, per second, by capability and outcome class (ok on success). A failover to the next endpoint is a new attempt.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -30,8 +30,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (task, outcome) (rate(ai_requests_total[5m]))",
-          "legendFormat": "{{task}} {{outcome}}",
+          "expr": "sum by (capability, class) (rate(audiobook_organizer_ai_requests_total[5m]))",
+          "legendFormat": "{{capability}} {{class}}",
           "range": true,
           "refId": "A"
         }
@@ -75,8 +75,8 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "AI failure ratio by task",
-      "description": "Transport-level failures over requests, 15m. Reply-quality failures (reply_parse, count_mismatch) are excluded: the request itself succeeded and the scan phase's split-and-retry handles them. This is the ratio the AudiobookOrganizerAIFailureRatioHigh alert uses (20% line).",
+      "title": "AI failure ratio by capability",
+      "description": "Failed attempts over all attempts, 15m. Every class but ok is a failure, bad_output included (R11): core classifies an unusable reply only after its structured-output repair turn, so one that still fails is a fault. This is the AudiobookOrganizerAIFailureRatioHigh expression without its idle guard.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -93,8 +93,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (task) (rate(ai_failures_total{reason!~\"reply_parse|count_mismatch\"}[15m])) / sum by (task) (rate(ai_requests_total[15m]))",
-          "legendFormat": "{{task}}",
+          "expr": "sum by (capability) (rate(audiobook_organizer_ai_requests_total{class!=\"ok\"}[15m])) / sum by (capability) (rate(audiobook_organizer_ai_requests_total[15m]))",
+          "legendFormat": "{{capability}}",
           "range": true,
           "refId": "A"
         }
@@ -138,8 +138,8 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "AI failures by reason",
-      "description": "Failed attempts and unusable replies by reason, stacked.",
+      "title": "AI failures by class",
+      "description": "Failed attempts by outcome class, stacked.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -156,8 +156,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (reason) (rate(ai_failures_total[15m]))",
-          "legendFormat": "{{reason}}",
+          "expr": "sum by (class) (rate(audiobook_organizer_ai_requests_total{class!=\"ok\"}[15m]))",
+          "legendFormat": "{{class}}",
           "range": true,
           "refId": "A"
         }
@@ -201,8 +201,8 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Reply-quality failures by task",
-      "description": "Replies that arrived but could not be used: reply_parse (not valid metadata JSON) and count_mismatch (wrong number of results). The request counts as ok; these are kept out of the failure-ratio panel and the alert.",
+      "title": "Unusable replies by capability",
+      "description": "Replies that arrived but could not be used (class bad_output), and the router's structured-output repair turns by result. A repaired reply counts as ok.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -219,10 +219,20 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (task, reason) (rate(ai_failures_total{reason=~\"reply_parse|count_mismatch\"}[15m]))",
-          "legendFormat": "{{task}} {{reason}}",
+          "expr": "sum by (capability) (rate(audiobook_organizer_ai_requests_total{class=\"bad_output\"}[15m]))",
+          "legendFormat": "bad_output {{capability}}",
           "range": true,
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (capability, result) (rate(audiobook_organizer_ai_structured_repairs_total[15m]))",
+          "legendFormat": "repair {{capability}} {{result}}",
+          "range": true,
+          "refId": "B"
         }
       ],
       "fieldConfig": {
@@ -264,8 +274,8 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "AI latency p50 / p95 / p99 by task",
-      "description": "Wall time of the SDK call (ai_request_duration_seconds).",
+      "title": "AI latency p50 / p95 / p99 by capability",
+      "description": "Wall time of one attempt (audiobook_organizer_ai_request_seconds).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -282,8 +292,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.50, sum by (le, task) (rate(ai_request_duration_seconds_bucket[5m])))",
-          "legendFormat": "p50 {{task}}",
+          "expr": "histogram_quantile(0.50, sum by (le, capability) (rate(audiobook_organizer_ai_request_seconds_bucket[5m])))",
+          "legendFormat": "p50 {{capability}}",
           "range": true,
           "refId": "A"
         },
@@ -292,8 +302,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, task) (rate(ai_request_duration_seconds_bucket[5m])))",
-          "legendFormat": "p95 {{task}}",
+          "expr": "histogram_quantile(0.95, sum by (le, capability) (rate(audiobook_organizer_ai_request_seconds_bucket[5m])))",
+          "legendFormat": "p95 {{capability}}",
           "range": true,
           "refId": "B"
         },
@@ -302,8 +312,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le, task) (rate(ai_request_duration_seconds_bucket[5m])))",
-          "legendFormat": "p99 {{task}}",
+          "expr": "histogram_quantile(0.99, sum by (le, capability) (rate(audiobook_organizer_ai_request_seconds_bucket[5m])))",
+          "legendFormat": "p99 {{capability}}",
           "range": true,
           "refId": "C"
         }
@@ -347,8 +357,8 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "AI latency p95 by model",
-      "description": "",
+      "title": "AI latency p95 by kind",
+      "description": "The attempt histogram carries capability and kind only (no instance or model label on a histogram), so the per-model view is per kind: text, embed, transcribe.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -365,8 +375,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(ai_request_duration_seconds_bucket[5m])))",
-          "legendFormat": "{{model}}",
+          "expr": "histogram_quantile(0.95, sum by (le, kind) (rate(audiobook_organizer_ai_request_seconds_bucket[5m])))",
+          "legendFormat": "{{kind}}",
           "range": true,
           "refId": "A"
         }
@@ -410,8 +420,8 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "Tokens per minute by direction and model",
-      "description": "Provider-reported usage on direct requests. Batch-API tokens are not recorded (they arrive in the batch result file). A reply with no usage block records nothing.",
+      "title": "Tokens per minute by direction, mode and model",
+      "description": "Provider-reported usage. mode=batch is Batch API usage, recorded when the router applies a finished job; a reply with no usage block records nothing.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -428,8 +438,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (model, direction) (rate(ai_tokens_total[5m])) * 60",
-          "legendFormat": "{{model}} {{direction}}",
+          "expr": "sum by (model, direction, mode) (rate(audiobook_organizer_ai_tokens_total[5m])) * 60",
+          "legendFormat": "{{model}} {{direction}} {{mode}}",
           "range": true,
           "refId": "A"
         }
@@ -473,8 +483,8 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "Tokens per accepted batch parse (cost proxy)",
-      "description": "Batch-parse tokens over accepted batch-parse results, 1h. Accepted means usable (a field was merged), not high-confidence.",
+      "title": "Tokens per accepted filename parse (cost proxy)",
+      "description": "books.filename_parse tokens over accepted filename and batch parse results, 1h. Accepted means usable (a field was merged), not high-confidence.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -491,8 +501,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(ai_tokens_total{task=\"batch_parse\"}[1h])) / sum(rate(ai_parse_results_total{task=\"batch_parse\",accepted=\"true\"}[1h]))",
-          "legendFormat": "tokens per accepted batch parse",
+          "expr": "sum(rate(audiobook_organizer_ai_tokens_total{capability=\"books.filename_parse\"}[1h])) / sum(rate(ai_parse_results_total{task=~\"batch_parse|filename_parse\",accepted=\"true\"}[1h]))",
+          "legendFormat": "tokens per accepted filename parse",
           "range": true,
           "refId": "A"
         }
@@ -599,8 +609,8 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Dispatch beside call quality",
-      "description": "The routing layer (ai_dispatch_*) next to the call layer (ai_*): slots in use, failovers, and slot-wait p95.",
+      "title": "Routing beside call quality",
+      "description": "Core's router next to the call layer: requests in flight and benched endpoints by instance, failovers, calls no endpoint could serve, and slot-wait p95.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -617,8 +627,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "ai_dispatch_inflight",
-          "legendFormat": "inflight {{endpoint}}",
+          "expr": "audiobook_organizer_ai_inflight",
+          "legendFormat": "inflight {{instance}}",
           "range": true,
           "refId": "A"
         },
@@ -627,8 +637,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "rate(ai_dispatch_failover_total[15m])",
-          "legendFormat": "failover/s {{capability}} {{endpoint}}",
+          "expr": "audiobook_organizer_ai_endpoint_benched",
+          "legendFormat": "benched {{instance}}",
           "range": true,
           "refId": "B"
         },
@@ -637,10 +647,30 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(ai_dispatch_slot_wait_seconds_bucket[5m])))",
-          "legendFormat": "slot wait p95",
+          "expr": "sum by (capability, instance) (rate(audiobook_organizer_ai_failovers_total[15m]))",
+          "legendFormat": "failover/s {{capability}} {{instance}}",
           "range": true,
           "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (capability) (rate(audiobook_organizer_ai_no_capable_total[15m]))",
+          "legendFormat": "no capable/s {{capability}}",
+          "range": true,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(audiobook_organizer_ai_slot_wait_seconds_bucket[5m])))",
+          "legendFormat": "slot wait p95",
+          "range": true,
+          "refId": "E"
         }
       ],
       "fieldConfig": {

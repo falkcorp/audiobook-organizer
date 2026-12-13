@@ -6,6 +6,7 @@ package books
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"os"
 	"reflect"
@@ -113,7 +114,7 @@ func gpBoot(t *testing.T) *gpEnv {
 	tap := &gpTap{}
 	r := runComposedIn(t, fx.stateDir, func(cfg *config.Config) {
 		cfg.DatabasePath = fx.dbPath
-		cfg.RootDir = fx.dbDir
+		libroot.SetForTest(t, fx.dbDir)
 		cfg.EnableAuth = true
 	}, nil, func(o *app.Options) {
 		o.StorageFS = storage.FS{}

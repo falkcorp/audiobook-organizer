@@ -255,26 +255,6 @@ func TestMockStore_AllMethods(t *testing.T) {
 		t.Errorf("GetBooksByVersionGroup() = %v, %v; want nil, nil", books, err)
 	}
 
-	// Test import path methods
-	if paths, err := mock.GetAllImportPaths(); err != nil || paths != nil {
-		t.Errorf("GetAllImportPaths() = %v, %v; want nil, nil", paths, err)
-	}
-	if path, err := mock.GetImportPathByID(1); err != nil || path != nil {
-		t.Errorf("GetImportPathByID() = %v, %v; want nil, nil", path, err)
-	}
-	if path, err := mock.GetImportPathByPath("/path"); err != nil || path != nil {
-		t.Errorf("GetImportPathByPath() = %v, %v; want nil, nil", path, err)
-	}
-	if path, err := mock.CreateImportPath("/path", "name"); err != nil || path != nil {
-		t.Errorf("CreateImportPath() = %v, %v; want nil, nil", path, err)
-	}
-	if err := mock.UpdateImportPath(1, &ImportPath{}); err != nil {
-		t.Errorf("UpdateImportPath() returned error: %v", err)
-	}
-	if err := mock.DeleteImportPath(1); err != nil {
-		t.Errorf("DeleteImportPath() returned error: %v", err)
-	}
-
 	// Test operation methods
 	folderPath := "/path"
 	if op, err := mock.CreateOperation("op-1", "scan", &folderPath); err != nil || op != nil {

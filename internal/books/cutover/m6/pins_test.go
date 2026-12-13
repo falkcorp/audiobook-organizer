@@ -14,13 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/whisper"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/library"
@@ -32,11 +29,55 @@ import (
 // sources, so a change to either is a failing test and not a silent drift. HEAD's
 // own packages are imported by the test only: the step reads none of them.
 
+// headBudget is one row of HEAD's internal/metadata/providerhttp
+// defaultLimits table.
+type headBudget struct {
+	RPS        float64
+	Burst      int
+	MaxRetries int
+	Timeout    time.Duration
+}
+
+// headBudgets is HEAD's internal/metadata/providerhttp defaultLimits table,
+// frozen here when the flip deleted that package (stage 4b), and
+// headFallbackBudget its fallbackLimits.
+var (
+	headBudgets = map[string]headBudget{
+		"hardcover":    {RPS: 1.0, Burst: 1, MaxRetries: 3, Timeout: 30 * time.Second},
+		"audible":      {RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second},
+		"audnexus":     {RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second},
+		"google-books": {RPS: 3.0, Burst: 3, MaxRetries: 3, Timeout: 30 * time.Second},
+		"openlibrary":  {RPS: 3.0, Burst: 3, MaxRetries: 3, Timeout: 30 * time.Second},
+		"wikipedia":    {RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second},
+		"cover":        {RPS: 4.0, Burst: 4, MaxRetries: 2, Timeout: 60 * time.Second},
+	}
+	headFallbackBudget = headBudget{RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second}
+)
+
+// headBudgetFor is HEAD's providerhttp.BuiltinLimitsFor over the frozen table.
+func headBudgetFor(name string) headBudget {
+	if b, ok := headBudgets[name]; ok {
+		return b
+	}
+	return headFallbackBudget
+}
+
+// headBudgetNames is HEAD's providerhttp.KnownProviders over the frozen table.
+func headBudgetNames() []string {
+	names := make([]string, 0, len(headBudgets))
+	for n := range headBudgets {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	return names
+}
+
 // TestMetadataLimits_BuiltinTableMatchesProviderhttp pins builtinLimits and
-// fallbackLimits to providerhttp's defaults, and the tier scaling to config's.
+// fallbackLimits to HEAD's providerhttp defaults (frozen above), and the tier
+// scaling to config's.
 func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
-	for _, name := range providerhttp.KnownProviders() {
-		want := providerhttp.BuiltinLimitsFor(name)
+	for _, name := range headBudgetNames() {
+		want := headBudgetFor(name)
 		got, ok := builtinLimits[name]
 		if !ok {
 			t.Errorf("providerhttp has a budget for %q that M6's table lacks", name)
@@ -47,29 +88,29 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 		}
 	}
 	for name := range builtinLimits {
-		if !slices.Contains(providerhttp.KnownProviders(), name) {
+		if !slices.Contains(headBudgetNames(), name) {
 			t.Errorf("M6's table names %q, which providerhttp has no budget for", name)
 		}
 	}
-	fb := providerhttp.BuiltinLimitsFor("a-provider-nobody-registered")
+	fb := headBudgetFor("a-provider-nobody-registered")
 	if fallbackLimits.RPS != fb.RPS || fallbackLimits.Burst != fb.Burst || fallbackLimits.MaxRetries != fb.MaxRetries || fallbackLimits.Timeout != fb.Timeout {
 		t.Errorf("fallback: M6 has %+v, providerhttp has %+v", fallbackLimits, fb)
 	}
 
-	// A tier scales RPS and burst the way config's Multiplier says, for every
+	// A tier scales RPS and burst the way HEAD's Multiplier said (headTierMultiplier), for every
 	// tier and for an unknown one (which scales nothing).
 	for _, tier := range []config.RateLimitTier{config.RateLimitTierLow, config.RateLimitTierMedium, config.RateLimitTierHigh, "turbo", ""} {
 		src := headMetadataSource{}
 		src.RateLimit.Tier = string(tier)
 		l := metadataLimits("hardcover", src)
-		base := providerhttp.BuiltinLimitsFor("hardcover")
+		base := headBudgetFor("hardcover")
 		if tier == "" {
 			if l != nil {
 				t.Errorf("an empty rate_limit became %+v, want none", l)
 			}
 			continue
 		}
-		if want := base.RPS * tier.Multiplier(); l == nil || l.RPS != want {
+		if want := base.RPS * headTierMultiplier(tier); l == nil || l.RPS != want {
 			t.Errorf("tier %q: RPS %v, want %v", tier, l, want)
 		}
 	}
@@ -77,14 +118,14 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 	// above one and for one whose burst is one, and an unlisted provider uses the
 	// fallback's.
 	for _, id := range []string{"google-books", "hardcover", "a-provider-nobody-registered"} {
-		base := providerhttp.BuiltinLimitsFor(id)
+		base := headBudgetFor(id)
 		for _, tier := range []config.RateLimitTier{config.RateLimitTierLow, config.RateLimitTierMedium, config.RateLimitTierHigh} {
 			src := headMetadataSource{}
 			src.RateLimit.Tier = string(tier)
 			l := metadataLimits(id, src)
 			want := base.Burst
 			if tier != config.RateLimitTierMedium {
-				if scaled := int(math.Round(float64(base.Burst) * tier.Multiplier())); scaled >= 1 {
+				if scaled := int(math.Round(float64(base.Burst) * headTierMultiplier(tier))); scaled >= 1 {
 					want = scaled
 				}
 			}
@@ -94,7 +135,7 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 		}
 	}
 	// Each explicit field alone replaces only itself.
-	base := providerhttp.BuiltinLimitsFor("google-books")
+	base := headBudgetFor("google-books")
 	for name, c := range map[string]struct {
 		set  func(src *headMetadataSource)
 		want integrations.Limits
@@ -137,20 +178,19 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 	}
 }
 
+// headPluginEvents is HEAD's twelve plugin event types (internal/plugin/events.go,
+// deleted at the F7-09 flip), frozen here so the pin outlives the package.
+var headPluginEvents = []string{
+	"book.imported", "book.deleted", "metadata.applied", "tags.written",
+	"file.organized", "dedup.detected", "dedup.merged", "cover.changed",
+	"read_status.changed", "scan.completed", "book.quarantined", "book.unquarantined",
+}
+
 // TestWebhookTopics_CoverEveryPluginEvent pins the event-name map to HEAD's plugin
 // event types (05-notify section 10): every event has a topic, none is invented,
 // and "all" means the webhook plugin's default list of ten.
 func TestWebhookTopics_CoverEveryPluginEvent(t *testing.T) {
-	events := []plugin.EventType{
-		plugin.EventBookImported, plugin.EventBookDeleted, plugin.EventMetadataApplied, plugin.EventTagsWritten,
-		plugin.EventFileOrganized, plugin.EventDedupDetected, plugin.EventDedupMerged, plugin.EventCoverChanged,
-		plugin.EventReadStatusChanged, plugin.EventScanCompleted, plugin.EventBookQuarantined, plugin.EventBookUnquarantined,
-	}
-	var want []string
-	for _, e := range events {
-		want = append(want, string(e))
-	}
-	slices.Sort(want)
+	want := slices.Sorted(slices.Values(headPluginEvents))
 	if got := slices.Sorted(maps.Keys(webhookTopics)); !slices.Equal(got, want) {
 		t.Errorf("topic map keys %v, want HEAD's event types %v", got, want)
 	}
@@ -161,7 +201,7 @@ func TestWebhookTopics_CoverEveryPluginEvent(t *testing.T) {
 	}
 	// The default list is every event but the two quarantine events.
 	wantDefault := slices.DeleteFunc(slices.Clone(want), func(e string) bool {
-		return e == string(plugin.EventBookQuarantined) || e == string(plugin.EventBookUnquarantined)
+		return e == "book.quarantined" || e == "book.unquarantined"
 	})
 	gotDefault := slices.Sorted(slices.Values(webhookDefaultEvents))
 	if !slices.Equal(gotDefault, wantDefault) {
@@ -170,12 +210,12 @@ func TestWebhookTopics_CoverEveryPluginEvent(t *testing.T) {
 }
 
 // TestCapabilityID_CoversEveryHEADCapability pins the capability-ID map to HEAD's
-// aidispatch registry: every capability HEAD registers lands under books., the
+// frozen registry (config.HEADAICapabilities): every capability HEAD registers lands under books., the
 // llm family by prefix, and two different HEAD IDs never share a target.
 func TestCapabilityID_CoversEveryHEADCapability(t *testing.T) {
 	seen := map[string]string{}
-	for _, spec := range aidispatch.Registry() {
-		id := spec.Capability.ID()
+	for _, spec := range config.HEADAICapabilities() {
+		id := spec.ID
 		got := capabilityID(id)
 		if !strings.HasPrefix(got, "books.") {
 			t.Errorf("%s maps to %q, outside the books module", id, got)
@@ -189,18 +229,18 @@ func TestCapabilityID_CoversEveryHEADCapability(t *testing.T) {
 		seen[got] = id
 	}
 	if len(seen) == 0 {
-		t.Fatal("aidispatch registers no capability")
+		t.Fatal("the frozen HEAD registry holds no capability")
 	}
-	// headCapabilities, the set M6 keeps ticks of, is aidispatch's registry
+	// headCapabilities, the set M6 keeps ticks of, is HEAD's frozen registry
 	// exactly: one HEAD registers and the frozen set lacks would be dropped from
 	// every endpoint, and one the set has that HEAD no longer registers would be
 	// carried to a capability no catalog declares.
 	registered := map[string]bool{}
-	for _, spec := range aidispatch.Registry() {
-		registered[spec.Capability.ID()] = true
+	for _, spec := range config.HEADAICapabilities() {
+		registered[spec.ID] = true
 	}
 	if !maps.Equal(registered, headCapabilities) {
-		t.Errorf("headCapabilities %v, want aidispatch's registry %v", slices.Sorted(maps.Keys(headCapabilities)), slices.Sorted(maps.Keys(registered)))
+		t.Errorf("headCapabilities %v, want HEAD's frozen registry %v", slices.Sorted(maps.Keys(headCapabilities)), slices.Sorted(maps.Keys(registered)))
 	}
 	for in, want := range map[string]string{
 		"embed.text": "books.embed_text", "embed.text_batch": "books.embed_text_batch",
@@ -364,7 +404,9 @@ func TestFrozenDecoders_CoverHEADFields(t *testing.T) {
 		{"metadata_sources", reflect.TypeFor[config.MetadataSource](), reflect.TypeFor[headMetadataSource](), metadataSourceLossy},
 		{"path_aliases", reflect.TypeFor[config.PathAlias](), reflect.TypeFor[headPathAlias](), nil},
 		{"itunes.path_mappings", reflect.TypeFor[config.ITunesPathMap](), reflect.TypeFor[headPathMap](), nil},
-		{"import_path", reflect.TypeFor[store.ImportPath](), reflect.TypeFor[importPathRow](), nil},
+		// import_path has no HEAD type left to compare: R19 deleted
+		// store.ImportPath with the store's import-path CRUD, so importPathRow is
+		// the only record of the row's shape.
 		{"aijob", reflect.TypeFor[store.AIJob](), reflect.TypeFor[aiJob](), jobLossy},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -396,7 +438,7 @@ func TestFrozenDecoders_CoverHEADFields(t *testing.T) {
 }
 
 // endpointValidator is core's real ai endpoint validator with books'
-// capabilities registered as the catalog would hold them: aidispatch's registry
+// capabilities registered as the catalog would hold them: HEAD's frozen registry
 // through capabilityID. Nothing it touches does I/O, so the registry's store,
 // secrets and audit are never called.
 func endpointValidator(t *testing.T) *ai.Router {
@@ -412,13 +454,13 @@ func endpointValidator(t *testing.T) *ai.Router {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds := map[aidispatch.Kind]ai.Kind{aidispatch.KindChat: ai.KindText, aidispatch.KindEmbed: ai.KindEmbed, aidispatch.KindWhisper: ai.KindTranscribe}
-	for _, spec := range aidispatch.Registry() {
+	kinds := map[string]ai.Kind{config.HEADAIKindChat: ai.KindText, config.HEADAIKindEmbed: ai.KindEmbed, config.HEADAIKindWhisper: ai.KindTranscribe}
+	for _, spec := range config.HEADAICapabilities() {
 		if _, err := r.RegisterCapability("books", ai.CapabilitySpec{
-			ID: capabilityID(spec.Capability.ID()), Kind: kinds[spec.Kind],
+			ID: capabilityID(spec.ID), Kind: kinds[spec.Kind],
 			Description: spec.Description, DataSent: "fixture", TypicalRequest: "fixture",
 		}); err != nil {
-			t.Fatalf("register %s: %v", spec.Capability.ID(), err)
+			t.Fatalf("register %s: %v", spec.ID, err)
 		}
 	}
 	return r
@@ -431,8 +473,8 @@ func endpointValidator(t *testing.T) *ai.Router {
 func TestAIInstances_PassCoresEndpointValidator(t *testing.T) {
 	r := endpointValidator(t)
 	var every []string
-	for _, spec := range aidispatch.Registry() {
-		every = append(every, spec.Capability.ID())
+	for _, spec := range config.HEADAICapabilities() {
+		every = append(every, spec.ID)
 	}
 	for _, c := range []struct{ protocol, url string }{
 		{"openai_compat", "http://192.0.2.40:8080/v1"},
@@ -606,7 +648,7 @@ func TestWhisperLocal_AdapterAndMarkerArePinned(t *testing.T) {
 	if whisperLocalAdapter != whisper.LocalAdapterID {
 		t.Errorf("whisperLocalAdapter %q, books registers %q", whisperLocalAdapter, whisper.LocalAdapterID)
 	}
-	if got, ok := protocolAdapter(string(aidispatch.ProtocolLocalProcess)); !ok || got != whisper.LocalAdapterID {
+	if got, ok := protocolAdapter(config.AIProtocolLocalProcess); !ok || got != whisper.LocalAdapterID {
 		t.Errorf("protocolAdapter(local_process) = %q, %v", got, ok)
 	}
 	if localUVEndpointURL != config.LocalUVEndpointURL {
@@ -675,5 +717,19 @@ func TestOpenAIRename_NoSecretCanSitUnderARenamedSpelling(t *testing.T) {
 	}
 	if renamed != 1<<len(word)-1 {
 		t.Errorf("%d renamed spellings, want %d", renamed, 1<<len(word)-1)
+	}
+}
+
+// headTierMultiplier is HEAD's config.RateLimitTier.Multiplier, frozen here
+// when the F7-09 flip deleted it with HEAD's throttle registry: low 0.5, high
+// 2.0, medium and any unknown or empty tier 1.0.
+func headTierMultiplier(t config.RateLimitTier) float64 {
+	switch t {
+	case config.RateLimitTierLow:
+		return 0.5
+	case config.RateLimitTierHigh:
+		return 2.0
+	default:
+		return 1.0
 	}
 }

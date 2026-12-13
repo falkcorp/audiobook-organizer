@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	ulid "github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/require"
 
@@ -406,9 +408,9 @@ func TestRevert_CombineStoppedAtSoftDelete_ProgressBackExactly(t *testing.T) {
 // Owner rule: listening data is never removed.
 func TestRevert_SiblingMove_SurvivorAndLoserPurged_ProgressStaysOnHolder(t *testing.T) {
 	f := vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	k := f.Book(t, vptest.Spec{ID: "k", Group: "H", Primary: "true", State: "imported"})
 	l := f.Book(t, vptest.Spec{ID: "l", Group: "G", Primary: "false", State: "imported", NoFile: true})
 	ls := f.Book(t, vptest.Spec{ID: "ls", Group: "G", Primary: "true"})

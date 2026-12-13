@@ -107,6 +107,8 @@ class CoverageTest(unittest.TestCase):
         self.assertIn(w.STAGE1_REL, manifest["stores"])
         gaps = {g["family"] for g in manifest["not_writable_by_r0_api"]}
         self.assertIn("oauthid:", gaps)
+        # The stage-1 rows a cutover step quarantines by its own rule (F7-09 M6).
+        self.assertEqual(manifest["stage1_quarantines"], [dict(q) for q in w.STAGE1_QUARANTINES])
 
 
 class DryRunTest(unittest.TestCase):
@@ -321,7 +323,8 @@ class TagTest(unittest.TestCase):
 
 class HygieneTest(unittest.TestCase):
     def test_no_lapsing_expiry(self):
-        self.assertEqual(w.KEY_TTL_DAYS, 365)  # R0's MaxAPIKeyTTLDays, frozen (HEAD's is 1096 since 2026-11-20)
+        # R0's MaxAPIKeyTTLDays, frozen (HEAD's is 1096 since 2026-11-20).
+        self.assertEqual(w.KEY_TTL_DAYS, 365)
         self.assertGreaterEqual(w.INVITE_TTL_HOURS, 5 * 365 * 24)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):

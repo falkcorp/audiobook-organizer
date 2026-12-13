@@ -29,7 +29,10 @@ const configured = envelope({ configured: true, url: 'http://deluge.invalid' });
 
 describe('DelugeSettingsTab', () => {
   it('reads the configured state from the { data } envelope', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => configured.clone()));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => configured.clone())
+    );
     renderWithProviders(<DelugeSettingsTab />);
     expect(await screen.findByText('Configured')).toBeInTheDocument();
   });
@@ -50,7 +53,9 @@ describe('DelugeSettingsTab', () => {
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
 
-    expect(await screen.findByText(/connection failed: .*session has expired/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/connection failed: .*session has expired/i)
+    ).toBeInTheDocument();
     expect(screen.queryByText(/connected to deluge successfully/i)).not.toBeInTheDocument();
   });
 
@@ -72,7 +77,10 @@ describe('DelugeSettingsTab', () => {
   });
 
   it('shows an error when the status call fails', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => failure('db down', 500)));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => failure('db down', 500))
+    );
     renderWithProviders(<DelugeSettingsTab />);
     expect(await screen.findByText(/failed to load deluge status/i)).toBeInTheDocument();
   });
@@ -129,88 +137,172 @@ describe('DelugeSettingsTab', () => {
     expect(await screen.findByText(/Total: 3/)).toBeInTheDocument();
   });
 
-  describe('locked settings', () => {
-    it('shows no lock notice and the unlocked help text when nothing is locked', async () => {
-      vi.stubGlobal('fetch', vi.fn(async () => configured.clone()));
-      renderWithProviders(<DelugeSettingsTab envLocked={[]} settingLocks={{}} />);
-      await screen.findByText('Configured');
-
-      expect(screen.queryByText(/set by the server and override/i)).not.toBeInTheDocument();
-      expect(screen.getByText(/overrides the saved one and locks this setting/i)).toBeInTheDocument();
-      expect(screen.queryByText(/^Locked:/)).not.toBeInTheDocument();
+  describe('the download/deluge instance (Web URL and password)', () => {
+    const inst = (over: Record<string, unknown> = {}) => ({
+      kind: 'download',
+      id: 'deluge',
+      adapter: 'core.deluge',
+      name: 'Deluge',
+      enabled: true,
+      priority: 0,
+      origin: 'stored',
+      local: false,
+      settings: { url: 'http://deluge.invalid:8112' },
+      secrets_set: { password: true, daemon_password: false },
+      limits: {},
+      version: 7,
+      stored: true,
+      ...over,
     });
-
-    it('names the environment variable that locks the URL and keeps the field read-only', async () => {
-      vi.stubGlobal('fetch', vi.fn(async () => configured.clone()));
-      renderWithProviders(
-        <DelugeSettingsTab
-          envLocked={['deluge_web_url']}
-          settingLocks={{ deluge_web_url: 'env DELUGE_WEB_URL' }}
-        />
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    const notFound = () =>
+      new Response(
+        JSON.stringify({
+          type: 'about:blank',
+          title: 'nf',
+          status: 404,
+          code: 'not_found',
+          request_id: 'r',
+        }),
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } }
       );
-      await screen.findByText('Configured');
-
-      expect(screen.getByLabelText('Deluge Web URL')).toBeDisabled();
-      expect(screen.getByText(/set by the server and override/i)).toBeInTheDocument();
-      expect(
-        screen.getByText(/the DELUGE_WEB_URL environment variable on the server/i, {
-          selector: 'li p',
-          exact: false,
+    /** Routes legacy and core calls; records core writes. */
+    const stub = (instance: unknown, onWrite?: (method: string, body: unknown) => Response) => {
+      const writes: { method: string; path: string; body: unknown }[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const req =
+            input instanceof Request
+              ? input
+              : new Request(new URL(String(input), 'http://localhost'), init);
+          const path = new URL(req.url).pathname;
+          if (path.endsWith('/deluge/status')) return configured.clone();
+          if (
+            path === '/api/core/v1/integrations/download/instances/deluge' &&
+            req.method === 'GET'
+          ) {
+            return instance ? json(instance) : notFound();
+          }
+          if (path.startsWith('/api/core/v1/integrations/download/instances')) {
+            const body = JSON.parse(await req.clone().text());
+            writes.push({ method: req.method, path, body });
+            return onWrite
+              ? onWrite(req.method, body)
+              : json(inst({ version: 8 }), req.method === 'POST' ? 201 : 200);
+          }
+          return failure('unexpected ' + path, 500);
         })
-      ).toBeInTheDocument();
-      expect(screen.getByText(/^Locked: set by the DELUGE_WEB_URL environment variable/)).toBeInTheDocument();
+      );
+      return writes;
+    };
+
+    it('shows the instance URL and that a password is saved, and never calls PUT /config', async () => {
+      const writes = stub(inst());
+      renderWithProviders(<DelugeSettingsTab />);
+      await waitFor(() =>
+        expect(screen.getByLabelText('Deluge Web URL')).toHaveValue('http://deluge.invalid:8112')
+      );
+      expect(screen.getByText(/A password is saved/)).toBeInTheDocument();
+      expect(writes).toHaveLength(0);
     });
 
-    it('says the config file is the source when it locks a setting', async () => {
-      vi.stubGlobal('fetch', vi.fn(async () => configured.clone()));
+    it('saves the URL and a typed password with the instance PUT, carrying the version', async () => {
+      const writes = stub(inst());
+      const user = userEvent.setup();
+      renderWithProviders(<DelugeSettingsTab />);
+      const url = await screen.findByLabelText('Deluge Web URL');
+      await waitFor(() => expect(url).toHaveValue('http://deluge.invalid:8112'));
+      await user.clear(url);
+      await user.type(url, 'http://batcave:8112');
+      await user.type(screen.getByLabelText('Deluge Web password'), 'alfred');
+      await user.click(screen.getByRole('button', { name: 'Save connection' }));
+      expect(await screen.findByText('Deluge connection saved.')).toBeInTheDocument();
+      expect(writes).toHaveLength(1);
+      expect(writes[0].method).toBe('PUT');
+      expect(writes[0].body).toMatchObject({
+        version: 7,
+        settings: { url: 'http://batcave:8112' },
+        secrets: { password: 'alfred' },
+      });
+    });
+
+    it('creates the instance when there is none', async () => {
+      const writes = stub(null);
+      const user = userEvent.setup();
+      renderWithProviders(<DelugeSettingsTab />);
+      const url = await screen.findByLabelText('Deluge Web URL');
+      await waitFor(() => expect(url).toBeEnabled());
+      await user.type(url, 'http://batcave:8112');
+      await user.click(screen.getByRole('button', { name: 'Save connection' }));
+      await screen.findByText('Deluge connection saved.');
+      expect(writes[0].method).toBe('POST');
+      expect(writes[0].body).toMatchObject({
+        id: 'deluge',
+        adapter: 'core.deluge',
+        settings: { url: 'http://batcave:8112' },
+      });
+      expect(writes[0].body).not.toHaveProperty('secrets');
+    });
+
+    it('shows a refused save', async () => {
+      stub(
+        inst(),
+        () =>
+          new Response(
+            JSON.stringify({
+              type: 'about:blank',
+              title: 'x',
+              status: 422,
+              code: 'invalid',
+              request_id: 'r',
+              detail: 'url must be http(s)',
+            }),
+            { status: 422, headers: { 'Content-Type': 'application/problem+json' } }
+          )
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<DelugeSettingsTab />);
+      const url = await screen.findByLabelText('Deluge Web URL');
+      await waitFor(() => expect(url).toHaveValue('http://deluge.invalid:8112'));
+      await user.type(url, 'x');
+      await user.click(screen.getByRole('button', { name: 'Save connection' }));
+      expect(await screen.findByTestId('deluge-instance-error')).toHaveTextContent(
+        'url must be http(s)'
+      );
+    });
+
+    it('a lock the instance reports keeps the URL read-only and names it', async () => {
+      stub(inst({ locked: { url: 'env DELUGE_WEB_URL' } }));
+      renderWithProviders(<DelugeSettingsTab />);
+      await waitFor(() =>
+        expect(screen.getByLabelText('Deluge Web URL')).toHaveValue('http://deluge.invalid:8112')
+      );
+      expect(screen.getByLabelText('Deluge Web URL')).toBeDisabled();
+      expect(
+        screen.getByText(/^Locked: set by the DELUGE_WEB_URL environment variable/)
+      ).toBeInTheDocument();
+    });
+
+    it('lists a config-level lock (move storage) by name', async () => {
+      stub(inst());
       renderWithProviders(
         <DelugeSettingsTab
-          envLocked={['deluge_web_url', 'deluge_move_enabled']}
+          envLocked={['deluge_move_enabled', 'deluge_web_password']}
           settingLocks={{
-            deluge_web_url: 'file /etc/audiobook-organizer/config.example.yaml',
             deluge_move_enabled: 'env DELUGE_MOVE_ENABLED',
+            deluge_web_password: 'env DELUGE_WEB_PASSWORD',
           }}
         />
       );
       await screen.findByText('Configured');
-
-      // The note names the file the server loaded, so the operator edits the right one.
-      expect(
-        screen.getByText(
-          /^Locked: set by the server's config file \(\/etc\/audiobook-organizer\/config\.example\.yaml\)/
-        )
-      ).toBeInTheDocument();
       expect(screen.getByText('Move storage enabled')).toBeInTheDocument();
-      expect(screen.queryByText('Discovery label')).not.toBeInTheDocument();
-    });
-
-    it('falls back to a bare config file reason when the server did not name the file', async () => {
-      vi.stubGlobal('fetch', vi.fn(async () => configured.clone()));
-      renderWithProviders(
-        <DelugeSettingsTab
-          envLocked={['deluge_web_url']}
-          settingLocks={{ deluge_web_url: 'file' }}
-        />
-      );
-      await screen.findByText('Configured');
-
-      expect(screen.getByText(/^Locked: set by the server's config file,/)).toBeInTheDocument();
-    });
-
-    it('lists the password lock by name and never renders a value for it', async () => {
-      vi.stubGlobal('fetch', vi.fn(async () => configured.clone()));
-      renderWithProviders(
-        <DelugeSettingsTab
-          envLocked={['deluge_web_password']}
-          settingLocks={{ deluge_web_password: 'env DELUGE_WEB_PASSWORD' }}
-        />
-      );
-      await screen.findByText('Configured');
-
       expect(screen.getByText('Web password')).toBeInTheDocument();
-      expect(screen.getByText(/DELUGE_WEB_PASSWORD environment variable/)).toBeInTheDocument();
-      // The URL is not locked here, so its help text stays the unlocked one.
-      expect(screen.queryByText(/^Locked:/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Discovery label')).not.toBeInTheDocument();
     });
   });
 });

@@ -258,9 +258,14 @@ func (c *rpc) keptText(ctx context.Context, method, s string) string {
 
 // scrubbed replaces the password, in every form secretForms lists, with
 // "[redacted]". The password is read when it is needed and not kept; if it
-// cannot be read nothing is kept either, the answer text is dropped.
+// cannot be read nothing is kept either, the answer text is dropped. An
+// unset password logs in with the public DefaultPassword, which is no
+// secret: the text is kept as it is.
 func (c *rpc) scrubbed(ctx context.Context, s string) string {
 	pw, err := c.secrets.Secret(ctx, "password")
+	if passwordNotSet(err) {
+		return s
+	}
 	if err != nil {
 		return ""
 	}
@@ -410,11 +415,11 @@ func (c *rpc) login(ctx context.Context) error {
 	if c.authed {
 		return nil
 	}
-	pw, err := c.secrets.Secret(ctx, "password")
+	pw, err := c.loginPassword(ctx)
 	if err != nil {
 		return &secretError{Err: err}
 	}
-	result, err := c.call(ctx, loginMethod, pw.Reveal())
+	result, err := c.call(ctx, loginMethod, pw)
 	if err != nil {
 		return fmt.Errorf("auth.login: %w", err)
 	}
@@ -425,6 +430,36 @@ func (c *rpc) login(ctx context.Context) error {
 	c.authed = true
 	c.loginGen++
 	return nil
+}
+
+// DefaultPassword is the password a Deluge Web UI ships with. An instance
+// whose password field holds no secret logs in with it, as HEAD did when
+// deluge_web_password was empty (ruling R22): a store M6 carried over with
+// no password keeps working. Only a field that is not set falls back; a
+// secret that is withheld, unreadable or bound to another destination is
+// still refused, so nothing is sent.
+const DefaultPassword = "deluge"
+
+// loginPassword is the password auth.login sends: the instance's secret, or
+// DefaultPassword when its password field is not set.
+func (c *rpc) loginPassword(ctx context.Context) (string, error) {
+	pw, err := c.secrets.Secret(ctx, "password")
+	switch {
+	case err == nil:
+		return pw.Reveal(), nil
+	case passwordNotSet(err):
+		return DefaultPassword, nil
+	}
+	return "", err
+}
+
+// passwordNotSet reports whether err is the Registry's answer for a secret
+// field with no value (ErrNotConfigured under an auth-class *Error). A local
+// refusal (ClassRefusedLocal: withheld, rewritten for another destination,
+// no instance) also wraps ErrNotConfigured and is not a missing password.
+func passwordNotSet(err error) bool {
+	e, ok := errors.AsType[*integrations.Error](err)
+	return ok && e.Class == integrations.ClassAuth && errors.Is(err, integrations.ErrNotConfigured)
 }
 
 // torrentStatus is the per-torrent field set the adapter reads. Deluge

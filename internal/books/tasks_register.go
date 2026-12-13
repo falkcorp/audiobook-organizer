@@ -275,7 +275,11 @@ func registerTaskFlip(r *module.Registrar, m *booksModule) {
 // An error is a boot error: a list that cannot be built (a required input the
 // server did not have) registers nothing, and a half-registered module never
 // starts.
-func registerTaskLists(r *module.Registrar, srv *server.Server) error {
+//
+// extra are definitions built outside the lists (the AI batch apply tasks,
+// ai_flip.go), registered in the same call so that this stays the one
+// production Registrar.Tasks call (TestOneProductionCallRegistersTasks).
+func registerTaskLists(r *module.Registrar, srv *server.Server, extra ...tasks.Definition) error {
 	in, err := taskInputsFrom(r.Deps(), srv)
 	if err != nil {
 		return err
@@ -287,7 +291,7 @@ func registerTaskLists(r *module.Registrar, srv *server.Server) error {
 	if defs, err = withRouteArms(defs); err != nil {
 		return err
 	}
-	r.Tasks(withHEADNotify(defs)...)
+	r.Tasks(append(withHEADNotify(defs), extra...)...)
 	return nil
 }
 

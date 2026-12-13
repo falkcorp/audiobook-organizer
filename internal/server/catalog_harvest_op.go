@@ -25,7 +25,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -126,15 +125,24 @@ func (s *Server) catalogHarvestDef() opsregistry.OperationDef {
 	}
 }
 
-// catalogHarvestRPS is the harvest's sub-limiter rate: a fraction of
-// Audible's EFFECTIVE budget, read at op start because metafetch installs
-// the configured budget (SetLimits) after registration.
+// catalogHarvestRPS is the harvest's sub-limiter rate: a fraction of the
+// Audible instance's effective rate (its adapter's limits merged with its
+// own), read at op start so an edited instance takes effect. With no enabled
+// Audible instance every request fails anyway; the adapter's 2 rps stands in.
 func catalogHarvestRPS(fraction float64) float64 {
 	if fraction <= 0 || fraction > 1 {
 		fraction = 0.5
 	}
-	return providerhttp.EffectiveLimitsFor(metadata.SourceIDAudible).RPS * fraction
+	rps := audibleDefaultRPS
+	if l, ok := metadata.LimitsFor(metadata.SourceIDAudible); ok && l.RPS > 0 {
+		rps = l.RPS
+	}
+	return rps * fraction
 }
+
+// audibleDefaultRPS is books.audible's adapter rate (HEAD's providerhttp
+// budget for Audible).
+const audibleDefaultRPS = 2.0
 
 // errCatalogDisabled is returned by Run while catalog.enabled is off.
 var errCatalogDisabled = errors.New("catalog.harvest-authors: catalog.enabled is false; enable the author catalog in settings first")
@@ -159,7 +167,7 @@ func (s *Server) runCatalogHarvestOp(ctx context.Context, raw json.RawMessage, r
 	if cat == nil {
 		return fmt.Errorf("%s: catalog store unavailable (store is not Pebble-backed)", catalogHarvestOpID)
 	}
-	return runCatalogHarvest(ctx, reporter, store, cat, metadata.NewAudibleClient(), metadata.DefaultThrottleRegistry(), p, dryRun, cfg)
+	return runCatalogHarvest(ctx, reporter, store, cat, metadata.AudibleLister(), metadata.AudibleHeld, p, dryRun, cfg)
 }
 
 // catalogHarvestStart logs the run's start and refuses it while catalog.enabled
@@ -173,17 +181,15 @@ func catalogHarvestStart(cfg config.CatalogConfig) error {
 }
 
 // runCatalogHarvest is the op body with its dependencies injected, so the
-// tests can drive it with a fixture lister, a real Pebble store and a private
-// throttle registry. Production passes metadata.DefaultThrottleRegistry(), the
-// process-wide one every other Audible caller shares; a test must NOT, because
-// the harvest both reads that registry (a hold stands the whole run down) and
-// writes to it (a provider error records one), so a hold left by any earlier
-// test in the binary failed the run.
+// tests can drive it with a fixture lister, a real Pebble store and their own
+// hold check. Production passes metadata.AudibleHeld, the Audible instance's
+// gate hold (a hold stands the whole run down); the gate records a provider
+// error's hold itself, so the harvest no longer writes one.
 //
 // It is HEAD's shell over catalogHarvestCore.
 func runCatalogHarvest(ctx context.Context, reporter opsregistry.Reporter, store database.Store, cat *database.CatalogStore,
-	lister metadata.AuthorLister, throttles *metadata.ThrottleRegistry, p catalogHarvestParams, dryRun bool, cfg config.CatalogConfig) error {
-	h := headCatalogHarvest{store: store, cat: cat, lister: lister, throttles: throttles, reporter: reporter}
+	lister metadata.AuthorLister, held func() bool, p catalogHarvestParams, dryRun bool, cfg config.CatalogConfig) error {
+	h := headCatalogHarvest{store: store, cat: cat, lister: lister, held: held, reporter: reporter}
 	env := catalogHarvestEnv{t7Env: t7HeadEnv(reporter, !dryRun), Store: h, Writer: h}
 	// The checkpoint is HEAD's own params, exactly what HEAD saved; nothing
 	// restores it (resume is by per-author state), it is the liveness save.
@@ -324,11 +330,11 @@ type headHarvestStore interface {
 }
 
 type headCatalogHarvest struct {
-	store     headHarvestStore
-	cat       *database.CatalogStore
-	lister    metadata.AuthorLister
-	throttles *metadata.ThrottleRegistry
-	reporter  opsregistry.Reporter
+	store    headHarvestStore
+	cat      *database.CatalogStore
+	lister   metadata.AuthorLister
+	held     func() bool // the Audible instance is held; nil: never
+	reporter opsregistry.Reporter
 }
 
 func (h headCatalogHarvest) CatalogReady() error {
@@ -343,7 +349,10 @@ func (h headCatalogHarvest) CatalogScope(ctx context.Context) ([]catalog.ScopeAu
 }
 
 func (h headCatalogHarvest) NewHarvester(o catalogHarvestOpen) *catalog.Harvester {
-	throttles := h.throttles
+	held := h.held
+	if held == nil {
+		held = func() bool { return false }
+	}
 	return catalog.NewHarvester(h.lister, h.cat, catalog.Settings{
 		Provider:          metadata.SourceIDAudible,
 		Marketplace:       o.Cfg.Marketplace,
@@ -352,11 +361,8 @@ func (h headCatalogHarvest) NewHarvester(o catalogHarvestOpen) *catalog.Harveste
 		ReharvestInterval: o.Interval,
 		Concurrency:       o.Concurrency,
 		Limiter:           rate.NewLimiter(rate.Limit(o.RPS), 1),
-		Throttled:         func() bool { return throttles.Throttled(metadata.SourceIDAudible) },
-		OnProviderError: func(err error) {
-			throttles.RecordFailure(metadata.SourceIDAudible, err)
-		},
-		OpID: o.OpID,
+		Throttled:         held,
+		OpID:              o.OpID,
 	})
 }
 

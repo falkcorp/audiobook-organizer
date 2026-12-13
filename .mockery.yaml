@@ -17,7 +17,6 @@ packages:
   github.com/falkcorp/audiobook-organizer/internal/books/store:
     interfaces:
       Store:
-      ImportPathStore:
       OperationStore:
       OpsV2Store:
   github.com/falkcorp/audiobook-organizer/internal/metadata:
@@ -44,26 +43,16 @@ packages:
         config:
           dir: internal/metadata/mocks
           filename: mock_contextual_search.go
-  github.com/falkcorp/audiobook-organizer/internal/ai:
+  github.com/falkcorp/audiobook-organizer/internal/books/aitypes:
     interfaces:
       MetadataCandidateScorer:
         config:
-          dir: internal/ai/mocks
+          dir: internal/books/aitypes/mocks
           filename: mock_metadata_candidate_scorer.go
-      # metadataLLMBackend is unexported, so its mock must live in the
-      # ai package itself (can't import an unexported type from a mocks
-      # subpackage). Using a _test.go filename keeps the mock out of
-      # the production build.
-      metadataLLMBackend:
-        config:
-          dir: internal/ai
-          pkgname: ai
-          filename: mock_metadata_llm_backend_test.go
-          structname: mockMetadataLLMBackend
   # The capability interfaces below are unexported, so each mock must live in
   # its own package (an unexported type cannot be imported from a mocks
   # subpackage) with a _test.go filename that keeps it out of the production
-  # build -- same arrangement as metadataLLMBackend above.
+  # build -- the usual arrangement for an unexported interface.
   #
   # fingerprintResetter is deliberately NOT here. Its only call site,
   # runResetAll, also drops dedup candidates, wipes the LSH index and
@@ -173,7 +162,6 @@ packages:
     interfaces:
       AuthStore:
       APIKeyHandlerStore:
-      PluginRegistrar:
       CacheMetricsStore:
       CacheMetadataStore:
       ReadingStore:
@@ -187,8 +175,6 @@ packages:
       FileIOPool:
       OrganizePreviewServicer:
       OrganizeServicer:
-      FilesystemBrowser:
-      ImportPathCreator:
       FileImporter:
       FilesystemStore:
       PlaylistStore:
@@ -232,7 +218,6 @@ packages:
     interfaces:
       SystemStore:
       SystemService:
-      PluginHealthChecker:
       OperationLogsProvider:
   github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup:
     config:

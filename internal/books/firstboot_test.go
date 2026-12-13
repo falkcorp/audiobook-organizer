@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -140,7 +141,7 @@ func keysWithPrefix(kvs map[string]string, prefix string) []string {
 func onDisk(path string) (func(*config.Config), func(*app.Options)) {
 	return func(c *config.Config) {
 			c.DatabasePath = path
-			c.RootDir = filepath.Dir(path)
+			libroot.SetDirForTest(filepath.Dir(path))
 		}, func(o *app.Options) {
 			o.StorageFS = storage.FS{}
 		}
@@ -274,10 +275,11 @@ func TestProjectionKeepsRecordIDOnABOsBoot(t *testing.T) {
 	require.NotNil(t, dvAfter.Value)
 	var version database.DatabaseVersion
 	require.NoError(t, json.Unmarshal([]byte(*dvAfter.Value), &version))
-	// The flip's level steps are the three versions after HEAD's last
-	// (books.level-1, books.level-2 for identity, books.level-3 for tasks).
-	assert.Equal(t, booksLevelStepVersion+2, version.Version)
-	assert.Equal(t, database.LatestMigrationVersion()+3, version.Version)
+	// The flip's level steps are the four versions after HEAD's last
+	// (books.level-1, books.level-2 for identity, books.level-3 for tasks,
+	// books.level-4 for integrations).
+	assert.Equal(t, booksLevelStepVersion+3, version.Version)
+	assert.Equal(t, database.LatestMigrationVersion()+4, version.Version)
 	// The level step rewrites the stamp's value (version 2, asserted above) but
 	// never takes a new row ID for either bookkeeping row.
 	for _, k := range []string{"preference:storage_format", "preference:storage_migration"} {
