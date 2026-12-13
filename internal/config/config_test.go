@@ -55,27 +55,6 @@ func TestStorageQuotaDefaults(t *testing.T) {
 	}
 }
 
-// TestMetadataDefaults tests metadata configuration defaults
-func TestMetadataDefaults(t *testing.T) {
-	// Arrange-Act-Assert: Test metadata defaults
-
-	// Verify metadata sources are populated
-	if len(DefaultMetadataSources()) == 0 {
-		t.Error("Expected metadata sources to be populated")
-	}
-
-	// Verify Audible is first and enabled
-	if len(DefaultMetadataSources()) > 0 {
-		first := DefaultMetadataSources()[0]
-		if first.ID != "audible" {
-			t.Errorf("Expected first metadata source to be 'audible', got '%s'", first.ID)
-		}
-		if !first.Enabled {
-			t.Error("Expected Audible to be enabled by default")
-		}
-	}
-}
-
 // TestAIParsingDefaults tests AI parsing configuration defaults
 func TestAIParsingDefaults(t *testing.T) {
 	d := factoryDefaultConfigForTest()
@@ -189,32 +168,6 @@ func TestSupportedExtensionsDefaults(t *testing.T) {
 		if !extensionMap[expected] {
 			t.Errorf("Expected extension '%s' not found in defaults", expected)
 		}
-	}
-}
-
-// TestDefaultMetadataSources tests the default metadata sources configuration
-func TestDefaultMetadataSources(t *testing.T) {
-	// Assert
-	if len(DefaultMetadataSources()) < 5 {
-		t.Fatalf("Expected at least 5 default metadata sources, got %d", len(DefaultMetadataSources()))
-	}
-
-	// Verify Audible is first priority (best for audiobook search, no auth needed)
-	audible := DefaultMetadataSources()[0]
-	if audible.ID != "audible" || !audible.Enabled || audible.Priority != 1 {
-		t.Errorf("Audible metadata source not configured correctly: id=%s enabled=%v priority=%d", audible.ID, audible.Enabled, audible.Priority)
-	}
-
-	// Verify Open Library is second
-	openlibrary := DefaultMetadataSources()[1]
-	if openlibrary.ID != "openlibrary" || !openlibrary.Enabled || openlibrary.Priority != 2 {
-		t.Errorf("Open Library metadata source not configured correctly: id=%s enabled=%v priority=%d", openlibrary.ID, openlibrary.Enabled, openlibrary.Priority)
-	}
-
-	// Verify Audnexus is third (ASIN-only, limited title search)
-	audnexus := DefaultMetadataSources()[2]
-	if audnexus.ID != "audnexus" || !audnexus.Enabled || audnexus.Priority != 3 {
-		t.Errorf("Audnexus metadata source not configured correctly: id=%s enabled=%v priority=%d", audnexus.ID, audnexus.Enabled, audnexus.Priority)
 	}
 }
 

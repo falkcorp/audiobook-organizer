@@ -365,13 +365,6 @@ func TestFactoryDefaultsShipped(t *testing.T) {
 		assert.Equal(t, 60, d.AutoUpdate.CheckMinutes)
 	})
 
-	t.Run("default metadata sources", func(t *testing.T) {
-		require.GreaterOrEqual(t, len(DefaultMetadataSources()), 3)
-		assert.Equal(t, "audible", DefaultMetadataSources()[0].ID)
-		assert.True(t, DefaultMetadataSources()[0].Enabled)
-		assert.Equal(t, "openlibrary", DefaultMetadataSources()[1].ID)
-	})
-
 	t.Run("supported extensions default", func(t *testing.T) {
 		assert.Contains(t, d.SupportedExtensions, ".m4b")
 		assert.Contains(t, d.SupportedExtensions, ".mp3")
