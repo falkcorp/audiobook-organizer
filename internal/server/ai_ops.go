@@ -19,7 +19,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -45,6 +44,8 @@ type aiAuthorReviewStore interface {
 type aiAuthorReviewEnv struct {
 	t7Env
 	Store aiAuthorReviewStore
+	// AI is books' AI layer (Server.aiParserOrDisabled: never nil).
+	AI aiParser
 }
 
 // aiAuthorReviewCore is the body of ai.author-review, shared by HEAD's shell and
@@ -55,7 +56,7 @@ func aiAuthorReviewCore(ctx context.Context, p handlers.AIReviewOpParams, env ai
 		p.Mode = "groups"
 	}
 
-	parser := newAIParser(config.AppConfig.OpenAIAPIKey, config.AppConfig.EnableAIParsing)
+	parser := env.AI
 
 	// The suggestions land on this run's own v2 row. They used to be
 	// written onto a v1 row the handler minted, which GET
@@ -110,7 +111,7 @@ func (s *Server) aiAuthorReviewDef() opsregistry.OperationDef {
 					return fmt.Errorf("ai.author-review: decode params: %w", err)
 				}
 			}
-			_, err := aiAuthorReviewCore(ctx, p, aiAuthorReviewEnv{t7Env: t7HeadEnv(reporter, true), Store: s.Ops()})
+			_, err := aiAuthorReviewCore(ctx, p, aiAuthorReviewEnv{t7Env: t7HeadEnv(reporter, true), Store: s.Ops(), AI: s.aiParserOrDisabled()})
 			return err
 		},
 	}
@@ -138,7 +139,7 @@ func (s *Server) aiAuthorReviewNative(deps t7Deps, sched func(tasks.Kind) *tasks
 			if err := t7NeedStore(kind, deps); err != nil {
 				return nil, err
 			}
-			return aiAuthorReviewCore(rc.Context(), p, aiAuthorReviewEnv{t7Env: t7NativeEnv(rc), Store: deps.Store})
+			return aiAuthorReviewCore(rc.Context(), p, aiAuthorReviewEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, AI: s.aiParserOrDisabled()})
 		},
 	})
 }

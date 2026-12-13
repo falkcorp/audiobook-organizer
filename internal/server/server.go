@@ -20,12 +20,12 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
@@ -114,19 +114,9 @@ var appVersion = "dev"
 
 // Helper functions for pointer conversions
 
-type aiParser interface {
-	IsEnabled() bool
-	ParseFilename(ctx context.Context, filename string) (*ai.ParsedMetadata, error)
-	ParseAudiobook(ctx context.Context, abCtx ai.AudiobookContext) (*ai.ParsedMetadata, error)
-	ParseCoverArt(ctx context.Context, imageBytes []byte, mimeType string) (*ai.ParsedMetadata, error)
-	ReviewAuthorDuplicates(ctx context.Context, groups []ai.AuthorDedupInput) ([]ai.AuthorDedupSuggestion, error)
-	DiscoverAuthorDuplicates(ctx context.Context, inputs []ai.AuthorDiscoveryInput) ([]ai.AuthorDiscoverySuggestion, error)
-	TestConnection(ctx context.Context) error
-}
-
-var newAIParser = func(apiKey string, enabled bool) aiParser {
-	return ai.NewOpenAIParser(&config.AppConfig, apiKey, enabled)
-}
+// aiParser is books' AI layer as the server's AI features call it
+// (handlers.AIParser; Server.aiParserOrDisabled is never nil).
+type aiParser = handlers.AIParser
 
 // enrichedBookResponse wraps a Book with resolved names for JSON responses.
 type enrichedBookResponse struct {
@@ -307,7 +297,6 @@ type Server struct {
 	// wired, as with postureTokens. Nil holds no section permission, which fails
 	// closed. See SetConfigAtoms.
 	configAtoms        atomic.Pointer[systemhandlers.ConfigPermissionAtoms]
-	batchPoller        *BatchPoller
 	mergeService       *merge.Service
 	diagnosticsService *diagnostics.Service
 	changelogService   *activity.ChangelogService
@@ -317,7 +306,10 @@ type Server struct {
 	userMergeOnce  sync.Once
 	userMerge      *usermerge.Service
 	embeddingStore *database.EmbeddingStore
-	embedClient    *ai.EmbeddingClient
+	embedClient    *aicall.Embedder
+	// ai is books' AI layer, core's AI router and integrations registry
+	// (WithAI); zero without AI.
+	ai             AIServices
 	metricsStore   database.MetricsStorer
 	dedupEngine    *dedup.Engine
 	activityWriter *activity.Writer
@@ -820,6 +812,8 @@ type serverOptions struct {
 	// bookIndex and bookIndexMarks are WithBookIndex and WithBookIndexMarks.
 	bookIndex      index.Index
 	bookIndexMarks func(ctx context.Context, ids []string) error
+	// ai is WithAI's AI services.
+	ai AIServices
 }
 
 // WithBookIndex is books' full-text index (F7-09): the server's search reads
@@ -1121,6 +1115,17 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// (07-S3): an observer on the store cannot be bypassed by holding the
 	// wrong reference to it.
 	server.searchIndex = searchindex.NewSearcher(so.bookIndex)
+	server.ai = so.ai
+	// The scan's AI phase and maintenance.cover-text-read reach books' AI
+	// layer through these package hooks, as the scan hooks are installed
+	// below. A nil interface (not a typed nil) without a layer.
+	if so.ai.Layer != nil {
+		scanner.SetAIParser(so.ai.Layer)
+		maintenanceplugin.SetCoverTextLayer(so.ai.Layer)
+	} else {
+		scanner.SetAIParser(nil)
+		maintenanceplugin.SetCoverTextLayer(nil)
+	}
 	server.bookIndexMarks = so.bookIndexMarks
 	server.installSearchObserver()
 	// The authority lists as person evidence for authorcredit, behind
@@ -1169,6 +1174,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		Override(serviceregistry.KeyOpHub, opHub).
 		Override("opregistry", opRegistry).
 		Override(serviceregistry.KeyUpdater, appUpdater).
+		Override(keyAILayer, so.ai.Layer).
 		Override("updatescheduler", updater.NewSchedulerService(appUpdater)).
 		WithStepExtender(so.extend)
 	if activityStoreOverrideForTest != nil {
@@ -1220,11 +1226,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	server.initSearchResultCache()
 	server.container = regContainer
 	server.registerPebbleMetricsSources()
-
-	// Register batch poller handlers now that batchPoller is wired from container.
-	if server.batchPoller != nil {
-		server.registerBatchPollerHandlers()
-	}
 
 	// Propagate rootDir into the store so LibraryStats can split organized vs unorganized.
 	store.SetRootDir(libroot.Dir())
@@ -1355,28 +1356,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		// Set HNSW persist directory alongside the main database.
 		if config.AppConfig.DatabasePath != "" {
 			server.hnswPersistDir = database.HNSWSnapshotDir(config.AppConfig.DatabasePath)
-		}
-
-		// Gate embedding client on Ollama availability. The old check was a
-		// binary-on-PATH probe (exec.LookPath) OR-ed with "a base_url is
-		// configured" (trust-without-verify). Both are unreliable: LookPath
-		// fails when Ollama runs as a service/container off PATH, and trusting a
-		// configured URL marks a down endpoint as available. Replace with an
-		// actual HTTP probe against the local endpoint's /api/tags. Fall back to
-		// the legacy Embedding.BaseURL when AIBackend.LocalBaseURL is empty (the
-		// migration-not-yet-applied case), and keep the LookPath signal as a
-		// secondary yes-vote for managed on-PATH installs.
-		if server.embedClient != nil {
-			localBaseURL := config.AppConfig.AIBackend.LocalBaseURL
-			if localBaseURL == "" {
-				localBaseURL = config.AppConfig.Embedding.BaseURL
-			}
-			ollamaOK := server.toolRegistry.Available("ollama")
-			if !ollamaOK && localBaseURL != "" {
-				ollamaOK = ai.ProbeOllamaAvailable(context.Background(), localBaseURL, 2*time.Second)
-			}
-			server.embedClient.SetOllamaAvailable(ollamaOK)
-			metrics.SetBackendAvailable("ollama", ollamaOK)
 		}
 
 		// Wire dedup plugin tool registry so Ollama-gated ops check availability.

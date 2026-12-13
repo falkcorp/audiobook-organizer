@@ -195,8 +195,7 @@ func booksLibraryRoles() []library.RoleRequirement {
 }
 
 // registerIntegrations is Register's integrations part: books' adapters and
-// its 13 AI capabilities. The handles stay unused until stage 4 moves the AI
-// callers onto Deps.AI.
+// its 13 AI capabilities, whose handles it binds on Deps.AI (ai_flip.go).
 func (m *booksModule) registerIntegrations(r *module.Registrar) error {
 	ds, err := booksAdapters(m.liveOLStore)
 	if err != nil {
@@ -208,7 +207,7 @@ func (m *booksModule) registerIntegrations(r *module.Registrar) error {
 	for _, s := range aicaps.Specs() {
 		r.AICapability(s)
 	}
-	return nil
+	return m.bindAI(r)
 }
 
 // liveOLStore is the books.openlibrary adapter's dump store: the server's,

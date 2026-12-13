@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -238,17 +239,16 @@ func seriesNamerOver(st interface {
 }
 
 // AIBatchSubmitter is maintenance.G4BootHost's submitter of the author dedup
-// batch: HEAD built an OpenAI parser from the live configuration for each run
-// (runAIDedupBatch). nil, the untyped nil the caller tests for, when AI parsing
-// is not enabled.
+// batch: books' AI layer. nil, the untyped nil the caller tests for, when the
+// server has no AI layer or AI parsing is not enabled.
 func (s *Server) AIBatchSubmitter() maintenanceplugin.AIBatchSubmitter {
-	parser, enabled := batchSubmitParser()
-	if !enabled {
-		// The untyped nil: a nil *OpenAIParser in the interface would pass the
-		// caller's nil check and be called.
+	l := s.aiLayer()
+	if l == nil || !l.IsEnabled() {
+		// The untyped nil: a nil *aicall.Layer in the interface would pass
+		// the caller's nil check and be called.
 		return nil
 	}
-	return parser
+	return l
 }
 
 // ScheduleHooks are the live checks books' schedule gates read (books.ScheduleDeps)

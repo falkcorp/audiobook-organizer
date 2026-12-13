@@ -16,15 +16,15 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -45,25 +45,49 @@ type aiHandlerStore interface {
 
 // --- narrow dependency interfaces ---
 
-// aiParser mirrors the server-package aiParser interface structurally. It is
-// redefined here (rather than imported) to keep package handlers independent of
-// package server. The concrete *ai.OpenAIParser satisfies it.
-type aiParser interface {
+// AIParser is what the AI handlers and the author review modes call: books'
+// AI layer (*aicall.Layer), whose calls reach the configured endpoints through
+// core's AI router. Declared here to keep package handlers independent of
+// package server.
+type AIParser interface {
 	IsEnabled() bool
-	ParseFilename(ctx context.Context, filename string) (*ai.ParsedMetadata, error)
-	ParseAudiobook(ctx context.Context, abCtx ai.AudiobookContext) (*ai.ParsedMetadata, error)
-	ParseCoverArt(ctx context.Context, imageBytes []byte, mimeType string) (*ai.ParsedMetadata, error)
-	ReviewAuthorDuplicates(ctx context.Context, groups []ai.AuthorDedupInput) ([]ai.AuthorDedupSuggestion, error)
-	DiscoverAuthorDuplicates(ctx context.Context, inputs []ai.AuthorDiscoveryInput) ([]ai.AuthorDiscoverySuggestion, error)
-	TestConnection(ctx context.Context) error
+	ParseFilename(ctx context.Context, filename string) (*aitypes.ParsedMetadata, error)
+	ParseAudiobook(ctx context.Context, abCtx aitypes.AudiobookContext) (*aitypes.ParsedMetadata, error)
+	ParseCoverArt(ctx context.Context, imageBytes []byte, mimeType string) (*aitypes.ParsedMetadata, error)
+	ReviewAuthorDuplicates(ctx context.Context, groups []aitypes.AuthorDedupInput) ([]aitypes.AuthorDedupSuggestion, error)
+	DiscoverAuthorDuplicates(ctx context.Context, inputs []aitypes.AuthorDiscoveryInput) ([]aitypes.AuthorDiscoverySuggestion, error)
 }
 
-// newAIParser constructs an aiParser from config. Copied (unexported) from the
-// server package, which keeps its own copy because ai_ops.go and
-// entities_ops.go also build parsers this way. Pure construction — safe to
-// duplicate.
-func newAIParser(apiKey string, enabled bool) aiParser {
-	return ai.NewOpenAIParser(&config.AppConfig, apiKey, enabled)
+// disabledAIParser is the AIParser of a server with no AI layer: never
+// enabled, so every caller refuses before calling it.
+type disabledAIParser struct{}
+
+func (disabledAIParser) IsEnabled() bool { return false }
+func (disabledAIParser) ParseFilename(context.Context, string) (*aitypes.ParsedMetadata, error) {
+	return nil, errAIDisabled
+}
+func (disabledAIParser) ParseAudiobook(context.Context, aitypes.AudiobookContext) (*aitypes.ParsedMetadata, error) {
+	return nil, errAIDisabled
+}
+func (disabledAIParser) ParseCoverArt(context.Context, []byte, string) (*aitypes.ParsedMetadata, error) {
+	return nil, errAIDisabled
+}
+func (disabledAIParser) ReviewAuthorDuplicates(context.Context, []aitypes.AuthorDedupInput) ([]aitypes.AuthorDedupSuggestion, error) {
+	return nil, errAIDisabled
+}
+func (disabledAIParser) DiscoverAuthorDuplicates(context.Context, []aitypes.AuthorDiscoveryInput) ([]aitypes.AuthorDiscoverySuggestion, error) {
+	return nil, errAIDisabled
+}
+
+var errAIDisabled = errors.New("AI parsing is not enabled")
+
+// AIParserOrDisabled returns p, or a parser that is never enabled when p is
+// nil (no AI layer), so callers test IsEnabled instead of nil.
+func AIParserOrDisabled(p AIParser) AIParser {
+	if p == nil {
+		return disabledAIParser{}
+	}
+	return p
 }
 
 // AIScanStore is the narrow database interface AIHandler requires from the AI
@@ -222,6 +246,10 @@ type AIHandler struct {
 	updater    AudiobookUpdater         // audiobook update service (parse-with-ai)
 	registry   OperationsRegistry       // shared ops registry (EnqueueOp only)
 	enrichBook func(*database.Book) any // wraps server.enrichBookForResponseSingle
+	parser     AIParser                 // books' AI layer (never nil: AIParserOrDisabled)
+	// testAI checks that the configured AI endpoints answer (POST
+	// /ai/test-connection). Nil when the server has no AI integrations.
+	testAI func(ctx context.Context) error
 }
 
 // NewAIHandler constructs an AIHandler. enrichBook wraps the server-private
@@ -234,6 +262,8 @@ func NewAIHandler(
 	updater AudiobookUpdater,
 	registry OperationsRegistry,
 	enrichBook func(*database.Book) any,
+	parser AIParser,
+	testAI func(ctx context.Context) error,
 ) *AIHandler {
 	return &AIHandler{
 		store:      store,
@@ -242,6 +272,8 @@ func NewAIHandler(
 		updater:    updater,
 		registry:   registry,
 		enrichBook: enrichBook,
+		parser:     AIParserOrDisabled(parser),
+		testAI:     testAI,
 	}
 }
 
@@ -256,8 +288,7 @@ func (h *AIHandler) ParseFilename(c *gin.Context) {
 		return
 	}
 
-	// Create AI parser
-	parser := ai.NewOpenAIParser(&config.AppConfig, config.AppConfig.OpenAIAPIKey, config.AppConfig.EnableAIParsing)
+	parser := h.parser
 	if !parser.IsEnabled() {
 		httputil.RespondWithBadRequest(c, "AI parsing is not enabled or API key not configured")
 		return
@@ -273,33 +304,21 @@ func (h *AIHandler) ParseFilename(c *gin.Context) {
 	httputil.RespondWithOK(c, gin.H{"metadata": metadata})
 }
 
-// TestConnection tests the OpenAI API connection.
+// TestConnection checks that the configured AI endpoints answer: each enabled
+// ai integration instance is health-probed through core's registry, and the
+// test passes when one reports healthy. Keys and URLs live on the instances
+// (set through the integrations routes), so a body's api_key is no longer read.
 func (h *AIHandler) TestConnection(c *gin.Context) {
-	// Parse request body for API key (allows testing without saving)
-	var req struct {
-		APIKey string `json:"api_key"`
-	}
-
-	// Try to get API key from request body first, fall back to config
-	apiKey := config.AppConfig.OpenAIAPIKey
-	if err := c.ShouldBindJSON(&req); err == nil && req.APIKey != "" {
-		apiKey = req.APIKey
-	}
-
-	if apiKey == "" {
-		httputil.RespondWithBadRequest(c, "API key not provided")
+	if h.testAI == nil {
+		httputil.RespondWithServiceUnavailable(c, "AI integrations are not available")
 		return
 	}
-
-	// Create parser with the provided/configured API key
-	parser := ai.NewOpenAIParser(&config.AppConfig, apiKey, true)
-	if err := parser.TestConnection(c.Request.Context()); err != nil {
+	if err := h.testAI(c.Request.Context()); err != nil {
 		slog.Error("connection test failed", "err", err)
 		httputil.RespondWithInternalError(c, "connection test failed")
 		return
 	}
-
-	httputil.RespondWithOK(c, gin.H{"success": true, "message": "OpenAI connection successful"})
+	httputil.RespondWithOK(c, gin.H{"success": true, "message": "AI endpoint connection successful"})
 }
 
 // TestMetadataSource tests a metadata source API key by performing a simple search.
@@ -363,7 +382,7 @@ func (h *AIHandler) TestMetadataSource(c *gin.Context) {
 //     number the position is cleared (null). A number from the old series is
 //     wrong in the new one, and the new series' lock would stop a fetch from
 //     correcting it.
-func AIParsedUpdatePayload(metadata *ai.ParsedMetadata, book *database.Book, shownSeries string) map[string]any {
+func AIParsedUpdatePayload(metadata *aitypes.ParsedMetadata, book *database.Book, shownSeries string) map[string]any {
 	payload := map[string]any{}
 	if metadata == nil {
 		return payload
@@ -453,15 +472,14 @@ func (h *AIHandler) ParseAudiobook(c *gin.Context) {
 		return
 	}
 
-	// Create AI parser
-	parser := newAIParser(config.AppConfig.OpenAIAPIKey, config.AppConfig.EnableAIParsing)
+	parser := h.parser
 	if !parser.IsEnabled() {
 		httputil.RespondWithBadRequest(c, "AI parsing is not enabled or API key not configured")
 		return
 	}
 
 	// Build rich context for the AI parser
-	abCtx := ai.AudiobookContext{
+	abCtx := aitypes.AudiobookContext{
 		FilePath: book.FilePath,
 		Title:    book.Title,
 	}
@@ -972,13 +990,13 @@ func (h *AIHandler) ListAIJobs(c *gin.Context) {
 // (was *Server.aiReviewGroupsMode); the op executor in package server
 // (ai_ops.go) calls it as a package-level function. Receiver-free — every
 // dependency arrives as a parameter.
-func AIReviewGroupsMode(ctx context.Context, progress operations.ProgressReporter, parser aiParser, store aiReviewGroupsStore, saveResult SaveResultFunc, dedupGroups []dedup.AuthorDedupGroup) error {
+func AIReviewGroupsMode(ctx context.Context, progress operations.ProgressReporter, parser AIParser, store aiReviewGroupsStore, saveResult SaveResultFunc, dedupGroups []dedup.AuthorDedupGroup) error {
 	_ = progress.Log("info", fmt.Sprintf("Starting AI review (groups mode) of %d duplicate author groups", len(dedupGroups)), nil)
 	// Schedule: 1 setup + N input rows + 1 send + 1 done = len+3 steps.
 	totalSteps := len(dedupGroups) + 3
 	_ = progress.UpdateProgress(0, totalSteps, fmt.Sprintf("Building AI review input for %d groups... (0/%d 0.00%%)", len(dedupGroups), totalSteps))
 
-	var inputs []ai.AuthorDedupInput
+	var inputs []aitypes.AuthorDedupInput
 	for i, group := range dedupGroups {
 		var variantNames []string
 		for _, v := range group.Variants {
@@ -996,7 +1014,7 @@ func AIReviewGroupsMode(ctx context.Context, progress operations.ProgressReporte
 				}
 			}
 		}
-		inputs = append(inputs, ai.AuthorDedupInput{
+		inputs = append(inputs, aitypes.AuthorDedupInput{
 			Index:         i,
 			CanonicalName: dedup.NormalizeAuthorName(group.Canonical.Name),
 			VariantNames:  variantNames,
@@ -1040,7 +1058,7 @@ func AIReviewGroupsMode(ctx context.Context, progress operations.ProgressReporte
 // AIReviewFullMode sends all authors to AI for duplicate discovery. Relocated
 // from the server package (was *Server.aiReviewFullMode); called by the op
 // executor in package server (ai_ops.go) as a package-level function.
-func AIReviewFullMode(ctx context.Context, progress operations.ProgressReporter, parser aiParser, store aiHandlerStore, saveResult SaveResultFunc) error {
+func AIReviewFullMode(ctx context.Context, progress operations.ProgressReporter, parser AIParser, store aiHandlerStore, saveResult SaveResultFunc) error {
 	_ = progress.Log("info", "Starting AI review (full mode) — discovering duplicates from all authors", nil)
 	// Pre-load total is unknown; use a placeholder (0/1) Start so we never emit 0/0.
 	_ = progress.UpdateProgress(0, 1, "Loading all authors... (0/1 0.00%)")
@@ -1055,7 +1073,7 @@ func AIReviewFullMode(ctx context.Context, progress operations.ProgressReporter,
 	totalSteps := len(allAuthors) + 2
 	_ = progress.UpdateProgress(0, totalSteps, fmt.Sprintf("Building input for %d authors... (0/%d 0.00%%)", len(allAuthors), totalSteps))
 
-	var inputs []ai.AuthorDiscoveryInput
+	var inputs []aitypes.AuthorDiscoveryInput
 	for _, author := range allAuthors {
 		var sampleTitles []string
 		books, err := store.GetBooksByAuthorIDWithRoleCore(author.ID)
@@ -1067,7 +1085,7 @@ func AIReviewFullMode(ctx context.Context, progress operations.ProgressReporter,
 				sampleTitles = append(sampleTitles, b.Title)
 			}
 		}
-		inputs = append(inputs, ai.AuthorDiscoveryInput{
+		inputs = append(inputs, aitypes.AuthorDiscoveryInput{
 			ID:           author.ID,
 			Name:         author.Name,
 			BookCount:    len(books),
@@ -1092,7 +1110,7 @@ func AIReviewFullMode(ctx context.Context, progress operations.ProgressReporter,
 	}
 
 	// Convert discovery suggestions to standard AuthorDedupSuggestion + AuthorDedupGroup format
-	var suggestions []ai.AuthorDedupSuggestion
+	var suggestions []aitypes.AuthorDedupSuggestion
 	var groups []dedup.AuthorDedupGroup
 	for _, disc := range discoveries {
 		if len(disc.AuthorIDs) < 2 && disc.Action != "rename" {
@@ -1125,7 +1143,7 @@ func AIReviewFullMode(ctx context.Context, progress operations.ProgressReporter,
 		}
 		groups[len(groups)-1].BookCount = totalBooks
 
-		suggestions = append(suggestions, ai.AuthorDedupSuggestion{
+		suggestions = append(suggestions, aitypes.AuthorDedupSuggestion{
 			GroupIndex:    len(groups) - 1, // index into groups slice, not discoveries
 			Action:        disc.Action,
 			CanonicalName: dedup.NormalizeAuthorName(disc.CanonicalName),

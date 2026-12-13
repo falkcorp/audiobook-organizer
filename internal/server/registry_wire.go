@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -101,7 +101,7 @@ func serviceDefs(databasePathSet bool) []serviceregistry.ServiceDef {
 		plugin.ServiceDefs(),
 		sysinfo.ServiceDefs(),
 		serverServiceDefs(),
-		ai.ServiceDefs(),
+		aiServiceDefs(),
 		metafetch.ServiceDefs(),
 		work.ServiceDefs(),
 		audiobookspkg.ServiceDefs(),
@@ -112,24 +112,11 @@ func serviceDefs(databasePathSet bool) []serviceregistry.ServiceDef {
 		metafetchplugin.ServiceDefs(),
 		dedupplugin.ServiceDefs(),
 		acoustidplugin.ServiceDefs(),
-		batchPollerServiceDefs(),
 	)
 	if databasePathSet {
 		defs = slices.Concat(defs, activity.ServiceDefs())
 	}
-	// R1-34 changes no service. The batch poller's def has never carried
-	// Groups, so HEAD's group-based include never built it and
-	// wireServerFromContainer's TryGet[*BatchPoller] always missed. Every def in
-	// a list is built, so it is filtered out here to keep the production set
-	// what HEAD built (TestServiceDefs_BuildsHEADSet). Removing this filter
-	// builds it, and with OpenAI parsing configured that registers the batch
-	// handlers HEAD never registered: 06 §6.11.2 lists it as the latent defect
-	// the explicit list fixes, and that is an owner decision, not this row's.
-	// The open decision and its evidence are in
-	// todo.d/2026-11-08-batchpoller-never-built.md.
-	return slices.DeleteFunc(defs, func(d serviceregistry.ServiceDef) bool {
-		return d.Name == "batchpoller"
-	})
+	return defs
 }
 
 // serverServiceDefs returns the services that can't live in their domain
@@ -233,25 +220,24 @@ func serverServiceDefs() []serviceregistry.ServiceDef {
 			Groups: []string{"ai"},
 			Build: func(c *serviceregistry.Container) (any, error) {
 				cfg := config.GetConfig(c)
-				// Keyless local backends are valid (TOGGLE-1/TASK-10): gate on the
-				// resolved effective mode, not on OpenAIAPIKey presence. The old
-				// key check silently disabled the whole dedup plugin on keyless
-				// prod once TASK-10 stopped injecting a dummy key into cfg.
-				if cfg.EffectiveEmbeddingMode() == config.AIBackendModeDisabled {
-					return (*dedup.Engine)(nil), nil
-				}
+				// The engine is built whenever books has an AI layer: which
+				// endpoint embeds is the router's, and a library with no
+				// books.embed_text endpoint fails its embedding runs at run time
+				// (ai.ErrNoCapableEndpoint), as the router reports it. HEAD
+				// gated this on ai_backend.embedding_mode, which M6 folded into
+				// ai_endpoints.
 				embStore, _ := serviceregistry.TryGet[*database.EmbeddingStore](c, serviceregistry.KeyEmbeddingStore)
-				embClient, _ := serviceregistry.TryGet[*ai.EmbeddingClient](c, "embedclient")
-				if embStore == nil || embClient == nil {
+				emb, _ := serviceregistry.TryGet[*aicall.Embedder](c, "embedclient")
+				if embStore == nil || emb == nil {
 					return (*dedup.Engine)(nil), nil
 				}
-				// llmParser may legitimately be nil (EffectiveLLMMode disabled on a
-				// keyless local-embedding box) — NewEngine documents nil as "Layer 3
-				// LLM review disabled" and nil-guards every use.
-				llmParser, _ := serviceregistry.TryGet[*ai.OpenAIParser](c, "llmparser")
-				if llmParser == nil {
-					slog.Info("dedup engine: LLM parser unavailable (LLM mode disabled) — Layer 3 LLM review off")
+				// The layer is the Layer 3 reviewer; its IsEnabled
+				// (enable_ai_parsing) gates the review at run time.
+				var reviewer dedup.LLMReviewer
+				if layer, _ := serviceregistry.TryGet[*aicall.Layer](c, "llmparser"); layer != nil {
+					reviewer = layer
 				}
+				var embClient dedup.EmbedClient = emb
 				store := serviceregistry.Get[dedup.Store](c, serviceregistry.KeyStore)
 				mergeSvc := serviceregistry.Get[*merge.Service](c, serviceregistry.KeyMerge)
 				// The unified scorer's bands + per-kind confidence bounds come from
@@ -269,7 +255,7 @@ func serverServiceDefs() []serviceregistry.ServiceDef {
 				if err != nil {
 					return nil, fmt.Errorf("dedup engine: %w — refusing to start on default thresholds. The effective value is the dedup.signals settings persisted by the config store (written by PUT /api/v1/config, Settings → Dedup, and calibrate-composite apply) over config.yaml's; the persisted value wins, so re-save a valid ladder through the API/Settings page if config.yaml already looks right", err)
 				}
-				engine, err := dedup.NewEngine(embStore, store, embClient, llmParser, mergeSvc, scoreCfg)
+				engine, err := dedup.NewEngine(embStore, store, embClient, reviewer, mergeSvc, scoreCfg)
 				if err != nil {
 					return nil, fmt.Errorf("dedup engine: %w", err)
 				}
@@ -362,15 +348,15 @@ func serverServiceDefs() []serviceregistry.ServiceDef {
 		},
 
 		// pipelinemanager — AI scan pipeline coordinator. Needs aiscanstore +
-		// the main store + an *ai.OpenAIParser (llmparser). When the parser
-		// is nil (no OpenAI key) or aiscanstore is nil, returns nil.
+		// the main store + books' AI layer (llmparser). Without a layer or an
+		// aiscanstore, returns nil.
 		{
 			Name:   "pipelinemanager",
 			Needs:  []string{serviceregistry.KeyStore, "aiscanstore", "llmparser"},
 			Groups: []string{"ai"},
 			Build: func(c *serviceregistry.Container) (any, error) {
 				scanStore, _ := serviceregistry.TryGet[*database.AIScanStore](c, "aiscanstore")
-				parser, _ := serviceregistry.TryGet[*ai.OpenAIParser](c, "llmparser")
+				parser, _ := serviceregistry.TryGet[*aicall.Layer](c, "llmparser")
 				if scanStore == nil || parser == nil {
 					return (*aiscan.PipelineManager)(nil), nil
 				}
@@ -466,10 +452,6 @@ func wireServerFromContainer(s *Server, c *serviceregistry.Container) {
 	}
 
 	// W3 services
-	// batchpoller is conditional on OpenAI config — pull via TryGet.
-	if poller, ok := serviceregistry.TryGet[*BatchPoller](c, "batchpoller"); ok {
-		s.batchPoller = poller
-	}
 	// opRegistry — Get'd via the RegistryWrapper that exposes Start/Stop;
 	// callers use the embedded *opsregistry.Registry. Always present.
 	if wrapper, ok := serviceregistry.TryGet[*opsregistry.RegistryWrapper](c, "opregistry"); ok && wrapper != nil {
@@ -513,7 +495,7 @@ func wireServerFromContainer(s *Server, c *serviceregistry.Container) {
 	if embStore, ok := serviceregistry.TryGet[*database.EmbeddingStore](c, serviceregistry.KeyEmbeddingStore); ok {
 		s.embeddingStore = embStore
 	}
-	if ec, ok := serviceregistry.TryGet[*ai.EmbeddingClient](c, "embedclient"); ok {
+	if ec, ok := serviceregistry.TryGet[*aicall.Embedder](c, "embedclient"); ok {
 		s.embedClient = ec
 	}
 	if engine, ok := serviceregistry.TryGet[*dedup.Engine](c, serviceregistry.KeyDedup); ok {
