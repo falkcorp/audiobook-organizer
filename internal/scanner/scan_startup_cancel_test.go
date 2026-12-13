@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -25,9 +26,6 @@ type slowWorksStore struct {
 	gen        atomic.Uint64
 }
 
-func (s *slowWorksStore) GetAllImportPaths() ([]database.ImportPath, error) {
-	return []database.ImportPath{{ID: 1, Path: s.importPath, Enabled: true}}, nil
-}
 func (s *slowWorksStore) GetScanCacheMap() (map[string]database.ScanCacheEntry, error) {
 	return map[string]database.ScanCacheEntry{}, nil
 }
@@ -39,9 +37,6 @@ func (s *slowWorksStore) GetDirtyBookFoldersContext(context.Context) ([]string, 
 	return nil, nil
 }
 func (s *slowWorksStore) CountBooksByPathPrefix(string) (int, error) { return 0, nil }
-func (s *slowWorksStore) UpdateImportPath(int, *database.ImportPath) error {
-	return nil
-}
 func (s *slowWorksStore) GetAllWorks() ([]database.Work, error) {
 	s.loads.Add(1)
 	time.Sleep(s.loadDelay)
@@ -62,6 +57,8 @@ func installSlowWorksStore(t *testing.T, delay time.Duration) *slowWorksStore {
 	t.Helper()
 	resetScanCacheRefsForTest(t)
 	s := &slowWorksStore{importPath: t.TempDir(), loadDelay: delay}
+	// The import path the scan walks is books' import root import-1.
+	roots.SeedForTest(t, roots.ImportRoot{ID: 1, Path: s.importPath, Enabled: true})
 	s.gen.Store(1000)
 	prev := getStore()
 	SetStore(s)

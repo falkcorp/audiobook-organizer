@@ -5,7 +5,6 @@ package cutover
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/falkcorp/mediacore/secrets"
 )
@@ -24,18 +23,6 @@ func MetadataCredentialPrefix(sourceID string) string {
 // source sourceID: HEAD's camel-case key as a name segment.
 func MetadataCredentialName(sourceID, k string) secrets.Name {
 	return secrets.Name(MetadataCredentialPrefix(sourceID) + snakeSegment(k))
-}
-
-// MetadataCredentialKey is the HEAD key a secret segment under
-// MetadataCredentialPrefix stands for. A segment is lossy (apiKey and api_key
-// both become api_key); HEAD's providers read two keys, "apiKey" and "api_token",
-// and this maps the segment of the first back to it. Any other segment is
-// returned as it is.
-func MetadataCredentialKey(segment string) string {
-	if segment == snakeSegment("apiKey") {
-		return "apiKey"
-	}
-	return segment
 }
 
 // WebhookSecretName is the secret of the nth (from 1) webhook instance.
@@ -58,13 +45,3 @@ const (
 	PluginSettingsPrefix = "modules.books.plugins."
 	PluginSettingsSuffix = ".settings"
 )
-
-// PluginIDOf is the plugin id of a PluginSettingsName, and whether name is one.
-func PluginIDOf(name secrets.Name) (string, bool) {
-	id, ok := strings.CutPrefix(string(name), PluginSettingsPrefix)
-	if !ok {
-		return "", false
-	}
-	id, ok = strings.CutSuffix(id, PluginSettingsSuffix)
-	return id, ok && id != "" && !strings.Contains(id, ".")
-}

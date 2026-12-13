@@ -23,7 +23,6 @@ vi.mock('../common/ServerFileBrowser', () => ({ ServerFileBrowser: () => null })
 vi.mock('../../services/api', async () => ({
   ...(await vi.importActual<typeof api>('../../services/api')),
   getAppVersion: vi.fn(),
-  getHomeDirectory: vi.fn(),
   updateConfig: vi.fn(),
   addImportPath: vi.fn(),
   installTool: vi.fn(),
@@ -35,7 +34,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   vi.mocked(api.getAppVersion).mockResolvedValue('0.0.0-test');
-  vi.mocked(api.getHomeDirectory).mockResolvedValue('/home/tester');
   vi.mocked(api.updateConfig).mockResolvedValue({} as never);
   vi.mocked(api.addImportPath).mockResolvedValue({} as never);
   vi.mocked(api.installTool).mockResolvedValue({ path: '/tools/x', version: '1' });
@@ -47,7 +45,7 @@ async function walkToComplete(onTools?: () => Promise<void> | void) {
   const onComplete = vi.fn();
   render(<WelcomeWizard open onComplete={onComplete} />);
   const field = await screen.findByLabelText('Library Path');
-  await waitFor(() => expect(field).toHaveValue('/home/tester'));
+  fireEvent.change(field, { target: { value: '/home/tester' } });
   fireEvent.click(next());
   await screen.findByText('Set up AI & fingerprinting tools');
   await onTools?.();

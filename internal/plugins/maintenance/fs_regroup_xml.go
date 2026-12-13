@@ -434,7 +434,7 @@ func fsRegroupProtectedPath(p string) bool {
 		return root != "" && (clean == root || strings.HasPrefix(clean, root+"/"))
 	}
 	cfg := config.Snapshot()
-	if slices.ContainsFunc(cfg.ProtectedPaths, under) {
+	if slices.ContainsFunc(libroot.ProtectedPathList(), under) {
 		return true
 	}
 	for _, lib := range []string{cfg.ITunes.LibraryReadPath, cfg.ITunes.LibraryITLPath} {

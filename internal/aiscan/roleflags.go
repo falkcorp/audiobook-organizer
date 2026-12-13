@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -54,7 +54,7 @@ func LoadRawRoleFlags(store *database.AIScanStore, scanID int) (RawRoleFlags, er
 		if raw == nil {
 			continue
 		}
-		var out []ai.AuthorDiscoverySuggestion
+		var out []aitypes.AuthorDiscoverySuggestion
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return flags, fmt.Errorf("decode %s output of scan %d: %w", phase, scanID, err)
 		}
@@ -66,7 +66,7 @@ func LoadRawRoleFlags(store *database.AIScanStore, scanID int) (RawRoleFlags, er
 				flags.Authors[id] = true
 			}
 			if s.Roles != nil {
-				for _, r := range []*ai.SuggestionRole{s.Roles.Narrator, s.Roles.Publisher} {
+				for _, r := range []*aitypes.SuggestionRole{s.Roles.Narrator, s.Roles.Publisher} {
 					if r != nil {
 						for _, id := range r.IDs {
 							flags.Authors[id] = true
@@ -81,7 +81,7 @@ func LoadRawRoleFlags(store *database.AIScanStore, scanID int) (RawRoleFlags, er
 		return flags, err
 	}
 	if raw != nil {
-		var out []ai.AuthorDedupSuggestion
+		var out []aitypes.AuthorDedupSuggestion
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return flags, fmt.Errorf("decode groups_scan output of scan %d: %w", scanID, err)
 		}

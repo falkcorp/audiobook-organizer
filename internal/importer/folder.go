@@ -18,9 +18,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/keyedmutex"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -227,14 +227,14 @@ type ImportFolderResponse struct {
 //
 // What it does, in order, with every refusal made BEFORE anything is created:
 //
-//  1. The path must pass fileops.ValidateUserPath, the allow-list ImportFile
+//  1. The path must pass roots.Installed().AllowedPath, the gate ImportFile
 //     uses (ErrPathNotAllowed), and be a directory. That check answers for the
 //     spelling the caller gave (lexically and with its links resolved), but the
 //     book and every file row are keyed on the RESOLVED folder, and a library
 //     reached through a symlinked root is not spelled under the allow-list once
 //     resolved. So the folder is resolved (symlinks followed) and the RESOLVED
 //     path is checked against the allow-list again, with the allow-list entries
-//     resolved too (fileops.IsAllowedResolvedPath).
+//     resolved too (the same gate: a path under a root books may read).
 //  2. Sub-folders. Audio files must sit directly in the folder. If ANY
 //     sub-folder, at any depth, holds a supported audio file the import is
 //     refused (ErrFolderNestedAudio) and the caller names the leaf folder it
@@ -326,7 +326,7 @@ type ImportFolderResponse struct {
 // server does), because the scanner's creation path and the folder-name
 // evidence read the scanner's store.
 func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequest) (*ImportFolderResponse, error) {
-	absDir, err := fileops.ValidateUserPath(is.db, req.FolderPath)
+	absDir, err := roots.Installed().AllowedPath(req.FolderPath)
 	if err != nil {
 		return nil, err
 	}
@@ -338,13 +338,9 @@ func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequ
 	if err != nil {
 		return nil, fmt.Errorf("folder not found or inaccessible: %w", err)
 	}
-	importPaths, err := is.db.GetAllImportPaths()
-	if err != nil {
-		return nil, fmt.Errorf("failed to check allowed paths: %w", err)
-	}
-	allowed := func(realPath string) bool { return fileops.IsAllowedResolvedPath(realPath, importPaths) }
+	allowed := roots.Installed().IsAllowed
 	if !allowed(realDir) {
-		return nil, fileops.ErrPathNotAllowed
+		return nil, roots.ErrPathNotAllowed
 	}
 	// realDir is resolved, absolute and inside the allow-list. Cleaning it as a
 	// rooted path is the identity for such a path (it holds no ".." and no
@@ -561,7 +557,7 @@ func listFolderAudio(ctx context.Context, dir string, exts audioext.Set, allowed
 				}
 				if !allowed(target) {
 					return nil, "", fmt.Errorf("%w: %s is a link that resolves outside the allowed directories",
-						fileops.ErrPathNotAllowed, name)
+						roots.ErrPathNotAllowed, name)
 				}
 				subdirs = append(subdirs, subdir{root: target, label: name})
 			case e.IsDir():

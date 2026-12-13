@@ -112,6 +112,8 @@ var verdictRows = []verdictRow{
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "PATCH", Route: "/api/v1/books/:id/status", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
+	{Method: "POST", Route: "/api/v1/ai/scans", Class: classKnown, Principals: []string{"key:admin:empty", "key:admin:every", "key:custom-all:empty", "key:custom-all:every", "key:custom-subset:empty", "key:editor:empty", "key:editor:every", "session:admin", "session:custom-all", "session:custom-subset", "session:editor", "authoff"}, Why: aiScansOnTheRouterWhy},
+	{Method: "POST", Route: "/api/v1/ai/scans/:id/cancel", Class: classKnown, Principals: []string{"key:admin:empty", "key:admin:every", "key:custom-all:empty", "key:custom-all:every", "key:custom-subset:empty", "key:editor:empty", "key:editor:every", "session:admin", "session:custom-all", "session:custom-subset", "session:editor", "authoff"}, Why: aiScansOnTheRouterWhy},
 	{Method: "POST", Route: "/api/v1/audiobooks/:id/position", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "POST", Route: "/api/v1/audiobooks/:id/status/repair", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
@@ -488,8 +490,8 @@ func deletedAtFlip(method, route string) bool {
 // the listed status (404, or 301 for GET /api/events) with no session cookie. A route re-mounted under identity fails here by name,
 // without the oracle's full sweep.
 func TestRegisteredHarness_DeletedRoutesAreNotRegistered(t *testing.T) {
-	if len(registeredDeletedAtFlip) != 2+32+1+4+2 {
-		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3, the 32 of the tasks flip, F6-03's GET /api/events, the 4 of the backup flip and the 2 of the diagnostics flip", len(registeredDeletedAtFlip))
+	if len(registeredDeletedAtFlip) != 2+32+1+4+2+2+6 {
+		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3, the 32 of the tasks flip, F6-03's GET /api/events, the 4 of the backup flip, the 2 of the diagnostics flip, the 2 of the library flip and the 6 of the plugins flip", len(registeredDeletedAtFlip))
 	}
 	for _, boot := range []struct {
 		name    string

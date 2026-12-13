@@ -15,8 +15,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
 )
@@ -30,14 +31,11 @@ type playlistDetailBody struct {
 	} `json:"data"`
 }
 
-func indexedPlaylistDocs(t *testing.T, n int) func() *search.BleveIndex {
+func indexedPlaylistDocs(t *testing.T, n int) func() *searchindex.Searcher {
 	t.Helper()
-	idx, err := search.Open(t.TempDir() + "/bleve")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = idx.Close() })
-	require.NoError(t, idx.MarkRebuilt())
+	idx := searchindextest.NewIndex(t)
 	require.NoError(t, idx.IndexBookBatch(syntheticDocs(n)))
-	return func() *search.BleveIndex { return idx }
+	return func() *searchindex.Searcher { return idx.Searcher }
 }
 
 func getPlaylist(t *testing.T, h *handlers.PlaylistHandler) (*playlistDetailBody, int, string) {

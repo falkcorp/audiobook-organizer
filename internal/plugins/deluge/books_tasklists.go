@@ -51,6 +51,8 @@ type BooksTaskInputs struct {
 	Cache ProtectedCache
 	// Config is the live configuration.
 	Config *config.Config
+	// RootDir is the library root, read per run (KindDeps.RootDir).
+	RootDir func() string
 	// Schedules is books' schedule hook.
 	Schedules func(tasks.Kind) *tasks.Schedule
 	// RelocationConsumer is KindDeps.RelocationConsumer: true exactly when the
@@ -64,7 +66,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	var missing []string
 	for name, set := range map[string]bool{
 		"Source": in.Source != nil, "Cache": in.Cache != nil,
-		"Config": in.Config != nil, "Schedules": in.Schedules != nil,
+		"Config": in.Config != nil, "RootDir": in.RootDir != nil, "Schedules": in.Schedules != nil,
 	} {
 		if !set {
 			missing = append(missing, name)
@@ -106,8 +108,9 @@ func newBooksKindDeps(in BooksTaskInputs) (KindDeps, error) {
 		NewWriter: func(w tasks.Writer) kindWriter {
 			return &booksKindWriter{src: src, gate: writer.ForRun(w, rows)}
 		},
-		Cache:  in.Cache,
-		Config: in.Config,
+		Cache:   in.Cache,
+		Config:  in.Config,
+		RootDir: in.RootDir,
 
 		RelocationConsumer: in.RelocationConsumer,
 	}

@@ -614,7 +614,35 @@ func (p *PebbleStore) RunBootRepairs(ctx context.Context) error {
 	if _, err := p.ReconcileOpsV3WithV2(ctx); err != nil {
 		opsV3Log.Error("opv3 reconcile failed; opv3 records may be stale until each run's next write, and the next boot retries: %v", err)
 	}
+	if !p.warmByBuild.Load() {
+		p.warmOnce.Do(p.startMemWarmup)
+	}
+	return nil
+}
+
+// DeferMemWarmupToBuild leaves the memdb warmup to books' derived memdb
+// build (BuildMemDB), which the kernel queues at step (3a) of every boot,
+// instead of RunBootRepairs: the two would otherwise both start it. Until
+// the build runs, reads use Pebble, as they do while any warmup runs. Call
+// it before RunBootRepairs.
+func (p *PebbleStore) DeferMemWarmupToBuild() { p.warmByBuild.Store(true) }
+
+// errMemdbNotPublished is a memdb build whose warmup ended without
+// publishing: reads stay on Pebble for this process.
+var errMemdbNotPublished = errors.New("memdb: the warmup ended without publishing; reads stay on Pebble until the next boot")
+
+// BuildMemDB is the body of books' derived memdb build: it starts the
+// warmup (once per store; a later build waits for the one that ran) and
+// waits for it. It fails when the warmup did not publish, so the derived
+// record stays owed and the next boot builds again.
+func (p *PebbleStore) BuildMemDB(ctx context.Context) error {
 	p.warmOnce.Do(p.startMemWarmup)
+	if err := p.WaitForWarmupCtx(ctx); err != nil {
+		return err
+	}
+	if !p.IsMemReady() {
+		return errMemdbNotPublished
+	}
 	return nil
 }
 

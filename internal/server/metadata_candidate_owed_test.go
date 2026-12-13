@@ -125,7 +125,6 @@ func TestCandidateOwed_RecoveredAudnexusIsAskedAndItsCandidateStored(t *testing.
 
 	// Run 2: Audnexus has recovered and its backoff has run out.
 	ol.down.Store(false)
-	metadata.ResetThrottlesForTesting() // run 1's failure held Audnexus
 	ageOwed(t, f, b.ID, 7*time.Hour)
 	callsBefore = callsOf(f)
 	second := f.run(t, b.ID)[b.ID]
@@ -175,7 +174,6 @@ func TestCandidateOwed_PermanentFailureBacksOffAndStopsAtTheCap(t *testing.T) {
 
 	for i, wait := range database.OwedBackoff { // asks 2..5
 		// One minute short of due: not asked.
-		metadata.ResetThrottlesForTesting()
 		ageOwed(t, f, b.ID, wait-time.Minute)
 		before := lookups()
 		r := f.run(t, b.ID)[b.ID]
@@ -203,7 +201,6 @@ func TestCandidateOwed_PermanentFailureBacksOffAndStopsAtTheCap(t *testing.T) {
 
 	// Cap reached: however long it waits, Audnexus is not asked again, and the
 	// scheduled selection does not hand the book back.
-	metadata.ResetThrottlesForTesting()
 	ageOwed(t, f, b.ID, 10_000*time.Hour)
 	before := lookups()
 	r := f.run(t, b.ID)[b.ID]
@@ -230,7 +227,10 @@ func TestCandidateOwed_PermanentFailureBacksOffAndStopsAtTheCap(t *testing.T) {
 func TestCandidateOwed_AHoldDoesNotSpendAnAsk(t *testing.T) {
 	f, cc, _ := newOwedServerFixture(t)
 	b := f.book(t, owedTitle, withASIN(refreshASIN))
-	f.run(t, b.ID) // ask 1; the failure holds Audnexus
+	f.run(t, b.ID) // ask 1
+	// Audnexus is held. HEAD held it on that one failure; core's gate opens its
+	// breaker only after Threshold (5) failures in a row, so the hold is set here.
+	holdAudnexus(f)
 	ageOwed(t, f, b.ID, 7*time.Hour)
 	before := cc.get(metadata.SourceIDAudnexus)
 
@@ -259,7 +259,6 @@ func TestCandidateOwed_DegradedResultKeepsTheBetterCandidate(t *testing.T) {
 	b := f.book(t, owedTitle, withASIN(refreshASIN))
 	f.run(t, b.ID) // Audnexus down, Google matches
 	ol.down.Store(false)
-	metadata.ResetThrottlesForTesting()
 	ageOwed(t, f, b.ID, 7*time.Hour)
 	f.run(t, b.ID) // Audnexus recovers: [Audnexus Google]
 	if got := candidateSources(t, owedRow(t, f, b.ID)); !slices.Equal(got, []string{"Audnexus (Audible)", "Google Books"}) {
@@ -267,7 +266,6 @@ func TestCandidateOwed_DegradedResultKeepsTheBetterCandidate(t *testing.T) {
 	}
 
 	ol.down.Store(true)
-	metadata.ResetThrottlesForTesting()
 	// Another chain source answers (a weaker match), so the row is rewritten by
 	// a search with results, the path that used to drop the failed source's
 	// candidate.
@@ -303,7 +301,6 @@ func TestCandidateOwed_RowWithoutTheFieldKeepsItsMeaning(t *testing.T) {
 	if err := f.store.PutMetadataCache(row); err != nil {
 		t.Fatal(err)
 	}
-	metadata.ResetThrottlesForTesting()
 	before, calls := cc.get(metadata.SourceIDAudnexus), callsOf(f)
 
 	r := f.run(t, b.ID)[b.ID]
@@ -331,7 +328,6 @@ func TestCandidateOwed_SelectionPicksOnlyDueRows(t *testing.T) {
 		return b
 	}
 	due, waiting, spent, plain := mk("Gotham Knights One"), mk("Gotham Knights Two"), mk("Gotham Knights Three"), mk("Gotham Knights Four")
-	metadata.ResetThrottlesForTesting()
 
 	ageOwed(t, f, due.ID, 7*time.Hour)
 	ageOwed(t, f, waiting.ID, 5*time.Hour)
@@ -380,7 +376,6 @@ func TestCandidateOwed_FailedAskOnAnEmptyRowCountsAndIsBounded(t *testing.T) {
 		t.Fatalf("setup: candidates %d, owed %+v, want an empty row owing Audnexus after one ask", len(row.Candidates), row.OwedSources)
 	}
 	for ask := 2; ask <= database.OwedMaxAsks; ask++ {
-		metadata.ResetThrottlesForTesting()
 		ageOwed(t, f, b.ID, 8*24*time.Hour)
 		before := cc.get(metadata.SourceIDAudnexus)
 		r := f.run(t, b.ID)[b.ID]
@@ -395,7 +390,6 @@ func TestCandidateOwed_FailedAskOnAnEmptyRowCountsAndIsBounded(t *testing.T) {
 		}
 	}
 	// Selection: not handed back once the asks are spent.
-	metadata.ResetThrottlesForTesting()
 	ageOwed(t, f, b.ID, 10_000*time.Hour)
 	sel, err := unfetchedCandidateBookIDs(t.Context(), f.store, f.mfs, f.s.newFolderMemo(f.store), nil, 800)
 	if err != nil {
@@ -420,7 +414,6 @@ func TestCandidateOwed_ReaskKeepsAnotherChainSourcesCandidate(t *testing.T) {
 		t.Fatalf("setup: run 1 candidates = %v, want [Audible]", got)
 	}
 	ol.down.Store(false)
-	metadata.ResetThrottlesForTesting()
 	ageOwed(t, f, b.ID, 7*time.Hour)
 	f.run(t, b.ID)
 	got := candidateSources(t, owedRow(t, f, b.ID))
@@ -515,7 +508,6 @@ func TestCandidateOwed_DialogFetchBetweenRunsKeepsTheDebt(t *testing.T) {
 
 	// Next selection, once the backoff has run: the book is handed back.
 	ol.down.Store(false)
-	metadata.ResetThrottlesForTesting()
 	ageOwed(t, f, b.ID, 25*time.Hour)
 	sel, err := unfetchedCandidateBookIDs(t.Context(), f.store, f.mfs, f.s.newFolderMemo(f.store), nil, 800)
 	if err != nil {
@@ -552,7 +544,6 @@ func failedReaskAfterADialogRewrite(t *testing.T, failAll, force bool) {
 		metafetch.SearchOptions{BypassProviderThrottle: true}); err != nil {
 		t.Fatalf("dialog fetch: %v", err)
 	}
-	metadata.ResetThrottlesForTesting()
 	ageOwed(t, f, b.ID, 25*time.Hour)
 	before := owedRow(t, f, b.ID).OwedSources["Audnexus (Audible)"]
 
@@ -595,7 +586,6 @@ func TestCandidateOwed_DialogFetchThatAnswersClearsTheDebt(t *testing.T) {
 	b := f.book(t, owedTitle, withASIN(refreshASIN))
 	f.run(t, b.ID)
 	ol.down.Store(false)
-	metadata.ResetThrottlesForTesting()
 	if _, err := f.mfs.FetchAndCache(context.Background(), b.ID, "", "", "", "",
 		metafetch.SearchOptions{BypassProviderThrottle: true}); err != nil {
 		t.Fatalf("dialog fetch: %v", err)
@@ -615,7 +605,6 @@ func TestCandidateOwed_GivingUpIsReportedAndAForcedRetryStartsOver(t *testing.T)
 	f.run(t, b.ID)
 
 	// The 4th ask has been spent; the 5th, due now, fails again.
-	metadata.ResetThrottlesForTesting()
 	setOwed(t, f, b.ID, database.OwedMaxAsks-1, 8*24*time.Hour)
 	r := f.run(t, b.ID)[b.ID]
 	if !slices.Equal(r.OwedGaveUp, []string{"Audnexus (Audible)"}) {
@@ -642,7 +631,6 @@ func TestCandidateOwed_GivingUpIsReportedAndAForcedRetryStartsOver(t *testing.T)
 	}
 
 	// Spent: the plain run leaves it alone ...
-	metadata.ResetThrottlesForTesting()
 	before := callsOf(f)
 	plain := f.run(t, b.ID)[b.ID]
 	if plain.Cached != candidateCachedCandidates || len(plain.OwedGaveUp) != 0 || callsOf(f) != before {
@@ -682,7 +670,6 @@ func TestCandidateOwed_TTLRefetchAfterExhaustionGetsAFreshSchedule(t *testing.T)
 	if err := f.store.PutMetadataCache(e); err != nil {
 		t.Fatal(err)
 	}
-	metadata.ResetThrottlesForTesting()
 
 	f.run(t, b.ID) // the row is past its TTL: the book is searched afresh
 	o := owedRow(t, f, b.ID).OwedSources["Audnexus (Audible)"]
@@ -700,7 +687,6 @@ func TestCandidateOwed_TwoConcurrentOpsChargeOneAsk(t *testing.T) {
 	b := f.book(t, owedTitle, withASIN(refreshASIN))
 	f.run(t, b.ID)
 	setOwed(t, f, b.ID, 1, 7*time.Hour)
-	metadata.ResetThrottlesForTesting()
 	before := cc.get(metadata.SourceIDAudnexus)
 
 	params, err := json.Marshal(metadataCandidateFetchOpParams{BookIDs: []string{b.ID}})
@@ -754,7 +740,6 @@ func TestCandidateOwed_OpAndDialogInTheSameWindowChargeOneAsk(t *testing.T) {
 	b := f.book(t, owedTitle, withASIN(refreshASIN))
 	f.run(t, b.ID)
 	setOwed(t, f, b.ID, 1, 7*time.Hour)
-	metadata.ResetThrottlesForTesting()
 	gate.Store(true)
 
 	params, err := json.Marshal(metadataCandidateFetchOpParams{BookIDs: []string{b.ID}})
@@ -812,4 +797,12 @@ func TestCandidateOwed_SelectionReadsTheServiceClock(t *testing.T) {
 	if sel := pick(); !slices.Contains(sel.IDs, b.ID) || sel.OwedDue != 1 {
 		t.Fatalf("selection 7 h on the service clock = %+v, want the book due", sel)
 	}
+}
+
+// holdAudnexus puts Audnexus on hold as core's gate does when its breaker
+// opens (holdReason "unavailable" for a transient failure).
+func holdAudnexus(f *fallbackFixture) {
+	now := time.Now()
+	f.holds[metadata.SourceIDAudnexus] = metadata.ProviderHold{ProviderID: metadata.SourceIDAudnexus,
+		Reason: "unavailable", Until: now.Add(time.Hour), SetAt: now}
 }

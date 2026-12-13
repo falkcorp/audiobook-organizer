@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
@@ -335,8 +336,7 @@ func TestFolderBooksOwner_AHardHoldWithdrawsTheOwnerRow(t *testing.T) {
 		{name: "library work of one file under an import path", shelf: ownerShelf{base: fbITunes},
 			prep: func(t *testing.T, f *fragFixture) {
 				ip := f.path("imports")
-				_, err := f.s.CreateImportPath(ip, "Imports")
-				require.NoError(t, err)
+				roots.AddImportRootForTest(t, ip, "Imports")
 				p := f.file(t, filepath.Join("imports", "Alfred Pennyworth", "Arkham Asylum", "01.mp3"), 10)
 				f.row(t, "fb-import", f.ids["fb"], p, "", 400, 3600, 30)
 			}, hard: fbSkipNeedsNewBook},

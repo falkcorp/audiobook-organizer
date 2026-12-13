@@ -16,8 +16,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 )
 
 // B1 (review of #4176): a worker-fault response was re-queued with no memory, so
@@ -37,7 +35,7 @@ func shortenPacing(t *testing.T, interval, maxWait time.Duration) {
 // clearCooldown models a round that outlasts another endpoint's cooldown (a
 // round of three 300 s clips is an hour; the cooldown is at most five minutes).
 func clearCooldown(url string) {
-	aidispatch.DefaultHealth().MarkSuccess(endpointIDForURL(url))
+	defaultHealth.MarkSuccess(endpointIDForURL(url))
 }
 
 // faultPool is a pool of fake workers whose send behaves like the transports: a

@@ -32,15 +32,12 @@ func TestNewAudibleClientUsesConfiguredBaseURL(t *testing.T) {
 	}))
 	defer server.Close()
 
-	original := config.Get().MetadataSources
-	t.Cleanup(func() {
-		config.Mutate(func(c *config.Config) { c.MetadataSources = original })
-	})
+	KeepProvidersForTest(t)
 
 	config.Mutate(func(c *config.Config) {
-		c.MetadataSources = []config.MetadataSource{
+		SetSourcesForTest([]config.MetadataSource{
 			{ID: "audible", Name: "Audible", Enabled: true, Priority: 1, BaseURL: server.URL},
-		}
+		})
 	})
 
 	client := NewAudibleClient()

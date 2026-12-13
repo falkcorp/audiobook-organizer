@@ -67,11 +67,10 @@ func (l *catalogFakeLister) LookupProduct(context.Context, string) (*metadata.Ca
 	return nil, metadata.ErrCatalogProductNotFound
 }
 
-// newCatalogTestThrottles is the throttle registry a harvest test hands
-// runCatalogHarvest: private, so a hold some earlier test left on audible in the
-// process-wide registry cannot stand the harvest down, and an error the fixture
-// lister provokes cannot leak a hold into a later test.
-func newCatalogTestThrottles() *metadata.ThrottleRegistry { return metadata.NewThrottleRegistry() }
+// notHeld is the hold check a harvest test hands runCatalogHarvest: the
+// Audible instance is never held, so a hold another test installed cannot stand
+// the harvest down.
+func notHeld() bool { return false }
 
 func withCatalogEnabled(t *testing.T, on bool) {
 	t.Helper()
@@ -147,7 +146,7 @@ func TestCatalogHarvest_DryRunThenLive(t *testing.T) {
 	zero := 0
 
 	// Dry run (the default): census only, nothing written.
-	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, newCatalogTestThrottles(), catalogHarvestParams{SampleAuthors: &zero}, true, config.Get().Catalog); err != nil {
+	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, notHeld, catalogHarvestParams{SampleAuthors: &zero}, true, config.Get().Catalog); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := cat.CountEntries(); n != 0 {
@@ -165,7 +164,7 @@ func TestCatalogHarvest_DryRunThenLive(t *testing.T) {
 	}
 
 	// Live: only Ann Author is in scope.
-	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, newCatalogTestThrottles(), catalogHarvestParams{}, false, config.Get().Catalog); err != nil {
+	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, notHeld, catalogHarvestParams{}, false, config.Get().Catalog); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(lister.names, ",") != "Ann Author" {
@@ -181,21 +180,21 @@ func TestCatalogHarvest_DryRunThenLive(t *testing.T) {
 
 	// Second live run inside the interval: nothing due, no requests.
 	lister.names = nil
-	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, newCatalogTestThrottles(), catalogHarvestParams{}, false, config.Get().Catalog); err != nil {
+	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, notHeld, catalogHarvestParams{}, false, config.Get().Catalog); err != nil {
 		t.Fatal(err)
 	}
 	if len(lister.names) != 0 {
 		t.Errorf("complete author refetched inside the interval: %v", lister.names)
 	}
 	// Manual trigger bypasses the interval.
-	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, newCatalogTestThrottles(), catalogHarvestParams{Authors: []string{"ann  author"}}, false, config.Get().Catalog); err != nil {
+	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, notHeld, catalogHarvestParams{Authors: []string{"ann  author"}}, false, config.Get().Catalog); err != nil {
 		t.Fatal(err)
 	}
 	if len(lister.names) != 1 {
 		t.Errorf("manual trigger made %d listings; want 1", len(lister.names))
 	}
 	// An out-of-scope manual trigger is refused, not silently a no-op.
-	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, newCatalogTestThrottles(), catalogHarvestParams{Authors: []string{"Ghost Writer"}}, false, config.Get().Catalog); err == nil {
+	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, notHeld, catalogHarvestParams{Authors: []string{"Ghost Writer"}}, false, config.Get().Catalog); err == nil {
 		t.Error("out-of-scope author accepted")
 	}
 }
@@ -211,27 +210,22 @@ func (l *throttledLister) ListByAuthor(context.Context, string, int, int) (metad
 	}
 }
 
-// The write side: a provider error the harvest meets lands in the registry the
-// harvest was handed, and never in the process-wide one every other Audible
-// caller shares.
-func TestCatalogHarvest_RecordsHoldInItsOwnRegistryOnly(t *testing.T) {
+// A held Audible instance stands the harvest down: the gate holds the instance
+// after the provider refuses (a 429 here), and the harvest reads the hold it is
+// handed instead of recording one itself.
+func TestCatalogHarvest_StandsDownWhileAudibleIsHeld(t *testing.T) {
 	withCatalogEnabled(t, true)
-	resetThrottles(t)
 	ps := seedCatalogLibrary(t)
 	cat := database.NewCatalogStoreFromStore(ps)
-	private := newCatalogTestThrottles()
-	// The run stands down on the hold it just recorded; that error is expected.
-	_ = runCatalogHarvest(context.Background(), &catalogTestReporter{}, ps, cat, &throttledLister{}, private, catalogHarvestParams{}, false, config.Get().Catalog)
-	if !private.Throttled(metadata.SourceIDAudible) {
-		t.Error("the harvest's own registry did not record the 429 hold")
-	}
-	if metadata.DefaultThrottleRegistry().Throttled(metadata.SourceIDAudible) {
-		t.Error("the harvest wrote its hold into the process-wide registry")
+	lister := &throttledLister{}
+	err := runCatalogHarvest(context.Background(), &catalogTestReporter{}, ps, cat, lister, func() bool { return true }, catalogHarvestParams{}, false, config.Get().Catalog)
+	if err == nil {
+		t.Fatal("a harvest ran against a held Audible instance")
 	}
 }
 
-// A hold on audible in the PROCESS-WIDE registry (another test, another op) must
-// not stand a harvest down when the harvest is handed its own registry. This
+// A hold on audible in the installed Providers (another test, another op) must
+// not stand a harvest down when the harvest is handed its own hold check. This
 // failed as "provider is throttled; harvest standing down after 1 of 1 authors"
 // on CI whenever an earlier test in the binary had left such a hold.
 func TestCatalogHarvest_IgnoresProcessWideAudibleHold(t *testing.T) {
@@ -240,7 +234,7 @@ func TestCatalogHarvest_IgnoresProcessWideAudibleHold(t *testing.T) {
 	throttleProvider(t, metadata.SourceIDAudible, 429, "slow down")
 	ps := seedCatalogLibrary(t)
 	cat := database.NewCatalogStoreFromStore(ps)
-	if err := runCatalogHarvest(context.Background(), &catalogTestReporter{}, ps, cat, &catalogFakeLister{}, newCatalogTestThrottles(), catalogHarvestParams{}, false, config.Get().Catalog); err != nil {
+	if err := runCatalogHarvest(context.Background(), &catalogTestReporter{}, ps, cat, &catalogFakeLister{}, notHeld, catalogHarvestParams{}, false, config.Get().Catalog); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := cat.GetAuthorState(catalog.HarvestKey("Ann Author")); st == nil || st.Created == 0 {

@@ -10,19 +10,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // llmReviewEngine returns an engine wired for RunLLMReviewWithHooks with no network: an
-// enabled parser (never called), a store that knows every book, and NO aijobs
-// store, so a run that reaches the submit fails with "aiJobsStore not
-// configured" instead of calling out. n book candidates are seeded with
-// distinct, in-window similarities.
+// enabled reviewer whose submit fails with errSubmitBlocked, and a store that
+// knows every book, so a run that reaches the submit stops there. n book
+// candidates are seeded with distinct, in-window similarities.
+// errSubmitBlocked is llmReviewEngine's submit refusal.
+var errSubmitBlocked = errors.New("submit blocked by the test")
+
 func llmReviewEngine(t *testing.T, n int) *Engine {
 	t.Helper()
 	engine, mock, es := setupTestEngine(t)
-	engine.llmParser = ai.NewOpenAIParser(nil, "synthetic-key", true)
+	engine.llmParser = &fakeReviewer{submitErr: errSubmitBlocked}
 	engine.LLMMaxPairsPerRun = 250
 	mock.GetBookByIDFunc = func(id string) (*database.Book, error) {
 		return &database.Book{ID: id, Title: "Title " + id}, nil
@@ -51,8 +52,8 @@ func TestRunLLMReview_ReportsListingBuildAndSubmitFrames(t *testing.T) {
 		Progress:  func(cur, total int, _ string) { progress = append(progress, [2]int{cur, total}) },
 		Heartbeat: func(msg string) { beats = append(beats, msg) },
 	})
-	if err == nil || !strings.Contains(err.Error(), "aiJobsStore not configured") {
-		t.Fatalf("err = %v, want the run to reach the submit and stop at the missing aijobs store", err)
+	if !errors.Is(err, errSubmitBlocked) {
+		t.Fatalf("err = %v, want the run to reach the submit and stop there", err)
 	}
 
 	var listing int

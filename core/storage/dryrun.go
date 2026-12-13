@@ -207,10 +207,13 @@ type DryRunReport struct {
 	// resuming a started stage, so Blockers is empty without any check; ""
 	// when the preflight ran.
 	PreflightSkipped string
-	Steps            []DryRunStep
-	Rewrite          *RewriteCopyStats
-	Took             time.Duration
-	Err              string // the error that stopped the run, "" when it completed
+	// Previews are the steps' own previews (DataMigration.Preview), in list
+	// order, run over the scratch copy before any step.
+	Previews []DryRunPreview
+	Steps    []DryRunStep
+	Rewrite  *RewriteCopyStats
+	Took     time.Duration
+	Err      string // the error that stopped the run, "" when it completed
 }
 
 // DryRunStep is one data migration's part of a dry run.
@@ -223,6 +226,14 @@ type DryRunStep struct {
 	Quarantine []DryRunItem
 	Bytes      int64 // bytes the step staged through its StepWriter
 	Took       time.Duration
+}
+
+// DryRunPreview is one step's preview: its lines, or the error that stopped
+// it (the run goes on without it).
+type DryRunPreview struct {
+	ID    string
+	Lines []string
+	Err   string
 }
 
 // DryRunItem is a held or would-quarantine row: its key and reason, never
@@ -245,6 +256,16 @@ func (r *DryRunReport) Lines() []string {
 		out = append(out, fmt.Sprintf("cutover preflight skipped: %s on this store, so no step's Preflight ran and no blocker is listed: the upgrade resumes that stage", r.PreflightSkipped))
 	}
 	out = append(out, CutoverBlockerReport(r.Blockers)...)
+	for _, p := range r.Previews {
+		if p.Err != "" {
+			out = append(out, fmt.Sprintf("preview of step %s failed: %s", p.ID, p.Err))
+			continue
+		}
+		out = append(out, fmt.Sprintf("preview of step %s: %d lines", p.ID, len(p.Lines)))
+		for _, l := range p.Lines {
+			out = append(out, "  "+l)
+		}
+	}
 	for _, s := range r.Steps {
 		out = append(out, fmt.Sprintf("step %s: state=%s bytes_written=%d took=%s", s.ID, s.State, s.Bytes, s.Took.Round(time.Millisecond)))
 		for _, o := range slices.Sorted(maps.Keys(s.Items)) {

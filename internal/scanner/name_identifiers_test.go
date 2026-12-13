@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,7 +30,7 @@ func TestSaveBookToDatabase_NameIdentifiersNeverFillCanonicalFields(t *testing.T
 	prevConfig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prevConfig) })
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = rootDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rootDir) })
 
 	write := func(dir, name string) string {
 		t.Helper()

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/openai/openai-go/v3"
@@ -100,7 +100,7 @@ func executeBenchRun(
 
 	// Create OpenAI client
 	clientOpts := []option.RequestOption{option.WithAPIKey(apiKey)}
-	if baseURL := config.AppConfig.OpenAIBaseURL; baseURL != "" {
+	if baseURL := config.OpenAIBaseURL(); baseURL != "" {
 		clientOpts = append(clientOpts, option.WithBaseURL(baseURL))
 	}
 	client := openai.NewClient(clientOpts...)
@@ -255,7 +255,7 @@ func executeBenchRun(
 // chunkInput splits a JSON array into smaller chunks for large datasets.
 func chunkInput(inputJSON []byte, chunkSize int, mode string) [][]byte {
 	if mode == "groups" {
-		var items []ai.AuthorDedupInput
+		var items []aitypes.AuthorDedupInput
 		if err := json.Unmarshal(inputJSON, &items); err != nil || len(items) <= chunkSize {
 			return [][]byte{inputJSON}
 		}
@@ -263,7 +263,7 @@ func chunkInput(inputJSON []byte, chunkSize int, mode string) [][]byte {
 		for i := 0; i < len(items); i += chunkSize {
 			end := min(i+chunkSize, len(items))
 			// Reindex within the chunk
-			chunk := make([]ai.AuthorDedupInput, end-i)
+			chunk := make([]aitypes.AuthorDedupInput, end-i)
 			copy(chunk, items[i:end])
 			for j := range chunk {
 				chunk[j].Index = i + j
@@ -275,7 +275,7 @@ func chunkInput(inputJSON []byte, chunkSize int, mode string) [][]byte {
 	}
 
 	// Full mode
-	var items []ai.AuthorDiscoveryInput
+	var items []aitypes.AuthorDiscoveryInput
 	if err := json.Unmarshal(inputJSON, &items); err != nil || len(items) <= chunkSize {
 		return [][]byte{inputJSON}
 	}

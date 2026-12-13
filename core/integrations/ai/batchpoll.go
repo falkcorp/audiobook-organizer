@@ -7,9 +7,9 @@
 // kind and the section 8 metrics. Provider adapters live in subpackages
 // (integrations/ai/openai), and no other package may import a provider SDK.
 //
-// The kind core.ai.batch-poll is registered over InterimPoll (05-tasks 5T.8.2),
-// the one-method backend an app supplies until it moves onto the native job
-// store; *Router implements it, so BatchPollTask(router) is the native poll.
+// The kind core.ai.batch-poll is registered over the Router's native poll
+// (BatchPollTask(router), 05-tasks 5T.8.2); the app-supplied interim backend of
+// F5 is gone with F7-09.
 package ai
 
 import (
@@ -54,19 +54,16 @@ type BatchPollResult struct {
 	Failed int `json:"failed"`
 }
 
-// InterimPoll is the one-method backend the kind runs over from F5 until F7
-// (05-tasks 5T.8.2). Its method has exactly the kind's TaskSpec.Run signature,
-// so the registration's Run is the backend's method value and F7's native body
-// keeps the types. The backend advances the app's AI jobs and stages each ready
-// job's apply as an app run through tasks.Stager.StartIn; it never calls a
-// module handler and writes no module entity under the core kind (COR2-11).
-// F7 deletes this interface.
-type InterimPoll interface {
+// pollBody is what BatchPollTask runs: a method with exactly the kind's
+// TaskSpec.Run signature. *Router is the one production body (PollBatches);
+// the interface stays unexported so no app supplies one again. A test passes
+// its own recorder.
+type pollBody interface {
 	PollBatches(rc *tasks.RC, p BatchPollParams) (BatchPollResult, error)
 }
 
-// BatchPollTask returns the final definition of core.ai.batch-poll over b.
-// The kernel registers it at P6 only when the app supplies a backend. Its
+// BatchPollTask returns the final definition of core.ai.batch-poll over b, the
+// Router. The kernel registers it at P6 under the integrations switch. Its
 // fields are 05-tasks 5T.8.2's row: Writes on the owner's own core resource,
 // ResumeFromZero (each poll re-reads the open jobs and a staged apply run is
 // deduped by its job, so a restart from zero is exact), ten minutes, scheduled
@@ -83,7 +80,7 @@ type InterimPoll interface {
 // this kind; HEAD's POST /tasks/:name/run (settings.manage) is a per-kind table
 // of declared route starts under the flip (f518-routestart-brief.md) and
 // batch_poller is not in it, so that route refuses the name rather than mapping it.
-func BatchPollTask(b InterimPoll) tasks.Definition {
+func BatchPollTask(b pollBody) tasks.Definition {
 	var run func(rc *tasks.RC, p BatchPollParams) (BatchPollResult, error)
 	if b != nil {
 		run = b.PollBatches

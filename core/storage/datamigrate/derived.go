@@ -28,6 +28,12 @@ type DerivedBuildSpec struct {
 // Name coined by F2-06.
 const DefaultDerivedBuildTimeout = 24 * time.Hour
 
+// DerivedBuildSystemStart is every derived build's Perms.SystemStart: the
+// kernel's Run step (3a) starts a build as the owning module's system actor
+// when the index's record or Load says one is owed (05-storage §5S.3.9), and
+// that actor need not hold the PermStart a person needs to start it by hand.
+const DerivedBuildSystemStart = "the kernel's start step (3a) rebuilds a derived index whose record or Load owes a build"
+
 // DerivedBuildTask returns the tasks.Definition of kind
 // "<module>.derived.<name>.build" (name module-relative, e.g. "hnsw"), with
 // Resume set to restart from scratch; Registrar.DerivedIndex takes it (06).
@@ -55,7 +61,7 @@ func DerivedBuildTask(module, name string, s DerivedBuildSpec) tasks.Definition 
 	return tasks.Task(tasks.Kind(module+".derived."+name+".build"), tasks.TaskSpec[struct{}, struct{}]{
 		Title:   s.Title,
 		Effects: tasks.ReadOnly(s.Reads...),
-		Perms:   tasks.Permissions{Start: start, Manage: s.Manage},
+		Perms:   tasks.Permissions{Start: start, Manage: s.Manage, SystemStart: DerivedBuildSystemStart},
 		Resume:  tasks.ResumeFromZero,
 		Timeout: timeout,
 		Run:     run,

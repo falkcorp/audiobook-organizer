@@ -6,12 +6,14 @@ package books
 import (
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/mediacore/app"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
@@ -128,32 +130,10 @@ func TestFlipPUTParity_ValidateClassesRefused(t *testing.T) {
 	}
 }
 
-func TestFlipPUTParity_EndpointsValidated(t *testing.T) {
-	bootFlippedFresh(t)
-	f := config.Current()
-	row := func(id, proto, url string) map[string]any {
-		return map[string]any{"id": id, "protocol": proto, "url": url, "enabled": true, "capabilities": []string{}}
-	}
-	for name, rows := range map[string][]map[string]any{
-		"unknown protocol":   {row("a", "nope", "http://192.0.2.5")},
-		"duplicate id":       {row("a", "openai_compat", "http://192.0.2.5"), row("a", "openai_compat", "http://192.0.2.6")},
-		"embedded creds":     {row("a", "openai_compat", "http://u:p@192.0.2.5")},
-		"duplicate url pair": {row("a", "openai_compat", "http://192.0.2.5"), row("b", "openai_compat", "http://192.0.2.5/")},
-		"missing id":         {row("", "openai_compat", "http://192.0.2.5")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			err := mustRefuse(t, f, map[string]any{"ai_endpoints": rows})
-			if !errors.Is(err, coreconfig.ErrInvalid) {
-				t.Fatalf("want ErrInvalid, got %v", err)
-			}
-		})
-	}
-}
-
 func TestFlipPUTParity_MaskShapedSecretsRefused(t *testing.T) {
 	bootFlippedFresh(t)
 	f := config.Current()
-	for _, key := range []string{"openai_api_key", "acoustid_api_key", "google_books_api_key", "hardcover_api_token", "basic_auth_password", "oauth_github_client_secret", "deluge_web_password"} {
+	for _, key := range []string{"acoustid_api_key", "basic_auth_password", "oauth_github_client_secret"} {
 		t.Run(key, func(t *testing.T) {
 			err := mustRefuse(t, f, map[string]any{key: "sk-****abcd"})
 			if !errors.Is(err, coreconfig.ErrInvalid) || !strings.Contains(err.Error(), "masked") {
@@ -161,13 +141,27 @@ func TestFlipPUTParity_MaskShapedSecretsRefused(t *testing.T) {
 			}
 		})
 	}
-	t.Run("metadata source credential", func(t *testing.T) {
-		src := []map[string]any{{"id": "hardcover", "credentials": map[string]string{"api_token": "****"}}}
-		err := mustRefuse(t, f, map[string]any{"metadata_sources": src})
-		if !strings.Contains(err.Error(), "masked") {
-			t.Fatalf("got %v", err)
+}
+
+// R12: since the integrations flip the instance credentials HEAD's settings page
+// wrote through PUT /config are refused there, naming the instance PUT that owns
+// them, whatever the value (a mask included).
+func TestFlipPUTParity_InstanceCredentialsRefusedNamingTheInstancePUT(t *testing.T) {
+	bootFlippedFresh(t)
+	f := config.Current()
+	for key, route := range map[string]string{
+		"openai_api_key":       "PUT /api/core/v1/integrations/ai/instances/openai",
+		"google_books_api_key": "PUT /api/core/v1/integrations/metadata/instances/google-books",
+		"hardcover_api_token":  "PUT /api/core/v1/integrations/metadata/instances/hardcover",
+		"deluge_web_password":  "PUT /api/core/v1/integrations/download/instances/deluge",
+	} {
+		for _, v := range []string{"sk-****abcd", "a-real-looking-secret", ""} {
+			err := mustRefuse(t, f, map[string]any{key: v})
+			if !errors.Is(err, coreconfig.ErrInvalid) || !strings.Contains(err.Error(), route) {
+				t.Fatalf("%s=%q: want a refusal naming %s, got %v", key, v, route, err)
+			}
 		}
-	})
+	}
 }
 
 // The one HEAD refusal with a different equivalent: enabled_sort_indexes is read
@@ -364,12 +358,13 @@ func TestFlipPUTParity_OwnerTrustRootRefusedForEveryCallerWithNoOwner(t *testing
 
 // HEAD locked the Deluge connection to its environment (envLockedSettings) but
 // ACCEPTED and stored a PUT naming a locked key, then overrode it at the next
-// boot. Core refuses the write (409 locked) and the View says what locks the key,
-// which is the Deluge env-lock check kept, with a stricter answer.
+// boot. Since the F7-09 flip deluge_web_url is the download/deluge instance's
+// url, not a settings key: a PUT naming it is refused as unknown, and the
+// operator's environment value is the effective one.
 func TestFlipPUTParity_DelugeEnvLockRefusesTheWrite(t *testing.T) {
 	stateDir := t.TempDir()
 	bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		c.RootDir = ""
+		libroot.SetForTest(t, "")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir
@@ -379,21 +374,20 @@ func TestFlipPUTParity_DelugeEnvLockRefusesTheWrite(t *testing.T) {
 	})
 	f := config.Current()
 	err := mustRefuse(t, f, map[string]any{"deluge_web_url": "http://192.0.2.77:8112"})
-	var locked *coreconfig.LockedError
-	if !errors.As(err, &locked) && !errors.Is(err, config.ErrKeyReadOnly) {
-		t.Fatalf("want a locked (409) or read-only refusal, got %v", err)
+	if !errors.Is(err, coreconfig.ErrUnknownKey) {
+		t.Fatalf("want deluge_web_url refused as an unknown key, got %v", err)
 	}
-	if got := f.Snapshot().DelugeWebURL; got != "http://192.0.2.9:8112" {
-		t.Fatalf("the operator's value must be the effective one (HEAD: env wins), got %q", got)
+	// The operator's value configures the download/deluge instance with no
+	// stored row: ABO's M1.10 table (app.Options.OperatorInstances) names
+	// its adapter, so the env-only Deluge URL is effective, as HEAD's
+	// env-only DELUGE_WEB_URL was.
+	if got := deluge.WebURL(); got != "http://192.0.2.9:8112" {
+		t.Fatalf("deluge.WebURL() = %q, want the operator's env-only URL", got)
 	}
-	var lockedBy string
 	for _, k := range f.View().Keys {
 		if k.Name == "deluge_web_url" {
-			lockedBy = k.LockedBy
+			t.Fatal("the View still lists deluge_web_url")
 		}
-	}
-	if !strings.Contains(lockedBy, "ABO_INTEGRATIONS_DOWNLOAD_DELUGE_URL") {
-		t.Fatalf("the View must say the environment locks deluge_web_url, got LockedBy=%q", lockedBy)
 	}
 }
 
@@ -403,7 +397,7 @@ func TestFlipPUTParity_DelugeEnvLockRefusesTheWrite(t *testing.T) {
 func TestFlipPUTParity_DelugePasswordEnvLockRefusesTheWrite(t *testing.T) {
 	stateDir := t.TempDir()
 	bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		c.RootDir = ""
+		libroot.SetForTest(t, "")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir
@@ -435,7 +429,7 @@ func TestFlipPUTParity_DelugePasswordEnvLockRefusesTheWrite(t *testing.T) {
 func TestFlipPUTParity_OpenAIKeyFromTheEcosystemEnvIsEffectiveAndLocked(t *testing.T) {
 	stateDir := t.TempDir()
 	bootComposedWith(t, false, stateDir, func(c *config.Config) {
-		c.RootDir = ""
+		libroot.SetForTest(t, "")
 		c.SetupComplete = false
 	}, nil, func(o *app.Options) {
 		o.StateDir = stateDir

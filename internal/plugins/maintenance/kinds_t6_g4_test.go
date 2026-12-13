@@ -23,7 +23,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
@@ -104,7 +104,7 @@ func (w *fakeT6G4Writer) DedupTriageApply(context.Context) (*TriageReport, error
 
 // SubmitAuthorDedupJob answers a job id derived from the source id, as a real
 // submit's row would carry.
-func (w *fakeT6G4Writer) SubmitAuthorDedupJob(_ context.Context, sourceID string, _ []ai.AuthorDiscoveryInput) (string, error) {
+func (w *fakeT6G4Writer) SubmitAuthorDedupJob(_ context.Context, sourceID string, _ []aitypes.AuthorDiscoveryInput) (string, error) {
 	w.rec.add("SubmitAuthorDedupJob")
 	return "job-" + sourceID, nil
 }
@@ -282,9 +282,8 @@ func (zeroT6G4Store) HasOperationQueue() bool {
 	return r0
 }
 
-func (zeroT6G4Store) ListAIJobs(a0 string, a1 string, a2 int, a3 int) ([]database.AIJob, error) {
-	var r0 []database.AIJob
-	return r0, nil
+func (zeroT6G4Store) AuthorDedupInFlight(context.Context) (string, error) {
+	return "", nil
 }
 
 func (zeroT6G4Store) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
@@ -445,7 +444,7 @@ func (w recT6G4Writer) SetFileProvExportCursor(a0 uint64) error {
 	return nil
 }
 
-func (w recT6G4Writer) SubmitAuthorDedupJob(a0 context.Context, a1 string, a2 []ai.AuthorDiscoveryInput) (string, error) {
+func (w recT6G4Writer) SubmitAuthorDedupJob(a0 context.Context, a1 string, a2 []aitypes.AuthorDiscoveryInput) (string, error) {
 	w.rec.add("SubmitAuthorDedupJob")
 	var r0 string
 	return r0, nil

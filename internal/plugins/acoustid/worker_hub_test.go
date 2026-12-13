@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,9 +69,9 @@ func withRunS(h *WorkerHub, r workerapi.ResultsRequest) workerapi.ResultsRequest
 
 func withRootDir(t *testing.T, dir string) {
 	t.Helper()
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = dir })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(dir) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 }
 
 func newHubEnv(t *testing.T, nFiles int) *hubEnv {

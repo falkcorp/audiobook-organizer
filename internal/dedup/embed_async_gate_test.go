@@ -7,32 +7,30 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 )
 
-// TestEmbedBooksAsync_HardGatedToOpenAI locks TOGGLE-2: the OpenAI Batch API
-// path must reject any non-openai effective embedding mode with
-// ai.ErrBatchUnsupported, so a local/disabled backend never submits a batch.
-func TestEmbedBooksAsync_HardGatedToOpenAI(t *testing.T) {
-	engine, _, _ := setupTestEngine(t)
-	// A client must exist so the gate (not the nil-client guard) is what fires.
-	engine.embedClient = ai.NewEmbeddingClientWithOptions("ollama", "bge-m3", "http://192.168.0.20:11434/v1")
+// TestEmbedBooksAsync_NoBatchEndpointRefuses locks TOGGLE-2 on the router:
+// when no endpoint serving the pinned model takes batches, the submit fails
+// with ai.ErrNoCapableEndpoint (callers downgrade to the synchronous path), and
+// a books batch that is accepted carries every book that needs a vector.
+func TestEmbedBooksAsync_NoBatchEndpointRefuses(t *testing.T) {
+	engine, mock, _ := setupTestEngine(t)
+	client := newFakeEmbedder("bge-m3")
+	engine.embedClient = client
+	mock.GetAllBooksFunc = func(int, int) ([]database.Book, error) {
+		return []database.Book{{ID: "B1", Title: "The Long Halloween"}, {ID: "B2", Title: "Dark Victory"}}, nil
+	}
 
-	saved := config.Snapshot()
-	t.Cleanup(func() { config.ReplaceForTest(saved) })
+	client.submitErr = &coreai.NoCapableEndpointError{Capability: "books.embed_text_batch"}
+	if _, _, err := engine.EmbedBooksAsync(context.Background()); !errors.Is(err, coreai.ErrNoCapableEndpoint) {
+		t.Fatalf("EmbedBooksAsync err = %v, want ai.ErrNoCapableEndpoint", err)
+	}
 
-	for _, mode := range []string{
-		config.AIBackendModeLocal,
-		config.AIBackendModeDisabled,
-		config.AIBackendModeOpenAIFallbackLocal,
-	} {
-		config.ReplaceForTest(config.Config{})
-		config.SetForTest(func(c *config.Config) { c.AIBackend.EmbeddingMode = mode })
-
-		_, _, err := engine.EmbedBooksAsync(context.Background())
-		if !errors.Is(err, ai.ErrBatchUnsupported) {
-			t.Errorf("mode %q: EmbedBooksAsync err = %v, want ai.ErrBatchUnsupported", mode, err)
-		}
+	client.submitErr = nil
+	id, n, err := engine.EmbedBooksAsync(context.Background())
+	if err != nil || id == "" || n != 2 || len(client.submitted) != 1 || len(client.submitted[0]) != 2 {
+		t.Fatalf("EmbedBooksAsync = %q, %d, %v (submitted %v); want one job of both books", id, n, err, client.submitted)
 	}
 }

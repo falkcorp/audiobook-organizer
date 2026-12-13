@@ -14,6 +14,7 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	pathutil "github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -128,8 +129,8 @@ func (s *booksT6G3Store) GetNarratorByID(id int) (*database.Narrator, error) {
 	return s.src.GetNarratorByID(id)
 }
 
-func (s *booksT6G3Store) GetAllImportPaths() ([]database.ImportPath, error) {
-	return s.src.GetAllImportPaths()
+func (s *booksT6G3Store) GetAllImportPaths() ([]roots.ImportRoot, error) {
+	return roots.Installed().List(context.Background())
 }
 
 func (s *booksT6G3Store) GetAllPreferencesForUser(userID string) ([]database.UserPreferenceKV, error) {

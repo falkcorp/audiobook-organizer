@@ -11,10 +11,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/mediacore/integrations"
 	"github.com/stretchr/testify/require"
 )
 
@@ -182,7 +183,7 @@ func TestAIPhaseSummary_FailureDetailsEmptyOnAHealthyRun(t *testing.T) {
 // other path.
 func TestRunAIBatchPhase_PermanentFailureIsCounted(t *testing.T) {
 	books, cands := makeCandidates(5)
-	f := &fakeAIParser{err: errors.New("insufficient_quota: credit balance exhausted")}
+	f := &fakeAIParser{err: classErr(integrations.ClassQuota, "insufficient_quota: credit balance exhausted")}
 
 	s := runAIBatchPhase(context.Background(), f, books, cands, logger.New("test"), saveBookAndReportPath)
 
@@ -288,7 +289,7 @@ func (p *blockingFailParser) maxInFlight() int {
 	return p.maxSeen
 }
 
-func (p *blockingFailParser) ParseBatch(_ context.Context, _ []string) ([]*ai.ParsedMetadata, error) {
+func (p *blockingFailParser) ParseBatch(_ context.Context, _ []string) ([]*aitypes.ParsedMetadata, error) {
 	p.mu.Lock()
 	p.inFlight++
 	if p.inFlight > p.maxSeen {
@@ -313,10 +314,10 @@ func (p *blockingFailParser) ParseBatch(_ context.Context, _ []string) ([]*ai.Pa
 // to it.
 type confByFileParser map[string]string
 
-func (p confByFileParser) ParseBatch(_ context.Context, filenames []string) ([]*ai.ParsedMetadata, error) {
-	out := make([]*ai.ParsedMetadata, len(filenames))
+func (p confByFileParser) ParseBatch(_ context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
+	out := make([]*aitypes.ParsedMetadata, len(filenames))
 	for i, f := range filenames {
-		out[i] = &ai.ParsedMetadata{Title: "Year One", Confidence: p[f]}
+		out[i] = &aitypes.ParsedMetadata{Title: "Year One", Confidence: p[f]}
 	}
 	return out, nil
 }

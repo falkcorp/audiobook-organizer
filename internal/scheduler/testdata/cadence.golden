@@ -31,7 +31,6 @@ resolve_production_authors|0s||false|false|-1|false
 metadata_refresh|0s||false|false|-1|false
 reconcile_scan|0s||false|false|0|false
 ai_dedup_batch|24h0m0s||false|false|-1|false
-batch_poller|5m0s||true|false|-1|false
 purge_old_logs|168h0m0s||false|false|9|true
 cleanup_activity_log|24h0m0s||false|true|10|true
 nightly_activity_compaction|0s|00:10|false|false|-1|false

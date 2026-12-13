@@ -3,7 +3,11 @@
 
 package config
 
-import "path/filepath"
+import (
+	"path/filepath"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+)
 
 // ConfiguredScanRoots lists the local folders the app's scans are built on, from
 // the current settings: the library root, the iTunes media root and the folders
@@ -24,7 +28,7 @@ func (c *Config) ConfiguredScanRoots() []string {
 			roots = append(roots, p)
 		}
 	}
-	add(c.RootDir)
+	add(libroot.Dir())
 	add(c.ITunes.MediaRoot)
 	for _, f := range []string{
 		c.ITunes.LibraryITLPath, c.ITunes.LibraryReadPath,

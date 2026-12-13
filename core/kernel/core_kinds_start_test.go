@@ -56,7 +56,7 @@ func bootCoreKinds(t *testing.T) (tasks.Client, *startRecorder) {
 	t.Helper()
 	rec := &startRecorder{}
 	c, _ := taskConfig(t)
-	c.TasksBoot, c.Interim = true, InterimBackends{Holds: rec, Poll: rec}
+	c.TasksBoot, c.lateOwners = true, lateOwnerBodies{Holds: rec, Poll: rec}
 	k := mustNew(t, c)
 	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)

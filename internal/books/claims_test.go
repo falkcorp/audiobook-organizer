@@ -4,6 +4,8 @@
 package books
 
 import (
+	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/mediacore/storage"
@@ -91,15 +94,25 @@ func TestBooksWritesEveryFamily(t *testing.T) {
 	}
 	assert.Greater(t, written, 200, "the family registry is far smaller than 05-storage §5S.9.1's table: the test proves little")
 
-	// A scan's import-root statistics write.
-	ip, err := c.store.CreateImportPath(t.TempDir(), "Batcave")
-	require.NoError(t, err)
+	// A scan's import-root statistics write: the import root is books' root
+	// in core.library.roots and its statistics its rootscan:<root ID> row
+	// (R19), written through the roots service the module installed at boot.
+	svc := roots.Installed()
+	require.NotNil(t, svc, "the booted module installs books' import-root service")
+	ctx := context.Background()
+	batcave := t.TempDir()
+	_, err := svc.AllowedPath(filepath.Join(batcave, "book.m4b"))
+	require.ErrorIs(t, err, roots.ErrPathNotAllowed, "the directory is outside every root before it is added")
+	ip, err := svc.Add(ctx, roots.TestActor, batcave, "Batcave", true)
+	require.NoError(t, err, "adding an import root outside every root was refused (R23: the root being added defines scope)")
+	_, err = svc.AllowedPath(filepath.Join(batcave, "book.m4b"))
+	require.NoError(t, err, "a path under the added import root is in books' scope on the booted module")
 	now := time.Now().UTC()
-	ip.BookCount, ip.LastScan = 42, &now
-	require.NoError(t, c.store.UpdateImportPath(ip.ID, ip), "a scan's import-root statistics write was refused")
-	got, err := c.store.GetImportPathByID(ip.ID)
+	require.NoError(t, svc.RecordScan(ctx, ip.ID, 42, now), "a scan's import-root statistics write was refused")
+	got, err := svc.ByID(ctx, ip.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 42, got.BookCount)
+	require.NoError(t, svc.Remove(ctx, roots.TestActor, ip.ID))
 }
 
 // pebbleMetricNames is every pebble_* family internal/metrics exports for a

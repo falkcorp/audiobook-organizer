@@ -411,7 +411,6 @@ func schedulerView(t *testing.T, name string) (scheduler.TaskInfo, bool) {
 		Store:               func() scheduler.SchedulerStore { return nil },
 		HasMetadataFetchSvc: func() bool { return false },
 		HasActivitySvc:      func() bool { return false },
-		HasBatchPoller:      func() bool { return false },
 	})
 	for _, info := range ts.ListTasks() {
 		if info.Name == name {
@@ -519,7 +518,6 @@ func TestUpdateTaskConfig_MetadataUpgradeIntervalAloneSchedulesIt(t *testing.T) 
 			Store:               func() scheduler.SchedulerStore { return nil },
 			HasMetadataFetchSvc: func() bool { return true },
 			HasActivitySvc:      func() bool { return false },
-			HasBatchPoller:      func() bool { return false },
 		})
 		task, ok := ts.GetTask("metadata_upgrade")
 		require.True(t, ok)

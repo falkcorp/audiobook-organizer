@@ -33,7 +33,7 @@ func TestEvaluate_RefusesPerUserValuesTheMatcherCannotEvaluate(t *testing.T) {
 	} {
 		t.Run(q, func(t *testing.T) {
 			for _, user := range []string{"alice", ""} {
-				ids, err := EvaluateSmartPlaylist(context.Background(), store, idx, q, "", 0, user)
+				ids, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, q, "", 0, user)
 				require.Error(t, err, "user %q", user)
 				assert.True(t, search.IsPerUserQueryError(err), "user %q: %v", user, err)
 				assert.Nil(t, ids)
@@ -65,12 +65,12 @@ func TestEvaluate_AQueryRefusalComesBeforeTheIndexState(t *testing.T) {
 // not it.
 func TestEvaluate_OnlyStateReadFailuresAreMarkedAsSuch(t *testing.T) {
 	store, idx, _ := collectionFixture(t)
-	_, err := EvaluateSmartPlaylist(context.Background(), store, idx, "Synthetic", "title", 0, "alice")
+	_, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "Synthetic", "title", 0, "alice")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parse sort_json")
 	assert.NotErrorIs(t, err, ErrViewerStateRead)
 
-	_, err = EvaluateSmartPlaylist(context.Background(), store, idx, "read_status:completed", "", 0, "alice")
+	_, err = EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "read_status:completed", "", 0, "alice")
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrViewerStateRead)
 }
@@ -93,7 +93,7 @@ func TestEvaluate_ACancelledContextStopsTheEvaluation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for _, q := range []string{"Synthetic", "read_status:finished", "-read_status:finished"} {
-		ids, err := EvaluateSmartPlaylist(ctx, store, idx, q, "", 0, "alice")
+		ids, err := EvaluateSmartPlaylist(ctx, store, idx.Searcher, q, "", 0, "alice")
 		require.Error(t, err, q)
 		assert.True(t, errors.Is(err, context.Canceled), "%q: %v", q, err)
 		assert.Nil(t, ids, q)
@@ -111,7 +111,7 @@ func (errOnlyContext) Err() error { return context.Canceled }
 
 func TestEvaluate_ARequestThatWentAwayDuringTheSearchDoesNotReachTheSort(t *testing.T) {
 	store, idx, _ := collectionFixture(t)
-	ids, err := EvaluateSmartPlaylist(errOnlyContext{context.Background()}, store, idx, "Synthetic", "", 0, "alice")
+	ids, err := EvaluateSmartPlaylist(errOnlyContext{context.Background()}, store, idx.Searcher, "Synthetic", "", 0, "alice")
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, context.Canceled), "%v", err)
 	assert.Nil(t, ids)

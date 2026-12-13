@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -154,7 +155,8 @@ func bootWorld(t *testing.T, ownerSet, onDisk bool, wrap ...func(module.Module) 
 		}, "")
 		r = runComposedIn(t, fx.stateDir, func(c *config.Config) {
 			edit(c)
-			c.DatabasePath, c.RootDir = fx.dbPath, fx.dbDir
+			c.DatabasePath = fx.dbPath
+			libroot.SetForTest(t, fx.dbDir)
 		}, nil, func(o *app.Options) {
 			o.StorageFS = storage.FS{}
 			o.StateDir = fx.stateDir

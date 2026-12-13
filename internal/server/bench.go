@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -52,8 +51,8 @@ func (s *Server) benchStatus(c *gin.Context) {
 
 	// NOTE: bench.go calls the OpenAI Batches API directly to measure raw
 	// performance characteristics (model latency, token cost). It deliberately
-	// does NOT route through internal/ai/aijobs because the goal is unmediated
-	// benchmarking. Out of scope for the aijobs migration.
+	// does NOT route through books' AI layer or core's router because the goal
+	// is unmediated benchmarking (the ai guard allowlists this file).
 	batches, err := client.Batches.List(c.Request.Context(), openai.BatchListParams{
 		Limit: openai.Int(100),
 	})
@@ -399,7 +398,7 @@ func benchOpenAIClient() (*openai.Client, error) {
 		return nil, fmt.Errorf("OPENAI_API_KEY not set")
 	}
 	opts := []option.RequestOption{option.WithAPIKey(apiKey)}
-	if baseURL := config.AppConfig.OpenAIBaseURL; baseURL != "" {
+	if baseURL := config.OpenAIBaseURL(); baseURL != "" {
 		opts = append(opts, option.WithBaseURL(baseURL))
 	}
 	client := openai.NewClient(opts...)
@@ -563,7 +562,7 @@ func benchSubmitBatchJob(ctx context.Context, client *openai.Client, tc benchTes
 		body["response_format"] = map[string]string{"type": "json_object"}
 	}
 
-	req := ai.BatchRequest{
+	req := benchBatchRequest{
 		CustomID: customID,
 		Method:   "POST",
 		URL:      "/v1/chat/completions",
@@ -615,4 +614,14 @@ func benchWriteJSON(path string, v any) error {
 		return err
 	}
 	return os.WriteFile(path, data, 0664)
+}
+
+// benchBatchRequest is one line of an OpenAI Batch API JSONL file. The bench
+// speaks the wire format directly (it measures the raw backend); HEAD shared
+// internal/ai's type, deleted at the F7-09 flip.
+type benchBatchRequest struct {
+	CustomID string         `json:"custom_id"`
+	Method   string         `json:"method"`
+	URL      string         `json:"url"`
+	Body     map[string]any `json:"body"`
 }

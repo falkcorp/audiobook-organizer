@@ -20,12 +20,13 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
@@ -57,6 +58,7 @@ import (
 	diagflight "github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	imail "github.com/falkcorp/mediacore/integrations/notify/mail"
+	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
@@ -65,12 +67,10 @@ import (
 	// Blank-import the plugin packages so their init() functions run and
 	// the plugins register themselves with the serviceregistry. The
 	// container's PostInit calls Plugin.Register(opRegistry) for each.
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
@@ -78,7 +78,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/searchcache"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/fpworker"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
@@ -114,19 +113,9 @@ var appVersion = "dev"
 
 // Helper functions for pointer conversions
 
-type aiParser interface {
-	IsEnabled() bool
-	ParseFilename(ctx context.Context, filename string) (*ai.ParsedMetadata, error)
-	ParseAudiobook(ctx context.Context, abCtx ai.AudiobookContext) (*ai.ParsedMetadata, error)
-	ParseCoverArt(ctx context.Context, imageBytes []byte, mimeType string) (*ai.ParsedMetadata, error)
-	ReviewAuthorDuplicates(ctx context.Context, groups []ai.AuthorDedupInput) ([]ai.AuthorDedupSuggestion, error)
-	DiscoverAuthorDuplicates(ctx context.Context, inputs []ai.AuthorDiscoveryInput) ([]ai.AuthorDiscoverySuggestion, error)
-	TestConnection(ctx context.Context) error
-}
-
-var newAIParser = func(apiKey string, enabled bool) aiParser {
-	return ai.NewOpenAIParser(&config.AppConfig, apiKey, enabled)
-}
+// aiParser is books' AI layer as the server's AI features call it
+// (handlers.AIParser; Server.aiParserOrDisabled is never nil).
+type aiParser = handlers.AIParser
 
 // enrichedBookResponse wraps a Book with resolved names for JSON responses.
 type enrichedBookResponse struct {
@@ -225,8 +214,6 @@ type Server struct {
 	batchService           *batch.BatchService
 	workService            *work.WorkService
 	authorSeriesService    *audiobookspkg.AuthorSeriesService
-	filesystemService      *fileops.FilesystemService
-	importPathService      *importer.ImportPathService
 	importService          *importer.ImportService
 	scanService            *scanner.ScanService
 	organizeService        *OrganizeService
@@ -273,6 +260,12 @@ type Server struct {
 	// ordering is preserved) via closures that delegate to this handler; the
 	// remaining protected system routes are registered directly in wireHandlers.
 	systemHandler *systemhandlers.Handler
+	// configActor fills the config writer of a route that writes a config key
+	// on the request's behalf (the import-path routes write
+	// core.library.roots, R19). wireHandlers sets it to the system handler's
+	// ConfigActor, so every such route fills its Actor the settings routes'
+	// way; read at request time.
+	configActor func(*gin.Context) config.Actor
 	// startupSteps is the App's startup table (05-health §5H.3.2), handed in
 	// ServerConfig.StartupSteps (books passes Deps.Startup); Start stores it
 	// here and runs its own steps through it, and /health reads its
@@ -303,7 +296,6 @@ type Server struct {
 	// wired, as with postureTokens. Nil holds no section permission, which fails
 	// closed. See SetConfigAtoms.
 	configAtoms        atomic.Pointer[systemhandlers.ConfigPermissionAtoms]
-	batchPoller        *BatchPoller
 	mergeService       *merge.Service
 	diagnosticsService *diagnostics.Service
 	changelogService   *activity.ChangelogService
@@ -313,54 +305,48 @@ type Server struct {
 	userMergeOnce  sync.Once
 	userMerge      *usermerge.Service
 	embeddingStore *database.EmbeddingStore
-	embedClient    *ai.EmbeddingClient
-	metricsStore   database.MetricsStorer
-	dedupEngine    *dedup.Engine
-	activityWriter *activity.Writer
-	eventBus       *plugin.EventBus
-	pluginRegistry *plugin.Registry
-	quarantineSvc  *quarantine.QuarantineService
-	// searchIndex is the Bleve library search index (spec DES-1).
-	// Opened at startup, nil if DB path isn't set yet.
-	searchIndex *search.BleveIndex
+	embedClient    *aicall.Embedder
+	// ai is books' AI layer, core's AI router and integrations registry
+	// (WithAI); zero without AI.
+	ai AIServices
+	// aiParserOverride, when set (tests in this package), is what
+	// aiParserOrDisabled hands the AI ops and handlers instead of the layer.
+	aiParserOverride aiParser
+	metricsStore     database.MetricsStorer
+	dedupEngine      *dedup.Engine
+	activityWriter   *activity.Writer
+	bookEvents       topics.Publisher
+	quarantineSvc    *quarantine.QuarantineService
+	// searchIndex is books' full-text index (core storage/index, F7-09
+	// ruling R20), from WithBookIndex. nil when no index was handed over;
+	// Start's "searchindex" step reports that, and search falls back to the
+	// store scan. The engine indexes from the durable dirty marks a write
+	// stages in its own batch (searchindex.Stager); the server writes
+	// nothing to it.
+	searchIndex *searchindex.Searcher
 	// searchChanges is the store-wide search change log and searchResults the
 	// shared search result cache (nil when search.result_cache.enabled is
 	// false); see search_result_cache.go.
 	searchChanges *searchcache.ChangeLog
 	searchResults *searchcache.Cache
-	// indexQueue feeds the single index worker goroutine. Allocated
-	// when searchIndex opens, closed in Shutdown. Bounded channel —
-	// a full queue drops events into the durable dirty set, which
-	// runSearchReconciler drains (search_reconciler.go). This comment
-	// used to say "the startup reindex heals gaps"; it does not, because
-	// buildSearchIndexIfEmpty only runs on an EMPTY index.
-	// indexQueueMu guards against concurrent close vs. send races.
-	indexQueue       chan indexRequest
-	indexQueueMu     sync.RWMutex
-	indexQueueClosed bool
-	// indexPending holds the IDs queued on indexQueue and not yet popped by
-	// the worker, so a book written many times while it waits is queued once
-	// (indexPendingMu guards it; see enqueueIndex and indexRequestPopped).
-	indexPendingMu sync.Mutex
-	indexPending   map[string]struct{}
-	// indexDropLog throttles the "queue full" warning (index_queue.go).
-	indexDropLog dropLogGate
+	// bookIndexMarks marks book ids dirty in the full-text index, in core
+	// batches of its own (WithBookIndexMarks). An author or series rename
+	// changes the documents of books it does not write, so the stager never
+	// sees them; the rename fan-out marks them through this. nil: a rename
+	// reaches the index only with a rebuild.
+	bookIndexMarks func(ctx context.Context, ids []string) error
+	// renameMarks holds fan-out ids waiting for bookIndexMarks, flushed by
+	// one goroutine at a time (renameMarksFlushing); see markRenamedBooks.
+	renameMarksMu       sync.Mutex
+	renameMarks         map[string]struct{}
+	renameMarksFlushing bool
 	// releaseSearchObserver removes this server's change observer from the
 	// store, by identity (installSearchObserver); nil if none was installed.
 	releaseSearchObserver func()
-	// indexWorkerBusy is atomically incremented while the worker processes
-	// an item and decremented when done. Tests use this to synchronize
-	// without relying on timed sleeps.
-	indexWorkerBusy int32
-	// searchCoverageSeeded is set once reconcileSearchIndexCoverage has
-	// finished marking every missing book dirty in this process. Until then
-	// an empty dirty set does NOT mean the index is complete, so the
-	// reconciler must not clear a rebuilding index's marker.
-	searchCoverageSeeded atomic.Bool
-	// reconcileStuckPasses counts consecutive reconcile passes that failed
-	// every remaining key; see reconcileStuckPassLimit.
-	reconcileStuckPasses atomic.Int32
-	http3Server          *http3.Server
+	// searchFanOutBusy counts rename fan-outs queued or running and rename
+	// marks not yet flushed. Tests wait on it instead of sleeping.
+	searchFanOutBusy int32
+	http3Server      *http3.Server
 	// httpRedirectServer is the port-80 HTTP->HTTPS redirect server, set
 	// only when TLS is on and port 80 could be bound; Start shuts it down
 	// with the main server.
@@ -542,6 +528,10 @@ type Server struct {
 	embedQueue *tools.EmbedQueue
 	// hnswPersistDir is the directory where HNSW snapshots are saved/loaded.
 	hnswPersistDir string
+	// hnswLoad is the snapshot import deferred to the kernel's Run step
+	// (3a) (LoadVectorANN, F7-09 ruling R27): set by NewServer when the
+	// vector store is HNSW and books' derived builds own the load.
+	hnswLoad *deferredHNSWLoad
 
 	// ownerVetoRows lets the owner-veto readers OwnerVetoes hands out (one per
 	// retired-versions plan or replan) share one scan of the decisions log while
@@ -676,16 +666,10 @@ func (s *Server) OpRegistry() *opsregistry.Registry {
 }
 
 // booksEvents is books' publisher seam (topics.Publisher) for every handler that
-// announces a book event. Until the F7-09 flip it is the plugin event bus, which
-// rebuilds each event as HEAD sent it (internal/plugin/books_publisher.go); at
-// the flip it becomes books' publisher over Deps.Events and Deps.Notify. A
-// server without a bus gets a nil interface, never a boxed nil *EventBus, so
-// the handlers' nil checks stay honest.
+// announces a book event: books' publisher over Deps.Events and Deps.Notify
+// (WithBookEvents), or one that publishes nothing for a server built without it.
 func (s *Server) booksEvents() topics.Publisher {
-	if s.eventBus == nil {
-		return nil
-	}
-	return s.eventBus
+	return s.bookEvents
 }
 
 // opRegistryRunStateGate enforces the invariant that a Pebble-backed server's
@@ -822,6 +806,50 @@ type serverOptions struct {
 	taskRows        func() TaskRows
 	// cloudflareHTTP is WithCloudflareHTTPClient's client.
 	cloudflareHTTP *http.Client
+	// derivedBuilds is WithDerivedBuilds.
+	derivedBuilds bool
+	// bookIndex and bookIndexMarks are WithBookIndex and WithBookIndexMarks.
+	bookIndex      index.Index
+	bookIndexMarks func(ctx context.Context, ids []string) error
+	// ai is WithAI's AI services.
+	ai AIServices
+	// bookEvents is WithBookEvents' publisher.
+	bookEvents topics.Publisher
+}
+
+// WithBookEvents is books' publisher of its book events (F7-09): its handlers,
+// the quarantine service and the iTunes import announce through it, and books
+// publishes each announcement on Deps.Events and through Deps.Notify. Without
+// it the server's announcements go nowhere.
+func WithBookEvents(p topics.Publisher) ServerOption {
+	return func(o *serverOptions) { o.bookEvents = p }
+}
+
+// WithBookIndex is books' full-text index (F7-09): the server's search reads
+// it (searchindex.Searcher) and its document count feeds the search index
+// metrics. Without it the server has no index, the "searchindex" startup step
+// is degraded, and search runs on the store scan.
+func WithBookIndex(idx index.Index) ServerOption {
+	return func(o *serverOptions) { o.bookIndex = idx }
+}
+
+// WithBookIndexMarks is how the server marks books dirty in the full-text
+// index when their documents change without a write to them: the rename
+// fan-out (an author's or series' new name is in every one of its books'
+// documents). Books supplies it over its own store (a core batch per chunk of
+// ids, retried on conflict).
+func WithBookIndexMarks(mark func(ctx context.Context, ids []string) error) ServerOption {
+	return func(o *serverOptions) { o.bookIndexMarks = mark }
+}
+
+// WithDerivedBuilds hands the vector ANN store's hydrate from Pebble to books'
+// derived hnsw and chromem builds (F7-09): the dedup engine's PostInit then
+// starts no hydrate of an empty store (dedup.Engine.DeferHydrateToBuild), and
+// the build runs it once HEAD's own load (the snapshot import below, a stale
+// snapshot's reconcile) has ended. Without it PostInit hydrates, as HEAD did;
+// the operation-runner child builds its server without it.
+func WithDerivedBuilds() ServerOption {
+	return func(o *serverOptions) { o.derivedBuilds = true }
 }
 
 // WithCloudflareHTTPClient is the HTTP client the server's Cloudflare API
@@ -1085,11 +1113,9 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		return nil, err
 	}
 	// Observe the store's writes BEFORE anything can write: the observer feeds
-	// the search result cache and, once Start opens the index and creates the
-	// queue, search indexing. Until then enqueueIndex is a no-op, so a book
-	// written between NewServer and Start is not indexed -- and the startup
-	// reconcileSearchIndexCoverage pass does NOT repair that: it seeds only
-	// books MISSING from the index, not documents whose title went stale.
+	// the search result cache and the rename fan-out's index marks. Book-row
+	// and tag writes reach the index through the marks their own batch stages
+	// (searchindex.Stager), not through the observer.
 	//
 	// Until 2026-09-13 indexing was a store decorator built in Start, after the
 	// registry had already captured the bare store, so every registry service
@@ -1097,6 +1123,25 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// never re-indexed. The decorator was later moved here, and then removed
 	// (07-S3): an observer on the store cannot be bypassed by holding the
 	// wrong reference to it.
+	server.searchIndex = searchindex.NewSearcher(so.bookIndex)
+	server.ai = so.ai
+	server.bookEvents = so.bookEvents
+	if server.bookEvents == nil {
+		// Never a nil interface: the quarantine service and the iTunes import
+		// call it unconditionally, as they called HEAD's always-built bus.
+		server.bookEvents = topics.NewCorePublisher(nil, nil, logger.FromSlog(so.log))
+	}
+	// The scan's AI phase and maintenance.cover-text-read reach books' AI
+	// layer through these package hooks, as the scan hooks are installed
+	// below. A nil interface (not a typed nil) without a layer.
+	if so.ai.Layer != nil {
+		scanner.SetAIParser(so.ai.Layer)
+		maintenanceplugin.SetCoverTextLayer(so.ai.Layer)
+	} else {
+		scanner.SetAIParser(nil)
+		maintenanceplugin.SetCoverTextLayer(nil)
+	}
+	server.bookIndexMarks = so.bookIndexMarks
 	server.installSearchObserver()
 	// The authority lists as person evidence for authorcredit, behind
 	// authority_evidence_enabled (read per resolve under the config read
@@ -1144,6 +1189,8 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		Override(serviceregistry.KeyOpHub, opHub).
 		Override("opregistry", opRegistry).
 		Override(serviceregistry.KeyUpdater, appUpdater).
+		Override(keyAILayer, so.ai.Layer).
+		Override(serviceregistry.KeyBookEvents, server.bookEvents).
 		Override("updatescheduler", updater.NewSchedulerService(appUpdater)).
 		WithStepExtender(so.extend)
 	if activityStoreOverrideForTest != nil {
@@ -1161,17 +1208,38 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// crash loop: HydrateChromem re-inserted all ~38K existing keys into the
 	// already-populated graph, triggering a nil-deref in coder/hnsw v0.6.1 when
 	// Delete+Add violates the per-layer node invariant (HNSW-CRASH-2026-06-18).
+	//
+	// With books' derived builds (F7-09 ruling R27) an HNSW store's import
+	// waits for the kernel's Run step (3a) instead (LoadVectorANN, from books'
+	// derived hnsw index's Load): the marker records the embedding model the
+	// rows were classified against, and that model is the router's, which
+	// resolves only once the kernel has loaded the integration instances, at
+	// the end of P6, after this constructor ran. PostInit then wires the
+	// store empty (dedup.Engine.DeferANNLoad), so the crash above cannot
+	// happen either way.
 	if config.AppConfig.DatabasePath != "" {
 		hnswDir := database.HNSWSnapshotDir(config.AppConfig.DatabasePath)
 		server.hnswPersistDir = hnswDir
-		if so.extend != nil {
-			// One opaque read of the snapshot, scaling with the embedding
-			// count: its own step between two services' PostInit.
-			so.extend("hnsw snapshot import")
+		if so.derivedBuilds && !isChildProcess() && hnswVectorStore(regContainer) != nil {
+			server.hnswLoad = &deferredHNSWLoad{}
+			if e, ok := serviceregistry.TryGet[*dedup.Engine](regContainer, serviceregistry.KeyDedup); ok {
+				e.DeferANNLoad()
+			}
+		} else {
+			if so.extend != nil {
+				// One opaque read of the snapshot, scaling with the embedding
+				// count: its own step between two services' PostInit.
+				so.extend("hnsw snapshot import")
+			}
+			importHNSWSnapshot(regContainer, hnswDir)
 		}
-		importHNSWSnapshot(regContainer, hnswDir)
 	}
 
+	if so.derivedBuilds {
+		if e, ok := serviceregistry.TryGet[*dedup.Engine](regContainer, serviceregistry.KeyDedup); ok {
+			e.DeferHydrateToBuild()
+		}
+	}
 	if err := regContainer.PostInit(regCtx); err != nil {
 		return fail(fmt.Errorf("NewServer: serviceregistry postinit: %w", err))
 	}
@@ -1191,18 +1259,8 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	server.container = regContainer
 	server.registerPebbleMetricsSources()
 
-	// Register batch poller handlers now that batchPoller is wired from container.
-	if server.batchPoller != nil {
-		server.registerBatchPollerHandlers()
-	}
-
 	// Propagate rootDir into the store so LibraryStats can split organized vs unorganized.
 	store.SetRootDir(libroot.Dir())
-
-	// server.eventBus and server.quarantineSvc are now populated by
-	// wireServerFromContainer above (W2). Only the global plugin registry
-	// needs explicit construction here.
-	server.pluginRegistry = plugin.Global()
 
 	// server.opHub + server.opRegistry are populated by
 	// wireServerFromContainer above (W3.5 RegistryWrapper). The dispatcher
@@ -1256,10 +1314,10 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// admin subcommand if a manual one-off migration is needed.
 
 	// AI cluster (embeddingstore / embedclient / llmparser / chromemstore /
-	// aijobsstore / dedup / metadatascorer / metadatallmscorer) is now
-	// fully container-driven. dedup.Engine.PostInit wires SetChromemStore,
-	// SetAIJobsStore, SetDedupVerdictApplier + launches the chromem hydrate
-	// goroutine. metafetch.Service.PostInit wires SetDedupEngine,
+	// dedup / metadatascorer / metadatallmscorer) is now fully
+	// container-driven, over books' AI layer (ailayer, WithAI).
+	// dedup.Engine.PostInit wires SetChromemStore + launches the chromem
+	// hydrate goroutine. metafetch.Service.PostInit wires SetDedupEngine,
 	// SetMetadataScorer, SetMetadataLLMScorer, SetActivityService.
 
 	// Batch organize locks a protected original together with its library
@@ -1327,28 +1385,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 			server.hnswPersistDir = database.HNSWSnapshotDir(config.AppConfig.DatabasePath)
 		}
 
-		// Gate embedding client on Ollama availability. The old check was a
-		// binary-on-PATH probe (exec.LookPath) OR-ed with "a base_url is
-		// configured" (trust-without-verify). Both are unreliable: LookPath
-		// fails when Ollama runs as a service/container off PATH, and trusting a
-		// configured URL marks a down endpoint as available. Replace with an
-		// actual HTTP probe against the local endpoint's /api/tags. Fall back to
-		// the legacy Embedding.BaseURL when AIBackend.LocalBaseURL is empty (the
-		// migration-not-yet-applied case), and keep the LookPath signal as a
-		// secondary yes-vote for managed on-PATH installs.
-		if server.embedClient != nil {
-			localBaseURL := config.AppConfig.AIBackend.LocalBaseURL
-			if localBaseURL == "" {
-				localBaseURL = config.AppConfig.Embedding.BaseURL
-			}
-			ollamaOK := server.toolRegistry.Available("ollama")
-			if !ollamaOK && localBaseURL != "" {
-				ollamaOK = ai.ProbeOllamaAvailable(context.Background(), localBaseURL, 2*time.Second)
-			}
-			server.embedClient.SetOllamaAvailable(ollamaOK)
-			metrics.SetBackendAvailable("ollama", ollamaOK)
-		}
-
 		// Wire dedup plugin tool registry so Ollama-gated ops check availability.
 		if dedupPlug, ok := serviceregistry.TryGet[*dedupplugin.Plugin](regContainer, "dedupplugin"); ok && dedupPlug != nil {
 			dedupPlug.SetToolRegistry(server.toolRegistry)
@@ -1381,18 +1417,9 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		}
 	}
 
-	// Start embedding backfill if dedup engine is ready. Tracked via
-	// bgWG so Shutdown() can wait for it to finish before the database
-	// closes — without this, a backfill still iterating Pebble when the
-	// server stops will leave iterators open and panic inside Pebble's
-	// FileCache.Unref during Close(). Could move into a Starter on
-	// dedup.Engine; deferred for now because the goroutine wants the
-	// server's bgWG for Shutdown coordination.
-	if server.dedupEngine != nil {
-		server.bgWG.Go("embedding-backfill", func() {
-			server.runEmbeddingBackfill()
-		})
-	}
+	// The embedding backfill starts after the listener (afterListen,
+	// startEmbeddingBackfill), not here: it writes its marker, and the
+	// constructor commits no write (05-storage §5S.4 step 12).
 
 	// The file I/O pool is a Server field. (Hub A, the SSE event hub, and the
 	// books.changed coalescer that fed it are gone: books publishes
@@ -1482,8 +1509,8 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// for the static paths (e.g. iTunes library root).
 	{
 		dc := deluge.GetClient()
-		server.protectedPathCache = deluge.NewProtectedPathCache(dc, config.AppConfig.ProtectedPaths)
-		slog.Info("ProtectedPathCache initialized ( static extra paths)", "count", len(config.AppConfig.ProtectedPaths))
+		server.protectedPathCache = deluge.NewProtectedPathCache(dc, libroot.ProtectedPathList())
+		slog.Info("ProtectedPathCache initialized ( static extra paths)", "count", len(libroot.ProtectedPathList()))
 
 		// Wire the pre-flight safe-write guard into the metadata package so that
 		// all taglib writes (metadata apply, single-tag patch) check for Deluge-
@@ -1558,10 +1585,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		return fail(fmt.Errorf("NewServer: routes: %w", err))
 	}
 
-	// Initialize plugins after routes are set up so plugins can register
-	// their own sub-routes under /api/v1/plugins/{id}/.
-	server.initPlugins(bgCtx)
-
 	return server, nil
 }
 
@@ -1577,29 +1600,10 @@ func (s *Server) drainEmbedQueue(ctx context.Context) error {
 	return nil
 }
 
-// SearchIndex returns the server's Bleve index, or nil if none is
-// open. Handlers use this to decide whether to route queries
-// through Bleve or fall back to the legacy SearchBooks path.
-
 // safeWriteDeps builds a tagger.SafeWriteDeps from the server's wired
 // dependencies. Used by movement_atom_cleanup and any other server-package
 // code that calls tag-writing functions directly (outside the metadata
 // package path that has its own package-level deps).
-
-// buildSearchIndexIfEmpty runs a full reindex of the library when
-// the search index has zero documents. Honors s.bgCtx so shutdown
-// stops the backfill cleanly. Page size matches the existing
-// backfill code to keep memory bounded.
-
-// IndexBookByID reads a book (plus its related rows) and upserts
-// the flat BookDocument into the search index. Best-effort: logs
-// and returns nil if the index isn't open or the book is missing.
-// Callers: handlers that create or update a book, plus the startup
-// full-build goroutine.
-
-// DeleteIndexedBook removes a book from the search index. Called
-// after a book delete (soft or hard). Safe when the index isn't
-// open.
 
 // serverScanHooks implements scanner.ScanHooks, bridging scanner
 // callbacks to the server's activity service and dedup engine.
@@ -1934,4 +1938,11 @@ func outcomeLedgerOptions() []outcomes.Option {
 		}),
 		outcomes.WithRedactRoots(func() []string { return []string{libroot.Dir()} }),
 	}
+}
+
+// DedupOnImport runs the dedup check on a newly imported book: books'
+// books.book.imported.v1 subscriber calls it (F7-09). A server without a dedup
+// engine does nothing.
+func (s *Server) DedupOnImport(bookID string) {
+	s.dedupEngine.OnBookImported(bookID)
 }

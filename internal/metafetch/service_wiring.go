@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -152,14 +152,14 @@ func (mfs *Service) SetOpEnqueuer(enq dedup.OpEnqueuer) {
 // scorer (or a scorer that returns errors at runtime) makes the search
 // pipeline fall back to the pre-existing significantWords F1 path, so this
 // method is safe to leave unset.
-func (mfs *Service) SetMetadataScorer(scorer ai.MetadataCandidateScorer) {
+func (mfs *Service) SetMetadataScorer(scorer aitypes.MetadataCandidateScorer) {
 	mfs.metadataScorer = scorer
 }
 
 // SetMetadataLLMScorer injects the LLM rerank scorer. A nil scorer or a
 // scorer that returns errors at runtime makes the rerank pass a no-op, so
 // this method is safe to leave unset.
-func (mfs *Service) SetMetadataLLMScorer(scorer ai.MetadataCandidateScorer) {
+func (mfs *Service) SetMetadataLLMScorer(scorer aitypes.MetadataCandidateScorer) {
 	mfs.llmScorer = scorer
 }
 

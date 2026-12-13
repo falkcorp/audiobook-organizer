@@ -5,6 +5,7 @@ package reconcile
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,7 +24,7 @@ func withEmptyExtensionConfig(t *testing.T, exts []string) string {
 	root := t.TempDir()
 	prev := config.Snapshot()
 	config.Mutate(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.SupportedExtensions = exts
 		c.BackupDir, c.OpenLibraryDumpDir = "", ""
 		c.DatabasePath, c.PlaylistDir = "", ""

@@ -1257,14 +1257,16 @@ var (
 // left at the backup flip (F8-04a): POST /api/v1/backup/restore is deleted
 // (registeredDeletedAtBackupFlip); its successor, core's backup restore, is
 // Interactive too and refuses the auth-disabled principal the same way
-// (internal/books identity_restore_operator_only_boot_test.go).
+// (internal/books identity_restore_operator_only_boot_test.go). A fourth left at
+// the F7-09 flip: PUT /api/v1/plugins/:id/settings is deleted with internal/plugin
+// (registeredDeletedAtPluginsFlip); core's notify instance PUT replaces it.
 var registeredAuthOffTightening = diffTable{
 	name: "auth-off tightening: Guards.Interactive refuses the auth-disabled principal (05-rbac 4.11(a), 05-authn 4.11, SEC5-8)",
-	want: 9,
+	want: 8,
 	rows: []diffRow{
 		{
 			routes: []string{
-				"POST /api/v1/import-paths", "POST /api/v1/tools/:name/install", "POST /api/v1/update/apply", "PUT /api/v1/plugins/:id/settings",
+				"POST /api/v1/import-paths", "POST /api/v1/tools/:name/install", "POST /api/v1/update/apply",
 				"POST /api/v1/users/invite", "POST /api/v1/users/invites/:id/resend",
 				"POST /api/v1/users/:id/deactivate", "POST /api/v1/users/:id/reactivate", "POST /api/v1/users/:id/reset-password",
 			},
@@ -1456,6 +1458,56 @@ var registeredGoneUnderIdentity = goneUnderIdentity(
 // route lets through is the same.
 const updateApplyStateWhy = "hermetic updater: R0's 500 for this one cell was the updater's state against the live GitHub (record_r0_reach.py:209-210); the stubbed release gives the 400 every other principal got; no principal gains a 2xx"
 
+// aiScansOnTheRouterWhy is why the AI scan routes answer differently from R0.
+const aiScansOnTheRouterWhy = "F7-09 stage 4a: the AI scan pipeline runs on books' AI layer over core's router, built whenever books has the layer, and the recorded config gives the router endpoints that serve author review and discovery (ScanReadiness admits); R0's HEAD built no pipeline (its 500 'AI scan pipeline not configured'). The first admin start is accepted (202) and every later start finds that scan running (409); a cancel of the probe's unknown id is a 400. No principal is admitted where R0 refused"
+
+// registeredAIScansOnTheRouter: auth-on, the two AI scan routes for every
+// principal R0 admitted there (the first start in the oracle's order is
+// session:admin's), and their core-key twins.
+var registeredAIScansOnTheRouter = diffTable{
+	name:     "ai/scans: R0's 'pipeline not configured' 500 is the router-backed pipeline's answer (a change of class, letter A on both sides)",
+	want:     22,
+	wantTwin: 14,
+	rows: []diffRow{
+		{
+			routes: []string{"POST /api/v1/ai/scans"}, who: []string{"session:admin"},
+			r0: 'A', flip: 'A', status: http.StatusAccepted, r0Class: "5xx", why: aiScansOnTheRouterWhy,
+		},
+		{
+			routes: []string{"POST /api/v1/ai/scans"},
+			who: []string{"session:custom-all", "session:custom-subset", "session:editor",
+				"key:admin:empty", "key:admin:every", "key:custom-all:empty", "key:custom-all:every",
+				"key:custom-subset:empty", "key:editor:empty", "key:editor:every"},
+			r0: 'A', flip: 'A', status: http.StatusConflict, r0Class: "5xx", why: aiScansOnTheRouterWhy,
+		},
+		{
+			routes: []string{"POST /api/v1/ai/scans/:id/cancel"},
+			who: []string{"session:admin", "session:custom-all", "session:custom-subset", "session:editor",
+				"key:admin:empty", "key:admin:every", "key:custom-all:empty", "key:custom-all:every",
+				"key:custom-subset:empty", "key:editor:empty", "key:editor:every"},
+			r0: 'A', flip: 'A', status: http.StatusBadRequest, r0Class: "5xx", why: aiScansOnTheRouterWhy,
+		},
+	},
+}
+
+// registeredAIScansOnTheRouterAuthOff: the same change for the auth-disabled
+// principal, the only one of that boot (its start is the first, so 202).
+var registeredAIScansOnTheRouterAuthOff = diffTable{
+	name:     "ai/scans: the auth-disabled principal's answers on the router-backed pipeline (a change of class, letter A on both sides)",
+	want:     2,
+	wantTwin: 0,
+	rows: []diffRow{
+		{
+			routes: []string{"POST /api/v1/ai/scans"}, who: []string{Authoff},
+			r0: 'A', flip: 'A', status: http.StatusAccepted, r0Class: "5xx", why: aiScansOnTheRouterWhy,
+		},
+		{
+			routes: []string{"POST /api/v1/ai/scans/:id/cancel"}, who: []string{Authoff},
+			r0: 'A', flip: 'A', status: http.StatusBadRequest, r0Class: "5xx", why: aiScansOnTheRouterWhy,
+		},
+	},
+}
+
 // registeredUpdateApplyState: auth-on, one cell, no twin.
 var registeredUpdateApplyState = diffTable{
 	name:     "update/apply: R0's one 5xx cell is the 400 of its siblings (a change of class, letter A on both sides)",
@@ -1499,7 +1551,7 @@ var registeredDeletedAtFlip = append([]unregisteredRoute{
 	{"GET /auth/temp-login", http.StatusNotFound, deletedAtFlipWhy},
 	{"POST /api/v1/auth/temp-tokens", http.StatusNotFound, deletedAtFlipWhy},
 	{"GET /api/events", http.StatusMovedPermanently, "F6-03 deleted hub A and its route: the legacy /api redirect sends every principal to /api/v1/events before any authorization step, and that answers 404 (TestAPIEventsGone); core's GET /api/core/v1/events is the successor"},
-}, slices.Concat(registeredDeletedAtTasksFlip, registeredDeletedAtBackupFlip, registeredDeletedAtDiagnosticsFlip)...)
+}, slices.Concat(registeredDeletedAtTasksFlip, registeredDeletedAtBackupFlip, registeredDeletedAtDiagnosticsFlip, registeredDeletedAtLibraryFlip, registeredDeletedAtPluginsFlip)...)
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
 
@@ -1567,6 +1619,31 @@ var registeredDeletedAtDiagnosticsFlip = []unregisteredRoute{
 
 const deletedAtDiagnosticsFlipWhy = "route deleted at the diagnostics flip, replaced by core's /api/core/v1/diagnostics routes (F8-04a)"
 
+// registeredDeletedAtLibraryFlip are HEAD's filesystem home and browse,
+// deleted with the fileops browse service at the F7-09 flip (ruling R20):
+// core's GET /api/core/v1/library/browse, operator-only, replaces them.
+var registeredDeletedAtLibraryFlip = []unregisteredRoute{
+	{"GET /api/v1/filesystem/browse", http.StatusNotFound, deletedAtLibraryFlipWhy},
+	{"GET /api/v1/filesystem/home", http.StatusNotFound, deletedAtLibraryFlipWhy},
+}
+
+const deletedAtLibraryFlipWhy = "route deleted at the F7-09 flip with the fileops browse service, replaced by core's /api/core/v1/library/browse"
+
+// registeredDeletedAtPluginsFlip are HEAD's /api/v1/plugins routes, deleted
+// with internal/plugin and the webhook plugin at the F7-09 flip (ruling R9):
+// core's /api/core/v1/integrations/notify instance routes replace them, under
+// the same seven scopes the settings atom held.
+var registeredDeletedAtPluginsFlip = []unregisteredRoute{
+	{"GET /api/v1/plugins", http.StatusNotFound, deletedAtPluginsFlipWhy},
+	{"GET /api/v1/plugins/:id", http.StatusNotFound, deletedAtPluginsFlipWhy},
+	{"POST /api/v1/plugins/:id/disable", http.StatusNotFound, deletedAtPluginsFlipWhy},
+	{"POST /api/v1/plugins/:id/enable", http.StatusNotFound, deletedAtPluginsFlipWhy},
+	{"GET /api/v1/plugins/:id/health", http.StatusNotFound, deletedAtPluginsFlipWhy},
+	{"PUT /api/v1/plugins/:id/settings", http.StatusNotFound, deletedAtPluginsFlipWhy},
+}
+
+const deletedAtPluginsFlipWhy = "route deleted at the F7-09 flip with internal/plugin (R9), replaced by core's /api/core/v1/integrations/notify instance routes"
+
 // unregisteredRoute is an R0 route no registered pattern matches, with the status the
 // flip answers every principal and why.
 type unregisteredRoute struct {
@@ -1593,7 +1670,7 @@ var registeredCanaryNarrowing = map[string][2]int{
 
 const (
 	registeredR0Routes     = 574
-	registeredProbed       = 464 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until F6-03 deleted GET /api/events, 470 until the backup flip deleted the 4 gin backup routes, 466 until the diagnostics flip deleted the export start and download (registeredDeletedAtFlip)
+	registeredProbed       = 456 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens, 503 until the tasks flip deleted 31 run and task routes and GET /api/v1/system/logs, 471 until F6-03 deleted GET /api/events, 470 until the backup flip deleted the 4 gin backup routes, 466 until the diagnostics flip deleted the export start and download , 464 until the F7-09 flip deleted HEAD's filesystem home and browse, 462 until the F7-09 flip deleted the 6 /api/v1/plugins routes (registeredDeletedAtFlip)
 	registeredDelegated    = 68
 	registeredPrincipals   = 36 // the recorded abk_ keys, sessions and the anonymous caller
 	registeredCoreKeys     = 18 // core-native mck_ twins, held to their imported twin's recording
@@ -1893,7 +1970,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
 		}
 		t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
-		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredMetricsScope, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden}
+		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredMetricsScope, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden, registeredAIScansOnTheRouter}
 		h.checkDiffs(t, diffs, tables)
 		h.checkR2OnlyLetters(t, r0, false)
 		hc, hcStage13 := h.checkHandlerCells(t, pass, false)
@@ -1916,7 +1993,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Fatalf("no verdict: %v; canary drift: %v", pass.noVerdict, pass.canaryDrift)
 		}
 		diffs, compared := compareToR0(r0, pass)
-		h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff})
+		h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff, registeredAIScansOnTheRouterAuthOff})
 		if compared != registeredAuthOffCells {
 			t.Errorf("auth-off compared %d cells, pinned %d", compared, registeredAuthOffCells)
 		}

@@ -5,6 +5,7 @@ package books
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,9 +107,21 @@ func TestSecretFields_NeverReachTheSettingsBlob(t *testing.T) {
 	// owner-only sign-in keys take the owner, so the boot is given one, as a
 	// deployment's is (no request can set it, and with none no write can).
 	c := bootFlippedFresh(t, "ABO_BOOKS_IDENTITY_OWNER_EMAIL=bruce@example.test")
+	// A secret under a class-i row (download_client's Deluge password, the
+	// webhook plugin's secret) is an integrations instance's secret since the
+	// F7-09 flip: no Config field holds it.
+	var inputs []string
+	for _, row := range cutover.Table().Rows {
+		if row.Class == cutover.ClassInput {
+			inputs = append(inputs, row.Head+".", row.Head+"[]")
+		}
+	}
+	underInput := func(head string) bool {
+		return slices.ContainsFunc(inputs, func(p string) bool { return strings.HasPrefix(head, p) })
+	}
 	var planted []string
 	for _, row := range cutover.Table().Rows {
-		if row.Class != cutover.ClassSecret || row.Stored == cutover.StoredEnvFile || row.Removed {
+		if row.Class != cutover.ClassSecret || row.Stored == cutover.StoredEnvFile || row.Removed || underInput(row.Head) {
 			continue
 		}
 		head, sentinel := row.Head, sentinelFor(row.Head)

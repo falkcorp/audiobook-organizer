@@ -21,7 +21,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -633,7 +632,7 @@ func (s *Server) resolveProductionAuthorDef() opsregistry.OperationDef {
 			}
 			h := headEntities{s: s}
 			return resolveProductionAuthorCore(ctx, p, resolveProductionAuthorEnv{
-				t7Env: t7HeadEnv(reporter, true), Store: h, Writer: h,
+				t7Env: t7HeadEnv(reporter, true), Store: h, Writer: h, AI: s.aiParserOrDisabled(),
 			})
 		},
 	}
@@ -668,6 +667,8 @@ type resolveProductionAuthorEnv struct {
 	t7Env
 	Store  resolveProductionAuthorStore
 	Writer resolveProductionAuthorWriter
+	// AI is books' AI layer (Server.aiParserOrDisabled: never nil).
+	AI aiParser
 }
 
 // resolveProductionAuthorCore is the body of entities.resolve-production-author,
@@ -737,7 +738,7 @@ func resolveProductionAuthorCore(ctx context.Context, p resolveProductionAuthorO
 		}
 
 		// If metadata failed and AI is enabled, try cover art analysis
-		aiParser := newAIParser(config.AppConfig.OpenAIAPIKey, config.AppConfig.EnableAIParsing)
+		aiParser := env.AI
 		if aiParser.IsEnabled() && book.FilePath != "" {
 			// The fetch above can take seconds, and a fetch that finds
 			// nothing never reaches its own retired guard (that runs
@@ -898,7 +899,7 @@ func (s *Server) resolveProductionAuthorNative(deps t7Deps, sched func(tasks.Kin
 				return struct{}{}, err
 			}
 			return struct{}{}, resolveProductionAuthorCore(rc.Context(), p, resolveProductionAuthorEnv{
-				t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w,
+				t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w, AI: s.aiParserOrDisabled(),
 			})
 		},
 	})

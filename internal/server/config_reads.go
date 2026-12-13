@@ -4,7 +4,6 @@
 package server
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 )
@@ -32,12 +31,3 @@ type g5Host struct{ *Server }
 
 // LibraryReadPath is the configured iTunes library read path.
 func (g5Host) LibraryReadPath() string { return libraryReadPath() }
-
-// batchSubmitParser is the OpenAI parser a batch submission uses, built from one
-// snapshot of the live configuration, and whether submission is enabled: a key
-// is set and AI parsing is on (the parser is enabled exactly then).
-func batchSubmitParser() (*ai.OpenAIParser, bool) {
-	cfg := config.Snapshot()
-	parser := ai.NewOpenAIParser(&cfg, cfg.OpenAIAPIKey, cfg.EnableAIParsing)
-	return parser, parser.IsEnabled()
-}

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -33,13 +34,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/remux"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
-	"github.com/falkcorp/audiobook-organizer/internal/watcher"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
+	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/gin-gonic/gin"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
@@ -69,68 +69,39 @@ func (s *Server) opRegistrationGate() error {
 		len(s.opRegistrationErrs), errors.Join(s.opRegistrationErrs...))
 }
 
-// startSearchIndexing switches search indexing live once the Bleve index is
-// open (s.searchIndex non-nil): it creates the queue enqueueIndex feeds, starts
-// the worker and the dirty-set reconciler, and installs the server's store as
-// the global store.
-//
-// It does NOT install anything on the store. NewServer installed the one
-// change observer (installSearchObserver) before the service registry was
-// built, so s.store, every registry service and the global store installed here
-// are all the same object and every write already reaches enqueueIndex, which
-// is a no-op until the queue exists.
-//
-// The queue is assigned under indexQueueMu because other goroutines can already
-// be writing (anything NewServer spawned), and enqueueIndex reads s.indexQueue
-// under the read lock.
+// startSearchIndexing installs the server's store as the global store, starts
+// the merge user-state repair, and routes the /audiobooks?search= path through
+// books' full-text index. The index is core's (F7-09): it follows the store by
+// the dirty marks every write stages in its own batch, so there is no queue,
+// worker or reconciler here to start.
 func (s *Server) startSearchIndexing() {
-	s.indexQueueMu.Lock()
-	s.indexQueue = make(chan indexRequest, 1024)
-	s.indexQueueMu.Unlock()
 	database.SetGlobalStore(s.storeForWiring())
-	// Reconciler for events the bounded queue had to drop. Enrolled in
-	// bgWG and gated on bgCtx like every other background loop, so
-	// Shutdown drains it before Pebble closes. Started before the worker
-	// so a backlog left by the previous process starts draining even if
-	// the worker is immediately saturated.
-	s.bgWG.Go("search-reconciler", func() {
-		s.runSearchReconciler()
-	})
-	s.bgWG.Go("index-worker", func() {
-		s.runIndexWorker()
-	})
-	// Reports bleve writes that never return. Separate goroutine because a
-	// wedged index blocks every writer, including the reconciler and worker.
-	s.bgWG.Go("search-index-watchdog", func() {
-		s.runSearchIndexWatchdog()
-	})
 	s.startMergeUserStateRepair()
-	// Route the /audiobooks?search= path through Bleve.
 	if s.audiobookService != nil {
 		s.audiobookService.SetSearchIndex(s.searchIndex)
 	}
 }
 
-// adoptSearchIndex takes the Bleve index the searchindex service opened and,
-// when there is one, switches search indexing live (startSearchIndexing).
+// adoptSearchIndex runs the "searchindex" startup step and switches search on.
 //
-// Bleve open failures are logged inside IndexService.Start, which then
-// returns nil with Index() nil, and the server runs without search. That
-// contract is kept; the "searchindex" step (Degraded in StartupSteps) is
-// what makes the missing index visible as the search_index token in /health.
-// There is no reopen path, so nothing Clears the token in this process.
+// The step is degraded (the search_index token in /health) when there is no
+// full-text index, or the one handed over failed to open (index.Degraded):
+// search then runs on the store scan. An index that is still rebuilding is not
+// a failure; search falls back while it does and moves to the index once it
+// is Ready, with no restart.
 func (s *Server) adoptSearchIndex(ctx context.Context, steps *health.Startup) {
-	if s.container != nil && s.searchIndex == nil {
-		if idx, ok := serviceregistry.TryGet[*search.IndexService](s.container, "searchindex"); ok && idx != nil {
-			s.searchIndex = idx.Index()
-		}
-	}
 	_ = steps.Run(ctx, "searchindex", func(context.Context) error {
-		if s.searchIndex == nil {
+		switch st := s.searchIndex.State(); {
+		case s.searchIndex == nil:
 			return errors.New("search index not open")
+		case st == index.Degraded:
+			return errors.New("search index degraded (open failed)")
 		}
 		return nil
 	})
+	// As HEAD: only a server with an index (production always hands one
+	// over, degraded or not) goes live; a test server without one keeps the
+	// global store and the repair off.
 	if s.searchIndex != nil {
 		s.startSearchIndexing()
 	}
@@ -381,7 +352,7 @@ type lifecycleRun struct {
 	shutdown      chan struct{}
 	closeShutdown sync.Once
 	backgroundWG  sync.WaitGroup
-	watchers      *watcher.Supervisor
+	watchers      *roots.Watcher
 	// startConfig is the slice of config.AppConfig that afterListen and what
 	// it starts read, as StartHook captured it (captureStartConfig).
 	// afterListen runs concurrently with serving, and after a stop that ran
@@ -836,6 +807,13 @@ func (s *Server) afterListen() {
 		return
 	}
 
+	// The first-start (and per-version) embedding backfill, when the dedup
+	// engine is built (embedding_backfill.go).
+	s.startEmbeddingBackfill()
+	if stopping() {
+		return
+	}
+
 	// Start unified task scheduler (replaces individual iTunes sync and purge tickers)
 	if !s.startScheduler(stopping, shutdown, backgroundWG) {
 		return
@@ -861,7 +839,7 @@ func (s *Server) afterListen() {
 					if bc, err := s.Ops().CountPrimaryBooks(); err == nil {
 						metrics.SetBooks(bc)
 					}
-					if folders, err := s.Ops().GetAllImportPaths(); err == nil {
+					if folders, err := roots.Installed().List(context.Background()); err == nil {
 						metrics.SetFolders(len(folders))
 					}
 				}
@@ -886,57 +864,66 @@ func (s *Server) afterListen() {
 		return
 	}
 
-	// Start auto-scan file watchers if enabled. ONE watcher per enabled
-	// import path, supervised by watcher.Supervisor, which re-reads the
-	// desired set on a ticker and reports every failure.
+	// Start the auto-scan watches if enabled: books' import roots watched
+	// through core library's Manager.Watch (roots.Watcher, which replaced
+	// HEAD's internal/watcher.Supervisor). One watch per enabled, watched,
+	// mounted import root; the desired set is re-read on every reconcile, so a
+	// root added through the UI is watched without a restart.
 	//
-	// These watchers remain the LOW-LATENCY path only. The guaranteed
-	// catch-all is the periodic scheduled scan (scheduled.library_scan):
-	// fsnotify does not see writes made by remote NFS/SMB clients and can
-	// exhaust the inotify watch limit on a large tree, so it must never be
-	// the only discovery mechanism.
+	// The watches remain the LOW-LATENCY path only. The guaranteed catch-all
+	// is the periodic scheduled scan (scheduled.library_scan): a filesystem
+	// event source can miss writes made by remote NFS/SMB clients (library
+	// falls back to polling there), so it must never be the only discovery
+	// mechanism.
 	if s.life.startConfig.autoScanEnabled && s.Ops() != nil {
-		debounce := s.life.startConfig.autoScanDebounce
 		watchLog := logger.NewWithActivityLog("auto-scan", s.storeForWiring())
-		// The same callback is reused across watchers because each watcher
-		// invokes it with its own root path, so the scan target is correct
-		// per event.
-		cb := func(path string) {
-			watchLog.Info("Auto-scan triggered for: %s", path)
-			if s.scanService != nil && s.opRegistry != nil {
-				go func() {
-					scanPath := path
-					if _, enqErr := s.opRegistry.EnqueueOp(context.Background(), "library.scan", scanner.LibraryScanParams{FolderPath: &scanPath}); enqErr != nil {
-						watchLog.Error("Auto-scan: failed to enqueue: %v", enqErr)
-					}
-				}()
-			}
-		}
-		// Re-read on every reconcile, not once: this is what makes a path
-		// added through the UI get a watcher without a restart.
-		paths := func() ([]string, error) {
-			importPaths, err := s.Ops().GetAllImportPaths()
+		// A change scans its whole import root, as HEAD's watcher did: the
+		// root is where book folders are detected from.
+		handle := func(ctx context.Context, c roots.Change) {
+			ir, err := roots.Installed().ByRootID(ctx, c.Root)
 			if err != nil {
-				return nil, fmt.Errorf("GetAllImportPaths: %w", err)
+				watchLog.Error("Auto-scan: import root %s: %v", c.Root, err)
+				return
 			}
-			var enabled []string
-			for _, ip := range importPaths {
-				if ip.Enabled {
-					enabled = append(enabled, ip.Path)
-				}
+			watchLog.Info("Auto-scan triggered for: %s", ir.Path)
+			if s.scanService == nil || s.opRegistry == nil {
+				return
 			}
-			return enabled, nil
+			scanPath := ir.Path
+			if _, enqErr := s.opRegistry.EnqueueOp(context.Background(), "library.scan", scanner.LibraryScanParams{FolderPath: &scanPath}); enqErr != nil {
+				watchLog.Error("Auto-scan: failed to enqueue: %v", enqErr)
+			}
 		}
-		ws := watcher.NewSupervisor(paths, cb, debounce, 0)
-		ws.SetErrorHook(func(err error) {
-			// Surfaced in the activity log too, so an operator sees it in the
-			// UI rather than only in journalctl.
-			watchLog.Error("Auto-scan watcher problem: %v", err)
+		ws, err := roots.Installed().Watcher(roots.WatcherOptions{
+			Handler: handle,
+			// The configured audio extensions as of this start; a change
+			// applies when a watch resubscribes (a registry reload) or at the
+			// next start.
+			Extensions: config.SupportedExtensionSet().Sorted(),
+			Debounce:   s.life.startConfig.autoScanDebounce,
+			// Surfaced in the activity log too, so an operator sees it in
+			// the UI rather than only in journalctl.
+			OnError: func(err error) { watchLog.Error("Auto-scan watcher problem: %v", err) },
+			Logger:  slog.Default(),
 		})
-		s.life.watchers = ws
-		backgroundWG.Go(func() {
-			ws.Run(shutdown)
-		})
+		if err != nil {
+			watchLog.Error("Auto-scan watcher not started: %v", err)
+		} else {
+			s.life.watchers = ws
+			backgroundWG.Go(func() {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				go func() {
+					select {
+					case <-shutdown:
+					case <-ctx.Done():
+					}
+					cancel()
+				}()
+				_ = ws.Run(ctx)
+				ws.Stop()
+			})
+		}
 	}
 
 	// Periodic cleanup of expired/revoked auth sessions.
@@ -1149,11 +1136,6 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 	// Stop the flight recorder with the rest of the background work. Waits at
 	// most 5s for a snapshot being written; later Snapshot calls are no-ops.
 	s.flight.Stop()
-	// Close the index queue so the index worker goroutine can
-	// finish its range loop and decrement bgWG. Leaving it open
-	// would deadlock the wait below because the worker doesn't
-	// listen on bgCtx — its termination signal is the queue close.
-	s.closeIndexQueue()
 	bgDone := make(chan struct{})
 	go func() {
 		// After the post-listen start: it adds to bgWG (the backfills, the
@@ -1177,10 +1159,6 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 	} else {
 		slog.Info("Background goroutines stopped")
 	}
-	// Whatever the index worker did not pop (wedged, or the wait above timed
-	// out) is only in memory; record it so the reconciler repairs it next boot.
-	s.markPendingIndexDirty()
-
 	// Stop the file I/O pool: waits for in-flight jobs to finish (the pool's
 	// own cap is 30s), within the budget. A job left running when the process
 	// exits is re-queued at the next boot (RecoverInterruptedFileOps).
@@ -1200,18 +1178,9 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 		}
 	}
 
-	// Shut down all plugins before closing stores. A plugin whose Shutdown
-	// failed, a timeout on ctx included, did not finish stopping.
-	if s.pluginRegistry != nil {
-		slog.Info("Shutting down plugins...")
-		if err := s.pluginRegistry.ShutdownAll(ctx); err != nil {
-			abandoned = append(abandoned, "plugins ("+strings.ReplaceAll(err.Error(), "\n", "; ")+")")
-		}
-	}
-
 	// Detach from the store and from credit resolution only now that every
 	// writer this server owns has stopped (ops drained or timed out, background
-	// work and the file I/O pool waited for, plugins shut down). Both are
+	// work and the file I/O pool waited for). Both are
 	// released by identity, so neither removes what a newer server registered.
 	s.releaseSearchAndAuthority()
 
@@ -1249,17 +1218,17 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 	// anyway (closeActivityStore).
 	s.closeActivityStore(ctx)
 
-	// Stop every file watcher (one per import path). The supervisor goroutine
-	// has already returned via shutdown; this only tears down the live
-	// watchers it left running.
+	// Stop every import-root watch (one per watched root). The watcher's Run
+	// has normally returned via shutdown and stopped them; Stop is
+	// idempotent and waits for each watch's goroutine, handler included.
 	// life.watchers is afterListen's: read only once it returned. When it is
 	// still running at its share of the budget, the watchers are stopped by a
 	// goroutine that waits for it, so StopHook neither reads the field early
 	// nor leaves them running.
 	stopWatchers := func() {
 		if ws := s.life.watchers; ws != nil {
-			stopped := len(ws.WatchedPaths())
-			ws.StopAll()
+			stopped := len(ws.Watched())
+			ws.Stop()
 			if stopped > 0 {
 				slog.Info("File watchers stopped", "fileWatchers_count", stopped)
 			}
@@ -1343,22 +1312,20 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 // (67,824 indexed docs vs 63,871 live books) instead of it going unnoticed.
 //
 // Called from the same 5s metrics ticker as metrics.SetBooks (see Start,
-// above). DocCount() is a native Bleve call, not a document scan, so it is
-// safe at that cadence — unlike AllDocIDs(), which walks every document and
-// is reserved for the boot-time coverage reconciler.
+// above). The count is the engine's match-all count, not a document scan, so
+// it is safe at that cadence. A degraded or rebuilding index reports nothing.
 //
 // Extracted as its own method (rather than inlined in the ticker closure) so
 // it can be exercised directly in tests without driving the ticker.
 func (s *Server) updateSearchIndexMetrics() {
-	if s.searchIndex == nil {
-		// Same nil guard as reconcileSearchIndexCoverage (search_coverage.go):
-		// the index may not be open yet (or ever, in a search-disabled config).
-		// Skipping here is not a disqualifying condition — just nothing to report.
+	if !s.searchIndex.Searchable() {
+		// No index handed over, or it is degraded or mid-rebuild: its count
+		// is not the library's, so there is nothing to report.
 		return
 	}
-	n, err := s.searchIndex.DocCount()
+	n, err := s.searchIndex.Count(s.bgCtx)
 	if err != nil {
-		slog.Warn("search index metrics: DocCount failed", "err", err)
+		slog.Warn("search index metrics: count failed", "err", err)
 		return
 	}
 	metrics.SetSearchIndexDocs(n)
@@ -1820,7 +1787,9 @@ const hnswUnmeasuredExport = 5 * time.Second
 
 // importHNSWSnapshot loads the HNSW snapshot in hnswDir into the container's
 // vector store, at boot and BEFORE PostInit, so dedup.Engine.PostInit can see
-// the populated store and skip HydrateChromem. Loading after PostInit caused a
+// the populated store and skip HydrateChromem (with books' derived builds it
+// runs at the kernel's Run step (3a) instead, after PostInit wired the store
+// empty: LoadVectorANN). Loading after PostInit caused a
 // crash loop: HydrateChromem re-inserted all ~38K existing keys into the
 // already-populated graph, triggering a nil-deref in coder/hnsw v0.6.1 when
 // Delete+Add violates the per-layer node invariant (HNSW-CRASH-2026-06-18).
@@ -1857,10 +1826,7 @@ const hnswUnmeasuredExport = 5 * time.Second
 // only cost: the parent took it at its own boot, so every child would find
 // none and run a full reconcile against Pebble for each op it runs.
 func importHNSWSnapshot(c *serviceregistry.Container, hnswDir string) {
-	var hnswStore *database.HNSWEmbeddingStore
-	if raw, ok := serviceregistry.TryGet[database.VectorANNStore](c, "chromemstore"); ok && raw != nil {
-		hnswStore, _ = raw.(*database.HNSWEmbeddingStore)
-	}
+	hnswStore := hnswVectorStore(c)
 	var truthCount func(string) (int, error)
 	var truthDB *database.GatedDB
 	if embStore, ok := serviceregistry.TryGet[*database.EmbeddingStore](c, serviceregistry.KeyEmbeddingStore); ok && embStore != nil {
@@ -1896,6 +1862,61 @@ func importHNSWSnapshot(c *serviceregistry.Container, hnswDir string) {
 	// reconcile_pending: the snapshot was stale and the dedup engine's
 	// PostInit brings it up to date in the background.
 	lifecycleLog.Info("hnsw: loaded from on-disk snapshot in %s (reconcile_pending=%t)", hnswDir, hnswStore.NeedsReconcile())
+}
+
+// hnswVectorStore is the container's vector ANN store when it is the HNSW
+// store, nil otherwise.
+func hnswVectorStore(c *serviceregistry.Container) *database.HNSWEmbeddingStore {
+	raw, ok := serviceregistry.TryGet[database.VectorANNStore](c, "chromemstore")
+	if !ok || raw == nil {
+		return nil
+	}
+	s, _ := raw.(*database.HNSWEmbeddingStore)
+	return s
+}
+
+// deferredHNSWLoad is the HNSW snapshot import NewServer left to the kernel's
+// Run step (3a) (F7-09 ruling R27). It runs once: a second import over the
+// graph the first installed is the HNSW-CRASH-2026-06-18 re-insert.
+//
+// It asks for no start time of its own: a module's start extension reaches
+// the service manager only inside one of its hooks, and step (3a) asks for
+// the time its Loads take itself ("kernel: run derived indexes").
+type deferredHNSWLoad struct {
+	once sync.Once
+	// trusted is the import's outcome (LoadVectorANN), set inside once.
+	trusted bool
+}
+
+// LoadVectorANN runs the HNSW snapshot import NewServer deferred, then the
+// dedup engine's decision over what it left (dedup.Engine.SettleANNLoad): a
+// stale snapshot's background reconcile, or the empty store the derived build
+// hydrates. Books' derived hnsw index's Load calls it at the kernel's Run step
+// (3a), after the integration instances are loaded, so the embedding model
+// bound to the store (BindTruthSource) is the router's, and a marker that
+// records another model (a model change since the last clean stop) does not
+// vouch: the snapshot is reconciled, and the Load refuses, so the index's
+// build is owed (it waits for the reconcile, and hydrates from Pebble when
+// that cannot finish in place).
+//
+// It reports whether the import installed the snapshot as current: true only
+// for a trusted snapshot, never for a stale one (even when its background
+// reconcile ends before this returns) or an empty store. It runs once, and a
+// later call reports the first one's outcome; a server that deferred nothing
+// (no HNSW store, no derived builds, an operation-runner child) imports
+// nothing and reports whether the dedup engine's store is ready.
+func (s *Server) LoadVectorANN(ctx context.Context) (trusted bool) {
+	if s == nil {
+		return false
+	}
+	if s.hnswLoad == nil {
+		return s.dedupEngine.ANNReady()
+	}
+	s.hnswLoad.once.Do(func() {
+		importHNSWSnapshot(s.container, s.hnswPersistDir)
+		s.hnswLoad.trusted = s.dedupEngine.SettleANNLoad(ctx)
+	})
+	return s.hnswLoad.trusted
 }
 
 // annEmbeddingModel is the embedding model the dedup engine classifies
@@ -2463,40 +2484,6 @@ func (s *Server) startBackfills() {
 			lifecycleLog.Warn("collection-peruser-purge failed; the next boot retries: err=%s", logger.SanitizeLogValue(err.Error()))
 		}
 	})
-
-	// Build the search index on first startup (or if it got wiped).
-	// Tracked via bgWG so shutdown can wait for in-flight indexing
-	// instead of letting it run under a closing DB.
-	if s.searchIndex != nil {
-		s.bgWG.Go("build-search-index", func() {
-			if s.searchIndex.RecreatedForMappingChange() {
-				// The index was just deleted and recreated empty because the
-				// mapping version changed. An empty index is precisely what
-				// buildSearchIndexIfEmpty triggers on — and that build is
-				// non-resumable and bgCtx-cancellable, which is exactly how a
-				// permanent 24.7% coverage gap was created on 2026-08-13.
-				// Running it here would deliberately re-enter that bug at
-				// full library scale.
-				//
-				// Skip it and let reconcileSearchIndexCoverage seed the
-				// DURABLE dirty set instead: a cancellation mid-sweep then
-				// costs nothing, because the marks survive the restart.
-				// "The index is empty" must not be the signal to bulk-build;
-				// only a genuinely first-time index should take that path.
-				slog.Warn("search index was recreated for a mapping change; " +
-					"skipping bulk backfill and seeding the durable dirty " +
-					"set instead")
-			} else {
-				s.buildSearchIndexIfEmpty()
-			}
-			// buildSearchIndexIfEmpty only runs on an EMPTY index, so a
-			// build that was cancelled by a previous shutdown leaves a
-			// permanent gap it will never revisit. Seed the dirty set for
-			// the shortfall so the reconciler repairs it. See
-			// search_coverage.go.
-			s.reconcileSearchIndexCoverage()
-		})
-	}
 
 }
 
@@ -3518,15 +3505,6 @@ func (s *Server) schedulerDeps() scheduler.SchedulerDeps {
 		HasActivitySvc: func() bool {
 			return s.activityService != nil
 		},
-		HasBatchPoller: func() bool {
-			return s.batchPoller != nil
-		},
 		CollectionsRefreshPending: s.collectionsRefreshPending,
-		PollBatches: func(ctx context.Context) (int, error) {
-			if s.batchPoller == nil {
-				return 0, nil
-			}
-			return s.batchPoller.Poll(ctx)
-		},
 	}
 }

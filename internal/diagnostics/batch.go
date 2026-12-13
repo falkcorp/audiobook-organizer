@@ -45,12 +45,41 @@ func GetSystemPrompt(category string) string {
 		categorySystemPrompts["metadata_quality"]
 }
 
+// BatchRequest is one request of a diagnostics analysis: its custom ID and the
+// system and user messages. Every request asks BatchMaxTokens at
+// BatchTemperature.
+type BatchRequest struct {
+	CustomID string
+	System   string
+	User     string
+}
+
 // BuildBatchJSONL constructs the OpenAI batch JSONL payload for diagnostics analysis.
 // Data is chunked into manageable pieces per request line.
 func BuildBatchJSONL(category, description string, books []SlimBook, itunesAlbums []ITunesAlbumSummary, logs, operationsData any) ([]byte, error) {
-	systemPrompt := GetSystemPrompt(category)
+	reqs, err := BuildBatchRequests(category, description, books, itunesAlbums, logs, operationsData)
+	if err != nil {
+		return nil, err
+	}
 	var buf bytes.Buffer
+	for _, r := range reqs {
+		if err := writeRequestLine(&buf, r); err != nil {
+			return nil, err
+		}
+	}
+	return buf.Bytes(), nil
+}
+
+// BuildBatchRequests is BuildBatchJSONL's requests, unserialized: what a batch
+// submitted through core's AI router carries (the endpoint supplies the model).
+func BuildBatchRequests(category, description string, books []SlimBook, itunesAlbums []ITunesAlbumSummary, logs, operationsData any) ([]BatchRequest, error) {
+	systemPrompt := GetSystemPrompt(category)
+	var out []BatchRequest
 	chunkIdx := 0
+	emit := func(idx int, system, user string) error {
+		out = append(out, BatchRequest{CustomID: fmt.Sprintf("chunk-%03d", idx), System: system, User: user})
+		return nil
+	}
 
 	// Chunk books
 	for start := 0; start < len(books); start += BatchChunkBooks {
@@ -65,7 +94,7 @@ func BuildBatchJSONL(category, description string, books []SlimBook, itunesAlbum
 		userContent := fmt.Sprintf("Category: %s\nDescription: %s\n\nBooks (chunk %d, %d records):\n%s",
 			category, description, chunkIdx+1, len(chunk), string(chunkJSON))
 
-		if err := writeRequestLine(&buf, chunkIdx, systemPrompt, userContent); err != nil {
+		if err := emit(chunkIdx, systemPrompt, userContent); err != nil {
 			return nil, err
 		}
 		chunkIdx++
@@ -74,7 +103,7 @@ func BuildBatchJSONL(category, description string, books []SlimBook, itunesAlbum
 	// If no books were written, write at least one request with empty data
 	if len(books) == 0 {
 		userContent := fmt.Sprintf("Category: %s\nDescription: %s\n\nNo books in library.", category, description)
-		if err := writeRequestLine(&buf, chunkIdx, systemPrompt, userContent); err != nil {
+		if err := emit(chunkIdx, systemPrompt, userContent); err != nil {
 			return nil, err
 		}
 		chunkIdx++
@@ -94,7 +123,7 @@ func BuildBatchJSONL(category, description string, books []SlimBook, itunesAlbum
 			userContent := fmt.Sprintf("Category: %s\nDescription: %s\n\niTunes Albums (chunk, %d records):\n%s",
 				category, description, len(chunk), string(chunkJSON))
 
-			if err := writeRequestLine(&buf, chunkIdx, systemPrompt, userContent); err != nil {
+			if err := emit(chunkIdx, systemPrompt, userContent); err != nil {
 				return nil, err
 			}
 			chunkIdx++
@@ -120,7 +149,7 @@ func BuildBatchJSONL(category, description string, books []SlimBook, itunesAlbum
 					userContent := fmt.Sprintf("Category: %s\nDescription: %s\n\nLog entries (chunk, %d records):\n%s",
 						category, description, len(chunk), string(chunkJSON))
 
-					if err := writeRequestLine(&buf, chunkIdx, systemPrompt, userContent); err != nil {
+					if err := emit(chunkIdx, systemPrompt, userContent); err != nil {
 						return nil, err
 					}
 					chunkIdx++
@@ -129,13 +158,14 @@ func BuildBatchJSONL(category, description string, books []SlimBook, itunesAlbum
 		}
 	}
 
-	return buf.Bytes(), nil
+	return out, nil
 }
 
 // writeRequestLine writes a single batch request line to the buffer.
-func writeRequestLine(buf *bytes.Buffer, idx int, systemPrompt, userContent string) error {
+func writeRequestLine(buf *bytes.Buffer, r BatchRequest) error {
+	systemPrompt, userContent := r.System, r.User
 	req := batchRequest{
-		CustomID: fmt.Sprintf("chunk-%03d", idx),
+		CustomID: r.CustomID,
 		Method:   "POST",
 		URL:      "/v1/chat/completions",
 		Body: map[string]any{

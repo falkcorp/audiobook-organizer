@@ -7,9 +7,9 @@
 // behind core's metadata.Provider contract (05-metadata M3.10), and the chain
 // constructor that replaces HEAD's `switch src.ID`.
 //
-// It is dark. Nothing registers the descriptors until the flip hands them to
-// Registrar.Adapter, and HEAD's chain (internal/metafetch) stays the one in
-// force; this package has no caller.
+// The flip registers the descriptors (internal/books integrations_flip.go),
+// and internal/metafetch's source walk leases these instances
+// (providers.go, HEADSource).
 //
 // The adapters take everything HEAD's clients read from process globals from
 // the instance instead: the HTTP client is Env.HTTP (core's gate, not
@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+	_ "time/tzdata" // the Google Books quota day is a named zone; an image may carry no zone database
 
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/integrations"
@@ -94,7 +95,10 @@ type source struct {
 	egress  integrations.EgressPolicy
 	limits  integrations.Limits
 	accepts func(Query) bool
-	newInst func(env integrations.Env, cfg integrations.InstanceConfig) (*provider, error)
+	// contextual: the HEAD client implements headmeta.ContextualSearch
+	// (Audnexus's ASIN lookup, Hardcover's ISBN/ID lookup).
+	contextual bool
+	newInst    func(env integrations.Env, cfg integrations.InstanceConfig) (*provider, error)
 }
 
 // Options are what the adapters need from the app that no instance setting can
@@ -136,7 +140,7 @@ func (s source) build(_ context.Context, env integrations.Env, cfg integrations.
 	if err != nil {
 		return nil, err
 	}
-	p.ref, p.accepts = env.Ref, s.accepts
+	p.ref, p.accepts, p.contextual = env.Ref, s.accepts, s.contextual
 	if p.wrap != nil {
 		return p.wrap(p), nil
 	}
@@ -243,7 +247,7 @@ func sources(opts Options) []source {
 		},
 		{
 			id: Audnexus, display: "Audnexus (Audible)", info: "https://api.audnex.us/",
-			schema: config.SchemaFor[urlSettings], limits: limits(2, 2, 3, 10*time.Second), accepts: byASIN,
+			schema: config.SchemaFor[urlSettings], limits: limits(2, 2, 3, 10*time.Second), accepts: byASIN, contextual: true,
 			newInst: func(env integrations.Env, cfg integrations.InstanceConfig) (*provider, error) {
 				hc, err := httpClient(env)
 				if err != nil {
@@ -273,7 +277,7 @@ func sources(opts Options) []source {
 		{
 			egress: integrations.EgressPublicOnly,
 			id:     Hardcover, display: "Hardcover", info: "https://docs.hardcover.app/api/getting-started/",
-			schema: config.SchemaFor[hardcoverSettings], limits: limits(1, 1, 3, 30*time.Second), accepts: titleOrID,
+			schema: config.SchemaFor[hardcoverSettings], limits: limits(1, 1, 3, 30*time.Second), accepts: titleOrID, contextual: true,
 			newInst: func(env integrations.Env, cfg integrations.InstanceConfig) (*provider, error) {
 				hc, err := httpClient(env)
 				if err != nil {
@@ -306,12 +310,31 @@ func sources(opts Options) []source {
 
 // googleBooksLimits are HEAD's pace plus its shared daily budget (owner decision
 // 2026-10-06): the key's 1,000 lookups a day, background lookups stopping at 800
-// so 200 stay for a person waiting on the search dialog.
+// so 200 stay for a person waiting on the search dialog, on HEAD's quota day.
+// An install that set google_books_*_daily_limit has them carried into its
+// instance's own Limits.Daily by M6 (F7-09 R32).
 func googleBooksLimits() integrations.Limits {
 	l := limits(3, 3, 3, 30*time.Second)
 	l.Daily = &integrations.DailyLimits{
 		Total:      headmeta.DefaultGoogleBooksDailyLimit,
 		Background: headmeta.DefaultGoogleBooksBackgroundDailyLimit,
+		Zone:       googleBooksQuotaZone(),
 	}
 	return l
+}
+
+// googleBooksQuotaZoneName is where Google's per-day quotas roll over: midnight
+// Pacific, as HEAD's dailyquota counted them (core's gate defaults to UTC).
+const googleBooksQuotaZoneName = "America/Los_Angeles"
+
+// googleBooksQuotaZone is the quota day's zone. The zone database is embedded
+// (the time/tzdata import), so the load cannot fail in a built binary; a
+// failure is a build without it and stops the program rather than counting
+// the quota on another day boundary.
+func googleBooksQuotaZone() *time.Location {
+	z, err := time.LoadLocation(googleBooksQuotaZoneName)
+	if err != nil {
+		panic(fmt.Sprintf("books metadata adapters: the Google Books quota zone %s: %v", googleBooksQuotaZoneName, err))
+	}
+	return z
 }

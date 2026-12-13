@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
@@ -29,7 +29,7 @@ type ctxAwareParser struct {
 	batchSizes []int
 }
 
-func (p *ctxAwareParser) ParseBatch(ctx context.Context, filenames []string) ([]*ai.ParsedMetadata, error) {
+func (p *ctxAwareParser) ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
 	p.mu.Lock()
 	p.batchSizes = append(p.batchSizes, len(filenames))
 	p.mu.Unlock()
@@ -40,9 +40,9 @@ func (p *ctxAwareParser) ParseBatch(ctx context.Context, filenames []string) ([]
 		return nil, ctx.Err()
 	}
 
-	out := make([]*ai.ParsedMetadata, len(filenames))
+	out := make([]*aitypes.ParsedMetadata, len(filenames))
 	for i := range out {
-		out[i] = &ai.ParsedMetadata{Title: "parsed"}
+		out[i] = &aitypes.ParsedMetadata{Title: "parsed"}
 	}
 	return out, nil
 }
@@ -163,7 +163,7 @@ func newSerialBackendParser(work time.Duration) *serialBackendParser {
 	return &serialBackendParser{work: work, sem: make(chan struct{}, 1)}
 }
 
-func (p *serialBackendParser) ParseBatch(ctx context.Context, filenames []string) ([]*ai.ParsedMetadata, error) {
+func (p *serialBackendParser) ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
 	// Observe how many callers are queued at the backend, NOT how many it
 	// serves: the whole point is that the client sent more than one.
 	p.mu.Lock()
@@ -187,9 +187,9 @@ func (p *serialBackendParser) ParseBatch(ctx context.Context, filenames []string
 		return nil, ctx.Err()
 	}
 
-	out := make([]*ai.ParsedMetadata, len(filenames))
+	out := make([]*aitypes.ParsedMetadata, len(filenames))
 	for i := range out {
-		out[i] = &ai.ParsedMetadata{Title: "parsed"}
+		out[i] = &aitypes.ParsedMetadata{Title: "parsed"}
 	}
 	return out, nil
 }

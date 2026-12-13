@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
@@ -42,9 +44,9 @@ func refusalConfig(t *testing.T, edit func(*config.Config)) {
 	installServerConfigFacade(t)
 	orig := config.AppConfig
 	t.Cleanup(func() { config.AppConfig = orig })
+	libroot.SetForTest(t, t.TempDir())
 	config.AppConfig = config.Config{
 		DatabaseType: "pebble",
-		RootDir:      t.TempDir(),
 	}
 	if edit != nil {
 		edit(&config.AppConfig)

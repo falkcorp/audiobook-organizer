@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 )
 
 // ImportFile reads and stores the file it is given, so a file under an import
@@ -21,9 +21,6 @@ func TestImportFile_RefusesLinkOutsideTheAllowList(t *testing.T) {
 	withSupportedExt(t)
 	dir, inside := stageFixture(t)
 	outsideDir, outside := stageFixture(t)
-	if fileops.IsAllowedPath(outside, []database.ImportPath{{Path: dir}}) {
-		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outsideDir)
-	}
 
 	escaping := filepath.Join(dir, "Batman Year One", "01.m4b")
 	if err := os.MkdirAll(filepath.Dir(escaping), 0o755); err != nil {
@@ -38,7 +35,7 @@ func TestImportFile_RefusesLinkOutsideTheAllowList(t *testing.T) {
 	}
 
 	var rows []*database.BookFile
-	st := importStore(dir, &rows)
+	st := importStore(t, dir, &rows)
 	created := 0
 	create := st.CreateBookFunc
 	st.CreateBookFunc = func(b *database.Book) (*database.Book, error) {
@@ -47,7 +44,7 @@ func TestImportFile_RefusesLinkOutsideTheAllowList(t *testing.T) {
 	}
 	is := NewImportService(st)
 
-	if _, err := is.ImportFile(&ImportFileRequest{FilePath: escaping}); !errors.Is(err, fileops.ErrPathNotAllowed) {
+	if _, err := is.ImportFile(&ImportFileRequest{FilePath: escaping}); !errors.Is(err, roots.ErrPathNotAllowed) {
 		t.Fatalf("link to a file outside the allow-list: got %v, want ErrPathNotAllowed", err)
 	}
 	// This text is what POST /api/v1/import returns to the client.

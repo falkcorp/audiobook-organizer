@@ -1,12 +1,14 @@
 // file: internal/search/zz_repro_alljobs_test.go
 // guid: 4a1c7e93-0d62-4b58-9f31-6ad2c8b7e015
 
-package search
+package search_test
 
 import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
 
 // Throwaway repro for the 2026-08-13 report: searching "All Jobs and Classes"
@@ -17,7 +19,7 @@ import (
 func TestReproAllJobsAndClasses(t *testing.T) {
 	idx := openTestIndex(t)
 
-	docs := []BookDocument{
+	docs := []search.BookDocument{
 		{BookID: "target", Title: "All Jobs and Classes! I Just Wanted One Skill, But I Got Them All", Author: "Comedian0 L"},
 		{BookID: "charisma", Title: "All in Charisma", Author: "Kyle West"},
 		{BookID: "dragon", Title: "Dragon Conjurer", Author: "Eric Vall"},
@@ -38,12 +40,12 @@ func TestReproAllJobsAndClasses(t *testing.T) {
 		"All Jobs",
 	} {
 		t.Run(q, func(t *testing.T) {
-			ast, err := ParseQuery(q)
+			ast, err := search.ParseQuery(q)
 			if err != nil {
 				t.Logf("PARSE ERROR (falls back to substring SearchBooks): %v", err)
 				return
 			}
-			bq, _, err := TranslateAt(ast, time.Now())
+			bq, _, err := search.TranslateAt(ast, time.Now())
 			if err != nil {
 				t.Logf("TRANSLATE ERROR: %v", err)
 				return

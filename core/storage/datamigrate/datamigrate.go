@@ -81,8 +81,16 @@ type DataMigration struct {
 	// `storage cutover-blockers fix` and `delete` call them.
 	FixBlocker    func(ctx context.Context, b *storage.Batch, key, value []byte) error
 	DeleteBlocker func(ctx context.Context, b *storage.Batch, key []byte) (ids []string, err error)
-	Step          func(ctx context.Context, kv storage.KV, w *StepWriter) error
-	Verify        func(ctx context.Context, r storage.Reader) (VerifyReport, error) // invariant gate after the last shard
+	// Preview (Cutover only) is the step's own account of what it would do
+	// over legacy, its owner's legacy range, with nothing written anywhere:
+	// the lines `storage migrate --dry-run` prints for it beside the runner's
+	// counts (F7-09 ruling R15: books' M6 hands m6.Plan's report, the census of
+	// every instance, job, root and dropped value). The dry run calls it after
+	// Bind, so the importers' reads are bound, and before the steps run. A line
+	// never holds a value.
+	Preview func(ctx context.Context, legacy storage.Reader) ([]string, error)
+	Step    func(ctx context.Context, kv storage.KV, w *StepWriter) error
+	Verify  func(ctx context.Context, r storage.Reader) (VerifyReport, error) // invariant gate after the last shard
 }
 
 // StepWriter accumulates a chunk's writes; the runner commits them with the

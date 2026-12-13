@@ -263,9 +263,10 @@ func listsFixture(t *testing.T) taskListInputs {
 			NewAudible: func() metafetch.AudibleSearcher { return nil },
 		},
 		Deluge: deluge.BooksTaskInputs{
-			Source: store,
-			Cache:  listsProtectedCache{},
-			Config: &config.Config{},
+			Source:  store,
+			Cache:   listsProtectedCache{},
+			Config:  &config.Config{},
+			RootDir: func() string { return "/gotham/library" },
 		},
 		Acoustid: acoustid.BooksTaskInputs{
 			Plugin: &acoustid.Plugin{},
@@ -431,8 +432,11 @@ func registeredByTheRealModule(t *testing.T) {
 		require.Empty(t, tasks.Problems(d), d.Kind())
 	}
 	require.NotEmpty(t, reg, "Register recorded no task definition with the predicate on")
+	// The manifest ledger is the lists' kinds plus the AI batch apply kinds
+	// (ai_flip.go), which Register registers when the kernel hands a router.
+	ledger := append(append([]tasks.Kind(nil), taskLedger()...), aiTaskLedger()...)
 	for k := range reg {
-		require.Contains(t, taskLedger(), k, "%s is registered but not in the manifest ledger", k)
+		require.Contains(t, ledger, k, "%s is registered but not in the manifest ledger", k)
 	}
 	// The dedup list registers only on a server with a dedup plugin (HEAD's
 	// condition, server.TaskInputs.DedupEnabled), which this composition, with
@@ -498,19 +502,37 @@ func registeredByTheRealModule(t *testing.T) {
 		"path-update carries SystemStart exactly when the relocation consumer is listed (listed=%v)", consumerListed)
 
 	// The set of kinds that carry SystemStart is derived from the declarations,
-	// not listed: every kind with a Schedule (the scheduler's tick starts it) and
-	// the kind a ConsumeIntoTask consumer of books declares. A flag on any other
-	// kind is an unused grant, and a scheduled kind without it could never be
-	// started by the scheduler once its Start asks for core:system.manage.
+	// not listed: every kind with a Schedule (the scheduler's tick starts it)
+	// and every child such a kind declares in Enqueues, every Debounce kind (a flush is the executor's own start, core/tasks
+	// refuses one without the flag), every AI batch apply kind (core's batch
+	// poll starts it as books' system actor, ai.BatchApplyTask) and the kind a
+	// ConsumeIntoTask consumer of books declares. A flag on any other kind is an
+	// unused grant, and a scheduled kind without it could never be started by
+	// the scheduler once its Start asks for core:system.manage.
 	consumerTargets := map[tasks.Kind]bool{}
 	if consumerListed {
 		consumerTargets["books.deluge.path-update"] = true
 	}
+	batchApply := map[tasks.Kind]bool{}
+	for _, k := range aiTaskLedger() {
+		batchApply[k] = true
+	}
+	// A child a scheduled parent declares in Enqueues is started by that
+	// parent's system-started run (taskkit.SetEnqueuedBy).
+	childOfScheduled := map[tasks.Kind]bool{}
+	for _, d := range reg {
+		if c := tasks.CommonOf(d); c.Schedule != nil {
+			for _, ck := range c.Enqueues {
+				childOfScheduled[ck] = true
+			}
+		}
+	}
 	for k, d := range reg {
 		c := tasks.CommonOf(d)
-		scheduled := c.Schedule != nil
-		require.Equal(t, scheduled || consumerTargets[k], c.Perms.SystemStart != "",
-			"%s: SystemStart is set exactly for a scheduled kind or a declared consumer's target (scheduled=%v target=%v)", k, scheduled, consumerTargets[k])
+		scheduled, debounced := c.Schedule != nil, c.Debounce != nil
+		require.Equal(t, scheduled || debounced || batchApply[k] || childOfScheduled[k] || consumerTargets[k], c.Perms.SystemStart != "",
+			"%s: SystemStart is set exactly for a scheduled, debounced or batch apply kind, a scheduled parent's child or a declared consumer's target (scheduled=%v debounced=%v apply=%v child=%v target=%v)",
+			k, scheduled, debounced, batchApply[k], childOfScheduled[k], consumerTargets[k])
 	}
 
 	hook := NewSchedules(ScheduleDeps{})

@@ -16,7 +16,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
 
 // These tests pin the F7-09 T6 fold switches (seams.d/F7-09-T6-core.md, "What
@@ -240,38 +239,17 @@ func rankCorpus() *searchindextest.FakeSource {
 	}
 }
 
-// headRanking is the order HEAD's own index answers q in, over the same books:
-// the oracle the native answers are held to.
-func headRanking(t *testing.T, src *searchindextest.FakeSource, text string) []string {
-	t.Helper()
-	idx, err := search.Open(t.TempDir() + "/bleve")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
-	rel := &search.BookRelations{Authors: src.Authors, Series: src.Series, Tags: src.Tags}
-	for i := range src.Books {
-		if err := idx.IndexBook(search.BookToDocWithRelations(&src.Books[i], rel)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	node, err := search.ParseQuery(text)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr, err := search.TranslateQuery(node, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hits, _, err := idx.SearchNativeIDs(tr.Query, 0, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, h := range hits {
-		out = append(out, h.BookID)
-	}
-	return out
+// headRanking is the order HEAD's own index (internal/search's BleveIndex,
+// deleted by ruling R20) answered each query in over rankCorpus: recorded from
+// it at d5582d5677, the last commit that had it, by indexing rankCorpus with
+// BookToDocWithRelations and running SearchNativeIDs. It is the oracle the
+// native answers are held to.
+var headRanking = map[string][]string{
+	"gotham":                          {"r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8"},
+	"gotham^2":                        {"r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8"},
+	"title:gotham OR author:gotham":   {"r1", "r2"},
+	"author:gotham^3 OR title:gotham": {"r2", "r1"},
+	"gotham -author:gotham":           {"r1", "r3", "r4", "r5", "r6", "r7", "r8"},
 }
 
 // TestRankingMatchesHead holds the native index to HEAD's own answer, hit for
@@ -280,15 +258,8 @@ func TestRankingMatchesHead(t *testing.T) {
 	src := rankCorpus()
 	e := searchindextest.OpenEngine(t, src, searchindex.Options{})
 	e.Rebuild(t)
-	for _, text := range []string{
-		"gotham",
-		"gotham^2",
-		"title:gotham OR author:gotham",
-		"author:gotham^3 OR title:gotham",
-		"gotham -author:gotham",
-	} {
+	for text, want := range headRanking {
 		t.Run(text, func(t *testing.T) {
-			want := headRanking(t, src, text)
 			tr, err := searchindex.Translate(text, now)
 			if err != nil {
 				t.Fatal(err)
@@ -298,12 +269,6 @@ func TestRankingMatchesHead(t *testing.T) {
 				t.Errorf("native order %v, HEAD order %v", got, want)
 			}
 		})
-	}
-	// The oracle itself ranks the title book first and the weighted fields
-	// before the unweighted genre, so the comparison above has teeth.
-	want := headRanking(t, src, "gotham")
-	if len(want) != 8 || want[0] != "r1" || want[7] != "r8" {
-		t.Errorf("HEAD ranking of gotham = %v, want r1 first and r8 last", want)
 	}
 }
 
@@ -436,10 +401,18 @@ func TestUnfieldedPatternsAnswerLikeHead(t *testing.T) {
 	}
 	e := searchindextest.OpenEngine(t, src, searchindex.Options{})
 	e.Rebuild(t)
-	for _, text := range []string{`"lucius fox"`, "knight*", "KNIGHT*", "knightfal~", "KNIGHTFAL~", "noi*", "lucius", `"death in the family"`} {
-		want := headRanking(t, src, text)
+	// HEAD's answers, recorded from its index at d5582d5677 (see headRanking).
+	for text, want := range map[string][]string{
+		`"lucius fox"`:          {"todd"},
+		"knight*":               {"k"},
+		"KNIGHT*":               {"k"},
+		"knightfal~":            {"k"},
+		"KNIGHTFAL~":            {"k"},
+		"noi*":                  {"todd"},
+		"lucius":                {"todd"},
+		`"death in the family"`: {"todd"},
+	} {
 		got := ids(t, e.Index, text)
-		slices.Sort(want)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s = %v, HEAD answers %v", text, got, want)
 		}
@@ -530,12 +503,15 @@ func TestBareStarIsMatchAll(t *testing.T) {
 	if err != nil || !tr.MatchAll || tr.Query != nil {
 		t.Fatalf("`*` = %+v, %v; want MatchAll and no query", tr, err)
 	}
-	src := bareStar()
-	e := searchindextest.OpenEngine(t, src, searchindex.Options{})
+	e := searchindextest.OpenEngine(t, bareStar(), searchindex.Options{})
 	e.Rebuild(t)
-	for _, text := range []string{"*", "* knight*", "* OR gotham", "gotham OR *"} {
-		want := headRanking(t, src, text)
-		slices.Sort(want)
+	// HEAD's answers, recorded from its index at d5582d5677 (see headRanking).
+	for text, want := range map[string][]string{
+		"*":           {"blank", "g", "k"},
+		"* knight*":   {"g", "k"},
+		"* OR gotham": {"blank", "g", "k"},
+		"gotham OR *": {"blank", "g", "k"},
+	} {
 		if got := ids(t, e.Index, text); !slices.Equal(got, want) {
 			t.Errorf("%s = %v, HEAD answers %v", text, got, want)
 		}
@@ -552,11 +528,9 @@ func TestFieldedEmptyPrefixStaysAPrefix(t *testing.T) {
 	if n.Op != index.OpPrefix || n.Field != "title" || n.Text != "" {
 		t.Errorf("title:* = %+v, want Prefix(title, \"\")", n)
 	}
-	src := bareStar()
-	e := searchindextest.OpenEngine(t, src, searchindex.Options{})
+	e := searchindextest.OpenEngine(t, bareStar(), searchindex.Options{})
 	e.Rebuild(t)
-	want := headRanking(t, src, "title:*")
-	slices.Sort(want)
+	want := []string{"g", "k"} // HEAD's answer, recorded at d5582d5677 (see headRanking)
 	if got := ids(t, e.Index, "title:*"); !slices.Equal(got, want) {
 		t.Errorf("title:* = %v, HEAD answers %v", got, want)
 	}

@@ -3,6 +3,7 @@
 
 // The Metadata tab.
 
+import { Alert } from '@mui/material';
 import { MetadataSettingsTab } from '../../../components/settings/MetadataSettingsTab';
 import { useBooksSettings } from './booksSettingsContext';
 
@@ -17,6 +18,7 @@ export function MetadataSettingsPanel() {
     handleTestAIConnection,
     handleTestMetadataSource,
     handleToggleClearCredential,
+    metadataSourcesError,
     openaiKeyError,
     openaiKeyStatus,
     openaiTestState,
@@ -28,24 +30,32 @@ export function MetadataSettingsPanel() {
   } = useBooksSettings();
 
   return (
-    <MetadataSettingsTab
-      settings={settings}
-      setSettings={setSettings}
-      handleChange={handleChange}
-      expandedSource={expandedSource}
-      setExpandedSource={setExpandedSource}
-      openaiTestState={openaiTestState}
-      openaiKeyError={openaiKeyError}
-      openaiKeyStatus={openaiKeyStatus}
-      openaiKeyLock={settingLocks.openai_api_key}
-      handleClearOpenAIKey={handleClearOpenAIKey}
-      sourceTestStatus={sourceTestStatus}
-      handleTestAIConnection={handleTestAIConnection}
-      handleSourceToggle={handleSourceToggle}
-      handleTestMetadataSource={handleTestMetadataSource}
-      handleCredentialChange={handleCredentialChange}
-      handleToggleClearCredential={handleToggleClearCredential}
-      handleSourceReorder={handleSourceReorder}
-    />
+    <>
+      {metadataSourcesError && (
+        <Alert severity="error" sx={{ mb: 2 }} data-testid="metadata-sources-error">
+          The metadata sources could not be loaded, so they are shown as defaults and are not saved:{' '}
+          {metadataSourcesError}
+        </Alert>
+      )}
+      <MetadataSettingsTab
+        settings={settings}
+        setSettings={setSettings}
+        handleChange={handleChange}
+        expandedSource={expandedSource}
+        setExpandedSource={setExpandedSource}
+        openaiTestState={openaiTestState}
+        openaiKeyError={openaiKeyError}
+        openaiKeyStatus={openaiKeyStatus}
+        openaiKeyLock={settingLocks.openai_api_key}
+        handleClearOpenAIKey={handleClearOpenAIKey}
+        sourceTestStatus={sourceTestStatus}
+        handleTestAIConnection={handleTestAIConnection}
+        handleSourceToggle={handleSourceToggle}
+        handleTestMetadataSource={handleTestMetadataSource}
+        handleCredentialChange={handleCredentialChange}
+        handleToggleClearCredential={handleToggleClearCredential}
+        handleSourceReorder={handleSourceReorder}
+      />
+    </>
   );
 }

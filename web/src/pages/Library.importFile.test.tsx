@@ -23,6 +23,10 @@ vi.mock('../components/toast/ToastProvider', () => ({
 // test drives are replaced. The page renders components that read other exports
 // (ServerFileBrowser reads includeFilesystemPath), and a hand-written full
 // replacement breaks each time one of them gains a new export.
+// The import dialog's folder picker lists through core's browse route.
+vi.mock('../services/libraryBrowse', () => ({
+  browseLibrary: vi.fn().mockResolvedValue({ path: '/', items: [], count: 0 }),
+}));
 vi.mock('../services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/api')>();
   return {
@@ -57,16 +61,10 @@ vi.mock('../services/api', async (importOriginal) => {
       runtime: {},
       operations: { recent: [] },
     }),
-    getHomeDirectory: vi.fn().mockResolvedValue('/tmp'),
     getSoftDeletedBooks: vi.fn().mockResolvedValue({ items: [], count: 0 }),
     getUserColumnConfig: vi.fn().mockResolvedValue(null),
     saveUserColumnConfig: vi.fn().mockResolvedValue(undefined),
     listAllUserTags: vi.fn().mockResolvedValue([]),
-    browseFilesystem: vi.fn().mockResolvedValue({
-      path: '/',
-      items: [],
-      disk_info: { total: 0, free: 0, available: 0 },
-    }),
     importFile: vi.fn().mockResolvedValue({
       message: 'import started',
       book: { id: 'id-1', title: 'Test Book', file_path: '/tmp/book.m4b' },

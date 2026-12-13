@@ -302,7 +302,7 @@ func (p *PebbleStore) computeLibraryStats() (*LibraryStats, error) {
 	// the flag explicitly off, so it could never be exercised by a test. Same
 	// defect as ListBooksByITunesPID in #2399.
 	if mem := p.memOrFallback("computeLibraryStats"); mem != nil {
-		importPaths, _ := p.GetAllImportPaths()
+		importPaths := importRoots()
 		stats, err := mem.ComputeLibraryStats(p.rootDir, importPaths)
 		if err == nil {
 			return stats, nil
@@ -321,7 +321,7 @@ func (p *PebbleStore) computeLibraryStats() (*LibraryStats, error) {
 	}
 
 	// Load import paths upfront (typically just a handful, not worth a separate scan).
-	importPaths, _ := p.GetAllImportPaths()
+	importPaths := importRoots()
 
 	// Pass 1: book: range
 	primaryBookIDs := make(map[string]struct{}, 12000)

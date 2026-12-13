@@ -432,6 +432,10 @@ type rig struct {
 	// off), and aiParsingErr makes it fail.
 	aiParsingOff bool
 	aiParsingErr error
+	// googleBooks is what GoogleBooksLimits answers (HEAD's settings in
+	// effect), and googleBooksErr makes it fail.
+	googleBooks    m6.GoogleBooksLimits
+	googleBooksErr error
 	// corpus is "stage1" or "overlay" (copied from the R2 corpus), or "" for an
 	// empty store the test fills.
 	corpus string
@@ -498,13 +502,18 @@ func (r *rig) spec(cut bool) storage.Spec {
 	hit := 0
 	for i := range spec.Claims {
 		c := &spec.Claims[i]
-		if (c.Prefix != "" && retire[c.Prefix]) || (c.Key == m6.KeyBlob) {
+		if c.Prefix != "" && retire[c.Prefix] {
 			c.Mode = storage.ClaimRetired
 			hit++
 		}
 	}
-	if hit != len(retire)+1 {
-		r.t.Fatalf("books' storage spec has %d of the %d claims M6 retires", hit, len(retire)+1)
+	if hit != len(retire) {
+		r.t.Fatalf("books' storage spec has %d of the %d claims M6 retires", hit, len(retire))
+	}
+	// The blob stays read-write (M2's Residual and M6's): only its presence is
+	// checked.
+	if !slices.ContainsFunc(spec.Claims, func(c storage.Claim) bool { return c.Key == m6.KeyBlob && c.Mode == storage.ClaimReadWrite }) {
+		r.t.Fatal("books' storage spec has no read-write claim of the settings blob")
 	}
 	spec.Claims = append(spec.Claims,
 		storage.Claim{Key: m6.KeyImportCounter, Mode: storage.ClaimRetired, Description: "test: the import-path counter, split from counter:"},
@@ -542,7 +551,7 @@ func (r *rig) config() m6.Config {
 	return m6.Config{
 		Integrations: lazyInteg{r}, AI: lazyAI{r}, Notify: lazyNotify{r}, Config: r.cfg, Secrets: r.secrets,
 		SecretNames: r.secrets.names, SecretValue: r.secrets.value,
-		Legacy: r.legacy, Effective: r.overlay, EnableAIParsing: r.aiParsing,
+		Legacy: r.legacy, Effective: r.overlay, EnableAIParsing: r.aiParsing, GoogleBooksLimits: r.googleBooksLimits,
 		Report: r.report,
 		Logger: r.logger(),
 	}
@@ -552,6 +561,11 @@ func (r *rig) config() m6.Config {
 // unless a test turns it off or makes the read fail.
 func (r *rig) aiParsing(context.Context) (bool, error) {
 	return !r.aiParsingOff, r.aiParsingErr
+}
+
+// googleBooksLimits is Config.GoogleBooksLimits: what the test set, or none.
+func (r *rig) googleBooksLimits(context.Context) (m6.GoogleBooksLimits, error) {
+	return r.googleBooks, r.googleBooksErr
 }
 
 // overlay is Config.Effective: the operator's URLs the test set for ref.

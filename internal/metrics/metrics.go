@@ -54,22 +54,15 @@ var (
 	// asked for: books_total was already exported, but nothing exported the
 	// search index's own document count, so a divergence between the two
 	// (e.g. the 2026-08-14 incident where 67,824 indexed docs sat against
-	// 63,871 live books) had no dashboard signal. This is a raw Bleve
-	// DocCount(), NOT a book count: it can exceed books_total when stale or
-	// soft-deleted documents remain indexed, which is exactly the condition
-	// this gauge exists to make visible when graphed against books_total.
+	// 63,871 live books) had no dashboard signal. This is the full-text
+	// index's own match-all count, NOT a book count: it can differ from
+	// books_total while documents are waiting for the reconciler, which is
+	// exactly the condition this gauge exists to make visible when graphed
+	// against books_total.
 	searchIndexDocsGauge = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: "audiobook_organizer",
 		Name:      "search_index_docs_total",
-		Help:      "Current document count in the Bleve search index (DocCount) — counts index documents, not live books; may diverge from books_total when stale or soft-deleted documents remain indexed",
-	})
-	// searchIndexDroppedTotal exports the process-lifetime drop counter that
-	// search_reconciler.go kept only in an atomic (TASK-130): the 56,537 drops
-	// seen on prod were findable only by grepping journald.
-	searchIndexDroppedTotal = prometheus.NewCounter(prometheus.CounterOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "search_index_dropped_total",
-		Help:      "Index events dropped because the search index queue was full (process lifetime); each one is parked in the durable dirty set for the reconciler",
+		Help:      "Current document count in the books full-text index (a match-all count) — counts index documents, not live books; may diverge from books_total while marked documents wait for the index reconciler",
 	})
 	// opActivityMirrorDroppedTotal counts operation log lines the registry's
 	// Activity Log mirror discarded instead of blocking the op on a stalled
@@ -127,13 +120,6 @@ var (
 		Namespace: "audiobook_organizer",
 		Name:      "search_cache_rebuilds_total",
 		Help:      "Search result cache builds started: first builds after a miss plus rebuilds of out-of-date entries; joining an in-flight build is not counted (process lifetime)",
-	})
-	// searchIndexDirtyBacklogGauge is the size of that dirty set, sampled at
-	// each reconcile tick, so a backlog that is not draining is visible.
-	searchIndexDirtyBacklogGauge = prometheus.NewGauge(prometheus.GaugeOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "search_index_dirty_backlog",
-		Help:      "Books in the durable search-index dirty set still waiting for the reconciler, sampled at each reconcile tick",
 	})
 	// opChangeByBookIndexTrustedGauge is 1 while this process lets
 	// GetBookChanges read the opchange_by_book: index and 0 while it falls
@@ -245,15 +231,6 @@ var (
 		Help:      "Total times generateTargetPath produced a path already claimed by a DIFFERENT book within the same organize run (detection-only; the fix is deferred — see docs/plans/DECISIONS-PENDING.md row 11)",
 	})
 
-	// aiBackendAvailable exports the reachability of AI backends (e.g. Ollama)
-	// so it can be alerted on (OPS-4). Values are 0/1, set at server-init time
-	// from the same signal that already feeds EmbeddingClient.SetOllamaAvailable.
-	aiBackendAvailable = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "ai_backend_available",
-		Help:      "1 if the named AI backend was reachable/available at last check, else 0",
-	}, []string{"backend"})
-
 	// opItemsProcessed/opItemsTotal export per-operation *progress* while an op
 	// is still running (OPS-5 op-stall detection). Unlike the started/completed/
 	// failed/canceled counters above (count of ops by type, only incremented at
@@ -306,11 +283,11 @@ func Register(reg prometheus.Registerer) error {
 	}
 	collectors := []prometheus.Collector{
 		operationStarted, operationCompleted, operationFailed, operationCanceled, operationDuration,
-		booksGauge, searchIndexDocsGauge, searchIndexDroppedTotal, searchIndexDirtyBacklogGauge, opChangeByBookIndexTrustedGauge, opsV2TimelineIndexTrustedGauge, searchCachePatchCapRebuildsTotal, searchCacheRebuildsTotal, foldersGauge, memoryAllocGauge, goroutinesGauge, mergeUserStatePendingGauge,
+		booksGauge, searchIndexDocsGauge, opChangeByBookIndexTrustedGauge, opsV2TimelineIndexTrustedGauge, searchCachePatchCapRebuildsTotal, searchCacheRebuildsTotal, foldersGauge, memoryAllocGauge, goroutinesGauge, mergeUserStatePendingGauge,
 		catalogHarvestAuthorsGauge, catalogEntriesStaleGauge,
 		opActivityMirrorDroppedTotal, sortByRequestedTotal, operationDeprecatedDefIDTotal,
 		cacheHits, cacheMisses, cacheSets, cacheInvalidations, cacheEvictions, cacheSize, cacheGetDuration,
-		organizeTargetPathCollision, aiBackendAvailable,
+		organizeTargetPathCollision,
 		opItemsProcessed, opItemsTotal,
 		absListeningStatsReadFailures,
 		pebbleCollectorInstance,
@@ -341,17 +318,6 @@ func RecordOrganizeTargetPathCollision() {
 	organizeTargetPathCollision.Inc()
 }
 
-// SetBackendAvailable records whether the named AI backend (e.g. "ollama")
-// was reachable/available at last check. Purely additive to the existing
-// in-memory EmbeddingClient.SetOllamaAvailable signal (OPS-4).
-func SetBackendAvailable(backend string, ok bool) {
-	v := 0.0
-	if ok {
-		v = 1.0
-	}
-	aiBackendAvailable.WithLabelValues(backend).Set(v)
-}
-
 // IncOperationDeprecatedDefID counts one resolution of a former op ID to its
 // canonical def. alias must be a key of the registry's alias table and entry
 // one of its fixed entry names; see operationDeprecatedDefIDTotal.
@@ -372,12 +338,9 @@ func ObserveOperationDuration(opType string, d time.Duration) {
 func SetBooks(n int) { booksGauge.Set(float64(n)) }
 
 // SetSearchIndexDocs mirrors SetBooks for the search index's own document
-// count (TODO L3433). Takes uint64 to match BleveIndex.DocCount()'s return
-// type directly, with no lossy int conversion at the call site.
+// count (TODO L3433). Takes uint64 to match index.Index.Count's return type
+// directly, with no lossy int conversion at the call site.
 func SetSearchIndexDocs(n uint64) { searchIndexDocsGauge.Set(float64(n)) }
-
-// IncSearchIndexDropped counts one index event dropped on a full queue (TASK-130).
-func IncSearchIndexDropped() { searchIndexDroppedTotal.Inc() }
 
 // IncSearchCachePatchCapRebuild counts one search-result cache patch abandoned
 // for a rebuild because the changed set exceeded MaxPatchChanged.
@@ -396,9 +359,7 @@ func IncOpActivityMirrorDropped() { opActivityMirrorDroppedTotal.Inc() }
 // passing a raw query-string value would let clients mint unbounded series.
 func IncSortByRequested(field string) { sortByRequestedTotal.WithLabelValues(field).Inc() }
 
-// SetSearchIndexDirtyBacklog records the dirty-set size at a reconcile tick (TASK-130).
-func SetSearchIndexDirtyBacklog(n int) { searchIndexDirtyBacklogGauge.Set(float64(n)) }
-func SetMergeUserStatePending(n int)   { mergeUserStatePendingGauge.Set(float64(n)) }
+func SetMergeUserStatePending(n int) { mergeUserStatePendingGauge.Set(float64(n)) }
 
 // SetOpChangeByBookIndexTrusted publishes whether GetBookChanges is reading the
 // opchange_by_book index (1) or the full scan (0).

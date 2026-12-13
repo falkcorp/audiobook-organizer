@@ -23,12 +23,11 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
-
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/keyedmutex"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // IngestVersionParams describes the provenance of a newly-ingested file.
@@ -253,7 +252,7 @@ func CreateIngestVersion(store IngestStore, params IngestVersionParams) (*databa
 	// plannedPath is the caller's path as passed; an adopt-only call holds
 	// the row to it (adoptRowMoved), and validation below may clean it.
 	plannedPath := params.FilePath
-	validPath, err := fileops.ValidateUserPath(store, params.FilePath)
+	validPath, err := roots.Installed().AllowedPath(params.FilePath)
 	if err != nil {
 		return nil, false, err
 	}

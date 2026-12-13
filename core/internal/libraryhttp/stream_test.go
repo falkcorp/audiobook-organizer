@@ -93,7 +93,7 @@ func TestReadDirsStopsReadingAtTheCap(t *testing.T) {
 		all = append(all, fakeDirEntry{fmt.Sprintf("gargoyle-%06d", i), fs.ModeDir})
 	}
 	d := &fakeDir{ents: all}
-	got, truncated, err := readDirs(context.Background(), d, plainSpec(), "", 3, maxExamined)
+	got, truncated, err := readDirs(context.Background(), d, plainSpec(), "", false, 3, maxExamined)
 	if err != nil || !truncated || len(got) != 3 {
 		t.Fatalf("readDirs = %d entries, truncated %v, %v", len(got), truncated, err)
 	}
@@ -120,7 +120,7 @@ func TestReadDirsCountsOnlyShownEntries(t *testing.T) {
 		}
 	}
 	d := &fakeDir{ents: all}
-	got, truncated, err := readDirs(context.Background(), d, plainSpec(), "Gotham", 3, maxExamined)
+	got, truncated, err := readDirs(context.Background(), d, plainSpec(), "Gotham", false, 3, maxExamined)
 	if err != nil || !truncated || len(got) != 3 {
 		t.Fatalf("readDirs = %v, truncated %v, %v", entryNames(got), truncated, err)
 	}
@@ -136,7 +136,7 @@ func TestReadDirsCountsOnlyShownEntries(t *testing.T) {
 // directory to know that. Entries come back sorted whatever the disk's order.
 func TestReadDirsExactFitAndSortedOutput(t *testing.T) {
 	d := &fakeDir{ents: dirs("Zatanna", "Arkham", "Metropolis", "Gotham")}
-	got, truncated, err := readDirs(context.Background(), d, plainSpec(), "", 4, maxExamined)
+	got, truncated, err := readDirs(context.Background(), d, plainSpec(), "", false, 4, maxExamined)
 	if err != nil || truncated {
 		t.Fatalf("at the cap: truncated %v, %v", truncated, err)
 	}
@@ -149,7 +149,7 @@ func TestReadDirsExactFitAndSortedOutput(t *testing.T) {
 	// One over the cap truncates, and the kept ones are still sorted: the first
 	// three in the disk's order.
 	d = &fakeDir{ents: dirs("Zatanna", "Arkham", "Metropolis", "Gotham")}
-	got, truncated, err = readDirs(context.Background(), d, plainSpec(), "", 3, maxExamined)
+	got, truncated, err = readDirs(context.Background(), d, plainSpec(), "", false, 3, maxExamined)
 	if err != nil || !truncated {
 		t.Fatalf("over the cap: truncated %v, %v", truncated, err)
 	}
@@ -163,14 +163,14 @@ func TestReadDirsExactFitAndSortedOutput(t *testing.T) {
 func TestReadDirsHidesTheAreas(t *testing.T) {
 	sp := library.RootSpec{ID: "books-nested", AppDir: "state/app", Quarantine: "state/held"}
 	d := &fakeDir{ents: dirs("app", "APP", "held", "kept", ".git")}
-	got, truncated, err := readDirs(context.Background(), d, sp, "state", 10, maxExamined)
+	got, truncated, err := readDirs(context.Background(), d, sp, "state", false, 10, maxExamined)
 	if err != nil || truncated {
 		t.Fatal(truncated, err)
 	}
 	if want := []string{"kept"}; !slices.Equal(entryNames(got), want) {
 		t.Errorf("names under the state directory = %v, want %v", entryNames(got), want)
 	}
-	empty, truncated, err := readDirs(context.Background(), &fakeDir{}, plainSpec(), "", 5, maxExamined)
+	empty, truncated, err := readDirs(context.Background(), &fakeDir{}, plainSpec(), "", false, 5, maxExamined)
 	if err != nil || truncated || empty == nil || len(empty) != 0 {
 		t.Errorf("an empty directory = %#v, truncated %v, %v; want an empty, non-nil slice", empty, truncated, err)
 	}
@@ -184,7 +184,7 @@ func TestReadDirsPropagatesAReadError(t *testing.T) {
 	for i := range 2 * dirReadChunk {
 		all = append(all, fakeDirEntry{fmt.Sprintf("d-%d", i), fs.ModeDir})
 	}
-	got, truncated, err := readDirs(context.Background(), &fakeDir{ents: all, failAt: 2, err: boom}, plainSpec(), "", maxEntries, maxExamined)
+	got, truncated, err := readDirs(context.Background(), &fakeDir{ents: all, failAt: 2, err: boom}, plainSpec(), "", false, maxEntries, maxExamined)
 	if !errors.Is(err, boom) || got != nil || truncated {
 		t.Errorf("readDirs = %v, %v, %v; want the read error and nothing else", got, truncated, err)
 	}
@@ -251,7 +251,7 @@ func (plainFile) Info() (fs.FileInfo, error) { return nil, io.EOF }
 // the keep-count cap never fired and the whole directory was read.
 func TestReadDirsStopsAfterExaminingTheCap(t *testing.T) {
 	d := &fakeFiles{n: 2_000_000}
-	entries, truncated, err := readDirs(context.Background(), d, library.RootSpec{}, "", maxEntries, maxExamined)
+	entries, truncated, err := readDirs(context.Background(), d, library.RootSpec{}, "", false, maxEntries, maxExamined)
 	if err != nil || !truncated || len(entries) != 0 {
 		t.Fatalf("readDirs = %d entries, truncated %v, %v", len(entries), truncated, err)
 	}
@@ -260,7 +260,7 @@ func TestReadDirsStopsAfterExaminingTheCap(t *testing.T) {
 	}
 	// A directory just under the cap is read whole and is not truncated.
 	d = &fakeFiles{n: maxExamined}
-	if _, truncated, err := readDirs(context.Background(), d, library.RootSpec{}, "", maxEntries, maxExamined); err != nil || truncated {
+	if _, truncated, err := readDirs(context.Background(), d, library.RootSpec{}, "", false, maxEntries, maxExamined); err != nil || truncated {
 		t.Errorf("a directory of exactly the cap: truncated %v, %v", truncated, err)
 	}
 }
@@ -273,7 +273,7 @@ func TestReadDirsStopsWhenTheRequestIsCancelled(t *testing.T) {
 			cancel()
 		}
 	}}
-	_, _, err := readDirs(ctx, d, library.RootSpec{}, "", maxEntries, maxExamined)
+	_, _, err := readDirs(ctx, d, library.RootSpec{}, "", false, maxEntries, maxExamined)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("readDirs = %v, want context.Canceled", err)
 	}

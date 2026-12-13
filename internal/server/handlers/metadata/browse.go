@@ -25,7 +25,7 @@ const browseListingPages = 4
 
 // defaultBrowseSources reads the harvested author catalog from the Pebble
 // store under h.store, and falls back to a live Audible author listing
-// (through the shared Audible client and its rate limit) when the catalog
+// (through the Audible instance and its gate) when the catalog
 // has nothing for the author. The catalog is read whenever the store holds
 // one, independent of catalog.enabled: that flag gates the harvest op and the
 // /catalog routes, and an unharvested catalog simply answers nothing.
@@ -36,7 +36,7 @@ func (h *Handler) defaultBrowseSources() metafetch.BrowseSources {
 			return catalog.Search(st, author, title)
 		}
 	}
-	lister := metadatapkg.NewAudibleClient()
+	lister := metadatapkg.AudibleLister()
 	lang := config.AppConfig.Catalog.Language
 	src.AuthorListing = func(ctx context.Context, author, title string) ([]metadatapkg.BookMetadata, error) {
 		return catalog.LiveAuthorListing(ctx, lister, author, title, lang, browseListingPages)

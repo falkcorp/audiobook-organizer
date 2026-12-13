@@ -17,11 +17,11 @@ func TestBookToDoc_DateAddedIsTheEffectiveAddedTime(t *testing.T) {
 	created := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	added := time.Date(2023, 5, 1, 8, 0, 0, 0, time.FixedZone("", -5*3600))
 
-	copyDoc := BookToDocWithRelations(&database.Book{ID: "b1", Title: "Batman: Hush", CreatedAt: &created, AddedAt: &added}, nil)
+	copyDoc := BookToDocWithRelations(&database.Book{ID: "b1", Title: "Batman: Hush", CreatedAt: &created, AddedAt: &added}, nil, 0)
 	if copyDoc.DateAdded == nil || !copyDoc.DateAdded.Equal(added) || copyDoc.DateAdded.Location() != time.UTC {
 		t.Fatalf("copy: DateAdded = %v, want %v in UTC", copyDoc.DateAdded, added)
 	}
-	plainDoc := BookToDocWithRelations(&database.Book{ID: "b2", Title: "Batman: Year One", CreatedAt: &created}, nil)
+	plainDoc := BookToDocWithRelations(&database.Book{ID: "b2", Title: "Batman: Year One", CreatedAt: &created}, nil, 0)
 	if plainDoc.DateAdded == nil || !plainDoc.DateAdded.Equal(created) {
 		t.Fatalf("no AddedAt: DateAdded = %v, want created_at %v", plainDoc.DateAdded, created)
 	}

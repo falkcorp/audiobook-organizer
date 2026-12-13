@@ -5,6 +5,7 @@ package reconcile
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -18,8 +19,8 @@ import (
 // the counters are exact, and nothing outside the intended candidate set was
 // touched. Run with -race to exercise the pool.
 func TestAssignOrphanVGs_PoolCorrectness(t *testing.T) {
-	prevRoot := config.Get().RootDir
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) }()
+	prevRoot := libroot.Dir()
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) }()
 
 	const libRoot = "/lib"
 	const n = 40 // enough to keep NumCPU workers genuinely contending
@@ -45,7 +46,7 @@ func TestAssignOrphanVGs_PoolCorrectness(t *testing.T) {
 	store.books = append(store.books, database.BookCore{ID: outside, Title: outside, FilePath: "/other/outside.m4b"})
 	store.byID[outside] = &database.Book{ID: outside, Title: outside, FilePath: "/other/outside.m4b"}
 
-	config.SetForTest(func(c *config.Config) { c.RootDir = libRoot })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(libRoot) })
 
 	res, err := AssignOrphanVGs(store, libRoot)
 	if err != nil {
@@ -116,11 +117,11 @@ func TestAssignOrphanVGs_PoolCorrectness(t *testing.T) {
 // overwritten. Before this fix AssignOrphanVGs used the Core snapshot's
 // VersionGroupID check as the only guard and would clobber this race.
 func TestAssignOrphanVGs_ConcurrentAssignmentSkip(t *testing.T) {
-	prevRoot := config.Get().RootDir
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) }()
+	prevRoot := libroot.Dir()
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) }()
 
 	const libRoot = "/lib"
-	config.SetForTest(func(c *config.Config) { c.RootDir = libRoot })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(libRoot) })
 
 	store := newFakeStore()
 
@@ -272,10 +273,10 @@ func (p *pagingHazardStore) GetAllBooksCore(limit, offset int) ([]database.BookC
 // skips a book when the snapshot swaps between pages — and reports SUCCESS.
 // The single-call enumeration sees every book.
 func TestAssignOrphanVGs_SnapshotSwapCannotSkipBooks(t *testing.T) {
-	prevRoot := config.Get().RootDir
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) }()
+	prevRoot := libroot.Dir()
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) }()
 	const libRoot = "/lib"
-	config.SetForTest(func(c *config.Config) { c.RootDir = libRoot })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(libRoot) })
 
 	// One more book than a page, so the old code needed two pages.
 	const n = 5001

@@ -145,6 +145,9 @@ _DEFAULT_WEIGHT = 10
 # paying its own link of a -race test binary (~250 MB for internal/server).
 _SPLIT_TARGET = 600
 
+# A top-level test cut into numbered pieces; see part_of.
+_NUMBERED_PIECE_RE = re.compile(r"_Part([1-9][0-9]*)$")
+
 # The number of fixture shards every workflow runs: ci.yml's fixture-tests
 # matrix (`shard: ['1/6', ...]`) and .woodpecker/race-nightly.yaml's
 # fixtures-N suites. scripts/test_fixture_test_packages.py checks the real
@@ -330,7 +333,17 @@ def part_of(test_name: str, parts: int) -> int:
     workflows agree on it even when their hosts compile different test files
     (OS-specific _test.go files, build tags): a test that exists on only one
     host lands in the same part there as it would anywhere, and no test can end
-    up in two parts or none."""
+    up in two parts or none.
+
+    A name ending in _Part<N> is one of a test deliberately cut into numbered
+    pieces (TestBootCrashMatrix_ABOFlip_Part1..6): piece N goes to part
+    (N - 1) % parts, so the pieces land in different parts whenever there are
+    at least as many parts as pieces. Hashing them instead dealt two of three
+    matrix pieces plus a MidM3 test into one slice, which then ran past the
+    25-minute process timeout."""
+    m = _NUMBERED_PIECE_RE.search(test_name)
+    if m:
+        return (int(m.group(1)) - 1) % parts
     return int.from_bytes(hashlib.sha256(test_name.encode()).digest()[:8], "big") % parts
 
 

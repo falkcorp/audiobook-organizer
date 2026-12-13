@@ -1012,7 +1012,7 @@ func (svc *AudiobookService) planPurgePathIn(path string, emptied *dirSet, refer
 	// caches the tag writers share: a link re-pointed, or an import folder added,
 	// inside a cache window would otherwise let a protected file through to the
 	// removal below.
-	protected, protErr := protectedPathCheckedFresh(svc.store, path)
+	protected, protErr := protectedPathCheckedFresh(path)
 	if errors.Is(protErr, errProtectedPathUnresolved) {
 		// The path's symlinks cannot be resolved, so whether it leads into a
 		// protected folder is not known, and the file is not removed either way.

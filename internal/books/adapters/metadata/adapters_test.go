@@ -18,7 +18,6 @@ import (
 	"github.com/falkcorp/mediacore/secrets"
 
 	headmeta "github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
@@ -66,10 +65,30 @@ func TestDescriptors_CoverEveryHEADSourceID(t *testing.T) {
 	}
 }
 
-// headSourceIDs are the sources HEAD ships a client and a budget for: the
-// providerhttp table minus the cover downloader, which is no metadata source.
+// headLimits is HEAD's internal/metadata/providerhttp defaultLimits table,
+// frozen here when the flip deleted that package (stage 4b), minus the cover
+// downloader, which is no metadata source.
+var headLimits = map[string]struct {
+	RPS                     float64
+	Burst, MaxRetries       int
+	Timeout, AttemptTimeout time.Duration
+}{
+	"hardcover":    {RPS: 1.0, Burst: 1, MaxRetries: 3, Timeout: 30 * time.Second},
+	"audible":      {RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second},
+	"audnexus":     {RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second, AttemptTimeout: 10 * time.Second},
+	"google-books": {RPS: 3.0, Burst: 3, MaxRetries: 3, Timeout: 30 * time.Second},
+	"openlibrary":  {RPS: 3.0, Burst: 3, MaxRetries: 3, Timeout: 30 * time.Second},
+	"wikipedia":    {RPS: 2.0, Burst: 2, MaxRetries: 3, Timeout: 30 * time.Second},
+}
+
+// headSourceIDs are the sources HEAD shipped a client and a budget for.
 func headSourceIDs() []string {
-	return slices.DeleteFunc(providerhttp.KnownProviders(), func(id string) bool { return id == "cover" })
+	ids := make([]string, 0, len(headLimits))
+	for id := range headLimits {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // The budgets are HEAD's providerhttp table, which M6 pins its own copy of. The
@@ -79,13 +98,21 @@ func headSourceIDs() []string {
 func TestLimits_AreHEADsBudgets(t *testing.T) {
 	for id, m := range descriptorMetas(t) {
 		src := string(id)[len("books."):]
-		head := providerhttp.BuiltinLimitsFor(src)
+		head, ok := headLimits[src]
+		if !ok {
+			t.Errorf("%s: no HEAD budget", id)
+			continue
+		}
 		want := integrations.Limits{RPS: head.RPS, Burst: head.Burst, MaxRetries: head.MaxRetries, Timeout: head.Timeout, MaxConcurrent: metafetch.DefaultPerProviderFetchCap}
 		if head.AttemptTimeout > 0 {
 			want.Timeout = head.AttemptTimeout
 		}
 		if src == headmeta.SourceIDGoogleBooks {
-			want.Daily = &integrations.DailyLimits{Total: 1000, Background: 800}
+			pacific, err := time.LoadLocation("America/Los_Angeles")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want.Daily = &integrations.DailyLimits{Total: 1000, Background: 800, Zone: pacific}
 		}
 		if !reflect.DeepEqual(m.Limits, want) {
 			t.Errorf("%s limits = %+v, want %+v", id, m.Limits, want)

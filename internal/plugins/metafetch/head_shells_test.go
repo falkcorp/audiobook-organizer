@@ -103,13 +103,8 @@ func (p *headPlugin) runASINBackfill(ctx context.Context, raw json.RawMessage, r
 	}
 	newClient := p.newAudible
 	if newClient == nil {
-		// Build the configured source chain first: that is what installs the
-		// configured Audible budget into providerhttp before the client that
-		// reads it is constructed.
-		if p.mfs != nil {
-			p.mfs.BuildSourceChain()
-		}
-		newClient = func() audibleIdentitySearcher { return metadata.NewAudibleClient() }
+		// The Audible instance, leased per call: its gate paces the requests.
+		newClient = func() audibleIdentitySearcher { return metadata.AudibleIdentities() }
 	}
 
 	res, runErr := asinBackfillCore(ctx, params, asinBackfillEnv{

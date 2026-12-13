@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 )
 
@@ -212,7 +213,7 @@ func TestPurge_FilelessSoftDeletedBookStillPurged(t *testing.T) {
 func setupRoot(t *testing.T) string {
 	t.Helper()
 	// setupPurgeBoundary pointed config.AppConfig.RootDir at <base>/lib.
-	return config.Get().RootDir
+	return libroot.Dir()
 }
 
 func containsSubstr(ss []string, sub string) bool {

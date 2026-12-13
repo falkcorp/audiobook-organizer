@@ -39,7 +39,7 @@ func TestFetchAndCache_NoSourceAnsweredLeavesTheRowStale(t *testing.T) {
 			b, old := seedStaleEmptyRow(t, f, "Outage "+name)
 			f.mfs.SetOverrideSources([]metadata.MetadataSource{
 				&verdictSource{name: "SrcA", byAuthorErr: errors.New("503"), byTitleErr: errors.New("503")},
-				&verdictSource{name: "SrcB", byAuthorErr: metadata.ErrProviderThrottled, byTitleErr: metadata.ErrProviderThrottled},
+				&verdictSource{name: "SrcB", byAuthorErr: errHeld, byTitleErr: errHeld},
 			})
 
 			var err error

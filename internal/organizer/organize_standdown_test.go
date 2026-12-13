@@ -6,6 +6,7 @@ package organizer
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"sync/atomic"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestPerformOrganize_StopsAfterCanceledAutoBackup(t *testing.T) {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	cowV1 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 
 	var reads atomic.Int32
 	mockDB := &database.MockStore{

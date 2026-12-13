@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
@@ -22,7 +22,7 @@ type countingPoisonParser struct {
 	callsWith map[string]int
 }
 
-func (p *countingPoisonParser) ParseBatch(ctx context.Context, filenames []string) ([]*ai.ParsedMetadata, error) {
+func (p *countingPoisonParser) ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
 	p.mu.Lock()
 	for _, f := range filenames {
 		p.callsWith[f]++

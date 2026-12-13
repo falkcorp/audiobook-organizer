@@ -9,8 +9,8 @@ import (
 	"log/slog"
 	"runtime"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
@@ -86,8 +86,8 @@ type headT6G4Store struct {
 	// ident is the identification-index capability database.AsCapability
 	// resolved off the store (ident-index-rebuild only).
 	ident identIndexRebuilder
-	// aiJobs is the ai_jobs capability resolved off the store (ai-dedup-batch).
-	aiJobs database.AIJobsStore
+	// aiParser answers ai-dedup-batch's in-flight read (books' AI layer).
+	aiParser t6g4AIBatchSubmitter
 	// prov is the file_prov keyspace resolved off the deps (nil when absent).
 	prov database.FileProvenanceStore
 }
@@ -173,8 +173,11 @@ func (h headT6G4Store) DedupTriagePreview(ctx context.Context) (*TriageReport, e
 
 func (h headT6G4Store) HasAIParsing() bool { return h.deps.HasAIParsing() }
 
-func (h headT6G4Store) ListAIJobs(typeFilter, statusFilter string, limit, offset int) ([]database.AIJob, error) {
-	return h.aiJobs.ListAIJobs(typeFilter, statusFilter, limit, offset)
+func (h headT6G4Store) AuthorDedupInFlight(ctx context.Context) (string, error) {
+	if h.aiParser == nil {
+		return "", nil
+	}
+	return h.aiParser.AuthorDedupInFlight(ctx)
 }
 
 func (h headT6G4Store) VerifyIdentIndex(ctx context.Context) (database.IdentIndexReport, error) {
@@ -186,9 +189,8 @@ func (h headT6G4Store) VerifyIdentIndex(ctx context.Context) (database.IdentInde
 type headT6G4Writer struct {
 	store OpsStore
 	ident identIndexRebuilder
-	// aiParser and aiJobs are what HEAD's body built to submit the batch.
+	// aiParser is what submits the batch (books' AI layer since the flip).
 	aiParser t6g4AIBatchSubmitter
-	aiJobs   database.AIJobsStore
 	// deps is the server dependency set whose service dedup-exact-triage calls.
 	deps ServerDeps
 	// prov is the file_prov keyspace resolved off the deps (nil when absent).
@@ -356,8 +358,8 @@ func (h headT6G4Writer) DedupTriageApply(ctx context.Context) (*TriageReport, er
 	return h.deps.DedupTriageExactPending(ctx, true)
 }
 
-func (h headT6G4Writer) SubmitAuthorDedupJob(ctx context.Context, sourceID string, inputs []ai.AuthorDiscoveryInput) (string, error) {
-	return h.aiParser.SubmitAuthorDedupJob(ctx, h.aiJobs, sourceID, inputs)
+func (h headT6G4Writer) SubmitAuthorDedupJob(ctx context.Context, sourceID string, inputs []aitypes.AuthorDiscoveryInput) (string, error) {
+	return h.aiParser.SubmitAuthorDedup(ctx, sourceID, inputs)
 }
 
 func (h headT6G4Writer) RebuildIdentIndex(ctx context.Context) (database.IdentRebuildStats, error) {

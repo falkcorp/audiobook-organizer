@@ -80,7 +80,7 @@ func doImportFileAs(t *testing.T, organize bool, rootDir string, enq handlers.Sp
 		AuthorResolved: authorResolved,
 	}}
 	h := handlers.NewFilesystemHandler(
-		nil, nil, nil, imp, enq, nil, rootDir, autoOff, holdsAll,
+		nil, imp, enq, nil, rootDir, autoOff, holdsAll, nil,
 	)
 	body, _ := json.Marshal(map[string]any{"file_path": importedFilePath, "organize": organize})
 	w := httptest.NewRecorder()
@@ -284,7 +284,7 @@ func TestImportFile_FailedImportEnqueuesNothing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	enq := &autoscanEnqueuer{returnID: "op-1"}
 	imp := &fakeFileImporter{err: context.DeadlineExceeded}
-	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", autoOff, holdsAll)
+	h := handlers.NewFilesystemHandler(nil, imp, enq, nil, "/library", autoOff, holdsAll, nil)
 
 	body, _ := json.Marshal(map[string]any{"file_path": importedFilePath, "organize": true})
 	w := httptest.NewRecorder()
@@ -366,7 +366,7 @@ func TestImportFile_DropsSuppliedTorrentHash(t *testing.T) {
 	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 	}}
-	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, nil, nil, "/library", autoOff, holdsAll)
+	h := handlers.NewFilesystemHandler(nil, imp, nil, nil, "/library", autoOff, holdsAll, nil)
 	body, _ := json.Marshal(map[string]any{
 		"file_path":    importedFilePath,
 		"torrent_hash": "0123456789abcdef0123456789abcdef01234567",
@@ -405,7 +405,7 @@ func doImportFileBody(t *testing.T, body string, auto func() bool, enq handlers.
 	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 	}}
-	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", auto, holdsAll)
+	h := handlers.NewFilesystemHandler(nil, imp, enq, nil, "/library", auto, holdsAll, nil)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/import/file", strings.NewReader(body))
@@ -494,7 +494,7 @@ func doImportFileJSON(t *testing.T, body map[string]any, auto func() bool, enq h
 	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 	}}
-	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", auto, holdsOnly(auth.PermScanTrigger, auth.PermLibraryOrganize))
+	h := handlers.NewFilesystemHandler(nil, imp, enq, nil, "/library", auto, holdsOnly(auth.PermScanTrigger, auth.PermLibraryOrganize), nil)
 	raw, _ := json.Marshal(body)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -553,7 +553,7 @@ func TestImportFile_ExplicitOrganizeNeedsTheOrganizePermission(t *testing.T) {
 		imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 			ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 		}}
-		h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", auto, holds)
+		h := handlers.NewFilesystemHandler(nil, imp, enq, nil, "/library", auto, holds, nil)
 		body["file_path"] = importedFilePath
 		raw, _ := json.Marshal(body)
 		w := httptest.NewRecorder()

@@ -6,6 +6,7 @@ package metafetch
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -38,7 +39,7 @@ func newRenameFixture(t *testing.T) (*renameFixture, *Service) {
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = true
 		c.AutoWriteTagsOnApply = false
 		c.FolderNamingPattern = "{author}/{title}"

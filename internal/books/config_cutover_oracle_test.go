@@ -110,8 +110,6 @@ var oracleLossy = []struct{ path, why string }{
 	{"enabled_sort_indexes", "HEAD's loaded value is the setting; the flipped boot publishes the indexes the store built, which are the shipped pair (asserted)"},
 	{"auto_update.window_start", "dropped: HEAD's updater reads and ignores it (05-updater); the base keeps the shipped 2 (TestAppConfigBaseValuesSurvive)"},
 	{"auto_update.window_end", "dropped: HEAD's updater reads and ignores it (05-updater); the base keeps the shipped 5 (TestAppConfigBaseValuesSurvive)"},
-	{"ai_backend.embedding_mode", "HEAD stores the empty string for derive-from-the-rest; the flip stores the derived mode; the Effective mode is asserted equal"},
-	{"ai_backend.llm_mode", "HEAD stores the empty string for derive-from-the-rest; the flip stores the derived mode; the Effective mode is asserted equal"},
 	{"oauth_default_role", "HEAD spells the default role viewer; with no provider there is no entry to carry it and legacyoauth.New gives an empty role viewer (asserted equal)"},
 	{"ai_endpoints_routing", "BEHAVIOUR CHANGE (ruling 2026-11-20, 05-ai.md:803): after the flip the one path is the router over ai_endpoints, so the base sets true; an install that never turned routing on moves from the legacy path to the routed one (asserted true on a real boot)"},
 	{"scheduled.asin_backfill.enabled", "an interval-only entry runs iff its interval is above 0 and HEAD ignores enabled; the flipped Config carries the interval (scheduled.* interval is compared)"},
@@ -187,16 +185,57 @@ func pruneEmpty(v any, top bool) any {
 
 func isEmptyJSON(v any) bool { return v == nil || v == "" }
 
+// oracleUnreadCredentials is, per fixture, the metadata-source secret
+// settings M6 leaves unbound and records in quarantine (by secret name). The
+// populated fixture stores google-books' and hardcover's credentials.apiKey
+// beside the top-level google_books_api_key and hardcover_api_token rows,
+// which HEAD read first (internal/metafetch/service_search.go at the base:
+// the source credential was a fallback for an empty top-level key), so
+// HEAD never sent either source credential and the flip does not bind it.
+var oracleUnreadCredentials = map[string][]string{
+	"populated": {
+		"setting:config_blob#metadata_sources.3.secrets.credentials.api_key",
+		"setting:config_blob#metadata_sources.4.secrets.credentials.api_key",
+	},
+}
+
+// unreadCredentialRecord reports whether raw is M6's quarantine record of an
+// unbound metadata-source secret (step books.integrations-cutover, reason
+// m6's reasonUnreadCredential), and the member it names.
+func unreadCredentialRecord(raw string) (string, bool) {
+	raw = strings.TrimPrefix(raw, "j")
+	var rec struct {
+		Key    []byte `json:"key"`
+		Step   string `json:"step"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		return "", false
+	}
+	if rec.Step != "books.integrations-cutover" || !strings.HasPrefix(rec.Reason, "a secret setting of a metadata source that HEAD never read for it") {
+		return "", false
+	}
+	return string(rec.Key), true
+}
+
 func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 	used := map[string]bool{}
+	// flippedGoogleKey is the google-books instance's api_key secret the booted
+	// module read (metadata_sources left Config at the flip and the instance
+	// secrets are core's), read while it ran.
+	var flippedGoogleKey string
 	run := func(name string, after func(t *testing.T, fx *flipFixture, head, flipped config.Config)) {
 		t.Run(name, func(t *testing.T) {
 			golden := loadOracleGolden(t, name)
 			fx := newFlipFixture(t, golden.seedRows(t), "")
 			head := golden.Config
 			var flipped config.Config
-			fx.runFlipped(t, func(*composed) {
+			fx.runFlipped(t, func(c *composed) {
 				flipped = config.Snapshot()
+				flippedGoogleKey = ""
+				if c.mod.secret != nil {
+					flippedGoogleKey = c.mod.secret("integrations.metadata.google-books.api_key")
+				}
 				if m, ok := config.Current().(interface{ Missing() []string }); ok {
 					require.Empty(t, m.Missing(), "HEAD fields no row of the table covers")
 				} else {
@@ -235,10 +274,26 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 			// Nothing the planner staged was refused by core's schema: a refused value
 			// is quarantined, sealed, and the setting it carried is off after the
 			// flip (HEAD's OAuth sign-in was, until the fold wrote complete entries).
-			for k := range rawKVs(t, fx.dbPath) {
-				if strings.HasPrefix(k, "c/storage/quarantine\x00\x01") {
-					t.Errorf("the flip quarantined a value: %q", k)
+			// The one quarantine the flip writes on purpose is M6's record of a
+			// metadata source's secret setting HEAD never read (another of its
+			// secrets overrode it): the secret's NAME, kept so the owner can find
+			// it, never a refused value. Those are collected and judged by the
+			// fixture below.
+			var unread []string
+			for k, v := range rawKVs(t, fx.dbPath) {
+				if !strings.HasPrefix(k, "c/storage/quarantine\x00\x01") {
+					continue
 				}
+				if member, ok := unreadCredentialRecord(v); ok {
+					unread = append(unread, member)
+					continue
+				}
+				t.Errorf("the flip quarantined a value: %q", k)
+			}
+			slices.Sort(unread)
+			want := oracleUnreadCredentials[name]
+			if !slices.Equal(unread, want) {
+				t.Errorf("M6's unread-credential records = %q, want %q", unread, want)
 			}
 			if after != nil {
 				after(t, fx, head, flipped)
@@ -251,15 +306,17 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 		require.Equal(t, "editor", head.OAuthDefaultRole)
 		require.Equal(t, head.OpenAIAPIKey, flipped.OpenAIAPIKey)
 		require.NotEmpty(t, flipped.OpenAIAPIKey, "the fixture's secret reached the flipped Config")
-		for _, c := range []config.Config{head, flipped} {
-			var got string
-			for _, ms := range c.MetadataSources {
-				if ms.ID == "google-books" {
-					got = ms.Credentials["apiKey"]
-				}
-			}
-			require.Equal(t, "nightwing-source-key", got, "a metadata source credential")
+		// metadata_sources left Config at the flip: the credential is the
+		// google-books instance's api_key secret, read through core's config.
+		got := flippedGoogleKey
+		// The credential M6 bound under google-books' declared field: the
+		// operator's google_books_api_key when HEAD had one (HEAD's client read
+		// it before credentials["apiKey"]), else the source's own.
+		want := head.GoogleBooksAPIKey
+		if want == "" {
+			want = "nightwing-source-key"
 		}
+		require.Equal(t, want, got, "a metadata source credential")
 		require.Equal(t, "gotham-gh-client-secret", flipped.OAuthGithubClientSecret)
 	})
 

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -104,7 +105,7 @@ func NewOrganizer(cfg *config.Config) *Organizer {
 	organizer := &Organizer{
 		config: cfg,
 	}
-	if cfg != nil && strings.TrimSpace(cfg.RootDir) != "" {
+	if cfg != nil && strings.TrimSpace(libroot.Dir()) != "" {
 		tempCleanupOnce.Do(func() {
 			if err := organizer.cleanupTempFiles(); err != nil {
 				slog.Warn("failed to clean temporary organizer files", "error", err)
@@ -190,14 +191,14 @@ func (o *Organizer) OrganizeBook(book *database.Book) (string, string, error) {
 		// organize goes on, except where the twin occupies the very target
 		// (below): that would write a _copyN of identical bytes beside it.
 		// This branch rarely fires in production for that reason.
-		bookInRoot := pathutil.IsWithin(book.FilePath, o.config.RootDir)
+		bookInRoot := pathutil.IsWithin(book.FilePath, libroot.Dir())
 		var inRootTwins []string
 		for _, existingBook := range holders {
 			// Not this book; a trashed holder is not a library book to collide
 			// with (its file is not offered to anything); one outside the
 			// library root is not an organized copy.
 			if existingBook.ID == book.ID || database.IsInTrash(existingBook) ||
-				!pathutil.IsWithin(existingBook.FilePath, o.config.RootDir) {
+				!pathutil.IsWithin(existingBook.FilePath, libroot.Dir()) {
 				continue
 			}
 			// Another row over the very file this book names: the same bytes
@@ -340,8 +341,8 @@ func (o *Organizer) GenerateTargetDirPath(book *database.Book) (string, error) {
 		return "", fmt.Errorf("folder pattern: %w", err)
 	}
 	folderPath = sanitizePath(folderPath)
-	result := filepath.Join(o.config.RootDir, folderPath)
-	if err := ensureUnderRoot(result, o.config.RootDir); err != nil {
+	result := filepath.Join(libroot.Dir(), folderPath)
+	if err := ensureUnderRoot(result, libroot.Dir()); err != nil {
 		return "", err
 	}
 	return result, nil
@@ -385,9 +386,9 @@ func (o *Organizer) generateTargetPath(book *database.Book) (string, error) {
 	}
 
 	// Combine with root directory
-	fullPath := filepath.Join(o.config.RootDir, folderPath, fileName)
+	fullPath := filepath.Join(libroot.Dir(), folderPath, fileName)
 
-	if err := ensureUnderRoot(fullPath, o.config.RootDir); err != nil {
+	if err := ensureUnderRoot(fullPath, libroot.Dir()); err != nil {
 		return "", err
 	}
 
@@ -809,12 +810,12 @@ func randomTempNonce() string {
 }
 
 func (o *Organizer) cleanupTempFiles() error {
-	if o == nil || o.config == nil || strings.TrimSpace(o.config.RootDir) == "" {
+	if o == nil || o.config == nil || strings.TrimSpace(libroot.Dir()) == "" {
 		return nil
 	}
 
 	app := appdirs.FromConfig(o.config)
-	return filepath.Walk(o.config.RootDir, func(path string, info os.FileInfo, err error) error {
+	return filepath.Walk(libroot.Dir(), func(path string, info os.FileInfo, err error) error {
 		if err != nil || info == nil {
 			return nil
 		}
@@ -823,7 +824,7 @@ func (o *Organizer) cleanupTempFiles() error {
 			// and dump files. Walking them to look for temp files is pure I/O
 			// for a result that cannot be there. Excluded by configured path,
 			// not by a leading dot in the name.
-			if pathutil.ShouldSkipDir(o.config.RootDir, path, app) {
+			if pathutil.ShouldSkipDir(libroot.Dir(), path, app) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -861,7 +862,7 @@ func (o *Organizer) symlinkFile(src, dst string) error {
 // returned map (see service.Landing), never from this plan. Files already at
 // their target map to themselves.
 func (o *Organizer) PlanFilePaths(book *database.Book, files []database.BookFile) (map[string]string, error) {
-	planned, err := planTargetPaths(o.config.RootDir, o.config.FolderNamingPattern,
+	planned, err := planTargetPaths(libroot.Dir(), o.config.FolderNamingPattern,
 		o.config.FileNamingPattern, files, o.pathVars(book, 0, 0, ""), o.buildOpts())
 	if err != nil {
 		return nil, err
@@ -955,9 +956,9 @@ func (o *Organizer) organizeBookDirectory(book *database.Book, files []database.
 		return nil, fmt.Errorf("folder pattern: %w", err)
 	}
 	folderPath = sanitizePath(folderPath)
-	targetDir := filepath.Join(o.config.RootDir, folderPath)
+	targetDir := filepath.Join(libroot.Dir(), folderPath)
 
-	planned, err := planTargetPaths(o.config.RootDir, o.config.FolderNamingPattern,
+	planned, err := planTargetPaths(libroot.Dir(), o.config.FolderNamingPattern,
 		o.config.FileNamingPattern, files, o.pathVars(book, 0, 0, ""), o.buildOpts())
 	if err != nil {
 		return nil, err

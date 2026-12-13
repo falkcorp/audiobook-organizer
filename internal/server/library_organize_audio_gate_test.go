@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -123,7 +125,7 @@ func TestLibraryOrganizeHoldsBackSettledAudioFaultsUnlessAPersonPickedTheBook(t 
 	oldCfg := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(oldCfg) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.OrganizationStrategy = "copy"
 	})
 	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}

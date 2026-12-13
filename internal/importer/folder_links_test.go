@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 )
@@ -53,7 +53,7 @@ func TestImportFolder_ALinkedFolderOutOfTheAllowListIsRefused(t *testing.T) {
 	e.tags(map[string]metadata.Metadata{})
 
 	_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: alias})
-	if !errors.Is(err, fileops.ErrPathNotAllowed) {
+	if !errors.Is(err, roots.ErrPathNotAllowed) {
 		t.Fatalf("want ErrPathNotAllowed, got %v", err)
 	}
 	if e.bookCount() != 0 {
@@ -90,7 +90,7 @@ func TestImportFolder_ALinkedFolderOutOfTheAllowListInsideTheFolderIsRefused(t *
 	link(t, outside, filepath.Join(dir, "Bonus"))
 	e.tags(map[string]metadata.Metadata{})
 
-	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); !errors.Is(err, fileops.ErrPathNotAllowed) {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); !errors.Is(err, roots.ErrPathNotAllowed) {
 		t.Fatalf("want ErrPathNotAllowed, got %v", err)
 	}
 	if e.bookCount() != 0 {

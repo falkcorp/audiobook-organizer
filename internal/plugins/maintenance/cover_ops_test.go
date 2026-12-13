@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/covertext"
 )
@@ -103,12 +103,12 @@ type fakeCoverReader struct {
 }
 
 func (f *fakeCoverReader) Capacity() int { return f.capacity }
-func (f *fakeCoverReader) ReadCoverText(_ context.Context, img []byte, mime string) (*ai.CoverTextResult, error) {
+func (f *fakeCoverReader) ReadCoverText(_ context.Context, img []byte, mime string) (*aitypes.CoverTextResult, error) {
 	f.calls.Add(1)
 	f.mu.Lock()
 	f.seen[mime]++
 	f.mu.Unlock()
-	return &ai.CoverTextResult{Text: &covertext.Text{Title: "Read"}, Raw: `{"title":"Read"}`, Model: "vision-model", EndpointID: "pool-a"}, nil
+	return &aitypes.CoverTextResult{Text: &covertext.Text{Title: "Read"}, Raw: `{"title":"Read"}`, Model: "vision-model", EndpointID: "pool-a"}, nil
 }
 
 func TestCoverTextReadPreviewThenResumable(t *testing.T) {
