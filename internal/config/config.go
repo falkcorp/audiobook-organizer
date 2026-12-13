@@ -454,8 +454,8 @@ type MetadataScoringConfig struct {
 	// sourceFanoutLimit()). This is a third, distinct axis from the two above:
 	// BulkFetchWorkers is how many BOOKS are in flight, this is how many
 	// PROVIDERS are in flight per book, and the two multiply. Keep it small —
-	// each provider has its own token bucket in internal/metadata/providerhttp,
-	// so exceeding the source count buys nothing and only deepens the queue.
+	// each provider instance has its own token bucket at core's gate
+	// (core/integrations/providerhttp), so exceeding the source count buys nothing and only deepens the queue.
 	// Default 4; 0 or negative falls back to the compiled-in default.
 	SourceFanoutWorkers int `json:"source_fanout_workers" mapstructure:"source_fanout_workers"`
 }
@@ -1302,7 +1302,9 @@ type Config struct {
 	// writers leave are inert keys.
 	IdentificationAdvanceEnabled bool `json:"identification_advance_enabled"`
 	// GoogleBooksDailyLimit is the ONE Google Books daily lookup counter's
-	// total (quota day: midnight Pacific; internal/metadata/dailyquota),
+	// total (quota day: midnight Pacific). Since the F7-09 integrations flip
+	// this field is not read: the google-books instance's Limits.Daily at
+	// core's gate (core/integrations/providerhttp) is the counter's total.
 	// shared by every Google Books caller: the candidate fetch's fallback, the
 	// interactive search dialog, the bulk fetch and any other. An interactive
 	// lookup (a person waiting) may use the count up to this. Owner decision
