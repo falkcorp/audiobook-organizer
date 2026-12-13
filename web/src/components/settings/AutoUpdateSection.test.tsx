@@ -10,13 +10,21 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AutoUpdateSection } from './AutoUpdateSection';
-import { UpdaterRequestError, type UpdaterClient, type UpdaterStatus } from '../../services/coreUpdater';
+import {
+  UpdaterRequestError,
+  type UpdaterClient,
+  type UpdaterStatus,
+} from '../../services/coreUpdater';
 
 vi.mock('../../contexts/AuthContext', () => ({
   useOptionalAuth: () => ({ initialized: true, authEnabled: true }),
 }));
 
-const settings = { autoUpdateEnabled: false, autoUpdateChannel: 'stable', autoUpdateCheckMinutes: 60 };
+const settings = {
+  autoUpdateEnabled: false,
+  autoUpdateChannel: 'stable',
+  autoUpdateCheckMinutes: 60,
+};
 
 const status = (over: Partial<UpdaterStatus> = {}): UpdaterStatus => ({
   mode: 'check',
@@ -38,11 +46,20 @@ function client(over: Partial<UpdaterClient> = {}): UpdaterClient {
 }
 
 const refusal = (status: number, code: string, detail: string) =>
-  new UpdaterRequestError({ operation: 'apply', status, code, detail, requestId: 'r1', retryAfterMs: null });
+  new UpdaterRequestError({
+    operation: 'apply',
+    status,
+    code,
+    detail,
+    requestId: 'r1',
+    retryAfterMs: null,
+  });
 
 describe('AutoUpdateSection', () => {
   it('shows the running version from GET /api/core/v1/updater', async () => {
-    render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} client={client()} pollMs={0} />);
+    render(
+      <AutoUpdateSection settings={settings} setSettings={vi.fn()} client={client()} pollMs={0} />
+    );
     expect(await screen.findByText('v1.0.0')).toBeInTheDocument();
   });
 
@@ -51,7 +68,9 @@ describe('AutoUpdateSection', () => {
       .fn()
       .mockResolvedValueOnce(status())
       .mockResolvedValueOnce(status())
-      .mockResolvedValue(status({ latest: 'v1.1.0', available: true, last_checked: '2026-12-13T01:00:00Z' }));
+      .mockResolvedValue(
+        status({ latest: 'v1.1.0', available: true, last_checked: '2026-12-13T01:00:00Z' })
+      );
     const c = client({ status: statusFn });
     const user = userEvent.setup();
     render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} client={c} pollMs={0} />);
@@ -62,8 +81,31 @@ describe('AutoUpdateSection', () => {
     expect(screen.getByRole('button', { name: /update now/i })).toBeEnabled();
   });
 
+  it('stops polling a check when the panel unmounts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const statusFn = vi.fn().mockResolvedValue(status());
+      const c = client({ status: statusFn });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const { unmount } = render(
+        <AutoUpdateSection settings={settings} setSettings={vi.fn()} client={c} pollMs={60_000} />
+      );
+      await screen.findByText('v1.0.0');
+      await user.click(screen.getByRole('button', { name: /check now/i }));
+      await waitFor(() => expect(c.check).toHaveBeenCalledTimes(1));
+      const reads = statusFn.mock.calls.length;
+      unmount();
+      await vi.advanceTimersByTimeAsync(60_000 * 30);
+      expect(statusFn).toHaveBeenCalledTimes(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('applies the release the last check offered and says the server restarts', async () => {
-    const c = client({ status: vi.fn().mockResolvedValue(status({ latest: 'v1.1.0', available: true })) });
+    const c = client({
+      status: vi.fn().mockResolvedValue(status({ latest: 'v1.1.0', available: true })),
+    });
     const user = userEvent.setup();
     render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} client={c} pollMs={0} />);
     await user.click(await screen.findByRole('button', { name: /update now/i }));
@@ -77,7 +119,15 @@ describe('AutoUpdateSection', () => {
   it('a 409 binary_not_writable shows that the deploy tooling installs updates, not a raw error', async () => {
     const c = client({
       status: vi.fn().mockResolvedValue(status({ latest: 'v1.1.0', available: true })),
-      apply: vi.fn().mockRejectedValue(refusal(409, 'binary_not_writable', 'this process cannot write the directory its binary is in')),
+      apply: vi
+        .fn()
+        .mockRejectedValue(
+          refusal(
+            409,
+            'binary_not_writable',
+            'this process cannot write the directory its binary is in'
+          )
+        ),
     });
     const user = userEvent.setup();
     render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} client={c} pollMs={0} />);
@@ -90,7 +140,11 @@ describe('AutoUpdateSection', () => {
 
   it('a status that already says binary_not_writable offers no apply', async () => {
     const c = client({
-      status: vi.fn().mockResolvedValue(status({ latest: 'v1.1.0', available: true, disabled_reason: 'binary_not_writable' })),
+      status: vi
+        .fn()
+        .mockResolvedValue(
+          status({ latest: 'v1.1.0', available: true, disabled_reason: 'binary_not_writable' })
+        ),
     });
     render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} client={c} pollMs={0} />);
     expect(await screen.findByText(/cannot replace its own binary/)).toBeInTheDocument();
@@ -98,7 +152,9 @@ describe('AutoUpdateSection', () => {
   });
 
   it('an updater that is off says so and offers neither check nor apply', async () => {
-    const c = client({ status: vi.fn().mockResolvedValue(status({ mode: 'off', disabled_reason: 'off' })) });
+    const c = client({
+      status: vi.fn().mockResolvedValue(status({ mode: 'off', disabled_reason: 'off' })),
+    });
     render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} client={c} pollMs={0} />);
     expect(await screen.findByText(/The updater is off/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /check now/i })).toBeDisabled();
@@ -108,12 +164,18 @@ describe('AutoUpdateSection', () => {
   it('another refusal shows the server detail', async () => {
     const c = client({
       status: vi.fn().mockResolvedValue(status({ latest: 'v1.1.0', available: true })),
-      apply: vi.fn().mockRejectedValue(refusal(409, 'not_newer', 'that release is not newer than the running version')),
+      apply: vi
+        .fn()
+        .mockRejectedValue(
+          refusal(409, 'not_newer', 'that release is not newer than the running version')
+        ),
     });
     const user = userEvent.setup();
     render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} client={c} pollMs={0} />);
     await user.click(await screen.findByRole('button', { name: /update now/i }));
     await user.click(await screen.findByRole('button', { name: /update and restart/i }));
-    expect(await screen.findByText('that release is not newer than the running version')).toBeInTheDocument();
+    expect(
+      await screen.findByText('that release is not newer than the running version')
+    ).toBeInTheDocument();
   });
 });
