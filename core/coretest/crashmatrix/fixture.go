@@ -148,21 +148,30 @@ func killAtOnce(tb testing.TB, f Fixture, build func(testing.TB, *Injector) erro
 	if err != nil {
 		tb.Fatal(err)
 	}
-	rec := bootseamtest.New(mem, bootseamtest.Options{Clones: true, Stores: []string{f.dbPath()}})
+	// Clone only the nth kill point labelled label. Cloning before every kill
+	// point kept one whole in-memory store per kill point for the rest of the
+	// boot: a flip boot that runs every data migration reaches thousands, and
+	// the mid-M3 matrix ran a fixture runner out of memory that way.
+	seen := 0 // guarded by the recorder's lock: CloneIf runs under it
+	rec := bootseamtest.New(mem, bootseamtest.Options{
+		Stores: []string{f.dbPath()},
+		CloneIf: func(ev bootseamtest.Event) bool {
+			if ev.Label != label {
+				return false
+			}
+			seen++
+			return seen == nth+1
+		},
+	})
 	inj := newInjector(f, rec, nil, nil)
 	berr := build(tb, inj)
 	ferr := inj.finish(context.Background())
-	n := 0
 	for _, c := range rec.Clones() {
-		if c.Event.Label != label {
-			continue
+		if c.Event.Label == label {
+			return c.FS, nth, nil
 		}
-		if n == nth {
-			return c.FS, n, nil
-		}
-		n++
 	}
-	return nil, n, errors.Join(berr, ferr)
+	return nil, seen, errors.Join(berr, ferr)
 }
 
 // syncTree syncs every file and directory under root, root included.
