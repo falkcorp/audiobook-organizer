@@ -250,6 +250,17 @@ type AIHandler struct {
 	// testAI checks that the configured AI endpoints answer (POST
 	// /ai/test-connection). Nil when the server has no AI integrations.
 	testAI func(ctx context.Context) error
+	// scanReady refuses a new AI scan no endpoint can run (WithScanReadiness).
+	// Nil checks nothing.
+	scanReady func() error
+}
+
+// WithScanReadiness makes StartScan answer 503 while ready returns an error:
+// no AI endpoint serves the capabilities a scan's phases call, so the scan
+// could only fail after it was accepted.
+func (h *AIHandler) WithScanReadiness(ready func() error) *AIHandler {
+	h.scanReady = ready
+	return h
 }
 
 // NewAIHandler constructs an AIHandler. enrichBook wraps the server-private
@@ -542,6 +553,12 @@ func (h *AIHandler) StartScan(c *gin.Context) {
 	if h.pipeline == nil {
 		httputil.RespondWithInternalError(c, "AI scan pipeline not configured")
 		return
+	}
+	if h.scanReady != nil {
+		if err := h.scanReady(); err != nil {
+			httputil.RespondWithServiceUnavailable(c, "no AI endpoint can run an AI scan: "+err.Error())
+			return
+		}
 	}
 	if h.registry == nil {
 		httputil.RespondWithInternalError(c, "operations registry not configured")
