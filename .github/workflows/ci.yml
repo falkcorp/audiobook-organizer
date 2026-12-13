@@ -49,7 +49,7 @@
 #   race-short       short shards 1/4-4/4 (main; race runs)         none; the four shards differ only in which
 #                                                                   packages are under test (cover-instrumented)
 #   race-short-core  short shard core/4 (main; race runs)           none
-#   race-fixture     fixture shards 1/6-6/6 (main)                  none; shards differ only in packages under test
+#   race-fixture     fixture shards 1/7-7/7 (main)                  none; shards differ only in packages under test
 #   core-ci          core-ci.yml core-ci (main; race runs)          nightly.yml core-nightly (cover); core-ci in
 #                                                                   the merge queue (race). The saver also runs
 #                                                                   plain go build and go vet, -tags pprof vet
@@ -1943,11 +1943,21 @@ jobs:
       # available memory every 30 s so the next death, or the headroom at
       # this budget, shows in the log. Serial slices cost wall time, which is
       # why the job limit is 45 m rather than 35 m.
+      #
+      # FIXTURE_SLICES: 2 (2026-12-13) keeps the three-binary cap but gives
+      # two of the three to slices and runs the whole packages at -p 1. The
+      # slices are each shard's long pole: on 04bf6f400e (run 49129463651)
+      # shard 5/6 ran cutover#5, books#2 and undo#1 back to back, 418 + 925 +
+      # 411 s, in a 33.5-minute job. The sampler's lowest MemAvailable over
+      # all six shards of that run was 6.3 GB of 16 GB, and the crash-matrix
+      # clone fix (04bf6f400e) took the heaviest MidM3 test from 7+ GB to
+      # 1.1 GB, so two slices fit where they died on 2026-11-29.
       - name: Run fixture tests without -short (shard ${{ matrix.shard }})
         timeout-minutes: ${{ github.event_name == 'merge_group' && 45 || 42 }}
         env:
           FIXTURE_TIMES_FILE: ${{ runner.temp }}/fixture-times-${{ strategy.job-index }}.json
           FIXTURE_JOBS: '3'
+          FIXTURE_SLICES: '2'
         run: |
           ( while sleep 30; do
               echo "fixture-mem: $(awk '/^MemAvailable:/{a=$2} /^MemTotal:/{t=$2} /^SwapFree:/{sf=$2} /^SwapTotal:/{st=$2} END{printf "avail=%dM total=%dM swap_used=%dM", a/1024, t/1024, (st-sf)/1024}' /proc/meminfo) load=$(cut -d' ' -f1 /proc/loadavg)"

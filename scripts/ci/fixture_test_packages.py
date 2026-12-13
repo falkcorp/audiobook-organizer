@@ -157,8 +157,11 @@ _NUMBERED_PIECE_RE = re.compile(r"_Part([1-9][0-9]*)$")
 # GitHub runner, and from 4 to 6 when three GitHub pipelines measured
 # internal/books at up to 3,251 s: that is six parts of _SPLIT_TARGET, and six
 # parts need six shards so no two parts share one. At four shards the heaviest
-# ran 32-34 min of its 35-min job cap.
-SHARDS = 6
+# ran 32-34 min of its 35-min job cap. 6 to 7 (2026-12-13): GitHub run
+# 49129463651 measured internal/books at 4,149 s once the ABOFlip matrix was
+# cut into six pieces (seven parts), and books/cutover at 1,690 s (it was a
+# 3,000 s estimate).
+SHARDS = 7
 
 # Helpers that must be detected. vptest.New is the fixture the merge, undo and
 # redirect state-machine tests are built on; if the detector stops seeing it
@@ -414,12 +417,32 @@ def job_budget() -> int:
     return max(1, os.cpu_count() or 1)
 
 
-def plan_concurrency(n_slices: int, budget: int) -> tuple[int, int]:
+def slice_budget() -> int | None:
+    """How many slices may run at once: FIXTURE_SLICES, else None (half the
+    job budget, see plan_concurrency)."""
+    raw = os.environ.get("FIXTURE_SLICES")
+    if not raw:
+        return None
+    if not raw.isdigit() or int(raw) < 1:
+        raise SystemExit(f"fixture_test_packages: FIXTURE_SLICES={raw!r}; want a positive integer")
+    return int(raw)
+
+
+def plan_concurrency(n_slices: int, budget: int, slices: int | None = None) -> tuple[int, int]:
     """(slices running at once, -p for the whole-packages run). The two add up
     to the budget whenever there are slices, so the test binaries alive at once
     stay at or under it: a slice is one binary, and `go test -p N` runs at most
-    N."""
-    pool = min(n_slices, max(1, budget // 2))
+    N.
+
+    By default the slices get half the budget. `slices` (FIXTURE_SLICES when
+    not given) asks for that many instead, still leaving the whole-packages run
+    at least one: a shard's slices are its long pole, since they are the
+    heaviest packages, so giving them the lanes shortens the shard while the
+    number of binaries alive at once stays the same."""
+    if slices is None:
+        slices = slice_budget()
+    want = budget // 2 if slices is None else min(slices, budget - 1)
+    pool = min(n_slices, max(1, want))
     return pool, max(1, budget - pool)
 
 
