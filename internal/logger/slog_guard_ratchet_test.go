@@ -8,8 +8,8 @@ package logger
 // one-way: the test no longer fails when a count improves, so lowering a
 // ceiling by hand in the PR that lowers the count is the rule.
 const (
-	slogRatchetFileCeiling = 254
-	slogRatchetCallCeiling = 1405
+	slogRatchetFileCeiling = 249
+	slogRatchetCallCeiling = 1383
 )
 
 // slogRatchet is every non-test file under internal/ and cmd/ that called
@@ -125,13 +125,10 @@ var slogRatchet = map[string]int{
 	"internal/merge/sync_follow.go":                              10,
 	"internal/metadata/audible.go":                               2,
 	"internal/metadata/audnexus.go":                              1,
-	"internal/metadata/circuitbreaker.go":                        3,
 	"internal/metadata/cover.go":                                 1,
 	"internal/metadata/enhanced.go":                              5,
 	"internal/metadata/hardcover.go":                             1,
 	"internal/metadata/openlibrary.go":                           2,
-	"internal/metadata/throttle.go":                              1,
-	"internal/metadata/throttle_registry.go":                     10,
 	"internal/metafetch/apply_fields.go":                         1,
 	"internal/metafetch/cache.go":                                2,
 	"internal/metafetch/file_pipeline.go":                        1,
@@ -162,8 +159,6 @@ var slogRatchet = map[string]int{
 	"internal/organizer/pipeline.go":                             8,
 	"internal/organizer/saferename.go":                           4,
 	"internal/playlist/playlist.go":                              1,
-	"internal/plugin/events.go":                                  2,
-	"internal/plugin/registry.go":                                6,
 	"internal/plugins/acoustid/backfill.go":                      6,
 	"internal/plugins/acoustid/register.go":                      1,
 	"internal/plugins/dedup/emb_reencode.go":                     1,

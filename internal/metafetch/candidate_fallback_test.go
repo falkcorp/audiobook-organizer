@@ -12,8 +12,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
-// The DailyBudget tests moved with the type to internal/metadata/dailyquota.
-
 // S5: a search restricted to the fallback provider (OnlySources: Open
 // Library) never looks the book's ASIN up on Audible/Audnexus -- those
 // requests are not the fallback's to spend, and an Audnexus answer must

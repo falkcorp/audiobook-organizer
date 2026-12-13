@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"sort"
 
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/integrations/notify"
@@ -30,19 +31,17 @@ import (
 type CorePublisher struct {
 	events func() events.Scope
 	notify func() notify.Publisher
-	log    *slog.Logger
+	log    *logger.StandardLogger
 }
 
 var _ Publisher = (*CorePublisher)(nil)
 
 // NewCorePublisher is a CorePublisher over books' events scope and notify
 // publisher. Either func may be nil, or return the zero Scope or a nil
-// Publisher: that half then publishes nothing. log nil is slog.Default().
+// Publisher: that half then publishes nothing. log nil is the logger
+// package's default, through its log-injection barrier like every other log.
 func NewCorePublisher(ev func() events.Scope, n func() notify.Publisher, log *slog.Logger) *CorePublisher {
-	if log == nil {
-		log = slog.Default()
-	}
-	return &CorePublisher{events: ev, notify: n, log: log}
+	return &CorePublisher{events: ev, notify: n, log: logger.FromSlog(log)}
 }
 
 // BookImported implements Publisher.
@@ -99,7 +98,7 @@ func publish[T any](p *CorePublisher, ctx context.Context, t events.Topic[T], ti
 	}
 	fields, err := Fields(payload)
 	if err != nil {
-		p.log.Warn("books: notification fields", "topic", t.Name(), "err", err)
+		p.log.Warn("books: notification fields for %s: %v", t.Name(), err)
 		return
 	}
 	note := notify.Notification{Topic: t.Name(), Title: title, Fields: fields}
@@ -107,7 +106,7 @@ func publish[T any](p *CorePublisher, ctx context.Context, t events.Topic[T], ti
 		note.Entity = &entity.Ref{Module: Module, Kind: "books", ID: bookID}
 	}
 	if err := n.Publish(ctx, nil, note); err != nil {
-		p.log.Warn("books: notify publish", "topic", t.Name(), "book_id", bookID, "err", err)
+		p.log.Warn("books: notify publish of %s for book %s: %v", t.Name(), logger.SanitizeLogValue(bookID), err)
 	}
 }
 
