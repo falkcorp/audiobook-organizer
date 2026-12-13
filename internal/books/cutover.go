@@ -341,9 +341,10 @@ func integrationsCutoverConfig(imp module.Importers) m6.Config {
 			}
 			return imp.Legacy(cutover.BooksOwner)
 		},
-		Effective:       (&operatorOverlay{values: imp.PassthroughValues}).effective,
-		EnableAIParsing: enableAIParsingAt(imp.Lookup),
-		Logger:          logger.FromContext(context.Background()).With("subsystem", "books-cutover"),
+		Effective:         (&operatorOverlay{values: imp.PassthroughValues}).effective,
+		EnableAIParsing:   enableAIParsingAt(imp.Lookup),
+		GoogleBooksLimits: googleBooksLimitsAt(imp.Lookup),
+		Logger:            logger.FromContext(context.Background()).With("subsystem", "books-cutover"),
 	}
 }
 
@@ -382,6 +383,50 @@ func (o *operatorOverlay) effective(ctx context.Context, ref integrations.Ref) (
 // enableAIParsingAt is m6.Config.EnableAIParsing over Importers.Lookup: the
 // effective modules.books.ai.enable_ai_parsing (M2 moved HEAD's value there),
 // with HEAD's default, true, when the key is not registered.
+// HEAD's Google Books daily-quota settings, where M2 put them.
+const (
+	keyGoogleBooksDailyLimit      coreconfig.Path = "modules.books.metadata.google_books_daily_limit"
+	keyGoogleBooksBackgroundLimit coreconfig.Path = "modules.books.metadata.google_books_background_daily_limit"
+	keyGoogleBooksFallbackLimit   coreconfig.Path = "modules.books.metadata.google_books_fallback_daily_limit"
+)
+
+// googleBooksLimitsAt is m6.Config.GoogleBooksLimits over Importers.Lookup:
+// the effective value of each setting (the operator's layer over the stored
+// one), zero when neither sets it, as HEAD read an unset one (F7-09 R32).
+func googleBooksLimitsAt(lookup func(coreconfig.Path) (coreconfig.KeyState, bool, error)) func(context.Context) (m6.GoogleBooksLimits, error) {
+	return func(context.Context) (m6.GoogleBooksLimits, error) {
+		if lookup == nil {
+			return m6.GoogleBooksLimits{}, module.ErrImporterNotBound
+		}
+		read := func(p coreconfig.Path) (int, error) {
+			ks, ok, err := lookup(p)
+			if err != nil {
+				return 0, fmt.Errorf("books: %s for M6: %w", p, err)
+			}
+			if !ok || len(ks.Effective) == 0 {
+				return 0, nil
+			}
+			var n int
+			if err := json.Unmarshal(ks.Effective, &n); err != nil {
+				return 0, fmt.Errorf("books: %s for M6 is not an integer: %w", p, err)
+			}
+			return n, nil
+		}
+		var l m6.GoogleBooksLimits
+		var err error
+		if l.Daily, err = read(keyGoogleBooksDailyLimit); err != nil {
+			return m6.GoogleBooksLimits{}, err
+		}
+		if l.Background, err = read(keyGoogleBooksBackgroundLimit); err != nil {
+			return m6.GoogleBooksLimits{}, err
+		}
+		if l.Fallback, err = read(keyGoogleBooksFallbackLimit); err != nil {
+			return m6.GoogleBooksLimits{}, err
+		}
+		return l, nil
+	}
+}
+
 func enableAIParsingAt(lookup func(coreconfig.Path) (coreconfig.KeyState, bool, error)) func(context.Context) (bool, error) {
 	return func(context.Context) (bool, error) {
 		if lookup == nil {
