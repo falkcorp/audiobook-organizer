@@ -15,23 +15,6 @@ import (
 // against.
 var dateTestNow = time.Date(2026, time.October, 18, 12, 0, 0, 0, time.UTC)
 
-func dayAgo(n int) *time.Time {
-	t := dateTestNow.AddDate(0, 0, -n)
-	return &t
-}
-
-func sameStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func TestTranslate_DateTermErrorsAreReported(t *testing.T) {
 	for q, want := range map[string]string{
 		"date_added:>30d":     "-30d",

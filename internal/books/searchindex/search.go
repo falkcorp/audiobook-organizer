@@ -77,7 +77,7 @@ func (s *Searcher) IDs(ctx context.Context, q query.Query, from, size int) ([]st
 		return nil, 0, ErrNoIndex
 	}
 	scope, rest := splitScope(q)
-	if scope == nil || len(scope) <= maxScopeTerms {
+	if len(scope) <= maxScopeTerms {
 		iq, err := s.compile(rest)
 		if err != nil {
 			return nil, 0, err
@@ -155,7 +155,7 @@ func (s *Searcher) AllIDs(ctx context.Context, q query.Query) ([]string, error) 
 		return nil, ErrNoIndex
 	}
 	scope, rest := splitScope(q)
-	if scope != nil && len(scope) > maxScopeTerms {
+	if len(scope) > maxScopeTerms {
 		ids, _, err := s.IDs(ctx, q, 0, 0)
 		if err != nil {
 			return nil, err
