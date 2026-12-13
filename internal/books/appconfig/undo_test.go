@@ -4,6 +4,7 @@
 package appconfig
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -36,6 +37,17 @@ func secretName(t *testing.T, head string) secrets.Name {
 		t.Fatalf("no row for %s", head)
 	}
 	return secrets.Name(row.Targets[0].Path)
+}
+
+// write runs the rig's update through the Engine's write without the API's
+// checks. Since the integrations flip (R12) PUT /config refuses the instance
+// credentials this rig puts (openai, hardcover, google books), so the API path
+// can no longer reach three ordered secret writes; the commit-and-undo
+// sequence under test is the same one for both callers.
+func (r *undoRig) write(ctx context.Context) (config.UpdateResult, error) {
+	r.e.writeMu.Lock()
+	defer r.e.writeMu.Unlock()
+	return r.e.write(ctx, adminActor, r.update, false)
 }
 
 func newUndoRig(t *testing.T) *undoRig {
@@ -143,7 +155,7 @@ func TestUpdate_AFailureAtEveryStepLeavesEveryStoreAsItWas(t *testing.T) {
 			before := r.state()
 			c.inject(r)
 			gen := r.e.Snapshot()
-			_, err := r.e.Update(t.Context(), adminActor, r.update)
+			_, err := r.write(t.Context())
 			if err == nil {
 				t.Fatal("expected the injected failure")
 			}
@@ -170,7 +182,7 @@ func TestUpdate_UndoesNewestFirstAsTheSameActor(t *testing.T) {
 	r.f.delFail[r.goog] = true
 	r.f.trace = nil
 	r.f.actors = nil
-	if _, err := r.e.Update(t.Context(), adminActor, r.update); err == nil {
+	if _, err := r.write(t.Context()); err == nil {
 		t.Fatal("expected the clear of google_books_api_key to fail")
 	}
 	// Forward: the core Apply, then the secret puts; the clear fails. The undo
@@ -205,7 +217,7 @@ func TestUpdate_AnUndoThatFailsDoesNotStopTheOthers(t *testing.T) {
 	r := newUndoRig(t)
 	r.f.delFail[r.goog] = true      // the forward failure
 	r.f.delFail[r.hardcover] = true // the forward step on hardcover is a put; only its undo is a delete
-	_, err := r.e.Update(t.Context(), adminActor, r.update)
+	_, err := r.write(t.Context())
 	if !errors.Is(err, ErrRollbackIncomplete) || !strings.Contains(err.Error(), "hardcover_api_token") {
 		t.Fatalf("the failed undo must be named: %v", err)
 	}
@@ -223,7 +235,7 @@ func TestUpdate_ARegisteredSecretThatCannotBeReadIsReported(t *testing.T) {
 	r := newUndoRig(t)
 	r.f.unreadble[r.pwd] = true
 	r.f.delFail[r.goog] = true
-	_, err := r.e.Update(t.Context(), adminActor, r.update)
+	_, err := r.write(t.Context())
 	if !errors.Is(err, ErrRollbackIncomplete) || !strings.Contains(err.Error(), string(r.pwd)) {
 		t.Fatalf("an unrestorable registered secret must be reported: %v", err)
 	}
@@ -234,7 +246,7 @@ func TestUpdate_ARegisteredSecretThatCannotBeReadIsReported(t *testing.T) {
 func TestUpdate_ACompletedUpdateWritesEveryStoreOnce(t *testing.T) {
 	r := newUndoRig(t)
 	applies := len(r.f.applied)
-	if _, err := r.e.Update(t.Context(), adminActor, r.update); err != nil {
+	if _, err := r.write(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if len(r.f.applied) != applies+1 {
@@ -253,7 +265,7 @@ func TestUpdate_ACompensationThatFailsIsReportedAndTheRestStillRun(t *testing.T)
 	r := newUndoRig(t)
 	r.f.putFail[r.openai] = true
 	r.f.failApply = 3 // 1 setup, 2 the update's, 3 its undo
-	_, err := r.e.Update(t.Context(), adminActor, r.update)
+	_, err := r.write(t.Context())
 	if !errors.Is(err, ErrRollbackIncomplete) {
 		t.Fatalf("a failed undo must say so: %v", err)
 	}
@@ -277,7 +289,7 @@ func TestUpdate_ASecretThatCannotBeReadCannotBeRestored(t *testing.T) {
 	r := newUndoRig(t)
 	r.f.unreadble[r.openai] = true
 	r.f.delFail[r.goog] = true
-	_, err := r.e.Update(t.Context(), adminActor, r.update)
+	_, err := r.write(t.Context())
 	if !errors.Is(err, ErrRollbackIncomplete) || !strings.Contains(err.Error(), "openai_api_key") {
 		t.Fatalf("an unrestorable secret must be reported: %v", err)
 	}

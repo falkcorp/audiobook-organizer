@@ -6,6 +6,7 @@ package appconfig
 import (
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"strings"
 	"testing"
 
@@ -128,13 +129,13 @@ func TestRemovedKeys_RefusedWithTheirReason(t *testing.T) {
 
 func TestMaskShapedSecretsRefusedForHEADsFieldsOnly(t *testing.T) {
 	e, _ := problemRig(t)
-	for _, key := range []string{"openai_api_key", "hardcover_api_token", "basic_auth_password"} {
+	for _, key := range []string{"acoustid_api_key", "oauth_github_client_secret", "basic_auth_password"} {
 		_, err := e.Update(t.Context(), adminActor, set(key, `"sk-****wxyz"`))
 		if !errors.Is(err, coreconfig.ErrInvalid) || !contains(err, "masked") {
 			t.Fatalf("%s: want a masked-value refusal, got %v", key, err)
 		}
 	}
-	if _, err := e.Update(t.Context(), adminActor, set("openai_api_key", `"sk-real-secret"`)); err != nil {
+	if _, err := e.Update(t.Context(), adminActor, set("acoustid_api_key", `"sk-real-secret"`)); err != nil {
 		t.Fatalf("a real secret was refused: %v", err)
 	}
 	if !maskShaped("****") || maskShaped("***") {
@@ -154,14 +155,46 @@ func TestAPIKeyIsRefusedWhereASessionIsNot(t *testing.T) {
 	apiKey := config.Actor{Subject: "key:bootstrap", Interactive: false, Can: func(p string) bool { return p != config.FirstRunPerm }}
 	e, f := problemRig(t)
 	gen := f.Generation()
-	_, err := e.Update(t.Context(), apiKey, set("openai_api_key", `"sk-real-secret"`))
+	_, err := e.Update(t.Context(), apiKey, set("basic_auth_password", `"sk-real-secret"`))
 	if !errors.Is(err, coreconfig.ErrForbidden) {
 		t.Fatalf("an API key must be refused, got %v", err)
 	}
 	if f.Generation() != gen {
 		t.Fatal("a refused write moved the generation")
 	}
-	if _, err := e.Update(t.Context(), adminActor, set("openai_api_key", `"sk-real-secret"`)); err != nil {
+	if _, err := e.Update(t.Context(), adminActor, set("basic_auth_password", `"sk-real-secret"`)); err != nil {
 		t.Fatalf("a session was refused: %v", err)
+	}
+}
+
+// R12: a credential an integration instance owns since the flip is refused at
+// PUT /config, naming the instance PUT, for a set, a clear and an unset alike;
+// nothing is stored.
+func TestInstanceOwnedSecretsAreRefusedNamingTheInstancePUT(t *testing.T) {
+	e, f := problemRig(t)
+	for head, want := range map[string]string{
+		"openai_api_key":       "PUT /api/core/v1/integrations/ai/instances/openai",
+		"google_books_api_key": "PUT /api/core/v1/integrations/metadata/instances/google-books",
+		"hardcover_api_token":  "PUT /api/core/v1/integrations/metadata/instances/hardcover",
+		"deluge_web_password":  "PUT /api/core/v1/integrations/download/instances/deluge",
+		"smtp_password":        "PUT /api/core/v1/integrations/notify/instances/email",
+	} {
+		gen := f.Generation()
+		for name, u := range map[string]config.Update{
+			"set":   set(head, `"sk-real-secret"`),
+			"clear": set(head, `""`),
+			"unset": {Unset: []string{head}},
+		} {
+			_, err := e.Update(t.Context(), adminActor, u)
+			if !errors.Is(err, coreconfig.ErrInvalid) || !contains(err, want) {
+				t.Fatalf("%s %s: want a refusal naming %q, got %v", name, head, want, err)
+			}
+		}
+		if f.Generation() != gen {
+			t.Fatalf("%s: a refused write moved the generation", head)
+		}
+	}
+	if err := instanceSecretRefusal("acoustid_api_key", cutover.Target{Kind: cutover.TargetSecret, Path: "modules.books.acoustid.api_key"}); err != nil {
+		t.Fatalf("a module secret was refused: %v", err)
 	}
 }
