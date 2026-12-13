@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/mediacore/lifecycle"
 	"github.com/stretchr/testify/require"
 )
@@ -41,7 +40,7 @@ func TestShutdownLeavesBatchRunningForResume(t *testing.T) {
 	store := newScanStore(t)
 	acct := newFakeAccount()
 	llm1 := newFakeLLM(acct)
-	pm1 := NewPipelineManager(store, main, llm1)
+	pm1 := newTestPM(store, main, llm1)
 	scan, err := pm1.CreateScan("batch")
 	require.NoError(t, err)
 
@@ -68,7 +67,7 @@ func TestShutdownLeavesBatchRunningForResume(t *testing.T) {
 	require.Equal(t, "scanning", got.Status)
 
 	llm2 := newFakeLLM(acct)
-	pm2 := NewPipelineManager(store, main, llm2)
+	pm2 := newTestPM(store, main, llm2)
 	run2 := runAsync(pm2, scan.ID)
 	acct.setAllStatus("completed")
 	require.NoError(t, pollUntilDone(t, pm2, run2))
@@ -84,7 +83,7 @@ func TestShutdownLeavesRealtimeScanResumable(t *testing.T) {
 	store := newScanStore(t)
 	llm1 := newFakeLLM(newFakeAccount())
 	llm1.blockDiscoverUntilCtx = 1
-	pm1 := NewPipelineManager(store, main, llm1)
+	pm1 := newTestPM(store, main, llm1)
 	scan, err := pm1.CreateScan("realtime")
 	require.NoError(t, err)
 
@@ -99,7 +98,7 @@ func TestShutdownLeavesRealtimeScanResumable(t *testing.T) {
 	require.Equal(t, "processing", phaseStatus(t, pm1, scan.ID, "full_scan"))
 
 	llm2 := newFakeLLM(newFakeAccount())
-	pm2 := NewPipelineManager(store, main, llm2)
+	pm2 := newTestPM(store, main, llm2)
 	require.NoError(t, awaitRun(t, runAsync(pm2, scan.ID)))
 	llm2.mu.Lock()
 	calls := llm2.discoverCalls
@@ -113,7 +112,7 @@ func TestOperatorCancelStillCancelsBatch(t *testing.T) {
 	main := newFakeMainStore(4)
 	store := newScanStore(t)
 	llm := newFakeLLM(newFakeAccount())
-	pm := NewPipelineManager(store, main, llm)
+	pm := newTestPM(store, main, llm)
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -131,7 +130,7 @@ func TestOperatorCancelStillCancelsBatch(t *testing.T) {
 
 // --- finding 5: an ambiguous create or a failed lookup must not orphan a batch
 
-// TestCreateErrorAfterAcceptReattaches: CreateBatch errored but OpenAI had
+// TestCreateErrorAfterAcceptReattaches: SubmitBatch errored but OpenAI had
 // accepted the batch. The phase stays "submitting" and the next poll finds and
 // attaches the batch — one batch, not a failed phase plus an orphan.
 func TestCreateErrorAfterAcceptReattaches(t *testing.T) {
@@ -140,12 +139,12 @@ func TestCreateErrorAfterAcceptReattaches(t *testing.T) {
 	acct := newFakeAccount()
 	llm := newFakeLLM(acct)
 	llm.createErr, llm.createErrAfterAccept = true, true
-	pm := NewPipelineManager(store, main, finderLLM{fakeLLM: llm})
+	pm := newTestPM(store, main, finderLLM{fakeLLM: llm})
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	run := runAsync(pm, scan.ID)
-	waitPhase(t, store, scan.ID, "full_scan", "submitting")
-	require.Eventually(t, func() bool { return acct.count() == 1 }, 5*time.Second, 5*time.Millisecond)
+	waitPhase(t, store, scan.ID, "full_scan", "submitted")
+	require.Equal(t, 1, acct.count())
 
 	acct.setAllStatus("completed")
 	require.NoError(t, pollUntilDone(t, pm, run))
@@ -155,7 +154,7 @@ func TestCreateErrorAfterAcceptReattaches(t *testing.T) {
 	require.Len(t, resultKeys(t, store, scan.ID), 4)
 }
 
-// TestCreateErrorConfirmedAbsentResubmits: CreateBatch errored and the lookup
+// TestCreateErrorConfirmedAbsentResubmits: SubmitBatch errored and the lookup
 // confirms no batch exists, so submitting again is the only submission.
 func TestCreateErrorConfirmedAbsentResubmits(t *testing.T) {
 	main := newFakeMainStore(4)
@@ -163,7 +162,7 @@ func TestCreateErrorConfirmedAbsentResubmits(t *testing.T) {
 	acct := newFakeAccount()
 	llm := newFakeLLM(acct)
 	llm.createErr = true
-	pm := NewPipelineManager(store, main, finderLLM{fakeLLM: llm})
+	pm := newTestPM(store, main, finderLLM{fakeLLM: llm})
 	clock := &fakeClock{t: time.Now()}
 	pm.now = clock.now
 	scan, err := pm.CreateScan("batch")
@@ -194,7 +193,7 @@ func TestReattachLookupErrorKeepsSubmitting(t *testing.T) {
 	acct := newFakeAccount()
 	llm1 := newFakeLLM(acct)
 	llm1.blockAfterCreate = true
-	pm1 := NewPipelineManager(store, main, llm1)
+	pm1 := newTestPM(store, main, llm1)
 	scan, err := pm1.CreateScan("batch")
 	require.NoError(t, err)
 	_ = runAsync(pm1, scan.ID)
@@ -206,7 +205,7 @@ func TestReattachLookupErrorKeepsSubmitting(t *testing.T) {
 	var lookup atomic.Pointer[error]
 	lookup.Store(&lookupErr)
 	llm2 := newFakeLLM(acct)
-	pm2 := NewPipelineManager(store, main, finderLLM{fakeLLM: llm2, err: &lookup})
+	pm2 := newTestPM(store, main, finderLLM{fakeLLM: llm2, err: &lookup})
 	run := runAsync(pm2, scan.ID)
 	time.Sleep(50 * time.Millisecond)
 	require.Equal(t, "submitting", phaseStatus(t, pm2, scan.ID, "full_scan"))
@@ -225,7 +224,7 @@ func TestBatchCarriesScanNonce(t *testing.T) {
 	main := newFakeMainStore(3)
 	store := newScanStore(t)
 	acct := newFakeAccount()
-	pm := NewPipelineManager(store, main, newFakeLLM(acct))
+	pm := newTestPM(store, main, newFakeLLM(acct))
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	_ = runAsync(pm, scan.ID)
@@ -233,8 +232,8 @@ func TestBatchCarriesScanNonce(t *testing.T) {
 	acct.mu.Lock()
 	defer acct.mu.Unlock()
 	for _, b := range acct.batches {
-		require.Equal(t, strconv.Itoa(scan.ID), b.owner[ai.BatchMetaScanID])
-		require.Equal(t, strconv.FormatInt(scan.CreatedAt.UnixNano(), 10), b.owner[ai.BatchMetaScanNonce])
+		require.Equal(t, scan.ID, b.owner.ScanID)
+		require.Equal(t, strconv.FormatInt(scan.CreatedAt.UnixNano(), 10), b.owner.Nonce)
 	}
 }
 
@@ -246,7 +245,7 @@ func TestExpiredBatchWithOutputIsCollected(t *testing.T) {
 	main := newFakeMainStore(4)
 	store := newScanStore(t)
 	acct := newFakeAccount()
-	pm := NewPipelineManager(store, main, newFakeLLM(acct))
+	pm := newTestPM(store, main, newFakeLLM(acct))
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	run := runAsync(pm, scan.ID)
@@ -261,7 +260,7 @@ func TestExpiredBatchWithoutOutputFails(t *testing.T) {
 	main := newFakeMainStore(4)
 	store := newScanStore(t)
 	acct := newFakeAccount()
-	pm := NewPipelineManager(store, main, newFakeLLM(acct))
+	pm := newTestPM(store, main, newFakeLLM(acct))
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	run := runAsync(pm, scan.ID)
@@ -275,48 +274,53 @@ func TestExpiredBatchWithoutOutputFails(t *testing.T) {
 	require.Equal(t, "failed", phaseStatus(t, pm, scan.ID, "full_scan"))
 }
 
-// TestTransientDownloadErrorRetries: a download error leaves the phase
-// submitted; the next poll collects.
-func TestTransientDownloadErrorRetries(t *testing.T) {
+// TestTransientApplyErrorRetries: a failed apply leaves the phase submitted
+// (core keeps the job applying); the next attempt applies.
+func TestTransientApplyErrorRetries(t *testing.T) {
 	main := newFakeMainStore(4)
 	store := newScanStore(t)
 	acct := newFakeAccount()
 	llm := newFakeLLM(acct)
-	llm.downloadFails = 2
-	pm := NewPipelineManager(store, main, llm)
+	llm.applyFails = 2
+	pm := newTestPM(store, main, llm)
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	run := runAsync(pm, scan.ID)
 	waitPhase(t, store, scan.ID, "full_scan", "submitted")
 	acct.setAllStatus("completed")
 	pm.PollBatchPhases(context.Background())
-	require.Equal(t, "submitted", phaseStatus(t, pm, scan.ID, "full_scan"), "one failed download is not a failed phase")
+	require.Equal(t, "submitted", phaseStatus(t, pm, scan.ID, "full_scan"), "one failed apply is not a failed phase")
 	require.NoError(t, pollUntilDone(t, pm, run))
 	require.Len(t, resultKeys(t, store, scan.ID), 4)
 }
 
-// --- finding 2: the poller handler reports whether the batch was collected ----
+// --- finding 2: an apply for a job no live phase owns is a no-op ------------
 
-func TestCollectBatchReportsUncollected(t *testing.T) {
+// TestApplyIgnoresJobsNoPhaseOwns: the apply task for a job reaches the phase
+// that submitted it, and one for an owner no live scan phase matches (another
+// scan's nonce, a phase that moved on) returns nil so the job completes rather
+// than retrying forever.
+func TestApplyIgnoresJobsNoPhaseOwns(t *testing.T) {
 	main := newFakeMainStore(4)
 	store := newScanStore(t)
 	acct := newFakeAccount()
-	pm := NewPipelineManager(store, main, newFakeLLM(acct))
+	pm := newTestPM(store, main, newFakeLLM(acct))
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	run := runAsync(pm, scan.ID)
 	waitPhase(t, store, scan.ID, "full_scan", "submitted")
 	p, err := store.GetPhase(scan.ID, "full_scan")
 	require.NoError(t, err)
+	owner := scanBatchOwner(scan, "full_scan")
 
-	// Not complete at OpenAI yet: the phase is still owed, so not handled.
-	require.Error(t, pm.CollectBatch(context.Background(), p.BatchID))
+	stale := owner
+	stale.Nonce = "another-scan"
+	require.NoError(t, pm.ApplyFullBatch(context.Background(), stale, p.BatchID, nil))
+	require.Equal(t, "submitted", phaseStatus(t, pm, scan.ID, "full_scan"), "a stale owner must not reach the phase")
+	require.NoError(t, pm.ApplyFullBatch(context.Background(), owner, "batch_not_ours", nil))
+	require.Equal(t, "submitted", phaseStatus(t, pm, scan.ID, "full_scan"), "another job id must not reach the phase")
 
 	acct.setAllStatus("completed")
-	require.Eventually(t, func() bool { return pm.CollectBatch(context.Background(), p.BatchID) == nil },
-		5*time.Second, 10*time.Millisecond)
-	require.NoError(t, awaitRun(t, run))
-
-	// A batch no scan phase owns (and no phase awaiting attachment) is not ours.
-	require.NoError(t, pm.CollectBatch(context.Background(), "batch_not_ours"))
+	require.NoError(t, pollUntilDone(t, pm, run))
+	require.Len(t, resultKeys(t, store, scan.ID), 4)
 }

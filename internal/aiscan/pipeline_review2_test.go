@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/stretchr/testify/require"
 )
@@ -42,7 +41,7 @@ func pollN(pm *PipelineManager, n int) {
 
 // --- F1: no resubmit inside the grace window ----------------------------------
 
-// TestAmbiguousCreateWaitsGraceBeforeResubmit: CreateBatch errored. Inside
+// TestAmbiguousCreateWaitsGraceBeforeResubmit: SubmitBatch errored. Inside
 // submitGrace an empty listing is not proof the batch does not exist, so
 // polls must not resubmit; once the grace has passed they do, once.
 func TestAmbiguousCreateWaitsGraceBeforeResubmit(t *testing.T) {
@@ -52,7 +51,7 @@ func TestAmbiguousCreateWaitsGraceBeforeResubmit(t *testing.T) {
 	llm := newFakeLLM(acct)
 	llm.createErr = true
 	clock := &fakeClock{t: time.Now()}
-	pm := NewPipelineManager(store, main, finderLLM{fakeLLM: llm})
+	pm := newTestPM(store, main, finderLLM{fakeLLM: llm})
 	pm.now = clock.now
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
@@ -75,11 +74,11 @@ func TestAmbiguousCreateWaitsGraceBeforeResubmit(t *testing.T) {
 	require.NoError(t, pollUntilDone(t, pm, run))
 }
 
-// TestAcceptedButUnlistedBatchIsNotDuplicated: OpenAI accepted the batch but
-// the create call errored, and the listing does not show it yet. Polls inside
-// the grace must wait; when the listing catches up the batch is attached. One
-// batch, never two.
-func TestAcceptedButUnlistedBatchIsNotDuplicated(t *testing.T) {
+// TestUnconfirmedSubmitRecordsItsJob: the provider accepted the batch but the
+// submit's response was lost. The router hands back the job it stored before
+// the remote call (ErrSubmitUnconfirmed), so the phase records that job at
+// once, even while an owner lookup could not see it. One batch, never two.
+func TestUnconfirmedSubmitRecordsItsJob(t *testing.T) {
 	main := newFakeMainStore(3)
 	store := newScanStore(t)
 	acct := newFakeAccount()
@@ -87,17 +86,14 @@ func TestAcceptedButUnlistedBatchIsNotDuplicated(t *testing.T) {
 	llm.createErr, llm.createErrAfterAccept = true, true
 	hide := &atomic.Bool{}
 	hide.Store(true)
-	pm := NewPipelineManager(store, main, finderLLM{fakeLLM: llm, hide: hide})
+	pm := newTestPM(store, main, finderLLM{fakeLLM: llm, hide: hide})
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	run := runAsync(pm, scan.ID)
-	waitPhase(t, store, scan.ID, "full_scan", "submitting")
-	require.Eventually(t, func() bool { return acct.count() == 1 && !pm.phaseClaimed(scan.ID, "full_scan") }, 5*time.Second, 5*time.Millisecond)
-
+	waitPhase(t, store, scan.ID, "full_scan", "submitted")
 	pollN(pm, 5)
-	require.Equal(t, 1, acct.count(), "an unlisted batch inside the grace is not proof of absence")
+	require.Equal(t, 1, acct.count())
 
-	hide.Store(false)
 	acct.setAllStatus("completed")
 	require.NoError(t, pollUntilDone(t, pm, run))
 	_, creates, _ := llm.counts()
@@ -116,7 +112,7 @@ func TestConcurrentResolversSubmitOnce(t *testing.T) {
 	acct := newFakeAccount()
 	llm := newFakeLLM(acct)
 	gate := make(chan struct{})
-	pm := NewPipelineManager(store, main, finderLLM{fakeLLM: llm, staleFirst: gate, lookups: &atomic.Int32{}})
+	pm := newTestPM(store, main, finderLLM{fakeLLM: llm, staleFirst: gate, lookups: &atomic.Int32{}})
 	pm.now = func() time.Time { return time.Now().Add(2 * submitGrace) }
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
@@ -147,67 +143,6 @@ func TestConcurrentResolversSubmitOnce(t *testing.T) {
 
 // --- F4: a pre-PR scan's pending phase with a nonce-less batch ----------------
 
-// TestLegacyPendingPhaseReattachesNoNonceBatch: before this PR a batch phase
-// stayed "pending" until its id was recorded, and batches carried scan_id and
-// scan_phase but no nonce. Such a scan resumed by this build must look the
-// batch up instead of submitting a paid duplicate.
-func TestLegacyPendingPhaseReattachesNoNonceBatch(t *testing.T) {
-	main := newFakeMainStore(3)
-	store := newScanStore(t)
-	acct := newFakeAccount()
-	llm := newFakeLLM(acct)
-	pm := NewPipelineManager(store, main, finderLLM{fakeLLM: llm})
-	// Built as the pre-PR build did: phases with no submitLedgerArtifact, so a
-	// pending phase is NOT proof that no batch was ever created.
-	scan, err := store.CreateScan("batch", map[string]string{"groups": "gpt-5-mini", "full": "o4-mini"}, 3)
-	require.NoError(t, err)
-	for _, phase := range []string{"groups_scan", "full_scan"} {
-		_, err := store.CreatePhase(scan.ID, phase, "")
-		require.NoError(t, err)
-	}
-	require.NoError(t, store.UpdateScanStatus(scan.ID, "scanning"))
-	require.NoError(t, store.UpdatePhaseStatus(scan.ID, "groups_scan", "complete", ""))
-	acct.mu.Lock()
-	acct.nextID++
-	acct.batches["batch_legacy"] = &fakeBatch{id: "batch_legacy", phase: "full_scan", status: "in_progress",
-		owner:  map[string]string{ai.BatchMetaScanID: "1", ai.BatchMetaScanPhase: "full_scan"},
-		inputs: []ai.AuthorDiscoveryInput{{ID: 1, Name: "A"}}}
-	acct.mu.Unlock()
-
-	run := runAsync(pm, scan.ID)
-	waitPhase(t, store, scan.ID, "full_scan", "submitted")
-	p, err := store.GetPhase(scan.ID, "full_scan")
-	require.NoError(t, err)
-	require.Equal(t, "batch_legacy", p.BatchID)
-	_, creates, _ := llm.counts()
-	require.Zero(t, creates, "no paid duplicate of the legacy batch")
-	acct.setAllStatus("completed")
-	require.NoError(t, pollUntilDone(t, pm, run))
-}
-
-// --- F6: a canceled download is not a failed download ------------------------
-
-func TestCanceledDownloadIsNotCounted(t *testing.T) {
-	main := newFakeMainStore(3)
-	store := newScanStore(t)
-	acct := newFakeAccount()
-	pm := NewPipelineManager(store, main, newFakeLLM(acct))
-	scan, err := pm.CreateScan("batch")
-	require.NoError(t, err)
-	run := runAsync(pm, scan.ID)
-	waitPhase(t, store, scan.ID, "full_scan", "submitted")
-	acct.setAllStatus("completed")
-	require.Eventually(t, func() bool { return !pm.phaseClaimed(scan.ID, "full_scan") }, 5*time.Second, 5*time.Millisecond)
-
-	canceled, cancel := context.WithCancel(context.Background())
-	cancel()
-	for range maxDownloadAttempts + 1 {
-		pm.PollBatchPhases(canceled)
-	}
-	require.Equal(t, "submitted", phaseStatus(t, pm, scan.ID, "full_scan"), "cancel-induced download errors are not attempts")
-	require.NoError(t, pollUntilDone(t, pm, run))
-}
-
 // --- F7: work the poller starts obeys a scan cancel ---------------------------
 
 // TestCanceledScanNotCompletedByPollerStartedWork: the poller collects a batch
@@ -221,7 +156,7 @@ func TestCanceledScanNotCompletedByPollerStartedWork(t *testing.T) {
 	llm := newFakeLLM(acct)
 	llm.uncertainFirst = true
 	llm.enrichGate = make(chan struct{})
-	pm := NewPipelineManager(store, main, llm)
+	pm := newTestPM(store, main, llm)
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	run := runAsync(pm, scan.ID)
