@@ -4,9 +4,12 @@
 package metadata
 
 import (
+	"context"
+	"net/http"
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -72,4 +75,71 @@ func SetSourcesForTest(sources []config.MetadataSource) {
 	}
 	cp := slices.Clone(sources)
 	libroot.TakeBaselineForTest("metadata.sources", InstallSources(func() []config.MetadataSource { return slices.Clone(cp) }))
+	libroot.TakeBaselineForTest("metadata.providers", InstallProviders(sourceProviders(cp)))
 }
+
+// sourceProviders is SetSourcesForTest's Providers: the rows' enabled sources
+// by Priority, each an ungated client at the row's BaseURL (the default host
+// when empty), with no holds, no quota and no limits. Production leases the
+// books metadata instances through core's gate instead
+// (internal/books/adapters/metadata); this keeps the tests that configure a
+// mock server per source working without a Registry.
+type sourceProviders []config.MetadataSource
+
+func (p sourceProviders) client(id string) MetadataSource {
+	for _, s := range p {
+		if s.ID != id || !s.Enabled {
+			continue
+		}
+		hc := &http.Client{Timeout: 30 * time.Second}
+		switch id {
+		case SourceIDAudible:
+			return NewAudibleClientFrom(hc, s.BaseURL)
+		case SourceIDAudnexus:
+			return NewAudnexusClientFrom(hc, s.BaseURL)
+		case SourceIDGoogleBooks:
+			return NewGoogleBooksClientFrom(hc, s.BaseURL, "")
+		case SourceIDHardcover:
+			return NewHardcoverClientFrom(hc, "")
+		case SourceIDOpenLibrary:
+			return NewOpenLibraryClientFrom(hc, s.BaseURL)
+		case SourceIDWikipedia:
+			return NewWikipediaClientFrom(hc)
+		}
+	}
+	return nil
+}
+
+func (p sourceProviders) Chain() []MetadataSource {
+	rows := slices.Clone([]config.MetadataSource(p))
+	slices.SortStableFunc(rows, func(a, b config.MetadataSource) int { return a.Priority - b.Priority })
+	var out []MetadataSource
+	for _, s := range rows {
+		if c := p.client(s.ID); c != nil {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (p sourceProviders) Source(id string) MetadataSource {
+	if c := p.client(id); c != nil {
+		return c
+	}
+	return MissingSource(id)
+}
+
+func (p sourceProviders) With(_ context.Context, id string, fn func(MetadataSource) error) error {
+	c := p.client(id)
+	if c == nil {
+		return ErrNoProvider
+	}
+	return fn(c)
+}
+
+func (sourceProviders) Hold(string) (ProviderHold, bool) { return ProviderHold{}, false }
+func (sourceProviders) Holds() []ProviderHold            { return nil }
+func (sourceProviders) QuotaRemaining(context.Context, string, bool) (int, bool, error) {
+	return 0, false, nil
+}
+func (sourceProviders) Limits() []SourceLimits { return nil }
