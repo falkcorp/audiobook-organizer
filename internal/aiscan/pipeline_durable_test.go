@@ -6,6 +6,7 @@ package aiscan
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -373,6 +374,14 @@ func (f *fakeLLM) apply(ctx context.Context, sink aicall.ScanBatchSink, b *fakeB
 		err = sink.ApplyGroupsBatch(ctx, b.owner, b.id, groups)
 	} else {
 		err = sink.ApplyFullBatch(ctx, b.owner, b.id, full)
+	}
+	if errors.Is(err, errPhaseBusy) {
+		// The phase was claimed by work in this process (the run may hold it
+		// for a moment after it records "submitted"): the apply never
+		// reached the phase, and core retries the job. It is not an apply.
+		f.mu.Lock()
+		f.applies--
+		f.mu.Unlock()
 	}
 	if err != nil {
 		return err
