@@ -13,10 +13,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/lifecycle"
 )
 
@@ -41,25 +43,30 @@ type Store interface {
 	GetBooksByAuthorIDWithRoleCore(authorID int) ([]database.BookCore, error)
 }
 
-// RealtimeLLM is the synchronous half of the OpenAI client the pipeline uses.
+// RealtimeLLM is the synchronous half of the the provider client the pipeline uses.
 type RealtimeLLM interface {
-	ReviewAuthorDuplicates(ctx context.Context, groups []ai.AuthorDedupInput) ([]ai.AuthorDedupSuggestion, error)
-	DiscoverAuthorDuplicates(ctx context.Context, inputs []ai.AuthorDiscoveryInput) ([]ai.AuthorDiscoverySuggestion, error)
+	ReviewAuthorDuplicates(ctx context.Context, groups []aitypes.AuthorDedupInput) ([]aitypes.AuthorDedupSuggestion, error)
+	DiscoverAuthorDuplicates(ctx context.Context, inputs []aitypes.AuthorDiscoveryInput) ([]aitypes.AuthorDiscoverySuggestion, error)
 }
 
-// BatchLLM is the OpenAI Batch API half of the client the pipeline uses.
+// BatchLLM is the batch half of books' AI layer the pipeline uses
+// (*aicall.Layer). A scan phase's batch is a router job whose payload names
+// the phase (aicall.ScanBatchOwner); its results reach the phase through
+// ApplyGroupsBatch / ApplyFullBatch, which books' apply tasks call.
 type BatchLLM interface {
-	// owner is the batch metadata naming the scan phase (scanBatchOwner); it is
-	// what FindScanBatch matches on after a crash inside CreateBatch.
-	CreateBatchAuthorReview(ctx context.Context, groups []ai.AuthorDedupInput, owner map[string]string) (string, error)
-	CreateBatchAuthorDedup(ctx context.Context, inputs []ai.AuthorDiscoveryInput, owner map[string]string) (string, error)
-	CheckBatchStatus(ctx context.Context, batchID string) (status, outputFileID string, err error)
-	CancelBatch(ctx context.Context, batchID string) error
-	DownloadBatchGroupsResults(ctx context.Context, outputFileID string) ([]ai.AuthorDedupSuggestion, error)
-	DownloadBatchResults(ctx context.Context, outputFileID string) ([]ai.AuthorDiscoverySuggestion, error)
+	SubmitScanGroupsReview(ctx context.Context, owner aicall.ScanBatchOwner, groups []aitypes.AuthorDedupInput) (string, error)
+	SubmitScanDiscovery(ctx context.Context, owner aicall.ScanBatchOwner, inputs []aitypes.AuthorDiscoveryInput) (string, error)
+	// BatchStatus is "completed", "failed", "cancelled" or "in_progress".
+	BatchStatus(ctx context.Context, jobID string) (string, error)
+	CancelBatch(ctx context.Context, jobID string) error
+	// FindScanBatch finds the unsettled job a phase submitted, by its owner:
+	// what lets a phase whose submit outcome was lost re-attach instead of
+	// paying for a second batch. found=false is a confirmed absence among
+	// the open jobs.
+	FindScanBatch(ctx context.Context, owner aicall.ScanBatchOwner) (jobID string, found bool, err error)
 }
 
-// LLM is everything the pipeline calls on its OpenAI client. *ai.OpenAIParser
+// LLM is everything the pipeline calls on books' AI layer. *aicall.Layer
 // satisfies it; tests substitute a fake so LLM calls can be counted across a
 // simulated restart.
 type LLM interface {
@@ -240,7 +247,7 @@ func (pm *PipelineManager) CancelScan(scanID int) error {
 	}
 
 	// Mark phases and scan canceled FIRST, then cancel the batches: a
-	// CreateBatch returning after this point finds its phase no longer
+	// SubmitBatch returning after this point finds its phase no longer
 	// "submitting" and cancels its own batch (recordBatch).
 	phases, _ := pm.scanStore.GetPhases(scanID)
 	pm.cleanupScan(scanID, "canceled")
@@ -276,8 +283,8 @@ func (pm *PipelineManager) cleanupScan(scanID int, status string) {
 // terminal as running, so one failed start blocks every later one. It goes the way
 // CancelScan does: the rows are marked FIRST and the batches canceled after, from
 // the phases as they were before the mark, so a phase that was "submitting" (its
-// CreateBatch may be in flight) still has its batch looked up and canceled, and a
-// CreateBatch that returns later finds its phase no longer "submitting" and
+// SubmitBatch may be in flight) still has its batch looked up and canceled, and a
+// SubmitBatch that returns later finds its phase no longer "submitting" and
 // cancels its own (recordBatch).
 //
 // A server shutdown is not a failure: the op is ResumeRestart, so the scan is left
@@ -339,27 +346,25 @@ func (pm *PipelineManager) nextPhases(completedPhase, status string, phaseStates
 // ErrScanCanceled is the terminal outcome of a scan stopped by an operator.
 var ErrScanCanceled = errors.New("ai scan canceled")
 
-// ErrBatchSubmitUnknown is the terminal outcome of a batch phase found in
-// "submitting" after a restart with no way to look its batch up.
-var ErrBatchSubmitUnknown = errors.New("batch phase was mid-submit at restart; OpenAI may hold a batch that cannot be located")
-
 // errBatchLookup marks a batch lookup that failed or could not see the whole
 // window: not a verdict. The phase stays "submitting" and is looked up again.
 var errBatchLookup = errors.New("batch lookup inconclusive")
 
-// submitGrace is how long after a CreateBatch attempt a listing that does not
-// show its batch still proves nothing: OpenAI may have accepted a request whose
-// response was lost, and the listing may not show it yet. It mirrors aijobs'
-// UnlinkedWriteOffGrace. A var so tests can shorten it.
+// errPhaseBusy is applyBatch's answer while the phase is claimed by work in this
+// process (the scan's own run, or another apply): the job stays applying and
+// the executor retries it.
+var errPhaseBusy = errors.New("busy in this process; the apply retries")
+
+// submitGrace is how long after a SubmitBatch attempt an owner lookup that does
+// not find its job is still not taken as proof of absence. The AI router stores
+// a job row before its remote call, so a missing row already means no batch
+// reached the provider; the grace is kept as a conservative margin against a
+// submit still running in another goroutine. A var so tests can shorten it.
 var submitGrace = time.Hour
 
-// maxSubmitAttempts bounds how many times a phase whose CreateBatch failed
+// maxSubmitAttempts bounds how many times a phase whose SubmitBatch failed
 // (confirmed: no batch exists) is submitted again before it fails.
 const maxSubmitAttempts = 3
-
-// maxDownloadAttempts bounds how many failed downloads of a completed batch's
-// output are retried before the phase fails.
-const maxDownloadAttempts = 5
 
 // fullScanChunkSize is how many authors one realtime full_scan LLM call
 // carries. A var only so tests can make a small library span several chunks.
@@ -371,23 +376,6 @@ var fullScanChunkSize = 500
 // 5m); a submitted batch phase can legitimately sit silent for hours, so the
 // wait loop must keep reporting on its behalf.
 const heartbeatInterval = 60 * time.Second
-
-// BatchFinder looks up an OpenAI batch by the owner metadata written at
-// CreateBatch time (scan id, phase and a per-scan nonce). It is what lets a
-// phase that died between CreateBatch and recording the batch id — or whose
-// CreateBatch call errored after OpenAI may have accepted it — re-attach
-// instead of paying for a second batch. found=false must mean a CONFIRMED
-// absence; a lookup that could not see the whole window returns an error.
-// *ai.OpenAIParser implements it; the client passed to NewPipelineManager is
-// checked for it (test fakes may omit it).
-type BatchFinder interface {
-	FindBatchByMetadata(ctx context.Context, match map[string]string, since time.Time) (batchID string, found bool, err error)
-}
-
-// The production client must implement BatchFinder. It is checked by type
-// assertion at run time, so without this line dropping the method would
-// silently turn every crash-mid-submit re-attach into ErrBatchSubmitUnknown.
-var _ BatchFinder = (*ai.OpenAIParser)(nil)
 
 // sourcePhases are the two phases a scan starts with, each paired with the
 // enrichment phase that follows it.
@@ -458,7 +446,7 @@ func (pm *PipelineManager) CreateScan(mode string) (*database.Scan, error) {
 }
 
 // submitLedgerArtifact marks a batch source phase created by a build whose
-// submitBatch persists lastSubmitAtArtifact BEFORE every CreateBatch call. On
+// submitBatch persists lastSubmitAtArtifact BEFORE every SubmitBatch call. On
 // such a phase, a missing lastSubmitAtArtifact PROVES no batch was ever
 // requested, so a resume can simply submit it. Without the marker (a phase
 // from an older build, which left a phase "pending" until its batch id was
@@ -467,7 +455,7 @@ func (pm *PipelineManager) CreateScan(mode string) (*database.Scan, error) {
 const submitLedgerArtifact = "submit_ledger"
 
 // neverSubmitted reports whether a pending batch source phase provably never
-// reached CreateBatch: it carries submitLedgerArtifact and no
+// reached SubmitBatch: it carries submitLedgerArtifact and no
 // lastSubmitAtArtifact. Any doubt — including a failed artifact read — is
 // false, which sends the phase down the lookup path that cannot pay twice.
 //
@@ -479,7 +467,7 @@ const submitLedgerArtifact = "submit_ledger"
 //
 // Rollback caveat: a phase ledgered by this build, then submitted by a build
 // older than b120dc1de (which did not record lastSubmitAtArtifact before
-// CreateBatch), would look unattempted here. Rolling forward again after such
+// SubmitBatch), would look unattempted here. Rolling forward again after such
 // a rollback can submit a second batch for that phase.
 func (pm *PipelineManager) neverSubmitted(scanID int, phaseType string) bool {
 	arts, err := pm.scanStore.GetPhaseArtifacts(scanID, phaseType)
@@ -493,7 +481,7 @@ func (pm *PipelineManager) neverSubmitted(scanID int, phaseType string) bool {
 }
 
 // submitAttempted reports whether a phase ever reached submitBatch's
-// pre-CreateBatch record. A failed read answers true: the caller must then
+// pre-SubmitBatch record. A failed read answers true: the caller must then
 // treat the phase as possibly holding a batch.
 func (pm *PipelineManager) submitAttempted(scanID int, phaseType string) bool {
 	arts, err := pm.scanStore.GetPhaseArtifacts(scanID, phaseType)
@@ -611,7 +599,7 @@ func (pm *PipelineManager) RunScan(ctx context.Context, scanID int, sink Progres
 	// batch phase of a resumed scan may already own a batch — before this
 	// build a phase stayed "pending" until its batch id was recorded — so drive
 	// looks it up before submitting — unless the phase carries
-	// submitLedgerArtifact and so proves it never reached CreateBatch.
+	// submitLedgerArtifact and so proves it never reached SubmitBatch.
 	resumed := scan.Status != "pending"
 	if err := pm.retryStore(scanCtx, scanID, "starting its phases", func() error {
 		return pm.drive(scanCtx, scanID, scan.Mode, resumed)
@@ -636,9 +624,9 @@ func (pm *PipelineManager) RunScan(ctx context.Context, scanID int, sink Progres
 //
 //   - pending / processing source phase: (re)run it. A realtime full_scan
 //     continues from the chunks it already persisted; nothing is re-requested.
-//   - submitting: the process died inside CreateBatch. Re-attach by metadata,
+//   - submitting: the process died inside SubmitBatch. Re-attach by metadata,
 //     or fail visibly — never blindly re-submit a batch that may exist.
-//   - submitted: OpenAI holds it; the collector (heartbeat or poller) finishes it.
+//   - submitted: the provider holds it; the collector (heartbeat or poller) finishes it.
 //   - complete: make sure its enrichment ran, and cross-validation after both.
 //
 // Every phase function claims its phase and re-checks the row before doing
@@ -685,12 +673,10 @@ func (pm *PipelineManager) drive(ctx context.Context, scanID int, mode string, r
 				// (F4). Settle it like any ambiguous submit: look it up,
 				// submit only on a confirmed absence past the grace.
 				//
-				// A phase that provably never reached CreateBatch skips
+				// A phase that provably never reached SubmitBatch skips
 				// this and is launched below. Treating it as ambiguous
-				// failed the whole scan with ErrBatchSubmitUnknown on a
-				// client without a BatchFinder, and with one it cost a
-				// listing and up to submitGrace of waiting — for a phase
-				// that may have had nothing to submit at all.
+				// cost a lookup and up to submitGrace of waiting — for a
+				// phase that may have had nothing to submit at all.
 				steps[sp.scan] = stepLookup
 				continue
 			}
@@ -759,7 +745,7 @@ var storeRetryDelays = []time.Duration{2 * time.Second, 5 * time.Second, 15 * ti
 //
 // RunScan's own store steps go through it before giving up on a scan: giving up
 // is abortScan, which fails the scan and CANCELS ITS PAID BATCHES, so one
-// transient local store error used to throw away batches OpenAI was already
+// transient local store error used to throw away batches the provider was already
 // billing for. A retry is safe because each step is idempotent (a read, a status
 // write, and drive, which fails only before it launches anything).
 func (pm *PipelineManager) retryStore(ctx context.Context, scanID int, what string, fn func() error) error {
@@ -800,19 +786,17 @@ func (pm *PipelineManager) launchSource(ctx context.Context, scanID int, mode, p
 }
 
 // resolveSubmitting settles a batch phase left "submitting": its row was
-// written before CreateBatch, and CreateBatch either never returned (the
-// process died) or returned an error that does not prove OpenAI rejected it.
+// written before SubmitBatch, and SubmitBatch either never returned (the
+// process died) or returned an error that does not prove the provider rejected it.
 //
-//   - found by metadata: record its id; the collector finishes it.
-//   - confirmed absent: no batch reached OpenAI, so submitting now is the only
+//   - found by owner: record its id; the collector finishes it.
+//   - confirmed absent: no batch reached the provider, so submitting now is the only
 //     submission (bounded by maxSubmitAttempts).
 //   - inconclusive lookup: leave it "submitting"; the next heartbeat or poll
-//     looks again. Failing here would orphan a batch OpenAI may be billing.
-//   - no finder at all: fail visibly (ErrBatchSubmitUnknown) — nothing could
-//     ever settle it, and guessing either way pays twice or hangs.
+//     looks again. Failing here would orphan a batch the provider may be billing.
 func (pm *PipelineManager) resolveSubmitting(ctx context.Context, scanID int, phaseType string) {
 	// Hold the phase claim across the lookup AND the resubmit. Two resolvers
-	// (the heartbeat and the poller's CollectBatch) otherwise both read
+	// (the heartbeat and the batch apply task) otherwise both read
 	// "absent" — one from a stale listing — and both pay for a batch.
 	if !pm.beginPhase(scanID, phaseType) {
 		return
@@ -829,23 +813,21 @@ func (pm *PipelineManager) resolveSubmitting(ctx context.Context, scanID int, ph
 
 	batchID, found, err := pm.findScanBatch(ctx, scanID, phaseType)
 	switch {
-	case errors.Is(err, ErrBatchSubmitUnknown):
-		pm.failPhase(scanID, phaseType, err)
 	case err != nil:
 		plog.Warn("scan %d: %s is mid-submit and its batch lookup was inconclusive; will look again: %v", scanID, phaseType, err)
 	case found:
-		plog.Info("scan %d: re-attaching %s to batch %s found by metadata", scanID, phaseType, batchID)
+		plog.Info("scan %d: re-attaching %s to batch %s found by owner", scanID, phaseType, batchID)
 		pm.recordBatch(scanID, phaseType, batchID)
 	default:
 		// "Not in the listing" proves absence only once submitGrace has
-		// passed since the last CreateBatch attempt: an accepted batch whose
+		// passed since the last SubmitBatch attempt: an accepted batch whose
 		// response was lost may not be listed yet.
 		if since := pm.clock().Sub(pm.lastSubmitAt(scanID, phaseType)); since < submitGrace {
 			plog.Info("scan %d: %s batch not listed %s after the last submit; waiting out the %s grace", scanID, phaseType, since.Round(time.Second), submitGrace)
 			return
 		}
 		if n := pm.attempts(scanID, phaseType, "submit_attempts"); n >= maxSubmitAttempts {
-			pm.failPhase(scanID, phaseType, fmt.Errorf("batch create failed %d times with no batch reaching OpenAI", n))
+			pm.failPhase(scanID, phaseType, fmt.Errorf("batch create failed %d times with no batch reaching the provider", n))
 			return
 		}
 		authors, err := pm.mainStore.GetAllAuthors()
@@ -862,10 +844,10 @@ func (pm *PipelineManager) resolveSubmitting(ctx context.Context, scanID int, ph
 	}
 }
 
-// lastSubmitAtArtifact records when a phase last called CreateBatch.
+// lastSubmitAtArtifact records when a phase last called SubmitBatch.
 const lastSubmitAtArtifact = "last_submit_at"
 
-// lastSubmitAt is when the phase last attempted CreateBatch: the persisted
+// lastSubmitAt is when the phase last attempted SubmitBatch: the persisted
 // artifact, else the phase's start, else the scan's creation (a pre-PR phase
 // that never recorded either).
 func (pm *PipelineManager) lastSubmitAt(scanID int, phaseType string) time.Time {
@@ -884,46 +866,24 @@ func (pm *PipelineManager) lastSubmitAt(scanID int, phaseType string) time.Time 
 	return pm.clock() // unknown: assume just now, i.e. wait the grace
 }
 
-// scanBatchOwner is the batch metadata naming the scan phase that owns a
-// batch. The phase row learns its batch id only after CreateBatch returns; if
-// the process dies in between, or CreateBatch errors ambiguously, these keys
-// are the only link from the paid OpenAI batch back to its phase. The nonce
-// (the scan's creation time) keeps a reused scan id from matching.
-func scanBatchOwner(scan *database.Scan, phaseType string) map[string]string {
-	return map[string]string{
-		ai.BatchMetaScanID:    strconv.Itoa(scan.ID),
-		ai.BatchMetaScanPhase: phaseType,
-		ai.BatchMetaScanNonce: strconv.FormatInt(scan.CreatedAt.UnixNano(), 10),
-	}
+// scanBatchOwner names the scan phase that owns a batch. The phase row learns
+// its job ID only after the submit returns; if the process dies in between,
+// the owner in the job's payload is the only link from the paid batch back to
+// its phase (FindScanBatch, and the apply, which completes the phase from the
+// payload). The nonce (the scan's creation time) keeps a reused scan ID from
+// matching.
+func scanBatchOwner(scan *database.Scan, phaseType string) aicall.ScanBatchOwner {
+	return aicall.ScanBatchOwner{ScanID: scan.ID, Phase: phaseType, Nonce: strconv.FormatInt(scan.CreatedAt.UnixNano(), 10)}
 }
 
-// findScanBatch looks up a phase's batch through the client's BatchFinder.
-// ErrBatchSubmitUnknown: no finder. errBatchLookup: inconclusive.
+// findScanBatch looks up a phase's unsettled batch job by its owner.
+// errBatchLookup: inconclusive.
 func (pm *PipelineManager) findScanBatch(ctx context.Context, scanID int, phaseType string) (string, bool, error) {
-	finder, ok := pm.parser.(BatchFinder)
-	if !ok {
-		return "", false, ErrBatchSubmitUnknown
-	}
 	scan, err := pm.scanStore.GetScan(scanID)
 	if err != nil || scan == nil {
 		return "", false, fmt.Errorf("%w: read scan %d: %v", errBatchLookup, scanID, err)
 	}
-	// An hour of slack under the scan's creation absorbs clock skew between
-	// this host and OpenAI; the batch cannot predate its scan.
-	since := scan.CreatedAt.Add(-time.Hour)
-	batchID, found, err := finder.FindBatchByMetadata(ctx, scanBatchOwner(scan, phaseType), since)
-	if err != nil {
-		return "", false, fmt.Errorf("%w: %w", errBatchLookup, err)
-	}
-	if found {
-		return batchID, true, nil
-	}
-	// A batch created before the nonce existed carries scan_id and
-	// scan_phase only. An empty nonce matches only a batch WITHOUT the key,
-	// so a newer scan that reused the id (and has a nonce) still never matches.
-	legacy := scanBatchOwner(scan, phaseType)
-	legacy[ai.BatchMetaScanNonce] = ""
-	batchID, found, err = finder.FindBatchByMetadata(ctx, legacy, since)
+	batchID, found, err := pm.parser.FindScanBatch(ctx, scanBatchOwner(scan, phaseType))
 	if err != nil {
 		return "", false, fmt.Errorf("%w: %w", errBatchLookup, err)
 	}
@@ -1043,7 +1003,7 @@ func (pm *PipelineManager) waitForScan(ctx context.Context, scanID int, mode str
 				return ctx.Err()
 			}
 			// Operator cancel or timeout: route through CancelScan, not a bare
-			// context cancel. A submitted batch is held by OpenAI and keeps
+			// context cancel. A submitted batch is held by the provider and keeps
 			// costing money until the batch job itself is canceled, which only
 			// CancelScan does.
 			if cerr := pm.CancelScan(scanID); cerr != nil {
@@ -1151,7 +1111,7 @@ func (pm *PipelineManager) failPhase(scanID int, phaseType string, err error) {
 	}
 
 	// Close out the sibling phases too. A sibling left "submitted" would keep
-	// a paid batch running for a scan that can never use it, and CollectBatch
+	// a paid batch running for a scan that can never use it, and the batch apply task
 	// would report that batch "not yet collected" on every poller tick.
 	if phases, err := pm.scanStore.GetPhases(scanID); err == nil {
 		for _, p := range phases {
@@ -1170,7 +1130,7 @@ func (pm *PipelineManager) failPhase(scanID int, phaseType string, err error) {
 }
 
 // buildGroupsInput builds AuthorDedupInput from heuristic groups, replicating the logic from server.go.
-func (pm *PipelineManager) buildGroupsInput(authors []database.Author) ([]ai.AuthorDedupInput, []dedup.AuthorDedupGroup, error) {
+func (pm *PipelineManager) buildGroupsInput(authors []database.Author) ([]aitypes.AuthorDedupInput, []dedup.AuthorDedupGroup, error) {
 	bookCounts, err := pm.mainStore.GetAllAuthorBookCounts()
 	if err != nil {
 		return nil, nil, fmt.Errorf("get book counts: %w", err)
@@ -1179,7 +1139,7 @@ func (pm *PipelineManager) buildGroupsInput(authors []database.Author) ([]ai.Aut
 
 	groups := dedup.FindDuplicateAuthors(authors, 0.9, bookCountFn)
 
-	var inputs []ai.AuthorDedupInput
+	var inputs []aitypes.AuthorDedupInput
 	for i, group := range groups {
 		var variantNames []string
 		for _, v := range group.Variants {
@@ -1197,7 +1157,7 @@ func (pm *PipelineManager) buildGroupsInput(authors []database.Author) ([]ai.Aut
 				}
 			}
 		}
-		inputs = append(inputs, ai.AuthorDedupInput{
+		inputs = append(inputs, aitypes.AuthorDedupInput{
 			Index:         i,
 			CanonicalName: group.Canonical.Name,
 			VariantNames:  variantNames,
@@ -1210,8 +1170,8 @@ func (pm *PipelineManager) buildGroupsInput(authors []database.Author) ([]ai.Aut
 }
 
 // buildFullInput builds AuthorDiscoveryInput from all authors, replicating the logic from server.go.
-func (pm *PipelineManager) buildFullInput(authors []database.Author) []ai.AuthorDiscoveryInput {
-	var inputs []ai.AuthorDiscoveryInput
+func (pm *PipelineManager) buildFullInput(authors []database.Author) []aitypes.AuthorDiscoveryInput {
+	var inputs []aitypes.AuthorDiscoveryInput
 	for _, author := range authors {
 		var sampleTitles []string
 		books, err := pm.mainStore.GetBooksByAuthorIDWithRoleCore(author.ID)
@@ -1223,7 +1183,7 @@ func (pm *PipelineManager) buildFullInput(authors []database.Author) []ai.Author
 				sampleTitles = append(sampleTitles, b.Title)
 			}
 		}
-		inputs = append(inputs, ai.AuthorDiscoveryInput{
+		inputs = append(inputs, aitypes.AuthorDiscoveryInput{
 			ID:           author.ID,
 			Name:         author.Name,
 			BookCount:    len(books),
@@ -1243,19 +1203,19 @@ func (pm *PipelineManager) buildFullInput(authors []database.Author) []ai.Author
 // them, and a flagged narrator was then merged into the keep author as if it
 // were a name variant. In a full scan the ids are author ids; in a groups scan
 // they are positions in the group, which the apply refuses (planScanMerge).
-func rolesWithFlags(roles *ai.SuggestionRoles, narrators, publishers []int) json.RawMessage {
+func rolesWithFlags(roles *aitypes.SuggestionRoles, narrators, publishers []int) json.RawMessage {
 	if roles == nil && len(narrators) == 0 && len(publishers) == 0 {
 		return nil
 	}
-	var out ai.SuggestionRoles
+	var out aitypes.SuggestionRoles
 	if roles != nil {
 		out = *roles
 	}
-	fold := func(role **ai.SuggestionRole, ids []int) {
+	fold := func(role **aitypes.SuggestionRole, ids []int) {
 		if len(ids) == 0 || (*role != nil && len((*role).IDs) > 0) {
 			return
 		}
-		var r ai.SuggestionRole
+		var r aitypes.SuggestionRole
 		if *role != nil {
 			r = **role
 		}
@@ -1269,7 +1229,7 @@ func rolesWithFlags(roles *ai.SuggestionRoles, narrators, publishers []int) json
 }
 
 // groupsSuggestionsToScanSuggestions converts AI groups suggestions to normalized ScanSuggestions.
-func groupsSuggestionsToScanSuggestions(suggestions []ai.AuthorDedupSuggestion, groupIDs [][]int) []database.ScanSuggestion {
+func groupsSuggestionsToScanSuggestions(suggestions []aitypes.AuthorDedupSuggestion, groupIDs [][]int) []database.ScanSuggestion {
 	var result []database.ScanSuggestion
 	for _, s := range suggestions {
 		// Normalize initials formatting
@@ -1303,7 +1263,7 @@ func groupsSuggestionsToScanSuggestions(suggestions []ai.AuthorDedupSuggestion, 
 }
 
 // fullSuggestionsToScanSuggestions converts AI full/discovery suggestions to normalized ScanSuggestions.
-func fullSuggestionsToScanSuggestions(suggestions []ai.AuthorDiscoverySuggestion) []database.ScanSuggestion {
+func fullSuggestionsToScanSuggestions(suggestions []aitypes.AuthorDiscoverySuggestion) []database.ScanSuggestion {
 	var result []database.ScanSuggestion
 	for _, s := range suggestions {
 		canonicalName := dedup.NormalizeAuthorName(s.CanonicalName)
@@ -1326,7 +1286,7 @@ func fullSuggestionsToScanSuggestions(suggestions []ai.AuthorDiscoverySuggestion
 // fullSuggestionsWithKeep converts a full scan's answers and fills in each merge
 // row's KeepID. A failed author read is not fatal: the rows keep KeepID 0 and the
 // read path (EnsureKeepIDs) fills them in later, with the same function.
-func (pm *PipelineManager) fullSuggestionsWithKeep(scanID int, discoveries []ai.AuthorDiscoverySuggestion) []database.ScanSuggestion {
+func (pm *PipelineManager) fullSuggestionsWithKeep(scanID int, discoveries []aitypes.AuthorDiscoverySuggestion) []database.ScanSuggestion {
 	sugs := fullSuggestionsToScanSuggestions(discoveries)
 	if err := AssignKeepIDs(pm.mainStore, sugs); err != nil {
 		plog.Warn("scan %d: could not choose a keep author for every full-scan merge; they are filled in when the results are read: %v", scanID, err)
@@ -1446,9 +1406,9 @@ func (pm *PipelineManager) runGroupsScanRealtime(ctx context.Context, scanID int
 // a rebuild from the live author table: chunk k of a rebuilt list is a
 // different set of authors once anything was added or merged, and the chunks
 // already finished would then no longer line up with the ones still to run.
-func (pm *PipelineManager) fullScanInputs(scanID int, authors []database.Author) ([]ai.AuthorDiscoveryInput, json.RawMessage, error) {
+func (pm *PipelineManager) fullScanInputs(scanID int, authors []database.Author) ([]aitypes.AuthorDiscoveryInput, json.RawMessage, error) {
 	if p, err := pm.scanStore.GetPhase(scanID, "full_scan"); err == nil && p != nil && len(p.InputData) > 0 {
-		var inputs []ai.AuthorDiscoveryInput
+		var inputs []aitypes.AuthorDiscoveryInput
 		if err := json.Unmarshal(p.InputData, &inputs); err == nil && len(inputs) > 0 {
 			return inputs, p.InputData, nil
 		}
@@ -1498,14 +1458,14 @@ func (pm *PipelineManager) runFullScanRealtime(ctx context.Context, scanID int, 
 	}
 
 	chunkSize := fullScanChunkSize
-	var allDiscoveries []ai.AuthorDiscoverySuggestion
+	var allDiscoveries []aitypes.AuthorDiscoverySuggestion
 	resumed := 0
 	for i, start := 0, 0; start < len(inputs); i, start = i+1, start+chunkSize {
 		end := min(start+chunkSize, len(inputs))
 		name := chunkArtifact(i)
 
 		if raw, ok := finished[name]; ok {
-			var saved []ai.AuthorDiscoverySuggestion
+			var saved []aitypes.AuthorDiscoverySuggestion
 			if err := json.Unmarshal(raw, &saved); err == nil {
 				allDiscoveries = append(allDiscoveries, saved...)
 				resumed++
@@ -1538,16 +1498,16 @@ func (pm *PipelineManager) runFullScanRealtime(ctx context.Context, scanID int, 
 		pm.fullSuggestionsWithKeep(scanID, allDiscoveries))
 }
 
-// submitBatch records "submitting" BEFORE CreateBatch, then the batch id
-// after. The pre-submit write is what makes a crash inside CreateBatch
+// submitBatch records "submitting" BEFORE SubmitBatch, then the batch id
+// after. The pre-submit write is what makes a crash inside SubmitBatch
 // recoverable: without it the phase still reads "pending" after a restart and
 // the resume launches — and pays for — a second batch. With it, the phase is
 // settled by resolveSubmitting, which looks the batch up by its owner metadata.
 //
-// A CreateBatch ERROR is handled the same way, not as a failure: a timeout or
-// reset connection does not prove OpenAI rejected the request, and failing the
+// A SubmitBatch ERROR is handled the same way, not as a failure: a timeout or
+// reset connection does not prove the provider rejected the request, and failing the
 // phase there would orphan a batch it may already be billing.
-func (pm *PipelineManager) submitBatch(scanID int, phaseType string, create func(owner map[string]string) (string, error)) {
+func (pm *PipelineManager) submitBatch(scanID int, phaseType string, create func(owner aicall.ScanBatchOwner) (string, error)) {
 	scan, err := pm.scanStore.GetScan(scanID)
 	if err != nil || scan == nil {
 		pm.failPhase(scanID, phaseType, fmt.Errorf("read scan for batch owner: %v", err))
@@ -1568,8 +1528,13 @@ func (pm *PipelineManager) submitBatch(scanID int, phaseType string, create func
 	}
 	pm.bumpAttempts(scanID, phaseType, "submit_attempts")
 	batchID, err := create(scanBatchOwner(scan, phaseType))
-	if err != nil {
-		plog.Warn("scan %d: %s CreateBatch errored; left submitting for a metadata lookup to settle: %v", scanID, phaseType, err)
+	switch {
+	case err != nil && batchID != "" && errors.Is(err, coreai.ErrSubmitUnconfirmed):
+		// The job is stored and the provider may hold the batch: the router's
+		// poll settles it, so record it like any other.
+		plog.Warn("scan %d: %s batch %s submit unconfirmed; the router's poll settles it: %v", scanID, phaseType, batchID, err)
+	case err != nil:
+		plog.Warn("scan %d: %s batch submit errored; left submitting for a lookup to settle: %v", scanID, phaseType, err)
 		return
 	}
 	plog.Info("scan %d: %s batch submitted as %s", scanID, phaseType, batchID)
@@ -1579,7 +1544,7 @@ func (pm *PipelineManager) submitBatch(scanID int, phaseType string, create func
 
 // recordBatch attaches batchID to a phase that is still "submitting", by a
 // compare-and-set in the store. If the phase or its scan was canceled or
-// failed meanwhile (an operator cancel landing while CreateBatch was in
+// failed meanwhile (an operator cancel landing while SubmitBatch was in
 // flight), the batch is NOT attached — a live paid batch on a dead scan would
 // never be canceled or collected — and is canceled here instead. A store error
 // leaves the row "submitting" for resolveSubmitting to settle by metadata.
@@ -1598,7 +1563,7 @@ func (pm *PipelineManager) recordBatch(scanID int, phaseType, batchID string) {
 	}
 }
 
-// cancelPhaseBatches cancels every live OpenAI batch the given phase rows
+// cancelPhaseBatches cancels every live the provider batch the given phase rows
 // own: a recorded batch id on a "submitted" phase, or — for a "submitting"
 // phase, whose id was never recorded — a batch found by owner metadata. A
 // batch created after this runs is caught by recordBatch's compare-and-set,
@@ -1649,8 +1614,8 @@ func (pm *PipelineManager) runGroupsScanBatch(ctx context.Context, scanID int, a
 // unattemptedOnly is set by the launch path (drive decided from a snapshot
 // that the phase was pending and never submitted). Inside the claim that
 // decision is re-checked: an earlier goroutine in this process may have marked
-// the phase "submitting" and recorded a CreateBatch attempt in between, and
-// submitting again could pay for a batch OpenAI already accepted. Such a phase
+// the phase "submitting" and recorded a SubmitBatch attempt in between, and
+// submitting again could pay for a batch the provider already accepted. Such a phase
 // is left "submitting" for resolveSubmitting's lookup. resolveSubmitting
 // itself passes false: it has already settled the ambiguity.
 func (pm *PipelineManager) submitSourceClaimed(ctx context.Context, scanID int, phaseType string, authors []database.Author, unattemptedOnly bool) {
@@ -1659,7 +1624,7 @@ func (pm *PipelineManager) submitSourceClaimed(ctx context.Context, scanID int, 
 		return
 	}
 	// The recorded attempt is the whole test: a phase left "submitting" whose
-	// lastSubmitAtArtifact write never landed made no CreateBatch call either
+	// lastSubmitAtArtifact write never landed made no SubmitBatch call either
 	// (submitBatch returns when that write fails), so launching it is safe.
 	// Status is deliberately NOT part of this — drive's launch case also
 	// admits "processing", which a legacy batch phase can carry, and a status
@@ -1698,8 +1663,8 @@ func (pm *PipelineManager) submitGroupsBatch(ctx context.Context, scanID int, au
 		pm.failPhase(scanID, "groups_scan", err)
 		return
 	}
-	pm.submitBatch(scanID, "groups_scan", func(owner map[string]string) (string, error) {
-		return pm.parser.CreateBatchAuthorReview(ctx, inputs, owner)
+	pm.submitBatch(scanID, "groups_scan", func(owner aicall.ScanBatchOwner) (string, error) {
+		return pm.parser.SubmitScanGroupsReview(ctx, owner, inputs)
 	})
 }
 
@@ -1724,8 +1689,8 @@ func (pm *PipelineManager) submitFullBatch(ctx context.Context, scanID int, auth
 		pm.completeEmptySource(ctx, scanID, "full_scan")
 		return
 	}
-	pm.submitBatch(scanID, "full_scan", func(owner map[string]string) (string, error) {
-		return pm.parser.CreateBatchAuthorDedup(ctx, inputs, owner)
+	pm.submitBatch(scanID, "full_scan", func(owner aicall.ScanBatchOwner) (string, error) {
+		return pm.parser.SubmitScanDiscovery(ctx, owner, inputs)
 	})
 }
 
@@ -1810,7 +1775,7 @@ func (pm *PipelineManager) runEnrichment(ctx context.Context, scanID int, source
 	}
 
 	// Build enriched AuthorDiscoveryInput for re-submission
-	var resubmitInputs []ai.AuthorDiscoveryInput
+	var resubmitInputs []aitypes.AuthorDiscoveryInput
 	for _, ei := range enrichInputs {
 		for _, authorID := range ei.Suggestion.AuthorIDs {
 			titles := ei.BookTitles[authorID]
@@ -1820,7 +1785,7 @@ func (pm *PipelineManager) runEnrichment(ctx context.Context, scanID int, source
 			if aErr == nil && author != nil {
 				name = author.Name
 			}
-			resubmitInputs = append(resubmitInputs, ai.AuthorDiscoveryInput{
+			resubmitInputs = append(resubmitInputs, aitypes.AuthorDiscoveryInput{
 				ID:           authorID,
 				Name:         name,
 				BookCount:    len(titles),
@@ -1831,7 +1796,7 @@ func (pm *PipelineManager) runEnrichment(ctx context.Context, scanID int, source
 
 	// Deduplicate by author ID
 	seen := make(map[int]bool)
-	var deduped []ai.AuthorDiscoveryInput
+	var deduped []aitypes.AuthorDiscoveryInput
 	for _, input := range resubmitInputs {
 		if !seen[input.ID] {
 			seen[input.ID] = true
@@ -1995,7 +1960,7 @@ func (pm *PipelineManager) loadBestSuggestions(scanID int, enrichPhase, original
 }
 
 // PollBatchPhases advances every batch scan that is still scanning: it
-// re-attaches phases left "submitting" whose batch can be found by metadata,
+// re-attaches phases left "submitting" whose batch can be found by owner,
 // and collects submitted batches that finished. The batch poller calls it from
 // its author_review / author_dedup handlers, and each attached RunScan calls
 // pollScanBatches for its own scan on every heartbeat. Running it more than
@@ -2030,75 +1995,32 @@ func (pm *PipelineManager) pollScanBatches(ctx context.Context, scanID int) {
 	for _, phase := range phases {
 		switch {
 		case phase.Status == "submitting" && !pm.phaseClaimed(scanID, phase.PhaseType):
-			// Left by a process that died inside CreateBatch, or by a
-			// CreateBatch that errored. Claimed means a submit is running in
+			// Left by a process that died inside SubmitBatch, or by a
+			// SubmitBatch that errored. Claimed means a submit is running in
 			// this process right now, and its outcome is not known yet.
 			pm.resolveSubmitting(ctx, scanID, phase.PhaseType)
 		case phase.Status == "submitted" && phase.BatchID != "":
-			status, outputFileID, err := pm.parser.CheckBatchStatus(ctx, phase.BatchID)
+			// The results arrive through the job's apply (ApplyGroupsBatch,
+			// ApplyFullBatch), which core runs when the batch finishes,
+			// partial output included. What is left to the poll is a job
+			// that ended without reaching the phase.
+			status, err := pm.parser.BatchStatus(ctx, phase.BatchID)
 			if err != nil {
 				plog.Error("scan %d: polling batch %s: %v", scanID, phase.BatchID, err)
 				continue
 			}
-			switch {
-			case status == "completed":
-				pm.handleBatchComplete(ctx, scanID, phase.PhaseType, outputFileID)
-			case (status == "expired" || status == "cancelled" || status == "failed") && outputFileID != "":
-				// OpenAI ended the batch, but the requests that finished have
-				// output. Collect it: those answers are paid for.
-				plog.Warn("scan %d: batch %s %s with partial output; collecting it", scanID, phase.BatchID, status)
-				pm.handleBatchComplete(ctx, scanID, phase.PhaseType, outputFileID)
-			case status == "expired" || status == "cancelled" || status == "failed":
-				pm.failPhase(scanID, phase.PhaseType, fmt.Errorf("batch %s: %s with no output", phase.BatchID, status))
+			switch status {
+			case "cancelled", "failed":
+				pm.failPhase(scanID, phase.PhaseType, fmt.Errorf("batch %s: %s", phase.BatchID, status))
+			case "completed":
+				if p, err := pm.scanStore.GetPhase(scanID, phase.PhaseType); err == nil && p != nil && p.Status == "submitted" {
+					pm.failPhase(scanID, phase.PhaseType, fmt.Errorf("batch %s completed but its results never reached the phase", phase.BatchID))
+				}
 			default:
 				plog.Debug("scan %d: batch %s status %s", scanID, phase.BatchID, status)
 			}
 		}
 	}
-}
-
-// CollectBatch is the batch poller's handler body for one listed batch. It
-// polls, then reports whether that batch is DONE with: nil when the phase
-// owning it is terminal, or when no scan could own it (not ours); an error
-// while it is still owed, so the poller does not journal it as handled and
-// dispatches it again. Journaling a batch nothing collected would drop it
-// from the poller's view for good.
-func (pm *PipelineManager) CollectBatch(ctx context.Context, batchID string) error {
-	pm.PollBatchPhases(ctx)
-	scans, err := pm.scanStore.ListScans()
-	if err != nil {
-		return fmt.Errorf("list scans: %w", err)
-	}
-	awaitingAttach := false
-	for _, scan := range scans {
-		phases, err := pm.scanStore.GetPhases(scan.ID)
-		if err != nil {
-			return fmt.Errorf("read phases of scan %d: %w", scan.ID, err)
-		}
-		for _, p := range phases {
-			if p.BatchID == batchID {
-				// A scan that is finished, failed or canceled will never
-				// collect this batch: it is done with, not owed.
-				if isTerminalPhase(p.Status) || isTerminalScan(scan.Status) {
-					return nil
-				}
-				return fmt.Errorf("batch %s not yet collected (scan %d %s is %s)", batchID, scan.ID, p.PhaseType, p.Status)
-			}
-			if p.Status == "submitting" && scan.Status == "scanning" {
-				awaitingAttach = true
-			}
-		}
-	}
-	if awaitingAttach {
-		// Not journaled yet: this may be the batch that phase is waiting to
-		// re-attach. The cost is that every unowned author_* batch is
-		// re-dispatched each tick meanwhile. That is bounded: a "submitting"
-		// phase is settled by the next lookup that succeeds, fails after
-		// maxSubmitAttempts, or is canceled with its scan when the
-		// ai.author-scan op times out (24h).
-		return fmt.Errorf("batch %s may belong to a scan phase still awaiting re-attachment", batchID)
-	}
-	return nil
 }
 
 // batchGroupAuthorIDs returns the grouping a groups batch was submitted with.
@@ -2127,63 +2049,71 @@ func (pm *PipelineManager) batchGroupAuthorIDs(scanID int) ([][]int, error) {
 	return groupAuthorIDs(groups), nil
 }
 
-// handleBatchComplete downloads and applies a completed batch phase, exactly
-// once: it claims the phase and proceeds only while the persisted row still
-// reads "submitted", so a second poller (or the same batch dispatched again
-// after a restart) finds it complete and does nothing.
-func (pm *PipelineManager) handleBatchComplete(ctx context.Context, scanID int, phaseType, outputFileID string) {
-	if !pm.beginPhase(scanID, phaseType) {
-		return
-	}
-	defer pm.endPhase(scanID, phaseType)
-	phase, err := pm.scanStore.GetPhase(scanID, phaseType)
-	if err != nil || phase == nil || phase.Status != "submitted" {
-		return
-	}
-	plog.Info("scan %d: batch %s completed, downloading results", scanID, phase.BatchID)
-
-	switch phaseType {
-	case "groups_scan":
-		suggestions, err := pm.parser.DownloadBatchGroupsResults(ctx, outputFileID)
+// ApplyGroupsBatch applies a finished groups batch to the phase its owner
+// names (aicall.ScanBatchSink; books' books.author_review apply task calls it).
+func (pm *PipelineManager) ApplyGroupsBatch(ctx context.Context, owner aicall.ScanBatchOwner, jobID string, suggestions []aitypes.AuthorDedupSuggestion) error {
+	return pm.applyBatch(ctx, owner, "groups_scan", jobID, func(ctx context.Context, phase *database.ScanPhase) {
+		groupIDs, err := pm.batchGroupAuthorIDs(owner.ScanID)
 		if err != nil {
-			pm.downloadFailed(ctx, scanID, phaseType, err)
+			pm.failPhase(owner.ScanID, "groups_scan", err)
 			return
 		}
-		groupIDs, err := pm.batchGroupAuthorIDs(scanID)
-		if err != nil {
-			pm.failPhase(scanID, phaseType, err)
-			return
-		}
-		pm.finishSource(ctx, scanID, phaseType, phase.InputData, suggestions,
+		pm.finishSource(ctx, owner.ScanID, "groups_scan", phase.InputData, suggestions,
 			groupsSuggestionsToScanSuggestions(suggestions, groupIDs))
-
-	case "full_scan":
-		discoveries, err := pm.parser.DownloadBatchResults(ctx, outputFileID)
-		if err != nil {
-			pm.downloadFailed(ctx, scanID, phaseType, err)
-			return
-		}
-		pm.finishSource(ctx, scanID, phaseType, phase.InputData, discoveries,
-			pm.fullSuggestionsWithKeep(scanID, discoveries))
-	}
+	})
 }
 
-// downloadFailed handles a failed download of a finished batch's output. It
-// is usually transient (a 5xx, a reset connection), so the phase stays
-// "submitted" and the next poll downloads again; only maxDownloadAttempts
-// consecutive failures fail the phase.
-func (pm *PipelineManager) downloadFailed(ctx context.Context, scanID int, phaseType string, err error) {
-	if ctx.Err() != nil {
-		// Canceled or shutting down: not a failed download, not an attempt.
-		plog.Info("scan %d: %s download interrupted (%v); not counted", scanID, phaseType, context.Cause(ctx))
-		return
+// ApplyFullBatch applies a finished full-discovery batch to the phase its
+// owner names (aicall.ScanBatchSink; books' books.author_dedup_batch apply
+// task calls it for a scan's job).
+func (pm *PipelineManager) ApplyFullBatch(ctx context.Context, owner aicall.ScanBatchOwner, jobID string, suggestions []aitypes.AuthorDiscoverySuggestion) error {
+	return pm.applyBatch(ctx, owner, "full_scan", jobID, func(ctx context.Context, phase *database.ScanPhase) {
+		pm.finishSource(ctx, owner.ScanID, "full_scan", phase.InputData, suggestions,
+			pm.fullSuggestionsWithKeep(owner.ScanID, suggestions))
+	})
+}
+
+var _ aicall.ScanBatchSink = (*PipelineManager)(nil)
+
+// applyBatch applies a finished batch to its phase, exactly once: it claims
+// the phase and proceeds only while the persisted row is still waiting for
+// THIS job ("submitted" with this job ID, or "submitting" with none recorded:
+// a process that died before recording it). Anything else, a scan that was
+// recreated under the same ID (another nonce), a phase that moved on, or a
+// replay of an apply that already finished, is a no-op and returns nil, so
+// the job completes. An error leaves the job applying for a retry: the phase
+// is claimed by work in this process right now.
+func (pm *PipelineManager) applyBatch(ctx context.Context, owner aicall.ScanBatchOwner, phaseType, jobID string, apply func(context.Context, *database.ScanPhase)) error {
+	if owner.Phase != phaseType {
+		plog.Warn("scan %d: batch %s names phase %q, not %s; ignoring it", owner.ScanID, jobID, owner.Phase, phaseType)
+		return nil
 	}
-	n := pm.bumpAttempts(scanID, phaseType, "download_attempts")
-	if n >= maxDownloadAttempts {
-		pm.failPhase(scanID, phaseType, fmt.Errorf("download batch results failed %d times: %w", n, err))
-		return
+	scan, err := pm.scanStore.GetScan(owner.ScanID)
+	if err != nil {
+		return fmt.Errorf("read scan %d: %w", owner.ScanID, err)
 	}
-	plog.Warn("scan %d: download of %s results failed (attempt %d/%d), will retry: %v", scanID, phaseType, n, maxDownloadAttempts, err)
+	if scan == nil || scanBatchOwner(scan, phaseType) != owner || isTerminalScan(scan.Status) {
+		plog.Info("scan %d: batch %s belongs to no live scan phase; ignoring it", owner.ScanID, jobID)
+		return nil
+	}
+	if !pm.beginPhase(owner.ScanID, phaseType) {
+		return fmt.Errorf("scan %d: %s is %w", owner.ScanID, phaseType, errPhaseBusy)
+	}
+	defer pm.endPhase(owner.ScanID, phaseType)
+	phase, err := pm.scanStore.GetPhase(owner.ScanID, phaseType)
+	if err != nil {
+		return fmt.Errorf("read scan %d %s: %w", owner.ScanID, phaseType, err)
+	}
+	waiting := phase != nil && ((phase.Status == "submitted" && phase.BatchID == jobID) ||
+		(phase.Status == "submitting" && phase.BatchID == ""))
+	if !waiting {
+		return nil
+	}
+	plog.Info("scan %d: batch %s finished, applying its results to %s", owner.ScanID, jobID, phaseType)
+	// The apply task's context ends when it returns; the phases this one
+	// starts run under the scan's own context, which CancelScan reaches.
+	apply(pm.scanContext(context.WithoutCancel(ctx), owner.ScanID), phase)
+	return nil
 }
 
 // idsKey creates a string key from a sorted list of IDs for map lookup.

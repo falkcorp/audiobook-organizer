@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"log/slog"
 	"math"
 	"sync"
@@ -21,7 +22,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -248,7 +248,7 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 			return fmt.Errorf("metadata-candidate-fetch: interactive is for exactly one book, got %d book ids (unfetched=%t)",
 				len(p.BookIDs), p.Unfetched)
 		}
-		ctx = metadata.WithInteractiveQuota(ctx)
+		ctx = cphttp.WithInteractive(ctx)
 	}
 
 	if len(p.BookIDs) == 0 && p.Unfetched {
@@ -535,7 +535,7 @@ func (h headCandidateFetch) SelectUnfetched(ctx context.Context) (unfetchedSelec
 	if err != nil {
 		return unfetchedSelection{}, fmt.Errorf("metadata-candidate-fetch: check running fetches: %w", err)
 	}
-	sel, err := unfetchedCandidateBookIDs(ctx, store, s.metadataFetchService, s.newFolderMemo(store), busy, googleBackgroundRemaining())
+	sel, err := unfetchedCandidateBookIDs(ctx, store, s.metadataFetchService, s.newFolderMemo(store), busy, googleBackgroundRemaining(ctx))
 	if err != nil {
 		return unfetchedSelection{}, fmt.Errorf("metadata-candidate-fetch: select unfetched books: %w", err)
 	}

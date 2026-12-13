@@ -162,7 +162,7 @@ func TestBooksKindWriter_ReadOnlyKindAndNoWriterRefuse(t *testing.T) {
 func TestBooksKindDeps_EveryFieldIsSet(t *testing.T) {
 	d := booksDeps(t, &booksSpy{})
 	v := reflect.ValueOf(d)
-	optional := map[string]bool{"BuildSourceChain": true}
+	optional := map[string]bool{}
 	for i := 0; i < v.NumField(); i++ {
 		name := v.Type().Field(i).Name
 		if optional[name] {

@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -333,7 +332,7 @@ func newInsecureClient() *http.Client {
 // submitSingleBatch submits a single request as a batch job.
 func submitSingleBatch(ctx context.Context, apiKey, model, systemPrompt, userPrompt, customID, runDir string) error {
 	clientOpts := []option.RequestOption{option.WithAPIKey(apiKey)}
-	if baseURL := config.AppConfig.OpenAIBaseURL; baseURL != "" {
+	if baseURL := config.OpenAIBaseURL(); baseURL != "" {
 		clientOpts = append(clientOpts, option.WithBaseURL(baseURL))
 	}
 	client := openai.NewClient(clientOpts...)
@@ -355,7 +354,7 @@ func submitSingleBatch(ctx context.Context, apiKey, model, systemPrompt, userPro
 		body["response_format"] = map[string]string{"type": "json_object"}
 	}
 
-	req := ai.BatchRequest{
+	req := benchBatchRequest{
 		CustomID: customID,
 		Method:   "POST",
 		URL:      "/v1/chat/completions",

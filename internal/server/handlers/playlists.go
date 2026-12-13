@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -78,13 +79,13 @@ type PlaylistStore interface {
 // PlaylistHandler handles all /playlists routes.
 type PlaylistHandler struct {
 	store   PlaylistStore
-	indexFn func() *search.BleveIndex // lazily resolved — smart playlists return 503 when nil
+	indexFn func() *searchindex.Searcher // lazily resolved — smart playlists return 503 when nil
 }
 
 // NewPlaylistHandler constructs a PlaylistHandler. indexFn is called at request
 // time, so the handler works when the search index is opened after construction
 // (in Start()). It may be nil-returning: smart-playlist evaluation then answers 503.
-func NewPlaylistHandler(store PlaylistStore, indexFn func() *search.BleveIndex) *PlaylistHandler {
+func NewPlaylistHandler(store PlaylistStore, indexFn func() *searchindex.Searcher) *PlaylistHandler {
 	return &PlaylistHandler{store: store, indexFn: indexFn}
 }
 

@@ -20,7 +20,7 @@ import (
 // for the same slots), so each test has to start from a known one.
 func resetInFlight(t *testing.T, maxTotal int) {
 	t.Helper()
-	// The registry now lives in internal/aidispatch; this clears it there.
+	// The registry is endpoint_slots.go's defaultSlots; this clears it.
 	resetInFlightState()
 
 	prev := config.Get().WhisperMaxInFlight

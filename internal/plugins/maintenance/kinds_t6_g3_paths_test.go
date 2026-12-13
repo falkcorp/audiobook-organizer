@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/covertext"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
@@ -514,9 +514,9 @@ func newT6G3GateReader(capacity, barrier int) *t6g3GateReader {
 
 func (g *t6g3GateReader) Capacity() int { return g.capacity }
 
-func (g *t6g3GateReader) ReadCoverText(_ context.Context, _ []byte, _ string) (*ai.CoverTextResult, error) {
+func (g *t6g3GateReader) ReadCoverText(_ context.Context, _ []byte, _ string) (*aitypes.CoverTextResult, error) {
 	g.pass()
-	return &ai.CoverTextResult{Text: &covertext.Text{Title: "Read"}, Raw: `{"title":"Read"}`, Model: "vision-model", EndpointID: "pool-a"}, nil
+	return &aitypes.CoverTextResult{Text: &covertext.Text{Title: "Read"}, Raw: `{"title":"Read"}`, Model: "vision-model", EndpointID: "pool-a"}, nil
 }
 
 // The native cover-text read sizes its pool like HEAD: the workers param, else the

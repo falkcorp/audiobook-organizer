@@ -14,9 +14,8 @@ package metafetch
 //
 // Copied (they read, compute, or record a ledger entry about the run, and
 // write no library state):
-//   - the source chain: shared, not copied (chainFrom), so the Hardcover
-//     limiter and the per-source circuit breakers stay process-wide and a
-//     settings edit still rebuilds the one chain;
+//   - the source chain is not state: every service leases the process's
+//     metadata instances (metadata.Installed), whose gates are process-wide;
 //   - the Open Library dump store source, the catalog matcher, the embedding
 //     and LLM candidate scorers;
 //   - the test overrides (override sources, the ASIN lookup and local ISBN
@@ -46,10 +45,7 @@ package metafetch
 //   - the organize service is not copied: it is built lazily over db, so it
 //     too writes through the gate.
 func (mfs *Service) ForRunStore(db Store) *Service {
-	run := &Service{db: db, chainFrom: mfs}
-	if mfs.chainFrom != nil {
-		run.chainFrom = mfs.chainFrom
-	}
+	run := &Service{db: db}
 	run.olStoreSource.Store(mfs.olStoreSource.Load())
 	run.catalogMatcher.Store(mfs.catalogMatcher.Load())
 	run.overrideSources = mfs.overrideSources

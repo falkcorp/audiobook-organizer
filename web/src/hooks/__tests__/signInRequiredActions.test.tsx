@@ -1,7 +1,7 @@
 // file: web/src/hooks/__tests__/signInRequiredActions.test.tsx
 // guid: 52bdfd67-0ffa-4288-9105-30f5f5d4bcc4
 
-// SEC5-8 on the non-Users actions: temp-login, tool install, update apply, plugin settings,
+// SEC5-8 on the non-Users actions: temp-login, tool install, update apply, notification settings,
 // import-path add (file browser, settings handlers), backup restore (settings handlers) and the
 // setup wizard's tool install. Under auth-off each shows "Turn on sign-in to do this" with a link
 // and is disabled up front; a refusal that arrives anyway maps to the same message; with auth on
@@ -43,7 +43,7 @@ import { useSignInRequiredForAction } from '../useSignInRequiredForAction';
 import { TempLoginTab } from '../../components/settings/TempLoginTab';
 import { ToolsPanel } from '../../components/tools/ToolsPanel';
 import { AutoUpdateSection } from '../../components/settings/AutoUpdateSection';
-import PluginsTab from '../../components/settings/PluginsTab';
+import NotificationsTab from '../../components/settings/NotificationsTab';
 import { FileBrowser } from '../../pages/FileBrowser';
 import { installRecommendedTools } from '../../modules/books/pages/installRecommendedTools';
 import { useImportFolderHandlers } from '../useImportFolderHandlers';
@@ -224,56 +224,60 @@ describe('update apply (POST /update/apply)', () => {
   });
 });
 
-describe('plugin settings (PUT /plugins/:id/settings)', () => {
-  const plugin = { id: 'batsignal', name: 'Bat Signal', version: '1.0.0', capabilities: [], enabled: true, initialized: true, health: 'ok' };
-  const stubPlugins = (put: Response) =>
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input instanceof Request ? input.url : input);
-        if (url.endsWith('/settings') && init?.method === 'PUT') return put.clone();
-        return new Response(JSON.stringify({ data: { plugins: [plugin] } }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }),
-    );
-  const openRow = async (user: ReturnType<typeof userEvent.setup>) => {
+describe('notification settings (PUT /integrations/notify/instances/:id)', () => {
+  const hook = {
+    kind: 'notify',
+    id: 'webhook-1',
+    adapter: 'core.webhook',
+    name: 'Bat Signal',
+    enabled: true,
+    priority: 0,
+    origin: 'stored',
+    local: false,
+    settings: { url: 'https://gotham.example/hook' },
+    secrets_set: { secret: true, token: false },
+    limits: {},
+    version: 1,
+    stored: true,
+  };
+  const stubNotify = (put: Response) =>
+    stubCoreFetch({
+      'GET /integrations/notify/instances': coreJson({ items: [hook], count: 1, limit: 500, offset: 0, total: 1 }),
+      'PUT /integrations/notify/instances/webhook-1': put,
+    });
+  const openCard = async () => {
     render(
       <MemoryRouter>
-        <PluginsTab />
+        <NotificationsTab />
       </MemoryRouter>,
     );
     await screen.findByText('Bat Signal');
-    const buttons = screen.getAllByRole('button');
-    await user.click(buttons[buttons.length - 1]);
   };
 
   it('under auth-off shows the message and disables Save', async () => {
     authOff();
-    stubPlugins(new Response('{}', { status: 200 }));
-    await openRow(userEvent.setup());
-    expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+    stubNotify(coreJson(hook));
+    await openCard();
+    expect((await screen.findAllByText(NOTICE)).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
   it('maps a 403 interactive_required to the message when the auth setting is unknown', async () => {
     authState.value = { initialized: true, authEnabled: null };
-    stubPlugins(new Response(JSON.stringify({ code: 'interactive_required', error: 'raw plugin refusal' }), { status: 403 }));
+    stubNotify(coreProblem(403, 'interactive_required', 'raw notify refusal'));
     const user = userEvent.setup();
-    await openRow(user);
+    await openCard();
     await user.click(await screen.findByRole('button', { name: 'Save' }));
     expect(await screen.findByText(NOTICE)).toBeInTheDocument();
-    expect(screen.queryByText(/raw plugin refusal/)).toBeNull();
-    expect(screen.queryByText(/HTTP 403/)).toBeNull();
+    expect(screen.queryByText(/raw notify refusal/)).toBeNull();
   });
 
   it('with auth on keeps an ordinary 403 as the error text', async () => {
-    stubPlugins(new Response(JSON.stringify({ code: 'FORBIDDEN', error: 'nope' }), { status: 403 }));
+    stubNotify(coreProblem(403, 'permission_denied', 'nope'));
     const user = userEvent.setup();
-    await openRow(user);
+    await openCard();
     await user.click(await screen.findByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/Failed to save settings/)).toBeInTheDocument();
+    expect(await screen.findByText(/nope/)).toBeInTheDocument();
     expect(screen.queryByText(NOTICE)).toBeNull();
   });
 });

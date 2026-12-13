@@ -15,7 +15,8 @@ import {
 } from '../../../hooks/useSettingsHandlers';
 import * as api from '../../../services/api';
 import type { SecretStatus } from '../../../services/configView';
-import { defaultMetadataSources, uiSourcesFromConfig } from '../../../utils/metadataSources';
+import { defaultMetadataSources, uiSourcesFromInstances } from '../../../utils/metadataSources';
+import { listInstances, type IntegrationInstance } from '../../../services/coreIntegrations';
 import type { SettingsState } from './settingsState';
 
 export function useBooksSettingsState() {
@@ -75,6 +76,8 @@ export function useBooksSettingsState() {
   // Server-reported (the path builder's own list); undefined until GET /config answers.
   const [namingPatternTokens, setNamingPatternTokens] = useState<string[] | undefined>();
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  /** Why the metadata instances could not be read; null when they were. */
+  const [metadataSourcesError, setMetadataSourcesError] = useState<string | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isUnmountedRef = useRef(false);
 
@@ -180,13 +183,6 @@ export function useBooksSettingsState() {
     vector_backend: 'hnsw',
     request_timeout_seconds: 0,
   });
-  const [aiBackendConfig, setAIBackendConfig] = useState<api.AIBackendConfig>({
-    embedding_mode: 'disabled',
-    llm_mode: 'disabled',
-    local_base_url: '',
-    local_embedding_model: '',
-    local_llm_model: '',
-  });
   const [metadataScoringConfig, setMetadataScoringConfig] = useState<api.MetadataScoringConfig>({
     embedding_enabled: false,
     embedding_min_score: 0.82,
@@ -271,7 +267,27 @@ export function useBooksSettingsState() {
 
   const loadConfig = async () => {
     try {
-      const config = await api.getConfig();
+      // Since the F7-09 flip the metadata sources are the metadata integration
+      // instances and the library root is core.library.roots' books-library
+      // entry, which GET /config no longer serves (it accepts a root_dir write,
+      // R13); GET /system/storage reports the root's path. Neither read may
+      // fail the page: a failed source read is shown and blocks only the
+      // sources' save, so defaults are never written over stored instances.
+      const [config, metaInstances, storage] = await Promise.all([
+        api.getConfig(),
+        listInstances('metadata').then(
+          (list): { list: IntegrationInstance[] | null; error: string | null } => ({
+            list,
+            error: null,
+          }),
+          (e: unknown) => ({
+            list: null,
+            error: e instanceof Error ? e.message : 'Failed to load the metadata sources',
+          })
+        ),
+        api.getSystemStorage().catch(() => null),
+      ]);
+      setMetadataSourcesError(metaInstances.error);
       // Which settings the server's environment is forcing. Kept out of
       // SettingsState because it is server-reported and read-only: it must never
       // be part of the dirty-check or the save payload.
@@ -283,7 +299,7 @@ export function useBooksSettingsState() {
       // Map all backend config fields to frontend settings format
       const nextSettings: SettingsState = {
         // Library settings
-        libraryPath: config.root_dir || '',
+        libraryPath: config.root_dir || storage?.path || '',
         databasePath: config.database_path || '',
         organizationStrategy: config.organization_strategy || 'auto',
         scanOnStartup: config.scan_on_startup ?? false,
@@ -305,7 +321,9 @@ export function useBooksSettingsState() {
         // Metadata settings
         enableAIParsing: config.enable_ai_parsing ?? false,
         openaiApiKey: '', // Clear field when loading, show placeholder instead
-        metadataSources: uiSourcesFromConfig(config.metadata_sources),
+        metadataSources: metaInstances.list
+          ? uiSourcesFromInstances(metaInstances.list)
+          : defaultMetadataSources(),
 
         // Performance settings
         concurrentScans: config.concurrent_scans || 4,
@@ -338,13 +356,13 @@ export function useBooksSettingsState() {
         autoWriteTagsOnApply: config.auto_write_tags_on_apply ?? true,
         verifyAfterWrite: config.verify_after_write ?? true,
 
-        // Deluge integration
+        // Not served since the F7-09 flip (core.library.protected_paths has no
+        // route the page can read or write); kept for the import sanitizer.
         protectedPaths: (config.protected_paths || []).join('\n'),
       };
       setAcoustidKeyStatus(config.secret_status?.acoustid_api_key);
       if (config.dedup) setDedupConfig(config.dedup);
       if (config.embedding) setEmbeddingConfig(config.embedding);
-      if (config.ai_backend) setAIBackendConfig(config.ai_backend);
       if (config.metadata_scoring) setMetadataScoringConfig(config.metadata_scoring);
       if (config.maintenance) setMaintenanceConfig(config.maintenance);
       if (config.scheduled) setScheduledConfig(config.scheduled);
@@ -365,7 +383,6 @@ export function useBooksSettingsState() {
     handleChange,
     handleDedupChange,
     handleEmbeddingChange,
-    handleAIBackendChange,
     handleMetadataScoringChange,
     handleMaintenanceChange,
     handleScheduledChange,
@@ -417,7 +434,6 @@ export function useBooksSettingsState() {
     setConfigLoaded,
     setDedupConfig,
     setEmbeddingConfig,
-    setAIBackendConfig,
     setMetadataScoringConfig,
     setMaintenanceConfig,
     setScheduledConfig,
@@ -477,7 +493,6 @@ export function useBooksSettingsState() {
     blocker,
     dedupConfig,
     embeddingConfig,
-    aiBackendConfig,
     metadataScoringConfig,
     maintenanceConfig,
     scheduledConfig,
@@ -485,13 +500,14 @@ export function useBooksSettingsState() {
     importInputRef,
     loadConfig,
     initialSettings,
+    metadataSourcesError,
   });
 
   return {
     signInGate,
+    metadataSourcesError,
     acoustidKeyStatus,
     addFolderDialogOpen,
-    aiBackendConfig,
     backupNotice,
     backups,
     backupsLoading,
@@ -511,7 +527,6 @@ export function useBooksSettingsState() {
     exportInProgress,
     extensionsError,
     extensionsInput,
-    handleAIBackendChange,
     handleAddExcludePattern,
     handleAddExtension,
     handleAddImportFolder,

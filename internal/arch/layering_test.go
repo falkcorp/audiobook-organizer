@@ -92,8 +92,8 @@ var layerOf = map[string]int{
 	"internal/authorname":              0, // table: leaf
 	"internal/books/adapters/metadata": 3, // computed: max of imports=3 (internal/metadata), floored at 3
 	"internal/books/adapters/whisper":  0, // computed: imports no module package (core only; the books.whisper_server and books.whisper_local ai adapters, dark until the F7 fold)
-	"internal/books/aicaps":            0, // computed: imports no module package (core only; its tests import internal/aidispatch, checked below)
-	"internal/books/aiprompts":         0, // computed: imports no module package (books' AI prompts, shared by internal/ai and internal/books/aicall)
+	"internal/books/aicaps":            0, // computed: imports no module package (core only; its tests import internal/config's frozen HEAD capability table)
+	"internal/books/aiprompts":         0, // computed: imports no module package (books' AI prompts, read by internal/books/aicall)
 	"internal/books/cutover":           0, // override: imports only core and its own leaf m3 (its tests import internal/books/store)
 	"internal/books/cutover/m3":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
 	"internal/books/cutover/m5":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
@@ -128,7 +128,6 @@ var layerOf = map[string]int{
 	"internal/logger/mocks":            0, // computed: imports no module package
 	"internal/masterlist":              0, // computed: imports no module package
 	"internal/matcher":                 0, // reclassified from domain: imports only internal/personname
-	"internal/metadata/dailyquota":     0, // computed: imports no module package
 	"internal/metastate":               0, // computed: imports no module package
 	"internal/nameident":               3, // classification rule: domain (imports internal/masterlist)
 	"internal/metrics":                 0, // table: leaf
@@ -179,14 +178,13 @@ var layerOf = map[string]int{
 	"internal/books/searchindex/searchindextest": 3, // computed: max of imports=3 (searchindex), floored at 3
 
 	"internal/books/appconfig":          3, // computed: the config Facade's projection engine; imports internal/config (1), the layer-0 cutover table and logger, and core only; internal/books wires it
-	"internal/books/aicall":             3, // computed: max of imports=3 (internal/ai), floored at 3; books' AI layer over core's router, dark until the F7-09 flip
+	"internal/books/aicall":             3, // computed: max of imports=3, floored at 3; books' AI layer over core's router
+	"internal/books/aicall/aicalltest":  3, // computed: imports internal/books/aicall (3); test support: books' AI layer over a real router
+	"internal/books/aitypes":            3, // computed: imports leaves only, floored at 3; books' AI request and reply types
+	"internal/books/aitypes/mocks":      3, // computed: max of imports=3, floored at 3
 	"internal/abandonedcalls":           3, // computed: max of imports=0 (telemetry), floored at 3 (books' ops.abandoned_calls gauge, off opsmetrics at F5-18 4c)
 	"internal/activity":                 3, // computed: max of imports=3, floored at 3
-	"internal/ai":                       3, // computed: max of imports=3, floored at 3
-	"internal/ai/aijobs":                3, // computed: max of imports=2, floored at 3
-	"internal/ai/mocks":                 3, // computed: max of imports=3, floored at 3
 	"internal/ai/resultjournal":         3, // computed: max of imports=2, floored at 3
-	"internal/aidispatch":               3, // computed: max of imports=0, floored at 3
 	"internal/aiscan":                   3, // computed: max of imports=3, floored at 3
 	"internal/appdirs":                  3, // computed: max of imports=3, floored at 3
 	"internal/applygate":                3, // computed: max of imports=3, floored at 3
@@ -224,7 +222,6 @@ var layerOf = map[string]int{
 	"internal/merge":                    3, // table: domain
 	"internal/metadata":                 3, // table: domain
 	"internal/metadata/mocks":           3, // computed: max of imports=3, floored at 3
-	"internal/metadata/providerhttp":    3, // computed: max of imports=0, floored at 3
 	"internal/metafetch":                3, // table: domain
 	"internal/metrics/metricstest":      3, // computed: max of imports=0, floored at 3
 	"internal/operations":               3, // computed: max of imports=0, floored at 3
@@ -233,7 +230,6 @@ var layerOf = map[string]int{
 	"internal/opsmetrics":               3, // computed: max of imports=0, floored at 3
 	"internal/organizer":                3, // table: domain
 	"internal/playlist":                 3, // computed: max of imports=2, floored at 3
-	"internal/plugin":                   3, // computed: max of imports=0, floored at 3
 	"internal/quarantine":               3, // computed: max of imports=3, floored at 3
 	"internal/readstatus":               3, // computed: max of imports=2, floored at 3
 	"internal/outcomes":                 3, // computed: imports books/store (2), floored at 3
@@ -256,7 +252,6 @@ var layerOf = map[string]int{
 	"internal/versionprimary":           3, // table: domain
 	"internal/versionprimary/vptest":    3, // computed: max of imports=2, floored at 3
 	"internal/versions":                 3, // table: domain
-	"internal/watcher":                  3, // computed: max of imports=3, floored at 3
 	"internal/wirecontract":             0, // computed: imports no module package (test-only package)
 	"internal/work":                     3, // computed: max of imports=2, floored at 3
 	"pkg/ops":                           3, // computed: max of imports=3 (auth, undo), floored at 3
@@ -280,7 +275,6 @@ var layerOf = map[string]int{
 	"internal/plugins/itunes":             4, // family: internal/plugins/* is jobs
 	"internal/plugins/maintenance":        4, // family: internal/plugins/* is jobs
 	"internal/plugins/metafetch":          4, // family: internal/plugins/* is jobs
-	"internal/plugins/webhook":            4, // family: internal/plugins/* is jobs
 	"internal/scheduler":                  4, // table: jobs
 	"internal/itunes/service":             4, // computed: max of imports=4, floored at 3
 	"internal/testutil":                   4, // computed: max of imports=4, floored at 3
@@ -346,7 +340,6 @@ var layerOf = map[string]int{
 // allowed is the shrink-only list of known wrong-way edges (importer,
 // imported) with a one-line reason. See the package comment for the ratchet.
 var allowed = map[edge]string{
-	{"internal/config", "internal/aidispatch"}:             "config reaches a package that floors at domain; 07-M1 makes config a leaf",
 	{"internal/dedup", "internal/operations/registry"}:     "domain package registers operations itself; move registration into plugins/dedup",
 	{"internal/metadata", "internal/operations/registry"}:  "provider clients import the operations registry; 07-M4",
 	{"internal/reconcile", "internal/operations/registry"}: "domain package registers operations itself",

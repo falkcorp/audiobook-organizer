@@ -250,12 +250,25 @@ var (
 		// download; core's /api/core/v1/diagnostics* serve them
 		// (registeredDeletedAtDiagnosticsFlip).
 		"GET /api/v1/diagnostics/export/:operationId/download",
+		// The F7-09 flip deleted HEAD's filesystem home and browse; core's
+		// GET /api/core/v1/library/browse serves browsing
+		// (registeredDeletedAtLibraryFlip).
+		"GET /api/v1/filesystem/browse",
+		"GET /api/v1/filesystem/home",
+		// The F7-09 flip deleted HEAD's /api/v1/plugins routes with
+		// internal/plugin (R9; registeredDeletedAtPluginsFlip).
+		"GET /api/v1/plugins",
+		"GET /api/v1/plugins/:id",
+		"GET /api/v1/plugins/:id/health",
 		// The metrics flip (F8-04a) deleted the gin /metrics route; the
 		// kernel's Router.Infra mount serves it, outside the manifest.
 		"GET /metrics",
 		"POST /api/v1/backup/create",
 		"POST /api/v1/backup/restore",
 		"POST /api/v1/diagnostics/export",
+		"POST /api/v1/plugins/:id/disable",
+		"POST /api/v1/plugins/:id/enable",
+		"PUT /api/v1/plugins/:id/settings",
 	}
 	// R0 is main at f6698f9bf (F4-08), which serves the reissue route (1619250eb)
 	// and has dropped reconcile/preview (64fdc707e) and the reset pair (623da76d3),

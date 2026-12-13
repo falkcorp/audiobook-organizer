@@ -4,6 +4,7 @@
 package organizer
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,8 +40,8 @@ func directoryBookFixture(t *testing.T) *database.Book {
 
 	rootDir := t.TempDir()
 	srcParent := t.TempDir()
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:              rootDir,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",
@@ -136,8 +137,8 @@ func TestOrganizeOneBook_DirectoryBook_OrganizesSegments(t *testing.T) {
 		t.Fatalf("expected a directory landing (Files non-nil), got %+v", landing)
 	}
 	targetDir := landing.Path
-	if !strings.HasPrefix(targetDir, config.Get().RootDir) {
-		t.Fatalf("expected target %s under RootDir %s", targetDir, config.Get().RootDir)
+	if !strings.HasPrefix(targetDir, libroot.Dir()) {
+		t.Fatalf("expected target %s under RootDir %s", targetDir, libroot.Dir())
 	}
 	entries, err := os.ReadDir(targetDir)
 	if err != nil {
@@ -154,8 +155,8 @@ func TestOrganizeOneBook_DirectoryBook_OrganizesSegments(t *testing.T) {
 func TestOrganizeOneBook_SingleFileBook_TakesSingleFilePath(t *testing.T) {
 	rootDir := t.TempDir()
 	srcParent := t.TempDir()
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:              rootDir,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",

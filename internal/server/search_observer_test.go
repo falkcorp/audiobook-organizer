@@ -11,21 +11,20 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
 
 // newObserverServer builds a Server over a real in-memory Pebble store with the
-// server's own change observer installed (NewServer does that) and a RECORDING
-// index queue: no worker runs, so the channel holds every enqueue and a test
-// reads exactly what the observer asked the index to do.
+// server's own change observer installed (NewServer does that) and no index.
 func newObserverServer(t *testing.T) (*Server, *database.PebbleStore) {
 	t.Helper()
 	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "db"))
@@ -35,6 +34,47 @@ func newObserverServer(t *testing.T) (*Server, *database.PebbleStore) {
 	t.Cleanup(func() { _ = store.Close() })
 	srv := newTestServer(t, store)
 	return srv, store
+}
+
+// newLiveServer builds a Server over books' store on core storage with the
+// full-text index open and the stager installed (searchindextest.LiveStore),
+// handed over as the flip hands it (WithBookIndex, WithBookIndexMarks).
+//
+// The index's OnDocument records each document the reconciler loads into the
+// server's change log, as books' module wires it (module.go), so the result
+// cache sees reconciler commits here exactly as in production.
+func newLiveServer(tb testing.TB) (*Server, *searchindextest.LiveStore) {
+	tb.Helper()
+	var srvRef atomic.Pointer[Server]
+	live := searchindextest.OpenLive(tb, searchindex.Options{
+		OnDocument: func(id string) { srvRef.Load().RecordSearchChange(id) },
+	})
+	srv := newTestServerWith(tb, live.Store, WithBookIndex(live.Index), WithBookIndexMarks(live.Marker()))
+	srvRef.Store(srv)
+	return srv, live
+}
+
+// changedSince is what the change log recorded after gen.
+func changedSince(t *testing.T, srv *Server, gen uint64) []string {
+	t.Helper()
+	changed, _, ok := srv.searchChanges.ChangedSince(gen, 1000)
+	if !ok {
+		t.Fatal("the change log window overflowed")
+	}
+	return changed
+}
+
+// liveIDs searches the server's index in the app's query language.
+func liveIDs(t *testing.T, srv *Server, text string) []string {
+	t.Helper()
+	ast, err := search.ParseQuery(text)
+	must(t, err)
+	q, _, err := search.TranslateAt(ast, time.Now())
+	must(t, err)
+	out, err := srv.searchIndex.AllIDs(t.Context(), q)
+	must(t, err)
+	slices.Sort(out)
+	return out
 }
 
 // The server hands the registry, the services and the scanner the store it was
@@ -56,13 +96,12 @@ func TestNewServer_StoreIsTheRawObservedStore(t *testing.T) {
 	}
 }
 
-// One test per write path the indexedStore decorator used to intercept, plus
-// the paths it never saw. Each runs its write against a real store with the
-// server's observer installed and a recording queue, and asserts the write
-// asked for a re-index of exactly the book it touched: at least one request
-// (the worker de-duplicates a batch by book ID, so several for one book are
-// fine), and none for the untouched control book.
-func TestSearchObserver_EveryWritePathReachesTheIndexQueue(t *testing.T) {
+// Every write path HEAD's indexedStore decorator intercepted, plus the ones it
+// never saw, records the book it touched in the result cache's change log (and
+// nothing else), and stages that book's index mark in its own batch, so the
+// index follows (searchindex's TestEveryBookWriteReachesTheIndex holds the
+// index answers themselves).
+func TestSearchObserver_EveryWritePathRecordsAndMarks(t *testing.T) {
 	const target, control = "target-book", "control-book"
 	paths := []struct {
 		name string
@@ -99,64 +138,59 @@ func TestSearchObserver_EveryWritePathReachesTheIndexQueue(t *testing.T) {
 	}
 	for _, p := range paths {
 		t.Run(p.name, func(t *testing.T) {
-			srv, store := newObserverServer(t)
-			must(t, createBook(store, target, "Original Title"))
-			must(t, createBook(store, control, "Control Title"))
+			srv, live := newLiveServer(t)
+			must(t, createBook(live.Store, target, "Original Title"))
+			must(t, createBook(live.Store, control, "Control Title"))
+			live.Drain(t)
+			gen := srv.searchChanges.Generation()
 
-			// Writes made before the queue exists are not indexed: Start has
-			// not opened the index yet (see installSearchObserver).
-			if srv.indexQueue != nil {
-				t.Fatal("index queue exists before Start")
-			}
-			srv.indexQueue = make(chan indexRequest, 256)
-			t.Cleanup(srv.closeIndexQueue)
+			p.do(t, live.Store)
 
-			p.do(t, store)
-
-			ids := queuedIDs(srv)
-			if len(ids) == 0 {
-				t.Fatalf("%s: no index request was enqueued", p.name)
-			}
 			want := target
 			if p.name == "CreateBook" {
 				want = "created-book"
 			}
-			for _, id := range ids {
+			changed := changedSince(t, srv, gen)
+			if len(changed) == 0 {
+				t.Fatalf("%s: nothing reached the change log", p.name)
+			}
+			for _, id := range changed {
 				if id != want {
-					t.Fatalf("%s: enqueued %q, want only %q (all: %v)", p.name, id, want, ids)
+					t.Fatalf("%s: recorded %q, want only %q (all: %v)", p.name, id, want, changed)
 				}
+			}
+			if n := live.Marks(t); n != 1 {
+				t.Fatalf("%s: %d books marked for the index, want exactly %s", p.name, n, want)
 			}
 		})
 	}
 }
 
 // Credit junction rows are not in the search document (BookDocument reads
-// AuthorID and Narrator off the book row), so rewriting them must invalidate
-// cached results and enqueue NO re-index; a credit edit that also writes the
-// book row still enqueues exactly that book, once.
-func TestSearchObserver_CreditJunctionWritesRecordButDoNotEnqueue(t *testing.T) {
-	srv, store := newObserverServer(t)
+// AuthorID and Narrator off the book row), so rewriting them invalidates
+// cached results and marks NO book for the index; a credit edit that also
+// writes the book row marks exactly that book.
+func TestSearchObserver_CreditJunctionWritesRecordButDoNotMark(t *testing.T) {
+	srv, live := newLiveServer(t)
+	store := live.Store
 	const bookID = "credited-book"
 	must(t, createBook(store, bookID, "Credited Title"))
 	a, err := store.CreateAuthor("Synthetic Writer")
 	must(t, err)
 	n, err := store.CreateNarrator("Synthetic Reader")
 	must(t, err)
-	srv.indexQueue = make(chan indexRequest, 64)
-	t.Cleanup(srv.closeIndexQueue)
+	live.Drain(t)
 
 	gen := srv.searchChanges.Generation()
 	must(t, store.SetBookAuthors(bookID, []database.BookAuthor{{BookID: bookID, AuthorID: a.ID, Role: "author", Position: 0}}))
 	must(t, store.SetBookNarrators(bookID, []database.BookNarrator{{BookID: bookID, NarratorID: n.ID, Role: "narrator", Position: 0}}))
-	if ids := queuedIDs(srv); len(ids) != 0 {
-		t.Fatalf("junction-only writes enqueued %v; the document does not read the junction", ids)
+	if m := live.Marks(t); m != 0 {
+		t.Fatalf("junction-only writes marked %d books; the document does not read the junction", m)
 	}
-	changed, _, ok := srv.searchChanges.ChangedSince(gen, 100)
-	if !ok || !slices.Contains(changed, bookID) {
-		t.Fatalf("junction writes did not reach the result-cache change log (ok=%v, changed=%v)", ok, changed)
+	if changed := changedSince(t, srv, gen); !slices.Contains(changed, bookID) {
+		t.Fatalf("junction writes did not reach the result-cache change log (changed=%v)", changed)
 	}
 
-	// ModifyBookCredits writes the row: one request for the book, not four.
 	_, _, err = store.ModifyBookCredits(bookID, func(b *database.Book, c *database.BookCreditsEdit) error {
 		b.Title = "Credited Again"
 		c.Authors = []database.BookAuthor{{AuthorID: a.ID, Role: "author", Position: 0}}
@@ -164,147 +198,8 @@ func TestSearchObserver_CreditJunctionWritesRecordButDoNotEnqueue(t *testing.T) 
 		return nil
 	})
 	must(t, err)
-	if got := len(srv.indexQueue); got != 1 {
-		t.Fatalf("ModifyBookCredits left %d requests on the queue, want exactly 1", got)
-	}
-	if ids := queuedIDs(srv); len(ids) != 1 || ids[0] != bookID {
-		t.Fatalf("ModifyBookCredits enqueued %v, want [%s]", ids, bookID)
-	}
-}
-
-// RecomputeBookAggregates reports the book once (the ModifyBook inside it), not
-// twice, so a bulk backfill does not double its queue load.
-func TestSearchObserver_RecomputeAggregatesQueuesTheBookOnce(t *testing.T) {
-	srv, store := newObserverServer(t)
-	const bookID = "aggregated-book"
-	must(t, createBook(store, bookID, "Aggregated Title"))
-	srv.indexQueue = make(chan indexRequest, 64)
-	t.Cleanup(srv.closeIndexQueue)
-
-	must(t, store.CreateBookFile(&database.BookFile{ID: "agg-1", BookID: bookID, FilePath: "/lib/agg.m4b", Format: "m4b", Duration: database.Secs(600)}))
-	if got := len(srv.indexQueue); got != 1 {
-		t.Fatalf("a recompute that wrote left %d requests on the queue, want exactly 1", got)
-	}
-}
-
-// A book already queued and not yet popped is not queued again, however many
-// writers hit it at once; once the worker pops it a new write queues afresh.
-// Run with -race.
-func TestEnqueueIndex_CoalescesPendingBooksUnderConcurrentWrites(t *testing.T) {
-	srv := &Server{indexQueue: make(chan indexRequest, 1024)}
-	const books, writers, rounds = 20, 8, 50
-
-	var wg sync.WaitGroup
-	for range writers {
-		wg.Go(func() {
-			for range rounds {
-				for i := range books {
-					srv.enqueueIndex(fmt.Sprintf("book-%02d", i))
-				}
-			}
-		})
-	}
-	wg.Wait()
-	if got := len(srv.indexQueue); got != books {
-		t.Fatalf("queue holds %d requests after %d writes of %d books, want %d (one per book)", got, writers*rounds*books, books, books)
-	}
-	if got := atomic.LoadInt32(&srv.indexWorkerBusy); got != books {
-		t.Fatalf("indexWorkerBusy = %d, want %d: a coalesced write must not count as outstanding work", got, books)
-	}
-
-	// The worker pops book-00 (lifting its mark) and later writes queue again.
-	first := <-srv.indexQueue
-	srv.indexRequestPopped(first.bookID)
-	srv.enqueueIndex(first.bookID)
-	srv.enqueueIndex(first.bookID)
-	if got := len(srv.indexQueue); got != books {
-		t.Fatalf("after a pop and a re-write the queue holds %d, want %d (the popped book queued once more)", got, books)
-	}
-}
-
-// With a live worker, a flood of writes to a few books still ends with the
-// index reading each book's LATEST row: coalescing must not swallow the write
-// that lands after a pop.
-func TestEnqueueIndex_CoalescingKeepsIndexCurrentUnderLiveWorker(t *testing.T) {
-	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "db"))
-	if err != nil {
-		t.Fatalf("pebble: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	if err != nil {
-		t.Fatalf("bleve: %v", err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
-	srv := newTestServer(t, store)
-	srv.setSearchIndex(idx)
-	srv.indexQueue = make(chan indexRequest, 1024)
-	done := make(chan struct{})
-	go func() { srv.runIndexWorker(); close(done) }()
-	t.Cleanup(func() { srv.closeIndexQueue(); <-done })
-
-	const books, writers, rounds = 4, 6, 40
-	for i := range books {
-		must(t, createBook(store, fmt.Sprintf("flood-%d", i), "Seed"))
-	}
-	var wg sync.WaitGroup
-	for w := range writers {
-		wg.Go(func() {
-			for r := range rounds {
-				for i := range books {
-					id := fmt.Sprintf("flood-%d", i)
-					title := fmt.Sprintf("Flood Book%d Writer%d Round%d", i, w, r)
-					_, _ = store.ModifyBook(id, func(b *database.Book) error { b.Title = title; return nil })
-				}
-			}
-		})
-	}
-	wg.Wait()
-	drainQueue(t, srv)
-	for i := range books {
-		id := fmt.Sprintf("flood-%d", i)
-		final, err := store.GetBookByID(id)
-		must(t, err)
-		hits, _, err := idx.Search(fmt.Sprintf("title:%q", final.Title), 0, 10)
-		must(t, err)
-		if len(hits) != 1 || hits[0].BookID != id {
-			t.Fatalf("%s: index does not carry the store's final title %q; hits = %v", id, final.Title, hits)
-		}
-	}
-}
-
-func TestDropLogGate_LogsOncePerIntervalAndCountsTheRest(t *testing.T) {
-	var g dropLogGate
-	t0 := time.Unix(1000, 0)
-	if ok, n := g.allow(t0); !ok || n != 0 {
-		t.Fatalf("first drop: allow=%v swallowed=%d, want true/0", ok, n)
-	}
-	for i := 1; i <= 5; i++ {
-		if ok, _ := g.allow(t0.Add(time.Duration(i) * time.Second)); ok {
-			t.Fatalf("drop %d inside the interval was logged", i)
-		}
-	}
-	if ok, n := g.allow(t0.Add(dropLogInterval)); !ok || n != 5 {
-		t.Fatalf("after the interval: allow=%v swallowed=%d, want true/5", ok, n)
-	}
-}
-
-// A write between NewServer and Start has no queue to land on; it is recorded
-// in the durable dirty set so the reconciler Start launches closes the gap.
-func TestEnqueueIndex_BeforeStartMarksTheBookDirty(t *testing.T) {
-	srv, store := newObserverServer(t)
-	if srv.indexQueue != nil {
-		t.Fatal("index queue exists before Start")
-	}
-	must(t, createBook(store, "early-book", "Early Title"))
-	ds := database.AsSearchIndexDirtyStore(store)
-	if ds == nil {
-		t.Fatal("store has no dirty set")
-	}
-	ids, err := ds.ListSearchIndexDirty(0)
-	must(t, err)
-	if !slices.Equal(ids, []string{"early-book"}) {
-		t.Fatalf("dirty set = %v, want [early-book]", ids)
+	if m := live.Marks(t); m != 1 {
+		t.Fatalf("ModifyBookCredits marked %d books, want exactly 1", m)
 	}
 }
 
@@ -319,20 +214,17 @@ func TestReleaseSearchAndAuthority_IsByIdentity(t *testing.T) {
 	older := newTestServer(t, store)
 	newer := newTestServer(t, store) // installs its observer over older's
 
-	older.indexQueue = make(chan indexRequest, 8)
-	newer.indexQueue = make(chan indexRequest, 8)
-	t.Cleanup(older.closeIndexQueue)
-	t.Cleanup(newer.closeIndexQueue)
-
 	older.releaseSearchAndAuthority()
+	oldGen, newGen := older.searchChanges.Generation(), newer.searchChanges.Generation()
 	must(t, createBook(store, "still-observed", "Title"))
-	if got := len(newer.indexQueue); got != 1 {
-		t.Fatalf("the newer server's observer was removed by the older server's release (queue %d)", got)
+	if !slices.Contains(changedSince(t, newer, newGen), "still-observed") {
+		t.Fatal("the newer server's observer was removed by the older server's release")
 	}
 	newer.releaseSearchAndAuthority()
+	newGen = newer.searchChanges.Generation()
 	must(t, createBook(store, "unobserved", "Title"))
-	if got := len(newer.indexQueue) + len(older.indexQueue); got != 1 {
-		t.Fatalf("a released observer still enqueued (total queued %d)", got)
+	if got := append(changedSince(t, older, oldGen), changedSince(t, newer, newGen)...); slices.Contains(got, "unobserved") {
+		t.Fatalf("a released observer still recorded a write (%v)", got)
 	}
 }
 
@@ -361,7 +253,7 @@ func TestShutdown_ReleasesObserverAndProviderAfterWritersStop(t *testing.T) {
 		sig     string
 		earlier []string
 	}{
-		{"func (s *Server) stopSteps(", []string{"s.opRegistry.Shutdown(", "s.bgCancel()", "s.bgWG.Wait()", "p.Stop()", "s.pluginRegistry.ShutdownAll("}},
+		{"func (s *Server) stopSteps(", []string{"s.opRegistry.Shutdown(", "s.bgCancel()", "s.bgWG.Wait()", "p.Stop()"}}, // the plugin registry and its ShutdownAll went at the F7-09 flip
 		{"func (s *Server) releaseUnstarted(", []string{"s.bgCancel()", "s.bgWG.Wait()"}},
 	} {
 		fn := body(c.sig)
@@ -379,27 +271,21 @@ func TestShutdown_ReleasesObserverAndProviderAfterWritersStop(t *testing.T) {
 			}
 		}
 	}
-	// What the worker did not pop is recorded only after the wait for it.
-	stop := body("func (s *Server) stopSteps(")
-	if mark, wait := strings.Index(stop, "s.markPendingIndexDirty()"), strings.Index(stop, "s.bgWG.Wait()"); mark < 0 || mark < wait {
-		t.Fatal("stopSteps (StopHook's body) must call markPendingIndexDirty after waiting for the background goroutines")
-	}
 }
 
 // A book_file edit reaches the index through the aggregate recompute the store
-// runs after it (duration and size are in the search document). The admin debug
-// API used to nudge the decorator with a skipped ModifyBook after such an edit;
-// with no decorator that nudge is gone, and this is the proof it was not needed.
-func TestSearchObserver_BookFileEditReachesTheIndexQueue(t *testing.T) {
-	srv, store := newObserverServer(t)
+// runs after it (duration and size are in the search document): the recompute
+// writes the book row, and that write stages the book's mark.
+func TestSearchObserver_BookFileEditMarksTheBook(t *testing.T) {
+	srv, live := newLiveServer(t)
+	store := live.Store
 	const bookID = "filed-book"
 	must(t, createBook(store, bookID, "Filed Title"))
 	must(t, store.CreateBookFile(&database.BookFile{ID: "file-1", BookID: bookID, FilePath: "/lib/filed-book.m4b", Format: "m4b", Duration: database.Secs(100)}))
+	live.Drain(t)
 	before, err := store.GetBookByID(bookID)
 	must(t, err)
-
-	srv.indexQueue = make(chan indexRequest, 64)
-	t.Cleanup(srv.closeIndexQueue)
+	gen := srv.searchChanges.Generation()
 
 	_, err = store.ModifyBookFile(bookID, "file-1", func(f *database.BookFile) error { f.Duration = database.Secs(7200); return nil })
 	must(t, err)
@@ -408,59 +294,77 @@ func TestSearchObserver_BookFileEditReachesTheIndexQueue(t *testing.T) {
 	if before.Duration != nil && after.Duration != nil && *before.Duration == *after.Duration {
 		t.Fatalf("the edit did not change the book aggregate (duration %d); the test proves nothing", *after.Duration)
 	}
-	ids := queuedIDs(srv)
-	if len(ids) == 0 {
-		t.Fatal("a book_file edit that changed the book's aggregates enqueued no index request")
+	if m := live.Marks(t); m != 1 {
+		t.Fatalf("a book_file edit that changed the book's aggregates marked %d books, want 1", m)
 	}
-	for _, id := range ids {
-		if id != bookID {
-			t.Fatalf("enqueued %q, want only %q (all: %v)", id, bookID, ids)
-		}
+	if changed := changedSince(t, srv, gen); !slices.Equal(slices.Compact(changed), []string{bookID}) {
+		t.Fatalf("recorded %v, want only %q", changed, bookID)
 	}
 }
 
-// A failed write reports nothing: the observer fires only for rows the store
-// committed.
-func TestSearchObserver_RejectedWriteEnqueuesNothing(t *testing.T) {
-	srv, store := newObserverServer(t)
-	srv.indexQueue = make(chan indexRequest, 8)
-	t.Cleanup(srv.closeIndexQueue)
-
-	if err := createBook(store, "bad:id", "Colon"); err == nil {
+// A failed write reports nothing: neither the observer nor the stager fires
+// for a write the store did not commit.
+func TestSearchObserver_RejectedWriteRecordsNothing(t *testing.T) {
+	srv, live := newLiveServer(t)
+	gen := srv.searchChanges.Generation()
+	if err := createBook(live.Store, "bad:id", "Colon"); err == nil {
 		t.Fatal("a colon in the book id was accepted; the test proves nothing")
 	}
-	if _, err := store.ModifyBook("missing-book", func(*database.Book) error { return nil }); err != nil {
+	if _, err := live.Store.ModifyBook("missing-book", func(*database.Book) error { return nil }); err != nil {
 		t.Fatalf("ModifyBook of a missing book: %v", err)
 	}
-	if ids := queuedIDs(srv); len(ids) != 0 {
-		t.Fatalf("writes that committed nothing enqueued %v", ids)
+	if changed := changedSince(t, srv, gen); len(changed) != 0 {
+		t.Fatalf("writes that committed nothing recorded %v", changed)
+	}
+	if m := live.Marks(t); m != 0 {
+		t.Fatalf("writes that committed nothing marked %d books", m)
 	}
 }
 
-// Concurrent writers over a live index worker: the index must end up agreeing
-// with the store, book for book. Each owned book is written by one goroutine
-// (so its final title is known) and one hot book is rewritten by every
-// goroutine through ModifyBook (so the worker must read the LATEST row once the
-// last notification lands). Deleted books must be gone from the index. Runs the
-// writers on a fixed pool of 8, and is meant for -race.
-func TestSearchObserver_ConcurrentWritesLeaveIndexMatchingStore(t *testing.T) {
-	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "db"))
-	if err != nil {
-		t.Fatalf("pebble: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	if err != nil {
-		t.Fatalf("bleve: %v", err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
+// An author rename writes no book row: the server's fan-out reads the
+// author's books and marks them through WithBookIndexMarks, so once the
+// reconciler runs the index carries the new name.
+func TestSearchObserver_AuthorRenameReachesTheIndex(t *testing.T) {
+	srv, live := newLiveServer(t)
+	store := live.Store
+	a, err := store.CreateAuthor("Edward Nygma")
+	must(t, err)
+	_, err = store.CreateBook(&database.Book{ID: "riddle-book", Title: "Question Mark", AuthorID: &a.ID, FilePath: "/lib/riddle.m4b", Format: "m4b"})
+	must(t, err)
+	live.Drain(t)
 
-	srv := newTestServer(t, store)
-	srv.setSearchIndex(idx)
-	srv.indexQueue = make(chan indexRequest, 1024)
-	done := make(chan struct{})
-	go func() { srv.runIndexWorker(); close(done) }()
-	t.Cleanup(func() { srv.closeIndexQueue(); <-done })
+	must(t, store.UpdateAuthorName(a.ID, "The Riddler"))
+	waitFanOuts(t, srv)
+	live.Drain(t)
+	if got := liveIDs(t, srv, "author:riddler"); !slices.Equal(got, []string{"riddle-book"}) {
+		t.Fatalf("author:riddler = %v after the rename, want [riddle-book]", got)
+	}
+	if got := liveIDs(t, srv, "author:nygma"); len(got) != 0 {
+		t.Fatalf("author:nygma = %v after the rename, want nothing", got)
+	}
+}
+
+// waitFanOuts waits for every queued rename fan-out and its marks.
+func waitFanOuts(t testing.TB, srv *Server) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for atomic.LoadInt32(&srv.searchFanOutBusy) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("rename fan-outs still busy (%d)", atomic.LoadInt32(&srv.searchFanOutBusy))
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// Concurrent writers, then the reconciler: the index must end up agreeing with
+// the store, book for book. Each owned book is written by one goroutine (so its
+// final title is known) and one hot book is rewritten by every goroutine
+// through ModifyBook (so the reconciler must index the LATEST row). Deleted
+// books must be gone from the index. Runs the writers on a fixed pool of 8, and
+// is meant for -race.
+func TestSearchObserver_ConcurrentWritesLeaveIndexMatchingStore(t *testing.T) {
+	srv, live := newLiveServer(t)
+	store := live.Store
 
 	const workers, perWorker, rounds = 8, 6, 5
 	must(t, createBook(store, "hot-book", "Hot Start"))
@@ -486,7 +390,6 @@ func TestSearchObserver_ConcurrentWritesLeaveIndexMatchingStore(t *testing.T) {
 						return err
 					}
 				}
-				// Every third owned book is deleted after its last rewrite.
 				if i%3 == 0 {
 					if err := store.DeleteBook(id); err != nil {
 						return err
@@ -499,24 +402,20 @@ func TestSearchObserver_ConcurrentWritesLeaveIndexMatchingStore(t *testing.T) {
 	if err := g.Wait(); err != nil {
 		t.Fatalf("writer: %v", err)
 	}
-	drainQueue(t, srv)
+	live.Drain(t)
 
-	// The index and the store agree, book for book: every live owned book is
-	// indexed under its final title, and every deleted one is gone.
-	live, err := store.ListBookIDs()
+	live2, err := store.ListBookIDs()
 	must(t, err)
 	wantIndexed := map[string]bool{}
-	for _, id := range live {
+	for _, id := range live2 {
 		if id != "hot-book" {
 			wantIndexed[id] = true
 		}
 	}
-	hits, _, err := idx.Search(fmt.Sprintf("title:round%d", rounds-1), 0, 1000)
-	must(t, err)
 	gotIndexed := map[string]bool{}
-	for _, h := range hits {
-		if h.BookID != "hot-book" {
-			gotIndexed[h.BookID] = true
+	for _, id := range liveIDs(t, srv, fmt.Sprintf("title:round%d", rounds-1)) {
+		if id != "hot-book" {
+			gotIndexed[id] = true
 		}
 	}
 	if len(wantIndexed) != workers*perWorker-workers*(perWorker/3) {
@@ -525,13 +424,9 @@ func TestSearchObserver_ConcurrentWritesLeaveIndexMatchingStore(t *testing.T) {
 	if !maps.Equal(gotIndexed, wantIndexed) {
 		t.Fatalf("index and store disagree\nindex: %v\nstore: %v", sortedKeys(gotIndexed), sortedKeys(wantIndexed))
 	}
-
-	// The hot book's document carries the title the store ended with.
 	final, err := store.GetBookByID("hot-book")
 	must(t, err)
-	hot, _, err := idx.Search(fmt.Sprintf("title:%q", final.Title), 0, 10)
-	must(t, err)
-	if len(hot) != 1 || hot[0].BookID != "hot-book" {
+	if hot := liveIDs(t, srv, fmt.Sprintf("title:%q", final.Title)); !slices.Equal(hot, []string{"hot-book"}) {
 		t.Fatalf("hot-book's index document does not carry the store's final title %q; hits = %v", final.Title, hot)
 	}
 }

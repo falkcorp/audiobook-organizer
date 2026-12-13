@@ -37,7 +37,7 @@ var gatedMethods = []string{
 }
 
 var readMethods = []string{
-	"BookFilesAtPath", "CountPrefix", "GetAllBooksCore", "GetAllImportPaths", "GetAllPreferencesForUser", "GetAllUserPreferences",
+	"BookFilesAtPath", "CountPrefix", "GetAllBooksCore", "GetAllPreferencesForUser", "GetAllUserPreferences",
 	"GetAuthorByID", "GetAuthorByName", "GetBookAuthors", "GetBookByFilePath", "GetBookByID", "GetBookChangeHistory",
 	"GetBookFileByID", "GetBookFileByPath", "GetBookFiles", "GetBookFilesForIDsCore", "GetBookNarrators", "GetBookTags",
 	"GetBookTagsDetailed", "GetBooksByAuthorIDCore", "GetBooksByMetadataSourceHash", "GetBooksBySeriesIDCore",

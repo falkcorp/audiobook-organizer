@@ -350,25 +350,6 @@ func TestClearOpProgress_DeletesGaugeSeries(t *testing.T) {
 	}
 }
 
-// TestSearchIndexDroppedAndBacklog pins the two TASK-130 metrics the same way
-// TestSetSearchIndexDocs does: against the prometheus values, not "did not panic".
-func TestSearchIndexDroppedAndBacklog(t *testing.T) {
-
-	before := testutil.ToFloat64(searchIndexDroppedTotal)
-	IncSearchIndexDropped()
-	IncSearchIndexDropped()
-	if got := testutil.ToFloat64(searchIndexDroppedTotal); got != before+2 {
-		t.Errorf("IncSearchIndexDropped x2: counter reads %v, want %v", got, before+2)
-	}
-
-	for _, val := range []int{0, 1, 56537} {
-		SetSearchIndexDirtyBacklog(val)
-		if got := testutil.ToFloat64(searchIndexDirtyBacklogGauge); got != float64(val) {
-			t.Errorf("SetSearchIndexDirtyBacklog(%d): gauge reads %v, want %v", val, got, val)
-		}
-	}
-}
-
 // TestIncSearchCachePatchCapRebuild checks the helper moves the counter the
 // /metrics scrape reads.
 func TestIncSearchCachePatchCapRebuild(t *testing.T) {

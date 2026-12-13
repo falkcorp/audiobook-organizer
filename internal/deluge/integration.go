@@ -13,7 +13,6 @@
 package deluge
 
 import (
-	"fmt"
 	"log/slog"
 	"path/filepath"
 	"sync"
@@ -40,20 +39,8 @@ func GetClient() *Client {
 	// list fetch is abandoned at its deadline), so reading the config.AppConfig
 	// mirror field by field with no lock raced every config publish.
 	cfg := config.Snapshot()
-	url := cfg.DelugeWebURL
+	url := WebURL()
 	pass := cfg.DelugeWebPassword
-	// Fall back to download_client.torrent.deluge config.
-	if url == "" {
-		dc := cfg.DownloadClient.Torrent.Deluge
-		if dc.Host != "" {
-			port := dc.Port
-			if port == 0 {
-				port = 8112
-			}
-			url = fmt.Sprintf("http://%s:%d", dc.Host, port)
-			pass = dc.Password
-		}
-	}
 	if url == "" {
 		return nil
 	}

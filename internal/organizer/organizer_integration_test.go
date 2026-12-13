@@ -4,6 +4,7 @@
 package organizer
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,8 +19,8 @@ func TestOrganizer_CopyStrategy(t *testing.T) {
 	rootDir := t.TempDir()
 	importDir := t.TempDir()
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
@@ -61,8 +62,8 @@ func TestOrganizer_HardlinkStrategy(t *testing.T) {
 	rootDir := t.TempDir()
 	importDir := t.TempDir()
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "hardlink",
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
@@ -133,8 +134,8 @@ func TestOrganizer_ComplexPatterns(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			require.NoError(t, os.WriteFile(tt.book.FilePath, []byte("test"), 0644))
 
+			libroot.SetForTest(t, rootDir)
 			cfg := &config.Config{
-				RootDir:              rootDir,
 				OrganizationStrategy: "copy",
 				FolderNamingPattern:  tt.folderPattern,
 				FileNamingPattern:    tt.filePattern,

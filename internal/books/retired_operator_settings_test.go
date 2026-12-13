@@ -4,7 +4,9 @@
 package books
 
 import (
+	"encoding/json"
 	"errors"
+	"iter"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +14,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/falkcorp/mediacore/app"
 	coreconfig "github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/module"
 )
 
 // These cells run the real config-load path (OperatorAppConfig: core's operator
@@ -63,8 +67,42 @@ func bootWith(t *testing.T, sets ...setting) (string, error) {
 			t.Fatal(err)
 		}
 	}
-	cfg, err := OperatorAppConfig(t.Context(), Module(), boot)
-	return cfg.OpenAIBaseURL, err
+	if _, err := OperatorAppConfig(t.Context(), Module(), boot); err != nil {
+		return "", err
+	}
+	return operatorOpenAIURL(t, boot), nil
+}
+
+// operatorOpenAIURL is the effective integrations.ai.openai.url the operator
+// layers give: since the F7-09 flip the openai URL is the ai/openai instance's
+// field, not a projected Config field, so the cells read the passthrough value
+// the integrations Registry overlays.
+func operatorOpenAIURL(t *testing.T, boot BootInputs) string {
+	t.Helper()
+	opts := bootOptions(boot)
+	opts.CoreDefaults = coreDefaults
+	acc, err := app.OperatorConfig(t.Context(), opts, []module.Module{Module()})
+	if err != nil {
+		t.Fatalf("loading the operator layers: %v", err)
+	}
+	defer func() { _ = acc.Close(t.Context()) }()
+	pv, ok := acc.(interface {
+		PassthroughValues() iter.Seq2[coreconfig.Path, coreconfig.OperatorValue]
+	})
+	if !ok {
+		t.Fatal("the operator accessor exposes no passthrough values")
+	}
+	for p, v := range pv.PassthroughValues() {
+		if p != "integrations.ai.openai.url" {
+			continue
+		}
+		var u string
+		if err := json.Unmarshal(v.Value, &u); err != nil {
+			t.Fatalf("integrations.ai.openai.url: %v", err)
+		}
+		return u
+	}
+	return ""
 }
 
 func envSet(name, v string) setting { return setting{env: map[string]string{name: v}} }

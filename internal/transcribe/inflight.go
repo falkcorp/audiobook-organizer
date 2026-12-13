@@ -5,20 +5,21 @@ package transcribe
 
 import (
 	"context"
+	"errors"
 
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 // ErrSlotWait marks a failure to ACQUIRE a slot, as distinct from a failure of
-// the endpoint itself. It is aidispatch.ErrSlotWait (the same value, so
+// the endpoint itself. It is ErrSlotWait (the same value, so
 // errors.Is matches either name); see the dispatcher's cooldown handling for
 // why the distinction matters.
-var ErrSlotWait = aidispatch.ErrSlotWait
+var ErrSlotWait = errors.New("in-flight slot not acquired")
 
-// The in-flight registry moved to internal/aidispatch (PLAN PR 1), keyed by
-// endpoint ID. These wrappers keep transcribe's URL-keyed call sites and their
-// behaviour identical until PR 3 moves Whisper onto the dispatcher proper.
+// The in-flight registry is endpoint_slots.go's, keyed by endpoint ID (it came
+// back here from internal/aidispatch when the F7-09 flip deleted that
+// package). These wrappers keep transcribe's URL-keyed call sites unchanged
+// until transcription moves onto core's AI router.
 //
 // Endpoint.Concurrency is enforced HERE, at the request. allocateJobs also
 // reads it, as the slot count it subtracts the in-flight depth from to find an
@@ -30,13 +31,13 @@ var ErrSlotWait = aidispatch.ErrSlotWait
 const whisperTotalGroup = "whisper"
 
 // endpointIDForURL is the URL→ID shim. Every slot and cooldown wrapper goes
-// through it, so a URL maps to exactly one aidispatch ID.
-func endpointIDForURL(url string) string { return aidispatch.LegacyURLID(url) }
+// through it, so a URL maps to exactly one endpoint ID.
+func endpointIDForURL(url string) string { return "url:" + url }
 
 // acquireInFlight blocks until this endpoint has a free request slot, or ctx is
 // done. It returns a release function that is safe to call more than once.
 func acquireInFlight(ctx context.Context, url string, limit int) (func(), error) {
-	return aidispatch.DefaultSlots().Acquire(ctx, endpointIDForURL(url), limit, aidispatch.TotalCap{
+	return defaultSlots.Acquire(ctx, endpointIDForURL(url), limit, TotalCap{
 		Group: whisperTotalGroup,
 		Limit: config.AppConfig.WhisperMaxInFlight,
 	})
@@ -45,13 +46,5 @@ func acquireInFlight(ctx context.Context, url string, limit int) (func(), error)
 // inFlightDepth reports how many slots are currently held for url. Test and
 // telemetry helper; returns 0 for an endpoint that has never been dispatched to.
 func inFlightDepth(url string) int {
-	return aidispatch.DefaultSlots().Depth(endpointIDForURL(url))
+	return defaultSlots.Depth(endpointIDForURL(url))
 }
-
-// inFlightPoolExists reports whether url has ever been given a slot pool.
-func inFlightPoolExists(url string) bool {
-	return aidispatch.DefaultSlots().HasPool(endpointIDForURL(url))
-}
-
-// resetInFlightState clears the process-wide slot registry. Tests only.
-func resetInFlightState() { aidispatch.DefaultSlots().Reset() }

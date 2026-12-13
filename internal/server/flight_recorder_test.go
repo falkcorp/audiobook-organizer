@@ -17,18 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A stall reported by the search-index check asks the flight recorder for one
-// snapshot; a pass without a stall asks for none.
-func TestSearchIndexStallRequestsSnapshot(t *testing.T) {
-	snap := newMockTraceSnapshotter(t)
-	snap.EXPECT().Snapshot("search-index-stall").Return().Once()
-	s := &Server{traceSnap: snap}
-
-	s.searchIndexWatchdogTick(func() bool { return false })
-	s.searchIndexWatchdogTick(func() bool { return true })
-	// mockery's cleanup asserts exactly one call.
-}
-
 // The strike hook maps the registry's kinds onto reason strings that use '-'
 // only (the recorder rejects anything else as "unknown").
 func TestWatchdogStrikeHookReasons(t *testing.T) {
@@ -81,10 +69,9 @@ func TestStartErrorStopsFlightRecorder(t *testing.T) {
 }
 
 // A Server with no recorder (built without NewServer) must not panic on
-// either watchdog path or at shutdown.
+// the watchdog path or at shutdown.
 func TestFlightRecorderNilSafe(t *testing.T) {
 	s := &Server{}
-	s.searchIndexWatchdogTick(func() bool { return true })
 	s.requestWatchdogTrace("stuck")
 	s.flight.Stop()
 }

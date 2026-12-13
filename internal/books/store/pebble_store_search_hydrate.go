@@ -22,8 +22,8 @@ var searchHydrateLog = logger.New("database.search")
 // SearchResultStore is what the shared search result cache needs from the
 // store beyond database.Store. It is a capability (reached through
 // AsSearchResultStore, which looks through any store decorator), not a
-// database.Store method, for the reason SearchIndexDirtyStore gives: only
-// PebbleStore implements it and every mock would otherwise have to grow.
+// database.Store method: only PebbleStore implements it, and adding it to
+// database.Store would make every implementation and generated mock grow.
 type SearchResultStore interface {
 	// GetBooksForSearch reads ids in order, skipping each row it cannot use
 	// instead of stopping at the first one. GetBooksByIDs returns the rows

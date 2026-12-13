@@ -13,9 +13,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 	safehttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 )
 
@@ -45,20 +45,21 @@ func ReplaceCoverArt(coverURL string, destDir string, bookID string) (string, er
 	return replaceCoverArtWithClient(coverClient(), coverURL, destDir, bookID)
 }
 
-// coverClient is the rate-limited, SSRF-guarded client ReplaceCoverArt uses.
+// coverClient is the SSRF-guarded client ReplaceCoverArt uses: safehttp's
+// transport refuses private/reserved IPs and CheckRedirect re-checks the
+// scheme on every hop. A cover URL comes from any provider's record (or a
+// user), so it belongs to no integration instance and no instance's gate; the
+// 60 s bound is HEAD's providerhttp "cover" timeout.
 func coverClient() *http.Client {
-	// Rate-limited, but the SSRF guard is preserved: safeCoverDialContext refuses
-	// private/reserved IPs and MUST stay on the transport. providerhttp wraps the
-	// caller's transport rather than replacing it, so throttling is added without
-	// dropping the security control.
-	client := providerhttp.ClientWithTransport("cover", safehttp.NewTransport())
-	// providerhttp wraps the transport rather than replacing it, so the address
-	// guard survives the throttling wrapper. It does not set CheckRedirect,
-	// though, so the per-hop scheme check has to be attached here — without it
-	// the scheme allowlist would only ever have run on the first URL.
-	client.CheckRedirect = safehttp.CheckRedirect
-	return client
+	return &http.Client{
+		Transport:     safehttp.NewTransport(),
+		CheckRedirect: safehttp.CheckRedirect,
+		Timeout:       coverTimeout,
+	}
 }
+
+// coverTimeout bounds one cover download.
+const coverTimeout = 60 * time.Second
 
 // replaceCoverArtWithClient is ReplaceCoverArt with a caller-supplied client
 // so tests can substitute a plain http.Client pointing to localhost.

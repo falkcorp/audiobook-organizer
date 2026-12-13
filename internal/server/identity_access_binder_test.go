@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
@@ -149,9 +151,9 @@ func newAccessBinderFixtureOpts(t *testing.T, o accessBinderOpts) *accessBinderF
 	t.Cleanup(func() { cfAccessVerifierOverride = nil })
 	orig := config.AppConfig
 	t.Cleanup(func() { config.AppConfig = orig })
+	libroot.SetForTest(t, t.TempDir())
 	config.AppConfig = config.Config{
 		DatabaseType:       "pebble",
-		RootDir:            t.TempDir(),
 		EnableAuth:         true,
 		OAuthAllowedEmails: o.allowed,
 	}

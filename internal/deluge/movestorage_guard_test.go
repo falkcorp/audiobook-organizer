@@ -8,6 +8,7 @@ package deluge
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,7 +80,8 @@ func TestMoveStorageGuard_DisabledSendsNothing(t *testing.T) {
 	if err := os.WriteFile(src, []byte("audio"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{RootDir: t.TempDir(), DelugeMoveEnabled: false}
+	libroot.SetForTest(t, t.TempDir())
+	cfg := &config.Config{DelugeMoveEnabled: false}
 	bf := &database.BookFile{ID: "id-guard", FilePath: src, DelugeHash: guardTestHash}
 	if _, err := ImportToLibraryWith(cfg, client, &fakeDelugStore{}, bf, ImportOptions{}); err != nil {
 		t.Fatalf("import failed: %v", err)
@@ -114,7 +116,8 @@ func TestMoveStorageGuard_EnabledControlImportSeesTheMove(t *testing.T) {
 	if err := os.WriteFile(src, []byte("audio"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{RootDir: t.TempDir(), DelugeMoveEnabled: true}
+	libroot.SetForTest(t, t.TempDir())
+	cfg := &config.Config{DelugeMoveEnabled: true}
 	bf := &database.BookFile{ID: "id-guard", FilePath: src, DelugeHash: guardTestHash}
 	if _, err := ImportToLibraryWith(cfg, client, &fakeDelugStore{}, bf, ImportOptions{}); err != nil {
 		t.Fatalf("import failed: %v", err)

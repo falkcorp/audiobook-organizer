@@ -359,6 +359,9 @@ type PebbleStore struct {
 	warmupCancel context.CancelFunc
 	warmupDone   chan struct{}
 	warmOnce     sync.Once
+	// warmByBuild: RunBootRepairs leaves the memdb warmup to books' derived
+	// memdb build (DeferMemWarmupToBuild, BuildMemDB).
+	warmByBuild atomic.Bool
 	// warmupDuration is how long the warmup goroutine ran, in milliseconds,
 	// stored (atomically) just before warmupDone closes -- on success, failure
 	// and cancellation alike. Read it only after warmupDone is closed; see

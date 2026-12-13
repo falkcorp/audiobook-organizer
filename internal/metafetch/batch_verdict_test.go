@@ -99,8 +99,8 @@ func withNow(t *testing.T, at time.Time) {
 // provider was marked "answered" after zero successful queries.
 func TestBatchVerdict_NarratorStepFailureIsNotAnAnswer(t *testing.T) {
 	for name, stepErr := range map[string]error{
-		"throttled": metadata.ErrProviderThrottled,
-		"circuit":   metadata.ErrCircuitOpen,
+		"throttled": errHeld,
+		"circuit":   errBreakerOpen,
 		"plain":     errors.New("502 bad gateway"),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -157,7 +157,7 @@ func TestBatchVerdict_PerProviderAnswersAgeAndOnlyMissingAreAsked(t *testing.T) 
 	b, err := f.store.CreateBook(&database.Book{Title: "Nobody Has It", FilePath: "/lib/p/book.m4b"})
 	require.NoError(t, err)
 	a := &verdictSource{name: "A"}
-	g := &verdictSource{name: "G", byTitleErr: metadata.ErrProviderThrottled}
+	g := &verdictSource{name: "G", byTitleErr: errHeld}
 	f.mfs.SetOverrideSources([]metadata.MetadataSource{a, g})
 
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

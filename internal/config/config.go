@@ -15,6 +15,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
 )
 
@@ -97,20 +98,6 @@ const (
 	RateLimitTierHigh   RateLimitTier = "high"
 )
 
-// Multiplier maps a tier onto its scaling factor. Medium is 1.0 -- the built-in
-// budget, which is the documented or deliberately-polite figure. An unknown or
-// empty tier is also 1.0 so a typo slows nothing down and speeds nothing up.
-func (t RateLimitTier) Multiplier() float64 {
-	switch t {
-	case RateLimitTierLow:
-		return 0.5
-	case RateLimitTierHigh:
-		return 2.0
-	default:
-		return 1.0
-	}
-}
-
 // MetadataSourceRateLimit is the per-provider request budget.
 //
 // Two levels by design. Tier is the control most people want. The explicit
@@ -157,12 +144,6 @@ type DelugeConfig struct {
 	Port     int    `json:"port"`
 	Username string `json:"username"`
 	Password string `json:"password"`
-}
-
-// PluginConfig holds per-plugin configuration.
-type PluginConfig struct {
-	Enabled  bool              `json:"enabled"`
-	Settings map[string]string `json:"settings"` // plugin-specific key-value pairs
 }
 
 // EmbeddingConfig holds all settings for the local/remote embedding pipeline.
@@ -360,12 +341,11 @@ type ITunesConfig struct {
 	// parse for PID census, stale-path checks, download) and protects its
 	// directory from deletion; it never writes it. The stored key keeps its
 	// historical name, library_write_path, so existing configs load unchanged.
-	LibraryITLPath  string          `json:"library_write_path" mapstructure:"library_write_path"`
-	LibraryReadPath string          `json:"library_read_path"  mapstructure:"library_read_path"`
-	PathTrimEnabled bool            `json:"path_trim_enabled"  mapstructure:"path_trim_enabled"`
-	WindowsRootPath string          `json:"windows_root_path"  mapstructure:"windows_root_path"`
-	MediaRoot       string          `json:"media_root"         mapstructure:"media_root"`
-	PathMappings    []ITunesPathMap `json:"path_mappings"      mapstructure:"path_mappings"`
+	LibraryITLPath  string `json:"library_write_path" mapstructure:"library_write_path"`
+	LibraryReadPath string `json:"library_read_path"  mapstructure:"library_read_path"`
+	PathTrimEnabled bool   `json:"path_trim_enabled"  mapstructure:"path_trim_enabled"`
+	WindowsRootPath string `json:"windows_root_path"  mapstructure:"windows_root_path"`
+	MediaRoot       string `json:"media_root"         mapstructure:"media_root"`
 
 	// Libraries is the explicit 4-state library model (Original/AO x .itl/.xml)
 	// plus the PointedAt/ImportSource mode facts. Inert until populated: when empty,
@@ -460,8 +440,8 @@ type MetadataScoringConfig struct {
 	// sourceFanoutLimit()). This is a third, distinct axis from the two above:
 	// BulkFetchWorkers is how many BOOKS are in flight, this is how many
 	// PROVIDERS are in flight per book, and the two multiply. Keep it small —
-	// each provider has its own token bucket in internal/metadata/providerhttp,
-	// so exceeding the source count buys nothing and only deepens the queue.
+	// each provider instance has its own token bucket at core's gate
+	// (core/integrations/providerhttp), so exceeding the source count buys nothing and only deepens the queue.
 	// Default 4; 0 or negative falls back to the compiled-in default.
 	SourceFanoutWorkers int `json:"source_fanout_workers" mapstructure:"source_fanout_workers"`
 }
@@ -937,10 +917,8 @@ type ScheduledTasksConfig struct {
 // Config holds application configuration
 type Config struct {
 	// Core paths
-	RootDir      string      `json:"root_dir"`
-	PathAliases  []PathAlias `json:"path_aliases"   mapstructure:"path_aliases"`
-	DatabasePath string      `json:"database_path"`
-	DatabaseType string      `json:"database_type"` // "pebble" (default) or "sqlite"
+	DatabasePath string `json:"database_path"`
+	DatabaseType string `json:"database_type"` // "pebble" (default) or "sqlite"
 
 	// ActivityBackend names the activity-log store backend. Pebble is the only
 	// one: the SQLite activity backend and its Pebble-to-SQLite migration were
@@ -1006,8 +984,7 @@ type Config struct {
 	// EmbedCoverArt gates metafetch.embedCoverInBookFiles. Default true: the
 	// embed ran unconditionally before the setting was wired, so true keeps
 	// behaviour unchanged on upgrade.
-	EmbedCoverArt   bool             `json:"embed_cover_art"`
-	MetadataSources []MetadataSource `json:"metadata_sources"`
+	EmbedCoverArt bool `json:"embed_cover_art"`
 
 	// Open Library data dumps
 	OpenLibraryDumpEnabled bool   `json:"openlibrary_dump_enabled"`
@@ -1110,7 +1087,6 @@ type Config struct {
 	// CLI tools, and internal/server/bench.go. Distinct from
 	// AIBackend.LocalBaseURL, which is a local LLM/embedding endpoint, not an
 	// OpenAI cloud API override.
-	OpenAIBaseURL string `json:"openai_base_url" mapstructure:"openai_base_url"`
 
 	// ABSAuthProbeEnabled turns on a verbose per-request diagnostic logging
 	// which credentials each Audiobookshelf client sends. Off by default —
@@ -1239,7 +1215,6 @@ type Config struct {
 	// Read for dispatch ONLY when AIEndpointsRouting is true, and then only by
 	// the call sites listed on that field; every other site still resolves its
 	// backend from ai_backend / openai_api_key / whisper_endpoints.
-	AIEndpoints []AIEndpoint `json:"ai_endpoints" mapstructure:"ai_endpoints"`
 
 	// AIEndpointsRouting switches the routed call sites from the legacy
 	// scalar backend fields onto the ai_endpoints pool (design rollout step
@@ -1313,7 +1288,14 @@ type Config struct {
 	// writers leave are inert keys.
 	IdentificationAdvanceEnabled bool `json:"identification_advance_enabled"`
 	// GoogleBooksDailyLimit is the ONE Google Books daily lookup counter's
-	// total (quota day: midnight Pacific; internal/metadata/dailyquota),
+	// total (quota day: midnight Pacific). Since the F7-09 integrations flip
+	// this field is not read: the google-books instance's Limits.Daily at
+	// core's gate (core/integrations/providerhttp) is the counter's total;
+	// M6 carried this value into it. The field stays only because the books
+	// schema row modules.books.metadata.google_books_daily_limit still
+	// projects here (appconfig refuses a row naming no field) and M6 reads
+	// that row at cutover: it goes when the row is retired, after the flip
+	// has run. Before the flip it was the counter
 	// shared by every Google Books caller: the candidate fetch's fallback, the
 	// interactive search dialog, the bulk fetch and any other. An interactive
 	// lookup (a person waiting) may use the count up to this. Owner decision
@@ -1672,21 +1654,13 @@ type Config struct {
 	ITunes ITunesConfig `json:"itunes" mapstructure:"itunes"`
 
 	// Deluge integration
-	DelugeWebURL           string `json:"deluge_web_url"`           // e.g. "http://<deluge-host>:8112"
 	DelugeWebPassword      string `json:"deluge_web_password"`      // Web UI password (default: "deluge")
 	DelugeDiscoveryLabel   string `json:"deluge_discovery_label"`   // label to filter for discovery (e.g. "audiobooks")
 	DelugeDiscoveryEnabled bool   `json:"deluge_discovery_enabled"` // enable /discover endpoint (identify unimported torrents)
 	DelugeMoveEnabled      bool   `json:"deluge_move_enabled"`      // enable MoveStorage calls when books are reorganized
-	// DelugePathMappings translates Deluge's save paths to this host's paths
-	// (see DelugePathMap). Empty means Deluge's paths are this host's paths.
-	DelugePathMappings []DelugePathMap `json:"deluge_path_mappings"`
-	// ProtectedPaths is an explicit list of filesystem path prefixes that must
-	// never be edited in-place (tag writes, renames, deletes). These are merged
-	// with the Deluge save_path set at runtime. iTunes media paths belong here.
-	// It is a list: a JSON array in the environment
-	// (ABO_CORE_LIBRARY_PROTECTED_PATHS='["/a","/b"]') and a list in the operator
-	// file.
-	ProtectedPaths []string `json:"protected_paths"` // default: empty
+	// deluge_path_mappings and protected_paths are core.library.mappings
+	// (Source "download:deluge") and core.library.protected_paths since the
+	// F7-09 flip; read them through internal/libroot.
 
 	// Auto-update
 	AutoUpdate AutoUpdateConfig `json:"auto_update" mapstructure:"auto_update"`
@@ -1695,7 +1669,6 @@ type Config struct {
 	Maintenance MaintenanceConfig `json:"maintenance" mapstructure:"maintenance"`
 
 	// Download client integration
-	DownloadClient DownloadClientConfig `json:"download_client"`
 
 	// Apply pipeline.
 	//
@@ -1713,7 +1686,6 @@ type Config struct {
 	Scheduled ScheduledTasksConfig `json:"scheduled" mapstructure:"scheduled"`
 
 	// Plugin system
-	Plugins map[string]PluginConfig `json:"plugins"`
 
 	SupportedExtensions []string `json:"supported_extensions"`
 	ExcludePatterns     []string `json:"exclude_patterns"`
@@ -1923,18 +1895,6 @@ func KeptSweepApplyEnabled() bool {
 	return AppConfig.KeptSweepApplyEnabled
 }
 
-// LibraryRootDir reports root_dir under the read lock: the fallback that
-// internal/libroot.Dir answers until books installs the library's own root
-// reader at the F7-09 flip. It reads the AppConfig mirror, as Snapshot does,
-// so a test that still assigns AppConfig.RootDir directly is seen at once
-// (config.Get would see it only at the next publish). One field under RLock,
-// not a whole-struct Snapshot copy per read. Call libroot.Dir, not this.
-func LibraryRootDir() string {
-	mu.RLock()
-	defer mu.RUnlock()
-	return AppConfig.RootDir
-}
-
 // Mutate applies fn to AppConfig under a write lock.
 // ALL write sites (startup init, update service, test setups) must use this.
 //
@@ -1972,20 +1932,11 @@ func mutateLocal(fn func(*Config)) {
 	mutateCOW(fn) // cow.go: fn edits a deep copy, which is then published
 }
 
-// generation counts completed Mutate calls; see Generation.
+// generation counts completed Mutate calls and publications. Its one
+// production reader, internal/ai's metric model-label set, was deleted at the
+// F7-09 flip (stage 4a) with the exported Generation accessor; the package's
+// tests read it (generation_test.go) to see whether a write published.
 var generation atomic.Uint64
-
-// Generation returns a counter that changes whenever Mutate has changed the
-// config. A consumer that derives state from the config (internal/ai derives
-// its metric model-label set) compares it to the value it last synced at, one
-// atomic load per use, and re-reads Snapshot only when it moved. That covers
-// every write path (startup load, PUT /config, the update service's rollback)
-// without each of them having to know about the consumer, and without
-// internal/config importing it. It counts calls, not changed values, so a
-// no-op Mutate also moves it; consumers must treat a move as "re-derive".
-// Writes that bypass Mutate (direct AppConfig assignments, which the Mutate
-// convention forbids) are not seen.
-func Generation() uint64 { return generation.Load() }
 
 // WhisperEndpoint declares one remote Whisper server for the dispatch pool.
 // Mirror of transcribe.Endpoint kept as a plain config struct so this package
@@ -2021,23 +1972,6 @@ type WhisperEndpoint struct {
 	// probe instead. Kind failed as a control precisely because an operator
 	// could assert "gpu" on a CPU box and be believed.
 	Capabilities []string `json:"capabilities" mapstructure:"capabilities"`
-}
-
-// DefaultMetadataSources is the metadata source list a settings blob without
-// metadata_sources runs with: HEAD's configFromViper fallback (the list it
-// used when the key was not set), carried by books' projection base
-// (appConfigBase) since F3-07, so an unset metadata_sources still means these
-// six and a stored list, even an empty one, replaces them.
-func DefaultMetadataSources() []MetadataSource {
-	return []MetadataSource{
-		{ID: "audible", Name: "Audible", Enabled: true, Priority: 1, Credentials: map[string]string{}},
-		{ID: "openlibrary", Name: "Open Library", Enabled: true, Priority: 2, Credentials: map[string]string{}},
-		{ID: "audnexus", Name: "Audnexus", Enabled: true, Priority: 3, Credentials: map[string]string{}},
-		{ID: "google-books", Name: "Google Books", Enabled: false, Priority: 4, RequiresAuth: true, Credentials: map[string]string{"apiKey": ""}},
-		{ID: "hardcover", Name: "Hardcover", Enabled: false, Priority: 5, RequiresAuth: true, Credentials: map[string]string{}},
-		// Disabled by default: Wikipedia's API returns 403.
-		{ID: "wikipedia", Name: "Wikipedia", Enabled: false, Priority: 6, Credentials: map[string]string{}},
-	}
 }
 
 // ValidateActivityBackend reports whether v is an accepted ActivityBackend
@@ -2199,8 +2133,12 @@ func (c *Config) problemsNormalized() []string {
 	// iTunes 4-state model: Normalized derived the legacy path shims; run the
 	// fail-closed library assertions (inert unless itunes.libraries is
 	// populated). See itunes_libraries.go / spec §2.
-	errs = append(errs, c.ITunes.ValidateLibraries(c.ProtectedPaths)...)
-	errs = append(errs, validateDelugePathMappings(c.DelugePathMappings)...)
+	// The Original tree must be covered by core.library.protected_paths: a
+	// check across the two stores, run once the library has installed its list
+	// (libroot), and skipped before (a boot validates the settings first).
+	if protected, ok := libroot.ProtectedPaths(); ok {
+		errs = append(errs, c.ITunes.ValidateLibraries(protected)...)
+	}
 
 	switch c.DatabaseType {
 	case "pebble", "sqlite":
@@ -2485,17 +2423,4 @@ func (c *Config) ResolveFragmentWindowContainmentMin() float64 {
 		return v
 	}
 	return DefaultFragmentWindowContainmentMin
-}
-
-// validateDelugePathMappings reports a deluge_path_mappings row that cannot be
-// applied: a prefix that is empty or relative maps nothing predictable, so it
-// is refused rather than skipped.
-func validateDelugePathMappings(rows []DelugePathMap) []string {
-	var errs []string
-	for i, m := range rows {
-		if !filepath.IsAbs(m.From) || !filepath.IsAbs(m.To) {
-			errs = append(errs, fmt.Sprintf("deluge_path_mappings[%d]: from and to must both be absolute paths", i))
-		}
-	}
-	return errs
 }

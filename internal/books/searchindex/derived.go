@@ -6,16 +6,13 @@ package searchindex
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
+	"slices"
 
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/falkcorp/mediacore/tasks"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 )
 
@@ -43,11 +40,10 @@ type Derived struct {
 	RebuiltBy tasks.Kind
 }
 
-// BuildRuns are the bodies of the three build tasks books owns. The fold fills
-// them from HEAD's warmup and hydrate code (the memdb warmup, hnsw's rebuild
-// from emb: rows, dedup's HydrateChromem); each declares its own
-// tasks.Parallelism at its library-scale loop. A nil body yields a definition
-// tasks.Problems refuses, so a forgotten one fails registration.
+// BuildRuns are the bodies of the three build tasks books owns: the memdb
+// warmup, and VectorBuild for hnsw and chromem (dedup's HydrateChromem behind
+// Vector.Build). A nil body yields a definition tasks.Problems refuses, so a
+// forgotten one fails registration.
 type BuildRuns struct {
 	MemDB   func(rc *tasks.RC) error
 	HNSW    func(rc *tasks.RC) error
@@ -77,60 +73,136 @@ func BuildTasks(r BuildRuns) map[string]tasks.Definition {
 
 // rebuiltEveryBoot is the Load of an index with no warm-start artifact: it
 // always refuses, so step (3a) queues its build on every boot, which is what
-// HEAD does (the memdb warmup, HydrateChromem at start).
+// HEAD does (the memdb warmup).
 func rebuiltEveryBoot() storage.DerivedHooks {
 	return storage.DerivedHooks{Load: func(ctx context.Context, _ string, _ storage.Generation) (bool, error) {
 		return false, ctx.Err()
 	}}
 }
 
-// HNSWArtifact is the part of the HNSW embedding store the artifact hooks use;
-// *store.HNSWEmbeddingStore satisfies it.
-type HNSWArtifact interface {
-	ExportWithTruth(dir string, truth func(entityType string) (int, error)) error
-	ImportCountChecked(dir string, truth func(entityType string) (int, error)) error
-	NeedsReconcile() bool
-	DiscardForRebuild()
-	CountByType(ctx context.Context, entityType string) (int, error)
+// The vector backends a Vector reports, each the name of the derived index
+// that stands for it.
+const (
+	BackendHNSW    = DerivedHNSW
+	BackendChromem = DerivedChromem
+)
+
+// Vector is books' embedding vector store as the hnsw and chromem hooks and
+// builds see it. Only one backend is active in a process (the store HEAD's
+// container resolves as "chromemstore"); the index of the other one has
+// nothing to load or build.
+//
+// The HNSW snapshot is imported by the hnsw index's Load (Vector.Load), at
+// step (3a), once the integration instances are loaded (F7-09 ruling R27): its
+// clean-stop marker records the embedding model the rows were classified
+// against, and that model is the router's, which resolves only then. The
+// marker and the row counts decide whether the snapshot is trusted; a stale
+// import is reconciled against the emb: rows in the background. The derived
+// build replaces the hydrate from the emb: rows that the dedup engine's
+// PostInit used to start when nothing was loaded. The import runs once (a
+// second import over the graph is the HNSW-CRASH-2026-06-18 re-insert), and
+// the build waits for the load before it hydrates, never beside it.
+type Vector interface {
+	// Backend is the active backend (BackendHNSW, BackendChromem), or "" when
+	// no vector store is active (no embedding client, the lazy mode).
+	Backend() string
+	// Load imports the active store's on-disk artifact (the HNSW snapshot),
+	// starts what a stale one needs (its reconcile), and reports whether
+	// the import left the store a complete projection (a snapshot trusted
+	// as current). It imports once; a later call reports the first one's
+	// outcome.
+	Load(ctx context.Context) bool
+	// Ready reports that the active store is a complete projection of the
+	// emb: rows now: HEAD's snapshot import was trusted, or a reconcile or a
+	// hydrate ran to the end. It does not block.
+	Ready() bool
+	// Build waits for HEAD's own load to finish (a reconcile in flight), then
+	// hydrates the store from the emb: rows unless it is Ready. It fails when
+	// the hydrate does not leave a complete projection.
+	Build(ctx context.Context) error
 }
 
-var _ HNSWArtifact = (*database.HNSWEmbeddingStore)(nil)
+// VectorSource resolves the Vector when a hook or build runs: the server that
+// owns it is built after books registers its indexes. A nil Vector is a boot
+// with no server (an offline open), where nothing runs.
+type VectorSource func() Vector
 
-// HNSWConfig wires the hnsw hooks. Truth is the row count per entity type the
-// graph is judged against (HEAD's server_lifecycle.go importHNSWSnapshot reads
-// it from the store); a snapshot exported with a count the store no longer
-// matches is refused.
-type HNSWConfig struct {
-	Store HNSWArtifact
-	Truth func(entityType string) (int, error)
+func (v VectorSource) resolve() Vector {
+	if v == nil {
+		return nil
+	}
+	return v()
 }
 
-// Catalog is books' Spec.Derived declarations and their hooks, in the order the
-// fold registers them.
+// errNoVector is a hook or build that ran with no server behind it.
+var errNoVector = errors.New("searchindex: no vector store is wired (the books server was not built)")
+
+// vectorHooks is the Load of the hnsw or chromem index: accept when that
+// backend is not the active one (there is nothing to load), else load it
+// (Vector.Load) and accept only when the load trusted the snapshot as
+// current. A snapshot whose marker is missing, records another embedding
+// model, or was outrun by Pebble writes is not trusted (it is reconciled in
+// the background), so the index's build is owed, whether or not the reconcile
+// ends before the build runs (the build then finds the store Ready). dir and
+// the generation are not consulted: the snapshot carries its own staleness
+// checks (the clean-stop marker and the row counts), and the store is touched
+// on every emb: write (Stager), so a generation stamp would refuse every
+// snapshot those checks accept.
+func vectorHooks(name string, v VectorSource) storage.DerivedHooks {
+	return storage.DerivedHooks{Load: func(ctx context.Context, _ string, _ storage.Generation) (bool, error) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		vs := v.resolve()
+		if vs == nil {
+			return false, errNoVector
+		}
+		if vs.Backend() != name {
+			return true, nil
+		}
+		return vs.Load(ctx), nil
+	}}
+}
+
+// VectorBuild is the build body of the hnsw or chromem index over v: nothing
+// when that backend is not the active one, else Vector.Build.
+func VectorBuild(name string, v VectorSource) func(rc *tasks.RC) error {
+	return func(rc *tasks.RC) error {
+		vs := v.resolve()
+		if vs == nil {
+			return errNoVector
+		}
+		if vs.Backend() != name {
+			return nil
+		}
+		return vs.Build(rc.Context())
+	}
+}
+
+// Catalog is books' Spec.Derived declarations and their hooks, in the order
+// Register registers them.
 //
-// The full-text index is the engine's (RebuiltBy, no hooks). Only hnsw has an
-// artifact: the memdb is rebuilt from the store's rows at every boot (its
-// warmup) and chromem is hydrated from the emb: rows at every boot
-// (HydrateChromem), so neither has a snapshot to stamp or load. Their Load
-// always refuses ("no warm start"), so the kernel rebuilds them through their
-// build task (BuildTasks) on every boot, as HEAD does.
+// The full-text index is the engine's (RebuiltBy, no hooks). The memdb is
+// rebuilt from the store's rows at every boot (its warmup), so its Load always
+// refuses and step (3a) queues its build every boot, as HEAD warms it every
+// boot. hnsw and chromem accept what HEAD's start loaded (vectorHooks), and
+// their builds hydrate what it did not.
 //
-// Blocking is a decision the fold confirms (seams.d/F7-09-T6.md): memdb answers
-// every list read, so readiness waits for it; the three searches degrade to
-// their fallbacks meanwhile and do not.
-func Catalog(h HNSWConfig) []Derived {
+// Blocking: memdb answers every list read, so readiness waits for it; the
+// three searches degrade to their fallbacks meanwhile and do not.
+func Catalog(v VectorSource) []Derived {
 	return []Derived{
 		{Index: storage.DerivedIndex{Name: DerivedBooks, Version: MappingVersion}, RebuiltBy: index.RebuildTaskKind},
 		{Index: storage.DerivedIndex{Name: DerivedMemDB, Version: "1", Blocking: true}, Hooks: rebuiltEveryBoot()},
-		{Index: storage.DerivedIndex{Name: DerivedHNSW, Version: "1"}, Hooks: HNSWHooks(h)},
-		{Index: storage.DerivedIndex{Name: DerivedChromem, Version: "1"}, Hooks: rebuiltEveryBoot()},
+		{Index: storage.DerivedIndex{Name: DerivedHNSW, Version: "1"}, Hooks: vectorHooks(BackendHNSW, v)},
+		{Index: storage.DerivedIndex{Name: DerivedChromem, Version: "1"}, Hooks: vectorHooks(BackendChromem, v)},
 	}
 }
 
 // DerivedIndexes is Catalog's declarations alone: the value of the books
 // manifest's Spec.Derived.
 func DerivedIndexes() []storage.DerivedIndex {
-	cat := Catalog(HNSWConfig{})
+	cat := Catalog(nil)
 	out := make([]storage.DerivedIndex, len(cat))
 	for i, d := range cat {
 		out[i] = d.Index
@@ -138,86 +210,13 @@ func DerivedIndexes() []storage.DerivedIndex {
 	return out
 }
 
-// HNSWHooks are the hnsw warm-start hooks.
-//
-// Snapshot follows the artifact rule (storage.StampArtifact): gen was read
-// before the call; the old stamp is removed first so a crash mid-export leaves
-// an artifact nothing vouches for; the graph is exported with its truth counts;
-// and only then is gen stamped. An incomplete graph exports nothing and stamps
-// nothing.
-//
-// Load refuses unless the artifact's stamp equals current AND the store's own
-// count check passes: the import must find every entity type's recorded row count
-// unchanged, install the graph complete (not pending a reconcile) and leave it
-// non-empty. Whenever it refuses after importing, the graph is discarded so a
-// half-trusted snapshot never serves.
-func HNSWHooks(c HNSWConfig) storage.DerivedHooks {
-	return storage.DerivedHooks{
-		Snapshot: func(ctx context.Context, dir string, gen storage.Generation) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if c.Store == nil {
-				return errors.New("searchindex: hnsw snapshot: no store")
-			}
-			if gen.IsZero() {
-				return errors.New("searchindex: hnsw snapshot: zero generation")
-			}
-			if err := os.MkdirAll(dir, 0o750); err != nil {
-				return fmt.Errorf("searchindex: hnsw snapshot: %w", err)
-			}
-			if err := os.Remove(filepath.Join(dir, storage.ArtifactGenerationFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("searchindex: hnsw snapshot: clear old stamp: %w", err)
-			}
-			if err := c.Store.ExportWithTruth(dir, c.Truth); err != nil {
-				return fmt.Errorf("searchindex: hnsw snapshot: %w", err)
-			}
-			return storage.StampArtifact(dir, gen)
-		},
-		Load: func(ctx context.Context, dir string, current storage.Generation) (bool, error) {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-			if c.Store == nil {
-				return false, errors.New("searchindex: hnsw load: no store")
-			}
-			ok, err := storage.ArtifactAccepted(dir, current)
-			if err != nil || !ok {
-				return false, err
-			}
-			var consulted []string
-			truth := func(entityType string) (int, error) {
-				consulted = append(consulted, entityType)
-				if c.Truth == nil {
-					return 0, errors.New("no truth source")
-				}
-				return c.Truth(entityType)
-			}
-			if err := c.Store.ImportCountChecked(dir, truth); err != nil {
-				if errors.Is(err, database.ErrNoHNSWSnapshot) {
-					return false, nil
-				}
-				c.Store.DiscardForRebuild()
-				return false, fmt.Errorf("searchindex: hnsw load: %w", err)
-			}
-			if c.Store.NeedsReconcile() || !nonEmpty(ctx, c.Store, consulted) {
-				c.Store.DiscardForRebuild()
-				return false, nil
-			}
-			return true, nil
-		},
+// BuildKinds are the kinds of BuildTasks, sorted: the rows Manifest.TaskLedger
+// carries for them.
+func BuildKinds() []tasks.Kind {
+	var out []tasks.Kind
+	for _, d := range BuildTasks(BuildRuns{}) {
+		out = append(out, d.Kind())
 	}
-}
-
-// nonEmpty reports whether the imported graph holds anything for the entity
-// types the import consulted. The store discards an inconsistent stale snapshot
-// by installing an empty graph and returning nil, which only this check tells
-// apart from a good import.
-func nonEmpty(ctx context.Context, s HNSWArtifact, types []string) bool {
-	for _, t := range types {
-		if n, err := s.CountByType(ctx, t); err == nil && n > 0 {
-			return true
-		}
-	}
-	return false
+	slices.Sort(out)
+	return out
 }

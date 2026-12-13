@@ -6,19 +6,14 @@ package server
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/util"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
-	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/stretchr/testify/mock"
 )
 
@@ -125,62 +120,6 @@ func TestAudiobookUpdateService_ExtractOverrides_EdgeCases(t *testing.T) {
 			}
 			if ok && len(value) != tt.wantCount {
 				t.Errorf("expected %d overrides, got %d", tt.wantCount, len(value))
-			}
-		})
-	}
-}
-
-// TestImportPathService_ValidatePath_Whitespace tests whitespace handling
-func TestImportPathService_ValidatePath_Whitespace(t *testing.T) {
-	mockStore := mocks.NewMockStore(t)
-	svc := importer.NewImportPathService(mockStore)
-
-	tests := []struct {
-		name    string
-		path    string
-		wantErr bool
-	}{
-		{
-			name:    "valid path",
-			path:    "/test/path",
-			wantErr: false,
-		},
-		{
-			name:    "empty path returns error",
-			path:    "",
-			wantErr: true,
-		},
-		{
-			name:    "whitespace only path returns error",
-			path:    "   ",
-			wantErr: true,
-		},
-		{
-			name:    "tab only path returns error",
-			path:    "\t\t",
-			wantErr: true,
-		},
-		{
-			name:    "path with leading/trailing spaces is valid",
-			path:    "  /test/path  ",
-			wantErr: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := svc.ValidatePath(tt.path)
-			if tt.wantErr {
-				if err == nil {
-					t.Error("expected error, got nil")
-				}
-				if err != importer.ErrImportPathEmpty {
-					t.Errorf("expected importer.ErrImportPathEmpty, got %v", err)
-				}
-			} else {
-				if err != nil {
-					t.Errorf("unexpected error: %v", err)
-				}
 			}
 		})
 	}
@@ -637,125 +576,6 @@ func matchMetadataFieldState(bookID, field string) any {
 	})
 }
 
-// TestImportPathService_UpdateImportPathEnabled tests UpdateImportPathEnabled method
-func TestImportPathService_UpdateImportPathEnabled(t *testing.T) {
-	t.Run("success case", func(t *testing.T) {
-		mockStore := mocks.NewMockStore(t)
-		svc := importer.NewImportPathService(mockStore)
-
-		importPath := &database.ImportPath{
-			ID:      1,
-			Path:    "/test/path",
-			Name:    "Test Path",
-			Enabled: false,
-		}
-
-		mockStore.EXPECT().GetImportPathByID(1).Return(importPath, nil)
-		mockStore.EXPECT().UpdateImportPath(1, &database.ImportPath{
-			ID:      1,
-			Path:    "/test/path",
-			Name:    "Test Path",
-			Enabled: true,
-		}).Return(nil)
-
-		err := svc.UpdateImportPathEnabled(1, true)
-		if err != nil {
-			t.Errorf("unexpected error: %v", err)
-		}
-	})
-
-	t.Run("import path not found", func(t *testing.T) {
-		mockStore := mocks.NewMockStore(t)
-		svc := importer.NewImportPathService(mockStore)
-
-		mockStore.EXPECT().GetImportPathByID(999).Return(nil, nil)
-
-		err := svc.UpdateImportPathEnabled(999, true)
-		if err == nil {
-			t.Error("expected error, got nil")
-		}
-		if !contains(err.Error(), "import path not found") {
-			t.Errorf("expected 'import path not found' error, got %v", err)
-		}
-	})
-
-	t.Run("database error on get", func(t *testing.T) {
-		mockStore := mocks.NewMockStore(t)
-		svc := importer.NewImportPathService(mockStore)
-
-		mockStore.EXPECT().GetImportPathByID(1).Return(nil, errors.New("database error"))
-
-		err := svc.UpdateImportPathEnabled(1, true)
-		if err == nil {
-			t.Error("expected error, got nil")
-		}
-		if !contains(err.Error(), "import path not found") {
-			t.Errorf("expected 'import path not found' error, got %v", err)
-		}
-	})
-}
-
-// TestImportPathService_GetImportPath tests GetImportPath method
-func TestImportPathService_GetImportPath(t *testing.T) {
-	t.Run("success case", func(t *testing.T) {
-		mockStore := mocks.NewMockStore(t)
-		svc := importer.NewImportPathService(mockStore)
-
-		expectedPath := &database.ImportPath{
-			ID:      1,
-			Path:    "/test/path",
-			Name:    "Test Path",
-			Enabled: true,
-		}
-
-		mockStore.EXPECT().GetImportPathByID(1).Return(expectedPath, nil)
-
-		result, err := svc.GetImportPath(1)
-		if err != nil {
-			t.Errorf("unexpected error: %v", err)
-		}
-		if result.ID != expectedPath.ID {
-			t.Errorf("expected ID %d, got %d", expectedPath.ID, result.ID)
-		}
-		if result.Path != expectedPath.Path {
-			t.Errorf("expected path %q, got %q", expectedPath.Path, result.Path)
-		}
-	})
-
-	t.Run("import path not found", func(t *testing.T) {
-		mockStore := mocks.NewMockStore(t)
-		svc := importer.NewImportPathService(mockStore)
-
-		mockStore.EXPECT().GetImportPathByID(999).Return(nil, nil)
-
-		result, err := svc.GetImportPath(999)
-		if err == nil {
-			t.Error("expected error, got nil")
-		}
-		if result != nil {
-			t.Errorf("expected nil result, got %v", result)
-		}
-		if !contains(err.Error(), "import path not found") {
-			t.Errorf("expected 'import path not found' error, got %v", err)
-		}
-	})
-
-	t.Run("database error", func(t *testing.T) {
-		mockStore := mocks.NewMockStore(t)
-		svc := importer.NewImportPathService(mockStore)
-
-		mockStore.EXPECT().GetImportPathByID(1).Return(nil, errors.New("database error"))
-
-		result, err := svc.GetImportPath(1)
-		if err == nil {
-			t.Error("expected error, got nil")
-		}
-		if result != nil {
-			t.Errorf("expected nil result, got %v", result)
-		}
-	})
-}
-
 // TestAudiobookService_GetSoftDeletedBooks_Error tests error path
 func TestAudiobookService_GetSoftDeletedBooks_Error(t *testing.T) {
 	mockStore := mocks.NewMockStore(t)
@@ -864,52 +684,5 @@ func TestDashboardService_GetHealthCheckResponse_Degraded(t *testing.T) {
 	// Verify metrics are still returned (with default values)
 	if resp.Metrics.Books != 0 || resp.Metrics.Authors != 0 {
 		t.Error("expected zero metrics on error")
-	}
-}
-
-// TestFilesystemService_CreateExclusion_EmptyPath tests empty path error
-func TestFilesystemService_CreateExclusion_EmptyPath(t *testing.T) {
-	svc := fileops.NewFilesystemService(nil)
-
-	err := svc.CreateExclusion(context.Background(), "")
-	if err == nil {
-		t.Error("expected error, got nil")
-	}
-	if !contains(err.Error(), "path is required") {
-		t.Errorf("expected 'path is required', got %v", err)
-	}
-}
-
-// TestFilesystemService_CreateExclusion_NotDirectory tests file path error
-func TestFilesystemService_CreateExclusion_NotDirectory(t *testing.T) {
-	// Create a real file so stat succeeds but it's not a directory
-	tmpFile := filepath.Join(t.TempDir(), "not_a_dir.txt")
-	os.WriteFile(tmpFile, []byte("test"), 0644)
-
-	// Store must allow the path so the allow-list gate passes and the
-	// not-a-directory check is what rejects it.
-	mockStore := new(mocks.MockImportPathStore)
-	mockStore.On("GetAllImportPaths").Return([]database.ImportPath{{Path: filepath.Dir(tmpFile)}}, nil)
-	svc := fileops.NewFilesystemService(mockStore)
-
-	err := svc.CreateExclusion(context.Background(), tmpFile)
-	if err == nil {
-		t.Error("expected error, got nil")
-	}
-	if !contains(err.Error(), "must be a directory") {
-		t.Errorf("expected 'must be a directory', got %v", err)
-	}
-}
-
-// TestFilesystemService_RemoveExclusion_EmptyPath tests empty path error
-func TestFilesystemService_RemoveExclusion_EmptyPath(t *testing.T) {
-	svc := fileops.NewFilesystemService(nil)
-
-	err := svc.RemoveExclusion(context.Background(), "")
-	if err == nil {
-		t.Error("expected error, got nil")
-	}
-	if !contains(err.Error(), "path is required") {
-		t.Errorf("expected 'path is required', got %v", err)
 	}
 }

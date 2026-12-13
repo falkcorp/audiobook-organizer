@@ -1302,7 +1302,7 @@ a start hook builds (books' hnsw store and the truth count of `server.go:845-866
 refusal and after every restore ([05-backup](05-backup.md) §5B.3.4) the kernel enqueues a run of the
 build kind at (3a): `Executor.Start` before `Executor.Run` only queues, and the enqueue writes the run's
 record through the tasks store, which is the other store write of (3a) (COR4-16); the run starts at
-Run step 5. A `Blocking` index keeps readiness false until its build completes. Snapshots go to
+Run step 5. A `Blocking` index keeps readiness false until its build completes. The operator pause does not hold a build kind, nor core's `core.index.rebuild`: they run on a paused executor (F7-09 ruling R24, [05-tasks](05-tasks.md) §5T.3.2 "What the operator pause holds"), so a store that was paused when it upgraded still becomes ready. Snapshots go to
 `<db parent>/derived/<module>/<name>/` (ABO keeps `hnsw/` at its HEAD path) and are backup class
 `Cache`. Core components that invoke these module callbacks (the derived loader, the index reconciler)
 start after module hooks and stop before them (06 §6.5.2).

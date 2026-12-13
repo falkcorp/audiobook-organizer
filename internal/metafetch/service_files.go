@@ -869,7 +869,7 @@ func (mfs *Service) applyMetadataFileIO(ctx context.Context, id, targetID string
 // using the configured path mappings (m.To = Linux prefix, m.From = Windows prefix).
 // Returns an empty string if no mapping matches.
 func ComputeITunesPath(localPath string) string {
-	for _, m := range config.AppConfig.ITunes.PathMappings {
+	for _, m := range config.ITunesPathMappings() {
 		if m.To == "" || m.From == "" {
 			continue
 		}

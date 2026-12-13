@@ -15,7 +15,6 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 )
 
@@ -160,7 +159,7 @@ func TestOpenLibraryService_MetadataLookupFollowsRecoveredStore(t *testing.T) {
 	mfs.wireOpenLibrary(svc)
 	// A client the way buildSourceChainFromConfig builds it. Its base URL is
 	// unroutable, so a lookup that is not answered locally fails.
-	client := metadata.NewOpenLibraryClientWithBaseURL("http://127.0.0.1:1")
+	client := openLibraryAt("http://127.0.0.1:1")
 	client.SetOLStoreSource(mfs.liveOLStore)
 
 	if mfs.liveOLStore() != store {

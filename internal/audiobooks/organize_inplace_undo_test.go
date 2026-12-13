@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -21,8 +23,8 @@ func organizeUndoFixture(t *testing.T) (*database.PebbleStore, *organizer.Servic
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	root := t.TempDir()
+	libroot.SetForTest(t, root)
 	config.ReplaceForTest(config.Config{
-		RootDir:             root,
 		FolderNamingPattern: "{author}/{title}",
 		FileNamingPattern:   "{title}",
 	})

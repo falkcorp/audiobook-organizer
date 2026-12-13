@@ -16,7 +16,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
@@ -84,7 +83,7 @@ type annFixture struct {
 func newANNFixture(t *testing.T, snapshotIDs []string) *annFixture {
 	t.Helper()
 	engine, mock, es := setupTestEngine(t)
-	engine.embedClient = ai.NewEmbeddingClientWithOptions("k", "bge-m3", "")
+	engine.embedClient = newFakeEmbedder("bge-m3")
 	f := &annFixture{
 		engine: engine, es: es,
 		books: map[string]*database.Book{}, vecs: map[string][]float32{},

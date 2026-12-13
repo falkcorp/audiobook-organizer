@@ -9,9 +9,10 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/mediacore/health"
 )
 
@@ -35,7 +36,6 @@ var initEncryption = database.InitEncryption
 // guard) and the import paths it logs.
 type settingsStore interface {
 	settingsCensus
-	GetAllImportPaths() ([]database.ImportPath, error)
 }
 
 // bootSettings runs HEAD's pre-server steps over store, through the App's
@@ -74,13 +74,13 @@ func bootSettings(ctx context.Context, store settingsStore, steps *health.Startu
 	if snap.OpenAIAPIKey != "" {
 		openAIKeyState = "set"
 	}
-	bootLog.Info("configuration: root dir (organize output): %s; OpenAI API key: %s", snap.RootDir, openAIKeyState)
+	bootLog.Info("configuration: root dir (organize output): %s; OpenAI API key: %s", libroot.Dir(), openAIKeyState)
 
 	if err := steps.Run(ctx, "config.Validate", func(context.Context) error { return validateServeConfig() }); err != nil {
 		return err
 	}
 
-	if folders, err := store.GetAllImportPaths(); err == nil {
+	if folders, err := roots.Installed().List(context.Background()); err == nil {
 		bootLog.Info("import paths (scan paths): %d configured", len(folders))
 		for _, folder := range folders {
 			bootLog.Info("  import path %s (%s)", folder.Name, folder.Path)

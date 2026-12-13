@@ -8,8 +8,8 @@ package logger
 // one-way: the test no longer fails when a count improves, so lowering a
 // ceiling by hand in the PR that lowers the count is the rule.
 const (
-	slogRatchetFileCeiling = 261
-	slogRatchetCallCeiling = 1424
+	slogRatchetFileCeiling = 249
+	slogRatchetCallCeiling = 1383
 )
 
 // slogRatchet is every non-test file under internal/ and cmd/ that called
@@ -30,13 +30,6 @@ var slogRatchet = map[string]int{
 	"cmd/dedup_bench_status.go":                                  1,
 	"internal/activity/changelog.go":                             3,
 	"internal/activity/register.go":                              2,
-	"internal/ai/dedup_review.go":                                2,
-	"internal/ai/embedding_client.go":                            4,
-	"internal/ai/openai_parser.go":                               2,
-	"internal/ai/register.go":                                    5,
-	"internal/ai/retry.go":                                       3,
-	"internal/aidispatch/dispatch.go":                            1,
-	"internal/aidispatch/inflight.go":                            2,
 	"internal/aiscan/pipeline.go":                                15,
 	"internal/audiobooks/helpers.go":                             1,
 	"internal/audiobooks/service.go":                             1,
@@ -132,13 +125,10 @@ var slogRatchet = map[string]int{
 	"internal/merge/sync_follow.go":                              10,
 	"internal/metadata/audible.go":                               2,
 	"internal/metadata/audnexus.go":                              1,
-	"internal/metadata/circuitbreaker.go":                        3,
 	"internal/metadata/cover.go":                                 1,
 	"internal/metadata/enhanced.go":                              5,
 	"internal/metadata/hardcover.go":                             1,
 	"internal/metadata/openlibrary.go":                           2,
-	"internal/metadata/throttle.go":                              1,
-	"internal/metadata/throttle_registry.go":                     10,
 	"internal/metafetch/apply_fields.go":                         1,
 	"internal/metafetch/cache.go":                                2,
 	"internal/metafetch/file_pipeline.go":                        1,
@@ -169,8 +159,6 @@ var slogRatchet = map[string]int{
 	"internal/organizer/pipeline.go":                             8,
 	"internal/organizer/saferename.go":                           4,
 	"internal/playlist/playlist.go":                              1,
-	"internal/plugin/events.go":                                  2,
-	"internal/plugin/registry.go":                                6,
 	"internal/plugins/acoustid/backfill.go":                      6,
 	"internal/plugins/acoustid/register.go":                      1,
 	"internal/plugins/dedup/emb_reencode.go":                     1,
@@ -198,7 +186,6 @@ var slogRatchet = map[string]int{
 	"internal/server/absauth/audit.go":                           3,
 	"internal/server/apikey_expiry_sweep.go":                     4,
 	"internal/server/audiobooks_helpers.go":                      6,
-	"internal/server/batch_poller_register.go":                   2,
 	"internal/server/bench.go":                                   6,
 	"internal/server/bootstrap.go":                               13,
 	"internal/server/cache_snapshotter.go":                       2,

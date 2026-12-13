@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
-
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	pathutil "github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
@@ -348,7 +348,6 @@ func (s *t6g3ForwardSpy) ClearClassLists(opID string) error {
 type t6g3FakeStore struct {
 	*censusFakeStore
 	root  string
-	paths []database.ImportPath
 	prefs []database.UserPreferenceKV
 	raw   map[string][]byte
 	// active is what the operation queue lists.
@@ -361,9 +360,6 @@ func (s *t6g3FakeStore) ActivityLogNightlyCompactionEnabled() bool { return fals
 func (s *t6g3FakeStore) ActivityLogCompactionDays() int            { return 14 }
 func (s *t6g3FakeStore) ActivityLogRetentionChangeDays() int       { return 30 }
 func (s *t6g3FakeStore) ActivityLogRetentionDebugDays() int        { return 7 }
-func (s *t6g3FakeStore) GetAllImportPaths() ([]database.ImportPath, error) {
-	return s.paths, nil
-}
 func (s *t6g3FakeStore) GetAllPreferencesForUser(string) ([]database.UserPreferenceKV, error) {
 	return s.prefs, nil
 }
@@ -790,7 +786,7 @@ func TestT6G3Kinds_WritesThroughShell(t *testing.T) {
 		{
 			headID: "maintenance.transcode-temp-cleanup",
 			setup: func(f *t6g3Fake) {
-				f.store.paths = []database.ImportPath{{ID: 1, Path: root}}
+				roots.SeedForTest(t, roots.ImportRoot{ID: 1, Path: root, Enabled: true})
 			},
 			wantCalls: []string{"CleanupStaleTempFiles"},
 		},
@@ -887,7 +883,7 @@ var t6g3LiveOnlyIDs = []string{
 type t6g3VisionStub struct{ capacity int }
 
 func (v t6g3VisionStub) Capacity() int { return v.capacity }
-func (v t6g3VisionStub) ReadCoverText(context.Context, []byte, string) (*ai.CoverTextResult, error) {
+func (v t6g3VisionStub) ReadCoverText(context.Context, []byte, string) (*aitypes.CoverTextResult, error) {
 	return nil, errors.New("no model in a test")
 }
 

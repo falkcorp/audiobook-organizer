@@ -6,15 +6,12 @@ package metadata
 import (
 	"context"
 	json "encoding/json/v2"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 )
 
 // AudnexusClient fetches audiobook metadata from the Audnexus community API,
@@ -24,15 +21,6 @@ import (
 type AudnexusClient struct {
 	httpClient *http.Client
 	baseURL    string
-}
-
-// NewAudnexusClient creates a new Audnexus API client.
-func NewAudnexusClient() *AudnexusClient {
-	baseURL := resolveBaseURL("audnexus", "https://api.audnex.us")
-	return &AudnexusClient{
-		httpClient: providerhttp.Client(SourceIDAudnexus),
-		baseURL:    strings.TrimRight(baseURL, "/"),
-	}
 }
 
 // Name returns the display name for this metadata source.
@@ -172,8 +160,8 @@ var audnexusRegions = []string{"", "us", "uk", "au", "ca", "in", "de", "fr", "jp
 // exceeded" (the arithmetic fits and nothing in the logs contradicts it; the
 // per-lookup wait was not measured), on requests Audnexus answers in 0.3 s when
 // asked on its own.
-// providerhttp.Limits.AttemptTimeout bounds the exchange itself and starts only
-// once the request holds its token, so a long queue no longer fails a lookup.
+// The instance's gate (core providerhttp, Limits.Timeout) bounds the exchange
+// itself, so a long queue no longer fails a lookup.
 
 // audnexusLookupBudget is the exchange time one ASIN lookup may spend across all
 // the regions it walks: the 30 s that three regions' own 10 s deadlines allowed
@@ -212,13 +200,13 @@ func (c *AudnexusClient) LookupByASINInRegions(ctx context.Context, asin string,
 	// lookup as a whole failed. Only when every region said "not here" is the
 	// result a not-found error.
 	var failed, notFound error
-	// One time budget for the whole walk, charged from the moment each region's
-	// request holds its token (providerhttp.WithAttemptBudget): each region gets
-	// at most the transport's attempt bound and never what is past the budget,
-	// so a service that hangs costs one lookup at most audnexusLookupBudget of
-	// exchange time, however many regions are tried (the same 30 s the three
-	// regions' own 10 s deadlines allowed before the attempt bound).
-	ctx = providerhttp.WithAttemptBudget(ctx, audnexusLookupBudget)
+	// One time budget for the whole walk: the exchange time of the regions
+	// that failed is charged to it, and once it is spent no further region is
+	// sent, so a service that hangs costs one lookup at most about
+	// audnexusLookupBudget, however many regions are tried. Core's gate
+	// (integrations providerhttp) bounds each attempt itself and has no
+	// per-walk budget, so the walk keeps its own.
+	var spent time.Duration
 	for _, region := range regions {
 		// Bail promptly on cancellation rather than starting another region.
 		if err := ctx.Err(); err != nil {
@@ -227,6 +215,7 @@ func (c *AudnexusClient) LookupByASINInRegions(ctx context.Context, asin string,
 			}
 			return nil, failed
 		}
+		started := time.Now()
 		meta, done, err := c.lookupRegion(ctx, asin, region)
 		if done {
 			return meta, nil
@@ -253,7 +242,8 @@ func (c *AudnexusClient) LookupByASINInRegions(ctx context.Context, asin string,
 				// does not: the ASIN may be served from the next one (a store
 				// the default region's upstream is slow for), and the budget
 				// above bounds the whole walk.
-				if isLimiterDeadlineRefusal(err) || errors.Is(err, providerhttp.ErrAttemptBudgetSpent) {
+				spent += time.Since(started)
+				if isLimiterDeadlineRefusal(err) || spent >= audnexusLookupBudget {
 					return nil, failed
 				}
 			}

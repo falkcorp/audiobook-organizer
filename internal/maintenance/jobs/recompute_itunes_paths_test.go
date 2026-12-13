@@ -30,7 +30,7 @@ func useITunesMapping(t *testing.T) {
 	t.Helper()
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
-	config.SetForTest(func(c *config.Config) { c.ITunes.PathMappings = []config.ITunesPathMap{{From: "C:/Music", To: "/lib"}} })
+	config.SetITunesPathMappingsForTest([]config.ITunesPathMap{{From: "C:/Music", To: "/lib"}})
 }
 
 func TestRecomputeItunesPathsJob_Registered(t *testing.T) {

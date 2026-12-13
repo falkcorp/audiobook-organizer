@@ -41,7 +41,6 @@ vi.mock('../services/api', async (importOriginal) => {
     getBookFacets: vi.fn().mockResolvedValue({ genres: [], languages: [] }),
     getAuthors: vi.fn().mockResolvedValue([]),
     getSeries: vi.fn().mockResolvedValue([]),
-    getHomeDirectory: vi.fn().mockResolvedValue('/tmp'),
     getSoftDeletedBooks: vi.fn().mockResolvedValue({ items: [], count: 0 }),
     getUserColumnConfig: vi.fn().mockResolvedValue(null),
     saveUserColumnConfig: vi.fn().mockResolvedValue(undefined),

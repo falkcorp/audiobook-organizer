@@ -49,7 +49,6 @@ var appConfigAccessors = map[string]bool{"AppConfig": true, "Snapshot": true, "M
 // prints the current map.
 var appConfigRatchet = map[string]int{
 	"cmd":                                 38,
-	"internal/ai":                         6,
 	"internal/appdirs":                    1,
 	"internal/audiobooks":                 13,
 	"internal/books":                      11,
@@ -70,10 +69,8 @@ var appConfigRatchet = map[string]int{
 	"internal/reconcile":                  4,
 	"internal/scanner":                    21,
 	"internal/scheduler":                  59,
-	"internal/search":                     1,
 	"internal/server":                     147,
 	"internal/server/handlers":            21,
-	"internal/server/handlers/aibackends": 2,
 	"internal/server/handlers/audiobooks": 2,
 	"internal/server/handlers/metadata":   2,
 	"internal/server/handlers/operations": 1,

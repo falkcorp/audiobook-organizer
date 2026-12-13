@@ -517,9 +517,13 @@ func (s *Server) HasMetadataFetchService() bool {
 	return s.metadataFetchService != nil
 }
 
+// HasAIParsing reports that books' AI layer exists and enable_ai_parsing is
+// on. HEAD asked for the scalar OpenAI key instead; since the F7-09 flip the
+// key is the ai/openai instance's secret and the router picks the endpoint, so
+// the key field says nothing about whether a call can be served.
 func (s *Server) HasAIParsing() bool {
-	cfg := config.Snapshot()
-	return cfg.EnableAIParsing && cfg.OpenAIAPIKey != ""
+	l := s.aiLayer()
+	return l != nil && l.IsEnabled()
 }
 
 func (s *Server) RootDir() string {

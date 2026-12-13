@@ -42,18 +42,19 @@ func newDiagCtx(method, path, body string, params gin.Params) (*gin.Context, *ht
 
 // ── StartExport ───────────────────────────────────────────────────────────
 
-func TestDiagnosticsHandler_SubmitAI_NoAPIKey_400(t *testing.T) {
-	orig := config.Snapshot()
-	defer func() { config.ReplaceForTest(orig) }()
-	config.SetForTest(func(c *config.Config) { c.OpenAIAPIKey = "" })
-
+func TestDiagnosticsHandler_SubmitAI_NoAI_400(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
-	c, w := newDiagCtx(http.MethodPost, "/diagnostics/submit-ai", `{}`, nil)
-	h.SubmitAI(c)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	for name, h := range map[string]*handlers.DiagnosticsHandler{
+		"unwired":   handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil),
+		"not ready": handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil).WithAIReady(func() bool { return false }),
+	} {
+		c, w := newDiagCtx(http.MethodPost, "/diagnostics/submit-ai", `{}`, nil)
+		h.SubmitAI(c)
+		assert.Equal(t, http.StatusBadRequest, w.Code, name)
+	}
 }
+
+func aiReady() bool { return true }
 
 // TestDiagnosticsHandler_SubmitAI_ReturnsEnqueuedOpID pins the same identity
 // StartExport's test pins, for the same reason: the id in the body is the one
@@ -62,10 +63,6 @@ func TestDiagnosticsHandler_SubmitAI_NoAPIKey_400(t *testing.T) {
 // arrives. SubmitAI used to mint its own ULID and hand-drive a legacy row; the
 // run is now the diagnostics.ai-analyze op and the id must be that op's.
 func TestDiagnosticsHandler_SubmitAI_ReturnsEnqueuedOpID(t *testing.T) {
-	orig := config.Snapshot()
-	defer func() { config.ReplaceForTest(orig) }()
-	config.SetForTest(func(c *config.Config) { c.OpenAIAPIKey = "test-key" })
-
 	store := databasemocks.NewMockStore(t)
 	reg := handlersmocks.NewMockOperationsRegistry(t)
 
@@ -78,7 +75,7 @@ func TestDiagnosticsHandler_SubmitAI_ReturnsEnqueuedOpID(t *testing.T) {
 			return ok && params.Category == "metadata" && params.Description == "why so many dupes"
 		})).Return(enqueuedID, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, reg)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, reg).WithAIReady(aiReady)
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/submit-ai",
 		`{"category":"metadata","description":"why so many dupes"}`, nil)
 	h.SubmitAI(c)
@@ -101,10 +98,6 @@ func TestDiagnosticsHandler_SubmitAI_ReturnsEnqueuedOpID(t *testing.T) {
 // default is applied before the params are handed to the op, not left for the
 // op to guess.
 func TestDiagnosticsHandler_SubmitAI_EmptyCategoryDefaultsToGeneral(t *testing.T) {
-	orig := config.Snapshot()
-	defer func() { config.ReplaceForTest(orig) }()
-	config.SetForTest(func(c *config.Config) { c.OpenAIAPIKey = "test-key" })
-
 	store := databasemocks.NewMockStore(t)
 	reg := handlersmocks.NewMockOperationsRegistry(t)
 	reg.EXPECT().EnqueueOp(mock.Anything, handlers.DiagnosticsAIDefID,
@@ -113,7 +106,7 @@ func TestDiagnosticsHandler_SubmitAI_EmptyCategoryDefaultsToGeneral(t *testing.T
 			return ok && params.Category == "general"
 		})).Return("op-1", nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, reg)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, reg).WithAIReady(aiReady)
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/submit-ai", `{}`, nil)
 	h.SubmitAI(c)
 
@@ -124,16 +117,12 @@ func TestDiagnosticsHandler_SubmitAI_EmptyCategoryDefaultsToGeneral(t *testing.T
 // is not reported as an accepted submission. The old handler could not fail this
 // way — it answered 202 and then lost the work in a goroutine.
 func TestDiagnosticsHandler_SubmitAI_EnqueueFailureIs500(t *testing.T) {
-	orig := config.Snapshot()
-	defer func() { config.ReplaceForTest(orig) }()
-	config.SetForTest(func(c *config.Config) { c.OpenAIAPIKey = "test-key" })
-
 	store := databasemocks.NewMockStore(t)
 	reg := handlersmocks.NewMockOperationsRegistry(t)
 	reg.EXPECT().EnqueueOp(mock.Anything, handlers.DiagnosticsAIDefID, mock.Anything).
 		Return("", assert.AnError)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, reg)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, reg).WithAIReady(aiReady)
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/submit-ai", `{"category":"general"}`, nil)
 	h.SubmitAI(c)
 

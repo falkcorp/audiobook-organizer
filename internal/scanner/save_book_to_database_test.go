@@ -8,6 +8,7 @@ package scanner
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -49,7 +50,7 @@ func TestSaveBookToDatabase_GlobalStoreCreateAndUpdate(t *testing.T) {
 	})
 
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = rootDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rootDir) })
 
 	filePath := filepath.Join(rootDir, "book.m4b")
 	if err := os.WriteFile(filePath, []byte("test"), 0o644); err != nil {
@@ -114,7 +115,7 @@ func TestSaveBookToDatabase_BlocklistSkips(t *testing.T) {
 	})
 
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = rootDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rootDir) })
 
 	filePath := filepath.Join(rootDir, "blocked.m4b")
 	if err := os.WriteFile(filePath, []byte("blocked"), 0o644); err != nil {
@@ -185,7 +186,7 @@ func TestSaveBookToDatabase_DedupOnImportHook(t *testing.T) {
 	prevConfig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prevConfig) })
 	cowV1 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 
 	// Install scan hooks and make sure we uninstall on test exit so other
 	// tests in the same package aren't affected.
@@ -193,7 +194,7 @@ func TestSaveBookToDatabase_DedupOnImportHook(t *testing.T) {
 	SetScanHooks(th)
 	t.Cleanup(func() { SetScanHooks(nil) })
 
-	filePath := filepath.Join(config.Get().RootDir, "dedup-hook.m4b")
+	filePath := filepath.Join(libroot.Dir(), "dedup-hook.m4b")
 	if err := os.WriteFile(filePath, []byte("hook test"), 0o644); err != nil {
 		t.Fatalf("write temp file: %v", err)
 	}

@@ -86,29 +86,22 @@ var configFieldRules = map[string]fieldRule{
 	"activity_backend": {FieldDatabase, "names the activity store; only pebble is accepted"},
 
 	// ---- server paths ----
-	"root_dir":                       {FieldServerPath, "library root the server organizes into, scans and serves"},
-	"path_aliases":                   {FieldServerPath, "rewrites stored paths to server paths"},
 	"playlist_dir":                   {FieldServerPath, "directory the server writes playlists to"},
 	"backup_dir":                     {FieldServerPath, "directory backups are written to and restored from"},
 	"openlibrary_dump_dir":           {FieldServerPath, "directory the server reads dumps from"},
 	"whisper_clip_cache_dir":         {FieldServerPath, "directory the server writes clips to"},
 	"folder_naming_pattern":          {FieldServerPath, "decides where organize writes files"},
 	"file_naming_pattern":            {FieldServerPath, "decides where organize writes files"},
-	"protected_paths":                {FieldServerPath, "paths the server must never write or delete"},
-	"deluge_path_mappings":           {FieldServerPath, "maps Deluge's save paths to server paths"},
 	"itunes.library_write_path":      {FieldServerPath, "iTunes library (.itl) file the server reads and protects (never writes)"},
 	"itunes.library_read_path":       {FieldServerPath, "iTunes library file the server reads"},
 	"itunes.windows_root_path":       {FieldServerPath, "maps iTunes paths to server paths"},
 	"itunes.media_root":              {FieldServerPath, "maps iTunes paths to server paths"},
-	"itunes.path_mappings":           {FieldServerPath, "maps iTunes paths to server paths"},
 	"itunes.libraries.original":      {FieldServerPath, "iTunes library files the server reads and writes"},
 	"itunes.libraries.ao":            {FieldServerPath, "iTunes library files the server reads and writes"},
 	"itunes.libraries.pointed_at":    {FieldServerPath, "chooses which iTunes library file is written"},
 	"itunes.libraries.import_source": {FieldServerPath, "chooses which iTunes library file is read"},
-	"plugins[].settings":             {FieldServerPath, "free-form plugin settings, which can name paths and programs"},
 
 	// ---- looked at and left unprotected (names matched the test's pattern) ----
-	"plugins[].enabled":                        {FieldUnprotected, "toggles code already in the binary"},
 	"metadata_fetch.folder_parse_person_title": {FieldUnprotected, "chooses which of a book's own names a metadata search asks; reads no path"},
 	"exclude_patterns":                         {FieldUnprotected, "narrows what a scan reads; opens nothing new"},
 	"supported_extensions":                     {FieldUnprotected, "narrows what a scan reads; opens nothing new"},
@@ -124,39 +117,31 @@ var configFieldRules = map[string]fieldRule{
 	"ai_backend.embedding_mode":                {FieldUnprotected, "local vs remote model, not a program path"},
 	"ai_backend.llm_mode":                      {FieldUnprotected, "local vs remote model, not a program path"},
 	"api_rate_limit_per_minute":                {FieldUnprotected, "general API throughput; sign-in has its own limit"},
-	"metadata_sources[].rate_limit":            {FieldUnprotected, "outbound request pacing"},
-	"metadata_sources[].requires_auth":         {FieldUnprotected, "says whether a source needs credentials; changes no sign-in"},
 	"abs_auth_probe_enabled":                   {FieldUnprotected, "a diagnostic probe; changes no sign-in"},
 	"abs_server_version":                       {FieldUnprotected, "a version string reported to ABS clients"},
 	"abs_default_library_id":                   {FieldUnprotected, "which library ABS clients see first"},
 	"abs_itunes_position_backfill_user_id":     {FieldUnprotected, "whose listening positions a backfill writes; no credential"},
 	// Third-party credentials: the server sends them out; GET masks them, so
 	// replacing one cannot reveal it.
-	"openai_api_key":                 {FieldUnprotected, "third-party credential"},
-	"acoustid_api_key":               {FieldUnprotected, "third-party credential"},
-	"google_books_api_key":           {FieldUnprotected, "third-party credential"},
-	"hardcover_api_token":            {FieldUnprotected, "third-party credential"},
-	"deluge_web_password":            {FieldUnprotected, "third-party credential"},
-	"metadata_sources[].credentials": {FieldUnprotected, "third-party credentials"},
+	"openai_api_key":       {FieldUnprotected, "third-party credential"},
+	"acoustid_api_key":     {FieldUnprotected, "third-party credential"},
+	"google_books_api_key": {FieldUnprotected, "third-party credential"},
+	"hardcover_api_token":  {FieldUnprotected, "third-party credential"},
+	"deluge_web_password":  {FieldUnprotected, "third-party credential"},
 	// Outbound endpoints. They name hosts the server CALLS, not paths it
 	// opens or programs it runs, so they are outside the interactive-session
 	// rule. Some calls carry a stored credential (the OpenAI key, a download
 	// client password), so pointing one elsewhere can expose that credential;
 	// that is filed for the owner to decide (todo.d), not silently included.
-	"openai_base_url":             {FieldUnprotected, "outbound endpoint"},
 	"embedding.base_url":          {FieldUnprotected, "outbound endpoint"},
 	"ai_backend.local_base_url":   {FieldUnprotected, "outbound endpoint"},
-	"ai_endpoints":                {FieldUnprotected, "outbound endpoints (host_roots map remote hosts' paths, not the server's)"},
 	"whisper_remote_url":          {FieldUnprotected, "outbound endpoint"},
 	"whisper_endpoints":           {FieldUnprotected, "outbound endpoints"},
-	"metadata_sources[].base_url": {FieldUnprotected, "outbound endpoint"},
 	"otel_exporter_otlp_endpoint": {FieldUnprotected, "outbound endpoint"},
 	"otel_metrics_otlp_endpoint":  {FieldUnprotected, "outbound endpoint"},
 	"otel_metrics_otlp_interval":  {FieldUnprotected, "push period; no filesystem or credential effect"},
 	"otel_metrics_otlp_insecure":  {FieldUnprotected, "transport toggle for the outbound metrics endpoint"},
 	"telemetry_environment":       {FieldUnprotected, "label value on exported telemetry"},
-	"deluge_web_url":              {FieldUnprotected, "outbound endpoint"},
-	"download_client":             {FieldUnprotected, "outbound endpoints"},
 }
 
 // ownerTrustRootFields are the settings that decide WHO the owner is or how

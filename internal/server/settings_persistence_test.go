@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/stretchr/testify/assert"
@@ -192,7 +194,7 @@ func TestOLDumpDirAutoDerive(t *testing.T) {
 	// Clear the dump dir, set root dir
 	config.SetForTest(func(c *config.Config) {
 		c.OpenLibraryDumpDir = ""
-		c.RootDir = "/tmp/test-audiobooks"
+		libroot.SetForTest(t, "/tmp/test-audiobooks")
 	})
 
 	dir := metafetch.GetOLDumpDir()

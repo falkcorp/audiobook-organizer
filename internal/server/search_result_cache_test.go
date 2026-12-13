@@ -12,25 +12,24 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/searchcache"
 )
 
 type searchCacheFixture struct {
 	srv     *Server
+	live    *searchindextest.LiveStore
 	pebble  *database.PebbleStore
 	authors []*database.Author
 	series  []*database.Series
@@ -39,43 +38,23 @@ type searchCacheFixture struct {
 
 var fixtureWords = []string{"alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet"}
 
-// newSearchCacheServer builds a Server over a real Pebble store and Bleve
-// index with the index worker running and the result cache enabled, seeded
-// with n books over a small vocabulary so queries overlap heavily.
+// newSearchCacheServer builds a Server over books' store on core storage with
+// the core full-text index open (newLiveServer) and the result cache enabled,
+// seeded with n books over a small vocabulary so queries overlap heavily.
 func newSearchCacheServer(t testing.TB, n, ringSize int, cfg searchcache.Config) *searchCacheFixture {
 	t.Helper()
-	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "db"))
-	if err != nil {
-		t.Fatalf("pebble: %v", err)
-	}
-	t.Cleanup(func() { store.Close() })
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	if err != nil {
-		t.Fatalf("bleve: %v", err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
-	if err := idx.MarkRebuilt(); err != nil {
-		t.Fatalf("MarkRebuilt: %v", err)
-	}
-
-	srv := newTestServer(t, store)
-	srv.setSearchIndex(idx)
-	srv.audiobookService.SetSearchIndex(idx)
-	srv.indexQueue = make(chan indexRequest, 4096)
-	done := make(chan struct{})
-	go func() { srv.runIndexWorker(); close(done) }()
-	t.Cleanup(func() { srv.closeIndexQueue(); <-done })
+	srv, live := newLiveServer(t)
+	srv.audiobookService.SetSearchIndex(srv.searchIndex)
 	if ringSize > 0 {
 		srv.searchChanges = searchcache.NewChangeLog(ringSize)
 	}
 	srv.enableSearchResultCache(cfg)
-	// Registered after the store, index and index-worker cleanups, so it runs
-	// before them: a background build or drift rebuild still running when the
+	// Registered after the store and index cleanups, so it runs before them: a background build or drift rebuild still running when the
 	// test ends must finish before what it reads is closed, and before the
 	// next test changes a package knob it reads.
 	t.Cleanup(func() { waitCacheIdle(t, srv) })
 
-	fx := &searchCacheFixture{srv: srv, pebble: store}
+	fx := &searchCacheFixture{srv: srv, live: live, pebble: live.Store}
 	rng := rand.New(rand.NewSource(7))
 	for i := range 12 {
 		a, err := srv.store.CreateAuthor(fmt.Sprintf("%s Writer%d", fixtureWords[i%len(fixtureWords)], i))
@@ -109,7 +88,7 @@ func newSearchCacheServer(t testing.TB, n, ringSize int, cfg searchcache.Config)
 		}
 		fx.bookIDs = append(fx.bookIDs, b.ID)
 	}
-	drainTB(t, srv)
+	drainQueue(t, fx)
 	return fx
 }
 
@@ -248,7 +227,7 @@ func setupRenameTarget(t *testing.T, fx *searchCacheFixture) (bookID string, aut
 	}); err != nil {
 		t.Fatal(err)
 	}
-	drainQueue(t, fx.srv)
+	drainQueue(t, fx)
 	return bookID, a.ID, s.ID
 }
 
@@ -297,7 +276,7 @@ func TestSearchResultCache_RenamesAreReflected(t *testing.T) {
 						}
 					}
 				}
-				drainQueue(t, fx.srv)
+				drainQueue(t, fx)
 
 				if overflow {
 					_, stale := fx.list(t, before, 50, 0, primaryOnly())
@@ -423,7 +402,7 @@ func TestSearchResultCache_ConcurrentReadsAndWrites(t *testing.T) {
 		}(w)
 	}
 	wg.Wait()
-	drainQueue(t, fx.srv)
+	drainQueue(t, fx)
 	cache := fx.srv.searchResults
 	for _, q := range fixtureWords {
 		waitUntil(t, func() bool {
@@ -436,23 +415,17 @@ func TestSearchResultCache_ConcurrentReadsAndWrites(t *testing.T) {
 	}
 }
 
-// drainTB waits for the index worker to commit everything enqueued so far. It
-// serves tests and benchmarks (drainQueue calls it). The signal is
-// indexWorkerBusy reaching zero, never a fixed sleep; the 60 s budget only
-// bounds a worker that is genuinely wedged, and the failure reports where it
-// is stuck instead of a bare timeout.
-func drainTB(tb testing.TB, srv *Server) {
-	tb.Helper()
-	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		if atomic.LoadInt32(&srv.indexWorkerBusy) == 0 {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
+// drainQueue brings the fixture's index up to every write made so far: it
+// waits for the rename fan-outs (and their dirty marks) to finish, then runs
+// the reconciler until the dirty set is empty. The signal is the fan-out
+// counter reaching zero, never a fixed sleep.
+func drainQueue(t testing.TB, fx *searchCacheFixture) {
+	t.Helper()
+	waitFanOuts(t, fx.srv)
+	fx.live.Drain(t)
+	if n := fx.live.Marks(t); n != 0 {
+		t.Fatalf("the reconciler left %d books marked dirty", n)
 	}
-	oldest, inflight := srv.searchIndex.OldestWrite()
-	tb.Fatalf("index queue did not drain within 60s: indexWorkerBusy=%d queued=%d oldest bleve write=%s (in flight %d)",
-		atomic.LoadInt32(&srv.indexWorkerBusy), len(srv.indexQueue), oldest, inflight)
 }
 
 // waitCacheIdle waits for every background search the result cache is
@@ -514,40 +487,25 @@ func TestSearchResultCache_Timing(t *testing.T) {
 	}
 }
 
-// recordOnlyObserver reports a store write to the change log only, as the
-// server's observer does minus the index enqueue. It lets a test hold a book's
-// document stale in Bleve while the result cache already knows the book changed.
-type recordOnlyObserver struct{ s *Server }
-
-func (o recordOnlyObserver) BooksChanged(ids ...string)       { o.s.searchChanges.Record(ids...) }
-func (o recordOnlyObserver) BooksNeedReindex(ids ...string)   { o.s.searchChanges.Record(ids...) }
-func (o recordOnlyObserver) BookCreditsChanged(ids ...string) { o.s.searchChanges.Record(ids...) }
-func (o recordOnlyObserver) AuthorRenamed(int)                {}
-func (o recordOnlyObserver) SeriesRenamed(int)                {}
-
 // TestSearchResultCache_IndexLagIsRepatched: a read that lands between a book
-// write and its Bleve commit re-evaluates against the old document and is
-// stamped current. The commit must record the book again so the next read
-// re-patches it. Simulated by swapping in an observer that records the write
-// but does not enqueue it (the window before the worker runs), then
-// re-indexing afterwards.
+// write and the reconciler's commit re-evaluates against the old document and
+// is stamped current. The commit must record the book again (OnDocument) so the
+// next read re-patches it. The lag is real here: the write stages its dirty
+// mark and the observer records it, but nothing reconciles until drainQueue.
 func TestSearchResultCache_IndexLagIsRepatched(t *testing.T) {
 	fx := newSearchCacheServer(t, 60, 0, searchcache.Config{})
 	id, _, _ := setupRenameTarget(t, fx)
 	if !containsID(fx.ids(t, "zulutitle", primaryOnly()), id) {
 		t.Fatal("target missing before the rename")
 	}
-	fx.pebble.SetChangeObserver(recordOnlyObserver{s: fx.srv})
 	if _, err := fx.pebble.ModifyBook(id, func(b *database.Book) error { b.Title = "Yankeetitle Story"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	fx.pebble.SetChangeObserver(&serverChangeObserver{s: fx.srv})
-	// Bleve still holds the old title: the patch keeps the target.
+	// The index still holds the old title: the patch keeps the target.
 	if !containsID(fx.ids(t, "zulutitle", primaryOnly()), id) {
-		t.Fatal("index was updated before the simulated commit")
+		t.Fatal("index was updated before the reconciler ran")
 	}
-	fx.srv.enqueueIndex(id)
-	drainQueue(t, fx.srv)
+	drainQueue(t, fx)
 	if containsID(fx.ids(t, "zulutitle", primaryOnly()), id) {
 		t.Fatal("the index commit did not re-patch an entry read during the lag")
 	}
@@ -583,7 +541,7 @@ func TestSearchResultCache_ExactCallerNeverStale(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	drainTB(t, fx.srv)
+	drainQueue(t, fx)
 	if !containsID(fx.ids(t, "alpha", primaryOnly()), target) {
 		t.Fatal("an exact caller got the pre-change list")
 	}
@@ -620,7 +578,7 @@ func TestSearchResultCache_LibraryListNeverStale(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	drainTB(t, fx.srv)
+	drainQueue(t, fx)
 	ctx := audiobookspkg.WithPendingSearchResponse(context.Background())
 	resp, err := fx.srv.buildAudiobookListResponse(ctx, 100000, 0, "alpha", nil, nil, primaryOnly(), false)
 	if err != nil {
@@ -691,7 +649,7 @@ func TestSearchResultCache_BuildIsNotWindowed(t *testing.T) {
 	if _, err := fx.srv.store.ModifyBook(target, func(b *database.Book) error { b.Title += " charlie"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	drainTB(t, fx.srv)
+	drainQueue(t, fx)
 	got = fx.ids(t, "charlie", primaryOnly())
 	// The patch above queued a drift-correcting rebuild (relevance order is
 	// an OrderDrifter) that runs on the cache's goroutine and reads the
@@ -708,41 +666,28 @@ func TestSearchResultCache_BuildIsNotWindowed(t *testing.T) {
 	}
 }
 
-// Review finding 27: every Bleve write is recorded in the change log, not
-// only the reconciler's commits.
+// Review finding 27: every index write is recorded in the change log, not only
+// the store writes the observer sees. A book marked dirty with no store write
+// (a rename's fan-out mark, or one left by a crash) is recorded when the
+// reconciler loads its document, for a live book and for a delete alike.
 func TestSearchResultCache_EveryIndexWriteIsRecorded(t *testing.T) {
 	fx := newSearchCacheServer(t, 20, 0, searchcache.Config{})
-	for name, write := range map[string]func(id string) error{
-		"IndexBookByID":     fx.srv.IndexBookByID,
-		"DeleteIndexedBook": fx.srv.DeleteIndexedBook,
+	mark := fx.live.Marker()
+	for name, id := range map[string]string{
+		"live book":    fx.bookIDs[3],
+		"deleted book": "never-stored",
 	} {
 		g := fx.srv.searchChanges.Generation()
-		id := fx.bookIDs[3]
-		if err := write(id); err != nil {
-			t.Fatalf("%s: %v", name, err)
+		if err := mark(t.Context(), []string{id}); err != nil {
+			t.Fatalf("%s: mark: %v", name, err)
 		}
+		if changed, _, _ := fx.srv.searchChanges.ChangedSince(g, 0); containsID(changed, id) {
+			t.Fatalf("%s: recorded before the reconciler loaded it, so the test proves nothing", name)
+		}
+		drainQueue(t, fx)
 		changed, _, ok := fx.srv.searchChanges.ChangedSince(g, 0)
 		if !ok || !containsID(changed, id) {
-			t.Fatalf("%s did not record %s: %v ok=%v", name, id, changed, ok)
-		}
-	}
-	// The backfill's batch path (indexBookChunk) records every book it indexed.
-	var books []database.Book
-	for _, id := range fx.bookIDs[5:8] {
-		b, err := fx.pebble.GetBookByID(id)
-		if err != nil || b == nil {
-			t.Fatalf("read %s: %v", id, err)
-		}
-		books = append(books, *b)
-	}
-	g := fx.srv.searchChanges.Generation()
-	if n := fx.srv.indexBookChunk(fx.pebble, books); n != int64(len(books)) {
-		t.Fatalf("indexBookChunk indexed %d of %d", n, len(books))
-	}
-	changed, _, ok := fx.srv.searchChanges.ChangedSince(g, 0)
-	for _, b := range books {
-		if !ok || !containsID(changed, b.ID) {
-			t.Fatalf("indexBookChunk did not record %s: %v ok=%v", b.ID, changed, ok)
+			t.Fatalf("%s: the reconciler's write of %s was not recorded: %v ok=%v", name, id, changed, ok)
 		}
 	}
 }

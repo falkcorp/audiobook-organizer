@@ -159,20 +159,21 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	organizeHolds := handlers.PermissionHolds(s.permHolds())
 	filesystemH := handlers.NewFilesystemHandler(
 		s.storeForWiring(),
-		s.filesystemService,
-		s.importPathService,
 		s.importService,
 		s.opRegistry,
 		s.booksEvents(),
 		libraryRoot,
 		autoOrganize,
 		organizeHolds,
+		// Lazy: s.configActor is set with the system handler below. Import
+		// paths are books' import roots in core.library.roots (R19), written
+		// as the request's user with the settings routes' own Actor.
+		func(c *gin.Context) config.Actor { return s.configActor(c) },
 	)
 	importFolderH := handlers.NewImportFolderHandler(s.importService, s.booksEvents(), s.opRegistry, libraryRoot, autoOrganize, organizeHolds)
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
 	// One shared handler for the routes and the scheduled refresh; see collectionHandler.
 	collectionH := s.collectionHandler()
-	pluginsH := handlers.NewPluginsHandler(s.pluginRegistry, config.AppConfig.Plugins)
 	versionsH := handlers.NewVersionsHandler(s.storeForWiring())
 
 	// Entities domain handler (authors/series/narrators/works). Guard typed-nil
@@ -354,8 +355,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// pointer into an interface yields a non-nil interface and would defeat them.
 	// s.systemService is a concrete *struct pointer always
 	// constructed in NewServer, but the guards keep parity with the established
-	// pattern and are harmless. s.pluginRegistry can legitimately be nil
-	// (HealthCheckAll skipped). s.hub is passed as a LAZY provider closure (not a
+	// pattern and are harmless. s.hub is passed as a LAZY provider closure (not a
 	// snapshot): handleEvents read s.hub at request time, and a test nils s.hub
 	// AFTER wiring to drive the SSE 503 guard — snapshotting it here would capture
 	// a live hub and invoke HandleSSE instead of 503 (mirrors the operations
@@ -368,10 +368,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	var sysSvc system.SystemService
 	if s.systemService != nil {
 		sysSvc = s.systemService
-	}
-	var sysPlugins system.PluginHealthChecker
-	if s.pluginRegistry != nil {
-		sysPlugins = s.pluginRegistry
 	}
 	// OperationLogsProvider is served by the V2 handler, not the legacy one. The
 	// legacy GetOperationLogs fell back to the `operations` table when v2 had no
@@ -388,7 +384,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		// hold.
 		func() system.SystemStore { return s.storeForWiring() },
 		sysSvc,
-		sysPlugins,
 		sysOpLogs,
 		getDiskStats,
 		func() string { return appVersion },
@@ -407,6 +402,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		WithConfigAtoms(s.configAtomsFor).
 		WithConfigFirstRun(s.configFirstRun)
 	s.systemHandler = systemH
+	s.configActor = systemH.ConfigActor
 
 	// Dedup domain handler (candidate / cluster / series listing, merge /
 	// dismiss / remove, bulk merge, stats, CSV/JSON export, the dedup / embed /
@@ -541,13 +537,16 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		aiUpdater,
 		opReg,
 		func(b *database.Book) any { return s.enrichBookForResponseSingle(b) },
+		s.aiParserOrDisabled(),
+		s.testAIConnection(),
 	)
+	if s.ai.Layer != nil {
+		aiH = aiH.WithScanReadiness(s.ai.Layer.ScanReadiness)
+	}
 
-	// Diagnostics handlers. Resolve the AI batch parser from the (unexported)
-	// batchPoller field — the handler cannot import package server, so the
-	// controller reads parser here and passes it in. Guard typed-nil boxing of
-	// the diagnostics/merge services so the handler's nil-fallback (lazy
-	// construction) fires correctly.
+	// Diagnostics handlers. Guard typed-nil boxing of the diagnostics/merge
+	// services so the handler's nil-fallback (lazy construction) fires
+	// correctly.
 	var diagMergeSvc handlers.MergeService
 	if s.mergeService != nil {
 		diagMergeSvc = s.mergeService
@@ -558,7 +557,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.embeddingStore,
 		s.aiScanStore,
 		opReg,
-	).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow)
+	).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow).
+		WithAIReady(s.HasAIParsing)
 	// Runtime flight recorder snapshots (list + download). Guard typed-nil
 	// boxing so a Server built without NewServer lists nothing.
 	var traceStore handlers.TraceStore
@@ -727,7 +727,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// AI backend-mode status/pull-model handler (TASK-11, FE half of TASK-10's
 	// AIBackendConfig toggle). Reuses the same ToolRegistry/OllamaDaemon
 	// lifecycle as the tools handler above.
-	aiBackendsH := aibackendshandler.New(s.toolRegistry, s.ollamaDaemon)
+	aiBackendsH := aibackendshandler.New(s.toolRegistry, s.ollamaDaemon, aibackendshandler.WithAI(s.ai.Router, s.ai.Registry))
 
 	// Review-queue handler (PR-A1). The store is the wide database.Store, which
 	// embeds database.ReviewStore. s.Ops() returns the interface so a nil store
@@ -786,7 +786,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 
 	// ── Register protected routes via per-domain methods ─────────────────────
 	s.wireLibraryRoutes(protected, cacheH, activityH, activityCompactH, splitBookH, filesystemH, importFolderH, organizeH, metaCacheH, readingH, playlistH, collectionH, userH, versionsH)
-	s.wireMediaRoutes(protected, itunesH, aiH, diagH, tracesH, toolsH, aiBackendsH, pluginsH)
+	s.wireMediaRoutes(protected, itunesH, aiH, diagH, tracesH, toolsH, aiBackendsH)
 	s.wireEntitiesRoutes(protected, entitiesH)
 	s.wireOperationsRoutes(protected, opsV2H, operationsH, schedulerH)
 	s.wireSystemRoutes(protected, systemH)

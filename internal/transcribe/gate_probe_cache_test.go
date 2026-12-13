@@ -41,7 +41,7 @@ func enableProbeCache(t *testing.T) *fakeGateClock {
 }
 
 // startWorkerServer starts a fake worker whose URL carries no history. The cooldown
-// registry (aidispatch.DefaultHealth) is process-wide and keyed by URL, and an
+// registry (defaultHealth, endpoint_health.go) is process-wide and keyed by URL, and an
 // ephemeral port is reused: an earlier test that benched 127.0.0.1:P and left it
 // benched hands that bench to whichever later test is given port P. probeForGate
 // never caches an answer from an endpoint in a cooldown, so a cache test that drew

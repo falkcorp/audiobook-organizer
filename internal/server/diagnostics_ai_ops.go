@@ -8,23 +8,23 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 )
 
 // Batch polling cadence, matching maintenance/dedup_ops.go: OpenAI batches are
@@ -59,32 +59,102 @@ type diagnosticsAIStore interface {
 type diagnosticsAIEnv struct {
 	t7Env
 	Store diagnosticsAIStore
+	// Batch resolves the batch API (diagnosticsAIBatchFor).
+	Batch func() (diagnosticsAIBatchAPI, error)
 }
 
-// diagnosticsAIBatchAPI is the part of *ai.OpenAIParser the run calls.
-// newDiagnosticsAIBatch and diagAIPollEvery are the seams a test replaces to
+// diagnosticsAIBatchAPI is what the run calls: books' AI layer submits the
+// books.diagnostics batch and reads its job's state, and the result sink
+// (diagnosticsResultKV) serves the rows its apply task kept.
+// diagnosticsAIBatchFor and diagAIPollEvery are the seams a test replaces to
 // drive a run against a fake batch API without waiting five minutes a poll.
 type diagnosticsAIBatchAPI interface {
-	UploadBatchFile(ctx context.Context, data io.Reader) (string, error)
-	CreateBatchWithMetadata(ctx context.Context, fileID, batchType string, extra map[string]string) (string, error)
-	CheckBatchStatus(ctx context.Context, batchID string) (status, outputFileID string, err error)
-	DownloadBatchRaw(ctx context.Context, outputFileID string) ([]ai.BatchRawResult, error)
-	CancelBatch(ctx context.Context, batchID string) error
+	SubmitDiagnostics(ctx context.Context, reqs []aicall.DiagnosticsRequest) (string, error)
+	// BatchStatus is "completed", "failed", "cancelled" or "in_progress".
+	BatchStatus(ctx context.Context, jobID string) (string, error)
+	CancelBatch(ctx context.Context, jobID string) error
+	// Results are the rows the job's apply kept; ok is false until it ran.
+	Results(ctx context.Context, jobID string) (rows []aitypes.BatchRawResult, ok bool, err error)
 }
 
-var (
-	newDiagnosticsAIBatch = func() (diagnosticsAIBatchAPI, error) {
-		// Fail loudly instead of the old nil-parser branch, which marked the
-		// operation completed with a "pending-<opID>" batch id and no
-		// results — a run that reported success having submitted nothing.
-		parser, enabled := batchSubmitParser()
-		if !enabled {
-			return nil, fmt.Errorf("diagnostics.ai-analyze: OpenAI batch submission is not enabled")
-		}
-		return parser, nil
+// layerDiagnosticsBatch is diagnosticsAIBatchAPI over books' AI layer and the
+// result rows its books.diagnostics apply task keeps in the store's raw KV.
+type layerDiagnosticsBatch struct {
+	*aicall.Layer
+	kv diagnosticsResultKV
+}
+
+func (b layerDiagnosticsBatch) Results(_ context.Context, jobID string) ([]aitypes.BatchRawResult, bool, error) {
+	return b.kv.load(jobID)
+}
+
+// diagnosticsAIBatchFor resolves the run's batch API from the server.
+var diagnosticsAIBatchFor = func(s *Server) (diagnosticsAIBatchAPI, error) {
+	// Fail loudly instead of the old nil-parser branch, which marked the
+	// operation completed with a "pending-<opID>" batch id and no results — a
+	// run that reported success having submitted nothing.
+	l := s.aiLayer()
+	if l == nil || !l.IsEnabled() {
+		return nil, fmt.Errorf("diagnostics.ai-analyze: AI batch submission is not enabled")
 	}
-	diagAIPollEvery = diagAIPollInterval
-)
+	kv, err := s.diagnosticsResultKV()
+	if err != nil {
+		return nil, err
+	}
+	return layerDiagnosticsBatch{Layer: l, kv: kv}, nil
+}
+
+var diagAIPollEvery = diagAIPollInterval
+
+// diagnosticsResultKeyPrefix keys a diagnostics job's kept rows in the store's
+// raw KV space, under the aijournal: root its siblings share.
+const diagnosticsResultKeyPrefix = "aijournal:diag:"
+
+// diagnosticsResultKV keeps a books.diagnostics job's rows until the run that
+// submitted it reads them.
+type diagnosticsResultKV struct{ kv database.RawKVStore }
+
+func (s *Server) diagnosticsResultKV() (diagnosticsResultKV, error) {
+	kv, ok := database.AsCapability[database.RawKVStore](s.Ops())
+	if !ok {
+		return diagnosticsResultKV{}, fmt.Errorf("diagnostics.ai-analyze: the store keeps no raw KV for batch results")
+	}
+	return diagnosticsResultKV{kv: kv}, nil
+}
+
+// store is the books.diagnostics apply task's sink (aicall.DiagnosticsResultSink).
+func (d diagnosticsResultKV) store(_ context.Context, jobID string, rows []aitypes.BatchRawResult) error {
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	return d.kv.SetRaw(diagnosticsResultKeyPrefix+jobID, raw)
+}
+
+func (d diagnosticsResultKV) load(jobID string) ([]aitypes.BatchRawResult, bool, error) {
+	raw, err := d.kv.GetRaw(diagnosticsResultKeyPrefix + jobID)
+	if err != nil || raw == nil {
+		return nil, false, nil //nolint:nilerr // not kept yet: the apply has not run
+	}
+	var rows []aitypes.BatchRawResult
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, false, fmt.Errorf("decode diagnostics results of %s: %w", jobID, err)
+	}
+	return rows, true, nil
+}
+
+// DiagnosticsResultSink is the books.diagnostics apply task's sink: the rows
+// land in the store's raw KV for the run polling the job. An error when the
+// store keeps no raw KV, so the apply is retried rather than dropping them.
+func (s *Server) DiagnosticsResultSink() aicall.DiagnosticsResultSink {
+	return func(ctx context.Context, jobID string, rows []aitypes.BatchRawResult) error {
+		kv, err := s.diagnosticsResultKV()
+		if err != nil {
+			return err
+		}
+		return kv.store(ctx, jobID, rows)
+	}
+}
 
 // diagnosticsAICore is the body of the op, shared by HEAD's shell and the native
 // kind. It returns the result payload GetAIResults and ApplySuggestions read
@@ -95,7 +165,7 @@ func diagnosticsAICore(ctx context.Context, p handlers.DiagnosticsAIOpParams, en
 		p.Category = "general"
 	}
 
-	parser, err := newDiagnosticsAIBatch()
+	parser, err := env.Batch()
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +212,7 @@ func diagnosticsAICore(ctx context.Context, p handlers.DiagnosticsAIOpParams, en
 		case <-time.After(diagAIPollEvery):
 		}
 
-		status, outputFileID, sErr := parser.CheckBatchStatus(ctx, batchID)
+		status, sErr := parser.BatchStatus(ctx, batchID)
 		if sErr != nil {
 			env.Log(slog.LevelWarn, fmt.Sprintf("Poll error: %v", sErr))
 			continue
@@ -156,9 +226,12 @@ func diagnosticsAICore(ctx context.Context, p handlers.DiagnosticsAIOpParams, en
 
 		switch status {
 		case "completed":
-			rawResults, dErr := parser.DownloadBatchRaw(ctx, outputFileID)
+			rawResults, ok, dErr := parser.Results(ctx, batchID)
 			if dErr != nil {
-				return nil, fmt.Errorf("download diagnostics results: %w", dErr)
+				return nil, fmt.Errorf("read diagnostics results: %w", dErr)
+			}
+			if !ok {
+				return nil, fmt.Errorf("batch %s completed but its results were not kept", batchID)
 			}
 			// The payload shape GetAIResults and ApplySuggestions read
 			// back. It lands on this run's own v2 row; the result route
@@ -177,7 +250,7 @@ func diagnosticsAICore(ctx context.Context, p handlers.DiagnosticsAIOpParams, en
 			env.progress(100, 100, fmt.Sprintf("Batch complete: %d response(s)", len(rawResults)))
 			return result, nil
 
-		case "failed", "expired", "cancelled":
+		case "failed", "cancelled":
 			return nil, fmt.Errorf("batch %s: %s", batchID, status)
 		}
 	}
@@ -199,21 +272,28 @@ func diagnosticsAISubmit(ctx context.Context, p handlers.DiagnosticsAIOpParams, 
 		slimBooks[i] = diagnostics.ToSlimBook(b)
 	}
 
-	env.progress(50, 100, "Building batch JSONL")
-	jsonlData, err := diagnostics.BuildBatchJSONL(p.Category, p.Description, slimBooks, nil, nil, nil)
+	env.progress(50, 100, "Building batch requests")
+	built, err := diagnostics.BuildBatchRequests(p.Category, p.Description, slimBooks, nil, nil, nil)
 	if err != nil {
-		return "", 0, fmt.Errorf("build batch JSONL: %w", err)
+		return "", 0, fmt.Errorf("build batch requests: %w", err)
 	}
-	requestCount := countJSONLRequests(jsonlData)
+	requestCount := len(built)
+	temp := diagnostics.BatchTemperature
+	reqs := make([]aicall.DiagnosticsRequest, 0, len(built))
+	for _, r := range built {
+		reqs = append(reqs, aicall.DiagnosticsRequest{CustomID: r.CustomID, System: r.System, User: r.User,
+			MaxTokens: diagnostics.BatchMaxTokens, Temperature: &temp})
+	}
 
-	env.progress(70, 100, "Submitting to OpenAI batch API")
-	fileID, err := parser.UploadBatchFile(ctx, bytes.NewBuffer(jsonlData))
-	if err != nil {
-		return "", 0, fmt.Errorf("upload batch file: %w", err)
-	}
-	batchID, err := parser.CreateBatchWithMetadata(ctx, fileID, "diagnostics", nil)
-	if err != nil {
-		return "", 0, fmt.Errorf("create batch: %w", err)
+	env.progress(70, 100, "Submitting the AI batch")
+	batchID, err := parser.SubmitDiagnostics(ctx, reqs)
+	switch {
+	case err != nil && batchID != "" && errors.Is(err, coreai.ErrSubmitUnconfirmed):
+		// The router stored the job before its remote call and its poll
+		// settles it: poll it rather than paying for a second batch.
+		env.Log(slog.LevelWarn, fmt.Sprintf("Batch %s submit unconfirmed; polling it: %v", batchID, err))
+	case err != nil:
+		return "", 0, fmt.Errorf("submit batch: %w", err)
 	}
 	// The checkpoint is the params with the batch filled in: HEAD's resume
 	// merges it into the row's params, the native shell overlays it on them.
@@ -254,7 +334,7 @@ func (s *Server) diagnosticsAIDef() opsregistry.OperationDef {
 		Liveness:        opsregistry.LivenessManual,
 		Plugin:          "diagnostics",
 		DisplayName:     "AI Diagnostics Analysis",
-		Description:     "Submits a diagnostics export to the OpenAI batch API and collects the analysis.",
+		Description:     "Submits a diagnostics export as an AI batch and collects the analysis.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
 		Isolate:         false,
@@ -282,7 +362,8 @@ func (s *Server) diagnosticsAIDef() opsregistry.OperationDef {
 					return fmt.Errorf("diagnostics.ai-analyze: decode params: %w", err)
 				}
 			}
-			env := diagnosticsAIEnv{t7Env: t7HeadCheckpointing(t7HeadEnv(reporter, true), reporter), Store: headDiagnosticsAIStore{s: s}}
+			env := diagnosticsAIEnv{t7Env: t7HeadCheckpointing(t7HeadEnv(reporter, true), reporter), Store: headDiagnosticsAIStore{s: s},
+				Batch: func() (diagnosticsAIBatchAPI, error) { return diagnosticsAIBatchFor(s) }}
 			_, err := diagnosticsAICore(ctx, p, env)
 			return err
 		},
@@ -320,25 +401,8 @@ func (s *Server) diagnosticsAINative(deps t7Deps, sched func(tasks.Kind) *tasks.
 			if err := t7NeedStore(kind, deps); err != nil {
 				return nil, err
 			}
-			return diagnosticsAICore(rc.Context(), p, diagnosticsAIEnv{t7Env: t7NativeEnv(rc), Store: deps.Store})
+			return diagnosticsAICore(rc.Context(), p, diagnosticsAIEnv{t7Env: t7NativeEnv(rc), Store: deps.Store,
+				Batch: func() (diagnosticsAIBatchAPI, error) { return diagnosticsAIBatchFor(s) }})
 		},
 	})
-}
-
-// countJSONLRequests counts the request lines in a JSONL buffer, tolerating a
-// missing trailing newline.
-func countJSONLRequests(jsonlData []byte) int {
-	if len(jsonlData) == 0 {
-		return 0
-	}
-	count := 0
-	for _, b := range jsonlData {
-		if b == '\n' {
-			count++
-		}
-	}
-	if jsonlData[len(jsonlData)-1] != '\n' {
-		count++
-	}
-	return count
 }

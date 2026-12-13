@@ -369,10 +369,16 @@ test.describe('Settings Configuration', () => {
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
   });
 
-  test('validates root directory exists', async ({ page }) => {
-    // Arrange
+  test('reports the server refusing a library path that does not exist', async ({ page }) => {
+    // Arrange: the SPA no longer pre-checks the path through the deleted
+    // /filesystem/browse; PUT /config checks the books-library root and refuses.
     await openSettings(page, {
       failures: { filesystem: 404 },
+    });
+    const alerts: string[] = [];
+    page.on('dialog', (d) => {
+      alerts.push(d.message());
+      void d.dismiss();
     });
 
     // Act
@@ -380,7 +386,9 @@ test.describe('Settings Configuration', () => {
     await page.getByRole('button', { name: 'Save Settings' }).click();
 
     // Assert
-    await expect(page.getByText('Directory does not exist.')).toBeVisible();
+    await expect.poll(() => alerts.join('\n')).toContain('must be an absolute path that exists');
+    await expect(page.getByText('Settings saved successfully!')).not.toBeVisible();
+    await expect(page.getByLabel('Library Path')).toHaveValue('/fake/path');
   });
 
   test('validates API key format', async ({ page }) => {

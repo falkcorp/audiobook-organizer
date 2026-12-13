@@ -5,11 +5,13 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/mediacore/integrations"
 	"github.com/stretchr/testify/require"
 )
 
@@ -54,6 +56,7 @@ func TestProcessBooksParallelQueuesAICandidatesInsteadOfParsingInline(t *testing
 		c.AIBackend.LocalBaseURL = "http://127.0.0.1:1"
 		c.AIBackend.LocalLLMModel = "test-model"
 	})
+	installUnreachableAIParser(t)
 
 	dir := t.TempDir()
 	segs := writeReadableSegments(t, dir, "part01.mp3", "already-known.mp3")
@@ -193,6 +196,7 @@ func TestProcessBooksParallelReportsFailedInlineAIPhase(t *testing.T) {
 		c.AIBackend.LocalBaseURL = "http://127.0.0.1:1"
 		c.AIBackend.LocalLLMModel = "test-model"
 	})
+	installUnreachableAIParser(t)
 
 	// No enqueue hook wired: enqueueAIParse returns ErrAIParseEnqueueUnavailable
 	// (the "no queue has been wired" default), which is what drives the inline
@@ -241,4 +245,15 @@ func TestProcessBooksParallelReportsFailedInlineAIPhase(t *testing.T) {
 			"the scan chunk reports success with no trace the AI phase ever ran, let alone failed")
 	require.Contains(t, warnings[0], "ai parse summary:",
 		"the first warning line must be the AIPhaseSummary verdict (see AIPhaseSummary.String)")
+}
+
+// installUnreachableAIParser installs an enabled AI layer whose every call
+// fails as a closed port does: a scan that regresses to inline parsing reaches
+// for it and gets nothing, which is the production symptom.
+func installUnreachableAIParser(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() { SetAIParser(nil) })
+	SetAIParser(&enabledParser{on: true, journalCountingParser: journalCountingParser{
+		err: &integrations.Error{Op: "generate", Class: integrations.ClassTransient, Err: errors.New("dial tcp 127.0.0.1:1: connection refused")},
+	}})
 }

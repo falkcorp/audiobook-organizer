@@ -4,6 +4,7 @@
 package appconfig
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -24,7 +25,6 @@ import (
 type undoRig struct {
 	e                       *Engine
 	f                       *fakeAccess
-	res                     *fakeResidual
 	hardcover, openai, goog secrets.Name
 	pwd                     secrets.Name
 	update                  config.Update
@@ -39,10 +39,21 @@ func secretName(t *testing.T, head string) secrets.Name {
 	return secrets.Name(row.Targets[0].Path)
 }
 
+// write runs the rig's update through the Engine's write without the API's
+// checks. Since the integrations flip (R12) PUT /config refuses the instance
+// credentials this rig puts (openai, hardcover, google books), so the API path
+// can no longer reach three ordered secret writes; the commit-and-undo
+// sequence under test is the same one for both callers.
+func (r *undoRig) write(ctx context.Context) (config.UpdateResult, error) {
+	r.e.writeMu.Lock()
+	defer r.e.writeMu.Unlock()
+	return r.e.write(ctx, adminActor, r.update, false)
+}
+
 func newUndoRig(t *testing.T) *undoRig {
 	t.Helper()
 	r := &undoRig{
-		f: newFake(), res: newFakeResidual(),
+		f:         newFake(),
 		hardcover: secretName(t, "hardcover_api_token"), openai: secretName(t, "openai_api_key"),
 		goog: secretName(t, "google_books_api_key"), pwd: "core.http.basic_gate.password",
 	}
@@ -55,8 +66,7 @@ func newUndoRig(t *testing.T) *undoRig {
 	f.secrets[r.pwd] = "riddler"
 	f.secrets[r.openai] = "penguin-old"
 	f.secrets[r.goog] = "scarecrow"
-	r.res.vals["protected_paths"] = json.RawMessage(`["/arkham"]`)
-	r.e = New(f, nil, WithResidual(r.res))
+	r.e = New(f, nil)
 	if err := r.e.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +75,7 @@ func newUndoRig(t *testing.T) *undoRig {
 		t.Fatal(err)
 	}
 	r.update = set("log_level", `"debug"`, "scan_on_startup", `false`, "basic_auth_password", `"joker"`,
-		"openai_api_key", `"harley"`, "hardcover_api_token", `"bane"`, "protected_paths", `["/blackgate"]`)
+		"openai_api_key", `"harley"`, "hardcover_api_token", `"bane"`)
 	r.update.Unset = []string{"google_books_api_key"}
 	return r
 }
@@ -75,16 +85,12 @@ type undoState struct {
 	vals    map[coreconfig.Path]string
 	over    map[coreconfig.Path]bool
 	secrets map[secrets.Name]string
-	res     map[string]string
 }
 
 func (r *undoRig) state() undoState {
-	s := undoState{vals: map[coreconfig.Path]string{}, over: maps.Clone(r.f.over), secrets: maps.Clone(r.f.secrets), res: map[string]string{}}
+	s := undoState{vals: map[coreconfig.Path]string{}, over: maps.Clone(r.f.over), secrets: maps.Clone(r.f.secrets)}
 	for k, v := range r.f.vals {
 		s.vals[k] = string(v)
-	}
-	for k, v := range r.res.vals {
-		s.res[k] = string(v)
 	}
 	return s
 }
@@ -92,7 +98,7 @@ func (r *undoRig) state() undoState {
 func (r *undoRig) wantUnchanged(t *testing.T, before undoState) {
 	t.Helper()
 	after := r.state()
-	if !maps.Equal(before.vals, after.vals) || !maps.Equal(before.over, after.over) || !maps.Equal(before.secrets, after.secrets) || !maps.Equal(before.res, after.res) {
+	if !maps.Equal(before.vals, after.vals) || !maps.Equal(before.over, after.over) || !maps.Equal(before.secrets, after.secrets) {
 		t.Fatalf("a failed Update changed what it should have left alone\nbefore %+v\nafter  %+v", before, after)
 	}
 }
@@ -142,21 +148,6 @@ func TestUpdate_AFailureAtEveryStepLeavesEveryStoreAsItWas(t *testing.T) {
 					t.Error("a new secret was not deleted")
 				}
 			}},
-		{"the residual save fails: every earlier step is undone, a cleared secret comes back", func(r *undoRig) { r.res.saveEr = errors.New("disk full") },
-			func(t *testing.T, r *undoRig) {
-				if r.f.secrets[r.goog] != "scarecrow" {
-					t.Errorf("a cleared secret was not put back: %q", r.f.secrets[r.goog])
-				}
-				if r.f.secrets[r.openai] != "penguin-old" {
-					t.Errorf("a replaced secret was not restored: %q", r.f.secrets[r.openai])
-				}
-				if _, still := r.f.secrets[r.hardcover]; still {
-					t.Error("a new secret was not deleted")
-				}
-				if r.f.secrets[r.pwd] != "riddler" || string(r.f.vals["core.log.level"]) != `"info"` {
-					t.Error("the core Apply was not undone")
-				}
-			}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -164,7 +155,7 @@ func TestUpdate_AFailureAtEveryStepLeavesEveryStoreAsItWas(t *testing.T) {
 			before := r.state()
 			c.inject(r)
 			gen := r.e.Snapshot()
-			_, err := r.e.Update(t.Context(), adminActor, r.update)
+			_, err := r.write(t.Context())
 			if err == nil {
 				t.Fatal("expected the injected failure")
 			}
@@ -175,8 +166,7 @@ func TestUpdate_AFailureAtEveryStepLeavesEveryStoreAsItWas(t *testing.T) {
 			c.undone(t, r)
 			// The projection says the same: nothing the failed update set is visible.
 			now := r.e.Snapshot()
-			if now.LogLevel != gen.LogLevel || now.OpenAIAPIKey != gen.OpenAIAPIKey || now.HardcoverAPIToken != gen.HardcoverAPIToken ||
-				!slices.Equal(now.ProtectedPaths, gen.ProtectedPaths) {
+			if now.LogLevel != gen.LogLevel || now.OpenAIAPIKey != gen.OpenAIAPIKey || now.HardcoverAPIToken != gen.HardcoverAPIToken {
 				t.Errorf("the projection kept part of the failed update: %+v", now)
 			}
 		})
@@ -189,24 +179,23 @@ func TestUpdate_AFailureAtEveryStepLeavesEveryStoreAsItWas(t *testing.T) {
 // allowed to change).
 func TestUpdate_UndoesNewestFirstAsTheSameActor(t *testing.T) {
 	r := newUndoRig(t)
-	r.res.saveEr = errors.New("disk full")
+	r.f.delFail[r.goog] = true
 	r.f.trace = nil
 	r.f.actors = nil
-	if _, err := r.e.Update(t.Context(), adminActor, r.update); err == nil {
-		t.Fatal("expected the residual save to fail")
+	if _, err := r.write(t.Context()); err == nil {
+		t.Fatal("expected the clear of google_books_api_key to fail")
 	}
-	// Forward: the core Apply, then the secret puts and the clear; the undo is
-	// the mirror of them, newest first. A new secret's undo is its deletion, a
-	// replaced one's is its old value put back, a cleared one's is a put.
-	if len(r.f.trace) != 8 || r.f.trace[0] != "apply" || r.f.trace[7] != "apply" {
+	// Forward: the core Apply, then the secret puts; the clear fails. The undo
+	// is the mirror of what committed, newest first. A new secret's undo is its
+	// deletion, a replaced one's is its old value put back.
+	if len(r.f.trace) != 6 || r.f.trace[0] != "apply" || r.f.trace[5] != "apply" {
 		t.Fatalf("trace = %v", r.f.trace)
 	}
 	inverse := map[string]string{
 		"put " + string(r.hardcover): "del " + string(r.hardcover),
 		"put " + string(r.openai):    "put " + string(r.openai),
-		"del " + string(r.goog):      "put " + string(r.goog),
 	}
-	fwd, back := r.f.trace[1:4], r.f.trace[4:7]
+	fwd, back := r.f.trace[1:3], r.f.trace[3:5]
 	for i, op := range fwd {
 		want, ok := inverse[op]
 		if !ok {
@@ -221,21 +210,19 @@ func TestUpdate_UndoesNewestFirstAsTheSameActor(t *testing.T) {
 	}
 }
 
-// TestUpdate_AnUndoThatFailsDoesNotStopTheOthers: the newest compensation fails,
-// and the older ones still run.
+// TestUpdate_AnUndoThatFailsDoesNotStopTheOthers: a compensation in the middle
+// fails (the deletion of the new hardcover token), and the older one (the core
+// keys) still runs.
 func TestUpdate_AnUndoThatFailsDoesNotStopTheOthers(t *testing.T) {
 	r := newUndoRig(t)
-	r.res.saveEr = errors.New("disk full")
-	r.f.putFail[r.goog] = true // the forward step on goog is a clear; only its undo is a put
-	_, err := r.e.Update(t.Context(), adminActor, r.update)
-	if !errors.Is(err, ErrRollbackIncomplete) || !strings.Contains(err.Error(), "google_books_api_key") {
+	r.f.delFail[r.goog] = true      // the forward failure
+	r.f.delFail[r.hardcover] = true // the forward step on hardcover is a put; only its undo is a delete
+	_, err := r.write(t.Context())
+	if !errors.Is(err, ErrRollbackIncomplete) || !strings.Contains(err.Error(), "hardcover_api_token") {
 		t.Fatalf("the failed undo must be named: %v", err)
 	}
 	if r.f.secrets[r.openai] != "penguin-old" {
-		t.Errorf("an older undo did not run after a newer one failed: openai = %q", r.f.secrets[r.openai])
-	}
-	if _, still := r.f.secrets[r.hardcover]; still {
-		t.Error("the new secret was not deleted after a newer undo failed")
+		t.Errorf("a newer undo did not run: openai = %q", r.f.secrets[r.openai])
 	}
 	if r.f.secrets[r.pwd] != "riddler" {
 		t.Error("the core keys were not restored after a newer undo failed")
@@ -247,8 +234,8 @@ func TestUpdate_AnUndoThatFailsDoesNotStopTheOthers(t *testing.T) {
 func TestUpdate_ARegisteredSecretThatCannotBeReadIsReported(t *testing.T) {
 	r := newUndoRig(t)
 	r.f.unreadble[r.pwd] = true
-	r.res.saveEr = errors.New("disk full")
-	_, err := r.e.Update(t.Context(), adminActor, r.update)
+	r.f.delFail[r.goog] = true
+	_, err := r.write(t.Context())
 	if !errors.Is(err, ErrRollbackIncomplete) || !strings.Contains(err.Error(), string(r.pwd)) {
 		t.Fatalf("an unrestorable registered secret must be reported: %v", err)
 	}
@@ -259,15 +246,14 @@ func TestUpdate_ARegisteredSecretThatCannotBeReadIsReported(t *testing.T) {
 func TestUpdate_ACompletedUpdateWritesEveryStoreOnce(t *testing.T) {
 	r := newUndoRig(t)
 	applies := len(r.f.applied)
-	if _, err := r.e.Update(t.Context(), adminActor, r.update); err != nil {
+	if _, err := r.write(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if len(r.f.applied) != applies+1 {
 		t.Errorf("Apply ran %d times for one update", len(r.f.applied)-applies)
 	}
 	s := r.e.Snapshot()
-	if s.LogLevel != "debug" || s.OpenAIAPIKey != "harley" || s.HardcoverAPIToken != "bane" || s.GoogleBooksAPIKey != "" ||
-		!slices.Equal(s.ProtectedPaths, []string{"/blackgate"}) {
+	if s.LogLevel != "debug" || s.OpenAIAPIKey != "harley" || s.HardcoverAPIToken != "bane" || s.GoogleBooksAPIKey != "" {
 		t.Errorf("projection after a completed update: %+v", s)
 	}
 }
@@ -279,7 +265,7 @@ func TestUpdate_ACompensationThatFailsIsReportedAndTheRestStillRun(t *testing.T)
 	r := newUndoRig(t)
 	r.f.putFail[r.openai] = true
 	r.f.failApply = 3 // 1 setup, 2 the update's, 3 its undo
-	_, err := r.e.Update(t.Context(), adminActor, r.update)
+	_, err := r.write(t.Context())
 	if !errors.Is(err, ErrRollbackIncomplete) {
 		t.Fatalf("a failed undo must say so: %v", err)
 	}
@@ -302,9 +288,34 @@ func TestUpdate_ACompensationThatFailsIsReportedAndTheRestStillRun(t *testing.T)
 func TestUpdate_ASecretThatCannotBeReadCannotBeRestored(t *testing.T) {
 	r := newUndoRig(t)
 	r.f.unreadble[r.openai] = true
-	r.res.saveEr = errors.New("disk full")
-	_, err := r.e.Update(t.Context(), adminActor, r.update)
+	r.f.delFail[r.goog] = true
+	_, err := r.write(t.Context())
 	if !errors.Is(err, ErrRollbackIncomplete) || !strings.Contains(err.Error(), "openai_api_key") {
 		t.Fatalf("an unrestorable secret must be reported: %v", err)
+	}
+}
+
+// TestUpdate_AFailedSecretPutRestoresAKeyThatWasAtItsDefault: log_level is at
+// its default (no stored override) and acoustid_api_key's put fails, so the
+// Update's undo unsets log_level and its default is effective again. Stage 4b
+// saw log_level keep the new value here; that was the fake's Unset (it had no
+// default to fall back to unless a test seeded one), not the Engine or core,
+// whose registered keys all have a default.
+func TestUpdate_AFailedSecretPutRestoresAKeyThatWasAtItsDefault(t *testing.T) {
+	f := newFake()
+	f.vals["core.log.level"] = json.RawMessage(`"warn"`)
+	f.putFail[secretName(t, "acoustid_api_key")] = true
+	e := New(f, nil)
+	if err := e.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Update(t.Context(), adminActor, set("log_level", `"error"`, "acoustid_api_key", `"bane"`)); err == nil {
+		t.Fatal("the Update succeeded with its secret put failing")
+	}
+	if got := string(f.vals["core.log.level"]); got != `"warn"` || f.over["core.log.level"] {
+		t.Fatalf("log_level after the failed Update = %s (stored override %v), want the default \"warn\" with no override", got, f.over["core.log.level"])
+	}
+	if got := e.Snapshot().LogLevel; got != "warn" {
+		t.Fatalf("projected log_level = %q, want warn", got)
 	}
 }

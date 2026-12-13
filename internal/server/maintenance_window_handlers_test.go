@@ -42,7 +42,6 @@ func setupMaintenanceTestServer(t *testing.T) *Server {
 		OpRegistry:          srv.opRegistry,
 		HasMetadataFetchSvc: func() bool { return false },
 		HasActivitySvc:      func() bool { return false },
-		HasBatchPoller:      func() bool { return false },
 	}))
 	return srv
 }

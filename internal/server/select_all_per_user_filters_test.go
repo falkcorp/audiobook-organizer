@@ -7,12 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -89,20 +89,17 @@ func TestSelectAllResolvesPerUserFiltersAgainstTheRequestingUser(t *testing.T) {
 	})
 
 	t.Run("a per-user term in the search text is judged by the same user", func(t *testing.T) {
-		// The search text goes through the Bleve index, which the harness does not
+		// The search text goes through the core index, which the harness does not
 		// open: index every book so the DSL path runs instead of the substring
 		// fallback (which cannot read a listening row).
-		idx, ierr := search.Open(filepath.Join(t.TempDir(), "bleve"))
-		require.NoError(t, ierr)
-		t.Cleanup(func() { _ = idx.Close() })
-		require.NoError(t, idx.MarkRebuilt())
+		idx := searchindextest.NewIndex(t)
 		for id, title := range map[string]string{
 			seedID: "Authz Test Book", dive: "Year One", longHalloween: "The Long Halloween",
 			darkVictory: "Dark Victory", hush: "Hush",
 		} {
 			require.NoError(t, idx.IndexBook(search.BookDocument{BookID: id, Title: title}))
 		}
-		srv.audiobookService.SetSearchIndex(idx)
+		srv.audiobookService.SetSearchIndex(idx.Searcher)
 		t.Cleanup(func() { srv.audiobookService.SetSearchIndex(nil) })
 
 		got, err := resolve(operations.FilterSpec{Search: "read_status:finished"}, viewer.ID)

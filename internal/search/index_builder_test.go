@@ -12,6 +12,17 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
+// bookDoc is the document of one stored book: its relations read in batch
+// (LoadBookRelations), then BookToDocWithRelations, as the index builds it.
+func bookDoc(t *testing.T, store relationsBatchStore, book *database.Book, descMax int) BookDocument {
+	t.Helper()
+	rel, err := LoadBookRelations(store, []database.Book{*book})
+	if err != nil {
+		t.Fatalf("LoadBookRelations: %v", err)
+	}
+	return BookToDocWithRelations(book, rel, descMax)
+}
+
 func TestBookToDoc_ResolvesRelations(t *testing.T) {
 	store, err := database.NewPebbleStore(filepath.Join(t.TempDir(), "db"))
 	if err != nil {
@@ -40,7 +51,7 @@ func TestBookToDoc_ResolvesRelations(t *testing.T) {
 	// their own semantics. Here we only verify the resolver doesn't
 	// choke when tags are absent.
 
-	doc := BookToDoc(store, created)
+	doc := bookDoc(t, store, created, 0)
 
 	if doc.BookID != "b1" {
 		t.Errorf("BookID = %q", doc.BookID)
@@ -125,11 +136,14 @@ func TestBookToDoc_TruncatesDescription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	doc := BookToDoc(store, created)
-	limit := descriptionLimit()
-	if limit > 0 && utf8.RuneCountInString(doc.Description) > limit {
-		t.Errorf("doc.Description rune count = %d, want <= %d",
-			utf8.RuneCountInString(doc.Description), limit)
+	for _, limit := range []int{DefaultDescriptionMaxChars, 7} {
+		doc := bookDoc(t, store, created, limit)
+		if got := utf8.RuneCountInString(doc.Description); got != limit {
+			t.Errorf("limit %d: doc.Description rune count = %d", limit, got)
+		}
+	}
+	if doc := bookDoc(t, store, created, 0); utf8.RuneCountInString(doc.Description) != 5000 {
+		t.Errorf("limit 0 cut the description to %d runes, want all 5000", utf8.RuneCountInString(doc.Description))
 	}
 }
 
@@ -144,7 +158,7 @@ func TestBookToDoc_MissingRelationsSafelySkipped(t *testing.T) {
 	book, _ := store.CreateBook(&database.Book{
 		ID: "b2", Title: "Orphan Book", Format: "mp3",
 	})
-	doc := BookToDoc(store, book)
+	doc := bookDoc(t, store, book, 0)
 	if doc.Author != "" || doc.Series != "" {
 		t.Errorf("expected empty Author/Series, got %q / %q", doc.Author, doc.Series)
 	}

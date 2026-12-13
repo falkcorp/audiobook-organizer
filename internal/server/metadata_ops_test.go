@@ -151,21 +151,6 @@ func TestRunBookFetchPool_CtxCancelStopsPromptly(t *testing.T) {
 	}
 }
 
-// TestProtectedSource_ConcurrentCallsRaceFree wraps a fake in the real
-// ProtectedSource breaker and hits it with cap-many concurrent goroutines. Run
-// under -race, this proves the breaker's mutable counters are safe at cap 2.
-func TestProtectedSource_ConcurrentCallsRaceFree(t *testing.T) {
-	ps := metadata.NewProtectedSource(&concurrentFakeSource{name: "fake", delay: 2 * time.Millisecond}, 5, 30*time.Second)
-	var wg sync.WaitGroup
-	for range metafetch.DefaultPerProviderFetchCap * 8 {
-		wg.Go(func() {
-			_, _ = ps.SearchByTitle(context.Background(), "t")
-			_, _ = ps.SearchByTitleAndAuthor(context.Background(), "t", "a")
-		})
-	}
-	wg.Wait()
-}
-
 // recordingStore embeds MockStore and captures CreateOperationResult rows plus a
 // seedable GetOperationResults response so resume/counter behavior is observable.
 type recordingStore struct {
@@ -312,7 +297,7 @@ func TestRunBulkMetadataFetchForBookIDs_CtxCanceledReturnsErr(t *testing.T) {
 
 // NOTE: runBulkMetadataFetchAll is intentionally NOT covered by an end-to-end test
 // here. Unlike the by-ID variant, when the source chain is empty it falls back to a
-// real metadata.NewAudibleClient() (metadata_ops.go ~L239), so disabling sources
+// Audible instance (metadata_ops.go), so disabling sources
 // does not make it hermetic — a naive end-to-end test issues live Audible calls
 // (slow and flaky). The All rewrite reuses the SAME directly-tested primitives
 // (runBookFetchPool, providerSemaphore) and the same processOne shape as the by-ID

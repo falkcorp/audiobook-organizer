@@ -386,6 +386,18 @@ func TestRouter_EmbedFailoverSameModelOnly(t *testing.T) {
 	if !found {
 		t.Errorf("no pinned-model refusal for the other-model endpoint: %+v", refusals)
 	}
+	// Unpinned, each candidate names the model it would embed with, so a
+	// caller can pin the model its stored vectors use.
+	all, _, err := h.r.Candidates(c)
+	if err != nil || len(all) == 0 {
+		t.Fatalf("unpinned candidates %+v, %v", all, err)
+	}
+	want := map[integrations.Ref]string{aiRef("arkham"): "bat-embed-1", aiRef("blackgate"): "bat-embed-2", aiRef("wayne-tower"): "bat-embed-1"}
+	for _, cand := range all {
+		if cand.Model != want[cand.Ref] {
+			t.Errorf("%s's candidate names model %q, want %q", cand.Ref, cand.Model, want[cand.Ref])
+		}
+	}
 }
 
 // A per-attempt deadline fails over once; the next one ends the call, so a

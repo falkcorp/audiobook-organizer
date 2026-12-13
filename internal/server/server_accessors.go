@@ -6,18 +6,11 @@ package server
 import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 )
 
 // OrganizeService returns the server's organize service instance.
 func (s *Server) OrganizeService() *OrganizeService { return s.organizeService }
-
-// FilesystemService returns the server's filesystem browsing and exclusion service.
-func (s *Server) FilesystemService() *fileops.FilesystemService { return s.filesystemService }
-
-// ImportPathService returns the service managing import-path CRUD.
-func (s *Server) ImportPathService() *importer.ImportPathService { return s.importPathService }
 
 // ImportService returns the service handling single-file imports.
 func (s *Server) ImportService() *importer.ImportService { return s.importService }

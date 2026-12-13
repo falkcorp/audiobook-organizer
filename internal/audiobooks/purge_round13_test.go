@@ -12,8 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -25,11 +26,11 @@ func TestLibraryRootReady_ARowThatIsTheRootDoesNotMakeAnUnmountedRootReady(t *te
 	svc, store, _ := setupPurgeBoundary(t)
 	remount := unmountRoot(t, store)
 	defer remount()
-	require.ErrorIs(t, svc.libraryRootReady(config.Get().RootDir), ErrLibraryRootNotReady, "control: unmounted is refused")
+	require.ErrorIs(t, svc.libraryRootReady(libroot.Dir()), ErrLibraryRootNotReady, "control: unmounted is refused")
 
 	softDeleted(t, store, "Joker", "")
-	require.NoError(t, store.CreateBookFile(&database.BookFile{ID: "joker-f", BookID: "Joker", FilePath: config.Get().RootDir + "/", Format: "m4b"}))
-	require.ErrorIs(t, svc.libraryRootReady(config.Get().RootDir), ErrLibraryRootNotReady,
+	require.NoError(t, store.CreateBookFile(&database.BookFile{ID: "joker-f", BookID: "Joker", FilePath: libroot.Dir() + "/", Format: "m4b"}))
+	require.ErrorIs(t, svc.libraryRootReady(libroot.Dir()), ErrLibraryRootNotReady,
 		"a directory path stored as a file is not a reason to trust the mount")
 }
 

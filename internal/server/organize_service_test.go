@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -75,8 +77,8 @@ func TestOrganizeService_PerformOrganize_WithBooks(t *testing.T) {
 	origCfg := config.Snapshot()
 	rootDir := t.TempDir()
 	srcDir := t.TempDir()
+	libroot.SetForTest(t, rootDir)
 	config.ReplaceForTest(config.Config{
-		RootDir:              rootDir,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",

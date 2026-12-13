@@ -22,8 +22,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -32,22 +32,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// relocateTargetAllowed reports whether absPath is inside an allowed directory
-// (registered import paths + RootDir + default prefixes). A relocate target
-// must land inside the library's allowed roots (go/path-injection). Import
-// paths are read from the live store via an inline type assertion (the narrow
-// AudiobooksStore interface does not expose them); when unavailable (e.g. in
-// tests with a mock store) the RootDir/default-prefix allow-list still applies.
-func relocateTargetAllowed(store AudiobooksStore, absPath string) bool {
-	var importPaths []database.ImportPath
-	if ips, ok := store.(interface {
-		GetAllImportPaths() ([]database.ImportPath, error)
-	}); ok {
-		if got, err := ips.GetAllImportPaths(); err == nil {
-			importPaths = got
-		}
-	}
-	return fileops.IsAllowedPath(absPath, importPaths)
+// relocateTargetAllowed reports whether absPath is under a root books may
+// read (the books library and its import roots, through books' Scope). A
+// relocate target must land inside the library's roots (go/path-injection).
+func relocateTargetAllowed(absPath string) bool {
+	return roots.Installed().IsAllowed(absPath)
 }
 
 // fileStatTimeout caps the WHOLE disk check for one files/segments response.
@@ -773,7 +762,7 @@ func (h *Handler) RelocateBookFiles(c *gin.Context) {
 			httputil.RespondWithBadRequest(c, "invalid new_path: "+err.Error())
 			return
 		}
-		if !relocateTargetAllowed(store, cleanNewPath) {
+		if !relocateTargetAllowed(cleanNewPath) {
 			httputil.RespondWithBadRequest(c, "new_path is not in an allowed directory")
 			return
 		}
@@ -799,7 +788,7 @@ func (h *Handler) RelocateBookFiles(c *gin.Context) {
 			httputil.RespondWithBadRequest(c, "invalid folder_path: "+err.Error())
 			return
 		}
-		if !relocateTargetAllowed(store, cleanFolderPath) {
+		if !relocateTargetAllowed(cleanFolderPath) {
 			httputil.RespondWithBadRequest(c, "folder_path is not in an allowed directory")
 			return
 		}
@@ -825,7 +814,7 @@ func (h *Handler) RelocateBookFiles(c *gin.Context) {
 				// path and read from there. Each match is held to the
 				// allow-list as it resolves on disk, and one that fails is
 				// reported rather than stored.
-				if !relocateTargetAllowed(store, newPath) {
+				if !relocateTargetAllowed(newPath) {
 					result.Errors = append(result.Errors, fmt.Sprintf("file %s: %s is not in an allowed directory", f.ID, oldName))
 					continue
 				}

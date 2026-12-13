@@ -7,9 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"log/slog"
 	"testing"
+
+	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"

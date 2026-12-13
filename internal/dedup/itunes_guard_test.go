@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
@@ -127,7 +127,7 @@ func TestApplyVerdicts_ITunesRefusalMergesNothing(t *testing.T) {
 	require.Len(t, cands, 1)
 
 	engine.ApplyVerdicts(
-		[]ai.DedupPairVerdict{{Index: 0, IsDuplicate: true, Confidence: "high", Reason: "same book"}},
+		[]aitypes.DedupPairVerdict{{Index: 0, IsDuplicate: true, Confidence: "high", Reason: "same book"}},
 		map[int]database.DedupCandidate{0: cands[0]},
 	)
 

@@ -4,6 +4,7 @@
 package reconcile
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -51,10 +52,10 @@ func (s reconcileLostUpdateStore) ModifyBook(id string, fn func(*database.Book) 
 // write survives. Against the old GetBookByID -> UpdateBook(whole row) it fails
 // with "Duration reverted".
 func TestAssignOrphanVGs_DoesNotRevertConcurrentColumns(t *testing.T) {
-	prevRoot := config.Get().RootDir
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) }()
+	prevRoot := libroot.Dir()
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) }()
 	const libRoot = "/lib"
-	config.SetForTest(func(c *config.Config) { c.RootDir = libRoot })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(libRoot) })
 
 	inner := newFakeStore()
 	const id = "orphan"
@@ -89,9 +90,9 @@ func TestAssignOrphanVGs_DoesNotRevertConcurrentColumns(t *testing.T) {
 // set only LibraryState / MarkedForDeletion / MarkedForDeletionAt. Against the
 // old hydrate -> UpdateBook(whole row) it fails with "Duration reverted".
 func TestFindBrokenSegmentBooks_DoesNotRevertConcurrentColumns(t *testing.T) {
-	prevRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" }) // disable the library-prefix skip; check all books
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) }()
+	prevRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") }) // disable the library-prefix skip; check all books
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) }()
 
 	dir := t.TempDir()
 	seg0 := writeFile(t, dir, "seg0.m4b", "s0")

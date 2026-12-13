@@ -39,6 +39,7 @@ package organizer
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -50,9 +51,9 @@ import (
 )
 
 func charOrganizer(folderPattern, filePattern string) *Organizer {
+	libroot.SetDirForTest("/lib")
 	return &Organizer{
 		config: &config.Config{
-			RootDir:             "/lib",
 			FolderNamingPattern: folderPattern,
 			FileNamingPattern:   filePattern,
 		},
@@ -368,7 +369,7 @@ func TestChar_DirectoryOrganizeAgreesWithApply(t *testing.T) {
 			}
 
 			org := charOrganizer("{author}/{series}/{title} ({print_year})", tc.filePat)
-			org.config.RootDir = rootDir
+			libroot.SetForTest(t, rootDir)
 			org.config.OrganizationStrategy = "copy"
 
 			// What the metadata-apply path plans.
@@ -438,7 +439,7 @@ func TestChar_PlanIgnoresPathlessRows(t *testing.T) {
 		Author:   &database.Author{Name: "Isaac Asimov"},
 	}
 	org := charOrganizer("{author}/{title}", "{title} - {track:02d}")
-	org.config.RootDir = t.TempDir()
+	libroot.SetForTest(t, t.TempDir())
 
 	plan := func(files []database.BookFile) map[string]string {
 		t.Helper()

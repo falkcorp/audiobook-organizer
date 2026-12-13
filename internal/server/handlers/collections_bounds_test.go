@@ -21,6 +21,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -390,10 +392,7 @@ func TestCollections_EvaluationFailureLogLinesAreRedactedOnlyForStateReads(t *te
 // list are cut to the bound and carry the real count.
 func TestPlaylists_ASmartPlaylistAnswerIsCutToTheBoundAndReportsTheTotal(t *testing.T) {
 	over := database.MaxMaterializedMembers + 300
-	idx, err := search.Open(t.TempDir() + "/bleve")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = idx.Close() })
-	require.NoError(t, idx.MarkRebuilt())
+	idx := searchindextest.NewIndex(t)
 	require.NoError(t, idx.IndexBookBatch(syntheticDocs(over)))
 
 	pl := &database.UserPlaylist{ID: "pl-1", Name: "No Man's Land", Type: database.UserPlaylistTypeSmart,
@@ -407,7 +406,7 @@ func TestPlaylists_ASmartPlaylistAnswerIsCutToTheBoundAndReportsTheTotal(t *test
 		return nil
 	})
 
-	h := handlers.NewPlaylistHandler(store, func() *search.BleveIndex { return idx })
+	h := handlers.NewPlaylistHandler(store, func() *searchindex.Searcher { return idx.Searcher })
 	c, w := newPlaylistCtxAs(http.MethodGet, "/playlists/pl-1", "alice")
 	c.Params = gin.Params{{Key: "id", Value: "pl-1"}}
 	h.GetPlaylist(c)

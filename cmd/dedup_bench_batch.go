@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/openai/openai-go/v3"
@@ -46,7 +45,7 @@ func submitBatchJobs(
 	chunkSize int,
 ) ([]BatchJobInfo, error) {
 	clientOpts := []option.RequestOption{option.WithAPIKey(apiKey)}
-	if baseURL := config.AppConfig.OpenAIBaseURL; baseURL != "" {
+	if baseURL := config.OpenAIBaseURL(); baseURL != "" {
 		clientOpts = append(clientOpts, option.WithBaseURL(baseURL))
 	}
 	client := openai.NewClient(clientOpts...)
@@ -127,7 +126,7 @@ func submitBatchJobs(
 					body["response_format"] = map[string]string{"type": "json_object"}
 				}
 
-				req := ai.BatchRequest{
+				req := benchBatchRequest{
 					CustomID: fmt.Sprintf("%s_%s_t%.1f_%s_chunk%d", tc.Model, tc.PromptVariant, tc.Temperature, mode, ci),
 					Method:   "POST",
 					URL:      "/v1/chat/completions",

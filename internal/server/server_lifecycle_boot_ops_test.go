@@ -178,10 +178,14 @@ func TestStartBackfills_NoBootGoroutineForConvertedOps(t *testing.T) {
 			t.Errorf("server_lifecycle.go still starts the %q goroutine; it is enqueued as an op now", name)
 		}
 	}
-	for _, name := range []string{"versiongroup-backfill", "build-search-index"} {
-		if !strings.Contains(string(src), `bgWG.Go("`+name+`"`) {
-			t.Errorf("server_lifecycle.go lost the %q goroutine, which 04-P6 keeps", name)
-		}
+	if !strings.Contains(string(src), `bgWG.Go("versiongroup-backfill"`) {
+		t.Error(`server_lifecycle.go lost the "versiongroup-backfill" goroutine, which 04-P6 keeps`)
+	}
+	// The F7-09 flip deleted HEAD's search backfill: core's index engine
+	// rebuilds and reconciles books' index, so a boot goroutine would be a
+	// second writer.
+	if strings.Contains(string(src), `bgWG.Go("build-search-index"`) {
+		t.Error(`server_lifecycle.go starts the "build-search-index" goroutine again; core's index engine builds books' index`)
 	}
 	// startBackfills builds a Server's checks inline (a bare Server cannot run
 	// it), so pin that it feeds the activity filter-index check to

@@ -96,13 +96,13 @@ func TestIsDefinitionError_SeparatesAStoredDefinitionFromEverythingElse(t *testi
 		"a per-user value under an OR": {"read_status:completed OR title:b1", ""},
 		"a sort spec that is not JSON": {"title:b1 OR title:b2", "not json"},
 	} {
-		_, err := EvaluateSmartPlaylist(ctx, store, idx, tc.query, tc.sort, 0, "alice")
+		_, err := EvaluateSmartPlaylist(ctx, store, idx.Searcher, tc.query, tc.sort, 0, "alice")
 		require.Error(t, err, name)
 		assert.True(t, IsDefinitionError(err), "%s: %v", name, err)
 	}
 
 	// Not the playlist's definition.
-	_, err := EvaluateSmartPlaylist(ctx, &countingStore{real: store, listErr: errors.New("disk")}, idx, "read_status:finished", "", 0, "alice")
+	_, err := EvaluateSmartPlaylist(ctx, &countingStore{real: store, listErr: errors.New("disk")}, idx.Searcher, "read_status:finished", "", 0, "alice")
 	require.Error(t, err)
 	assert.False(t, IsDefinitionError(err), "a state read failure is the server's: %v", err)
 
@@ -112,7 +112,7 @@ func TestIsDefinitionError_SeparatesAStoredDefinitionFromEverythingElse(t *testi
 
 	cctx, cancel := context.WithCancel(ctx)
 	cancel()
-	_, err = EvaluateSmartPlaylist(cctx, store, idx, "title:b1", "", 0, "alice")
+	_, err = EvaluateSmartPlaylist(cctx, store, idx.Searcher, "title:b1", "", 0, "alice")
 	require.Error(t, err)
 	assert.False(t, IsDefinitionError(err), "a request that went away is not the definition: %v", err)
 }
@@ -120,7 +120,7 @@ func TestIsDefinitionError_SeparatesAStoredDefinitionFromEverythingElse(t *testi
 // The per-user refusal is not wrapped, so a caller's own lead-in is not doubled.
 func TestEvaluate_APerUserRefusalIsNotWrapped(t *testing.T) {
 	store, idx, _ := collectionFixture(t)
-	_, err := EvaluateSmartPlaylist(context.Background(), store, idx, "read_status:completed", "", 0, "alice")
+	_, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "read_status:completed", "", 0, "alice")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "read_status must be one of")
 	assert.NotContains(t, err.Error(), "query:")

@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -297,7 +298,7 @@ func leftoverShelves(store OpsStore, root string) ([]string, error) {
 	if root != "" {
 		out = append(out, filepath.Clean(root))
 	}
-	ips, err := store.GetAllImportPaths()
+	ips, err := roots.Installed().List(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("list import paths: %w", err)
 	}

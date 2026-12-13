@@ -1,13 +1,12 @@
 // file: internal/server/handlers/aibackends/aibackends.go
 // guid: 7c3d9e21-4a5b-4f6c-9d8e-1a2b3c4d5e6f
 
-// Package aibackendshandler provides HTTP handlers for the AI backend-mode
-// toggle (TASK-10's AIBackendConfig): a status probe that reports the
-// effective embedding/LLM mode plus whether the configured local models are
-// pulled into Ollama, and a pull-model endpoint that shells out to the
-// managed Ollama binary (reusing internal/tools.ToolRegistry, the same
-// lifecycle used by the "Managed External-Tool Lifecycle" /api/v1/tools
-// endpoints) to pull a model on demand.
+// Package aibackendshandler serves the AI status routes HEAD kept (F7-09 R8),
+// re-backed on core's AI router and the integrations registry: the capability
+// catalog, each ai instance's live routing state and coverage, a pulled-model
+// probe of the local OpenAI-compatible instances, and a pull-model endpoint
+// that shells out to the managed Ollama binary (internal/tools.ToolRegistry,
+// the lifecycle behind /api/v1/tools).
 package aibackendshandler
 
 import (
@@ -17,15 +16,16 @@ import (
 	"net/http"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
+	"github.com/falkcorp/mediacore/integrations"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 )
 
 // pullTimeout bounds a single `ollama pull` invocation. Model pulls can be
@@ -38,35 +38,53 @@ const pullTimeout = 30 * time.Minute
 // don't stall waiting on a down local endpoint.
 const statusProbeTimeout = 3 * time.Second
 
-// Handler provides HTTP handlers for /api/v1/ai/backends.
+// Handler provides HTTP handlers for /api/v1/ai/backends, /ai/capabilities and
+// /ai/endpoints/status.
 type Handler struct {
 	registry *tools.ToolRegistry
 	daemon   *tools.OllamaDaemon
-	// attribution is the request ledger EndpointsStatus reports. It defaults
-	// to the process-wide aidispatch.DefaultAttribution, which every
-	// dispatcher records into (dispatchers are built per call, so the ledger
-	// has to outlive them). Injected so a test reads a ledger it owns: reading
-	// the process global made TestEndpointsStatus_RoutingSwitchAndAttribution
-	// see the previous iteration's counts under -count>1.
-	attribution *aidispatch.Attribution
+	// router and instances are core's AI router and the integrations
+	// registry (WithAI). Without them the three status routes answer 503.
+	router    *coreai.Router
+	instances *integrations.Registry
+	// probeClient sends the /api/tags probe; http.DefaultClient unless a test
+	// sets it.
+	probeClient *http.Client
 }
 
 // Option configures a Handler.
 type Option func(*Handler)
 
+// WithAI backs the status routes on core's router and the integrations
+// registry. A nil router or registry leaves them unavailable (503).
+func WithAI(r *coreai.Router, reg *integrations.Registry) Option {
+	return func(h *Handler) {
+		h.router, h.instances = r, reg
+	}
+}
+
 // New constructs a Handler. registry may be nil in tests that only exercise
-// Status (pull-model requires a non-nil registry to resolve the ollama
-// binary). daemon may also be nil (e.g. Ollama tool mode disabled); PullModel
-// then falls back to invoking the CLI directly without ensuring a managed
-// daemon is running.
+// the status routes (pull-model requires a non-nil registry to resolve the
+// ollama binary). daemon may also be nil (e.g. Ollama tool mode disabled);
+// PullModel then falls back to invoking the CLI directly without ensuring a
+// managed daemon is running.
 func New(registry *tools.ToolRegistry, daemon *tools.OllamaDaemon, opts ...Option) *Handler {
-	h := &Handler{registry: registry, daemon: daemon, attribution: aidispatch.DefaultAttribution()}
+	h := &Handler{registry: registry, daemon: daemon, probeClient: http.DefaultClient}
 	for _, o := range opts {
 		if o != nil {
 			o(h)
 		}
 	}
 	return h
+}
+
+// available answers 503 and reports false when the handler has no router.
+func (h *Handler) available(c *gin.Context) bool {
+	if h.router == nil || h.instances == nil {
+		httputil.RespondWithServiceUnavailable(c, "AI routing is not configured")
+		return false
+	}
+	return true
 }
 
 // ModelStatus reports whether a single named model has been pulled into the
@@ -76,64 +94,69 @@ type ModelStatus struct {
 	Pulled bool   `json:"pulled"`
 }
 
-// StatusResponse is the response body for GET /api/v1/ai/backends/status.
-type StatusResponse struct {
-	EmbeddingMode  string       `json:"embedding_mode"`
-	LLMMode        string       `json:"llm_mode"`
-	LocalBaseURL   string       `json:"local_base_url"`
-	LocalReachable bool         `json:"local_reachable"`
+// BackendStatus is one probed local OpenAI-compatible instance.
+type BackendStatus struct {
+	Ref            string       `json:"ref"`
+	Name           string       `json:"name"`
+	URL            string       `json:"url"`
+	Reachable      bool         `json:"reachable"`
+	Error          string       `json:"error,omitempty"`
 	EmbeddingModel *ModelStatus `json:"embedding_model,omitempty"`
 	LLMModel       *ModelStatus `json:"llm_model,omitempty"`
-	FallbackReason string       `json:"fallback_reason,omitempty"`
 }
 
-// usesLocal reports whether mode requires a reachable local endpoint.
-func usesLocal(mode string) bool {
-	return mode == config.AIBackendModeLocal || mode == config.AIBackendModeOpenAIFallbackLocal
+// StatusResponse is the response body for GET /api/v1/ai/backends/status.
+// HEAD reported one local backend picked by the ai_backend modes; the flip
+// folded those modes into the ai instances (M6), so the route reports every
+// enabled local OpenAI-compatible instance.
+type StatusResponse struct {
+	Backends []BackendStatus `json:"backends"`
 }
 
-// Status probes the configured local backend (if either pipeline is in a
-// local-involving mode) and reports the effective mode plus per-model pulled
-// state, so the Settings UI can decide whether to prompt for a model pull.
+// Status probes every enabled local OpenAI-compatible ai instance and reports
+// whether its configured text and embedding models are pulled, so the
+// Settings UI can decide whether to prompt for a model pull.
 //
 //	GET /api/v1/ai/backends/status
 func (h *Handler) Status(c *gin.Context) {
-	cfg := &config.AppConfig
-	resp := StatusResponse{
-		EmbeddingMode: cfg.EffectiveEmbeddingMode(),
-		LLMMode:       cfg.EffectiveLLMMode(),
-		LocalBaseURL:  cfg.AIBackend.LocalBaseURL,
-	}
-
-	needsLocal := usesLocal(resp.EmbeddingMode) || usesLocal(resp.LLMMode)
-	if !needsLocal || cfg.AIBackend.LocalBaseURL == "" {
-		httputil.RespondWithOK(c, resp)
+	if !h.available(c) {
 		return
 	}
-
-	ctx, cancel := context.WithTimeout(c.Request.Context(), statusProbeTimeout)
-	defer cancel()
-
-	pulled, err := listPulledModels(ctx, cfg.AIBackend.LocalBaseURL)
-	resp.LocalReachable = err == nil
-	if err != nil {
-		resp.FallbackReason = "local endpoint unreachable: " + err.Error()
-	}
-
-	if usesLocal(resp.EmbeddingMode) && cfg.AIBackend.LocalEmbeddingModel != "" {
-		resp.EmbeddingModel = &ModelStatus{
-			Name:   cfg.AIBackend.LocalEmbeddingModel,
-			Pulled: modelPresent(pulled, cfg.AIBackend.LocalEmbeddingModel),
+	resp := StatusResponse{Backends: []BackendStatus{}}
+	for inst := range h.instances.Instances(integrations.KindAI) {
+		if !inst.Enabled || !inst.Local || inst.Adapter != openAICompatAdapter {
+			continue
 		}
-	}
-	if usesLocal(resp.LLMMode) && cfg.AIBackend.LocalLLMModel != "" {
-		resp.LLMModel = &ModelStatus{
-			Name:   cfg.AIBackend.LocalLLMModel,
-			Pulled: modelPresent(pulled, cfg.AIBackend.LocalLLMModel),
+		base := settingString(inst.Settings, "url")
+		if base == "" {
+			continue
 		}
+		b := BackendStatus{Ref: inst.Ref.String(), Name: inst.Name, URL: base}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), statusProbeTimeout)
+		pulled, err := listPulledModels(ctx, h.probeClient, base)
+		cancel()
+		b.Reachable = err == nil
+		if err != nil {
+			b.Error = "local endpoint unreachable: " + err.Error()
+		}
+		if m := settingString(inst.Settings, "embed_model"); m != "" {
+			b.EmbeddingModel = &ModelStatus{Name: m, Pulled: modelPresent(pulled, m)}
+		}
+		if m := settingString(inst.Settings, "text_model"); m != "" {
+			b.LLMModel = &ModelStatus{Name: m, Pulled: modelPresent(pulled, m)}
+		}
+		resp.Backends = append(resp.Backends, b)
 	}
-
 	httputil.RespondWithOK(c, resp)
+}
+
+// openAICompatAdapter is core's OpenAI-compatible adapter, the one whose local
+// instances speak Ollama's API.
+const openAICompatAdapter integrations.AdapterID = "core.openai_compat"
+
+func settingString(m map[string]any, key string) string {
+	s, _ := m[key].(string)
+	return s
 }
 
 // pullModelRequest is the request body for POST /api/v1/ai/backends/pull-model.
@@ -205,160 +228,149 @@ func (h *Handler) PullModel(c *gin.Context) {
 	})
 }
 
-// CapabilityInfo is one registry entry as served by GET /api/v1/ai/capabilities.
+// CapabilityInfo is one catalog entry as served by GET /api/v1/ai/capabilities.
 type CapabilityInfo struct {
-	ID                  string   `json:"id"`
-	Kind                string   `json:"kind"`
-	RequiredFeatures    []string `json:"required_features"`
-	OptionalFeatures    []string `json:"optional_features"`
-	Description         string   `json:"description"`
-	DataSent            string   `json:"data_sent"`
-	TypicalRequest      string   `json:"typical_request"`
-	InMigrationBaseline bool     `json:"in_migration_baseline"`
+	ID               string   `json:"id"`
+	Kind             string   `json:"kind"`
+	RequiredFeatures []string `json:"required_features"`
+	OptionalFeatures []string `json:"optional_features"`
+	Description      string   `json:"description"`
+	DataSent         string   `json:"data_sent"`
+	TypicalRequest   string   `json:"typical_request"`
 }
 
-// Capabilities serves the capability registry (the checkbox list), including
-// what each capability sends off the machine, so an operator can decide which
-// servers to trust with it.
+// Capabilities serves the router's capability catalog (the checkbox list),
+// including what each capability sends off the machine, so an operator can
+// decide which servers to trust with it.
 //
 //	GET /api/v1/ai/capabilities
 func (h *Handler) Capabilities(c *gin.Context) {
-	specs := aidispatch.Registry()
-	out := make([]CapabilityInfo, 0, len(specs))
-	for _, s := range specs {
+	if !h.available(c) {
+		return
+	}
+	out := []CapabilityInfo{}
+	for s := range h.router.Catalog() {
 		out = append(out, CapabilityInfo{
-			ID:                  s.Capability.ID(),
-			Kind:                string(s.Kind),
-			RequiredFeatures:    nonNil(s.RequiredFeatures),
-			OptionalFeatures:    nonNil(s.OptionalFeatures),
-			Description:         s.Description,
-			DataSent:            s.DataSent,
-			TypicalRequest:      s.TypicalRequest,
-			InMigrationBaseline: aidispatch.InMigrationBaseline(s.Capability),
+			ID:               s.ID,
+			Kind:             string(s.Kind),
+			RequiredFeatures: featureStrings(s.RequiredFeatures),
+			OptionalFeatures: featureStrings(s.OptionalFeatures),
+			Description:      s.Description,
+			DataSent:         s.DataSent,
+			TypicalRequest:   s.TypicalRequest,
 		})
 	}
+	slices.SortFunc(out, func(a, b CapabilityInfo) int { return strings.Compare(a.ID, b.ID) })
 	httputil.RespondWithOK(c, gin.H{"capabilities": out})
 }
 
-func nonNil(s []string) []string {
-	if s == nil {
-		return []string{}
+func featureStrings[F ~string](fs []F) []string {
+	out := make([]string, 0, len(fs))
+	for _, f := range fs {
+		out = append(out, string(f))
 	}
-	return s
+	return out
 }
 
-// ProbeState is an endpoint's last health probe. PR 2 does not probe: the
-// status is always "not_probed". Probing (and the measured gpu label) lands
-// with the probe PR.
-type ProbeState struct {
-	Status string `json:"status"`
-	Detail string `json:"detail"`
+// statusSettingKeys are the instance settings EndpointsStatus echoes. Secret
+// fields (api_key) are never among them.
+var statusSettingKeys = []string{
+	"url", "concurrency", "capabilities", "text_model", "embed_model", "transcribe_model",
+	"capability_models", "labels", "features", "require_gpu", "locality",
 }
 
-// EndpointStatus is one ai_endpoints row plus the dispatcher's live state.
+// EndpointStatus is one ai instance plus the router's live state for it.
 type EndpointStatus struct {
-	Endpoint config.AIEndpoint `json:"endpoint"`
-	// UnknownCapabilities are ticked IDs this binary does not register
-	// (written by a newer build). Selection ignores them.
-	UnknownCapabilities  []string   `json:"unknown_capabilities"`
-	InFlight             int        `json:"in_flight"`
-	EffectiveConcurrency int        `json:"effective_concurrency"`
-	InCooldown           bool       `json:"in_cooldown"`
-	CooldownUntil        *time.Time `json:"cooldown_until,omitempty"`
-	Probe                ProbeState `json:"probe"`
-	// Attribution is what this endpoint has actually served since process
-	// start (requests, failures, last_used, per-capability counts), from the
-	// dispatcher's process-wide ledger.
-	Attribution aidispatch.EndpointAttribution `json:"attribution"`
+	Ref      string         `json:"ref"`
+	Name     string         `json:"name"`
+	Adapter  string         `json:"adapter"`
+	Enabled  bool           `json:"enabled"`
+	Priority int            `json:"priority"`
+	Local    bool           `json:"local"`
+	Settings map[string]any `json:"settings"`
+	// InFlight and Concurrency are the router's slot state for the instance,
+	// read from the first capability that selects it (0 when none does).
+	InFlight      int        `json:"in_flight"`
+	Concurrency   int        `json:"concurrency"`
+	InCooldown    bool       `json:"in_cooldown"`
+	CooldownUntil *time.Time `json:"cooldown_until,omitempty"`
 }
 
-// CapabilityCoverage is what selection over the rows would pick for one
-// capability: the candidates in order, and why every other row was refused.
+// Refusal is why selection left one instance out for a capability.
+type Refusal struct {
+	Endpoint string `json:"endpoint"`
+	Reason   string `json:"reason"`
+}
+
+// CapabilityCoverage is what the router would pick for one capability: the
+// candidates in order, and why every other instance was refused.
 type CapabilityCoverage struct {
-	Capability string               `json:"capability"`
-	Candidates []string             `json:"candidates"`
-	Refusals   []aidispatch.Refusal `json:"refusals"`
+	Capability string    `json:"capability"`
+	Candidates []string  `json:"candidates"`
+	Refusals   []Refusal `json:"refusals"`
 }
 
 // EndpointsStatusResponse is the body of GET /api/v1/ai/endpoints/status.
 type EndpointsStatusResponse struct {
-	// RoutingActive is the ai_endpoints_routing switch. When false the rows
-	// are informational and every site uses the legacy fields; when true the
-	// routed capabilities named in endpointsStatusNoteOn are served by the rows.
-	RoutingActive bool                 `json:"routing_active"`
-	Note          string               `json:"note"`
-	Endpoints     []EndpointStatus     `json:"endpoints"`
-	Coverage      []CapabilityCoverage `json:"coverage"`
+	Endpoints []EndpointStatus     `json:"endpoints"`
+	Coverage  []CapabilityCoverage `json:"coverage"`
 }
 
-const (
-	endpointsStatusNoteOff = "ai_endpoints is stored and validated but not yet used for routing " +
-		"(ai_endpoints_routing is off); every AI call still resolves its backend from the legacy settings. " +
-		"Endpoints are not probed yet, so coverage ignores whisper_requires (the gpu label is measured by the probe, not declared)."
-	endpointsStatusNoteOn = "ai_endpoints_routing is on: llm.filename_parse (scan / ai-parse, llm_mode local or " +
-		"openai-fallback-local) and embed.text (embedding_mode local) are served by these rows; every other " +
-		"capability still resolves its backend from the legacy settings. Endpoints are not probed yet, so coverage " +
-		"ignores whisper_requires (the gpu label is measured by the probe, not declared)."
-)
-
-// EndpointsStatus reports each ai_endpoints row with the process-wide
-// in-flight and failure-cooldown state from the dispatcher, plus per-capability
-// coverage. It never contacts an endpoint.
+// EndpointsStatus reports each ai instance with the router's in-flight and
+// cooldown state, plus per-capability coverage. It never contacts an endpoint.
 //
 //	GET /api/v1/ai/endpoints/status
 func (h *Handler) EndpointsStatus(c *gin.Context) {
-	snap := config.Snapshot()
-	rows := snap.AIEndpoints
-	health := aidispatch.DefaultHealth()
-	slots := aidispatch.DefaultSlots()
-	attribution := h.attribution
-
-	eps := make([]EndpointStatus, 0, len(rows))
-	for _, r := range rows {
-		st := EndpointStatus{
-			Endpoint:             r,
-			UnknownCapabilities:  nonNil(r.UnknownCapabilities()),
-			InFlight:             slots.Depth(r.ID),
-			EffectiveConcurrency: aidispatch.EffectiveConcurrency(r.Concurrency),
-			InCooldown:           health.InCooldown(r.ID),
-			Probe:                ProbeState{Status: "not_probed", Detail: "endpoint probing is not implemented yet"},
-			Attribution:          attribution.Snapshot(r.ID),
-		}
-		if st.InCooldown {
-			until := health.CooldownUntil(r.ID)
-			st.CooldownUntil = &until
-		}
-		eps = append(eps, st)
+	if !h.available(c) {
+		return
 	}
-
-	d := aidispatch.New(config.DispatchEndpoints(rows))
-	specs := aidispatch.Registry()
-	coverage := make([]CapabilityCoverage, 0, len(specs))
-	for _, s := range specs {
-		cands, refusals, err := d.Candidates(s.Capability)
+	type slot struct{ inFlight, concurrency int }
+	slots := map[integrations.Ref]slot{}
+	coverage := []CapabilityCoverage{}
+	for s := range h.router.Catalog() {
+		capb, _, ok := h.router.Lookup(s.ID)
+		if !ok {
+			continue
+		}
+		cands, refusals, err := h.router.Candidates(capb)
 		if err != nil {
 			continue
 		}
-		cc := CapabilityCoverage{Capability: s.Capability.ID(), Candidates: []string{}, Refusals: refusals}
-		if cc.Refusals == nil {
-			cc.Refusals = []aidispatch.Refusal{}
-		}
+		cc := CapabilityCoverage{Capability: s.ID, Candidates: []string{}, Refusals: []Refusal{}}
 		for _, ep := range cands {
-			cc.Candidates = append(cc.Candidates, ep.ID)
+			cc.Candidates = append(cc.Candidates, ep.Ref.String())
+			if _, seen := slots[ep.Ref]; !seen {
+				slots[ep.Ref] = slot{ep.InFlight, ep.Concurrency}
+			}
+		}
+		for _, r := range refusals {
+			cc.Refusals = append(cc.Refusals, Refusal{Endpoint: r.Endpoint.String(), Reason: r.Reason})
 		}
 		coverage = append(coverage, cc)
 	}
+	slices.SortFunc(coverage, func(a, b CapabilityCoverage) int { return strings.Compare(a.Capability, b.Capability) })
 
-	note := endpointsStatusNoteOff
-	if snap.AIEndpointsRouting {
-		note = endpointsStatusNoteOn
+	eps := []EndpointStatus{}
+	for inst := range h.instances.Instances(integrations.KindAI) {
+		st := EndpointStatus{
+			Ref: inst.Ref.String(), Name: inst.Name, Adapter: string(inst.Adapter),
+			Enabled: inst.Enabled, Priority: inst.Priority, Local: inst.Local,
+			Settings: map[string]any{},
+		}
+		for _, k := range statusSettingKeys {
+			if v, ok := inst.Settings[k]; ok {
+				st.Settings[k] = v
+			}
+		}
+		if sl, ok := slots[inst.Ref]; ok {
+			st.InFlight, st.Concurrency = sl.inFlight, sl.concurrency
+		}
+		if until, benched := h.router.BenchedUntil(inst.Ref); benched {
+			st.InCooldown, st.CooldownUntil = true, &until
+		}
+		eps = append(eps, st)
 	}
-	httputil.RespondWithOK(c, EndpointsStatusResponse{
-		RoutingActive: snap.AIEndpointsRouting,
-		Note:          note,
-		Endpoints:     eps,
-		Coverage:      coverage,
-	})
+	httputil.RespondWithOK(c, EndpointsStatusResponse{Endpoints: eps, Coverage: coverage})
 }
 
 // ollamaTagsResponse mirrors the subset of Ollama's native GET /api/tags
@@ -371,8 +383,8 @@ type ollamaTagsResponse struct {
 
 // listPulledModels fetches GET {baseURL}/api/tags (stripping a trailing "/v1"
 // since Ollama's native tags endpoint is unversioned, matching
-// ai.ProbeOllamaAvailable's URL handling) and returns the pulled model names.
-func listPulledModels(ctx context.Context, baseURL string) ([]string, error) {
+// HEAD's Ollama probe) and returns the pulled model names.
+func listPulledModels(ctx context.Context, client *http.Client, baseURL string) ([]string, error) {
 	root := strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1")
 	url := strings.TrimRight(root, "/") + "/api/tags"
 
@@ -380,7 +392,7 @@ func listPulledModels(ctx context.Context, baseURL string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

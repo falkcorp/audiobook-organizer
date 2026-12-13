@@ -13,6 +13,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 )
 
 // None of this touches the network: the Audnexus lookup is the metafetch
@@ -36,13 +37,16 @@ func newRefreshFixture(t *testing.T, lookup func(provider string) error) (*fallb
 // and ends with it cleared.
 func newRefreshFixtureRecord(t *testing.T, lookup func(provider string) (*metadata.BookMetadata, error)) (*fallbackFixture, *callCounter) {
 	t.Helper()
-	metadata.ResetThrottlesForTesting()
-	t.Cleanup(metadata.ResetThrottlesForTesting)
 	f := newFallbackFixture(t, 800)
 	audnexus := &idSource{id: metadata.SourceIDAudnexus, name: "Audnexus (Audible)", log: f.log}
 	f.mfs.SetOverrideSources([]metadata.MetadataSource{f.audible, audnexus, f.openlib, f.google})
 	cc := &callCounter{}
 	f.mfs.SetASINLookupOverride(func(_ context.Context, provider, _ string) (*metadata.BookMetadata, error) {
+		// A held provider is refused at core's gate before anything is sent,
+		// as the lease of a held instance is.
+		if h, held := f.holds[provider]; held {
+			return nil, &cphttp.Refusal{Reason: cphttp.ReasonHold, Until: h.Until}
+		}
 		cc.add(provider)
 		return lookup(provider)
 	})
@@ -146,6 +150,9 @@ func TestCandidateRefresh_FailedASINOnlySourceDoesNotBlockTheFallback(t *testing
 		t.Fatalf("first run status = %q (%s), want deferred", first.Status, first.Error)
 	}
 	googleBefore := f.google.calls.Load()
+	// Audnexus is held. HEAD held it on the first run's 503; core's gate opens
+	// its breaker only after Threshold (5) failures in a row.
+	holdAudnexus(f)
 
 	second := f.run(t, b.ID)[b.ID]
 	if second.Status == "error" {
@@ -154,7 +161,7 @@ func TestCandidateRefresh_FailedASINOnlySourceDoesNotBlockTheFallback(t *testing
 	if f.google.calls.Load() <= googleBefore {
 		t.Fatalf("Google Books calls %d -> %d: the owed fallback was not asked", googleBefore, f.google.calls.Load())
 	}
-	// The first run's 503 put Audnexus on hold, so the second run did not ask.
+	// Audnexus is on hold, so the second run did not ask.
 	if len(second.FailedSources) != 1 || second.FailedSources[0] != "Audnexus (Audible)" || second.ErrorCause != metadata.CauseHeld {
 		t.Fatalf("second run FailedSources = %v cause %q, want [Audnexus (Audible)] provider_held", second.FailedSources, second.ErrorCause)
 	}

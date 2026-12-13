@@ -62,14 +62,6 @@ func TestMockStore_CustomFuncPaths(t *testing.T) {
 	mock.GetBooksByVersionGroupFunc = func(string) ([]Book, error) { return nil, nil }
 	mock.GetBookIDsByISBNASINFunc = func(string, string, string) ([]string, error) { return nil, nil }
 
-	// Import Paths
-	mock.GetAllImportPathsFunc = func() ([]ImportPath, error) { return nil, nil }
-	mock.GetImportPathByIDFunc = func(int) (*ImportPath, error) { return nil, nil }
-	mock.GetImportPathByPathFunc = func(string) (*ImportPath, error) { return nil, nil }
-	mock.CreateImportPathFunc = func(string, string) (*ImportPath, error) { return nil, nil }
-	mock.UpdateImportPathFunc = func(int, *ImportPath) error { return nil }
-	mock.DeleteImportPathFunc = func(int) error { return nil }
-
 	// Operations
 	mock.CreateOperationFunc = func(string, string, *string) (*Operation, error) { return nil, nil }
 	mock.GetOperationByIDFunc = func(string) (*Operation, error) { return nil, nil }
@@ -179,12 +171,6 @@ func TestMockStore_CustomFuncPaths(t *testing.T) {
 	_, _ = mock.ListSoftDeletedBooks(10, 0, nil)
 	_, _ = mock.GetBooksByVersionGroup("group-1")
 	_, _ = mock.GetBookIDsByISBNASIN("0123456789", "9780123456786", "B001234567")
-	_, _ = mock.GetAllImportPaths()
-	_, _ = mock.GetImportPathByID(1)
-	_, _ = mock.GetImportPathByPath("/path")
-	_, _ = mock.CreateImportPath("/path", "name")
-	_ = mock.UpdateImportPath(1, &ImportPath{})
-	_ = mock.DeleteImportPath(1)
 	_, _ = mock.CreateOperation("op-1", "scan", nil)
 	_, _ = mock.GetOperationByID("op-1")
 	_, _ = mock.GetRecentOperations(10)

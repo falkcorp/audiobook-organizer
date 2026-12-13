@@ -11,8 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
@@ -457,7 +457,7 @@ func TestAIScanApplyOp_ADeprecatedIsNarratorFlagIsHonouredNotMerged(t *testing.T
 	variantBook := mkRelinkOpBook(t, f.st, "flag-variant", variant.ID, false)
 	voiceBook := mkRelinkOpBook(t, f.st, "flag-voice", voice.ID, false)
 
-	scanID, err := aiscan.RecordFullScanResults(f.scanStore, "night-flag", []ai.AuthorDiscoverySuggestion{{
+	scanID, err := aiscan.RecordFullScanResults(f.scanStore, "night-flag", []aitypes.AuthorDiscoverySuggestion{{
 		AuthorIDs: []int{keep.ID, variant.ID, voice.ID}, Action: "merge", CanonicalName: keep.Name,
 		Confidence: "high", IsNarrator: []int{voice.ID},
 	}}, f.st)
@@ -492,7 +492,7 @@ func TestAIScanApplyOp_AFlagOnlyInTheStoredPhaseOutputRefusesTheResult(t *testin
 	voiceBook := mkRelinkOpBook(t, f.st, "old-voice", voice.ID, false)
 	_, err := f.scanStore.CreatePhase(f.scan.ID, "full_scan", "m")
 	require.NoError(t, err)
-	output, err := json.Marshal([]ai.AuthorDiscoverySuggestion{{
+	output, err := json.Marshal([]aitypes.AuthorDiscoverySuggestion{{
 		AuthorIDs: []int{keep.ID, voice.ID}, Action: "merge", CanonicalName: keep.Name, IsNarrator: []int{voice.ID},
 	}})
 	require.NoError(t, err)

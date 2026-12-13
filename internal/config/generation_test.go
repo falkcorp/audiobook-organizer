@@ -5,9 +5,11 @@ package config
 
 import "testing"
 
-// Generation is how a consumer that derives state from the config (the AI
-// metrics model-label set) learns that Mutate ran. The contract is: it moves
-// on every Mutate, and a reader that sees the new value then sees the write.
+// Generation is the publication counter the package's tests read: it moves on
+// every Mutate, and a reader that sees the new value then sees the write.
+func Generation() uint64 { return generation.Load() }
+
+// TestGenerationMovesOnMutate holds that contract.
 func TestGenerationMovesOnMutate(t *testing.T) {
 	prev := Snapshot()
 	t.Cleanup(func() { Mutate(func(c *Config) { *c = prev }) })

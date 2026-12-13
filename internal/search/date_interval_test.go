@@ -50,20 +50,6 @@ var intervalCases = []struct {
 	{"2026-03-31T15:00:01Z..2026-03-31T16:00:00Z", false},
 }
 
-func TestDateEdges_BleveDateAdded(t *testing.T) {
-	idx := openTestIndex(t)
-	at := intervalInstant
-	if err := idx.IndexBook(BookDocument{BookID: "b1", Title: "Edge", DateAdded: &at}); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range intervalCases {
-		got := dateSearch(t, idx, "date_added:"+tc.term)
-		if has := len(got) == 1; has != tc.want {
-			t.Errorf("date_added:%s on a book added 2026-03-31T15:00Z: matched=%v, want %v", tc.term, has, tc.want)
-		}
-	}
-}
-
 func TestDateEdges_MatcherLastPlayed(t *testing.T) {
 	state := &database.UserBookState{LastActivityAt: intervalInstant}
 	for _, tc := range intervalCases {
@@ -73,24 +59,6 @@ func TestDateEdges_MatcherLastPlayed(t *testing.T) {
 		}
 		if got := MatchPerUserFilters(state, []PerUserFilter{{Node: n}}, dateTestNow); got != tc.want {
 			t.Errorf("last_played:%s on a book played 2026-03-31T15:00Z: matched=%v, want %v", tc.term, got, tc.want)
-		}
-	}
-}
-
-// "[a TO b]" is the bracketed spelling of a..b and reads the same way.
-func TestDateEdges_BracketRangeIncludesTheWholeUpperDay(t *testing.T) {
-	idx := openTestIndex(t)
-	at := intervalInstant
-	if err := idx.IndexBook(BookDocument{BookID: "b1", Title: "Edge", DateAdded: &at}); err != nil {
-		t.Fatal(err)
-	}
-	for q, want := range map[string]bool{
-		"date_added:[2026-03-01 TO 2026-03-31]": true,
-		"date_added:[2026-03-01 TO 2026-03-30]": false,
-	} {
-		got := dateSearch(t, idx, q)
-		if has := len(got) == 1; has != want {
-			t.Errorf("%s: matched=%v, want %v", q, has, want)
 		}
 	}
 }
@@ -150,33 +118,6 @@ func TestTranslate_PerUserDateValidFormsStillTranslate(t *testing.T) {
 		if _, _, terr := TranslateAt(ast, dateTestNow); terr != nil {
 			t.Errorf("TranslateAt(%q): %v", q, terr)
 		}
-	}
-}
-
-// NIT5: date_added:(a|b) is two date terms, found through the index, and a bad
-// alternative is an error rather than a silent miss.
-func TestBleveIndex_DateAlternation(t *testing.T) {
-	idx := seedDateIndex(t)
-	for _, tc := range []struct {
-		q    string
-		want []string
-	}{
-		{"date_added:(2026-10-15|2026-10-12)", []string{"b1", "b2"}},
-		{"date_added:(2026-10-15)", []string{"b1"}},
-		{"date_added:(-3d|-6d)", []string{"b1", "b2"}}, // relative terms are instants; the seed rows sit exactly on them
-		{"-date_added:(2026-10-15|2026-10-12)", []string{"b3", "b4", "b5"}},
-	} {
-		got := dateSearch(t, idx, tc.q)
-		if !sameStrings(got, tc.want) {
-			t.Errorf("%s = %v, want %v", tc.q, got, tc.want)
-		}
-	}
-	ast, err := ParseQuery("date_added:(2026-10-15|garbage)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, terr := TranslateAt(ast, dateTestNow); terr == nil {
-		t.Error("an unparseable alternative must be an error, not an empty match")
 	}
 }
 
