@@ -127,6 +127,15 @@ func (f *fakeAccess) Apply(_ context.Context, p coreconfig.Patch, a coreconfig.A
 			changed = changed || f.secrets[secrets.Name(k)] != plain
 			f.secrets[secrets.Name(k)] = plain
 		} else {
+			// A value no stored override holds is the key's default, as in
+			// core, where every registered key has one: remember it, so an
+			// Unset (an undo's, say) falls back to it rather than leaving the
+			// override's value in place.
+			if prev, had := f.vals[k]; had && !f.over[k] {
+				if _, ok := f.defs[k]; !ok {
+					f.defs[k] = prev
+				}
+			}
 			changed = changed || !bytes.Equal(f.vals[k], v)
 			f.vals[k] = v
 			f.over[k] = true

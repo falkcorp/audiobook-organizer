@@ -294,3 +294,28 @@ func TestUpdate_ASecretThatCannotBeReadCannotBeRestored(t *testing.T) {
 		t.Fatalf("an unrestorable secret must be reported: %v", err)
 	}
 }
+
+// TestUpdate_AFailedSecretPutRestoresAKeyThatWasAtItsDefault: log_level is at
+// its default (no stored override) and acoustid_api_key's put fails, so the
+// Update's undo unsets log_level and its default is effective again. Stage 4b
+// saw log_level keep the new value here; that was the fake's Unset (it had no
+// default to fall back to unless a test seeded one), not the Engine or core,
+// whose registered keys all have a default.
+func TestUpdate_AFailedSecretPutRestoresAKeyThatWasAtItsDefault(t *testing.T) {
+	f := newFake()
+	f.vals["core.log.level"] = json.RawMessage(`"warn"`)
+	f.putFail[secretName(t, "acoustid_api_key")] = true
+	e := New(f, nil)
+	if err := e.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Update(t.Context(), adminActor, set("log_level", `"error"`, "acoustid_api_key", `"bane"`)); err == nil {
+		t.Fatal("the Update succeeded with its secret put failing")
+	}
+	if got := string(f.vals["core.log.level"]); got != `"warn"` || f.over["core.log.level"] {
+		t.Fatalf("log_level after the failed Update = %s (stored override %v), want the default \"warn\" with no override", got, f.over["core.log.level"])
+	}
+	if got := e.Snapshot().LogLevel; got != "warn" {
+		t.Fatalf("projected log_level = %q, want warn", got)
+	}
+}
