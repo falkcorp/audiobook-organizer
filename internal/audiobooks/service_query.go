@@ -1415,8 +1415,8 @@ func (svc *AudiobookService) indexSearchFailed(ctx context.Context, query string
 	case disp == searchindex.Narrow:
 		return nil, 0, fmt.Errorf("search: %w", err)
 	case disp == searchindex.Fallback || errors.Is(err, searchindex.ErrNotExpressible):
-		slog.WarnContext(ctx, "search: the index cannot answer this search; falling back to substring SearchBooks",
-			"query", query, "err", err, "fallback", "store.SearchBooks")
+		perUserSearchLog.Warn("search: the index cannot answer this search; falling back to substring SearchBooks: query=%q err=%s fallback=store.SearchBooks",
+			logger.SanitizeLogValue(query), logger.SanitizeLogValue(err.Error()))
 		if restrictIDs != nil {
 			return svc.substringSearchWithin(query, restrictIDs)
 		}

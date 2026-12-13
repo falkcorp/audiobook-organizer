@@ -8,8 +8,8 @@ package logger
 // one-way: the test no longer fails when a count improves, so lowering a
 // ceiling by hand in the PR that lowers the count is the rule.
 const (
-	slogRatchetFileCeiling = 261
-	slogRatchetCallCeiling = 1424
+	slogRatchetFileCeiling = 254
+	slogRatchetCallCeiling = 1405
 )
 
 // slogRatchet is every non-test file under internal/ and cmd/ that called
@@ -30,13 +30,6 @@ var slogRatchet = map[string]int{
 	"cmd/dedup_bench_status.go":                                  1,
 	"internal/activity/changelog.go":                             3,
 	"internal/activity/register.go":                              2,
-	"internal/ai/dedup_review.go":                                2,
-	"internal/ai/embedding_client.go":                            4,
-	"internal/ai/openai_parser.go":                               2,
-	"internal/ai/register.go":                                    5,
-	"internal/ai/retry.go":                                       3,
-	"internal/aidispatch/dispatch.go":                            1,
-	"internal/aidispatch/inflight.go":                            2,
 	"internal/aiscan/pipeline.go":                                15,
 	"internal/audiobooks/helpers.go":                             1,
 	"internal/audiobooks/service.go":                             1,

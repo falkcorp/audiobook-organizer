@@ -6,7 +6,6 @@ package transcribe
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"sync"
 )
 
@@ -83,8 +82,8 @@ func (s *Slots) totalPool(total TotalCap) *slotPool {
 	} else if pool.limit != total.Limit {
 		// Same reasoning as the per-endpoint pool: replacing it installs an
 		// empty channel and silently removes the cap. Takes effect at restart.
-		slog.Warn("transcribe: pool-wide in-flight cap changed; keeping the established cap until restart",
-			"group", total.Group, "established", pool.limit, "requested", total.Limit)
+		dispatchLog.Warn("transcribe: pool-wide in-flight cap changed; keeping the established cap until restart: group=%s established=%d requested=%d",
+			total.Group, pool.limit, total.Limit)
 	}
 	return pool
 }
@@ -104,8 +103,8 @@ func (s *Slots) endpointPool(id string, limit int) *slotPool {
 		// an in-flight dispatch -- every acquire re-creates the pool and admits
 		// immediately. The cap silently disappears while every signal still
 		// says it is working. A changed concurrency takes effect at restart.
-		slog.Warn("transcribe: conflicting in-flight limits for one endpoint; keeping the established one",
-			"endpoint", id, "established", pool.limit, "requested", limit)
+		dispatchLog.Warn("transcribe: conflicting in-flight limits for one endpoint; keeping the established one: endpoint=%s established=%d requested=%d",
+			id, pool.limit, limit)
 	}
 	return pool
 }

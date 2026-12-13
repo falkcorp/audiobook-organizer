@@ -7,13 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 	"github.com/falkcorp/mediacore/integrations"
@@ -160,10 +160,13 @@ func (s *Server) testAIConnection() func(ctx context.Context) error {
 		if n == 0 {
 			return fmt.Errorf("%w: no ai endpoint is configured", errNoAIEndpointHealthy)
 		}
-		slog.Warn("ai connection test: no endpoint healthy", "endpoints", n)
+		aiServicesLog.Warn("ai connection test: no endpoint healthy: endpoints=%d", n)
 		return errors.Join(append([]error{errNoAIEndpointHealthy}, errs...)...)
 	}
 }
+
+// aiServicesLog is the server AI wiring's log (internal/logger).
+var aiServicesLog = logger.New("server.ai")
 
 // AIBatchSinks are where books' batch apply tasks deliver finished AI batches
 // (aicall.BatchDeps' sinks), over the services NewServer built. A sink whose
