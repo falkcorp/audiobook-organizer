@@ -1456,6 +1456,56 @@ var registeredGoneUnderIdentity = goneUnderIdentity(
 // route lets through is the same.
 const updateApplyStateWhy = "hermetic updater: R0's 500 for this one cell was the updater's state against the live GitHub (record_r0_reach.py:209-210); the stubbed release gives the 400 every other principal got; no principal gains a 2xx"
 
+// aiScansOnTheRouterWhy is why the AI scan routes answer differently from R0.
+const aiScansOnTheRouterWhy = "F7-09 stage 4a: the AI scan pipeline runs on books' AI layer over core's router, built whenever books has the layer, and the recorded config gives the router endpoints that serve author review and discovery (ScanReadiness admits); R0's HEAD built no pipeline (its 500 'AI scan pipeline not configured'). The first admin start is accepted (202) and every later start finds that scan running (409); a cancel of the probe's unknown id is a 400. No principal is admitted where R0 refused"
+
+// registeredAIScansOnTheRouter: auth-on, the two AI scan routes for every
+// principal R0 admitted there (the first start in the oracle's order is
+// session:admin's), and their core-key twins.
+var registeredAIScansOnTheRouter = diffTable{
+	name:     "ai/scans: R0's 'pipeline not configured' 500 is the router-backed pipeline's answer (a change of class, letter A on both sides)",
+	want:     22,
+	wantTwin: 14,
+	rows: []diffRow{
+		{
+			routes: []string{"POST /api/v1/ai/scans"}, who: []string{"session:admin"},
+			r0: 'A', flip: 'A', status: http.StatusAccepted, r0Class: "5xx", why: aiScansOnTheRouterWhy,
+		},
+		{
+			routes: []string{"POST /api/v1/ai/scans"},
+			who: []string{"session:custom-all", "session:custom-subset", "session:editor",
+				"key:admin:empty", "key:admin:every", "key:custom-all:empty", "key:custom-all:every",
+				"key:custom-subset:empty", "key:editor:empty", "key:editor:every"},
+			r0: 'A', flip: 'A', status: http.StatusConflict, r0Class: "5xx", why: aiScansOnTheRouterWhy,
+		},
+		{
+			routes: []string{"POST /api/v1/ai/scans/:id/cancel"},
+			who: []string{"session:admin", "session:custom-all", "session:custom-subset", "session:editor",
+				"key:admin:empty", "key:admin:every", "key:custom-all:empty", "key:custom-all:every",
+				"key:custom-subset:empty", "key:editor:empty", "key:editor:every"},
+			r0: 'A', flip: 'A', status: http.StatusBadRequest, r0Class: "5xx", why: aiScansOnTheRouterWhy,
+		},
+	},
+}
+
+// registeredAIScansOnTheRouterAuthOff: the same change for the auth-disabled
+// principal, the only one of that boot (its start is the first, so 202).
+var registeredAIScansOnTheRouterAuthOff = diffTable{
+	name:     "ai/scans: the auth-disabled principal's answers on the router-backed pipeline (a change of class, letter A on both sides)",
+	want:     2,
+	wantTwin: 0,
+	rows: []diffRow{
+		{
+			routes: []string{"POST /api/v1/ai/scans"}, who: []string{Authoff},
+			r0: 'A', flip: 'A', status: http.StatusAccepted, r0Class: "5xx", why: aiScansOnTheRouterWhy,
+		},
+		{
+			routes: []string{"POST /api/v1/ai/scans/:id/cancel"}, who: []string{Authoff},
+			r0: 'A', flip: 'A', status: http.StatusBadRequest, r0Class: "5xx", why: aiScansOnTheRouterWhy,
+		},
+	},
+}
+
 // registeredUpdateApplyState: auth-on, one cell, no twin.
 var registeredUpdateApplyState = diffTable{
 	name:     "update/apply: R0's one 5xx cell is the 400 of its siblings (a change of class, letter A on both sides)",
@@ -1903,7 +1953,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
 		}
 		t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
-		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredMetricsScope, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden}
+		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredMetricsScope, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredOwnerRouteOnly, registeredApproveVerifiedMethod, registeredApproveRunHidden, registeredAIScansOnTheRouter}
 		h.checkDiffs(t, diffs, tables)
 		h.checkR2OnlyLetters(t, r0, false)
 		hc, hcStage13 := h.checkHandlerCells(t, pass, false)
@@ -1926,7 +1976,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Fatalf("no verdict: %v; canary drift: %v", pass.noVerdict, pass.canaryDrift)
 		}
 		diffs, compared := compareToR0(r0, pass)
-		h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff})
+		h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff, registeredAIScansOnTheRouterAuthOff})
 		if compared != registeredAuthOffCells {
 			t.Errorf("auth-off compared %d cells, pinned %d", compared, registeredAuthOffCells)
 		}
