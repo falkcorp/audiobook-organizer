@@ -372,7 +372,7 @@ func aboUnreachedLabels() map[string]string {
 //     secret back through Deps.Config (the value for the three that are not
 //     config keys, Meta.Set for core.http.basic_gate.password, which is one).
 //
-// The generic matrix (TestBootCrashMatrix_ABOFlip_Part1-3) runs the flip without M8:
+// The generic matrix (TestBootCrashMatrix_ABOFlip_Part1-6) runs the flip without M8:
 // the kit's I2 holds a KindRewrite swap to the restore swap's rule that
 // previous/ keeps the original store, and M8 deletes it by design (phase 4,
 // 05-storage 5S.3.13), so the kit reports every fault-free M8 boot as a
@@ -913,29 +913,37 @@ func aboFlipFinalViolations(fsys vfs.FS, f crashmatrix.Fixture, st, base *aboFli
 	return out
 }
 
-// TestBootCrashMatrix_ABOFlip_Part1, _Part2 and _Part3 are the generic matrix
-// over books' flip boot: M2, both halves of M7, M8, the keyring and
-// c/secrets/meta, each broken by a kill and by an error return, the boots
-// after it checked against the kit's invariants. The probe runs in every boot
-// that reaches Register, so every recovery boot also reads the four secrets
-// back and finds no legacy row.
+// TestBootCrashMatrix_ABOFlip_Part1 to _Part6 are the generic matrix over
+// books' flip boot: M2, both halves of M7, M8, the keyring and c/secrets/meta,
+// each broken by a kill and by an error return, the boots after it checked
+// against the kit's invariants. The probe runs in every boot that reaches
+// Register, so every recovery boot also reads the four secrets back and finds
+// no legacy row.
 //
-// The matrix runs as three top-level tests, each the census plus a third of
-// its first-level jobs (crashmatrix Scenario.Part), because whole it was one
-// indivisible test of about 900 s under -race on a GitHub runner: the fixture
-// slicer deals tests out by name, so no split of the package could put it
-// under the 600 s a slice is sized for, against the 1,500 s per-process
-// timeout. The three names hash to three different slices of the package's
-// four (scripts/ci/fixture_test_packages.py part_of), none of them the
-// Tasklint/basic-gate slice; re-check that if the package's part count changes.
+// The matrix runs as six top-level tests, each the census plus a sixth of its
+// first-level jobs (crashmatrix Scenario.Part), because whole it is one
+// indivisible test of well over 1,500 s under -race: the fixture slicer deals
+// tests out by name, so only cutting the test lets it fit the 600 s a slice is
+// sized for, against the 1,500 s per-process timeout. As three parts, one
+// part alone took ~770 s locally once F7-09 added its writers, and two of the
+// three hashed into the same slice. The slicer now sends a name ending in
+// _Part<N> to slice (N-1) % slices (scripts/ci/fixture_test_packages.py
+// part_of), so the six parts land in six different slices while the package
+// runs as six or more.
 func TestBootCrashMatrix_ABOFlip_Part1(t *testing.T) { aboFlipMatrixPart(t, 0) }
 
 func TestBootCrashMatrix_ABOFlip_Part2(t *testing.T) { aboFlipMatrixPart(t, 1) }
 
 func TestBootCrashMatrix_ABOFlip_Part3(t *testing.T) { aboFlipMatrixPart(t, 2) }
 
+func TestBootCrashMatrix_ABOFlip_Part4(t *testing.T) { aboFlipMatrixPart(t, 3) }
+
+func TestBootCrashMatrix_ABOFlip_Part5(t *testing.T) { aboFlipMatrixPart(t, 4) }
+
+func TestBootCrashMatrix_ABOFlip_Part6(t *testing.T) { aboFlipMatrixPart(t, 5) }
+
 // aboFlipMatrixParts is how many tests the generic flip matrix runs as.
-const aboFlipMatrixParts = 3
+const aboFlipMatrixParts = 6
 
 func aboFlipMatrixPart(t *testing.T, part int) {
 	if testing.Short() {
