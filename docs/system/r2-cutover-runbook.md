@@ -1,10 +1,6 @@
 <!-- file: docs/system/r2-cutover-runbook.md -->
 <!-- guid: f41a3172-cd47-4776-9adf-e478758564c7 -->
 
-> **DRAFT (R2-01b, second cut, 2026-11-22).** It records what the F3-07 deploy of 2026-11-22 taught us. The closing PR
-> (R2-01c, after F8-04b) fills the `<...>` placeholders that still need a measured number or a release tag. Do not
-> run this on a production host until that PR has merged and this banner is gone.
-
 # R2 Cutover Runbook
 
 This is the owner's procedure for taking an install to R2, the one-way cutover to the core platform, and for
@@ -35,6 +31,22 @@ Placeholders, used everywhere below:
 Every step below has three parts: **Do** (the commands), **Check** (what you should see) and **Undo** (how to go
 back from that step alone).
 
+## Owner rules since 2026-12-12 (they replace the RC steps on Path A)
+
+The production host is on Path A, and three owner decisions changed how its final day runs:
+
+1. **No RC tags.** Releases are full releases only. Production runs `main`'s tip, built by the deploy pipeline in
+   `falkcorp/infra-docs` (`deploy/audiobook-organizer/`), not a downloaded prerelease. On Path A, wherever this
+   page says `<RC tag>`, read **the deployed commit**: the `main` commit the pipeline built.
+2. **The rehearsal gate replaces P1, P2 and P7's "on that RC".** The pipeline refuses a build that raises a store
+   level unless its tree is listed in `deploy/audiobook-organizer/rehearsed-trees.txt`, which only lists trees that
+   passed a prod-copy rehearsal. The final R2 deploy is the F7-09 + F8-04b pair (#5324): tree
+   `304acc547a164e9b02fe4d251c562138df1d017b`, rehearsal 1 PASS on 2026-12-13 (run `20261213T172630Z`).
+3. **Deploys are automatic once the updater work lands.** Until then an agent requests each deploy, after the
+   owner's go, with `deploy/audiobook-organizer/request-deploy.sh` in `infra-docs`.
+
+Path B (an install still on the pre-freeze release) keeps the RC wording: it has no pipeline and no gate.
+
 ## What the F3-07 deploy already did (2026-11-22)
 
 The production host has been migrated flip by flip. The F3-07 deploy on 2026-11-22 (settings into core, started
@@ -59,33 +71,41 @@ What it taught us about boot time:
   **without** the stopgap, which is safe once both fixes are in the binary.
 - `DEPLOY_READY_TIMEOUT` was 4200 seconds (70 minutes) for that deploy, set in `Makefile.local`. That number is
   for the F3-07 boot only. A first boot from the pre-freeze release (Path B) runs every migration at once and takes
-  longer; R2-01c fills in the measured number.
+  longer, and it has not been measured on production-shaped data ([gap 3](#known-gaps)).
 
 ## Before you start: preconditions
 
-Do not start until each line holds. P1, P2 and P7 are checked by the agents and written into the R2-01c PR; you
-only read them there.
+Do not start until each line holds. P1, P2 and P7 are checked by the agents; on Path A their state is in the table
+after this one.
 
 | # | Precondition | Where you see it |
 |---|---|---|
-| P1 | The `<RC tag>` you will deploy contains #4989 and #4991 (start-timeout fixes) and every R2 PR, R2-01c included. | the R2-01c PR description |
-| P2 | The start-deadline rehearsal check passed on that RC: the rehearsal boots it under systemd's start-timeout rule and `start_deadline_held` must be PASS. | the R2-01c PR description |
+| P1 | The `<RC tag>` you will deploy contains #4989 and #4991 (start-timeout fixes) and every R2 PR, R2-01 included. | Path A: the table below; Path B: the agents, before the deploy |
+| P2 | The start-deadline rehearsal check passed on that RC: the rehearsal boots it under systemd's start-timeout rule and `start_deadline_held` must be PASS. | Path A: the table below; Path B: the agents, before the deploy |
 | P3 | The stopgap is gone: the unit has a finite start timeout again. | `ssh <server> systemctl show -p TimeoutStartUSec audiobook-organizer.service` prints `TimeoutStartUSec=5min`, not `infinity`. If it still says `infinity`, the last deploy predates the fixes: tell the agents before going on. |
 | P4 | Enough free space for R2's first boot (it may take a checkpoint and rewrite ranges). | `ssh <server> df -B1 --output=avail <db parent dir>` must be larger than `ssh <server> du -sb <db dir>`. If not, free space first, or the boot halts before it writes anything. |
 | P5 | The rollback helpers answer. | `make rollback-check` prints the generations list (no `sudo` password prompt, no refusal). |
 | P6 | The rollback helpers are reinstalled with the export and cutover-blockers helpers (and their sudoers lines), an `export_dir`, and the `ABO_CORE_PATHS_STATE_DIR` offline environment, and the Step 0 owner scripts are in `~/aorg-owner/`. **Do it before the prod-copy rehearsal**, not only before Step 7, and in any case before the deploy: a first boot that refuses with exit 78 has no Step 0 list/apply path without it, and `make rollback-restore` fails on the flipped host. You run one script: [P6 below](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal). | The script ends with `done: the Step 0 helpers are in place`, after P6's `done: P6 is in place` and an `ok:` line for each of its checks. `ssh <server> cat /etc/audiobook-organizer/rollback.conf` shows the same: an `export_dir =` line and `ABO_CORE_PATHS_STATE_DIR=` in the `offline_env =` line, and no `ABK_STATE_DIR`. |
-| P7 | The prod-copy rehearsal's first-stop check passed on that RC: after the cutover and [Step 4's compaction](#step-4-deploy-the-rc), the first stop finished inside the shutdown budget with a clean exit, and the time was measured. | the R2-01c PR description |
+| P7 | The prod-copy rehearsal's first-stop check passed on that RC: after the cutover and [Step 4's compaction](#step-4-deploy-the-rc), the first stop finished inside the shutdown budget with a clean exit, and the time was measured. | Path A: the table below; Path B: the agents, before the deploy |
 
 **Status on the production host, read 2026-12-05 (read-only, nothing changed).** The F4-08 deploy on 2026-12-02
 already did P6, and the host is still on Path A:
 
 | # | State on 2026-12-05 | Evidence |
 |---|---|---|
-| P1, P2, P7 | open: they name the R2 RC, which does not exist yet (F5-18, F6-03 + F8-04a and F7-09 + F8-04b are not merged) | the R2-01c PR, later |
+| P1, P2, P7 | superseded on Path A by the rehearsal gate ([owner rules](#owner-rules-since-2026-12-12-they-replace-the-rc-steps-on-path-a)); status on 2026-12-13 below | rehearsal 1 of the F7-09 + F8-04b pair |
 | P3 | holds | `TimeoutStartUSec=5min`; drop-ins are `host.conf`, `local.conf`, `pprof.conf` only (no stopgap) |
 | P4 | not proved | the books filesystem has 3.0 TB free (94% used); the store's own size needs the service user's read, which the owner's account does not have without a password. Run `sudo du -sb <db dir>` once before Step 4 |
 | P5 | holds as far as sudoers shows | `sudo -n -l` grants `inflight-probe`, `restore-offline`, `install-staged`, `unit-type`, `checkpoint-record` without a password |
 | P6 | **done 2026-12-02 09:41** | `~/aorg-owner/p6-before/complete` exists; `rollback.conf` has `export_dir = /home/<owner>/aorg-owner/export` and `offline_env = HOME=… ABO_CORE_PATHS_STATE_DIR=…`; sudoers grants `export-keyring`, `export-install-secrets`, `cutover-blockers-list`, `cutover-blockers-apply`. The staged scripts in `~/aorg-owner/` are pinned at `6185c78fa`; rerun P6 with the R2 RC's commit only if its helper bundle differs |
+
+**P1, P2 and P7 on 2026-12-13 (Path A, the final deploy is #5324).**
+
+| # | State | Evidence |
+|---|---|---|
+| P1 | holds once #5324 merges: F3-07, F4-08, F5-18, F6-03 and F8-04a are on `main` and deployed, and #5324 carries F7-09 and F8-04b | `main`'s history; `rehearsed-trees.txt` lists #5324's tree |
+| P2 | holds: the candidate reached READY in 37.5 s on the prod copy under load (40.0 s for the second boot), inside the unit's 5 min start timeout | rehearsal 1 results note |
+| P7 | partly: the rehearsal's second boot after a clean stop passed, but the first stop's time was not recorded separately. [Step 4's compaction](#step-4-deploy-the-rc) still runs before the first stop | rehearsal 1 results note |
 
 R1-27's owner action (`host.conf` and the root-owned rollback helpers) is also done: `host.conf` has been in place
 since 2026-11-21 and no `Environment=` line is left in it. The owner's Mac has no `deploy/host.conf` copy, so
@@ -212,7 +232,7 @@ Earlier flip deploys spent most steps already. On the final day you **record** t
 | Step 1, off-host archive | none | **Do it.** |
 | Step 2, dry run | each flip's rehearsal | **Do it.** It passes on Path A when it reports 0 pending steps and 0 quarantined rows (ruling O-1). |
 | Step 3, env names | the F3-07 deploy, 2026-11-22 ([above](#what-the-f3-07-deploy-already-did-2026-11-22)) | **Check only**: later flips may retire more names. |
-| Step 4, deploy the RC | none | **Do it.** |
+| Step 4, deploy | none | **Do it**, through the pipeline ([Path A's Step 4](#path-a-deploy-through-the-pipeline)). |
 | Step 5, webhook receivers | the F7-09 deploy | Record. |
 | Step 6, rules and dashboards | the F7-09 and F8-04a deploys | Record; reload only if R2 changed them since. |
 | Step 7, keyring export | **not recorded as done** | **Do it** after the R2 boot. |
@@ -332,8 +352,8 @@ its request, and why part 1 comes first.
 ### Step 1: archive, off host
 
 **Do.** In the web app, signed in as the owner, open **Settings → Library** and press **Create Backup**. Wait for
-the new file to appear in the list, then copy it off the host. R2-01c pins the exact download button and command
-once F8-04a's backups page is live; until then this is [gap 1](#known-gaps).
+the new file to appear in the list, then press that row's **Download** button (it fetches
+`/api/core/v1/backups/<id>/download` as the signed-in owner) and keep the file off the host.
 
 The archive alone cannot be restored without the install's key and config. Keep them with it:
 `.encryption_key` and `<db parent>/config.yaml`. They are readable only by the service user, so copy them with the
@@ -399,6 +419,26 @@ come only from `deploy/local.conf` and `host.conf`; `host.conf` holds no `Enviro
 
 ### Step 4: deploy the RC
 
+#### Path A: deploy through the pipeline
+
+**Do.** After the owner's go, an agent merges the gate entry for the tree (an `infra-docs` PR adding the line to
+`rehearsed-trees.txt`) and requests the deploy of `main`'s tip:
+
+```bash
+deploy/audiobook-organizer/request-deploy.sh
+```
+
+The pipeline builds `main`'s tip, refuses it unless the tree is listed (books goes from level 3 to 4 here), deploys
+with `DEPLOY_READY_TIMEOUT=4200`, and rolls back by itself if the deploy fails. Write down the deployed commit:
+Keep cuts the release from it.
+
+**Check:** the pipeline's commit status in `infra-docs` is success, `curl -s <abo-url>/health` reports `ready`
+true, and `ssh <server> systemctl show -p NRestarts audiobook-organizer.service` prints `NRestarts=0`. The first
+boot writes `<library root>/.mediacore/root.json`; that file is expected. Then do the sign-in check and the
+compaction below, exactly as Path B does.
+
+#### Path B: deploy the RC
+
 **Do.** Deploy the newest `v<X.Y.Z>-rc.<N>` prerelease that satisfies precondition P1. Write the tag down: Keep
 cuts the release from it. Never deploy a local build or an untagged commit.
 
@@ -409,7 +449,7 @@ make deploy-release RELEASE=<RC tag> DEPLOY_READY_TIMEOUT=4200
 `deploy-release` runs `deploy-env-check` first, has the current binary download the tag on `<server>`, checks the
 downloaded file's own version, uploads `deploy/local.conf`, and installs the unit and binary through the helpers.
 The binary it replaces is kept as `.prev`, with the unit and `local.conf` it ran under. 4200 seconds is the F3-07
-figure; R2-01c replaces it with the measured R2 number (Path B needs more).
+figure; Path B's whole-cutover boot is unmeasured ([gap 3](#known-gaps)), so keep it.
 
 While it waits, you can watch the boot: `ssh <server> journalctl -u audiobook-organizer -f`.
 
@@ -457,7 +497,7 @@ against the 25 seconds the app allows for shutting down, and one stop ended with
 deadline exceeded`. After one full compaction, stops took 2.3 to 2.9 seconds.
 
 In the web app, signed in as the owner, open the task list and start **Compact the main store**
-(`core.storage.compact`). R2-01c pins the exact button. Wait until that run shows as finished. Until then, do not
+(`core.storage.compact`; the title is the task's own, `core/internal/storagetasks/kinds.go`). Wait until that run shows as finished. Until then, do not
 stop, restart or redeploy the service.
 
 **Check:** the compaction run finished without an error.
@@ -532,7 +572,18 @@ never ran.
 
 ### Keep
 
-**Do.** Cut the R2 production release from the RC tag you deployed, never from `main`:
+**Path A.** Cut the R2 production release from the deployed commit. If `main`'s tip is still that commit
+(`git ls-remote https://github.com/falkcorp/audiobook-organizer refs/heads/main` prints it), dispatch on `main`:
+
+```bash
+gh workflow run release-prod.yml --repo falkcorp/audiobook-organizer --ref main -f release-type=auto
+```
+
+If `main` has moved on, do not dispatch on `main`: the release would include commits the smoke run never saw. Tell
+the agents; they push a branch at the deployed commit and dispatch from it with `-f skip-changelog-collect=true`,
+as Path B does from its tag. Then follow steps 1 to 4 below.
+
+**Path B.** Cut the R2 production release from the RC tag you deployed, never from `main`:
 
 ```bash
 gh workflow run release-prod.yml --ref <RC tag> -f skip-changelog-collect=true
@@ -622,14 +673,16 @@ the file with the rollback helper's own rules and shows the diff, then `APPLY=1`
 
 Still open:
 
-1. **The off-host copy of the archive.** Before F8-04a the web app creates archives but has no download. R2-01c
-   pins the download path once the core backups page is live.
+1. **Closed: the off-host copy of the archive.** F8-04a is live: the core backups page downloads an archive
+   (`GET /api/core/v1/backups/{id}/download`, owner only, audited as `core.backup.download`).
 2. **Closed: the pre-freeze binary has `storage cutover-blockers`.** `v0.232.0` contains `6ccfe93e6` and registers
    `cutoverBlockersCommand` at `core/app/offline.go:52`. The helpers run the command of the binary installed at the
    host's `bin`, so a host still on a binary older than `v0.232.0` would print the command's refusal and deliver
    nothing: stop and tell the agents. The production host is on Path A and does not need it.
-3. **The measured R2 boot time.** R2-01c replaces the 4200 seconds in Step 4 with the measured number, and adds the
-   Docker `start_period`.
+3. **The measured R2 boot time.** Path A: READY in 37.5 s on the prod copy under load (rehearsal 1, 2026-12-13),
+   so the pipeline's `DEPLOY_READY_TIMEOUT=4200` leaves ample margin and stays. Path B, the whole cutover in one
+   boot, has no measurement on production-shaped data; keep 4200 there. The Docker `start_period` is not set for
+   R2: the production host runs systemd.
 4. **The state-directory variable is static in `rollback.conf`.** `ABO_CORE_PATHS_STATE_DIR` alone works with a
    pre-flip binary only because the production host's `state_dir` is the compiled default,
    `/var/lib/audiobook-organizer`. On a host with a different `state_dir`, a rollback to a pre-flip binary refuses
@@ -655,7 +708,7 @@ OWNER-05 recorded <date>
 path: A | B; preconditions P1-P7: held
 step 0: no merge in progress (if one was, you stopped and told the agents), blocking rows <n> fixed/deleted (Path A: from the F4-08 deploy)
 dry run: done (<n> pending, <n> quarantined, <n> blocking); env check: clean
-deployed RC <RC tag>, version string matched: yes; NRestarts=0: yes; signed in before the compaction: yes; compacted before the first stop: yes
+deployed <RC tag | main commit (Path A)>, version string matched: yes; NRestarts=0: yes; signed in before the compaction: yes; compacted before the first stop: yes
 webhooks switched <n>; keyring exported: yes; invites re-sent <n>; smoke run: done | skipped
-decision: kept (R2 release <tag>, cut from <RC tag>; RELEASE_FREEZE cleared on <date>) | rolled back (<reason>)
+decision: kept (R2 release <tag>, cut from <RC tag | deployed commit>; RELEASE_FREEZE cleared on <date>) | rolled back (<reason>)
 ```
