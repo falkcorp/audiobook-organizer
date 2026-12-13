@@ -130,6 +130,13 @@ func (k *Kernel) registerCoreKinds(ctx context.Context) error {
 		// core.backup.{create,verify,prune,stage-restore} over the service
 		// buildBackup built (the backup switch); none without it.
 		defs = append(defs, backupTaskDefinitions(k.backup)...)
+		// core.updater.{check,apply,rollback} over the updater this builds
+		// (updater.go); none unless the app ships one (updaterDeclared).
+		upd, err := k.updaterTaskDefinitions()
+		if err != nil {
+			return err
+		}
+		defs = append(defs, upd...)
 	}
 
 	r := module.NewRegistrar(module.RegistrarConfig{Context: ctx, Deps: module.Deps{Module: coreModuleID}})

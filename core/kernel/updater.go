@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/events"
@@ -22,22 +23,35 @@ import (
 	"github.com/falkcorp/mediacore/updater"
 )
 
-// The kernel's updater adapter (F8-04b slice 8b-3; 05-updater §5U.3, §5U.10,
-// §5U.12; seams.d/F8-02.md, "Left for F8-04"). It is dark: it holds
-// constructors only. Nothing here is called from boot.go or kernel.go, and
-// nothing is registered: no topic in coreTopics, no owner in storageOwners, no
-// component in the health registry, no route, no task. The F8-04b flip turns
-// each constructor into one call site:
+// The kernel's updater (F8-04b: slice 8b-3's constructors, wired). An app that
+// declared the identity boot (Config.IdentityBoot), turned the tasks switch on
+// (Config.TasksBoot) and ships an updater (Config.Updater, app.Options.Updater)
+// gets, and no other app gets:
 //
-//   - coreTopics: append updaterTopicSpecs()...
-//   - storageOwners: append updaterOwnerSpec()
-//   - registerCoreComponents: coreComponentSources.Updater = updaterHealthSource(u)
-//   - the served App's updater: newKernelUpdater(updaterOptions(in), svc, ...)
-//   - the router's core group: mountUpdater(r.CoreGroup(), u, newUpdaterStarter(client), log)
+//   - the owner: storageOwners appends updaterOwnerSpec() (swap.go), a
+//     one-time claim-ledger write at P4b. It is claimed whenever the identity
+//     boot is declared and an updater is shipped (updaterOwned), on serve and
+//     on every offline open alike, so the two read the same owner list;
+//   - the updater: registerCoreKinds builds it at P6 (buildUpdater) over the
+//     store, the bus, the live core.updater section, the supervisor's restart
+//     and the integrations switch's notify service, and registers the three
+//     core.updater.* kinds;
+//   - the component: core.updater on the health registry, from
+//     registerKernelComponents (updaterHealthSource);
+//   - the routes: /api/core/v1/updater* on the core group at P7, once the
+//     executor exists, next to the task and backup routes (mountUpdaterRoutes).
+//
+// core.update.found.v1 is in coreTopics on every boot that declares core's
+// topics: a catalog entry, with no publisher unless the updater is wired.
+//
+// Unattended apply stays check-only: core.updater.mode has only off and check
+// (05-updater §5U.3, §5U.8, "Unattended apply | never"; A-6), the scheduled
+// check never applies, and apply and rollback start only from their owner
+// routes (tasks.Permissions.OwnerRouteOnly). F8-04b does not lift R0-06's rule.
 //
 // The app, not this file, names ABO: AppID, BinaryName, the release Source and
 // the asset namer all arrive as parameters (ABO's come from
-// internal/books/options.go through app.Options.Updater), so core holds no
+// internal/books.CoreOptions through app.Options.Updater), so core holds no
 // second literal of them.
 
 // updaterOwnerID is core/updater's owner in the storage claim ledger: the
@@ -65,23 +79,34 @@ func updaterOptions(in updaterInputs) updater.Options {
 	}
 }
 
+// updaterHTTPClient is the updater's own outbound policy (05-updater §5U.13
+// item 7, owner ruling 2026-12-13): core's guarded egress (the private-address
+// guard on every dial, the scheme and redirect checks), 30 s for response
+// headers, and no whole-request timeout, because a release binary takes
+// longer than any fixed deadline over a slow link; the updater bounds a
+// download itself (DownloadIdleTimeout, DownloadMaxDuration, the size cap,
+// #5307). It is not an integrations Registry client: no integrations.Ref
+// names the updater, and the Registry's integrations switch, holds and
+// default 32 MiB / 30 s limits must not stand between the server and its own
+// update.
+func updaterHTTPClient() *http.Client { return providerhttp.NewClient(0) }
+
 // updaterServices are the kernel services the updater takes (updater.Deps).
-// HTTP and Notify are the two hooks F7-09 fills in, and both may be nil:
+// HTTP and Notify may be nil:
 //
-//   - HTTP nil: the release source uses its own https-only client with a 30 s
-//     header timeout (core/updater/github), which is HEAD's behaviour. Nothing
-//     sets it from a providerhttp registry until 05-updater §5U.13 item 7 names
-//     the integrations.Ref.
+//   - HTTP: the updater's own download client (updaterHTTPClient), which the
+//     kernel always sets. nil (a test) leaves the release source on its own
+//     https-only client.
 //   - Notify nil: no core.update.found.v1 notification is staged
-//     (core/updater/tasks.go), which is HEAD's behaviour: HEAD's updater sends
-//     none. The topic itself is still published on the bus.
+//     (core/updater/tasks.go). The kernel sets it to the integrations switch's
+//     notify service when that switch built one (F7-09).
 //
 // Restarter, Events, Store and ReaderCheck are required: an apply without a
 // restarter or a reader check would have nothing to refuse with, and the check
 // task reads and writes the c/updater/ store. Health is unused by the updater
 // (the kernel registers it as a probe, updaterHealthSource); Log may be nil.
 type updaterServices struct {
-	HTTP        *providerhttp.Client
+	HTTP        *http.Client
 	Notify      *notify.Service
 	Restarter   updater.Restarter
 	Health      *health.Registry
@@ -123,17 +148,15 @@ func newKernelUpdater(in updaterInputs, s updaterServices, with ...updater.Optio
 }
 
 // updaterTopicSpecs are the topics the updater adds to core's catalog
-// (core.update.found.v1). The flip appends them to coreTopics; until then the
-// catalog does not list them.
+// (core.update.found.v1), which coreTopics carries.
 func updaterTopicSpecs() []events.TopicSpec {
 	return []events.TopicSpec{updater.FoundTopicSpec()}
 }
 
 // updaterOwnerSpec is the storage claim of core/updater: the c/updater/
 // keyspace and nothing else (no claims, no migrations; the one row, "seen", is
-// written by the check task). Registering a new owner takes a one-time write in
-// the claim ledger at P4b, which belongs to the flip that appends this spec to
-// storageOwners.
+// written by the check task). Registering it takes a one-time write in the
+// claim ledger at P4b (storageOwners, updaterOwned).
 func updaterOwnerSpec() storage.OwnerSpec {
 	return storage.OwnerSpec{Owner: updaterOwnerID, Spec: storage.Spec{Keyspace: true}, Enabled: true}
 }
@@ -141,7 +164,7 @@ func updaterOwnerSpec() storage.OwnerSpec {
 // updaterHealthSource is coreComponentSources.Updater: the core.updater
 // component's probe over u (05-updater §5U.9). A nil u yields a nil source, so
 // registerCoreComponents leaves the component out: core.updater is registered
-// only when the app ships an updater.
+// only when the boot built the updater (updaterDeclared).
 func updaterHealthSource(u *updater.Updater) func(ctx context.Context) health.Result {
 	if u == nil {
 		return nil
@@ -208,4 +231,142 @@ func mountUpdater(g *httpapi.Group, u *updater.Updater, st updaterhttp.Starter, 
 	}
 	updaterhttp.Register(g, updaterhttp.Deps{Updater: u, Starter: st, Log: log})
 	return nil
+}
+
+// updaterOwned reports whether the store claims c/updater/: the app declared
+// the identity boot and ships an updater. Serve and every offline open of the
+// same app agree on it (both carry Config.Updater and the identity
+// declaration), so an offline open reads a flipped store's c/updater/ rows
+// instead of refusing them as foreign.
+func (k *Kernel) updaterOwned() bool {
+	return k.identityBootDeclared() && k.cfg.Updater != nil
+}
+
+// updaterDeclared reports whether this boot wires the updater: the owner, and
+// the tasks switch on (the three kinds run on core's executor, and the routes
+// start them through it). It is the one predicate behind the updater, its
+// kinds, its health component and its routes, so none of them exists without
+// the others.
+func (k *Kernel) updaterDeclared() bool {
+	return k.updaterOwned() && k.tasksFlipOn()
+}
+
+// updaterRestarter is updater.Restarter over the supervisor: the graceful
+// restart (exit 75) that takes the swapped binary. It refuses until the app is
+// ready, like backupRestart: Lifecycle.RequestRestart would log and drop the
+// request, and an apply that reported success for a restart that never
+// happened would leave the new binary unstarted.
+type updaterRestarter struct{ l *Lifecycle }
+
+func (r updaterRestarter) Restart(_ context.Context, reason string) error {
+	if r.l == nil || !r.l.ready.Load() {
+		return errUpdaterNotReady
+	}
+	r.l.RequestRestart(reason)
+	return nil
+}
+
+var errUpdaterNotReady = errors.New("kernel: the app is not ready to restart; restart it to run the swapped binary")
+
+// updaterSettingsOver is updater.WithSettings over the live core.updater
+// section: mode, channel and max_download, re-read on every operation. A mode
+// or channel the section holds that the updater does not know reads as off
+// and stable: the section's schema refuses them at write time, so this is a
+// guard, not a path.
+func updaterSettingsOver(get func() *updaterSettings, def updater.Mode) func() updater.Settings {
+	return func() updater.Settings {
+		out := updater.DefaultSettings(def)
+		s := get()
+		if s == nil {
+			return out
+		}
+		out.Mode, _ = updater.ParseMode(s.Mode)
+		if c := updater.Channel(s.Channel); c == updater.ChannelStable || c == updater.ChannelPrerelease {
+			out.Channel = c
+		}
+		out.MaxDownload = s.MaxDownload
+		return out
+	}
+}
+
+// buildUpdater is the updater of this boot: Config.Updater's source over the
+// kernel's services, with the integrations switch's notify service when it
+// built one, and its own download client (updaterHTTPClient). It needs what P4 and P5
+// built: the store with the c/updater/ keyspace, the bus, the config boot and
+// the health registry.
+func (k *Kernel) buildUpdater() (*updater.Updater, error) {
+	o := k.cfg.Updater
+	if o == nil {
+		return nil, errors.New("kernel: updater: no updater options")
+	}
+	if k.store == nil || k.store.db == nil || k.events == nil || k.events.bus == nil || k.cfgBoot == nil || k.healthReg == nil {
+		return nil, errors.New("kernel: updater: the wiring needs the store, the event bus, the config store and the health registry P4 and P5 built")
+	}
+	ks, ok := k.store.db.Keyspace(updaterOwnerID)
+	if !ok {
+		return nil, fmt.Errorf("kernel: updater: the store has no %s keyspace", updaterOwnerID)
+	}
+	h, ok := handleOf[updaterSettings](k.cfgBoot.handles)
+	if !ok {
+		return nil, errors.New("kernel: updater: the core.updater section is not registered")
+	}
+	var ms *updater.Metrics
+	if k.provider != nil {
+		sc, err := k.provider.Core("updater", updater.ScopeAttributes()...)
+		if err != nil {
+			return nil, fmt.Errorf("kernel: updater: metrics scope: %w", err)
+		}
+		if ms, err = updater.NewMetrics(sc); err != nil {
+			return nil, fmt.Errorf("kernel: updater: metrics: %w", err)
+		}
+	}
+	svc := updaterServices{
+		HTTP:      updaterHTTPClient(),
+		Restarter: updaterRestarter{l: k.lifecycle}, Health: k.healthReg, Events: k.events.bus, Store: ks,
+		ReaderCheck: updater.NewReaderCheck(updater.ReaderCheckOptions{StateDir: k.cfg.StateDir}),
+		Log:         k.coreLog("updater"),
+	}
+	if k.integ != nil {
+		svc.Notify = k.integ.notify
+	}
+	in := updaterInputs{AppID: o.AppID, BinaryName: o.BinaryName, Source: o.Source, AssetName: o.AssetName, DefaultMode: o.DefaultMode}
+	return newKernelUpdater(in, svc,
+		updater.WithVersion(k.cfg.Version),
+		updater.WithSettings(updaterSettingsOver(h.Get, o.DefaultMode)),
+		updater.WithStateDir(k.cfg.StateDir),
+		updater.WithDBPath(k.cfg.StoragePath),
+		updater.WithMetrics(ms),
+	)
+}
+
+// updaterTaskDefinitions builds the updater (k.updater) and returns its three
+// core.updater.* kinds, for registerCoreKinds under the tasks switch; none
+// unless updaterDeclared.
+func (k *Kernel) updaterTaskDefinitions() ([]tasks.Definition, error) {
+	if !k.updaterDeclared() {
+		return nil, nil
+	}
+	u, err := k.buildUpdater()
+	if err != nil {
+		return nil, err
+	}
+	k.updater = u
+	return []tasks.Definition{updater.CheckTask(u), updater.ApplyTask(u), updater.RollbackTask(u)}, nil
+}
+
+// mountUpdaterRoutes mounts /api/core/v1/updater* on g over the updater
+// buildUpdater built, starting through x (the executor); nothing when the
+// boot built none.
+func (k *Kernel) mountUpdaterRoutes(g *httpapi.Group, x exportStarter) error {
+	if k.updater == nil {
+		return nil
+	}
+	return mountUpdater(g, k.updater, newUpdaterStarter(x), k.coreLog("updaterhttp"))
+}
+
+// describeUpdaterRoutes is Describe's counterpart: the same four routes over
+// no collaborator (each would answer 503), so the OpenAPI document carries them
+// exactly when a boot serves them.
+func describeUpdaterRoutes(g *httpapi.Group) {
+	updaterhttp.Register(g, updaterhttp.Deps{})
 }

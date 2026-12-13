@@ -5,8 +5,6 @@
 // (05-updater 5U.10). Check, apply and rollback only enqueue a task and answer 202
 // {task_id}; follow the run on the event stream (coreEvents), never by polling here.
 //
-// UNWIRED: nothing in the running app imports this module until the F8-04b flip.
-//
 // Rules this file enforces, each with a test in client.test.ts:
 //  - The request itself (redirect: 'manual', the SSO-bounce and text/html handling, the
 //    deadline, problem+json decoding, Retry-After) is coreHttp's; a non-2xx answer becomes

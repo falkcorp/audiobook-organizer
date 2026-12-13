@@ -3181,10 +3181,9 @@ func (s *Server) setupRoutes() error {
 			// Version management routes are registered in wireHandlers
 			// (VersionsHandler).
 
-			// Update routes
-			protected.GET("/update/status", s.perm(auth.PermSettingsManage), s.getUpdateStatus)
-			protected.POST("/update/check", s.perm(auth.PermSettingsManage), s.checkForUpdate)
-			s.credRoute(protected, http.MethodPost, "/update/apply", s.perm(auth.PermSettingsManage), s.applyUpdate)
+			// The update routes moved to core (F8-04b): /api/core/v1/updater*.
+			// HEAD's gin update routes answer the legacy not-found
+			// (TestLegacyUpdateRoutes404).
 
 			// Blocked hashes management routes migrated to the handlers/system
 			// sub-package (wireHandlers).

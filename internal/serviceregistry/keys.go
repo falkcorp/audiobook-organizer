@@ -26,6 +26,5 @@ const (
 	KeyScan           = "scan"
 	KeyStore          = "store"
 	KeySystem         = "system"
-	KeyUpdater        = "updater"
 	KeyWork           = "work"
 )

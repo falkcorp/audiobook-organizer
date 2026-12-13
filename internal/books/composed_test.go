@@ -887,7 +887,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 	for _, name := range []string{"audiobook", "dedup", "activitywriter"} {
 		require.Contains(t, built, name)
 	}
-	for _, step := range []string{"service start opregistry", "service start updatescheduler", "service start activitywriter"} {
+	for _, step := range []string{"service start opregistry", "service start activitywriter"} {
 		require.Contains(t, atReady, step)
 	}
 

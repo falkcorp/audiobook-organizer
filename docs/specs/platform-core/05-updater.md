@@ -153,7 +153,7 @@ func (u *Updater) FetchRelease(ctx context.Context, version, dest string) error
 
 // Deps are core services, injected by the kernel.
 type Deps struct {
-	HTTP        *providerhttp.Client // instance-scoped outbound client (05-metadata)
+	HTTP        *http.Client // the updater's own outbound client (5U.13 item 7: kernel-built, guarded egress, no overall deadline)
 	Restarter   Restarter            // kernel: Lifecycle.RequestRestart (06 §6.5.2), graceful shutdown then restart
 	Health      *health.Registry
 	Events      *events.Bus
@@ -564,6 +564,26 @@ Check) and the durable clock of the `core.updater.check` kind, which `tasks.Stor
    updater off, or runs a LAN release mirror, controls egress in one place), registered by the kernel, not by a module. Decide it
    in F7-09's B3 (which builds `providerhttp`) or in F8-04b's slice 8b-3, and add one line to 5U.3 naming the Ref. F8-04b must
    not set `Deps.HTTP` from a registry before this item is closed; with `Deps.HTTP == nil` it is not blocked.
+
+   **F8-04b (2026-12-13): still open, and the recommendation as written cannot be taken.** F8-04b wired the updater with
+   `Deps.Notify` from the integrations service and `Deps.HTTP == nil` (`core/kernel/updater.go`, `buildUpdater`). Two findings
+   for whoever closes it: (a) the recommended Ref is not valid today. `integrations.Kind.Valid` admits only `ai`, `download`,
+   `indexer`, `metadata` and `notify`, and the instance-ID grammar has no `.`, so `{Kind: "core", Instance: "core.updater"}` is
+   refused by the registry; a decision needs a reserved kind (or a kernel-owned client outside the instance registry) and a
+   dot-free name. (b) The registry's default `Policy` caps a body at 32 MiB and applies a 30 s per-attempt timeout that covers the
+   body, which would re-introduce the whole-request timeout #5307 removed from the release download (the asset is larger than
+   32 MiB and takes longer than 30 s on a slow link). The updater's client needs a policy with no body cap on the asset fetch and
+   a header timeout in place of a whole-request one, or the download keeps its own client while only the release lookup goes
+   through `providerhttp`.
+
+   **Closed (owner ruling, 2026-12-13): the updater gets its own download policy, a kernel-owned client outside the instance
+   registry.** `Deps.HTTP` is now a plain `*http.Client`, and the kernel sets it to `updaterHTTPClient()`
+   (`core/kernel/updater.go`): `providerhttp.NewClient(0)`, so every dial goes through core's private-address guard and every
+   redirect through its scheme check, with a 30 s response-header timeout and no whole-request deadline. The download stays
+   bounded by the updater's own `DownloadIdleTimeout`, `DownloadMaxDuration` and size cap (#5307). No `integrations.Ref` is
+   coined: the registry's integrations switch, holds and default 32 MiB / 30 s limits do not apply to the server's own update.
+   Not done from the old recommendation: a `core.updater` setting for a LAN release mirror. The guard refuses a private address,
+   so a LAN mirror needs that setting (a `Trust`-style allow list on this client) when one is wanted.
 
 ## Out-of-scope defects found
 
