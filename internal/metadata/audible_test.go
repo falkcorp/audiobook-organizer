@@ -188,6 +188,34 @@ func TestAudibleClient_HTMLStripping(t *testing.T) {
 	}
 }
 
+// TestAudibleClient_PrefersPublisherSummary pins the truncated-description
+// fix: merchandising_summary is Audible's short store teaser, so the full
+// publisher_summary must win whenever Audible sends one, with its paragraphs
+// and entities intact.
+func TestAudibleClient_PrefersPublisherSummary(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp := audibleCatalogResponse{
+			Products: []audibleProduct{{
+				ASIN:                 "B123",
+				Title:                "Test",
+				MerchandisingSummary: "<p>A short teaser...</p>",
+				PublisherSummary:     "<p><b>The full blurb</b> starts here.</p><p>Second paragraph &amp; more.<br/>Last line.</p>",
+			}},
+		}
+		json.MarshalWrite(w, resp)
+	}))
+	defer server.Close()
+
+	results, err := NewAudibleClientWithBaseURL(server.URL).SearchByTitle(context.Background(), "test")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "The full blurb starts here.\n\nSecond paragraph & more.\n\nLast line."
+	if results[0].Description != want {
+		t.Errorf("description:\n got %q\nwant %q", results[0].Description, want)
+	}
+}
+
 // TestAudibleClient_StringRating covers the Audible API quirk where
 // display_average_rating is returned as a JSON string ("4.5") rather than a
 // JSON number. encoding/json/v2 is strict about types, so flexFloat64 is needed.
