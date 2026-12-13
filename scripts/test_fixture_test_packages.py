@@ -290,6 +290,27 @@ class Concurrency(unittest.TestCase):
         # One CPU still runs one slice and one package at a time: the floor.
         self.assertEqual(ftp.plan_concurrency(3, 1), (1, 1))
 
+    def test_slices_override_gives_the_slices_the_lanes(self):
+        # ci.yml: FIXTURE_JOBS 3 and FIXTURE_SLICES 2 run two slices beside a
+        # whole-packages run at -p 1: still three binaries at once.
+        self.assertEqual(ftp.plan_concurrency(3, 3, slices=2), (2, 1))
+        self.assertEqual(ftp.plan_concurrency(1, 3, slices=2), (1, 2))
+        # The whole-packages run always keeps a lane.
+        self.assertEqual(ftp.plan_concurrency(5, 3, slices=9), (2, 1))
+        self.assertEqual(ftp.plan_concurrency(5, 1, slices=2), (1, 1))
+        for budget in range(1, 17):
+            for n in range(1, 12):
+                for slices in range(1, 10):
+                    pool, p = ftp.plan_concurrency(n, budget, slices=slices)
+                    self.assertGreaterEqual(p, 1)
+                    self.assertTrue(1 <= pool <= n)
+                    if budget > 1:
+                        self.assertLessEqual(pool + p, budget, (n, budget, slices))
+        with mock.patch.dict(os.environ, {"FIXTURE_SLICES": "2"}):
+            self.assertEqual(ftp.plan_concurrency(3, 3), (2, 1))
+        with mock.patch.dict(os.environ, {"FIXTURE_SLICES": "0"}), self.assertRaises(SystemExit):
+            ftp.plan_concurrency(3, 3)
+
     def test_job_budget_reads_fixture_jobs_then_cpu_count(self):
         with mock.patch.dict(os.environ, {"FIXTURE_JOBS": "6"}):
             self.assertEqual(ftp.job_budget(), 6)

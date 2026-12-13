@@ -46,11 +46,12 @@ fails the plan ("stale weight"): the entry would otherwise sit unread, and the
 balance it was written for would silently stop applying.
 
 Weights (short_test_weights.json, package -> seconds; JSON carries no header,
-so its provenance is recorded here). The `core/` entries (2026-12-08) are the
-`ok` times of every core package that took 30 s or more in the single core
-shard of pull_request run 48073631708 (job 147503034092, -short -race, all 117
-core packages in one call on a 4-vCPU runner), so they carry that call's
-contention. They only balance the core shards against each other, which no
+so its provenance is recorded here). The `core/` entries (re-measured 2026-12-13) are the
+`ok` times of every core package that took 30 s or more across the three core
+shards of pull_request run 49129463651 (jobs 151129048848, 151129048851 and
+151129048925, -short -race, 4-vCPU runners), so they carry those calls'
+contention. The 2026-12-08 values came from the single core shard of run
+48073631708 and had drifted up to 2x either way. They only balance the core shards against each other, which no
 drift guard checks, and core packages are never split, so their scale against
 the root entries does not matter. Since 2026-11-28 every value is GitHub
 seconds under `go test -short -race`: the package's own `ok <pkg> <N>s` time
@@ -200,8 +201,12 @@ SHORT_SHARDS = 8
 # core package in one `go test` call and was the longest job of a pull
 # request: 34 minutes of tests after an 8-minute prelude on 2026-12-08 (run
 # 48073631708), against 20-30 minutes for a root shard. The core weights in
-# short_test_weights.json balance these bins.
-CORE_SHARDS = 3
+# short_test_weights.json balance these bins. 3 to 4 (2026-12-13): the
+# core weights were re-measured from run 49129463651, where stale ones
+# (kernel 559 s and executor 548 s, measured 1,170 s and 1,110 s) put kernel,
+# executor, archtest/guards and examples/hello in one shard: 28.6 minutes.
+# Four bins of about 1,400 s give kernel and executor a shard each.
+CORE_SHARDS = 4
 # Linux caps a single argv string at 131072 bytes (MAX_ARG_STRLEN); macOS has
 # no such cap, so a local run cannot catch an oversized -run pattern. The
 # largest today is ~76 KB (all of internal/plugins/maintenance in one group).
@@ -331,8 +336,8 @@ def build_units(
         # Core packages are never split by test name: every shard builds the
         # whole plan, so splitting one would make each root shard compile that
         # core test binary under -race just to `go test -list` it. The core
-        # shards balance on whole packages (CORE_SHARDS bins of ~1935 s each
-        # on the 2026-12-08 weights; the largest package is 1169 s).
+        # shards balance on whole packages (CORE_SHARDS bins of ~1400 s each
+        # on the 2026-12-13 weights; the largest package is 1171 s).
         if p.has_tests and p.module == "." and w > _SPLIT_CAP:
             split[p.path] = math.ceil(w / _SPLIT_CAP)
     listed = _list_all([p for p in pkgs if p.path in split], go_args, lister)
