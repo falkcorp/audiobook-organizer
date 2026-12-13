@@ -24,6 +24,9 @@ type annLoad struct {
 	// byBuild: the derived build hydrates (DeferHydrateToBuild). Set before
 	// PostInit, read by it and by BuildANN.
 	byBuild bool
+	// deferLoad: the snapshot import runs after PostInit, and its caller
+	// calls SettleANNLoad (DeferANNLoad). Set before PostInit.
+	deferLoad bool
 	// ready: the store is a complete projection of the Pebble rows (the
 	// snapshot was trusted, or a reconcile or hydrate ran to the end).
 	ready atomic.Bool

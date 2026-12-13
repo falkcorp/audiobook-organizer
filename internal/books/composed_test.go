@@ -841,11 +841,15 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		"kernel: boot P5", "kernel: boot P6", "guardAgainstKeyRegeneration", "initEncryption", "config.Validate",
 		// No "service build/start searchindex": HEAD's Bleve index service is
 		// gone (F7-09 flip, R20); books' module opens the core index.
-		"service build chromemstore", "hnsw snapshot import", "service postinit audiobook",
+		"service build chromemstore", "service postinit audiobook",
 		"kernel: boot P7", "kernel: boot P8", "kernel: run mark checkpoint served",
 		"kernel: hook start books.repairs", "gapFillStrip", "books boot repairs",
 		"kernel: hook start books.server", "books server start", "opRegistrationGate", "container.Start",
 		"searchindex",
+		// The HNSW snapshot import is the derived hnsw index's Load, at Run
+		// step (3a), after the hooks started (F7-09 ruling R27): the kernel
+		// asks for the step's time.
+		"kernel: run derived indexes",
 		"kernel: run start core services", "kernel: run open listener",
 	}
 	last := -1

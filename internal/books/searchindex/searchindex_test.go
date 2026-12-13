@@ -437,12 +437,29 @@ func TestDerivedCatalog_ValidatesUnderR17(t *testing.T) {
 type fakeVector struct {
 	backend string
 	ready   bool
-	builds  int
-	err     error
+	// loadReady: Load leaves the store ready (a trusted snapshot).
+	loadReady bool
+	// staleReconciled: Load imports a stale snapshot whose reconcile ends
+	// before the hook returns: ready, and not trusted.
+	staleReconciled bool
+	loads           int
+	builds          int
+	err             error
 }
 
 func (f *fakeVector) Backend() string { return f.backend }
-func (f *fakeVector) Ready() bool     { return f.ready }
+func (f *fakeVector) Load(context.Context) bool {
+	f.loads++
+	if f.staleReconciled {
+		f.ready = true
+		return false
+	}
+	if f.loadReady {
+		f.ready = true
+	}
+	return f.ready
+}
+func (f *fakeVector) Ready() bool { return f.ready }
 func (f *fakeVector) Build(context.Context) error {
 	f.builds++
 	return f.err
@@ -450,8 +467,9 @@ func (f *fakeVector) Build(context.Context) error {
 
 func gen(b byte) storage.Generation { var g storage.Generation; g[15] = b; return g }
 
-// TestVectorHooks: the hnsw and chromem Loads accept what HEAD's start loaded
-// and nothing else, and their builds hydrate only the active backend.
+// TestVectorHooks: the hnsw and chromem Loads load the active backend
+// (Vector.Load) and accept what that load left ready and nothing else, and
+// their builds hydrate only the active backend.
 func TestVectorHooks(t *testing.T) {
 	ctx := context.Background()
 	hook := func(v searchindex.VectorSource, name string) storage.DerivedHooks {
@@ -474,14 +492,22 @@ func TestVectorHooks(t *testing.T) {
 		{"no vector store", &fakeVector{}, true, true},
 		{"hnsw loaded from its snapshot", &fakeVector{backend: "hnsw", ready: true}, true, true},
 		{"hnsw not loaded", &fakeVector{backend: "hnsw"}, false, true},
+		{"hnsw trusted by its Load", &fakeVector{backend: "hnsw", loadReady: true}, true, true},
+		// A stale snapshot (another embedding model, say) owes the build even
+		// when its reconcile already ended (F7-09 ruling R27).
+		{"hnsw stale, reconciled before the hook returned", &fakeVector{backend: "hnsw", staleReconciled: true}, false, true},
 		{"chromem, hydrated every boot", &fakeVector{backend: "chromem"}, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := func() searchindex.Vector { return tc.v }
 			for name, want := range map[string]bool{"hnsw": tc.hnsw, "chromem": tc.chrome} {
+				loads := tc.v.loads
 				ok, err := hook(src, name).Load(ctx, t.TempDir(), gen(1))
 				if err != nil || ok != want {
 					t.Errorf("%s Load = %t, %v; want %t", name, ok, err, want)
+				}
+				if loaded := tc.v.loads > loads; loaded != (name == tc.v.backend) {
+					t.Errorf("%s Load ran Vector.Load = %t, want only on the active backend", name, loaded)
 				}
 				before := tc.v.builds
 				if err := run(src, name); err != nil {

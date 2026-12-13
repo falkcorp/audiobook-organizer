@@ -530,6 +530,10 @@ type Server struct {
 	embedQueue *tools.EmbedQueue
 	// hnswPersistDir is the directory where HNSW snapshots are saved/loaded.
 	hnswPersistDir string
+	// hnswLoad is the snapshot import deferred to the kernel's Run step
+	// (3a) (LoadVectorANN, F7-09 ruling R27): set by NewServer when the
+	// vector store is HNSW and books' derived builds own the load.
+	hnswLoad *deferredHNSWLoad
 
 	// ownerVetoRows lets the owner-veto readers OwnerVetoes hands out (one per
 	// retired-versions plan or replan) share one scan of the decisions log while
@@ -1195,15 +1199,31 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// crash loop: HydrateChromem re-inserted all ~38K existing keys into the
 	// already-populated graph, triggering a nil-deref in coder/hnsw v0.6.1 when
 	// Delete+Add violates the per-layer node invariant (HNSW-CRASH-2026-06-18).
+	//
+	// With books' derived builds (F7-09 ruling R27) an HNSW store's import
+	// waits for the kernel's Run step (3a) instead (LoadVectorANN, from books'
+	// derived hnsw index's Load): the marker records the embedding model the
+	// rows were classified against, and that model is the router's, which
+	// resolves only once the kernel has loaded the integration instances, at
+	// the end of P6, after this constructor ran. PostInit then wires the
+	// store empty (dedup.Engine.DeferANNLoad), so the crash above cannot
+	// happen either way.
 	if config.AppConfig.DatabasePath != "" {
 		hnswDir := database.HNSWSnapshotDir(config.AppConfig.DatabasePath)
 		server.hnswPersistDir = hnswDir
-		if so.extend != nil {
-			// One opaque read of the snapshot, scaling with the embedding
-			// count: its own step between two services' PostInit.
-			so.extend("hnsw snapshot import")
+		if so.derivedBuilds && !isChildProcess() && hnswVectorStore(regContainer) != nil {
+			server.hnswLoad = &deferredHNSWLoad{}
+			if e, ok := serviceregistry.TryGet[*dedup.Engine](regContainer, serviceregistry.KeyDedup); ok {
+				e.DeferANNLoad()
+			}
+		} else {
+			if so.extend != nil {
+				// One opaque read of the snapshot, scaling with the embedding
+				// count: its own step between two services' PostInit.
+				so.extend("hnsw snapshot import")
+			}
+			importHNSWSnapshot(regContainer, hnswDir)
 		}
-		importHNSWSnapshot(regContainer, hnswDir)
 	}
 
 	if so.derivedBuilds {

@@ -104,91 +104,19 @@ func (de *Engine) PostInit(ctx context.Context, c *serviceregistry.Container) er
 	if chromemStore, ok := serviceregistry.TryGet[database.VectorANNStore](c, "chromemstore"); ok && chromemStore != nil {
 		de.SetChromemStore(chromemStore)
 		slog.Info("[INFO] vector ANN store active for dedup Layer 2")
-		completeness, _ := chromemStore.(database.SnapshotCompleteness)
-		// A stale snapshot imported in NewServer is installed pending a
-		// reconcile (review B2). Check that BEFORE the populated check: the
-		// stale graph is not empty, so the populated branch would skip it and
-		// the store would stay incomplete for good (no reconcile, no export,
-		// every later boot stale again).
-		reconciler, _ := chromemStore.(database.SnapshotReconciler)
-		pendingReconcile := reconciler != nil && reconciler.NeedsReconcile()
-		// Check if the store is already populated (HNSW snapshot loaded before
-		// PostInit in NewServer — HNSW-CRASH-2026-06-18). Re-inserting existing
-		// keys into coder/hnsw v0.6.1 corrupts per-layer invariants and panics.
-		alreadyPopulated := false
-		if pendingReconcile {
-			lifecycleLog.Info("vector ANN store holds a stale snapshot; reconciling it against Pebble in the background instead of rebuilding")
-		} else if n, err := chromemStore.CountByType(ctx, "book"); err == nil && n > 0 {
-			alreadyPopulated = true
-			de.ann.ready.Store(true)
-			slog.Info("[dedup] vector ANN store already populated from snapshot, skipping hydration", "books", n)
-		}
-
-		switch {
-		case dedupChromemLazy():
-			// Skip the eager hydrate. Chromem stays empty; FindSimilar in
-			// engine.go falls back to the SQLite linear-scan path via
-			// EmbeddingStore.FindSimilar (slower per-query but no upfront
-			// ~6GB heap from mirroring 42K book vectors into memory).
-			if pendingReconcile {
-				// Lazy mode never hydrated a stale snapshot: it was
-				// discarded at import and queries used the SQLite scan.
-				// Keep that; a reconcile reads every embedding row into
-				// memory, which is what lazy mode exists to avoid.
-				reconciler.DiscardForRebuild()
-			}
-			slog.Info("chromem hydrate skipped (DEDUP_CHROMEM_LAZY=true) — dedup FindSimilar will use SQLite linear-scan fallback")
-		case pendingReconcile:
-			// Same bgWg discipline as the hydrate below. The store is
-			// already incomplete (the stale import left it so), so no export
-			// can slip in before the goroutine runs.
-			de.bgMu.Lock()
-			de.bgWg.Add(1)
-			de.bgMu.Unlock()
-			loaded := de.ann.begin()
-			go func() {
-				defer de.bgWg.Done()
-				defer close(loaded)
-				de.runANNReconcile(bgCtx, reconciler, completeness)
-			}()
-		case alreadyPopulated:
-			// Snapshot was loaded — nothing to hydrate.
-		case de.ann.byBuild:
-			// Books' derived hnsw or chromem build hydrates the store
-			// (BuildANN), started at the kernel's step (3a): the hydrate
-			// this branch used to start would run beside it. The store is
-			// marked incomplete now, as the hydrate below does before it
-			// starts, so no export can write an empty graph meanwhile.
-			if completeness != nil {
+		if de.ann.deferLoad {
+			// The snapshot import runs at the kernel's Run step (3a), in
+			// books' derived hnsw index's Load (F7-09 ruling R27), once the
+			// integration instances are loaded and the embedding model the
+			// marker is checked against resolves. SettleANNLoad then makes
+			// the decision below. Until then the store is empty and is not
+			// a complete projection, so no export can write it.
+			if completeness, ok := chromemStore.(database.SnapshotCompleteness); ok {
 				completeness.SetComplete(false)
 			}
-			lifecycleLog.Info("vector ANN store is empty; the derived-index build hydrates it from Pebble")
-		default:
-			// Hydrate asynchronously on the engine's bg-context.
-			// Add(1) under bgMu BEFORE launching so Stop can't race the
-			// bgWg.Wait() call: if Stop runs first, bgCancel fires, and
-			// the goroutine exits quickly; if the goroutine runs first,
-			// bgWg.Done() will already be wired before Stop's Wait.
-			de.bgMu.Lock()
-			de.bgWg.Add(1)
-			de.bgMu.Unlock()
-			// The graph is about to be built from empty, so it is not a
-			// complete projection of the Pebble rows until the run below
-			// finishes. Mark it BEFORE the goroutine starts so no export can
-			// slip in between; a snapshot of a half-built graph would record
-			// the current Pebble row count beside it and the next boot would
-			// load it as fresh, with the missing vectors silently gone.
-			// Stays false if the run errors or is cut short (ctx cancelled
-			// at shutdown), and in the ChromemLazy branch above (an empty
-			// graph is never exported). The snapshot-loaded branch needs
-			// nothing: Import already marked the store complete.
-			if completeness != nil {
-				completeness.SetComplete(false)
-			}
-			go func() {
-				defer de.bgWg.Done()
-				de.runHydrate(bgCtx, completeness)
-			}()
+			lifecycleLog.Info("vector ANN store: the snapshot import waits for the derived hnsw index's Load at Run step (3a)")
+		} else {
+			de.settleANNLoad(ctx, bgCtx, chromemStore)
 		}
 	}
 
@@ -362,4 +290,134 @@ func resolveISBNIndexStore(s any) ISBNIndexStore {
 		return c
 	}
 	return nil
+}
+
+// DeferANNLoad hands the vector ANN store's snapshot import to the caller,
+// which runs it later and then calls SettleANNLoad (F7-09 ruling R27: books'
+// derived hnsw index imports the snapshot at the kernel's Run step (3a), once
+// the integration instances are loaded and the embedding model resolves).
+// PostInit then wires the store and leaves it empty and incomplete. Call it
+// between the container's Build and PostInit. Safe on a nil engine.
+func (de *Engine) DeferANNLoad() {
+	if de == nil {
+		return
+	}
+	de.ann.deferLoad = true
+}
+
+// SettleANNLoad is PostInit's decision over the vector ANN store for an import
+// DeferANNLoad deferred, run once that import has ended: a stale snapshot is
+// reconciled in the background, a populated one is ready, and an empty one is
+// left to the derived build (or hydrated, without DeferHydrateToBuild). It
+// does nothing without a store, when PostInit did not defer, or once Stop ran.
+//
+// It reports whether the import alone left the store a complete projection
+// (a snapshot trusted as current): false for a stale snapshot, whose
+// reconcile may still be running when it returns, and for an empty store.
+func (de *Engine) SettleANNLoad(ctx context.Context) (trusted bool) {
+	if de == nil || de.chromemStore == nil || !de.ann.deferLoad {
+		return false
+	}
+	de.bgMu.Lock()
+	bgCtx := de.bgCtx
+	de.bgMu.Unlock()
+	if bgCtx == nil {
+		// PostInit did not run, or Stop already ran: nothing may start.
+		return false
+	}
+	return de.settleANNLoad(ctx, bgCtx, de.chromemStore)
+}
+
+// settleANNLoad decides what the vector ANN store needs once the snapshot
+// import (NewServer's, or the derived hnsw Load's) has ended: a reconcile of
+// a stale snapshot, nothing for a populated one, or a hydrate of an empty one
+// (by the derived build when byBuild is set). It reports whether the store was
+// populated by a trusted snapshot (ready at once).
+func (de *Engine) settleANNLoad(ctx, bgCtx context.Context, chromemStore database.VectorANNStore) (alreadyPopulated bool) {
+	completeness, _ := chromemStore.(database.SnapshotCompleteness)
+	// A stale snapshot imported in NewServer is installed pending a
+	// reconcile (review B2). Check that BEFORE the populated check: the
+	// stale graph is not empty, so the populated branch would skip it and
+	// the store would stay incomplete for good (no reconcile, no export,
+	// every later boot stale again).
+	reconciler, _ := chromemStore.(database.SnapshotReconciler)
+	pendingReconcile := reconciler != nil && reconciler.NeedsReconcile()
+	// Check if the store is already populated (HNSW snapshot loaded before
+	// PostInit in NewServer — HNSW-CRASH-2026-06-18). Re-inserting existing
+	// keys into coder/hnsw v0.6.1 corrupts per-layer invariants and panics.
+	if pendingReconcile {
+		lifecycleLog.Info("vector ANN store holds a stale snapshot; reconciling it against Pebble in the background instead of rebuilding")
+	} else if n, err := chromemStore.CountByType(ctx, "book"); err == nil && n > 0 {
+		alreadyPopulated = true
+		de.ann.ready.Store(true)
+		slog.Info("[dedup] vector ANN store already populated from snapshot, skipping hydration", "books", n)
+	}
+
+	switch {
+	case dedupChromemLazy():
+		// Skip the eager hydrate. Chromem stays empty; FindSimilar in
+		// engine.go falls back to the SQLite linear-scan path via
+		// EmbeddingStore.FindSimilar (slower per-query but no upfront
+		// ~6GB heap from mirroring 42K book vectors into memory).
+		if pendingReconcile {
+			// Lazy mode never hydrated a stale snapshot: it was
+			// discarded at import and queries used the SQLite scan.
+			// Keep that; a reconcile reads every embedding row into
+			// memory, which is what lazy mode exists to avoid.
+			reconciler.DiscardForRebuild()
+		}
+		slog.Info("chromem hydrate skipped (DEDUP_CHROMEM_LAZY=true) — dedup FindSimilar will use SQLite linear-scan fallback")
+	case pendingReconcile:
+		// Same bgWg discipline as the hydrate below. The store is
+		// already incomplete (the stale import left it so), so no export
+		// can slip in before the goroutine runs.
+		de.bgMu.Lock()
+		de.bgWg.Add(1)
+		de.bgMu.Unlock()
+		loaded := de.ann.begin()
+		go func() {
+			defer de.bgWg.Done()
+			defer close(loaded)
+			de.runANNReconcile(bgCtx, reconciler, completeness)
+		}()
+	case alreadyPopulated:
+		// Snapshot was loaded — nothing to hydrate.
+	case de.ann.byBuild:
+		// Books' derived hnsw or chromem build hydrates the store
+		// (BuildANN), started at the kernel's step (3a): the hydrate
+		// this branch used to start would run beside it. The store is
+		// marked incomplete now, as the hydrate below does before it
+		// starts, so no export can write an empty graph meanwhile.
+		if completeness != nil {
+			completeness.SetComplete(false)
+		}
+		lifecycleLog.Info("vector ANN store is empty; the derived-index build hydrates it from Pebble")
+	default:
+		// Hydrate asynchronously on the engine's bg-context.
+		// Add(1) under bgMu BEFORE launching so Stop can't race the
+		// bgWg.Wait() call: if Stop runs first, bgCancel fires, and
+		// the goroutine exits quickly; if the goroutine runs first,
+		// bgWg.Done() will already be wired before Stop's Wait.
+		de.bgMu.Lock()
+		de.bgWg.Add(1)
+		de.bgMu.Unlock()
+		// The graph is about to be built from empty, so it is not a
+		// complete projection of the Pebble rows until the run below
+		// finishes. Mark it BEFORE the goroutine starts so no export can
+		// slip in between; a snapshot of a half-built graph would record
+		// the current Pebble row count beside it and the next boot would
+		// load it as fresh, with the missing vectors silently gone.
+		// Stays false if the run errors or is cut short (ctx cancelled
+		// at shutdown), and in the ChromemLazy branch above (an empty
+		// graph is never exported). The snapshot-loaded branch needs
+		// nothing: Import already marked the store complete.
+		if completeness != nil {
+			completeness.SetComplete(false)
+		}
+		go func() {
+			defer de.bgWg.Done()
+			de.runHydrate(bgCtx, completeness)
+		}()
+	}
+	return alreadyPopulated
 }

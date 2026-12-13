@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/server"
 )
 
 // Books' derived indexes (F7-09 flip, stage 3d; 05-storage §5S.3.8-9):
@@ -59,7 +60,7 @@ func (m *booksModule) registerDerived(r *module.Registrar) {
 		if srv == nil {
 			return nil
 		}
-		return serverVector{e: srv.DedupEngine()}
+		return serverVector{srv: srv, e: srv.DedupEngine()}
 	}
 	builds := searchindex.BuildTasks(searchindex.BuildRuns{
 		MemDB: func(rc *tasks.RC) error {
@@ -149,8 +150,12 @@ func bookIndexMarks(store *database.PebbleStore, idx index.Index) func(ctx conte
 }
 
 // serverVector is searchindex.Vector over the dedup engine HEAD's server built:
-// its vector ANN store, PostInit's load of it, and BuildANN.
-type serverVector struct{ e *dedup.Engine }
+// its vector ANN store, the server's deferred snapshot import
+// (Server.LoadVectorANN), and BuildANN.
+type serverVector struct {
+	srv *server.Server
+	e   *dedup.Engine
+}
 
 func (v serverVector) Backend() string {
 	st := v.e.ANNStore()
@@ -162,6 +167,8 @@ func (v serverVector) Backend() string {
 	}
 	return searchindex.BackendChromem
 }
+
+func (v serverVector) Load(ctx context.Context) bool { return v.srv.LoadVectorANN(ctx) }
 
 func (v serverVector) Ready() bool { return v.e.ANNReady() }
 

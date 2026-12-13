@@ -92,18 +92,26 @@ const (
 // container resolves as "chromemstore"); the index of the other one has
 // nothing to load or build.
 //
-// HEAD loads the active store at its own start, before step (3a): NewServer
-// imports the HNSW snapshot (its clean-stop marker and row counts decide
-// whether the snapshot is trusted), and the dedup engine's PostInit reconciles
-// a stale import against the emb: rows. Those stay HEAD's; what the derived
-// build replaces is the hydrate from the emb: rows that PostInit used to start
-// when nothing was loaded. So the hooks never import an artifact of their own
-// (a second import over HEAD's graph is the HNSW-CRASH-2026-06-18 re-insert),
-// and the build waits for HEAD's load before it hydrates, never beside it.
+// The HNSW snapshot is imported by the hnsw index's Load (Vector.Load), at
+// step (3a), once the integration instances are loaded (F7-09 ruling R27): its
+// clean-stop marker records the embedding model the rows were classified
+// against, and that model is the router's, which resolves only then. The
+// marker and the row counts decide whether the snapshot is trusted; a stale
+// import is reconciled against the emb: rows in the background. The derived
+// build replaces the hydrate from the emb: rows that the dedup engine's
+// PostInit used to start when nothing was loaded. The import runs once (a
+// second import over the graph is the HNSW-CRASH-2026-06-18 re-insert), and
+// the build waits for the load before it hydrates, never beside it.
 type Vector interface {
 	// Backend is the active backend (BackendHNSW, BackendChromem), or "" when
 	// no vector store is active (no embedding client, the lazy mode).
 	Backend() string
+	// Load imports the active store's on-disk artifact (the HNSW snapshot),
+	// starts what a stale one needs (its reconcile), and reports whether
+	// the import left the store a complete projection (a snapshot trusted
+	// as current). It imports once; a later call reports the first one's
+	// outcome.
+	Load(ctx context.Context) bool
 	// Ready reports that the active store is a complete projection of the
 	// emb: rows now: HEAD's snapshot import was trusted, or a reconcile or a
 	// hydrate ran to the end. It does not block.
@@ -130,11 +138,16 @@ func (v VectorSource) resolve() Vector {
 var errNoVector = errors.New("searchindex: no vector store is wired (the books server was not built)")
 
 // vectorHooks is the Load of the hnsw or chromem index: accept when that
-// backend is not the active one (there is nothing to load), else when HEAD's
-// own load left the store Ready. dir and the generation are not consulted:
-// HEAD's snapshot carries its own staleness checks (the clean-stop marker and
-// the row counts), and the store is touched on every emb: write (Stager), so
-// a generation stamp would refuse every snapshot HEAD's checks accept.
+// backend is not the active one (there is nothing to load), else load it
+// (Vector.Load) and accept only when the load trusted the snapshot as
+// current. A snapshot whose marker is missing, records another embedding
+// model, or was outrun by Pebble writes is not trusted (it is reconciled in
+// the background), so the index's build is owed, whether or not the reconcile
+// ends before the build runs (the build then finds the store Ready). dir and
+// the generation are not consulted: the snapshot carries its own staleness
+// checks (the clean-stop marker and the row counts), and the store is touched
+// on every emb: write (Stager), so a generation stamp would refuse every
+// snapshot those checks accept.
 func vectorHooks(name string, v VectorSource) storage.DerivedHooks {
 	return storage.DerivedHooks{Load: func(ctx context.Context, _ string, _ storage.Generation) (bool, error) {
 		if err := ctx.Err(); err != nil {
@@ -147,7 +160,7 @@ func vectorHooks(name string, v VectorSource) storage.DerivedHooks {
 		if vs.Backend() != name {
 			return true, nil
 		}
-		return vs.Ready(), nil
+		return vs.Load(ctx), nil
 	}}
 }
 
