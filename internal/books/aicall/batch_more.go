@@ -361,3 +361,23 @@ func (l *Layer) FindScanBatch(ctx context.Context, owner ScanBatchOwner) (string
 	}
 	return "", false, nil
 }
+
+// AuthorDedupInFlight returns the ID of an unsettled library-wide author
+// dedup job (books.author_dedup_batch submitted by SubmitAuthorDedup, not an
+// AI scan's), or "" when none is open. An open job is running at the
+// provider or applying, so its suggestions are still coming: another
+// submission would only pay for a second copy.
+func (l *Layer) AuthorDedupInFlight(ctx context.Context) (string, error) {
+	jobs, err := l.r.OpenBatchJobs(ctx, l.caps.AuthorDedupBatch)
+	if err != nil {
+		return "", err
+	}
+	for _, j := range jobs {
+		var p scanPayload
+		if json.Unmarshal(j.Payload, &p) == nil && p.Kind == payloadKindScan {
+			continue
+		}
+		return string(j.ID), nil
+	}
+	return "", nil
+}

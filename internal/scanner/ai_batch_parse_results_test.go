@@ -13,22 +13,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // scriptedAIParser answers each ParseBatch call from a function of its
 // filenames, so a test controls exactly which sub-batches succeed.
-type scriptedAIParser func(names []string) ([]*ai.ParsedMetadata, error)
+type scriptedAIParser func(names []string) ([]*aitypes.ParsedMetadata, error)
 
-func (f scriptedAIParser) ParseBatch(_ context.Context, names []string) ([]*ai.ParsedMetadata, error) {
+func (f scriptedAIParser) ParseBatch(_ context.Context, names []string) ([]*aitypes.ParsedMetadata, error) {
 	return f(names)
 }
 
 // countMismatch is the reply error the split handles: a ResultCountError under
 // a ReplyParseError, as ai.ParseBatch returns it.
 func countMismatch() error {
-	return &ai.ReplyParseError{Err: &ai.ResultCountError{Got: 1, Expected: 2}}
+	return &aitypes.ReplyParseError{Err: &aitypes.ResultCountError{Got: 1, Expected: 2}}
 }
 
 // TestParseResults_Disposition: ai_parse_results_total gets exactly one count
@@ -51,10 +51,10 @@ func TestParseResults_Disposition(t *testing.T) {
 	prevDelay := splitCallDelay
 	t.Cleanup(func() { splitCallDelay = prevDelay })
 
-	titled := func(names []string) []*ai.ParsedMetadata {
-		out := make([]*ai.ParsedMetadata, len(names))
+	titled := func(names []string) []*aitypes.ParsedMetadata {
+		out := make([]*aitypes.ParsedMetadata, len(names))
 		for i := range out {
-			out[i] = &ai.ParsedMetadata{Title: "parsed"}
+			out[i] = &aitypes.ParsedMetadata{Title: "parsed"}
 		}
 		return out
 	}
@@ -96,24 +96,24 @@ func TestParseResults_Disposition(t *testing.T) {
 		{
 			name:  "result merged into an empty book",
 			books: []Book{{FilePath: "/x/a.m4b"}},
-			parser: func(n []string) ([]*ai.ParsedMetadata, error) {
-				return []*ai.ParsedMetadata{{Title: "T", Author: "A"}}, nil
+			parser: func(n []string) ([]*aitypes.ParsedMetadata, error) {
+				return []*aitypes.ParsedMetadata{{Title: "T", Author: "A"}}, nil
 			},
 			wantTrue: 1,
 		},
 		{
 			name:  "nil result for the filename",
 			books: []Book{{FilePath: "/x/a.m4b"}, {FilePath: "/x/b.m4b"}},
-			parser: func(n []string) ([]*ai.ParsedMetadata, error) {
-				return []*ai.ParsedMetadata{nil, {Title: "T"}}, nil
+			parser: func(n []string) ([]*aitypes.ParsedMetadata, error) {
+				return []*aitypes.ParsedMetadata{nil, {Title: "T"}}, nil
 			},
 			wantTrue: 1, wantFalse: 1,
 		},
 		{
 			name:  "result present but empty",
 			books: []Book{{FilePath: "/x/a.m4b"}},
-			parser: func(n []string) ([]*ai.ParsedMetadata, error) {
-				return []*ai.ParsedMetadata{{}}, nil
+			parser: func(n []string) ([]*aitypes.ParsedMetadata, error) {
+				return []*aitypes.ParsedMetadata{{}}, nil
 			},
 			wantFalse: 1,
 		},
@@ -121,8 +121,8 @@ func TestParseResults_Disposition(t *testing.T) {
 			name: "result present but every field already set",
 			books: []Book{{FilePath: "/x/a.m4b", Title: "t", Author: "a", Series: "s", Position: 1,
 				Narrator: "n", Publisher: "p", Year: 2001}},
-			parser: func(n []string) ([]*ai.ParsedMetadata, error) {
-				return []*ai.ParsedMetadata{{Title: "T", Author: "A", Series: "S", SeriesNum: 2,
+			parser: func(n []string) ([]*aitypes.ParsedMetadata, error) {
+				return []*aitypes.ParsedMetadata{{Title: "T", Author: "A", Series: "S", SeriesNum: 2,
 					Narrator: "N", Publisher: "P", Year: 2002}}, nil
 			},
 			wantFalse: 1,
@@ -130,7 +130,7 @@ func TestParseResults_Disposition(t *testing.T) {
 		{
 			name:  "split: every item resolves in a smaller batch, counted once",
 			books: []Book{{FilePath: "/x/a.m4b"}, {FilePath: "/x/b.m4b"}, {FilePath: "/x/c.m4b"}, {FilePath: "/x/d.m4b"}},
-			parser: func(n []string) ([]*ai.ParsedMetadata, error) {
+			parser: func(n []string) ([]*aitypes.ParsedMetadata, error) {
 				if len(n) > 2 {
 					return nil, countMismatch()
 				}
@@ -141,7 +141,7 @@ func TestParseResults_Disposition(t *testing.T) {
 		{
 			name:  "split: one item still wrong on its own",
 			books: []Book{{FilePath: "/x/a.m4b"}, {FilePath: "/x/b.m4b"}},
-			parser: func(n []string) ([]*ai.ParsedMetadata, error) {
+			parser: func(n []string) ([]*aitypes.ParsedMetadata, error) {
 				if len(n) == 2 || n[0] == "b.m4b" {
 					return nil, countMismatch()
 				}
@@ -152,7 +152,7 @@ func TestParseResults_Disposition(t *testing.T) {
 		{
 			name:  "batch fails outright: every item unresolved with no error of its own",
 			books: []Book{{FilePath: "/x/a.m4b"}, {FilePath: "/x/b.m4b"}, {FilePath: "/x/c.m4b"}},
-			parser: func(n []string) ([]*ai.ParsedMetadata, error) {
+			parser: func(n []string) ([]*aitypes.ParsedMetadata, error) {
 				return nil, errors.New("insufficient_quota: credit balance exhausted")
 			},
 			wantFalse: 3,
@@ -166,7 +166,7 @@ func TestParseResults_Disposition(t *testing.T) {
 			// ignored the cancellation would run the full five seconds.
 			name:  "first call cancelled: every item unresolved with no error of its own",
 			books: []Book{{FilePath: "/x/a.m4b"}, {FilePath: "/x/b.m4b"}, {FilePath: "/x/c.m4b"}},
-			parser: func(n []string) ([]*ai.ParsedMetadata, error) {
+			parser: func(n []string) ([]*aitypes.ParsedMetadata, error) {
 				return nil, context.Canceled
 			},
 			cancelAfterCalls: 1,
@@ -181,7 +181,7 @@ func TestParseResults_Disposition(t *testing.T) {
 			// exactly as in a cancel during the first call.
 			name:  "split stopped between calls: the half never asked is counted false",
 			books: []Book{{FilePath: "/x/a.m4b"}, {FilePath: "/x/b.m4b"}, {FilePath: "/x/c.m4b"}, {FilePath: "/x/d.m4b"}},
-			parser: func(n []string) ([]*ai.ParsedMetadata, error) {
+			parser: func(n []string) ([]*aitypes.ParsedMetadata, error) {
 				if len(n) > 2 {
 					return nil, countMismatch()
 				}
@@ -201,7 +201,7 @@ func TestParseResults_Disposition(t *testing.T) {
 				{FilePath: "/x/s0.m4b"}, {FilePath: "/x/s1.m4b"}, {FilePath: "/x/s2.m4b"}, {FilePath: "/x/s3.m4b"},
 				{FilePath: "/x/p0.m4b"}, {FilePath: "/x/p1.m4b"}, {FilePath: "/x/p2.m4b"}, {FilePath: "/x/p3.m4b"},
 			},
-			parser: func(n []string) ([]*ai.ParsedMetadata, error) {
+			parser: func(n []string) ([]*aitypes.ParsedMetadata, error) {
 				// Decided by the names asked about, not by call order, so the
 				// result does not depend on how the workers interleave.
 				poisoned := len(n) > 1 && slices.Contains(n, "p0.m4b")
@@ -225,8 +225,8 @@ func TestParseResults_Disposition(t *testing.T) {
 			var got []bool
 			prev := recordParseResult
 			recordParseResult = func(task string, accepted bool) {
-				if task != ai.TaskBatchParse {
-					t.Errorf("task = %q, want %q", task, ai.TaskBatchParse)
+				if task != aitypes.TaskBatchParse {
+					t.Errorf("task = %q, want %q", task, aitypes.TaskBatchParse)
 				}
 				mu.Lock()
 				got = append(got, accepted)
@@ -243,7 +243,7 @@ func TestParseResults_Disposition(t *testing.T) {
 			parser := c.parser
 			if c.cancelAfterCalls > 0 {
 				var calls atomic.Int64
-				parser = func(n []string) ([]*ai.ParsedMetadata, error) {
+				parser = func(n []string) ([]*aitypes.ParsedMetadata, error) {
 					res, err := c.parser(n)
 					if calls.Add(1) == c.cancelAfterCalls {
 						cancel()
@@ -257,7 +257,7 @@ func TestParseResults_Disposition(t *testing.T) {
 			var callNames [][]string
 			var inFlight, peakInFlight atomic.Int32
 			inner := parser
-			parser = func(n []string) ([]*ai.ParsedMetadata, error) {
+			parser = func(n []string) ([]*aitypes.ParsedMetadata, error) {
 				cur := inFlight.Add(1)
 				defer inFlight.Add(-1)
 				for {
