@@ -616,16 +616,16 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// Stored before any check can fail, so Release tears it down when New
 	// then refuses.
 	m.srv.Store(srv)
-	// Books' batch apply tasks, over the server's sinks (ai_flip.go).
-	m.registerAIBatchTasks(r, srv)
 	// Books' sections of core's diagnostics bundle: HEAD's whole export zip,
 	// narrowed per bundle to what its viewer may read (F8-04a).
 	r.Diagnostics(m.diagnosticsSections()...)
 	if tasksFlipOn() {
 		// The task definitions, over the server just built: the services their
 		// inputs read exist from NewServer on, and Register is still P6, so the
-		// kernel checks the kinds against Manifest.TaskLedger at P7.
-		if err := registerTaskLists(r, srv); err != nil {
+		// kernel checks the kinds against Manifest.TaskLedger at P7. Books'
+		// AI batch apply tasks, over the server's sinks (ai_flip.go), ride the
+		// same call.
+		if err := registerTaskLists(r, srv, m.aiBatchTasks(srv)...); err != nil {
 			return err
 		}
 	}
