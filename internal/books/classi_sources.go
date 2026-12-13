@@ -144,7 +144,6 @@ func stringSetting(s map[string]any, k string) string {
 	return v
 }
 
-
 // metadataCredentials maps a metadata instance's declared secret field to the
 // Credentials key HEAD's client reads (m6/credentials.go binds every source's
 // credential under the declared field).

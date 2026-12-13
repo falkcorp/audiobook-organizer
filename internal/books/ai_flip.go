@@ -4,13 +4,13 @@
 package books
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/module"
@@ -75,9 +75,31 @@ func (m *booksModule) aiServices(deps module.Deps) server.AIServices {
 	}
 	layer := aicall.New(deps.AI, *m.aiCaps, aicall.Options{
 		Cache:   cache.New[*aitypes.ParsedMetadata]("ai_response", aiParseCacheTTL),
-		Enabled: func() bool { return config.AppConfig.EnableAIParsing },
+		Enabled: aiParsingEnabled(deps.Config),
 	})
 	return server.AIServices{Layer: layer, Router: deps.AI, Registry: deps.Integrations}
+}
+
+// aiParsingEnabled reads modules.books.ai.enable_ai_parsing from the module's
+// config at each call, through Deps.Config rather than the config.AppConfig
+// façade (the appconfig ratchet). With no config boot (acc nil) or the key
+// unregistered it is HEAD's default, true, as enableAIParsingAt reads it for
+// M6; a value that does not decode reads false.
+func aiParsingEnabled(acc module.ConfigReads) func() bool {
+	return func() bool {
+		if acc == nil {
+			return true
+		}
+		ks, ok := acc.Lookup(gateEnableAIParsing)
+		if !ok || len(ks.Effective) == 0 {
+			return true
+		}
+		var on bool
+		if err := json.Unmarshal(ks.Effective, &on); err != nil {
+			return false
+		}
+		return on
+	}
 }
 
 // aiRes is a books resource.
