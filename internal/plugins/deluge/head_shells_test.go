@@ -106,6 +106,7 @@ func (p *headPlugin) runCentralization(ctx context.Context, _ json.RawMessage, r
 	env := centralizeEnv{
 		kindEnv:  headEnv(reporter, true),
 		Cfg:      &config.AppConfig,
+		Root:     libroot.Dir(), // HEAD's shell reads the process's root
 		Store:    p.headStore(),
 		Writer:   p.headWriter(),
 		Importer: p.headImporter(),

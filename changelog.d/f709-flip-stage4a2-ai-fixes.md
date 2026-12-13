@@ -17,3 +17,8 @@
 - Books registers the `books.whisper_local` AI adapter over HEAD's
   uv/openai-whisper launcher (`transcribe.LocalRunner`), so the instance M6
   writes for a HEAD `local_process` endpoint now builds.
+- Deluge's centralize and link-backfill tasks read the library root from
+  their dependencies (`KindDeps.RootDir`) again, and centralize hands it to
+  the import (`ImportOptions.Root`), instead of reading the process-global
+  root that stage 3 switched them to. `TestDelugeKinds_WritesThroughShell`
+  passes again.

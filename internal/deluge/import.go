@@ -81,6 +81,10 @@ type ImportOptions struct {
 	// and moving a torrent's storage there makes the library root a Deluge
 	// save path, protecting every book in it.
 	NoMoveStorage bool
+	// Root is the library root the file is copied under. Empty is the
+	// process's root (libroot.Dir()); a task run hands its own (its
+	// KindDeps.RootDir), so the run never reads the process global.
+	Root string
 }
 
 // ImportToLibrary is ImportToLibraryWith with only the protected-path
@@ -205,18 +209,22 @@ func ImportToLibraryWith(
 	// Determine destination path inside RootDir, validating with safepath.
 	// If the source is under RootDir, preserve its relative structure. Otherwise
 	// place the file directly under RootDir.
-	rel, relErr := filepath.Rel(libroot.Dir(), filepath.Dir(src))
+	root := opts.Root
+	if root == "" {
+		root = libroot.Dir()
+	}
+	rel, relErr := filepath.Rel(root, filepath.Dir(src))
 
 	var destSP library.SafePath
 	if relErr == nil && !filepath.IsAbs(rel) && !pathutil.RelEscapesBase(rel) {
 		// Source is under RootDir — preserve structure.
-		destSP, err = library.Join(libroot.Dir(), rel, filepath.Base(src))
+		destSP, err = library.Join(root, rel, filepath.Base(src))
 		if err != nil {
 			return "", fmt.Errorf("ImportToLibrary: invalid destination path: %w", err)
 		}
 	} else {
 		// Source is outside RootDir — place directly under RootDir.
-		destSP, err = library.Join(libroot.Dir(), filepath.Base(src))
+		destSP, err = library.Join(root, filepath.Base(src))
 		if err != nil {
 			return "", fmt.Errorf("ImportToLibrary: invalid destination path: %w", err)
 		}
