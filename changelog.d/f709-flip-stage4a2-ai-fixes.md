@@ -9,3 +9,8 @@
   model between boots is detected: the snapshot is reconciled and the
   index's build is owed. The kernel asks for start time for step (3a)
   itself ("kernel: run derived indexes").
+- Core's AI `TextRequest` gained optional `PromptCacheKey` and `User`,
+  which the OpenAI-compatible adapter sends as `prompt_cache_key` and
+  `user` (ruling R28). Books' synchronous AI features send HEAD's keys and
+  user tags again (`audiobook-filename-parser-v1` ... with `ao-metadata`,
+  and `audiobook-metadata-score-v1` with `ao-metadata-review`).

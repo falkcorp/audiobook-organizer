@@ -32,6 +32,30 @@ func jsonRequest(system string, user []ai.Part, maxTokens int) ai.TextRequest {
 	}
 }
 
+// The prompt cache keys and user tags HEAD's internal/ai sent with each
+// synchronous request (F7-09 ruling R28), sent again through core's
+// TextRequest. The keys are versioned with their prompts: change a prompt's
+// prefix, bump its key. HEAD's Batch API lines carried neither, and the books
+// batches do not either.
+const (
+	cacheKeyFilenameParse   = "audiobook-filename-parser-v1"
+	cacheKeyAudiobookParse  = "audiobook-context-parser-v1"
+	cacheKeyBatchParse      = "audiobook-batch-parser-v1"
+	cacheKeyCoverArt        = "audiobook-cover-parser-v1"
+	cacheKeyAuthorReview    = "audiobook-author-dedup-v4"
+	cacheKeyAuthorDiscovery = "audiobook-author-discover-v4"
+	cacheKeyMetadataRerank  = "audiobook-metadata-score-v1"
+
+	userMetadata       = "ao-metadata"
+	userMetadataReview = "ao-metadata-review"
+)
+
+// tagged is req with HEAD's prompt cache key and user tag for its feature.
+func tagged(req ai.TextRequest, cacheKey, user string) ai.TextRequest {
+	req.PromptCacheKey, req.User = cacheKey, user
+	return req
+}
+
 // text is a user turn of one text part.
 func text(s string) []ai.Part { return []ai.Part{{Text: s}} }
 
@@ -71,8 +95,8 @@ func (l *Layer) cached(key string, parse func() (*aitypes.ParsedMetadata, error)
 // ParseFilename parses one filename (books.filename_parse).
 func (l *Layer) ParseFilename(ctx context.Context, filename string) (*aitypes.ParsedMetadata, error) {
 	return l.cached(cacheKey("filename", filename), func() (*aitypes.ParsedMetadata, error) {
-		reply, err := l.generate(ctx, l.caps.FilenameParse, jsonRequest(aiprompts.FilenameParseSystem,
-			text(aiprompts.FilenameParseUser(filename)), aiprompts.FilenameParseMaxTokens))
+		reply, err := l.generate(ctx, l.caps.FilenameParse, tagged(jsonRequest(aiprompts.FilenameParseSystem,
+			text(aiprompts.FilenameParseUser(filename)), aiprompts.FilenameParseMaxTokens), cacheKeyFilenameParse, userMetadata))
 		if err != nil {
 			return nil, err
 		}
@@ -84,8 +108,8 @@ func (l *Layer) ParseFilename(ctx context.Context, filename string) (*aitypes.Pa
 // (books.audiobook_parse).
 func (l *Layer) ParseAudiobook(ctx context.Context, abCtx aitypes.AudiobookContext) (*aitypes.ParsedMetadata, error) {
 	return l.cached(cacheKey("audiobook", abCtx.FilePath), func() (*aitypes.ParsedMetadata, error) {
-		reply, err := l.generate(ctx, l.caps.AudiobookParse, jsonRequest(aiprompts.AudiobookParseSystem,
-			text(aiprompts.AudiobookParseUser(abCtx.Facts())), aiprompts.AudiobookParseMaxTokens))
+		reply, err := l.generate(ctx, l.caps.AudiobookParse, tagged(jsonRequest(aiprompts.AudiobookParseSystem,
+			text(aiprompts.AudiobookParseUser(abCtx.Facts())), aiprompts.AudiobookParseMaxTokens), cacheKeyAudiobookParse, userMetadata))
 		if err != nil {
 			return nil, err
 		}
@@ -105,8 +129,8 @@ func (l *Layer) ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.
 		return nil, fmt.Errorf("ParseBatch: %d filenames exceeds the %d-filename ceiling; lower ai_backend.parse_batch_size",
 			len(filenames), config.AIParseBatchSizeCeiling)
 	}
-	reply, err := l.generate(ctx, l.caps.FilenameParse, jsonRequest(aiprompts.BatchParseSystem,
-		text(aiprompts.BatchParseUser(filenames)), aiprompts.BatchParseMaxTokens))
+	reply, err := l.generate(ctx, l.caps.FilenameParse, tagged(jsonRequest(aiprompts.BatchParseSystem,
+		text(aiprompts.BatchParseUser(filenames)), aiprompts.BatchParseMaxTokens), cacheKeyBatchParse, userMetadata))
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +144,7 @@ func (l *Layer) ParseCoverArt(ctx context.Context, imageBytes []byte, mimeType s
 		return nil, fmt.Errorf("empty image data")
 	}
 	parts := []ai.Part{{Image: &ai.Image{MIME: mimeType, Data: imageBytes}}, {Text: aiprompts.CoverArtUserText}}
-	reply, err := l.generate(ctx, l.caps.CoverArtVision, jsonRequest(aiprompts.CoverArtSystem, parts, aiprompts.CoverArtMaxTokens))
+	reply, err := l.generate(ctx, l.caps.CoverArtVision, tagged(jsonRequest(aiprompts.CoverArtSystem, parts, aiprompts.CoverArtMaxTokens), cacheKeyCoverArt, userMetadata))
 	if err != nil {
 		return nil, err
 	}
@@ -146,8 +170,8 @@ func (l *Layer) ReviewAuthorDuplicates(ctx context.Context, groups []aitypes.Aut
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal batch: %w", err)
 	}
-	reply, err := l.generate(ctx, l.caps.AuthorReview, jsonRequest(aiprompts.AuthorReviewSystem,
-		text(aiprompts.AuthorReviewUser(raw)), aiprompts.AuthorReviewMaxTokens))
+	reply, err := l.generate(ctx, l.caps.AuthorReview, tagged(jsonRequest(aiprompts.AuthorReviewSystem,
+		text(aiprompts.AuthorReviewUser(raw)), aiprompts.AuthorReviewMaxTokens), cacheKeyAuthorReview, userMetadata))
 	if err != nil {
 		return nil, err
 	}
@@ -170,8 +194,8 @@ func (l *Layer) DiscoverAuthorDuplicates(ctx context.Context, inputs []aitypes.A
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal batch: %w", err)
 	}
-	reply, err := l.generate(ctx, l.caps.AuthorDiscovery, jsonRequest(aiprompts.AuthorDiscoverySystem,
-		text(aiprompts.AuthorDiscoveryUser(raw)), aiprompts.AuthorDiscoveryMaxTokens))
+	reply, err := l.generate(ctx, l.caps.AuthorDiscovery, tagged(jsonRequest(aiprompts.AuthorDiscoverySystem,
+		text(aiprompts.AuthorDiscoveryUser(raw)), aiprompts.AuthorDiscoveryMaxTokens), cacheKeyAuthorDiscovery, userMetadata))
 	if err != nil {
 		return nil, err
 	}
@@ -218,8 +242,8 @@ func (l *Layer) scoreChunk(ctx context.Context, query aitypes.MetadataLLMQuery, 
 	if err != nil {
 		return nil, fmt.Errorf("marshal payload: %w", err)
 	}
-	reply, err := l.generate(ctx, l.caps.MetadataRerank, jsonRequest(aiprompts.MetadataRerankSystem,
-		text(aiprompts.MetadataRerankUser(raw)), aiprompts.MetadataRerankMaxTokens))
+	reply, err := l.generate(ctx, l.caps.MetadataRerank, tagged(jsonRequest(aiprompts.MetadataRerankSystem,
+		text(aiprompts.MetadataRerankUser(raw)), aiprompts.MetadataRerankMaxTokens), cacheKeyMetadataRerank, userMetadataReview))
 	if err != nil {
 		return nil, err
 	}

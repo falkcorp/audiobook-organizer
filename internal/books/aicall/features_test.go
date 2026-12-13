@@ -340,4 +340,57 @@ func TestParseFilename_OverTheOpenAICompatibleAdapter(t *testing.T) {
 	if sys, _ := msgs[0].(map[string]any); sys["role"] != "system" || sys["content"] != aiprompts.FilenameParseSystem {
 		t.Errorf("system message %v", msgs[0])
 	}
+	// HEAD's prompt cache key and user tag (F7-09 ruling R28).
+	if got["prompt_cache_key"] != "audiobook-filename-parser-v1" || got["user"] != "ao-metadata" {
+		t.Errorf("wire body prompt_cache_key %v, user %v", got["prompt_cache_key"], got["user"])
+	}
+}
+
+// Every synchronous books feature sends the prompt cache key and user tag
+// HEAD's internal/ai sent for it (F7-09 ruling R28).
+func TestFeatures_SendHEADsPromptCacheKeyAndUser(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, key, user string
+		call            func(l *Layer) error
+	}{
+		{"filename parse", "audiobook-filename-parser-v1", "ao-metadata", func(l *Layer) error {
+			_, err := l.ParseFilename(ctx, "Jeph Loeb - Hush.m4b")
+			return err
+		}},
+		{"audiobook parse", "audiobook-context-parser-v1", "ao-metadata", func(l *Layer) error {
+			_, err := l.ParseAudiobook(ctx, aitypes.AudiobookContext{FilePath: "/gotham/Hush.m4b"})
+			return err
+		}},
+		{"batch parse", "audiobook-batch-parser-v1", "ao-metadata", func(l *Layer) error {
+			_, err := l.ParseBatch(ctx, []string{"Hush.m4b"})
+			return err
+		}},
+		{"cover art", "audiobook-cover-parser-v1", "ao-metadata", func(l *Layer) error {
+			_, err := l.ParseCoverArt(ctx, []byte("png"), "image/png")
+			return err
+		}},
+		{"author review", "audiobook-author-dedup-v4", "ao-metadata", func(l *Layer) error {
+			_, err := l.ReviewAuthorDuplicates(ctx, []aitypes.AuthorDedupInput{{CanonicalName: "Bruce Wayne"}})
+			return err
+		}},
+		{"author discovery", "audiobook-author-discover-v4", "ao-metadata", func(l *Layer) error {
+			_, err := l.DiscoverAuthorDuplicates(ctx, []aitypes.AuthorDiscoveryInput{{ID: 1, Name: "Selina Kyle"}, {ID: 2, Name: "Kyle, Selina"}})
+			return err
+		}},
+		{"metadata rerank", "audiobook-metadata-score-v1", "ao-metadata-review", func(l *Layer) error {
+			_, err := l.ScoreMetadataCandidates(ctx, aitypes.MetadataLLMQuery{Title: "Hush"}, []aitypes.MetadataLLMCandidate{{Title: "Hush"}})
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, f := oneText(t, harnessOptions{}, ai.FeatureVision)
+			f.ScriptText(reply("{}"))
+			_ = tc.call(h.l) // the reply may not decode; the request is what is checked
+			c := lastText(t, f)
+			if c.Text.PromptCacheKey != tc.key || c.Text.User != tc.user {
+				t.Errorf("PromptCacheKey %q, User %q; want %q, %q", c.Text.PromptCacheKey, c.Text.User, tc.key, tc.user)
+			}
+		})
+	}
 }
