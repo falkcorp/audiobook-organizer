@@ -71,10 +71,8 @@ func newWikipediaTestClient(baseURL, wikidataURL string) *WikipediaClient {
 // metadata provider ID (the instance's base_url setting), falling back to
 // fallback when unset.
 func resolveBaseURL(providerID, fallback string) string {
-	for _, s := range Sources() {
-		if s.ID == providerID && s.BaseURL != "" {
-			return s.BaseURL
-		}
+	if u := Installed().BaseURL(providerID); u != "" {
+		return u
 	}
 	return fallback
 }

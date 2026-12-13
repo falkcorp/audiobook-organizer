@@ -38,10 +38,7 @@ func TestNewOpenLibraryClientUsesConfiguredBaseURL(t *testing.T) {
 	}))
 	defer server.Close()
 
-	original := Sources()
-	t.Cleanup(func() {
-		config.Mutate(func(c *config.Config) { SetSourcesForTest(original) })
-	})
+	KeepProvidersForTest(t)
 
 	config.Mutate(func(c *config.Config) {
 		SetSourcesForTest([]config.MetadataSource{

@@ -43,9 +43,8 @@ func (fastpathNoopProgress) IsCanceled() bool                        { return fa
 // "not_found" without exercising any HTTP client.
 func disableMetadataSourcesForTest(t *testing.T) {
 	t.Helper()
-	orig := metadata.Sources()
+	metadata.KeepProvidersForTest(t)
 	config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(nil) })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(orig) }) })
 }
 
 // newFastpathMockStore builds a MockStore over the given books/authors and

@@ -142,6 +142,11 @@ type booksModule struct {
 	// over the library scope, nil without one.
 	classIRestore atomic.Pointer[func()]
 	rootsReader   *roots.Reader
+	// secret reads a core secret's value by name ("" when unset or
+	// unreadable; nil with no core config). Set at Register; the cutover
+	// oracle reads the metadata credentials M6 bound through it, since the
+	// instances' secrets are core's and no books reader carries them.
+	secret func(name string) string
 
 	// startup is the App's startup table (Deps.Startup), which Register
 	// takes and the start hooks run books' later steps through; stateDir is
@@ -495,8 +500,9 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// boot and the server read any of them (classi_sources.go).
 	restoreClassI, rootsReader := installClassISources(classISources{
 		scope: r.Deps().Library, legacy: legacy, config: configLookup(r.Deps().Config), registry: r.Deps().Integrations,
-		secret: secretReader(r.Deps().Config), rootsConfig: rootsConfigOf(r.Deps().Config), gate: r.Deps().HTTP,
+		rootsConfig: rootsConfigOf(r.Deps().Config), gate: r.Deps().HTTP,
 	})
+	m.secret = secretReader(r.Deps().Config)
 	m.classIRestore.Store(&restoreClassI)
 	m.rootsReader = rootsReader
 	// Before anything writes through the store (installRelocationOutbox).

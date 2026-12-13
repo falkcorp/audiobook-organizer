@@ -38,6 +38,9 @@ type SourceLimits struct {
 	RPS     float64
 	Burst   int
 	Timeout time.Duration
+	// MaxConcurrent bounds the instance's requests in flight (HEAD's
+	// rate_limit.max_concurrent; the adapters default to HEAD's 2).
+	MaxConcurrent int
 }
 
 // Providers is the process's metadata instances: core's integrations registry
@@ -66,6 +69,10 @@ type Providers interface {
 	QuotaRemaining(ctx context.Context, id string, interactive bool) (remaining int, limited bool, err error)
 	// Limits is the effective pace of every enabled instance, in chain order.
 	Limits() []SourceLimits
+	// BaseURL is instance id's configured base_url, enabled or not; "" when
+	// it sets none (the provider's built-in host) or there is no such
+	// instance.
+	BaseURL(id string) string
 }
 
 var (
@@ -114,6 +121,7 @@ func (noProviders) QuotaRemaining(context.Context, string, bool) (int, bool, err
 	return 0, false, nil
 }
 func (noProviders) Limits() []SourceLimits { return nil }
+func (noProviders) BaseURL(string) string  { return "" }
 
 // missingSource is an instance that is not there.
 type missingSource struct{ id string }

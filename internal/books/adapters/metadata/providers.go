@@ -174,9 +174,18 @@ func (p metadataProviders) Limits() []headmeta.SourceLimits {
 	var out []headmeta.SourceLimits
 	for _, cfg := range p.enabled() {
 		l := cphttp.MergeLimits(base[cfg.Adapter], cfg.Limits)
-		out = append(out, headmeta.SourceLimits{ID: string(cfg.Ref.Instance), RPS: l.RPS, Burst: l.Burst, Timeout: l.Timeout})
+		out = append(out, headmeta.SourceLimits{ID: string(cfg.Ref.Instance), RPS: l.RPS, Burst: l.Burst, Timeout: l.Timeout, MaxConcurrent: l.MaxConcurrent})
 	}
 	return out
+}
+
+func (p metadataProviders) BaseURL(id string) string {
+	cfg, ok := p.reg.Config(integrations.Ref{Kind: integrations.KindMetadata, Instance: integrations.InstanceID(id)})
+	if !ok {
+		return ""
+	}
+	v, _ := cfg.Settings["base_url"].(string)
+	return v
 }
 
 // leasedSource is one metadata instance as HEAD's MetadataSource: each call
