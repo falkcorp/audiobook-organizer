@@ -258,17 +258,19 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 			return
 		}
 		path := coreconfig.Path(p.target.Path)
-		if err := instanceSecretRefusal(head, p.target); err != nil && hooks {
-			// R12: the integration instances own these credentials since the
-			// F7-09 flip; a write here would land in a secret no instance reads.
-			invalid = append(invalid, &coreconfig.FieldError{Path: coreconfig.Path(head), Err: err})
-			return
-		}
 		if p.target.Kind == cutover.TargetSecret {
 			if by, isLocked := locks[head]; isLocked {
 				// An operator-supplied secret locks the setting. Core's lock covers a
 				// registered key; a passthrough secret has no key for it to cover.
+				// The lock is reported ahead of R12: the operator's environment is
+				// what sets the value, whichever route would write it.
 				locked = append(locked, &coreconfig.LockedError{Path: path, By: by})
+				return
+			}
+			if err := instanceSecretRefusal(head, p.target); err != nil && hooks {
+				// R12: the integration instances own these credentials since the
+				// F7-09 flip; a write here would land in a secret no instance reads.
+				invalid = append(invalid, &coreconfig.FieldError{Path: coreconfig.Path(head), Err: err})
 				return
 			}
 			var s string
