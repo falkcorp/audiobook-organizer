@@ -108,7 +108,11 @@ func TestLimits_AreHEADsBudgets(t *testing.T) {
 			want.Timeout = head.AttemptTimeout
 		}
 		if src == headmeta.SourceIDGoogleBooks {
-			want.Daily = &integrations.DailyLimits{Total: 1000, Background: 800}
+			pacific, err := time.LoadLocation("America/Los_Angeles")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want.Daily = &integrations.DailyLimits{Total: 1000, Background: 800, Zone: pacific}
 		}
 		if !reflect.DeepEqual(m.Limits, want) {
 			t.Errorf("%s limits = %+v, want %+v", id, m.Limits, want)

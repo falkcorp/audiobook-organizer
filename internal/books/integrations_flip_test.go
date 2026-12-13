@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
 	"github.com/falkcorp/mediacore/app"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/integrations"
@@ -132,6 +133,65 @@ func TestIntegrationsCutoverConfig_EnableAIParsing(t *testing.T) {
 		t.Error("a non-boolean value was accepted")
 	}
 	if _, err := enableAIParsingAt(nil)(ctx); !errors.Is(err, module.ErrImporterNotBound) {
+		t.Errorf("a nil Lookup = %v", err)
+	}
+}
+
+// TestIntegrationsCutoverConfig_GoogleBooksLimits (F7-09 R32): M6's Google
+// Books limits are the effective modules.books.metadata.google_books_* values
+// M2 wrote (Importers.Lookup), zero for an unset one, and an error while the
+// read is unbound or a value is not an integer.
+func TestIntegrationsCutoverConfig_GoogleBooksLimits(t *testing.T) {
+	ctx := t.Context()
+	stored := map[coreconfig.Path]string{
+		"modules.books.metadata.google_books_daily_limit":            "5000",
+		"modules.books.metadata.google_books_background_daily_limit": "4000",
+	}
+	var asked []coreconfig.Path
+	got, err := googleBooksLimitsAt(func(p coreconfig.Path) (coreconfig.KeyState, bool, error) {
+		asked = append(asked, p)
+		v, ok := stored[p]
+		if !ok {
+			return coreconfig.KeyState{}, true, nil
+		}
+		return coreconfig.KeyState{Effective: json.RawMessage(v)}, true, nil
+	})(ctx)
+	if err != nil || got != (m6.GoogleBooksLimits{Daily: 5000, Background: 4000}) {
+		t.Errorf("limits = %+v, %v; want 5000/4000 and an unset fallback", got, err)
+	}
+	want := []coreconfig.Path{
+		"modules.books.metadata.google_books_daily_limit",
+		"modules.books.metadata.google_books_background_daily_limit",
+		"modules.books.metadata.google_books_fallback_daily_limit",
+	}
+	if !slices.Equal(asked, want) {
+		t.Errorf("read %v, want %v", asked, want)
+	}
+	// The paths are the books schema's metadata section's members.
+	raw, err := json.Marshal(metadataSettings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range want {
+		if _, ok := members[strings.TrimPrefix(string(p), "modules.books.metadata.")]; !ok {
+			t.Errorf("%s is not a member of books' metadata settings", p)
+		}
+	}
+	if _, err := googleBooksLimitsAt(func(coreconfig.Path) (coreconfig.KeyState, bool, error) {
+		return coreconfig.KeyState{}, false, module.ErrImporterNotBound
+	})(ctx); !errors.Is(err, module.ErrImporterNotBound) {
+		t.Errorf("unbound = %v", err)
+	}
+	if _, err := googleBooksLimitsAt(func(coreconfig.Path) (coreconfig.KeyState, bool, error) {
+		return coreconfig.KeyState{Effective: json.RawMessage(`"many"`)}, true, nil
+	})(ctx); err == nil {
+		t.Error("a non-integer value was accepted")
+	}
+	if _, err := googleBooksLimitsAt(nil)(ctx); !errors.Is(err, module.ErrImporterNotBound) {
 		t.Errorf("a nil Lookup = %v", err)
 	}
 }

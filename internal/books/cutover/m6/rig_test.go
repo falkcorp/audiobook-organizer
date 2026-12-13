@@ -432,6 +432,10 @@ type rig struct {
 	// off), and aiParsingErr makes it fail.
 	aiParsingOff bool
 	aiParsingErr error
+	// googleBooks is what GoogleBooksLimits answers (HEAD's settings in
+	// effect), and googleBooksErr makes it fail.
+	googleBooks    m6.GoogleBooksLimits
+	googleBooksErr error
 	// corpus is "stage1" or "overlay" (copied from the R2 corpus), or "" for an
 	// empty store the test fills.
 	corpus string
@@ -547,7 +551,7 @@ func (r *rig) config() m6.Config {
 	return m6.Config{
 		Integrations: lazyInteg{r}, AI: lazyAI{r}, Notify: lazyNotify{r}, Config: r.cfg, Secrets: r.secrets,
 		SecretNames: r.secrets.names, SecretValue: r.secrets.value,
-		Legacy: r.legacy, Effective: r.overlay, EnableAIParsing: r.aiParsing,
+		Legacy: r.legacy, Effective: r.overlay, EnableAIParsing: r.aiParsing, GoogleBooksLimits: r.googleBooksLimits,
 		Report: r.report,
 		Logger: r.logger(),
 	}
@@ -557,6 +561,11 @@ func (r *rig) config() m6.Config {
 // unless a test turns it off or makes the read fail.
 func (r *rig) aiParsing(context.Context) (bool, error) {
 	return !r.aiParsingOff, r.aiParsingErr
+}
+
+// googleBooksLimits is Config.GoogleBooksLimits: what the test set, or none.
+func (r *rig) googleBooksLimits(context.Context) (m6.GoogleBooksLimits, error) {
+	return r.googleBooks, r.googleBooksErr
 }
 
 // overlay is Config.Effective: the operator's URLs the test set for ref.

@@ -173,6 +173,13 @@ type Config struct {
 	// answers the effective value, the operator's layer over the stored one, with
 	// HEAD's own default when neither is set. Required.
 	EnableAIParsing func(ctx context.Context) (bool, error)
+	// GoogleBooksLimits is HEAD's three Google Books daily-quota settings in
+	// effect at cutover (M2 moved them to modules.books.metadata.*, where
+	// nothing reads them after the flip). M6 carries them into the
+	// google-books instance's Limits.Daily (F7-09 R32). Read only when HEAD's
+	// google-books row is converted. The caller answers the effective values,
+	// the operator's layer over the stored one, zero for an unset one. Required.
+	GoogleBooksLimits func(ctx context.Context) (GoogleBooksLimits, error)
 	// Report receives one entry per instance, trust grant, root and quarantined
 	// row. nil keeps none.
 	Report *Report
@@ -289,6 +296,8 @@ func (c Config) checkReads() error {
 		return errors.New("m6: Config.Effective is required (a caller with no operator overlay passes a function returning nil)")
 	case c.EnableAIParsing == nil:
 		return errors.New("m6: Config.EnableAIParsing is required (HEAD's enable_ai_parsing in effect, which M2 moved out of the blob)")
+	case c.GoogleBooksLimits == nil:
+		return errors.New("m6: Config.GoogleBooksLimits is required (HEAD's Google Books daily limits in effect, which M2 moved out of the blob)")
 	case c.Legacy == nil:
 		return errors.New("m6: Config.Legacy is books' legacy range")
 	}

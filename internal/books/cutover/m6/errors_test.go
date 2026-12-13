@@ -20,6 +20,7 @@ func TestNew_RefusesAnIncompleteConfig(t *testing.T) {
 	good := m6.Config{
 		Integrations: lazyInteg{r}, AI: lazyAI{r}, Notify: lazyNotify{r}, Config: r.cfg, Secrets: r.secrets,
 		SecretNames: r.secrets.names, SecretValue: r.secrets.value, Legacy: r.legacy, Effective: r.overlay, EnableAIParsing: r.aiParsing,
+		GoogleBooksLimits: r.googleBooksLimits,
 	}
 	after := []storage.StepRef{{Version: 1}}
 	if _, err := m6.New(good, "step", 3, after); err != nil {
@@ -36,6 +37,7 @@ func TestNew_RefusesAnIncompleteConfig(t *testing.T) {
 		"legacy":       func(c *m6.Config) { c.Legacy = nil },
 		"effective":    func(c *m6.Config) { c.Effective = nil },
 		"ai parsing":   func(c *m6.Config) { c.EnableAIParsing = nil },
+		"google books": func(c *m6.Config) { c.GoogleBooksLimits = nil },
 	} {
 		c := good
 		mut(&c)

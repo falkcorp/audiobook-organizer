@@ -39,7 +39,8 @@ func integrationsOpts() *IntegrationsFlipOptions {
 		Effective: func(context.Context, integrations.Ref) (map[string]string, error) {
 			return nil, nil
 		},
-		EnableAIParsing: func(context.Context) (bool, error) { return true, nil },
+		EnableAIParsing:   func(context.Context) (bool, error) { return true, nil },
+		GoogleBooksLimits: func(context.Context) (m6.GoogleBooksLimits, error) { return m6.GoogleBooksLimits{}, nil },
 	}}
 }
 

@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+	_ "time/tzdata" // the Google Books quota day is a named zone; an image may carry no zone database
 
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/integrations"
@@ -309,12 +310,31 @@ func sources(opts Options) []source {
 
 // googleBooksLimits are HEAD's pace plus its shared daily budget (owner decision
 // 2026-10-06): the key's 1,000 lookups a day, background lookups stopping at 800
-// so 200 stay for a person waiting on the search dialog.
+// so 200 stay for a person waiting on the search dialog, on HEAD's quota day.
+// An install that set google_books_*_daily_limit has them carried into its
+// instance's own Limits.Daily by M6 (F7-09 R32).
 func googleBooksLimits() integrations.Limits {
 	l := limits(3, 3, 3, 30*time.Second)
 	l.Daily = &integrations.DailyLimits{
 		Total:      headmeta.DefaultGoogleBooksDailyLimit,
 		Background: headmeta.DefaultGoogleBooksBackgroundDailyLimit,
+		Zone:       googleBooksQuotaZone(),
 	}
 	return l
+}
+
+// googleBooksQuotaZoneName is where Google's per-day quotas roll over: midnight
+// Pacific, as HEAD's dailyquota counted them (core's gate defaults to UTC).
+const googleBooksQuotaZoneName = "America/Los_Angeles"
+
+// googleBooksQuotaZone is the quota day's zone. The zone database is embedded
+// (the time/tzdata import), so the load cannot fail in a built binary; a
+// failure is a build without it and stops the program rather than counting
+// the quota on another day boundary.
+func googleBooksQuotaZone() *time.Location {
+	z, err := time.LoadLocation(googleBooksQuotaZoneName)
+	if err != nil {
+		panic(fmt.Sprintf("books metadata adapters: the Google Books quota zone %s: %v", googleBooksQuotaZoneName, err))
+	}
+	return z
 }
