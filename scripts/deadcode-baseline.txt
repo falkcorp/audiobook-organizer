@@ -78,7 +78,6 @@ internal/books/cutover/kindrename.Rule.String
 internal/books/cutover/m3.RefFamilyPrefixes
 internal/books/cutover/m6.ImportPathID
 internal/books/roots.Excluded
-internal/books/roots.ExcludedAmong
 internal/books/roots.Writer.SetLibraryRoot
 internal/books/roots.excluded
 internal/books/searchindex.MatchAllQuery

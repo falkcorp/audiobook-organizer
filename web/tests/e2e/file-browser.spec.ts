@@ -11,11 +11,10 @@ import { paths } from './utils/paths';
 // Since the F7-09 flip the picker lists over core's GET
 // /api/core/v1/library/browse (web/src/services/libraryBrowse.ts): "/" lists
 // the registered roots (the library root is the mock config's root_dir,
-// /library), and inside a root only directories come back, with no disk
-// figures and no exclusion flags. The fixture below still holds files and a
-// disk_info block: the mock drops them as core does, so the tests that need
-// them are fixme'd until a books route serves them again (TODO.md
-// F7-09-PICKER).
+// /library). Inside a root the listing carries the directories, the files
+// when the picker shows them (files=true), each folder's exclusion mark and
+// the root's disk figures (R33). Core has no library_bytes, so the mock drops
+// the fixture's.
 const filesystem = {
   '/library': {
     path: '/library',
@@ -93,21 +92,21 @@ test.describe('File Browser', () => {
     await expect(libraryRoot(page)).toBeVisible();
   });
 
-  test('navigates into a root and its subdirectories, which list folders only', async ({ page }) => {
+  test('navigates into a root and its subdirectories, listing folders and files', async ({ page }) => {
     // Arrange
     await openImportFileBrowser(page);
 
     // Act
     await libraryRoot(page).click();
 
-    // Assert — core's listing carries directories only.
+    // Assert — the import dialog shows files, so it asks core for them.
     await expect(dialog(page).getByRole('button', { name: 'Fantasy' })).toBeVisible();
     await expect(dialog(page).getByRole('button', { name: 'temp' })).toBeVisible();
-    await expect(dialog(page).getByText('readme.txt')).not.toBeVisible();
+    await expect(dialog(page).getByText('readme.txt')).toBeVisible();
 
     await dialog(page).getByRole('button', { name: 'Fantasy' }).click();
     await expect(dialog(page).getByRole('button', { name: 'Sanderson' })).toBeVisible();
-    await expect(dialog(page).getByText('book1.m4b')).not.toBeVisible();
+    await expect(dialog(page).getByText('book1.m4b')).toBeVisible();
   });
 
   test('navigates up directory hierarchy', async ({ page }) => {
@@ -140,10 +139,9 @@ test.describe('File Browser', () => {
     await expect(page.getByText('Folder excluded from scan.')).toBeVisible();
   });
 
-  // Core's listing carries no exclusion flag, so an excluded folder is not
-  // marked and "Include in scan" is never offered (the marker can only be
-  // removed through DELETE /api/v1/filesystem/exclude directly).
-  test.fixme('removes excluded folder marker', async ({ page }) => {
+  // Core's listing marks a folder that holds books' marker, so the picker
+  // shows it excluded and offers "Include in scan".
+  test('removes excluded folder marker', async ({ page }) => {
     await openImportFileBrowser(page);
     await libraryRoot(page).click();
     await dialog(page).getByRole('button', { name: 'temp' }).click({ button: 'right' });
@@ -157,13 +155,16 @@ test.describe('File Browser', () => {
     await expect(dialog(page).getByText('Excluded', { exact: true })).not.toBeVisible();
   });
 
-  // Core's listing carries no disk figures.
-  test.fixme('shows disk space information', async ({ page }) => {
+  // Core's listing carries the root's free-space reading and access. HEAD's
+  // "Library <size>" chip is not asserted: HEAD's own browse route never
+  // served library_bytes (only the old mock did), and core has no source for it.
+  test('shows disk space information', async ({ page }) => {
     await openImportFileBrowser(page);
     await libraryRoot(page).click();
 
     await expect(dialog(page).getByText(/Available\s+[\d.]+\s+[KMGT]?B/i)).toBeVisible();
-    await expect(dialog(page).getByText(/Library\s+[\d.]+\s+[KMGT]?B/i)).toBeVisible();
+    await expect(dialog(page).getByText('Readable', { exact: true })).toBeVisible();
+    await expect(dialog(page).getByText('Writable', { exact: true })).toBeVisible();
   });
 
   test('filters entries by regex', async ({ page }) => {

@@ -4,13 +4,10 @@
 package roots
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
-
-	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/mediacore/library"
 )
@@ -18,12 +15,6 @@ import (
 // ExclusionMarker is the file whose presence in a directory makes books' scanner
 // skip it (HEAD's fileops marker, kept so existing markers keep working).
 const ExclusionMarker = ".jabexclude"
-
-// excludedProbeConcurrency bounds the Stat calls of ExcludedAmong. A picker
-// listing is capped at a few thousand directories by core, and each probe is a
-// filesystem round trip that may be a network one, so the fan-out is small and
-// fixed: parallel enough to hide latency, too small to hammer a share.
-const excludedProbeConcurrency = 8
 
 // ErrPathNotAllowed is returned by AllowedPath for a host path that is under no
 // root books may read. It keeps HEAD's fileops.ErrPathNotAllowed message.
@@ -107,49 +98,6 @@ func excluded(fsys library.RootFS, dir library.Path) (bool, error) {
 		return false, nil
 	}
 	return false, fmt.Errorf("roots: check the exclusion of %s: %w", dir, err)
-}
-
-// ExcludedAmong answers Excluded for each of dirs, in order: the flag a
-// directory listing shows. It probes with a bounded pool (see
-// excludedProbeConcurrency), each probe writing its own slot of the result. The
-// first error cancels the pool: no further probe is started (a dead share is a
-// handful of failed Stats, not one per directory), and the probes already running
-// finish before the error is returned.
-func ExcludedAmong(ctx context.Context, src PathSource, dirs []library.Path) ([]bool, error) {
-	fsOf := map[library.RootID]library.RootFS{}
-	for _, d := range dirs {
-		if _, ok := fsOf[d.Root]; ok {
-			continue
-		}
-		fsys, err := src.FS(d.Root)
-		if err != nil {
-			return nil, err
-		}
-		fsOf[d.Root] = fsys
-	}
-	out := make([]bool, len(dirs))
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(excludedProbeConcurrency)
-	for i, d := range dirs {
-		if gctx.Err() != nil {
-			break
-		}
-		g.Go(func() error {
-			if gctx.Err() != nil { // cancelled while this probe waited for a slot
-				return nil
-			}
-			ex, err := excluded(fsOf[d.Root], d)
-			out[i] = ex
-			return err
-		})
-	}
-	if err := g.Wait(); err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // CreateExclusion writes the marker in dir. It is idempotent (HEAD rewrote the

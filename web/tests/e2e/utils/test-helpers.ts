@@ -1028,9 +1028,13 @@ export async function setupMockApiRoutes(
     }
 
     // Core's library browse route (F7-09): the registered roots without root,
-    // the directories under root/rel with it. The roots are books-library (the
-    // config's root_dir) and import-<n> (the import paths); a directory's
-    // children come from the filesystem fixture, keyed by host path.
+    // the directories under root/rel with it, and with files=true the files
+    // too (size and mod_time). A directory carries excluded when it holds the
+    // marker, and the listing carries the root's disk figures (readable,
+    // writable, total and free bytes; core has no library_bytes). The roots
+    // are books-library (the config's root_dir) and import-<n> (the import
+    // paths); a directory's children come from the filesystem fixture, keyed by
+    // host path.
     if (pathname === '/api/core/v1/library/browse' && method === 'GET') {
       if (typeof mockState.failures.filesystem === 'number') {
         return route.fulfill(
@@ -1059,16 +1063,36 @@ export async function setupMockApiRoutes(
       const rel = url.searchParams.get('rel') || '';
       const host = rel ? `${root.host.replace(/\/+$/, '')}/${rel}` : root.host;
       const stored = (mockState.filesystem as Record<string, MockFilesystemEntry>)[host];
+      const files = url.searchParams.get('files') === 'true';
       const entries = (stored?.items ?? [])
-        .filter((item) => item.is_dir)
-        .map((item) => ({ name: item.name, rel: rel ? `${rel}/${item.name}` : item.name, is_dir: true }));
+        .filter((item) => item.is_dir || files)
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+        .map((item) => ({
+          name: item.name,
+          rel: rel ? `${rel}/${item.name}` : item.name,
+          is_dir: item.is_dir,
+          ...(item.is_dir && item.excluded ? { excluded: true } : {}),
+          ...(!item.is_dir && item.size !== undefined ? { size: item.size } : {}),
+          ...(!item.is_dir && item.mod_time !== undefined ? { mod_time: item.mod_time } : {}),
+        }));
       const parentRel = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+      const d = stored?.disk_info;
       return route.fulfill(
         jsonResponse({
           root: rootId,
           rel,
           parent: rel ? { root: rootId, rel: parentRel } : null,
           entries,
+          ...(d
+            ? {
+                disk: {
+                  readable: d.readable,
+                  writable: d.writable,
+                  ...(d.total_bytes !== undefined ? { total_bytes: d.total_bytes } : {}),
+                  ...(d.free_bytes !== undefined ? { free_bytes: d.free_bytes } : {}),
+                },
+              }
+            : {}),
         })
       );
     }

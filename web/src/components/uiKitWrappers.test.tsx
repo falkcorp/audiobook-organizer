@@ -137,7 +137,13 @@ describe('ServerFileBrowser wrapper', () => {
   it("browses through core's library browse adapter", async () => {
     render(<ServerFileBrowser initialPath="/wayne" />);
     await screen.findByText('cave');
-    expect(browseLibrary).toHaveBeenCalledWith('/wayne');
+    expect(browseLibrary).toHaveBeenCalledWith('/wayne', { files: true });
+  });
+
+  it('a folder-only picker does not ask core for files', async () => {
+    render(<ServerFileBrowser initialPath="/wayne" showFiles={false} />);
+    await screen.findByText('cave');
+    expect(browseLibrary).toHaveBeenCalledWith('/wayne', { files: false });
   });
 
   it('excludes and includes through the legacy api from the context menu', async () => {

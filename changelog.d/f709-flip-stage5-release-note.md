@@ -23,11 +23,11 @@ or API client can see is listed here. Rulings are numbered as in the PR.
   library or an import path). `/home`, `/media` and `/mnt` no longer pass on
   their own. Browsing outside the roots is operator-only, and no route serves
   it yet (R23).
-- **The folder picker lists only directories inside the roots.** The "Import
-  Audiobook File" dialog cannot list or pick files. Type the file's path
-  instead. The picker does not mark excluded folders, and it shows no disk
-  figures. All three are filed as F7-09-PICKER, which awaits an owner
-  ruling.
+- **The folder picker browses inside the roots only.** Inside them it works
+  as before (R33): the "Import Audiobook File" dialog lists and picks files
+  with their size, excluded folders are marked and can be included again, and
+  the root's free space and access are shown. HEAD's "Library <size>" chip is
+  gone: HEAD's own browse route never filled it.
 - **The breaker opens after 5 failures in a row.** HEAD held a provider
   after a single 5xx. Core holds it after 5 consecutive failures (R31). A
   Hardcover "200 with errors" refusal no longer sets a hold. Webhook

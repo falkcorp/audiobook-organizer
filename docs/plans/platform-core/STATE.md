@@ -77,9 +77,8 @@ This section adds the F7-09 line to the 2026-12-05 status below. The rest of tha
   5. The PR is a draft and carries `hold-rehearsal`. It merges only after the full prod-copy rehearsal passes:
   baseline, flip, export, older and restore, with the brief's checks. It is to be rehearsed and deployed together
   with F8-04b.
-- Owner rulings R1 to R32 are recorded in the PR (rulings table). Open items needing an owner ruling are filed in
+- Owner rulings R1 to R33 are recorded in the PR (rulings table). Open items needing an owner ruling are filed in
   `todo.d`:
-  - F7-09-PICKER: the server folder picker cannot list files or show exclusions over core's browse route.
   - F7-09-GB-ROWS: retire the Google Books limit rows after the flip.
   - F7-09-R29: transcription onto `Router.Transcribe`.
   - F7-09-EMBED-USER: the embeddings user tag.

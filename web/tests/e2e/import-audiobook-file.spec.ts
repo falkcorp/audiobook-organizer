@@ -10,12 +10,9 @@ import { paths } from './utils/paths';
 // Since the F7-09 flip the dialog's picker lists over core's GET
 // /api/core/v1/library/browse (web/src/services/libraryBrowse.ts): "/" lists
 // the registered roots (here the library root, /library, and the import root
-// below), and inside a root only directories come back, with no sizes, no disk
-// figures and no exclusion flags. So the dialog can browse but cannot list or
-// pick a file; a file is imported by typing its path. The fixture keeps its
-// files (the mock drops them as core does) and the tests that need them are
-// fixme'd until a books route serves files again (TODO.md
-// F7-09-PICKER).
+// below). Inside a root the dialog asks for files too (files=true), so it
+// lists and picks a file with its size, and the listing carries the root's
+// disk figures and each folder's exclusion mark (R33).
 const IMPORT_ROOT = '/Users/jdfalk/Audiobooks';
 
 const filesystem = {
@@ -122,8 +119,8 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
   }) => {
     await openImportRoot(page);
 
-    // Folders only: core's listing carries no files.
-    await expect(dialog(page).getByText('standalone.m4b')).not.toBeVisible();
+    // The dialog shows files, so it lists them beside the folders.
+    await expect(dialog(page).getByText('standalone.m4b')).toBeVisible();
 
     await dialog(page).getByRole('button', { name: 'Brandon Sanderson' }).click();
     await expect(dialog(page).getByRole('button', { name: 'Mistborn', exact: true })).toBeVisible();
@@ -176,9 +173,7 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
     await expect(dialog(page).getByText('Terry Pratchett')).not.toBeVisible();
   });
 
-  // Core's listing carries no files, so none can be clicked; a file is
-  // imported by typing its path in "Import file path".
-  test.fixme('single-clicks file to select it', async ({ page }) => {
+  test('single-clicks file to select it', async ({ page }) => {
     await openImportRoot(page);
 
     await dialog(page).getByRole('button', { name: /standalone\.m4b/ }).click();
@@ -187,8 +182,7 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
     await expect(dialog(page).getByText(`${IMPORT_ROOT}/standalone.m4b`)).toBeVisible();
   });
 
-  // As above: no file reaches the listing.
-  test.fixme('navigates from root to specific file through clicks only', async ({
+  test('navigates from root to specific file through clicks only', async ({
     page,
   }) => {
     await openImportRoot(page);
@@ -198,8 +192,7 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
     await expect(dialog(page).getByText('Selected Files')).toBeVisible();
   });
 
-  // Core's listing carries no disk figures.
-  test.fixme('shows disk space information', async ({ page }) => {
+  test('shows disk space information', async ({ page }) => {
     await openImportRoot(page);
 
     await expect(dialog(page).getByText(/Available/)).toBeVisible();
@@ -234,8 +227,7 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
     await expect(dialog(page).getByRole('button', { name: 'Mistborn', exact: true })).toBeVisible();
   });
 
-  // Core's listing carries no files, so no size or time.
-  test.fixme('displays file size and modification time', async ({ page }) => {
+  test('displays file size and modification time', async ({ page }) => {
     await openImportRoot(page);
 
     await expect(dialog(page).getByText(/MB/)).toBeVisible();
