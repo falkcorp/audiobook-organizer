@@ -244,7 +244,7 @@ OWNER_TEXTS: tuple[OwnerText, ...] = (
     OwnerText(
         "09-abo-on-core.md",
         'their auth-off reach (05-rbac §4.11): "With authentication off, credential,'
-        " API-key, session, audit and backup",
+        " API-key, session, audit, backup,",
         "quoted",
         "authentication off",
     ),

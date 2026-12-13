@@ -436,5 +436,22 @@ class AssembleR2NotesTest(unittest.TestCase):
         self.assertEqual(cm.exception.code, 2)
 
 
+class RealRepositoryTest(unittest.TestCase):
+    """The assembler against this repository's own specs. Every owner text is
+    quoted by a start phrase, so a spec edit that rewords one breaks the real
+    run; this test makes that a CI failure on the spec PR instead of a surprise
+    when the release is cut (the 09 §9.2.6 auth-off sentence was reworded
+    after the assembler landed and was caught only by hand)."""
+
+    def test_the_real_repository_assembles(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d) / "r2.md"
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = asm.main(["--repo", str(ROOT), "--out", str(out)])
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertTrue(out.read_text(encoding="utf-8").startswith("# R2 release note"))
+
+
 if __name__ == "__main__":
     unittest.main()
