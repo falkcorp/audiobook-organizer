@@ -171,3 +171,25 @@ class TimingAndWeightsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NumberedPiecesTest(unittest.TestCase):
+    def test_numbered_pieces_go_round_robin(self):
+        names = [f"TestBootCrashMatrix_ABOFlip_Part{i}" for i in range(1, 7)]
+        self.assertEqual([ftp.part_of(n, 6) for n in names], [0, 1, 2, 3, 4, 5])
+        self.assertEqual([ftp.part_of(n, 4) for n in names], [0, 1, 2, 3, 0, 1])
+
+    def test_other_names_still_hash(self):
+        self.assertEqual(ftp.part_of("TestFoo_Part0", 6), ftp.part_of("TestFoo_Part0", 6))
+        self.assertIn(ftp.part_of("TestPartly", 6), range(6))
+        self.assertEqual(ftp.part_of("TestX_Part1Extra", 1), 0)
+
+    def test_books_flip_matrix_parts_land_in_distinct_slices(self):
+        # The A/B/O flip matrix is cut into this many pieces in
+        # internal/books/crash_matrix_test.go (aboFlipMatrixParts). Fewer
+        # slices than pieces would put two pieces in one process again.
+        pieces = 6
+        slices = ftp.split_count(f"{M}/internal/books")
+        self.assertGreaterEqual(slices, pieces, "internal/books runs as fewer slices than the flip matrix has pieces")
+        parts = {ftp.part_of(f"TestBootCrashMatrix_ABOFlip_Part{i}", slices) for i in range(1, pieces + 1)}
+        self.assertEqual(len(parts), pieces)
