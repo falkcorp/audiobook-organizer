@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
+	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 )
 
 // ABO's integrations flip (F7-09) is ONE decision, integrationsFlipOn, as the
@@ -145,7 +146,9 @@ func operatorInstances() map[integrations.Ref]integrations.AdapterID {
 }
 
 // booksAdapters are books' own adapters (Registrar.Adapter): the six metadata
-// sources and the whisper server. olStore may be nil.
+// sources, the whisper server, and the local whisper process over HEAD's uv
+// launcher (transcribe.LocalRunner), which M6 writes for a HEAD local_process
+// endpoint. olStore may be nil.
 func booksAdapters(olStore func() *openlibrary.OLStore) ([]integrations.Descriptor, error) {
 	ds, err := metadata.Descriptors(metadata.Options{OLStore: olStore})
 	if err != nil {
@@ -155,7 +158,11 @@ func booksAdapters(olStore func() *openlibrary.OLStore) ([]integrations.Descript
 	if err != nil {
 		return nil, fmt.Errorf("books: whisper adapter: %w", err)
 	}
-	return append(ds, ws), nil
+	wl, err := whisper.LocalDescriptor(transcribe.LocalRunner{})
+	if err != nil {
+		return nil, fmt.Errorf("books: whisper local adapter: %w", err)
+	}
+	return append(ds, ws, wl), nil
 }
 
 // integrationLegacyRoutes are ABO's routes that still answer a probe core's

@@ -14,3 +14,6 @@
   `user` (ruling R28). Books' synchronous AI features send HEAD's keys and
   user tags again (`audiobook-filename-parser-v1` ... with `ao-metadata`,
   and `audiobook-metadata-score-v1` with `ao-metadata-review`).
+- Books registers the `books.whisper_local` AI adapter over HEAD's
+  uv/openai-whisper launcher (`transcribe.LocalRunner`), so the instance M6
+  writes for a HEAD `local_process` endpoint now builds.
