@@ -6,6 +6,7 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -180,10 +181,10 @@ func (k *Kernel) runDerivedStep(ctx context.Context) {
 		return
 	}
 	db := k.store.db
-	start := func(ctx context.Context, kind tasks.Kind, params json.RawMessage) error {
+	start := func(ctx context.Context, kind tasks.Kind, params json.RawMessage) (err error) {
 		b := kt.st.NewBatch()
-		defer func() { _ = b.Close() }()
-		if _, err := stager.StartIn(ctx, b, kind, tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: params, Trigger: tasks.TriggerOnStart}); err != nil {
+		defer func() { err = errors.Join(err, b.Close()) }()
+		if _, err = stager.StartIn(ctx, b, kind, tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: params, Trigger: tasks.TriggerOnStart}); err != nil {
 			return err
 		}
 		return b.Commit(ctx, storage.Sync)
