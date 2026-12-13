@@ -80,7 +80,6 @@ var appConfigRatchet = map[string]int{
 	"internal/tagger":                     2,
 	"internal/testutil":                   3,
 	"internal/transcribe":                 7,
-	"internal/updater":                    5,
 	"internal/usermerge":                  2,
 }
 

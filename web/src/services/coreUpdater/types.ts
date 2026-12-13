@@ -2,21 +2,17 @@
 // guid: fcbf7dd7-bffd-4943-9e14-be1d472aaf51
 
 // Types of the core updater client: the wire shapes of GET/POST /api/core/v1/updater*
-// (05-updater 5U.10) and the errors the client raises.
-//
-// UNWIRED: nothing in the running app imports this module until the F8-04b flip.
-//
-// HAND-WRITTEN, TO BE REPLACED: core/openapi/core.json has no updater path yet
-// (updaterhttp is not mounted), so there is no generated type to use. Every wire shape
-// below is copied from core/updater/tasks.go (StatusView) and
-// core/internal/updaterhttp/routes.go (startResponse, applyRequest, mapPrepare). When
-// F8-04b regenerates core.json, replace these with `components['schemas'][...]` from
-// @mediacore/api-client and delete the hand-written copies.
+// (05-updater 5U.10) and the errors the client raises. The wire shapes are the
+// generated ones (core/openapi/core.json, which carries the updater routes since the
+// F8-04b flip mounted them); only the refusal codes and the narrowed unions are kept
+// here.
 //
 // The release asset is never named here. The server picks it (ABO: goreleaser's raw
-// binary name, internal/updater.FetchOptions()); apply takes a release tag only.
+// binary name, internal/books.CoreOptions()); apply takes a release tag only.
 
-import type { Problem } from '@mediacore/api-client';
+import type { Problem, components } from '@mediacore/api-client';
+
+type Schemas = components['schemas'];
 
 /** core.updater.mode as StatusView serves it (core/updater/types.go Mode.String). */
 export type UpdaterMode = 'off' | 'check' | (string & {});
@@ -27,37 +23,22 @@ export type UpdaterChannel = 'stable' | 'prerelease' | (string & {});
 /** Why the updater cannot act (05-updater 5U.3 Status.DisabledReason). */
 export type UpdaterDisabledReason = 'off' | 'dev_build' | 'binary_not_writable' | (string & {});
 
-/** GET /api/core/v1/updater: core/updater.StatusView. Omitted members are absent, not null. */
-export interface UpdaterStatus {
+/** GET /api/core/v1/updater: core/updater.StatusView. Omitted members are absent. */
+export type UpdaterStatus = Schemas['core.StatusView'] & {
   mode: UpdaterMode;
   channel: UpdaterChannel;
-  current: string;
-  latest?: string;
-  available: boolean;
-  /** RFC 3339 time of the last completed check. */
-  last_checked?: string;
-  /** A fixed token, never free text. */
-  last_error?: string;
-  /** Version of the kept previous binary: the manual rollback target. */
-  previous_kept?: string;
   disabled_reason?: UpdaterDisabledReason;
-  local_build?: boolean;
-  local_build_note?: string;
-  auto_apply_paused?: boolean;
-}
+};
 
 /** The 202 of check, apply and rollback: the task that now runs. */
-export interface UpdaterTaskStarted {
-  task_id: string;
-}
+export type UpdaterTaskStarted = Schemas['core.updaterStartResponse'];
 
 /** The apply body: a release tag such as v1.2.3. Absent means the release the last check offered. */
-export interface UpdaterApplyRequest {
-  version?: string;
-}
+export type UpdaterApplyRequest = Schemas['core.updaterApplyRequest'];
 
 /**
- * The 409 codes apply answers before a task exists (updaterhttp mapPrepare). A malformed
+ * The 409 codes apply answers before a task exists (updaterhttp mapPrepare; rollback answers
+ * binary_not_writable the same way). A malformed
  * tag is a 422 whose top-level code is `validation_failed`; `invalid_version` appears only
  * as a field error's code (see INVALID_VERSION_FIELD_CODE).
  */
@@ -67,6 +48,7 @@ export const APPLY_REFUSAL_CODES = [
   'local_build_needs_version',
   'no_update',
   'not_newer',
+  'binary_not_writable',
 ] as const;
 /** The field-error code of a malformed apply tag, inside a 422 validation_failed's errors[]. */
 export const INVALID_VERSION_FIELD_CODE = 'invalid_version';

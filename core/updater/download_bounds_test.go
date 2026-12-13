@@ -7,8 +7,8 @@ package updater
 
 // The time bounds on a download (F8-02 review m1): a body that stalls is cut
 // off after the idle timeout, one that keeps arriving is not, and the whole
-// transfer has an overall limit. They hold for Install, Apply and
-// FetchRelease alike because all three download through one function.
+// transfer has an overall limit. They hold for Apply and FetchRelease
+// alike because both download through one function.
 
 import (
 	"context"
@@ -57,10 +57,10 @@ func TestDownload_StalledBodyIsCutOffAndLeavesNothing(t *testing.T) {
 	assertAbsent(t, dest+".part")
 	r.assertUntouched()
 
-	// The legacy Install entry (the gin apply) is bounded the same way and
-	// removes <exe>.new.
-	if err := r.u.Install(t.Context(), "v0.224.0"); !errors.Is(err, ErrDownloadFailed) {
-		t.Errorf("a stalled Install = %v, want ErrDownloadFailed", err)
+	// The apply task's download is bounded the same way and removes
+	// <exe>.new.
+	if err := r.u.Apply(r.rc(KindApply), "v0.224.0"); !errors.Is(err, ErrDownloadFailed) {
+		t.Errorf("a stalled Apply = %v, want ErrDownloadFailed", err)
 	}
 	assertAbsent(t, r.exe+".new")
 	r.assertUntouched()

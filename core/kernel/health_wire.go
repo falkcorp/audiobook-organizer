@@ -235,9 +235,9 @@ const eventsDropBurst = 100
 
 // registerKernelComponents registers the core components only the kernel owns
 // (registerCoreComponents): core.tasks and core.scheduler when the start rule
-// built the executor, and core.events when the App has a bus. core.metrics has
-// no failure source in this build and core.updater arrives with F8-04b, so
-// both stay out. It runs once, at Run step (3a), before the checks start.
+// built the executor, core.events when the App has a bus, and core.updater
+// when the boot built the updater (updater.go). core.metrics has no failure
+// source in this build, so it stays out. It runs once, at Run step (3a), before the checks start.
 func (k *Kernel) registerKernelComponents() error {
 	_, err := registerCoreComponents(k.healthReg, k.kernelComponentSources())
 	return err
@@ -254,6 +254,7 @@ func (k *Kernel) kernelComponentSources() coreComponentSources {
 	if k.events != nil && k.events.bus != nil {
 		src.Events = eventsProbe(k.events.bus.Dropped, eventsDropBurst)
 	}
+	src.Updater = updaterHealthSource(k.updater)
 	return src
 }
 

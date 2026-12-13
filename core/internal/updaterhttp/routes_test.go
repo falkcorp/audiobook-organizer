@@ -63,11 +63,15 @@ func uhAs(m auth.Method, perms ...rbac.Permission) *auth.Principal {
 type uhUpdater struct {
 	st      updater.Status
 	prepErr error
-	mu      sync.Mutex
-	prepped []string
+	// writeErr is CheckWritable's answer.
+	writeErr error
+	mu       sync.Mutex
+	prepped  []string
 }
 
 func (u *uhUpdater) Status() updater.Status { return u.st }
+
+func (u *uhUpdater) CheckWritable() error { return u.writeErr }
 
 func (u *uhUpdater) Prepare(version string) (updater.Target, error) {
 	u.mu.Lock()
@@ -264,7 +268,7 @@ func TestUpdaterRoutes_CheckAndRollbackStartATask(t *testing.T) {
 		if rep.status != 202 {
 			t.Fatalf("%s = %d: %s", c.path, rep.status, rep.body)
 		}
-		var got startResponse
+		var got updaterStartResponse
 		if err := json.Unmarshal(rep.body, &got); err != nil || got.TaskID != "run-"+c.kind+"-gotham" {
 			t.Errorf("%s body = %s (%v), want the run's ID", c.path, rep.body, err)
 		}
@@ -486,6 +490,28 @@ func TestUpdaterRoutes_ApplyNeedsBothCollaborators(t *testing.T) {
 	r = newRig(t, func(d *Deps) { d.Starter = nil })
 	if rep := r.do(uhAs(auth.MethodSession, rbac.CoreAdmin), "POST", "/updater/apply", "", ""); rep.status != 503 {
 		t.Errorf("no starter: %d, want 503", rep.status)
+	}
+}
+
+// TestUpdaterRoutes_BinaryNotWritableIsRefusedBeforeARun: a service that
+// cannot write its binary's directory (production's root-owned
+// /usr/local/bin under User=audiobook) gets a 409 binary_not_writable from
+// apply and rollback, and no run is enqueued, so nothing downloads or renames.
+func TestUpdaterRoutes_BinaryNotWritableIsRefusedBeforeARun(t *testing.T) {
+	admin := uhAs(auth.MethodSession, rbac.CoreAdmin)
+	for _, path := range []string{"/updater/apply", "/updater/rollback"} {
+		r := newRig(t)
+		r.upd.writeErr = fmt.Errorf("%w: open /usr/local/bin: permission denied", updater.ErrBinaryNotWritable)
+		rep := r.do(admin, "POST", path, "", "")
+		if rep.status != 409 || problemCode(t, rep) != "binary_not_writable" {
+			t.Errorf("%s: %d %s, want 409 binary_not_writable", path, rep.status, rep.body)
+		}
+		if strings.Contains(string(rep.body), "/usr/local/bin") {
+			t.Errorf("%s: the answer echoes the path: %s", path, rep.body)
+		}
+		if n := r.st.n(); n != 0 {
+			t.Errorf("%s: %d runs enqueued, want none", path, n)
+		}
 	}
 }
 

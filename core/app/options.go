@@ -427,10 +427,11 @@ type Options struct {
 	UIOptions ui.AppOptions
 
 	// Updater is the app's release source and binary name for core's updater
-	// (05-updater §5U.3): nil = no updater, no routes and no tasks. Only
-	// `updater fetch-release` reads it in this build (F8-02); F8-04 hands it
-	// to the kernel, which then registers the three core.updater.* tasks and
-	// mounts the four routes. The Options' Source names the repository and its
+	// (05-updater §5U.3): nil = no updater, no routes and no tasks. The
+	// kernel claims c/updater/ for it under the identity boot and, with the
+	// tasks switch also on, registers the three core.updater.* tasks, the
+	// core.updater health component and the four /api/core/v1/updater routes
+	// (F8-04b); `updater fetch-release` reads it offline (F8-02). The Options' Source names the repository and its
 	// AssetName the release asset, so core names no app.
 	Updater *updater.Options
 }

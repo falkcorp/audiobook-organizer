@@ -3525,6 +3525,153 @@
         "x-mediacore-permission": "authenticated"
       }
     },
+    "/api/core/v1/updater": {
+      "get": {
+        "operationId": "core_getUpdater",
+        "summary": "Read the updater's status",
+        "tags": [
+          "updater"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.StatusView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:system.manage"
+      }
+    },
+    "/api/core/v1/updater/apply": {
+      "post": {
+        "operationId": "core_applyUpdate",
+        "summary": "Enqueue the install of a release",
+        "description": "Body (optional) {version?}: a release tag such as v1.2.3, or empty for the release the last check offered. This needs core:admin and an interactive session. 422 invalid_version for a malformed tag; 409 updater_off, unversioned_build, local_build_needs_version, no_update, not_newer, binary_not_writable (this process cannot write its binary's directory; nothing is written). 202 {task_id}: the install runs as a task and restarts the service when it is done.",
+        "tags": [
+          "updater"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/core.updaterApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.updaterStartResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:admin",
+        "x-mediacore-guards": [
+          "interactive"
+        ]
+      }
+    },
+    "/api/core/v1/updater/check": {
+      "post": {
+        "operationId": "core_checkUpdater",
+        "summary": "Enqueue a check for a newer release",
+        "description": "202 {task_id}: the check runs as a task, never on this request. It only records what it finds; nothing is installed.",
+        "tags": [
+          "updater"
+        ],
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.updaterStartResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:system.manage"
+      }
+    },
+    "/api/core/v1/updater/rollback": {
+      "post": {
+        "operationId": "core_rollbackUpdate",
+        "summary": "Enqueue the return to the previous binary",
+        "description": "This needs core:admin and an interactive session. 409 binary_not_writable when this process cannot write its binary's directory. 202 {task_id}: the rollback runs as a task, checks that the previous binary can read the store, and restarts the service when it is done.",
+        "tags": [
+          "updater"
+        ],
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.updaterStartResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:admin",
+        "x-mediacore-guards": [
+          "interactive"
+        ]
+      }
+    },
     "/api/core/v1/users": {
       "get": {
         "operationId": "core_listUsers",
@@ -7680,6 +7827,58 @@
         ],
         "additionalProperties": false
       },
+      "core.StatusView": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "current": {
+            "type": "string"
+          },
+          "latest": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "last_checked": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "previous_kept": {
+            "type": "string"
+          },
+          "disabled_reason": {
+            "type": "string"
+          },
+          "local_build": {
+            "type": "boolean"
+          },
+          "local_build_note": {
+            "type": "string"
+          },
+          "auto_apply_paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "channel",
+          "current",
+          "available"
+        ],
+        "additionalProperties": false
+      },
       "core.TempLoginConsume": {
         "type": "object",
         "properties": {
@@ -7878,6 +8077,27 @@
         },
         "required": [
           "run_id"
+        ],
+        "additionalProperties": false
+      },
+      "core.updaterApplyRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "core.updaterStartResponse": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
         ],
         "additionalProperties": false
       }

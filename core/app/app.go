@@ -400,6 +400,13 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 	c.ConfigOptions = opts.configOptions()
 	c.StateDirDefault = opts.StateDir
 	c.CoreDefaults = kernel.CoreDefaults(opts.CoreDefaults)
+	// Core's updater (F8-04b): the kernel wires it only with the identity boot
+	// and the tasks switch (kernel.Config.Updater). A copy, so the kernel never
+	// shares the app's value.
+	if opts.Updater != nil {
+		u := *opts.Updater
+		c.Updater = &u
+	}
 	c.IntegrationLegacyRoutes = opts.IntegrationLegacyRoutes.kernel()
 	for _, cc := range opts.CutoverCatalogs {
 		kc := kernel.CutoverCatalog{Module: cc.Module,

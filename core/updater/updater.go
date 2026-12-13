@@ -124,8 +124,9 @@ type Updater struct {
 	metrics    *Metrics
 	now        func() time.Time
 
-	// skipSelfTest keeps the gin /api/v1/update/* path as HEAD's R0 had it
-	// until F8-04 deletes that path (LegacySkipSelfTest).
+	// skipSelfTest leaves the --version-json self-test out of the pipeline.
+	// Only this package's tests set it (their fake releases are not
+	// executables); no Option reaches it, so every built updater runs it.
 	skipSelfTest bool
 
 	// idleTimeout and maxDuration bound one download (DownloadIdleTimeout and
@@ -191,12 +192,6 @@ func WithRenameForTest(fn func(oldpath, newpath string) error) Option {
 // WithClockForTest replaces the clock.
 func WithClockForTest(now func() time.Time) Option { return func(u *Updater) { u.now = now } }
 
-// LegacySkipSelfTest keeps the --version-json self-test off the pipeline. It
-// exists for the gin /api/v1/update/* path, which F8-02 must leave answering
-// as R0 did (only releases from v0.224.0 on print --version-json); F8-04
-// deletes that path and this option with it. The task path never sets it.
-func LegacySkipSelfTest() Option { return func(u *Updater) { u.skipSelfTest = true } }
-
 // New builds the updater for opts and d. Without the running version
 // (WithVersion) it refuses: HEAD's updater was given it at construction too.
 func New(opts Options, d Deps, with ...Option) (*Updater, error) {
@@ -225,9 +220,7 @@ func New(opts Options, d Deps, with ...Option) (*Updater, error) {
 	u.source = opts.Source
 	if b, ok := opts.Source.(Binder); ok {
 		env := Env{UserAgent: opts.BinaryName + "/" + u.version, Secret: u.secret}
-		if d.HTTP != nil {
-			env.HTTP = d.HTTP.Client()
-		}
+		env.HTTP = d.HTTP
 		u.source = b.Bind(env)
 	}
 	st := Status{Current: u.version}

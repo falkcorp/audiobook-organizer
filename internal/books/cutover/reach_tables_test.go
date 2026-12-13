@@ -260,6 +260,10 @@ var (
 		"GET /api/v1/plugins",
 		"GET /api/v1/plugins/:id",
 		"GET /api/v1/plugins/:id/health",
+		// The F8-04b flip deleted HEAD's gin update routes with
+		// internal/updater; core's /api/core/v1/updater routes serve them
+		// (registeredDeletedAtUpdaterFlip).
+		"GET /api/v1/update/status",
 		// The metrics flip (F8-04a) deleted the gin /metrics route; the
 		// kernel's Router.Infra mount serves it, outside the manifest.
 		"GET /metrics",
@@ -268,6 +272,8 @@ var (
 		"POST /api/v1/diagnostics/export",
 		"POST /api/v1/plugins/:id/disable",
 		"POST /api/v1/plugins/:id/enable",
+		"POST /api/v1/update/apply",
+		"POST /api/v1/update/check",
 		"PUT /api/v1/plugins/:id/settings",
 	}
 	// R0 is main at f6698f9bf (F4-08), which serves the reissue route (1619250eb)
