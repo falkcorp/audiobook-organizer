@@ -133,13 +133,34 @@ func TestFlipPUTParity_ValidateClassesRefused(t *testing.T) {
 func TestFlipPUTParity_MaskShapedSecretsRefused(t *testing.T) {
 	bootFlippedFresh(t)
 	f := config.Current()
-	for _, key := range []string{"openai_api_key", "acoustid_api_key", "google_books_api_key", "hardcover_api_token", "basic_auth_password", "oauth_github_client_secret", "deluge_web_password"} {
+	for _, key := range []string{"acoustid_api_key", "basic_auth_password", "oauth_github_client_secret"} {
 		t.Run(key, func(t *testing.T) {
 			err := mustRefuse(t, f, map[string]any{key: "sk-****abcd"})
 			if !errors.Is(err, coreconfig.ErrInvalid) || !strings.Contains(err.Error(), "masked") {
 				t.Fatalf("want a masked-value refusal, got %v", err)
 			}
 		})
+	}
+}
+
+// R12: since the integrations flip the instance credentials HEAD's settings page
+// wrote through PUT /config are refused there, naming the instance PUT that owns
+// them, whatever the value (a mask included).
+func TestFlipPUTParity_InstanceCredentialsRefusedNamingTheInstancePUT(t *testing.T) {
+	bootFlippedFresh(t)
+	f := config.Current()
+	for key, route := range map[string]string{
+		"openai_api_key":       "PUT /api/core/v1/integrations/ai/instances/openai",
+		"google_books_api_key": "PUT /api/core/v1/integrations/metadata/instances/google-books",
+		"hardcover_api_token":  "PUT /api/core/v1/integrations/metadata/instances/hardcover",
+		"deluge_web_password":  "PUT /api/core/v1/integrations/download/instances/deluge",
+	} {
+		for _, v := range []string{"sk-****abcd", "a-real-looking-secret", ""} {
+			err := mustRefuse(t, f, map[string]any{key: v})
+			if !errors.Is(err, coreconfig.ErrInvalid) || !strings.Contains(err.Error(), route) {
+				t.Fatalf("%s=%q: want a refusal naming %s, got %v", key, v, route, err)
+			}
+		}
 	}
 }
 

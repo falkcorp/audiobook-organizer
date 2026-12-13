@@ -244,11 +244,11 @@ func TestOwnerProtectBoot_ClearingTheOwnerWithASecretOrResidualWriteIsRefused(t 
 	w := bootOwnerWorld(t)
 	owner := viewValue(t, "owner_email")
 	require.NotEqual(t, `""`, owner, "the world has an owner")
-	before, secret := w.writeState(t), viewValue(t, "openai_api_key")
+	before, secret := w.writeState(t), viewValue(t, "oauth_github_client_secret")
 
 	for name, others := range map[string]map[string]any{
-		"secret put":   {"openai_api_key": "gotham-synthetic-secret"},
-		"secret clear": {"openai_api_key": ""},
+		"secret put":   {"oauth_github_client_secret": "gotham-synthetic-secret"},
+		"secret clear": {"oauth_github_client_secret": ""},
 	} {
 		for how, clear := range map[string]json.RawMessage{"empty": json.RawMessage(`""`), "null": json.RawMessage(`null`)} {
 			form := map[string]any{"owner_email": clear}
@@ -261,7 +261,7 @@ func TestOwnerProtectBoot_ClearingTheOwnerWithASecretOrResidualWriteIsRefused(t 
 			require.Equal(t, before, w.writeState(t), "a refused save changed state (%s, %s)", how, name)
 			require.JSONEq(t, owner, viewValue(t, "owner_email"), "the owner changed (%s, %s)", how, name)
 			require.Equal(t, strings.TrimSpace(opOwnerEmail), strings.TrimSpace(config.Snapshot().OwnerEmail))
-			require.Equal(t, secret, viewValue(t, "openai_api_key"), "the secret changed (%s, %s)", how, name)
+			require.Equal(t, secret, viewValue(t, "oauth_github_client_secret"), "the secret changed (%s, %s)", how, name)
 		}
 	}
 }
