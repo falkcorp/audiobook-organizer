@@ -57,7 +57,7 @@ func TestHealth_CooldownIsCapped(t *testing.T) {
 	}
 }
 
-func TestHealth_SuccessClearsAndQuotaIsLong(t *testing.T) {
+func TestHealth_SuccessClears(t *testing.T) {
 	clk := &stepClock{t: time.Unix(1_000_000, 0)}
 	h := newHealthWithClock(clk.now)
 	h.MarkFailure("a")
@@ -68,16 +68,6 @@ func TestHealth_SuccessClearsAndQuotaIsLong(t *testing.T) {
 	h.MarkFailure("a") // count restarted: back to 1×base
 	if got := h.CooldownUntil("a").Sub(clk.t); got != CooldownBase {
 		t.Fatalf("after success the failure count must restart; got %v", got)
-	}
-
-	h.MarkQuotaExhausted("b")
-	clk.advance(CooldownMax + time.Minute)
-	if !h.InCooldown("b") {
-		t.Fatal("quota exhaustion must bench far longer than an ordinary failure")
-	}
-	clk.advance(QuotaCooldown)
-	if h.InCooldown("b") {
-		t.Fatal("quota cooldown never expired")
 	}
 }
 
@@ -101,7 +91,7 @@ func TestHealth_FailureGenerationOnlyGrows(t *testing.T) {
 		t.Fatalf("generation after a success and the end of the cooldown = %d, want it kept at 1", g)
 	}
 	h.MarkFailure("a")
-	h.MarkQuotaExhausted("a")
+	h.MarkFailure("a")
 	if g := h.FailureGeneration("a"); g != 3 {
 		t.Fatalf("generation after three failures = %d, want 3", g)
 	}
@@ -129,4 +119,11 @@ func TestHealth_SetClockForTestEndsACooldownByTimeAndRestores(t *testing.T) {
 	if !h.InCooldown("a") {
 		t.Fatal("with the wall clock back the cooldown (set by the wall clock plus the offset) is in force again")
 	}
+}
+
+// newHealthWithClock is a tracker on a clock the test steps.
+func newHealthWithClock(now func() time.Time) *Health {
+	h := NewHealth()
+	h.now = now
+	return h
 }

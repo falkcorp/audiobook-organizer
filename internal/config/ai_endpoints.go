@@ -6,7 +6,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -85,15 +84,6 @@ func (e AIEndpoint) UnknownCapabilities() []string {
 			out = append(out, id)
 		}
 	}
-	return out
-}
-
-func cloneStringMap(m map[string]string) map[string]string {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]string, len(m))
-	maps.Copy(out, m)
 	return out
 }
 

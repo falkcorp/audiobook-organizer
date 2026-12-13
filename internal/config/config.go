@@ -1945,20 +1945,11 @@ func mutateLocal(fn func(*Config)) {
 	mutateCOW(fn) // cow.go: fn edits a deep copy, which is then published
 }
 
-// generation counts completed Mutate calls; see Generation.
+// generation counts completed Mutate calls and publications. Its one
+// production reader, internal/ai's metric model-label set, was deleted at the
+// F7-09 flip (stage 4a) with the exported Generation accessor; the package's
+// tests read it (generation_test.go) to see whether a write published.
 var generation atomic.Uint64
-
-// Generation returns a counter that changes whenever Mutate has changed the
-// config. A consumer that derives state from the config (internal/ai derives
-// its metric model-label set) compares it to the value it last synced at, one
-// atomic load per use, and re-reads Snapshot only when it moved. That covers
-// every write path (startup load, PUT /config, the update service's rollback)
-// without each of them having to know about the consumer, and without
-// internal/config importing it. It counts calls, not changed values, so a
-// no-op Mutate also moves it; consumers must treat a move as "re-derive".
-// Writes that bypass Mutate (direct AppConfig assignments, which the Mutate
-// convention forbids) are not seen.
-func Generation() uint64 { return generation.Load() }
 
 // WhisperEndpoint declares one remote Whisper server for the dispatch pool.
 // Mirror of transcribe.Endpoint kept as a plain config struct so this package
