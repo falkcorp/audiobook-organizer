@@ -11,9 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
@@ -587,143 +586,47 @@ func primaryVersionOf(store scanBookLookup, row *database.Book) (*database.Book,
 	return inc, nil
 }
 
-// newAIParser builds the AI fallback parser from the configured LLM backend.
-//
-// Extracted from ProcessBooksParallel on 2026-08-24 so the inline scan path and
-// the queued library.ai-parse operation construct the parser the same way. The
-// hazard this guards against is the one described below: a second, divergent
-// copy of the backend-routing logic.
-//
-// Until 2026-08-16 the inline version of this block ignored AIBackend entirely:
-// it constructed the cloud OpenAI parser whenever EnableAIParsing was set,
-// passing enabled=true unconditionally. The effect was that a deployment with
-// ai_backend.llm_mode="disabled" and a local Ollama endpoint configured still
-// sent every scan batch to api.openai.com -- which is exactly how the 2026-08-16
-// rescan burned its batches against an exhausted-credit key. Routing through
-// EffectiveLLMMode makes the operator's setting the thing that decides, and
-// keeps this in step with the "llmparser" service in internal/ai/register.go.
-// newAIParser builds the parser the scan and the queued operation both use.
-//
-// It returns the aiBatchParser INTERFACE rather than *ai.OpenAIParser because
-// openai-fallback-local resolves to a parserChain, not to a single client. Both
-// callers only ever hand the result to runAIBatchPhase, which already takes the
-// interface, so nothing loses a capability by this.
-// newAIParser returns the configured parser, wrapped so its results survive a
-// restart (see ai_parse_journal.go).
-//
-// The wrap is HERE, at one exit, rather than at each call site: the constructor
-// below has several returns -- the ai_endpoints routing pool, a plain local
-// parser, and the fallback ladder -- and prod runs the ROUTED one. Wrapping any
-// single branch would leave production exactly as it was while the tests went
-// green.
-func newAIParser(scanLog logger.Logger) (aiBatchParser, bool) {
-	parser, ok := newAIParserUnjournalled(scanLog)
-	if !ok {
-		return parser, ok
-	}
-	return withParseJournal(parser, getStore(), scanLog), true
+// AIParser is what the scanner's AI phase needs from books' AI layer
+// (*aicall.Layer): whether AI parsing is on, and batch filename parsing.
+type AIParser interface {
+	IsEnabled() bool
+	ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error)
 }
 
-func newAIParserUnjournalled(scanLog logger.Logger) (aiBatchParser, bool) {
-	if !config.AppConfig.EnableAIParsing {
+var (
+	aiParserMu sync.RWMutex
+	aiParser   AIParser
+)
+
+// SetAIParser installs (or, with nil, clears) the AI layer the scan and the
+// queued library.ai-parse operation parse through. The server installs books'
+// aicall.Layer, which reaches every configured endpoint through core's AI
+// router: endpoint choice, failover, per-endpoint concurrency and the
+// local/cloud order are the router's, not the scanner's.
+func SetAIParser(p AIParser) {
+	aiParserMu.Lock()
+	defer aiParserMu.Unlock()
+	aiParser = p
+}
+
+func currentAIParser() AIParser {
+	aiParserMu.RLock()
+	defer aiParserMu.RUnlock()
+	return aiParser
+}
+
+// newAIParser returns the installed parser, wrapped so its results survive a
+// restart (see ai_parse_journal.go). The inline scan path and the queued
+// library.ai-parse operation both build theirs here, so they cannot diverge.
+//
+// enable_ai_parsing still gates it (the layer's IsEnabled reads it live), so a
+// batch queued before the operator turned AI off is skipped, not sent.
+func newAIParser(scanLog logger.Logger) (aiBatchParser, bool) {
+	p := currentAIParser()
+	if p == nil || !p.IsEnabled() {
 		return nil, false
 	}
-	cfg := &config.AppConfig
-	mode := cfg.EffectiveLLMMode()
-
-	// ai_endpoints_routing (design rollout step 2): in the modes that use a
-	// local backend, the ai_endpoints pool replaces both the single local
-	// parser and the openai-fallback-local chain. The migrated rows reproduce
-	// the chain's order (the openai row at priority 5 ahead of local-llm at
-	// 10), and the dispatcher adds per-endpoint concurrency, failover on a
-	// transport error and per-endpoint attribution. Explicit openai mode is
-	// never routed; disabled stays disabled. Off, nothing below changes.
-	if cfg.AIEndpointsRouting && (mode == config.AIBackendModeLocal || mode == config.AIBackendModeOpenAIFallbackLocal) {
-		scanLog.Info("AI parsing routed through the ai_endpoints pool (capability llm.filename_parse, llm_mode=%s)", mode)
-		return ai.NewRoutedFilenameParser(ai.ConfigPool(), mode), true
-	}
-
-	switch mode {
-	case config.AIBackendModeDisabled:
-		scanLog.Info("AI parsing skipped: llm_mode is disabled")
-	case config.AIBackendModeLocal:
-		baseURL := localLLMBaseURL(cfg)
-		if baseURL == "" {
-			scanLog.Warn("AI parsing enabled with llm_mode=local but no local base URL is configured")
-			return nil, false
-		}
-		parser := ai.NewOpenAIParserWithBaseURL(cfg, "ollama", baseURL, cfg.AIBackend.LocalLLMModel, true)
-		if parser != nil && parser.IsEnabled() {
-			scanLog.Info("local LLM parser initialized for filename metadata fallback (base_url=%s model=%s)",
-				baseURL, cfg.AIBackend.LocalLLMModel)
-			return parser, true
-		}
-		scanLog.Warn("failed to initialize local LLM parser, AI fallback disabled")
-	case config.AIBackendModeOpenAIFallbackLocal:
-		// The mode existed as a constant for months with nothing acting on it:
-		// it fell into the `default` arm below and behaved as plain openai, so
-		// selecting it bought exactly nothing. This is the trigger its own doc
-		// comment claimed was "wired by the error-classification layer".
-		var rungs []parserRung
-
-		if cfg.OpenAIAPIKey != "" {
-			if p := ai.NewOpenAIParser(cfg, cfg.OpenAIAPIKey, true); p != nil && p.IsEnabled() {
-				rungs = append(rungs, parserRung{name: "openai", parser: p})
-			}
-		}
-
-		// The local rung is built LAZILY, inside ensure. Constructing it here
-		// would pay for a backend that a healthy scan never asks for, and once
-		// this rung learns to start a daemon (the next stage) that cost stops
-		// being theoretical.
-		//
-		// It is skipped rather than attempted when no local backend is
-		// configured. A rung with no model behind it cannot answer, and
-		// pulling one mid-scan is a decision rather than a fallback -- the
-		// books go to the queue instead, which is what the directive asks for
-		// when a local backend cannot be started.
-		if baseURL := localLLMBaseURL(cfg); baseURL != "" {
-			model := cfg.AIBackend.LocalLLMModel
-			rungs = append(rungs, parserRung{
-				name: "local",
-				ensure: func(context.Context) (aiBatchParser, bool) {
-					if model == "" {
-						scanLog.Warn("local LLM fallback skipped: a base URL is configured (%s) but no model is set", baseURL)
-						return nil, false
-					}
-					p := ai.NewOpenAIParserWithBaseURL(cfg, "ollama", baseURL, model, true)
-					if p == nil || !p.IsEnabled() {
-						return nil, false
-					}
-					return p, true
-				},
-			})
-		}
-
-		switch len(rungs) {
-		case 0:
-			scanLog.Warn("AI parsing enabled with llm_mode=openai-fallback-local but neither an OpenAI key nor a local base URL is configured")
-			return nil, false
-		case 1:
-			scanLog.Info("AI parsing using the %q backend only; llm_mode=openai-fallback-local has nothing to fall back to", rungs[0].name)
-		default:
-			scanLog.Info("AI parsing chain initialized: %s", rungNames(rungs))
-		}
-		return newParserChain(scanLog, rungs...), true
-
-	default: // openai
-		if cfg.OpenAIAPIKey == "" {
-			scanLog.Warn("AI parsing enabled but OpenAI API key is not configured")
-			return nil, false
-		}
-		parser := ai.NewOpenAIParser(cfg, cfg.OpenAIAPIKey, true)
-		if parser != nil && parser.IsEnabled() {
-			scanLog.Debug("OpenAI parser initialized for filename metadata fallback")
-			return parser, true
-		}
-		scanLog.Warn("failed to initialize OpenAI parser, AI fallback disabled")
-	}
-	return nil, false
+	return withParseJournal(p, getStore(), scanLog), true
 }
 
 // saveBookAndReportPath adapts the inline scan's saveBook to the phase's saver
@@ -751,24 +654,4 @@ func saveBookAndReportPath(ctx context.Context, book *Book) (string, error) {
 		return "", err
 	}
 	return book.FilePath, nil
-}
-
-// localLLMBaseURL resolves the local backend's endpoint. The embedding base URL
-// is the fallback because a deployment that runs a local Ollama for embeddings
-// already has one running, and requiring it to be configured twice is how the
-// two drift apart.
-func localLLMBaseURL(cfg *config.Config) string {
-	if cfg.AIBackend.LocalBaseURL != "" {
-		return cfg.AIBackend.LocalBaseURL
-	}
-	return cfg.Embedding.BaseURL
-}
-
-// rungNames renders a chain's rungs in the order they will be tried.
-func rungNames(rungs []parserRung) string {
-	names := make([]string, len(rungs))
-	for i, r := range rungs {
-		names[i] = r.name
-	}
-	return strings.Join(names, " -> ")
 }

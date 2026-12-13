@@ -6,7 +6,6 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"

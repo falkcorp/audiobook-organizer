@@ -5,9 +5,10 @@ package maintenance
 
 import (
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"strings"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/stretchr/testify/require"
 

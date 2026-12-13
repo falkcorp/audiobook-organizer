@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
@@ -883,7 +883,7 @@ var t6g3LiveOnlyIDs = []string{
 type t6g3VisionStub struct{ capacity int }
 
 func (v t6g3VisionStub) Capacity() int { return v.capacity }
-func (v t6g3VisionStub) ReadCoverText(context.Context, []byte, string) (*ai.CoverTextResult, error) {
+func (v t6g3VisionStub) ReadCoverText(context.Context, []byte, string) (*aitypes.CoverTextResult, error) {
 	return nil, errors.New("no model in a test")
 }
 
