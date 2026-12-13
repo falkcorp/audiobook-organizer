@@ -162,7 +162,6 @@ packages:
     interfaces:
       AuthStore:
       APIKeyHandlerStore:
-      PluginRegistrar:
       CacheMetricsStore:
       CacheMetadataStore:
       ReadingStore:
@@ -219,7 +218,6 @@ packages:
     interfaces:
       SystemStore:
       SystemService:
-      PluginHealthChecker:
       OperationLogsProvider:
   github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup:
     config:

@@ -19,7 +19,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/library"
@@ -136,20 +135,19 @@ func TestMetadataLimits_BuiltinTableMatchesProviderhttp(t *testing.T) {
 	}
 }
 
+// headPluginEvents is HEAD's twelve plugin event types (internal/plugin/events.go,
+// deleted at the F7-09 flip), frozen here so the pin outlives the package.
+var headPluginEvents = []string{
+	"book.imported", "book.deleted", "metadata.applied", "tags.written",
+	"file.organized", "dedup.detected", "dedup.merged", "cover.changed",
+	"read_status.changed", "scan.completed", "book.quarantined", "book.unquarantined",
+}
+
 // TestWebhookTopics_CoverEveryPluginEvent pins the event-name map to HEAD's plugin
 // event types (05-notify section 10): every event has a topic, none is invented,
 // and "all" means the webhook plugin's default list of ten.
 func TestWebhookTopics_CoverEveryPluginEvent(t *testing.T) {
-	events := []plugin.EventType{
-		plugin.EventBookImported, plugin.EventBookDeleted, plugin.EventMetadataApplied, plugin.EventTagsWritten,
-		plugin.EventFileOrganized, plugin.EventDedupDetected, plugin.EventDedupMerged, plugin.EventCoverChanged,
-		plugin.EventReadStatusChanged, plugin.EventScanCompleted, plugin.EventBookQuarantined, plugin.EventBookUnquarantined,
-	}
-	var want []string
-	for _, e := range events {
-		want = append(want, string(e))
-	}
-	slices.Sort(want)
+	want := slices.Sorted(slices.Values(headPluginEvents))
 	if got := slices.Sorted(maps.Keys(webhookTopics)); !slices.Equal(got, want) {
 		t.Errorf("topic map keys %v, want HEAD's event types %v", got, want)
 	}
@@ -160,7 +158,7 @@ func TestWebhookTopics_CoverEveryPluginEvent(t *testing.T) {
 	}
 	// The default list is every event but the two quarantine events.
 	wantDefault := slices.DeleteFunc(slices.Clone(want), func(e string) bool {
-		return e == string(plugin.EventBookQuarantined) || e == string(plugin.EventBookUnquarantined)
+		return e == "book.quarantined" || e == "book.unquarantined"
 	})
 	gotDefault := slices.Sorted(slices.Values(webhookDefaultEvents))
 	if !slices.Equal(gotDefault, wantDefault) {

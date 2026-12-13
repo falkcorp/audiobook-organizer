@@ -79,10 +79,6 @@ func newSystemHandler(s *Server) *system.Handler {
 	if s.systemService != nil {
 		sysSvc = s.systemService
 	}
-	var plugins system.PluginHealthChecker
-	if s.pluginRegistry != nil {
-		plugins = s.pluginRegistry
-	}
 	// Mirrors wireHandlers: OperationLogsProvider is the v2 handler now. The
 	// legacy one fell back to the `operations` table, which never leaves pending.
 	var opLogs system.OperationLogsProvider = handlers.NewOperationsV2Handler(
@@ -90,7 +86,6 @@ func newSystemHandler(s *Server) *system.Handler {
 	return system.New(
 		func() system.SystemStore { return s.storeForWiring() },
 		sysSvc,
-		plugins,
 		opLogs,
 		getDiskStats,
 		func() string { return appVersion },

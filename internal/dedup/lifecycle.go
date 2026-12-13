@@ -21,7 +21,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
@@ -62,9 +61,10 @@ func (de *Engine) stopTimeout() time.Duration {
 // PostInit wires the dedup engine into the rest of the container. Called
 // by Container.PostInit after Build completes. Three steps:
 //
-//  1. Subscribe to plugin.EventBookImported via the eventbus so any source
-//     (iTunes import, filesystem watcher, manual upload) triggers a dedup
-//     check on the new book.
+//  1. (Moved to books at the F7-09 flip: books subscribes
+//     books.book.imported.v1 on its events scope and calls OnBookImported, so
+//     any source — the iTunes import, the filesystem handlers — triggers a
+//     dedup check on the new book.)
 //  2. Pull chromem-go ANN store (optional, soft) and wire it via
 //     SetChromemStore. Launch the chromem hydration goroutine on the
 //     engine's bg-context.
@@ -89,14 +89,6 @@ func (de *Engine) PostInit(ctx context.Context, c *serviceregistry.Container) er
 	}
 	bgCtx := de.bgCtx
 	de.bgMu.Unlock()
-
-	// Step 1 — event bus subscription
-	if bus, ok := serviceregistry.TryGet[*plugin.EventBus](c, "eventbus"); ok && bus != nil {
-		bus.Subscribe(plugin.EventBookImported, de.onBookImported)
-		slog.Info("[dedup] PostInit subscribed to EventBookImported")
-	} else {
-		slog.Info("[dedup] PostInit eventbus not available, skipping dedup-on-import subscription")
-	}
 
 	// Step 2 — vector ANN store (chromem or hnsw, per config) + hydrate.
 	// Retrieved as the VectorANNStore interface so either backend works; the
@@ -211,14 +203,14 @@ func hydrateIncompleteReason(de *Engine, stats HydrateStats) string {
 	return ""
 }
 
-// onBookImported is the EventHandler bound to EventBookImported. It runs
-// in a goroutine spawned by EventBus.Publish; we ignore the publisher's
-// ctx in favor of the engine's bg-context so external cancellation
-// (e.g. an HTTP request that just finished) doesn't cut the dedup check
-// off mid-stream.
-func (de *Engine) onBookImported(_ context.Context, evt plugin.Event) error {
-	if evt.BookID == "" {
-		return nil
+// OnBookImported runs the dedup check on a newly imported book. Books calls it
+// from its books.book.imported.v1 subscriber, on the bus's delivery goroutine.
+// It uses the engine's bg-context, not the publisher's, so an HTTP request that
+// just finished does not cut the check off mid-stream. A nil engine (dedup off)
+// and an empty book ID do nothing.
+func (de *Engine) OnBookImported(bookID string) {
+	if de == nil || bookID == "" {
+		return
 	}
 	de.bgMu.RLock()
 	bgCtx := de.bgCtx
@@ -226,10 +218,9 @@ func (de *Engine) onBookImported(_ context.Context, evt plugin.Event) error {
 	if bgCtx == nil {
 		bgCtx = context.Background()
 	}
-	if _, err := de.CheckBook(bgCtx, evt.BookID); err != nil {
-		slog.Warn("dedup-on-import CheckBook()", "evt", evt.BookID, "err", err)
+	if _, err := de.CheckBook(bgCtx, bookID); err != nil {
+		slog.Warn("dedup-on-import CheckBook()", "evt", bookID, "err", err)
 	}
-	return nil
 }
 
 // Stop releases the engine's background-context resources. Called by

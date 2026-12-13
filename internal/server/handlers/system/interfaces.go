@@ -105,12 +105,6 @@ type SystemService interface {
 	CollectSystemLogs(level, search string, limit, offset int, mayRead sysinfo.LogReadCheck) ([]sysinfo.SystemLogEntry, int, error)
 }
 
-// PluginHealthChecker is the narrow *plugin.Registry subset used by
-// getSystemStatus to attach plugin health to the status response.
-type PluginHealthChecker interface {
-	HealthCheckAll() map[string]error
-}
-
 // OperationLogsProvider lets getSystemLogs delegate the operation_id branch to
 // the already-migrated operations-domain handler without importing the
 // operations sub-package (avoiding coupling). The controller passes

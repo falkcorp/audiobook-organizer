@@ -160,12 +160,6 @@ type DelugeConfig struct {
 	Password string `json:"password"`
 }
 
-// PluginConfig holds per-plugin configuration.
-type PluginConfig struct {
-	Enabled  bool              `json:"enabled"`
-	Settings map[string]string `json:"settings"` // plugin-specific key-value pairs
-}
-
 // EmbeddingConfig holds all settings for the local/remote embedding pipeline.
 type EmbeddingConfig struct {
 	Enabled       bool   `json:"enabled"        mapstructure:"enabled"`

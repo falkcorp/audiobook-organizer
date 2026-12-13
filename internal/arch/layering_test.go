@@ -232,7 +232,6 @@ var layerOf = map[string]int{
 	"internal/opsmetrics":               3, // computed: max of imports=0, floored at 3
 	"internal/organizer":                3, // table: domain
 	"internal/playlist":                 3, // computed: max of imports=2, floored at 3
-	"internal/plugin":                   3, // computed: max of imports=0, floored at 3
 	"internal/quarantine":               3, // computed: max of imports=3, floored at 3
 	"internal/readstatus":               3, // computed: max of imports=2, floored at 3
 	"internal/outcomes":                 3, // computed: imports books/store (2), floored at 3
@@ -278,7 +277,6 @@ var layerOf = map[string]int{
 	"internal/plugins/itunes":             4, // family: internal/plugins/* is jobs
 	"internal/plugins/maintenance":        4, // family: internal/plugins/* is jobs
 	"internal/plugins/metafetch":          4, // family: internal/plugins/* is jobs
-	"internal/plugins/webhook":            4, // family: internal/plugins/* is jobs
 	"internal/scheduler":                  4, // table: jobs
 	"internal/itunes/service":             4, // computed: max of imports=4, floored at 3
 	"internal/testutil":                   4, // computed: max of imports=4, floored at 3

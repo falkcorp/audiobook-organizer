@@ -99,12 +99,14 @@ func buildDedupEngineFromContainer(t *testing.T, cfg *config.Config) (dedupWirin
 // changed neither services nor overrides. Since F7-09 stage 4a: plus ailayer
 // (books' AI layer, an eighth override, WithAI) and less aijobsstore, whose one
 // reader (dedup's PostInit, for HEAD's aijobs verdict callback) was deleted.
+// Since F7-09 stage 4b: the eventbus def (HEAD's plugin bus) is gone and
+// bookevents, books' publisher, is a ninth override (WithBookEvents).
 var headOrderWithDatabase = []string{
 	"ailayer",
 	"appversion",
+	"bookevents",
 	"config",
 	"chromemstore",
-	"eventbus",
 	"llmparser",
 	"metadatallmscorer",
 	"olservice",
@@ -147,9 +149,9 @@ var headOrderWithDatabase = []string{
 var headOrderWithoutDatabase = []string{
 	"ailayer",
 	"appversion",
+	"bookevents",
 	"config",
 	"chromemstore",
-	"eventbus",
 	"llmparser",
 	"metadatallmscorer",
 	"olservice",
@@ -221,7 +223,9 @@ func TestServiceDefs_BuildsHEADSet(t *testing.T) {
 				Override("updatescheduler", struct{}{}).
 				// NewServer overrides books' AI layer (WithAI); nil is a
 				// server without one.
-				Override(keyAILayer, (*aicall.Layer)(nil))
+				Override(keyAILayer, (*aicall.Layer)(nil)).
+				// And books' publisher (WithBookEvents).
+				Override(serviceregistry.KeyBookEvents, struct{}{})
 			if err := c.Resolve(); err != nil {
 				t.Fatalf("resolve: %v", err)
 			}
