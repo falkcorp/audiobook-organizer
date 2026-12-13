@@ -141,8 +141,10 @@ func TestRetiredCatalogReviewRoutes_KeptRoutesNotGone(t *testing.T) {
 		wantBody              string
 	}{
 		{http.MethodGet, "/api/v1/op-defs/:id", "/api/v1/op-defs/catalog.coverage-report", http.StatusOK, "catalog.coverage-report"},
-		{http.MethodGet, "/api/v1/ai/capabilities", "/api/v1/ai/capabilities", http.StatusOK, ""},
-		{http.MethodGet, "/api/v1/ai/endpoints/status", "/api/v1/ai/endpoints/status", http.StatusOK, ""},
+		// Kept, on core's router (R8): this server has none (no WithAI), so
+		// they answer 503, not 410.
+		{http.MethodGet, "/api/v1/ai/capabilities", "/api/v1/ai/capabilities", http.StatusServiceUnavailable, ""},
+		{http.MethodGet, "/api/v1/ai/endpoints/status", "/api/v1/ai/endpoints/status", http.StatusServiceUnavailable, ""},
 		{http.MethodGet, "/api/v1/tools/:name/status", "/api/v1/tools/synthetic-tool/status", http.StatusOK, ""},
 		{http.MethodGet, "/api/v1/review/items", "/api/v1/review/items", http.StatusOK, "synthetic-hold-summary"},
 		{http.MethodPost, "/api/v1/review/bulk", "/api/v1/review/bulk", http.StatusBadRequest, ""},

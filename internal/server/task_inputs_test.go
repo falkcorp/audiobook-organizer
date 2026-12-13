@@ -5,13 +5,15 @@ package server
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall/aicalltest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
@@ -76,18 +78,19 @@ func TestTaskInputs_AStoreWithoutACapabilityIsABootError(t *testing.T) {
 	assert.Contains(t, err.Error(), "cannot serve")
 }
 
-// AIBatchSubmitter is the untyped nil when AI parsing is off, so the caller's
-// nil check holds, and a real submitter when it is on.
+// AIBatchSubmitter is the untyped nil without books' AI layer or while the
+// layer is disabled (enable_ai_parsing), so the caller's nil check holds, and
+// the layer when it is on.
 func TestAIBatchSubmitter_NilWhenDisabledSubmitterWhenEnabled(t *testing.T) {
 	srv, _, _ := repairsPermServer(t, false, false)
+	require.True(t, srv.AIBatchSubmitter() == nil, "no layer must be the untyped nil, not a typed nil in the interface")
 
-	cfg := config.Snapshot()
-	cfg.EnableAIParsing, cfg.OpenAIAPIKey = false, ""
-	config.ReplaceForTest(cfg)
-	require.True(t, srv.AIBatchSubmitter() == nil, "a disabled parser must be the untyped nil, not a typed nil in the interface")
+	var on atomic.Bool
+	h := aicalltest.New(t, aicall.Options{Enabled: on.Load})
+	srv.ai = AIServices{Layer: h.Layer, Router: h.Router, Registry: h.Registry}
+	require.True(t, srv.AIBatchSubmitter() == nil, "a disabled layer must be the untyped nil, not a typed nil in the interface")
 
-	cfg.EnableAIParsing, cfg.OpenAIAPIKey = true, "sk-test-batman"
-	config.ReplaceForTest(cfg)
+	on.Store(true)
 	require.False(t, srv.AIBatchSubmitter() == nil)
 }
 

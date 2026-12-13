@@ -1290,10 +1290,10 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// admin subcommand if a manual one-off migration is needed.
 
 	// AI cluster (embeddingstore / embedclient / llmparser / chromemstore /
-	// aijobsstore / dedup / metadatascorer / metadatallmscorer) is now
-	// fully container-driven. dedup.Engine.PostInit wires SetChromemStore,
-	// SetAIJobsStore, SetDedupVerdictApplier + launches the chromem hydrate
-	// goroutine. metafetch.Service.PostInit wires SetDedupEngine,
+	// dedup / metadatascorer / metadatallmscorer) is now fully
+	// container-driven, over books' AI layer (ailayer, WithAI).
+	// dedup.Engine.PostInit wires SetChromemStore + launches the chromem
+	// hydrate goroutine. metafetch.Service.PostInit wires SetDedupEngine,
 	// SetMetadataScorer, SetMetadataLLMScorer, SetActivityService.
 
 	// Batch organize locks a protected original together with its library
