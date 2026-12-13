@@ -112,6 +112,8 @@ var verdictRows = []verdictRow{
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "PATCH", Route: "/api/v1/books/:id/status", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
+	{Method: "POST", Route: "/api/v1/ai/scans", Class: classKnown, Principals: []string{"key:admin:empty", "key:admin:every", "key:custom-all:empty", "key:custom-all:every", "key:custom-subset:empty", "key:editor:empty", "key:editor:every", "session:admin", "session:custom-all", "session:custom-subset", "session:editor", "authoff"}, Why: aiScansOnTheRouterWhy},
+	{Method: "POST", Route: "/api/v1/ai/scans/:id/cancel", Class: classKnown, Principals: []string{"key:admin:empty", "key:admin:every", "key:custom-all:empty", "key:custom-all:every", "key:custom-subset:empty", "key:editor:empty", "key:editor:every", "session:admin", "session:custom-all", "session:custom-subset", "session:editor", "authoff"}, Why: aiScansOnTheRouterWhy},
 	{Method: "POST", Route: "/api/v1/audiobooks/:id/position", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "POST", Route: "/api/v1/audiobooks/:id/status/repair", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
