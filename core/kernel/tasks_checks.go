@@ -89,6 +89,7 @@ func (k *Kernel) taskDefinitions() []tasks.Definition {
 	for _, e := range k.taskEntries() {
 		if e.enabled {
 			defs = append(defs, e.rec.Tasks...)
+			defs = append(defs, k.derivedBuildDefinitions(e)...)
 		}
 	}
 	return defs
@@ -170,7 +171,9 @@ func (k *Kernel) moduleTaskProblems(e *entry, viewer *viewerView) []module.Probl
 	}
 	resources := e.rec.Resources
 	seen := make(map[tasks.Kind]bool)
-	for _, d := range e.rec.Tasks {
+	// A derived index's build task (Registrar.DerivedIndex) is a task of its
+	// module like any other: the same rules, the same TaskLedger.
+	for _, d := range append(slices.Clone(e.rec.Tasks), k.derivedBuildDefinitions(e)...) {
 		if d == nil {
 			bad(module.ProblemInvalidRegistration, "Registrar.Tasks was given a nil definition")
 			continue

@@ -16,7 +16,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
@@ -94,7 +94,7 @@ func TestApplyVerdicts_LLMAutoMergeWritesJournalEntry(t *testing.T) {
 	}
 
 	applied := engine.ApplyVerdicts(
-		[]ai.DedupPairVerdict{{Index: 0, IsDuplicate: true, Confidence: "high", Reason: "same book"}},
+		[]aitypes.DedupPairVerdict{{Index: 0, IsDuplicate: true, Confidence: "high", Reason: "same book"}},
 		map[int]database.DedupCandidate{0: cands[0]},
 	).Applied
 	if applied != 1 {

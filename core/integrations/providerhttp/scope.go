@@ -294,3 +294,49 @@ func (s *scopeState) quotaView() (used, limit map[string]int) {
 	}
 	return used, limit
 }
+
+// QuotaRemaining is how many more requests ref's daily quota lets through
+// today at the tier interactive names (Total for an interactive caller,
+// Background otherwise), counted against its first declared counter: what a
+// caller planning a batch may still spend before the gate starts refusing
+// (HEAD's dailyquota Budget.Remaining). limited is false when ref has no gate
+// yet or its limits declare no daily quota; remaining is then 0 and means
+// nothing. A counter the store cannot read is ErrBudgetUnavailable, as the
+// gate itself would refuse on it. It counts nothing.
+func (r *Registry) QuotaRemaining(ctx context.Context, ref integrations.Ref, interactive bool) (remaining int, limited bool, err error) {
+	r.mu.Lock()
+	sc := r.scopes[r.refScope[ref]]
+	r.mu.Unlock()
+	if sc == nil {
+		return 0, false, nil
+	}
+	d := sc.limits().Daily
+	if d == nil || len(d.Counters) == 0 {
+		return 0, false, nil
+	}
+	name := d.Counters[0]
+	c := sc.counterFor(name, d)
+	limit := d.Background
+	if interactive {
+		limit = d.Total
+	}
+	limit = max(limit, 0)
+	today := r.now().In(d.Zone).Format(dayForm)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.loaded {
+		sctx, cancel := r.storeCtx(ctx)
+		defer cancel()
+		day, used, err := r.store.Quota(sctx, sc.name, name)
+		if err != nil {
+			return 0, true, fmt.Errorf("%w: %w", ErrBudgetUnavailable, err)
+		}
+		c.day, c.used, c.loaded = day, used, true
+	}
+	used := c.used
+	if c.day < today {
+		used = 0
+	}
+	return max(limit-used, 0), true, nil
+}

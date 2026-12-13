@@ -11,6 +11,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/gin-gonic/gin"
+
+	"context"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -67,8 +73,7 @@ func TestImportPaths_ListNilAndRemoveInvalidID(t *testing.T) {
 	// inject the mock store before constructing the server via setupTestServerWithStore.
 	mockStore := dbmocks.NewMockStore(t)
 	mockStore.EXPECT().SetRootDir(mock.Anything).Return()
-	mockStore.EXPECT().GetAllImportPaths().Return(([]database.ImportPath)(nil), nil)
-	mockStore.EXPECT().DeleteImportPath(mock.Anything).Return(nil).Maybe()
+	roots.InstallForTest(t)
 	// Suppress any store calls made during server construction / route registration.
 	mockStore.EXPECT().GetDashboardStats().Return(nil, fmt.Errorf("no stats")).Maybe()
 	mockStore.EXPECT().CountBooksByPathPrefix(mock.Anything).Return(0, nil).Maybe()
@@ -112,15 +117,13 @@ func TestAddImportPath_Returns201(t *testing.T) {
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = false
-		c.RootDir = ""
+		libroot.SetForTest(t, "")
 	})
 
 	importDir := t.TempDir()
 
 	store := dbmocks.NewMockStore(t)
 	store.EXPECT().SetRootDir(mock.Anything).Return()
-	created := &database.ImportPath{ID: 123, Path: importDir, Name: "Test Import", Enabled: true}
-	store.EXPECT().CreateImportPath(importDir, "Test Import").Return(created, nil)
 
 	var enqueued database.OperationV2Row
 	store.EXPECT().InsertOperationV2(mock.Anything).
@@ -131,6 +134,9 @@ func TestAddImportPath_Returns201(t *testing.T) {
 
 	server, cleanup := setupTestServerWithStore(t, store)
 	defer cleanup()
+	// The import path is books' import root (R19): the add writes
+	// core.library.roots and the root's rootscan row, not the store.
+	tr := asRootsAdmin(t, server)
 
 	body := bytes.NewBufferString(`{"path":"` + importDir + `","name":"Test Import"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/import-paths", body)
@@ -152,25 +158,29 @@ func TestAddImportPath_Returns201(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	require.Equal(t, enqueued.ID, resp.Data.ScanOperationID,
 		"scan_operation_id must be the enqueued op id, not a separately minted one")
+
+	added, err := tr.ByPath(context.Background(), importDir)
+	require.NoError(t, err, "the import path is registered as books' import root")
+	require.Equal(t, "Test Import", added.Name)
 }
 
 // TestAddImportPath_RejectsTraversal verifies that a request path containing
 // traversal sequences is rejected with 400 before any store write or directory
 // scan. Guards against go/path-injection at the AddImportPath entry point: the
-// mock store sets no CreateImportPath expectation, so the test fails if the
-// unvalidated path reaches the store.
+// test fails if the unvalidated path reaches books' roots or the registry.
 func TestAddImportPath_RejectsTraversal(t *testing.T) {
 	origCfg := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = false
-		c.RootDir = ""
+		libroot.SetForTest(t, "")
 	})
 
 	store := dbmocks.NewMockStore(t)
 	store.EXPECT().SetRootDir(mock.Anything).Return()
-	// No CreateImportPath / InsertOperationV2 expectation: mockery fails the test
-	// if the handler reaches the store or the registry despite the traversal path.
+	tr := roots.InstallForTest(t)
+	// No InsertOperationV2 expectation: mockery fails the test if the handler
+	// reaches the registry despite the traversal path.
 
 	server, cleanup := setupTestServerWithStore(t, store)
 	defer cleanup()
@@ -182,6 +192,9 @@ func TestAddImportPath_RejectsTraversal(t *testing.T) {
 	server.router.ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusBadRequest, w.Code)
+	listed, err := tr.List(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, listed, "no import root was registered")
 }
 
 func TestBlockedHashes_CRUD(t *testing.T) {
@@ -215,4 +228,38 @@ func TestBlockedHashes_CRUD(t *testing.T) {
 	w = httptest.NewRecorder()
 	server.router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
+}
+
+// asRootsAdmin installs a test import-root service and makes server's
+// import-path routes write core.library.roots as an interactive admin. These
+// tests run with auth off, where no request is an admin and config refuses
+// the admin-protected key (05-config 1.3.7; TestAddImportPath_AuthOffIsRefused).
+func asRootsAdmin(t *testing.T, s *Server) *roots.TestRoots {
+	t.Helper()
+	tr := roots.InstallForTest(t)
+	prev := s.configActor
+	s.configActor = func(*gin.Context) config.Actor { return roots.TestActor }
+	t.Cleanup(func() { s.configActor = prev })
+	return tr
+}
+
+// TestAddImportPath_AuthOffIsRefused: core.library.roots is protect admin,
+// and with auth off no request is an interactive admin (HEAD's auth-off
+// exemption ended at F3), so adding an import path is refused 403 and nothing
+// is registered.
+func TestAddImportPath_AuthOffIsRefused(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+	tr := roots.InstallForTest(t)
+
+	body := bytes.NewBufferString(`{"path":"` + t.TempDir() + `","name":"Batcave"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import-paths", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	server.router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	listed, err := tr.List(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, listed)
 }

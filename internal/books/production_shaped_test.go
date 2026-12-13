@@ -6,6 +6,7 @@ package books
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io"
 	"io/fs"
 	"net/http"
@@ -170,9 +171,9 @@ func shapedReady(c *composed) (bool, error) {
 // every file the manifest lists).
 func pointConfigAtStore(c *config.Config, work string) {
 	c.DatabasePath = filepath.Join(work, "db", "audiobooks.pebble")
-	c.RootDir = filepath.Join(work, "library")
+	libroot.SetDirForTest(filepath.Join(work, "library"))
 	c.PlaylistDir = filepath.Join(work, "playlists")
-	c.OpenLibraryDumpDir = filepath.Join(c.RootDir, "openlibrary-dumps")
+	c.OpenLibraryDumpDir = filepath.Join(libroot.Dir(), "openlibrary-dumps")
 }
 
 // pointEnvAtStore is pointConfigAtStore for a flipped boot. The flip is always
@@ -257,8 +258,8 @@ func bootShapedStore(t *testing.T, work string, key []byte, wait time.Duration) 
 	// read from anywhere else, or empty, is the 2026-11-21 rehearsal's lost
 	// root). Every path, the root among them, stays inside the store copy;
 	// each is checked, so one red does not hide another.
-	assert.Equal(t, storedBlobRoot(t, r.store), snap.RootDir, "the booted root is not the settings blob's root_dir")
-	for name, path := range map[string]string{"database_path": snap.DatabasePath, "root_dir": snap.RootDir, "playlist_dir": snap.PlaylistDir,
+	assert.Equal(t, storedBlobRoot(t, r.store), libroot.Dir(), "the booted root is not the settings blob's root_dir")
+	for name, path := range map[string]string{"database_path": snap.DatabasePath, "root_dir": libroot.Dir(), "playlist_dir": snap.PlaylistDir,
 		"openlibrary_dump_dir": snap.OpenLibraryDumpDir} {
 		assert.Truef(t, strings.HasPrefix(path, work+string(filepath.Separator)), "%s %q is outside the store copy %q", name, path, work)
 	}

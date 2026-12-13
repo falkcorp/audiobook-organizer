@@ -69,6 +69,21 @@ S2 adopted (no flip-upgrade test; M8 registered once as `books.rewrite`, kept la
 freeze is the repository variable `RELEASE_FREEZE`, toggled by the owner in OWNER-02, OWNER-03, before F3-08 and in
 OWNER-05; R2-02 removed). Recorded in spec 02 §2.6 and OWNER-01.
 
+## Status (2026-12-13)
+
+This section adds the F7-09 line to the 2026-12-05 status below. The rest of that section stands.
+
+- **F7-09, the integrations flip, is merge-pending-rehearsal on PR #5319.** The code is complete across stages 1 to
+  5. The PR is a draft and carries `hold-rehearsal`. It merges only after the full prod-copy rehearsal passes:
+  baseline, flip, export, older and restore, with the brief's checks. It is to be rehearsed and deployed together
+  with F8-04b.
+- Owner rulings R1 to R33 are recorded in the PR (rulings table). Open items needing an owner ruling are filed in
+  `todo.d`:
+  - F7-09-GB-ROWS: retire the Google Books limit rows after the flip.
+  - F7-09-R29: transcription onto `Router.Transcribe`.
+  - F7-09-EMBED-USER: the embeddings user tag.
+- **Remaining plan tasks: 17**, unchanged until #5319 merges.
+
 ## Status (2026-12-05)
 
 This section supersedes the F4-08 lines of the 2026-11-27 status below. The rest of that section stands.

@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"sync"
@@ -158,9 +159,9 @@ func TestOrganizeMultiFileBook_PartialRepointRestoresTheRowsItAlreadyWrote(t *te
 // the copies and logged a "reconcile" hint instead.
 func TestOrganizeImportedBooks_MultiFileUpdateBookFailure_RollsBackRowsAndCopies(t *testing.T) {
 	root := t.TempDir()
-	prevRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) })
+	prevRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) })
 
 	imported := "imported"
 	src := "/mnt/itunes/Library.xml"

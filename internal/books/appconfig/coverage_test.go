@@ -65,9 +65,9 @@ func poke(cfg *config.Config, segs []string) bool {
 // field refuses the WHOLE call, so a caller that touches one (a runtime flag, an
 // auto-detected setting) would otherwise lose every other change in it.
 func TestEngine_EveryConfigFieldHasARow(t *testing.T) {
-	// With the residual: the class-i fields (sources, endpoints, plugins) are rows
-	// only on an Engine that has somewhere to keep them, as the books module's does.
-	e, _, _ := aiEngine(t, "")
+	// The class-i fields left Config at the F7-09 flip, so every field left is
+	// a key's projection.
+	e, _, _ := engineOver(t)
 	var paths [][]string
 	leafPaths(reflect.TypeFor[config.Config](), nil, &paths)
 	if len(paths) < 100 {
@@ -103,7 +103,7 @@ func TestEngine_EveryConfigFieldHasARow(t *testing.T) {
 // scanner knobs that no ai_endpoints fold carries, so they are keys of their own;
 // a value set through Mutate is stored and projected back.
 func TestEngine_ParseBatchKnobsRoundTrip(t *testing.T) {
-	e, f, _ := aiEngine(t, "")
+	e, f, _ := engineOver(t)
 	if err := e.Mutate(func(c *config.Config) {
 		c.AIBackend.ParseBatchSize = 40
 		c.AIBackend.ParseBatchTimeoutSeconds = 90

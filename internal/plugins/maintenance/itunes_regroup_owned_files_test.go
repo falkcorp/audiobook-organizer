@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/oklog/ulid/v2"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -195,9 +197,9 @@ func TestITunesRegroup_RefusesWhenTheStoreCannotListRetiredRows(t *testing.T) {
 		t.Fatalf("write xml: %v", err)
 	}
 	raw, _ := json.Marshal(map[string]any{"xmlPath": xmlPath, "dry_run": false})
-	prevRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = rgRoot })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) })
+	prevRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rgRoot) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) })
 
 	p := New(fakeDeps{store: storeHidingRetiredRows{s}})
 	err := p.runITunesRegroup(context.Background(), raw, &fakeReporter{})

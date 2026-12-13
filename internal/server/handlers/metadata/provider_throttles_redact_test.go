@@ -15,13 +15,13 @@ import (
 	metadatapkg "github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
-// A hold persisted before RecordFailure redacted can still carry a credential;
-// the view must scrub it on the way out regardless of how it got into the store.
+// A gate hold's detail can carry a credential (a URL with its key); the view
+// must scrub it on the way out regardless of how it got into the hold.
 func TestToThrottleView_RedactsDetail(t *testing.T) {
 	now := time.Now()
-	view := toThrottleView(metadatapkg.ProviderThrottle{
+	view := toThrottleView(metadatapkg.ProviderHold{
 		ProviderID: "google-books",
-		Reason:     metadatapkg.ThrottleTransport,
+		Reason:     "unavailable",
 		Detail:     `Get "https://books.example.test/v1?key=LEAKED&q=batman": EOF`,
 		Until:      now.Add(time.Hour),
 		SetAt:      now,
@@ -31,26 +31,22 @@ func TestToThrottleView_RedactsDetail(t *testing.T) {
 	}
 }
 
-type rawThrottleStore struct{ rows map[string][]byte }
+// heldProviders is metadata.Providers with one hold and no instances.
+type heldProviders struct {
+	metadatapkg.Providers
+	hold metadatapkg.ProviderHold
+}
 
-func (s rawThrottleStore) LoadProviderThrottles() (map[string][]byte, error) { return s.rows, nil }
-func (s rawThrottleStore) SaveProviderThrottle(string, []byte) error         { return nil }
-func (s rawThrottleStore) DeleteProviderThrottle(string) error               { return nil }
+func (p heldProviders) Holds() []metadatapkg.ProviderHold { return []metadatapkg.ProviderHold{p.hold} }
 
 func TestListProviderThrottles_ServesRedactedDetail(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	metadatapkg.ResetThrottlesForTesting()
-	t.Cleanup(metadatapkg.ResetThrottlesForTesting)
-
-	// The row goes in through a persisted store, as a pre-redaction hold would.
-	// AttachStore scrubs on load and the view scrubs again on the way out; the
-	// served body must be clean either way.
-	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	row := `{"provider_id":"google-books","reason":"transport","detail":"Get \"https://books.example.test/v1?key=LEAKED\": EOF","until":"` + until + `","set_at":"` + until + `"}`
-	store := rawThrottleStore{rows: map[string][]byte{"google-books": []byte(row)}}
-	if _, err := metadatapkg.DefaultThrottleRegistry().AttachStore(store); err != nil {
-		t.Fatalf("AttachStore: %v", err)
-	}
+	now := time.Now()
+	t.Cleanup(metadatapkg.InstallProviders(heldProviders{Providers: metadatapkg.Installed(), hold: metadatapkg.ProviderHold{
+		ProviderID: "google-books", Reason: "unavailable",
+		Detail: `Get "https://books.example.test/v1?key=LEAKED": EOF`,
+		Until:  now.Add(time.Hour), SetAt: now,
+	}}))
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)

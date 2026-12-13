@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -208,6 +209,49 @@ func TestPlan_IsTheRealRunsReport(t *testing.T) {
 	}
 	if d := diff(got, want); d != "" {
 		t.Errorf("Plan's report differs from the real run's:\n%s", d)
+	}
+}
+
+// TestPreview_IsThePlan (F7-09 ruling R15): the step's DataMigration.Preview,
+// which the dry run calls after Bind, renders Plan's report over the legacy
+// range it is handed: a count line, then one line per entry, and no line holds
+// a secret the fixture stored.
+func TestPreview_IsThePlan(t *testing.T) {
+	r := newRig(t, withRows(headRows(t)))
+	fsys := r.seed(t)
+	step, err := m6.New(r.config(), "books.integrations-cutover", cutover.BooksIntegrationsLevel,
+		[]storage.StepRef{cutover.BooksLevelStepRef(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if step.Preview == nil {
+		t.Fatal("M6 has no Preview")
+	}
+	var lines []string
+	var rep *m6.Report
+	if err := r.withStore(t, fsys, func(ctx context.Context, db *storage.DB) error {
+		lr, _ := db.Legacy(cutover.BooksOwner)
+		var err error
+		if lines, err = step.Preview(ctx, lr); err != nil {
+			return err
+		}
+		rep, err = m6.Plan(ctx, lr, r.config())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := rep.Lines(); !slices.Equal(lines, want) || len(lines) != len(rep.Entries())+1 || !strings.HasPrefix(lines[0], "M6 plan: ") {
+		t.Fatalf("Preview = %d lines, Plan's report %d entries:\n%s", len(lines), len(rep.Entries()), strings.Join(lines, "\n"))
+	}
+	for _, l := range lines {
+		r.secrets.mu.Lock()
+		seed := maps.Clone(r.secrets.seed)
+		r.secrets.mu.Unlock()
+		for _, v := range seed {
+			if len(v) > 3 && strings.Contains(l, v) {
+				t.Errorf("preview line %q holds a stored secret", l)
+			}
+		}
 	}
 }
 

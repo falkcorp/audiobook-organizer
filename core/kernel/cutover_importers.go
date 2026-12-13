@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/integrations/notify"
+	"github.com/falkcorp/mediacore/internal/configstore"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
@@ -73,6 +74,13 @@ type lateImporters struct {
 	// store, bound by bindReads with the other P4b reads; nil = unbound.
 	passthrough func() iter.Seq2[config.Path, config.OperatorValue]
 	secReads    secretReads
+	// stored backs the stored half of Importers.Lookup: the config store's
+	// DB layer (c/config/) as the earlier cutover steps left it, read row by
+	// row, because the layered store attaches that layer only at P4d and its
+	// Lookup at P4b sees the operator layers and the defaults alone. Bound by
+	// bindStored with the other P4b reads; nil = unbound (Lookup then answers
+	// the layered store's view).
+	stored func(ctx context.Context, p config.Path) (json.RawMessage, bool, error)
 }
 
 // secretReads is the part of *secrets.Store that Importers.SecretNames and
@@ -684,8 +692,39 @@ func (l *lateImporters) secretValue(ctx context.Context, n secrets.Name) (string
 	return v.Reveal(), true, nil
 }
 
+// bindStored points the stored half of Importers.Lookup at the config
+// store's DB layer.
+func (l *lateImporters) bindStored(f func(ctx context.Context, p config.Path) (json.RawMessage, bool, error)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.stored = f
+}
+
+// storedConfigRow reads one override row of native, the config store's DB layer:
+// its value, false when the path has no row or the row does not decode (Attach
+// quarantines such a row's section at P4d, so it is no stored value).
+func storedConfigRow(native *configstore.Store) func(ctx context.Context, p config.Path) (json.RawMessage, bool, error) {
+	return func(ctx context.Context, p config.Path) (json.RawMessage, bool, error) {
+		for ov, err := range native.Load(ctx) {
+			if err != nil {
+				return nil, false, err
+			}
+			if ov.Path == p {
+				return ov.Value, ov.Value != nil, nil
+			}
+		}
+		return nil, false, nil
+	}
+}
+
 // moduleLookup is Importers.Lookup for module id: the config store's Lookup,
-// for "modules.<id>" and below only.
+// for "modules.<id>" and below only, with the stored layer applied as P4d's
+// Attach will apply it. At P4b the layered store has not attached c/config/,
+// so its own answer is the operator layers over the defaults; a value an
+// earlier cutover step staged (books' M2 moved enable_ai_parsing there) is in
+// c/config/ already. The stored row wins where Attach lets it win: on a key no
+// operator layer locks, or on a FailClosed key (05-config §1.3.5). A secret
+// key's state carries no value, so it is left as it is.
 func (l *lateImporters) moduleLookup(id module.ID, p config.Path) (config.KeyState, bool, error) {
 	root := "modules." + string(id)
 	if id == "" || (string(p) != root && !strings.HasPrefix(string(p), root+".")) {
@@ -698,5 +737,21 @@ func (l *lateImporters) moduleLookup(id module.ID, p config.Path) (config.KeySta
 		return config.KeyState{}, false, module.ErrImporterNotBound
 	}
 	ks, ok := f(p)
+	if !ok || ks.Secret != nil || (ks.LockedBy != "" && !ks.FailClosed) {
+		return ks, ok, nil
+	}
+	l.mu.RLock()
+	stored := l.stored
+	l.mu.RUnlock()
+	if stored == nil {
+		return ks, ok, nil
+	}
+	v, found, err := stored(context.Background(), p)
+	if err != nil {
+		return config.KeyState{}, false, fmt.Errorf("kernel: Importers.Lookup %s: the stored layer: %w", p, err)
+	}
+	if found {
+		ks.Effective, ks.Source = v, config.SourceOverride
+	}
 	return ks, ok, nil
 }

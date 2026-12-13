@@ -335,8 +335,8 @@ func (h *Handler) searchMetadataImpl(c *gin.Context) {
 		return
 	}
 
-	// Use Open Library for now
-	client := metadatapkg.NewOpenLibraryClient()
+	// Use Open Library for now: the openlibrary instance, through its gate.
+	client := metadatapkg.Installed().Source(metadatapkg.SourceIDOpenLibrary)
 
 	var results []metadatapkg.BookMetadata
 	var err error

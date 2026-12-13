@@ -274,7 +274,7 @@ func TestMountRoutes_LiveServicesCarryTheSameTable(t *testing.T) {
 	s := rig.build(in)
 	r := newIntegRouter()
 	mountIntegrationRoutes(r.CoreGroup(), s)
-	if err := mountLibraryRoutes(r.CoreGroup(), s.library, slog.New(slog.DiscardHandler)); err != nil {
+	if err := mountLibraryRoutes(r.CoreGroup(), s.library, slog.New(slog.DiscardHandler), nil); err != nil {
 		t.Fatal(err)
 	}
 	checkIntegRoutes(t, r)
@@ -284,11 +284,11 @@ func TestMountRoutes_LiveServicesCarryTheSameTable(t *testing.T) {
 // that does not put the route under libraryhttp's base path, is refused.
 func TestMountLibraryRoutes_Refusals(t *testing.T) {
 	r := newIntegRouter()
-	if err := mountLibraryRoutes(r.CoreGroup(), nil, nil); err == nil {
+	if err := mountLibraryRoutes(r.CoreGroup(), nil, nil, nil); err == nil {
 		t.Error("a nil Manager mounted")
 	}
 	var typed library.Manager = (*nilManager)(nil)
-	if err := mountLibraryRoutes(r.CoreGroup(), typed, nil); err == nil {
+	if err := mountLibraryRoutes(r.CoreGroup(), typed, nil, nil); err == nil {
 		t.Error("a typed-nil Manager mounted")
 	}
 	// A real Manager on a group that is not the core group: the refusal under
@@ -296,19 +296,19 @@ func TestMountLibraryRoutes_Refusals(t *testing.T) {
 	rig, in := newIntegRig(t, nil)
 	live := rig.build(in)
 	sub := r.CoreGroup().Sub("/elsewhere")
-	err := mountLibraryRoutes(sub, live.library, nil)
+	err := mountLibraryRoutes(sub, live.library, nil, nil)
 	if err == nil {
 		t.Fatal("a real Manager mounted on a sub-group")
 	}
 	if !strings.Contains(err.Error(), "does not serve") || strings.Contains(err.Error(), "no library manager") {
 		t.Errorf("the sub-group refusal is not the group's: %v", err)
 	}
-	if err := mountLibraryBrowse(sub, emptyLibrary{}, nil); err == nil {
+	if err := mountLibraryBrowse(sub, emptyLibrary{}, nil, nil); err == nil {
 		t.Error("the library route mounted on a group that is not the core group")
 	}
 	// The same Manager on the core group mounts, so the refusal above is the
 	// group's and nothing else.
-	if err := mountLibraryRoutes(r.CoreGroup(), live.library, nil); err != nil {
+	if err := mountLibraryRoutes(r.CoreGroup(), live.library, nil, nil); err != nil {
 		t.Errorf("a real Manager on the core group: %v", err)
 	}
 }

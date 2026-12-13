@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/dailyquota"
 )
 
 // CandidateFallbackProviderIDs are the providers the batch candidate fetch
@@ -17,8 +16,8 @@ import (
 // Owner decision 2026-10-06 ("Both, spread over days"): a book the chain
 // has no usable candidate for is tried on Open Library first, then on Google
 // Books. Every Google Books lookup, on this path or any other, is counted by
-// ONE daily budget enforced in Google's HTTP transport
-// (metadata.GoogleBooksBudget): background lookups stop at 800 of the key's
+// ONE daily quota enforced by the instance's gate (core providerhttp,
+// Limits.Daily of books.google-books): background lookups stop at 800 of the key's
 // 1,000/day, the rest stays for the interactive search dialog. Every other
 // search path still asks every enabled source at once; only the batch
 // candidate fetch tiers them. (The ASIN backfill asks Audible only.)
@@ -46,18 +45,6 @@ func (mfs *Service) ActiveSourceNamesByID() map[string]string {
 	}
 	return out
 }
-
-// DailyBudget is the per-provider daily lookup counter, moved to the leaf
-// package internal/metadata/dailyquota (2026-10-06) so the provider HTTP
-// transport can enforce it for every caller. These names are kept for the
-// candidate fetch.
-type DailyBudget = dailyquota.DailyBudget
-
-// RawKV is the store slice a DailyBudget persists through.
-type RawKV = dailyquota.RawKV
-
-// ErrDailyBudgetSpent is dailyquota.ErrDailyBudgetSpent.
-var ErrDailyBudgetSpent = dailyquota.ErrDailyBudgetSpent
 
 // IsTitleSearchingProvider reports whether the provider with config id id is
 // asked by title (every source but the ASIN-only Audnexus, policyASINOnly).

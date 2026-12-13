@@ -9,7 +9,7 @@
 //
 // Dependencies that lived on the *Server receiver are reached through narrow
 // interfaces (SystemStore, SystemService,
-// PluginHealthChecker, OperationLogsProvider) plus three
+// OperationLogsProvider) plus three
 // injected funcs (getDiskStats, appVersion, filterReviewedAuthorGroups) that wrap
 // server-package helpers / build-tagged functions / mutable package vars that
 // stay in package server. As a result package system never imports package
@@ -53,7 +53,6 @@ type Handler struct {
 	// seam.
 	getStore  func() SystemStore
 	systemSvc SystemService
-	plugins   PluginHealthChecker
 	// configFacade resolves the config Facade at request time; nil is
 	// config.Current. configAtoms is Actor.Can's atom lookup; nil holds no
 	// section permission. See WithConfigFacade and WithConfigAtoms.
@@ -258,7 +257,6 @@ type DegradedSource interface {
 func New(
 	getStore func() SystemStore,
 	systemSvc SystemService,
-	plugins PluginHealthChecker,
 	opLogs OperationLogsProvider,
 	getDiskStats func(path string) (total, free uint64, err error),
 	appVersion func() string,
@@ -268,7 +266,6 @@ func New(
 	return &Handler{
 		getStore:                   getStore,
 		systemSvc:                  systemSvc,
-		plugins:                    plugins,
 		opLogs:                     opLogs,
 		getDiskStats:               getDiskStats,
 		appVersion:                 appVersion,
@@ -500,19 +497,6 @@ func (h *Handler) GetSystemStatus(c *gin.Context) {
 	}
 	if status != nil {
 		status.Operations.Recent = h.recentWithCore(c, status.Operations.Recent)
-	}
-
-	// Attach plugin health information
-	if h.plugins != nil {
-		pluginHealth := make(map[string]string)
-		for id, err := range h.plugins.HealthCheckAll() {
-			if err != nil {
-				pluginHealth[id] = err.Error()
-			} else {
-				pluginHealth[id] = "ok"
-			}
-		}
-		status.PluginHealth = pluginHealth
 	}
 
 	// BrokenFileCount is now populated by CollectSystemStatus via LibraryStats.BrokenFiles

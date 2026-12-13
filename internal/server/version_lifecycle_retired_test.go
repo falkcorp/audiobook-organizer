@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -542,7 +544,7 @@ func TestHandlePurgeVersion_LibraryRootNotReadyIsA503(t *testing.T) {
 	}
 	ver := trashedVersionWithRow(t, store, audio)
 	cowV1 := filepath.Join(t.TempDir(), "not-mounted")
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 
 	w := postPurgeNow(t, srv, ver)
 	if w.Code != http.StatusServiceUnavailable {

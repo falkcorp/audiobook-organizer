@@ -22,7 +22,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -83,9 +83,7 @@ func hbSummary(t *testing.T, rep *noopReporter) (hbCounts, string) {
 // hbConfigRoot points config at root for the test.
 func hbConfigRoot(t *testing.T, root string) {
 	t.Helper()
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	libroot.SetForTest(t, root)
 }
 
 // hbLibrary makes a populated library root, points config at it for the test,

@@ -18,8 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
-	"github.com/falkcorp/audiobook-organizer/internal/ai/aijobs"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/dataset"
@@ -82,14 +82,9 @@ type Engine struct {
 	rescoreWriter RescoreWriter
 	chromemStore  database.VectorANNStore
 	bookStore     Store
-	embedClient   *ai.EmbeddingClient
-	llmParser     *ai.OpenAIParser
+	embedClient   EmbedClient
+	llmParser     LLMReviewer
 	mergeService  *merge.Service
-	aiJobsStore   database.AIJobsStore
-	// aiJobsClient, when set, replaces the OpenAI batch client the LLM review
-	// submits through. Tests set it to submit without a network; production
-	// leaves it nil.
-	aiJobsClient aijobs.BatchClient
 	// journalPut, when set, replaces embedStore.PutAutoMergeJournalEntry for
 	// the merge journal writes (putJournal). Tests set it to inject a write
 	// failure; production leaves it nil.
@@ -132,6 +127,10 @@ type Engine struct {
 	bgCancel context.CancelFunc
 	bgMu     sync.RWMutex
 	bgWg     sync.WaitGroup
+
+	// ann is the vector store's load state for books' derived hnsw and
+	// chromem builds (ann_build.go).
+	ann annLoad
 
 	// stopTimeout overrides the default join timeout in Stop.  Zero means use
 	// defaultHydrationStopTimeout.  Only set in tests.
@@ -190,14 +189,36 @@ type Engine struct {
 	// forgotten by a future call site the way an Engine-level wrap could.
 }
 
+// EmbedClient is the embedding surface the engine uses: books' pinned-model
+// embedder over the AI router (*aicall.Embedder).
+type EmbedClient interface {
+	aicall.TextEmbedder
+	// Capacity is how many embed requests can be in flight at once now.
+	Capacity() int
+	// Readiness is nil when some endpoint serves the pinned model now.
+	Readiness() error
+	// SubmitBatch submits items for async embedding; the vectors are stored
+	// by books' embed batch handler when the batch finishes.
+	SubmitBatch(ctx context.Context, items []aitypes.EmbedBatchItem) (string, error)
+}
+
+// LLMReviewer is the Layer 3 review surface: books' AI layer (*aicall.Layer).
+type LLMReviewer interface {
+	IsEnabled() bool
+	// SubmitDedupReview submits the pairs as one dedup review batch; the
+	// verdicts come back through ApplyVerdicts when it finishes.
+	SubmitDedupReview(ctx context.Context, inputs []aitypes.DedupPairInput, byIndex map[int]int64) (string, error)
+	// DedupReviewInFlight is the candidate IDs an unsettled review carries.
+	DedupReviewInFlight(ctx context.Context) (map[int64]bool, error)
+}
+
 // NewEngine creates a Engine with sensible defaults.
 // llmParser may be nil if Layer 3 LLM review should be disabled.
-// aiJobsStore may be nil; if so, RunLLMReviewWithHooks will fall back to synchronous ReviewDedupPairs.
 func NewEngine(
 	embedStore *database.EmbeddingStore,
 	bookStore Store,
-	embedClient *ai.EmbeddingClient,
-	llmParser *ai.OpenAIParser,
+	embedClient EmbedClient,
+	llmParser LLMReviewer,
 	mergeService *merge.Service,
 	scoreCfg unified.ScoreConfig,
 ) (*Engine, error) {
@@ -222,12 +243,6 @@ func NewEngine(
 		LLMAuthorHigh:       0.85,
 		LLMMaxPairsPerRun:   200,
 	}, nil
-}
-
-// SetAIJobsStore configures the aijobs store for async batch submissions.
-// Must be called before RunLLMReviewWithHooks if async review is desired.
-func (de *Engine) SetAIJobsStore(store database.AIJobsStore) {
-	de.aiJobsStore = store
 }
 
 // LookupCandidate reloads a dedup candidate by ID from the embed store.
@@ -2723,24 +2738,28 @@ func (de *Engine) EmbeddingModel() string {
 }
 
 // EmbedConcurrency is how many EmbedBook calls a fan-out should keep in
-// flight: the embedding pool's routed capacity when calls are pool-routed,
-// otherwise fallback (the legacy single-backend knob). With routing on, a
-// fixed fallback equal to one endpoint's slots leaves every other embed host
-// idle.
+// flight: the router's capacity for the pinned embedding model, or fallback
+// when that is 0 or no client is wired. A fixed size equal to one endpoint's
+// slots would leave every other embed host idle.
 func (de *Engine) EmbedConcurrency(fallback int) int {
-	if n := de.embedClient.RoutedCapacity(); n > 0 {
+	if de.embedClient == nil {
+		return fallback
+	}
+	if n := de.embedClient.Capacity(); n > 0 {
 		return n
 	}
 	return fallback
 }
 
-// EmbedReadiness is nil when a synchronous embed fan-out can start: calls are
-// not pool-routed, or at least one routed endpoint can serve the pinned
-// embedding model. Otherwise it is the dispatcher's refusal (each endpoint and
-// why), so the op can fail once at start. EmbedBooksAsync (the batch API) is
-// never pool-routed and does not need it.
+// EmbedReadiness is nil when a synchronous embed fan-out can start: some
+// endpoint serves the pinned embedding model now (or no client is wired).
+// Otherwise it is the router's refusal (each endpoint and why, errors.Is
+// ai.ErrNoCapableEndpoint), so the op can fail once at start.
 func (de *Engine) EmbedReadiness() error {
-	return de.embedClient.RoutedReadiness()
+	if de.embedClient == nil {
+		return nil // nothing to fan out; the embed paths refuse on their own
+	}
+	return de.embedClient.Readiness()
 }
 
 // resolvedBookThresholds returns the active book high/low cosine thresholds for
@@ -2820,8 +2839,8 @@ func (de *Engine) prepBookEmbed(ctx context.Context, bookID string) (
 	}
 	seriesSeq := seriesNumberOf(book)
 
-	text = ai.BuildBookEmbeddingText(book.Title, authorName, derefStr(book.Narrator), seriesName, seriesSeq)
-	hash = ai.TextHash(text)
+	text = aitypes.BuildBookEmbeddingText(book.Title, authorName, derefStr(book.Narrator), seriesName, seriesSeq)
+	hash = aitypes.TextHash(text)
 
 	existing, getErr := de.embedStore.Get("book", bookID)
 	if getErr == nil && existing != nil && existing.TextHash == hash && de.embeddingModelMatches(existing.Model) {
@@ -2996,8 +3015,8 @@ func (de *Engine) EmbedAuthor(ctx context.Context, authorID int) error {
 		return fmt.Errorf("author %d not found", authorID)
 	}
 
-	text := ai.BuildEmbeddingText("author", author.Name, "", "")
-	hash := ai.TextHash(text)
+	text := aitypes.BuildEmbeddingText("author", author.Name, "", "")
+	hash := aitypes.TextHash(text)
 	entityID := strconv.Itoa(authorID)
 
 	existing, err := de.embedStore.Get("author", entityID)
@@ -3037,21 +3056,17 @@ func (de *Engine) EmbedBooksAsync(ctx context.Context) (batchID string, count in
 	if de.embedClient == nil {
 		return "", 0, fmt.Errorf("no embedding client configured")
 	}
-	// Hard-gate the OpenAI Batch API to openai-only embedding modes (TOGGLE-2).
-	// Local (Ollama) and disabled backends have no batch endpoint; a local
-	// backend would otherwise submit to OpenAI's Batch API with a dummy key.
-	// openai-fallback-local is intentionally also blocked — the Batch API has no
-	// fallback path. Callers should downgrade to the synchronous per-book path.
-	if mode := config.AppConfig.EffectiveEmbeddingMode(); mode != config.AIBackendModeOpenAI {
-		return "", 0, fmt.Errorf("%w (mode=%s)", ai.ErrBatchUnsupported, mode)
-	}
+	// Only an endpoint that declares the batch API and serves the pinned
+	// model can take the batch (books.embed_text_batch); with none the
+	// submit fails with ai.ErrNoCapableEndpoint, and callers downgrade to the
+	// synchronous per-book path (TOGGLE-2).
 
 	books, err := de.getAllBooks()
 	if err != nil {
 		return "", 0, fmt.Errorf("load books: %w", err)
 	}
 
-	var items []ai.EmbedBatchItem
+	var items []aitypes.EmbedBatchItem
 	for _, book := range books {
 		if !hasUsableTitle(book.Title) {
 			continue
@@ -3068,22 +3083,22 @@ func (de *Engine) EmbedBooksAsync(ctx context.Context) (batchID string, count in
 				seriesName = s.Name
 			}
 		}
-		text := ai.BuildBookEmbeddingText(book.Title, authorName, derefStr(book.Narrator), seriesName, seriesNumberOfCore(&book))
-		hash := ai.TextHash(text)
+		text := aitypes.BuildBookEmbeddingText(book.Title, authorName, derefStr(book.Narrator), seriesName, seriesNumberOfCore(&book))
+		hash := aitypes.TextHash(text)
 
 		// Skip books that already have a current embedding.
 		existing, getErr := de.embedStore.Get("book", book.ID)
 		if getErr == nil && existing != nil && existing.TextHash == hash && de.embeddingModelMatches(existing.Model) {
 			continue
 		}
-		items = append(items, ai.EmbedBatchItem{BookID: book.ID, Text: text})
+		items = append(items, aitypes.EmbedBatchItem{BookID: book.ID, Text: text})
 	}
 
 	if len(items) == 0 {
 		return "", 0, nil
 	}
 
-	id, err := de.embedClient.CreateEmbeddingBatch(ctx, items)
+	id, err := de.embedClient.SubmitBatch(ctx, items)
 	if err != nil {
 		return "", 0, fmt.Errorf("submit embedding batch: %w", err)
 	}
@@ -4077,8 +4092,8 @@ func (de *Engine) RunLLMReviewWithHooks(ctx context.Context, hooks LLMReviewHook
 	// scheduled run that fires before the last batch completes, lists the
 	// same pending pairs and pays for a second batch on them. Done before the
 	// per-run cap, so held pairs do not take capped slots.
-	if de.aiJobsStore != nil {
-		held, err := ai.DedupReviewInFlightCandidates(de.aiJobsStore)
+	{
+		held, err := de.llmParser.DedupReviewInFlight(ctx)
 		if err != nil {
 			return fmt.Errorf("list candidates already under review: %w", err)
 		}
@@ -4107,7 +4122,7 @@ func (de *Engine) RunLLMReviewWithHooks(ctx context.Context, hooks LLMReviewHook
 
 	// Build inputs alongside an index→candidate map for verdict routing.
 	total := len(allCandidates)
-	inputs := make([]ai.DedupPairInput, 0, total)
+	inputs := make([]aitypes.DedupPairInput, 0, total)
 	byIndex := make(map[int]database.DedupCandidate, total)
 	for i, c := range allCandidates {
 		if err := ctx.Err(); err != nil {
@@ -4141,24 +4156,13 @@ func (de *Engine) RunLLMReviewWithHooks(ctx context.Context, hooks LLMReviewHook
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if de.aiJobsStore == nil {
-		return fmt.Errorf("dedup: aiJobsStore not configured; cannot submit async batch")
-	}
-
-	var client aijobs.BatchClient = &ai.AIJobsBatchClient{Parser: de.llmParser}
-	if de.aiJobsClient != nil {
-		client = de.aiJobsClient
-	}
-	deps := aijobs.Deps{Store: de.aiJobsStore, Client: client}
-	model := config.AppConfig.Dedup.ReviewModel // per-feature model knob (AI-MODEL-1)
-	if model == "" {
-		model = "gpt-5-mini"
-	}
-	// One gated write: the submit creates the ai_jobs row (and uploads the
-	// batch file it names). The books gate stamps it embeddings, the stand-in
-	// seams.d/F5-04.md records for the ai_jobs row (no ResAIJobs exists).
+	// One gated write: the submit stores the router's job row (and sends the
+	// batch). The books gate stamps it embeddings, the stand-in
+	// seams.d/F5-04.md records for the job row (no ResAIJobs exists). The
+	// model is the endpoint's (its capability_models["books.dedup_review"],
+	// else its text_model), not dedup.review_model.
 	jobID, err := gatedValue(ctx, WriteSubmitReviewJob, embSubject(""), func() (string, error) {
-		return ai.SubmitDedupReviewJob(ctx, deps, model, inputs, byIndexIDs)
+		return de.llmParser.SubmitDedupReview(ctx, inputs, byIndexIDs)
 	})
 	if err != nil {
 		return fmt.Errorf("submit dedup review job: %w", err)
@@ -4249,8 +4253,8 @@ func candidateSimilarity(c database.DedupCandidate) float64 {
 
 // buildPairInput enriches a stored candidate with entity details suitable for
 // the LLM prompt. Returns false if either entity could not be loaded.
-func (de *Engine) buildPairInput(index int, c database.DedupCandidate) (ai.DedupPairInput, bool) {
-	input := ai.DedupPairInput{
+func (de *Engine) buildPairInput(index int, c database.DedupCandidate) (aitypes.DedupPairInput, bool) {
+	input := aitypes.DedupPairInput{
 		Index:      index,
 		EntityType: c.EntityType,
 	}
@@ -4283,12 +4287,12 @@ func (de *Engine) buildPairInput(index int, c database.DedupCandidate) (ai.Dedup
 
 // loadBookEntity fetches a book and converts it into a DedupEntity. The caller
 // may rely on ID always being populated when the second return value is true.
-func (de *Engine) loadBookEntity(bookID string) (ai.DedupEntity, bool) {
+func (de *Engine) loadBookEntity(bookID string) (aitypes.DedupEntity, bool) {
 	book, err := de.bookStore.GetBookByID(bookID)
 	if err != nil || book == nil {
-		return ai.DedupEntity{}, false
+		return aitypes.DedupEntity{}, false
 	}
-	entity := ai.DedupEntity{ID: book.ID, Title: book.Title}
+	entity := aitypes.DedupEntity{ID: book.ID, Title: book.Title}
 	if book.AuthorID != nil {
 		if author, aerr := de.bookStore.GetAuthorByID(*book.AuthorID); aerr == nil && author != nil {
 			entity.Author = author.Name
@@ -4311,16 +4315,16 @@ func (de *Engine) loadBookEntity(bookID string) (ai.DedupEntity, bool) {
 // loadAuthorEntity fetches an author and converts it into a DedupEntity. The
 // Title field carries the author name so the prompt treats both entity types
 // uniformly.
-func (de *Engine) loadAuthorEntity(entityID string) (ai.DedupEntity, bool) {
+func (de *Engine) loadAuthorEntity(entityID string) (aitypes.DedupEntity, bool) {
 	id, err := strconv.Atoi(entityID)
 	if err != nil {
-		return ai.DedupEntity{}, false
+		return aitypes.DedupEntity{}, false
 	}
 	author, err := de.bookStore.GetAuthorByID(id)
 	if err != nil || author == nil {
-		return ai.DedupEntity{}, false
+		return aitypes.DedupEntity{}, false
 	}
-	return ai.DedupEntity{ID: entityID, Title: author.Name}, true
+	return aitypes.DedupEntity{ID: entityID, Title: author.Name}, true
 }
 
 // ApplyVerdicts persists each LLM verdict via UpdateCandidateLLM
@@ -4351,7 +4355,7 @@ func (de *Engine) loadAuthorEntity(entityID string) (ai.DedupEntity, bool) {
 // Its writes are not gated (write_gate.go): it runs from the aijobs batch
 // callback, after the run that submitted the batch has ended, so there is no
 // run whose writer could admit them.
-func (de *Engine) ApplyVerdicts(verdicts []ai.DedupPairVerdict, byIndex map[int]database.DedupCandidate) ai.ApplyVerdictsResult {
+func (de *Engine) ApplyVerdicts(verdicts []aitypes.DedupPairVerdict, byIndex map[int]database.DedupCandidate) aitypes.ApplyVerdictsResult {
 	applied := 0
 	skippedStale := 0
 	advised := 0
@@ -4534,7 +4538,7 @@ func (de *Engine) ApplyVerdicts(verdicts []ai.DedupPairVerdict, byIndex map[int]
 	if advised > 0 {
 		verdictLog.Info("LLM verdicts recorded as advice on %d pinned candidate(s)", advised)
 	}
-	return ai.ApplyVerdictsResult{Applied: applied, SkippedStale: skippedStale, Advised: advised}
+	return aitypes.ApplyVerdictsResult{Applied: applied, SkippedStale: skippedStale, Advised: advised}
 }
 
 // recordLLMAdvice stores an LLM verdict on a pinned (manual) candidate as

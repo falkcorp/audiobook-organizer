@@ -15,7 +15,8 @@ import (
 
 	"github.com/cockroachdb/pebble/v2"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall/aicalltest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
@@ -340,7 +341,7 @@ func (f *pebbleCleanStopFixture) open(t *testing.T, model string) *pebbleCleanSt
 		t.Fatal(err)
 	}
 	p := &pebbleCleanStopProcess{ps: ps, es: database.NewEmbeddingStore(ps.DB())}
-	p.engine, err = dedup.NewEngine(p.es, ps, ai.NewEmbeddingClientWithOptions("k", model, ""), nil, merge.NewService(ps), unified.DefaultScoreConfig())
+	p.engine, err = dedup.NewEngine(p.es, ps, aicalltest.New(t, aicall.Options{}).Layer.Embedder(model, nil), nil, merge.NewService(ps), unified.DefaultScoreConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

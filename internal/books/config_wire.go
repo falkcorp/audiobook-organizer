@@ -42,9 +42,6 @@ func appConfigBase(dbPath string) config.Config {
 	// routing on moves from the legacy single-backend path to the routed one.
 	// This is a behaviour change, named in the release-note table.
 	c.AIEndpointsRouting = true
-	// metadata_sources is a residual (class i) row: unset in the blob, it keeps
-	// this base value, HEAD's fallback list; a stored list replaces it.
-	c.MetadataSources = config.DefaultMetadataSources()
 	return c
 }
 
@@ -59,8 +56,7 @@ func (m *booksModule) installAppConfig(ctx context.Context, r *module.Registrar,
 		return false, nil
 	}
 	eng := appconfig.New(acc, config.Project,
-		appconfig.WithBase(func() config.Config { return appConfigBase(m.dbPath) }),
-		appconfig.WithResidual(&configResidual{store: store, acc: acc}))
+		appconfig.WithBase(func() config.Config { return appConfigBase(m.dbPath) }))
 	if err := eng.Start(ctx); err != nil {
 		return false, fmt.Errorf("books: building the config projection: %w", err)
 	}

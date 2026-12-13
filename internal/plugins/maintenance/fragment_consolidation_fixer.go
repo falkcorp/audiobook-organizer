@@ -226,6 +226,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	"github.com/falkcorp/audiobook-organizer/internal/boilerplate"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
@@ -1354,7 +1355,7 @@ func (lib *fragLibrary) loadRoots(store OpsStore, root string) error {
 		lib.libraryRoot = filepath.Clean(r)
 		lib.roots = append(lib.roots, lib.libraryRoot)
 	}
-	imports, err := store.GetAllImportPaths()
+	imports, err := roots.Installed().List(context.Background())
 	if err != nil {
 		// Fail closed: a numbered set must not be formed in a root unseen.
 		return fmt.Errorf("list import paths: %w", err)

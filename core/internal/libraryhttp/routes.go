@@ -18,11 +18,22 @@
 // (see integrationhttp/kindreach.go): permission_denied with required_permission
 // the first scope the caller lacks and Detail "this needs <requirement>".
 //
-// The route lists directories only, never files, and every filesystem access
-// goes through the library's confined RootFS, never a host path. Dot-prefixed
-// directories and each root's AppDir and Quarantine area are neither listed
-// nor browsable. Symlinks are never followed: a symlink to a directory is not
-// a directory here, so it is not listed and cannot be browsed through.
+// The route lists directories by default; with files=true it lists the
+// regular files beside them as well, with their size and modification time
+// (the file picker of an import, F7-09 ruling R33). It is the same route under
+// the same requirement either way: the opt-in widens what one listing shows,
+// never where the caller may look. Every filesystem access goes through the
+// library's confined, guarded RootFS, never a host path. Dot-prefixed entries
+// and each root's AppDir and Quarantine area are neither listed nor browsable.
+// Symlinks are never followed: a symlink to a directory is not a directory
+// here, and a symlink to a file is not a file, so neither is listed and a
+// symlinked directory cannot be browsed through.
+//
+// A listing inside a root also carries the root's capacity (Root.Usage, the
+// free-space reading transfers use) and, for each directory, whether it holds
+// one of the exclusion markers the app declared (Deps.ExclusionMarkers): books
+// declares its scanner's .jabexclude, and the picker marks such a folder as
+// excluded and offers to include it again.
 //
 // Out of scope: the spec's "a path an admin is registering" case, browsing a
 // host path that is not yet under any registered root, which needs a different
@@ -32,8 +43,11 @@ package libraryhttp
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/rbac"
@@ -63,16 +77,27 @@ type Deps struct {
 	Library Library
 	// Log receives internal errors; nil discards.
 	Log *slog.Logger
+	// ExclusionMarkers are file names whose presence in a directory marks it
+	// excluded from the app's scans (app.Options.LibraryExclusionMarkers;
+	// books declares ".jabexclude"). A listed directory that holds one is
+	// reported excluded: true. Each must be a single path component. None
+	// marks nothing.
+	ExclusionMarkers []string
 }
 
 // errNoLibrary is what New returns for a missing Library.
 var errNoLibrary = errors.New("libraryhttp: Deps.Library is required")
 
+// errBadMarker is what New returns for an exclusion marker that is not a
+// single file name.
+var errBadMarker = errors.New("libraryhttp: an exclusion marker must be one file name")
+
 // Server holds the routes' dependencies.
 type Server struct {
-	lib    Library
-	log    *slog.Logger
-	routes []Route
+	lib     Library
+	log     *slog.Logger
+	markers []string
+	routes  []Route
 }
 
 // New validates d and builds the routes.
@@ -80,13 +105,18 @@ func New(d Deps) (*Server, error) {
 	if d.Library == nil {
 		return nil, errNoLibrary
 	}
-	s := &Server{lib: d.Library, log: d.Log}
+	for _, m := range d.ExclusionMarkers {
+		if m == "" || m == "." || m == ".." || strings.ContainsAny(m, "/\\") {
+			return nil, fmt.Errorf("%w: %q", errBadMarker, m)
+		}
+	}
+	s := &Server{lib: d.Library, log: d.Log, markers: slices.Clone(d.ExclusionMarkers)}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
 	r := Route{
 		Method: "GET", Path: "/browse", Name: "browseLibrary",
-		Summary: "List the library roots, or the directories under one root path",
+		Summary: "List the library roots, or the entries under one root path",
 		Perm:    rbac.OperatorRequirement(),
 	}
 	r.Handler = s.guard(r, s.browse)

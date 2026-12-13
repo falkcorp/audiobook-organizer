@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -21,10 +23,7 @@ import (
 // and the viewer fixtures' listening states.
 func newRefreshHandler(t *testing.T, store handlers.CollectionStore) *handlers.CollectionHandler {
 	t.Helper()
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = idx.Close() })
-	require.NoError(t, idx.MarkRebuilt())
+	idx := searchindextest.NewIndex(t)
 	added := func(days int) *time.Time { d := time.Now().AddDate(0, 0, -days); return &d }
 	require.NoError(t, idx.IndexBookBatch([]search.BookDocument{
 		{BookID: "b1", Title: "Alpha", DateAdded: added(2)},
@@ -32,7 +31,7 @@ func newRefreshHandler(t *testing.T, store handlers.CollectionStore) *handlers.C
 		{BookID: "b3", Title: "Charlie", DateAdded: added(60)},
 	}))
 	return handlers.NewCollectionHandler(store, nil,
-		&colFakeBooks{states: viewerStates()}, func() *search.BleveIndex { return idx })
+		&colFakeBooks{states: viewerStates()}, func() *searchindex.Searcher { return idx.Searcher })
 }
 
 // editedAfterListFake edits every collection (a new query and the Version bump a

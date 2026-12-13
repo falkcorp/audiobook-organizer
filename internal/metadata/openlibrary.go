@@ -14,8 +14,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
-
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 )
 
@@ -31,19 +29,6 @@ type OpenLibraryClient struct {
 	// a close that timed out and recovered), and a client holding the old
 	// pointer would keep asking a store that refuses everything.
 	olStoreSource func() *openlibrary.OLStore
-}
-
-// NewOpenLibraryClient creates a new Open Library API client
-func NewOpenLibraryClient() *OpenLibraryClient {
-	return NewOpenLibraryClientWithBaseURL(resolveBaseURL("openlibrary", "https://openlibrary.org"))
-}
-
-// NewOpenLibraryClientWithBaseURL creates a client with a custom base URL.
-func NewOpenLibraryClientWithBaseURL(baseURL string) *OpenLibraryClient {
-	return &OpenLibraryClient{
-		httpClient: providerhttp.Client(SourceIDOpenLibrary),
-		baseURL:    strings.TrimRight(baseURL, "/"),
-	}
 }
 
 // Name returns the display name for this metadata source.

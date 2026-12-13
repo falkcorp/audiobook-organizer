@@ -207,6 +207,7 @@ import (
 	"github.com/oklog/ulid/v2"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -847,7 +848,7 @@ func (f *folderBooksFixer) common(store OpsStore, force bool) (*fbCommon, error)
 	if root := libroot.Dir(); root != "" {
 		c.shelves = append(c.shelves, filepath.Clean(root))
 	}
-	ips, err := store.GetAllImportPaths()
+	ips, err := roots.Installed().List(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("list import paths: %w", err)
 	}

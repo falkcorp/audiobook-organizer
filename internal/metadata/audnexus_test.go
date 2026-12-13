@@ -5,7 +5,9 @@ package metadata
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/falkcorp/mediacore/integrations"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -172,8 +174,8 @@ func TestIsNotFound(t *testing.T) {
 		}
 		// A not-found never sets a throttle hold (the breaker stays shut).
 		if tc.want {
-			if _, _, ok := ClassifyProviderError(tc.err); ok {
-				t.Errorf("ClassifyProviderError(%v) sets a hold for a not-found", tc.err)
+			if se, ok := errors.AsType[*ProviderStatusError](tc.err); ok && StatusClass(se) != integrations.ClassNotFound {
+				t.Errorf("StatusClass(%v) = %v, want not-found (no hold)", tc.err, StatusClass(se))
 			}
 		}
 	}

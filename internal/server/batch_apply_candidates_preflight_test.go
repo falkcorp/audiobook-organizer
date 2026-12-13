@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
@@ -48,7 +50,7 @@ func newPreflightFixture(t *testing.T, store *database.MockStore, fileNamingPatt
 	// All config is set before the handler runs and not touched again: the
 	// handler's workers read it concurrently.
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.AutoRenameOnApply = true
 		c.AutoWriteTagsOnApply = false
 		c.FolderNamingPattern = "{author}/{title}"

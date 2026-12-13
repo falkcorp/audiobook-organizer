@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -36,16 +37,16 @@ type fakeBookFiles struct {
 	importCalls *atomic.Int32
 }
 
-func (f fakeBookFiles) GetAllImportPaths() ([]database.ImportPath, error) {
+func (f fakeBookFiles) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	if f.importCalls != nil {
 		f.importCalls.Add(1)
 	}
 	if f.importErr != nil {
 		return nil, f.importErr
 	}
-	out := make([]database.ImportPath, 0, len(f.importRoots))
+	out := make([]roots.ImportRoot, 0, len(f.importRoots))
 	for i, r := range f.importRoots {
-		out = append(out, database.ImportPath{ID: i + 1, Path: r})
+		out = append(out, roots.ImportRoot{ID: i + 1, Path: r})
 	}
 	return out, nil
 }
@@ -739,7 +740,7 @@ type blockingRoots struct {
 	panics  bool
 }
 
-func (b blockingRoots) GetAllImportPaths() ([]database.ImportPath, error) {
+func (b blockingRoots) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	b.reads.Add(1)
 	if b.release != nil {
 		<-b.release
@@ -750,9 +751,9 @@ func (b blockingRoots) GetAllImportPaths() ([]database.ImportPath, error) {
 	if b.err != nil {
 		return nil, b.err
 	}
-	out := make([]database.ImportPath, 0, len(b.roots))
+	out := make([]roots.ImportRoot, 0, len(b.roots))
 	for _, r := range b.roots {
-		out = append(out, database.ImportPath{Path: r})
+		out = append(out, roots.ImportRoot{Path: r})
 	}
 	return out, nil
 }
@@ -944,7 +945,7 @@ func TestImportRootsCache_PanickingReadConsumesNothing(t *testing.T) {
 // concurrently).
 type switchRoots struct{ inner blockingRoots }
 
-func (s *switchRoots) GetAllImportPaths() ([]database.ImportPath, error) {
+func (s *switchRoots) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	return s.inner.GetAllImportPaths()
 }
 

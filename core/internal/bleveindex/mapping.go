@@ -70,6 +70,9 @@ func buildMapping(s index.Spec) (mapping.IndexMapping, error) {
 		}
 		fm.Store = f.Store
 		fm.DocValues = f.Facet
+		if f.NotInAll {
+			fm.IncludeInAll = false
+		}
 		doc.AddFieldMappingsAt(f.Name, fm)
 	}
 	im.DefaultMapping = doc
@@ -174,7 +177,8 @@ func bleveAnalyzer(a index.Analyzer) (map[string]any, error) {
 // and a fingerprint of its field declarations, so a Fields change that forgot
 // the version bump still recreates the index instead of serving documents under
 // a mapping the Spec no longer describes. The fingerprint hashes the
-// declaration (name, kind, analyzer, store, facet, in order, then each of the
+// declaration (name, kind, analyzer, store, facet, NotInAll when set, in order,
+// then each of the
 // Spec's analyzers, in order), not bleve's marshalled mapping, so a bleve
 // upgrade does not by itself force a library-scale rebuild. Field.Boost is
 // left out on purpose: it is a query-time weight and changes no indexed term.
@@ -183,7 +187,13 @@ func bleveAnalyzer(a index.Analyzer) (map[string]any, error) {
 func mappingStamp(s index.Spec) string {
 	var decl []byte
 	for _, f := range s.Fields {
-		decl = fmt.Appendf(decl, "%q %d %q %t %t\n", f.Name, f.Kind, f.Analyzer, f.Store, f.Facet)
+		decl = fmt.Appendf(decl, "%q %d %q %t %t", f.Name, f.Kind, f.Analyzer, f.Store, f.Facet)
+		if f.NotInAll {
+			// Only when set, so every Spec that does not use it hashes exactly
+			// what it did before the option existed.
+			decl = append(decl, " notinall"...)
+		}
+		decl = append(decl, '\n')
 	}
 	for _, a := range s.Analyzers {
 		decl = fmt.Appendf(decl, "analyzer %q %v %d %v\n", a.Name, a.CharFilters, a.Tokenizer, a.TokenFilters)

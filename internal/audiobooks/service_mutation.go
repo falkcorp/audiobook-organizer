@@ -7,10 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
 	"log/slog"
 	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,9 +16,10 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -195,19 +194,17 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 		if err != nil {
 			return nil, fmt.Errorf("invalid new path: %w", err)
 		}
-		importPaths, err := svc.store.GetAllImportPaths()
-		if err != nil {
-			return nil, fmt.Errorf("failed to check allowed paths: %w", err)
-		}
-		if !fileops.IsAllowedPath(absNewPath, importPaths) {
+		// The new file must exist. It is stat'ed through its root's confined
+		// filesystem (roots' StatAllowed), never os.Stat on the request's path,
+		// so a path under no root is refused before anything touches the disk.
+		cleanPath, _, statErr := roots.Installed().StatAllowed(absNewPath)
+		switch {
+		case errors.Is(statErr, roots.ErrPathNotAllowed):
 			return nil, fmt.Errorf("new path is not in an allowed directory")
-		}
-		// Validate new file exists before accepting path change.
-		// absNewPath is gated by fileops.IsAllowedPath above; CodeQL does not
-		// model that custom allow-list barrier, so suppress the false positive.
-		if _, err := os.Stat(absNewPath); err != nil { // lgtm[go/path-injection]
+		case statErr != nil:
 			return nil, fmt.Errorf("file does not exist at new path: %s", absNewPath)
 		}
+		absNewPath = cleanPath
 		slog.Info("audiobook_service FilePath changed for →", "id", id, "currentBook", currentBook.FilePath, "value2", absNewPath)
 		currentBook.FilePath = absNewPath
 	}

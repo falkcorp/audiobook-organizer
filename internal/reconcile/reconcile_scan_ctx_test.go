@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -330,7 +331,7 @@ func TestBuildReconcilePreviewCtx_UncanceledRunCompletes(t *testing.T) {
 // Canceled either way).
 func TestBuildReconcilePreviewCtx_CancelDuringStatPassFailsTheScan(t *testing.T) {
 	_ = withEmptyExtensionConfig(t, nil)
-	config.Mutate(func(c *config.Config) { c.RootDir = "" })
+	config.Mutate(func(c *config.Config) { libroot.SetDirForTest("") })
 	store := newFakeStore()
 	missing := t.TempDir()
 	const books = 3000

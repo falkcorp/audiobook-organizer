@@ -6,6 +6,8 @@ package audiobooks
 import (
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	ulid "github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/require"
 
@@ -219,9 +221,9 @@ func TestRevert_SplitBookMerge(t *testing.T) {
 func siblingFixture(t *testing.T) (*vptest.Fixture, string, string, string) {
 	t.Helper()
 	f := vptest.New(t)
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	k := f.Book(t, vptest.Spec{ID: "k", Group: "H", Primary: "true"})
 	l := f.Book(t, vptest.Spec{ID: "l", Group: "G", Primary: "true"})
 	ls := f.Book(t, vptest.Spec{ID: "ls", Group: "G", Primary: "false"})

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -127,10 +128,10 @@ func seedMidM3(t *testing.T, h *headKeys) func(*database.PebbleStore) {
 }
 
 // midM3Build is the flip boot the kit kills: books' manifest with the whole
-// cutover (both level steps, M2, M3, M8) and no Register of its own, as
+// cutover (both level steps, M2, M3, M6, M8) and no Register of its own, as
 // TestBootCrashMatrix_ABOFlipCells boots it, but with the identity boot serve
 // declares (identityOptions: core's auth and role importers bound at P4b, which
-// M3 stages into).
+// M3 stages into) and the tasks and integrations switches (M6's importers).
 func midM3Build(f crashmatrix.Fixture, failAt string) func(testing.TB, *crashmatrix.Injector) error {
 	retired, bindings, passthrough := flipConfigNames()
 	return func(_ testing.TB, inj *crashmatrix.Injector) error {
@@ -141,6 +142,14 @@ func midM3Build(f crashmatrix.Fixture, failAt string) func(testing.TB, *crashmat
 			Env: append([]string{storagePathEnv + "=" + f.DBDir}, midM3Env()...),
 		}
 		if err := m.identityOptions(&opts); err != nil {
+			return err
+		}
+		// The switches serve sets beside identity (aboFlipBuild): M6 imports
+		// through the integrations importers, which the kernel binds only under
+		// IntegrationsBoot, and that switch needs the tasks one (F7-09).
+		opts.TasksBoot = tasksFlipOn()
+		opts.TaskStartCoRequirements = aboFlipCoRequirements()
+		if err := declareIntegrations(&opts, nil, filepath.Dir(f.DBDir), f.StateDir); err != nil {
 			return err
 		}
 		_, err := inj.New(context.Background(), opts, midM3Module{m: m, failAt: failAt})
@@ -457,8 +466,8 @@ func midM3Violations(t *testing.T, st *aboFlipState, before midM3Records) []stri
 	for i, pv := range before.idents {
 		one("OAuth identity "+pv[1], before.identRows[i], coreIdentityKey(pv[0], pv[1]))
 	}
-	if got := st.stamps["books"]; got != cutover.BooksTasksLevel {
-		out = append(out, fmt.Sprintf("books' stamp is %d with M3 under way, want %d (every level step, books.level-3 included, runs before the first data step)", got, cutover.BooksTasksLevel))
+	if got := st.stamps["books"]; got != cutover.BooksIntegrationsLevel {
+		out = append(out, fmt.Sprintf("books' stamp is %d with M3 under way, want %d (every level step, books.level-4 included, runs before the first data step)", got, cutover.BooksIntegrationsLevel))
 	}
 	for o, l := range st.stamps {
 		if st.levels == nil || st.levels[o] < l {
@@ -538,7 +547,7 @@ func midM3Boot(t *testing.T, fx *flipFixture, wrap ...func(module.Module) module
 func midM3Config(fx *flipFixture) func(*config.Config) {
 	return func(c *config.Config) {
 		c.DatabasePath = fx.dbPath
-		c.RootDir = fx.dbDir
+		libroot.SetDirForTest(fx.dbDir)
 		c.EnableAuth = true
 		c.ABSAPIEnabled = true
 		c.ABSJWTSecret = "synthetic-composed-app-secret-0123456789abcdef"

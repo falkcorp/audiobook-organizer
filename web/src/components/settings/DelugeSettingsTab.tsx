@@ -22,6 +22,12 @@ import {
 import { apiFetch } from '../../utils/apiFetch';
 import { describeRequestError, responseErrorMessage, unwrapData } from '../../utils/apiResponse';
 import { describeLock } from '../../utils/settingLocks';
+import {
+  createInstance,
+  getInstance,
+  putInstance,
+  type IntegrationInstance,
+} from '../../services/coreIntegrations';
 
 const API_BASE = '/api/v1';
 
@@ -47,12 +53,13 @@ interface TorrentInfo {
   progress: number;
 }
 
-// The five Deluge connection settings the server can lock, in display order. A
-// value in the server's config file or a DELUGE_* environment variable beats the
-// saved one on every start, so the tab names which are locked and by what. The
-// password is listed by name only; its value never reaches the browser unmasked.
+// The Deluge settings GET /api/v1/config still serves that the server can lock,
+// in display order. A value in the server's config file or a DELUGE_* environment
+// variable beats the saved one on every start, so the tab names which are locked
+// and by what. The password is listed by name only; its value never reaches the
+// browser. Since the F7-09 flip the Web URL and password belong to the
+// download/deluge integration instance (its `locked` map says what pins them).
 const DELUGE_SETTINGS: { key: string; label: string }[] = [
-  { key: 'deluge_web_url', label: 'Web URL' },
   { key: 'deluge_web_password', label: 'Web password' },
   { key: 'deluge_discovery_label', label: 'Discovery label' },
   { key: 'deluge_discovery_enabled', label: 'Discovery enabled' },
@@ -71,7 +78,15 @@ export default function DelugeSettingsTab({
   settingLocks = {},
 }: DelugeSettingsTabProps) {
   const lockedSettings = DELUGE_SETTINGS.filter((s) => envLocked.includes(s.key));
-  const urlIsLocked = envLocked.includes('deluge_web_url');
+  // The download/deluge instance: undefined while loading, null when none exists.
+  const [instance, setInstance] = useState<IntegrationInstance | null | undefined>(undefined);
+  const [instanceError, setInstanceError] = useState('');
+  const [urlDraft, setUrlDraft] = useState('');
+  const [passwordDraft, setPasswordDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState('');
+  const urlLock = instance?.locked?.url;
+  const passwordLock = instance?.locked?.password;
   const [status, setStatus] = useState<DelugeStatus | null>(null);
   const [testResult, setTestResult] = useState<{ connected: boolean; error?: string } | null>(null);
   const [testing, setTesting] = useState(false);
@@ -85,11 +100,73 @@ export default function DelugeSettingsTab({
     failed: number;
   } | null>(null);
 
-  useEffect(() => {
+  const loadStatus = useCallback(() => {
     delugeRequest<DelugeStatus>('/deluge/status')
       .then(setStatus)
       .catch((err) => setRequestError(describeRequestError(err, 'Failed to load Deluge status')));
   }, []);
+
+  useEffect(() => {
+    loadStatus();
+  }, [loadStatus]);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    getInstance('download', 'deluge', { signal: ctl.signal })
+      .then((inst) => {
+        if (ctl.signal.aborted) return;
+        setInstance(inst);
+        const url = (inst?.settings as Record<string, unknown> | undefined)?.url;
+        setUrlDraft(typeof url === 'string' ? url : '');
+      })
+      .catch((err) => {
+        if (ctl.signal.aborted) return;
+        setInstance(null);
+        setInstanceError(describeRequestError(err, 'Failed to load the Deluge integration'));
+      });
+    return () => ctl.abort();
+  }, []);
+
+  const savedUrl = (() => {
+    const url = (instance?.settings as Record<string, unknown> | undefined)?.url;
+    return typeof url === 'string' ? url : '';
+  })();
+  const dirty = urlDraft.trim() !== savedUrl || passwordDraft !== '';
+
+  // The Web URL and password are the download/deluge instance's url and
+  // password: written with the instance's PUT (a POST when there is none yet),
+  // never PUT /api/v1/config, which refuses the password (R12).
+  const handleSave = useCallback(async () => {
+    setSaving(true);
+    setInstanceError('');
+    setSaveNotice('');
+    try {
+      const url = urlDraft.trim();
+      const secrets = passwordDraft ? { password: passwordDraft } : undefined;
+      const next = instance
+        ? await putInstance(instance, { settings: { url }, secrets })
+        : await createInstance('download', {
+            id: 'deluge',
+            adapter: 'core.deluge',
+            name: 'Deluge',
+            enabled: true,
+            priority: 0,
+            local: false,
+            settings: { url },
+            secrets,
+          });
+      setInstance(next);
+      setPasswordDraft('');
+      setSaveNotice('Deluge connection saved.');
+      loadStatus();
+    } catch (err) {
+      setInstanceError(
+        describeRequestError(err, `Failed to save the Deluge connection: ${(err as Error).message}`)
+      );
+    } finally {
+      setSaving(false);
+    }
+  }, [instance, urlDraft, passwordDraft, loadStatus]);
 
   const handleTestConnection = useCallback(async () => {
     setTesting(true);
@@ -118,7 +195,9 @@ export default function DelugeSettingsTab({
     } catch (err) {
       setTorrents({});
       setShowTorrents(false);
-      setRequestError(describeRequestError(err, `Failed to load torrents: ${(err as Error).message}`));
+      setRequestError(
+        describeRequestError(err, `Failed to load torrents: ${(err as Error).message}`)
+      );
     }
   }, []);
 
@@ -191,15 +270,54 @@ export default function DelugeSettingsTab({
             fullWidth
             label="Deluge Web URL"
             placeholder="http://<deluge-host>:8112"
-            value={status?.url || ''}
-            disabled
+            value={urlDraft}
+            disabled={instance === undefined || saving || !!urlLock}
+            onChange={(e) => setUrlDraft(e.target.value)}
             helperText={
-              urlIsLocked
-                ? `Locked: set by ${describeLock(settingLocks.deluge_web_url)}, which overrides any saved value. Default password: deluge`
-                : 'Set deluge_web_url with PUT /api/v1/config, or pin it in the config file the server was started with (--config, by default ~/.audiobook-organizer.yaml) or with DELUGE_WEB_URL on the server; a pinned value overrides the saved one and locks this setting. Default password: deluge'
+              urlLock
+                ? `Locked: set by ${describeLock(urlLock)}, which overrides any saved value.`
+                : "The Deluge integration's Web UI address."
             }
             size="small"
           />
+          <TextField
+            fullWidth
+            sx={{ mt: 2 }}
+            type="password"
+            autoComplete="new-password"
+            label="Deluge Web password"
+            value={passwordDraft}
+            disabled={instance === undefined || saving || !!passwordLock}
+            onChange={(e) => setPasswordDraft(e.target.value)}
+            placeholder={instance?.secrets_set?.password ? 'Saved; type to replace' : ''}
+            helperText={
+              passwordLock
+                ? `Locked: set by ${describeLock(passwordLock)}.`
+                : instance?.secrets_set?.password
+                  ? 'A password is saved. Leave blank to keep it.'
+                  : "No password saved: Deluge's default password (deluge) is used."
+            }
+            size="small"
+          />
+          <Button
+            sx={{ mt: 1 }}
+            variant="contained"
+            size="small"
+            onClick={() => void handleSave()}
+            disabled={instance === undefined || saving || !dirty || urlDraft.trim() === ''}
+          >
+            {saving ? 'Saving…' : 'Save connection'}
+          </Button>
+          {instanceError && (
+            <Alert severity="error" sx={{ mt: 1 }} data-testid="deluge-instance-error">
+              {instanceError}
+            </Alert>
+          )}
+          {saveNotice && (
+            <Alert severity="success" sx={{ mt: 1 }} onClose={() => setSaveNotice('')}>
+              {saveNotice}
+            </Alert>
+          )}
         </Grid>
         <Grid
           size={{

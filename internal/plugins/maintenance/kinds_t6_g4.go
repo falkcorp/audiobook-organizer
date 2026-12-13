@@ -12,7 +12,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -161,16 +162,16 @@ type t6g4IdentWrites interface {
 // hands the core), the in-flight batch listing, and the authors it samples.
 type t6g4AIDedupReads interface {
 	HasAIParsing() bool
-	ListAIJobs(typeFilter, statusFilter string, limit, offset int) ([]database.AIJob, error)
+	AuthorDedupInFlight(ctx context.Context) (string, error)
 	GetAllAuthors() ([]database.Author, error)
 	GetBooksByAuthorIDWithRoleCore(authorID int) ([]database.BookCore, error)
 }
 
 // t6g4AIDedupWrites is ai-dedup-batch's one write: submitting the author dedup
-// batch, which writes the ai_jobs rows. The implementation owns the OpenAI
-// parser (HEAD builds it from config in the shell).
+// batch, which writes the AI router's job row. The implementation reaches
+// books' AI layer through the host.
 type t6g4AIDedupWrites interface {
-	SubmitAuthorDedupJob(ctx context.Context, sourceID string, inputs []ai.AuthorDiscoveryInput) (string, error)
+	SubmitAuthorDedupJob(ctx context.Context, sourceID string, inputs []aitypes.AuthorDiscoveryInput) (string, error)
 }
 
 // t6g4TriageReads is dedup-exact-triage's read side: whether the dedup engine is

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 )
@@ -65,9 +66,6 @@ type candidateFetchStore interface {
 	// BookDirLister: metabatch.ResolveCandidateSearchQueryMemo reads the other
 	// rows in a book's folder (metabatch.SkipKindSiblingPart).
 	database.BookDirLister
-	// ImportPathReader: the resolver reads the import roots from this same
-	// store, so an import root is never listed for sibling rows.
-	metabatch.ImportPathReader
 	// The owner-manual-only check (applygate.BulkManualOnlyGuard) reads a
 	// book's series row and tags before the fetch spends a fallback
 	// provider's quota on it (candidate_fallback.go).
@@ -95,7 +93,7 @@ type importRootsCachedBooks struct {
 	roots *metabatch.ImportRootsCache
 }
 
-func (b *importRootsCachedBooks) GetAllImportPaths() ([]database.ImportPath, error) {
+func (b *importRootsCachedBooks) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	return b.roots.GetAllImportPaths()
 }
 

@@ -374,7 +374,7 @@ func TestWalkSourceChain_SentinelClosesTheLadderAndKeepsTheDiagnosis(t *testing.
 	real := errors.New("google Books API returned status 400: bad query")
 	src := &scriptedSource{name: "google", steps: []func() ([]metadata.BookMetadata, error){
 		func() ([]metadata.BookMetadata, error) { return nil, real },
-		func() ([]metadata.BookMetadata, error) { return nil, metadata.ErrCircuitOpen },
+		func() ([]metadata.BookMetadata, error) { return nil, errBreakerOpen },
 		func() ([]metadata.BookMetadata, error) {
 			t.Fatal("ladder continued past an open breaker")
 			return nil, nil
@@ -547,7 +547,7 @@ func TestSearchMetadataForBook_SentinelClosesTheLadderAndKeepsTheDiagnosis(t *te
 	real := errors.New("google Books API returned status 429: Quota exceeded for 'Queries per day'")
 	src := &scriptedSource{name: "google", steps: []func() ([]metadata.BookMetadata, error){
 		func() ([]metadata.BookMetadata, error) { return nil, real },
-		func() ([]metadata.BookMetadata, error) { return nil, metadata.ErrProviderThrottled },
+		func() ([]metadata.BookMetadata, error) { return nil, errHeld },
 		func() ([]metadata.BookMetadata, error) {
 			t.Fatal("ladder continued past a throttle hold")
 			return nil, nil

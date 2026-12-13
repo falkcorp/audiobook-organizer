@@ -146,6 +146,17 @@ type Options struct {
 	// refuses an entry that is not AllOf over at least one scope or that names
 	// no definition.
 	StartCoRequirements map[tasks.Kind]rbac.Requirement
+	// RunWhilePaused are the kinds the operator pause does not hold (F7-09
+	// ruling R24; 05-tasks §5T.3.2 "What the operator pause holds"): system
+	// upkeep that readiness waits on, which HEAD ran outside its task system
+	// and so ran on a paused install. The kernel passes its derived-index
+	// build kinds ("<module>.derived.<name>.build") and core.index.rebuild,
+	// read from the registrations (kernel derivedRunWhilePaused), never
+	// matched by name. Such a run is claimed while the executor is paused, and
+	// its items pass the pause gate (tasks.RC.AwaitUnpaused) without parking;
+	// every other kind still waits for Unpause. New refuses an entry that
+	// names no definition.
+	RunWhilePaused []tasks.Kind
 
 	// Health is the readiness registry dispatch waits on (Common.Ready);
 	// nil: every signal counts as ready.
@@ -187,6 +198,15 @@ type Options struct {
 
 	Logger *slog.Logger
 	Now    func() time.Time
+	// CommitRegion, when set, is entered around each WriteRuns commit and
+	// its exit called once the commit returns: the crash-matrix kit's
+	// labelled region for the executor's run writes (the kernel passes
+	// bootseam.RegionOf over the boot's seams, LabelRunWrite). The executor
+	// and the scheduler start at Run step (5), before readiness, so a fire
+	// that lands then (an OnStart schedule's run, its claim and finish) is a
+	// boot write the writer table must name (06 §6.5.1). nil, and so no
+	// region, in every production boot.
+	CommitRegion func() (exit func())
 	// Getenv and ExtendTimeout are the systemd seam of shutdown (5T.4
 	// step 4); nil: os.Getenv and sdnotify.ExtendTimeout.
 	Getenv        func(string) string

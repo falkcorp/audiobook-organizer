@@ -5,6 +5,7 @@ package testutil
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +13,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/gin-gonic/gin"
@@ -38,10 +38,6 @@ func SetupIntegration(t *testing.T) (*IntegrationEnv, func()) {
 	t.Helper()
 
 	gin.SetMode(gin.TestMode)
-
-	// A fresh integration env stands in for a fresh PROCESS: it must not inherit
-	// provider throttles installed by an earlier test in the same binary.
-	metadata.ResetThrottlesForTesting()
 
 	tmpBase := t.TempDir()
 	dbPath := filepath.Join(tmpBase, "test.pebble")
@@ -74,6 +70,7 @@ func SetupIntegration(t *testing.T) (*IntegrationEnv, func()) {
 	// pkgStore via scanner.SetStore from NewServer.
 	scanner.SetStore(store)
 
+	libroot.SetForTest(t, rootDir)
 	origCfg := config.Snapshot()
 	// WHY Mutate: test setup writes the global AppConfig before starting any
 	// background goroutines; using Mutate ensures the write is locked so that
@@ -82,7 +79,6 @@ func SetupIntegration(t *testing.T) (*IntegrationEnv, func()) {
 		*c = config.Config{
 			DatabaseType:         "pebble",
 			DatabasePath:         dbPath,
-			RootDir:              rootDir,
 			OrganizationStrategy: "copy",
 			FolderNamingPattern:  "{author}/{title}",
 			FileNamingPattern:    "{title}",

@@ -4,6 +4,7 @@
 package reconcile
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -51,8 +52,8 @@ func TestCleanupDuplicateVersionGroups_SiblingIsNotALibraryCopy(t *testing.T) {
 }
 
 func TestFindBrokenSegmentBooks_SiblingOfRootIsChecked(t *testing.T) {
-	prev := config.Get().RootDir
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	base := t.TempDir()
 	root := filepath.Join(base, "lib")
 	bookDir := filepath.Join(base, "lib2", "Book")
@@ -63,7 +64,7 @@ func TestFindBrokenSegmentBooks_SiblingOfRootIsChecked(t *testing.T) {
 	if err := os.WriteFile(present, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
 
 	s := newFakeStore()
 	addCore(s, database.BookCore{ID: "b1", Title: "Book", FilePath: bookDir})

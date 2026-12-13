@@ -4,6 +4,7 @@
 package reconcile
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -16,10 +17,10 @@ import (
 // holder of the no-group sentinel (a regroup apply relying on its target
 // staying ungrouped).
 func TestAssignOrphanVGs_WaitsForNoGroupSentinel(t *testing.T) {
-	prevRoot := config.Get().RootDir
-	defer func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) }()
+	prevRoot := libroot.Dir()
+	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) }()
 	const libRoot = "/lib"
-	config.SetForTest(func(c *config.Config) { c.RootDir = libRoot })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(libRoot) })
 
 	store := newFakeStore()
 	const id = "orphan"

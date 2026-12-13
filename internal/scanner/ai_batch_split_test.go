@@ -13,14 +13,15 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/mediacore/integrations"
 )
 
 // countErr is the error OpenAIParser.ParseBatch returns for a reply with the
 // wrong number of results: a *ReplyParseError wrapping a *ResultCountError.
 func countErr(got, expected int) error {
-	return &ai.ReplyParseError{Err: &ai.ResultCountError{Got: got, Expected: expected}, Excerpt: "{}"}
+	return &aitypes.ReplyParseError{Err: &aitypes.ResultCountError{Got: got, Expected: expected}, Excerpt: "{}"}
 }
 
 // poisonParser behaves like the production failure: any batch containing the
@@ -36,7 +37,7 @@ type poisonParser struct {
 	sizes    []int
 }
 
-func (p *poisonParser) ParseBatch(_ context.Context, filenames []string) ([]*ai.ParsedMetadata, error) {
+func (p *poisonParser) ParseBatch(_ context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
 	p.mu.Lock()
 	p.inFlight++
 	p.maxSeen = max(p.maxSeen, p.inFlight)
@@ -52,9 +53,9 @@ func (p *poisonParser) ParseBatch(_ context.Context, filenames []string) ([]*ai.
 		}
 		return nil, countErr(got, len(filenames))
 	}
-	out := make([]*ai.ParsedMetadata, len(filenames))
+	out := make([]*aitypes.ParsedMetadata, len(filenames))
 	for i, f := range filenames {
-		out[i] = &ai.ParsedMetadata{Title: "parsed:" + f}
+		out[i] = &aitypes.ParsedMetadata{Title: "parsed:" + f}
 	}
 	return out, nil
 }
@@ -128,7 +129,7 @@ func TestParseBatchSplitting_WorstCaseCallCountIsExactlyTheBound(t *testing.T) {
 			names[i] = fmt.Sprintf("f%d", i)
 		}
 		p := &poisonParser{poison: "*"}
-		call := func(f []string) ([]*ai.ParsedMetadata, error) { return p.ParseBatch(context.Background(), f) }
+		call := func(f []string) ([]*aitypes.ParsedMetadata, error) { return p.ParseBatch(context.Background(), f) }
 		out := parseBatchSplitting(names, call, func(int) bool { return true })
 
 		if got, want := int(p.calls.Load()), 2*n-1; got != want {
@@ -180,8 +181,8 @@ func TestRunAIBatchPhase_NonCountErrorsDoNotSplit(t *testing.T) {
 	for name, err := range map[string]error{
 		"transport":           errors.New("connection reset by peer"),
 		"timeout":             context.DeadlineExceeded,
-		"other reply error":   &ai.ReplyParseError{Err: errors.New("invalid character"), Excerpt: "x"},
-		"permanent and count": errors.Join(&ai.PermanentError{Err: errors.New("insufficient_quota")}, countErr(1, 8)),
+		"other reply error":   &aitypes.ReplyParseError{Err: errors.New("invalid character"), Excerpt: "x"},
+		"permanent and count": errors.Join(&integrations.Error{Class: integrations.ClassQuota, Err: errors.New("insufficient_quota")}, countErr(1, 8)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			books, cands := distinctCandidates(8)
@@ -205,13 +206,13 @@ func TestRunAIBatchPhase_NonCountErrorsDoNotSplit(t *testing.T) {
 func TestParseBatchSplitting_TransportErrorMidSplitStops(t *testing.T) {
 	names := []string{"a", "b", "c", "d"}
 	var calls int
-	call := func(f []string) ([]*ai.ParsedMetadata, error) {
+	call := func(f []string) ([]*aitypes.ParsedMetadata, error) {
 		calls++
 		switch calls {
 		case 1:
 			return nil, countErr(1, len(f))
 		case 2:
-			return []*ai.ParsedMetadata{{Title: "a"}, {Title: "b"}}, nil
+			return []*aitypes.ParsedMetadata{{Title: "a"}, {Title: "b"}}, nil
 		default:
 			return nil, errors.New("connection refused")
 		}
@@ -228,7 +229,7 @@ func TestParseBatchSplitting_TransportErrorMidSplitStops(t *testing.T) {
 // An abort mid-split stops re-asking.
 func TestParseBatchSplitting_AbortStopsTheSplit(t *testing.T) {
 	var calls int
-	call := func(f []string) ([]*ai.ParsedMetadata, error) { calls++; return nil, countErr(1, len(f)) }
+	call := func(f []string) ([]*aitypes.ParsedMetadata, error) { calls++; return nil, countErr(1, len(f)) }
 	out := parseBatchSplitting([]string{"a", "b", "c", "d"}, call, func(int) bool { return false })
 	if calls != 1 || !out.stopped || out.err != nil {
 		t.Errorf("calls=%d stopped=%v err=%v, want 1 call and a clean stop", calls, out.stopped, out.err)

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -56,8 +55,8 @@ var _ database.SnapshotDivergence = (*divergenceANN)(nil)
 
 // countingEmbedClient returns a client whose every call yields a 4-dim vector
 // and bumps *calls, so a test can tell the cached path from a fresh embed.
-func countingEmbedClient(calls *int) *ai.EmbeddingClient {
-	c := ai.NewEmbeddingClientWithOptions("k", "bge-m3", "")
+func countingEmbedClient(calls *int) *fakeEmbedder {
+	c := newFakeEmbedder("bge-m3")
 	c.SetRawEmbedForTest(func(_ context.Context, texts []string) ([][]float32, error) {
 		*calls++
 		out := make([][]float32, len(texts))

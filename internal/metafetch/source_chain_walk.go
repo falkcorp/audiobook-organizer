@@ -15,13 +15,11 @@ package metafetch
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 )
@@ -47,9 +45,9 @@ type ProviderSemaphore struct{ byName map[string]chan struct{} }
 // two can never disagree -- which they would if one used the display name.
 func NewProviderSemaphore(chain []metadata.MetadataSource, defaultCap int) *ProviderSemaphore {
 	configured := make(map[string]int)
-	for _, cs := range config.AppConfig.MetadataSources {
-		if cs.ID != "" && cs.RateLimit.MaxConcurrent > 0 {
-			configured[cs.ID] = cs.RateLimit.MaxConcurrent
+	for _, l := range metadata.Installed().Limits() {
+		if l.ID != "" && l.MaxConcurrent > 0 {
+			configured[l.ID] = l.MaxConcurrent
 		}
 	}
 
@@ -366,7 +364,7 @@ func WalkSourceChain(
 					pkeys.add(slotKey, a.key)
 				}
 				if err != nil {
-					if errors.Is(err, metadata.ErrProviderThrottled) {
+					if metadata.IsHeld(err) {
 						throttled++
 					}
 					if next := keepDiagnosis(out.Err, err); next != out.Err {

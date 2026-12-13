@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"slices"
@@ -158,7 +159,7 @@ func (fx *flipFixture) runFlipped(t *testing.T, atReady func(*composed)) {
 	t.Helper()
 	r := runComposedIn(t, fx.stateDir, func(cfg *config.Config) {
 		cfg.DatabasePath = fx.dbPath
-		cfg.RootDir = fx.dbDir
+		libroot.SetForTest(t, fx.dbDir)
 	}, nil, func(o *app.Options) {
 		o.StorageFS = storage.FS{}
 		o.StateDir = fx.stateDir

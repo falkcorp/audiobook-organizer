@@ -10,11 +10,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gin-gonic/gin"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
+	"github.com/gin-gonic/gin"
 )
 
 // lostUpdateCacheStore is a stateful MetadataCacheBookStore for the lost-update
@@ -86,9 +85,6 @@ func (s *lostUpdateCacheStore) GetBookAuthors(string) ([]database.BookAuthor, er
 func (s *lostUpdateCacheStore) GetAuthorByID(int) (*database.Author, error) { return nil, nil }
 
 func (s *lostUpdateCacheStore) LiveBookPathsUnderDir(string) (map[string]string, error) {
-	return nil, nil
-}
-func (s *lostUpdateCacheStore) GetAllImportPaths() ([]database.ImportPath, error) {
 	return nil, nil
 }
 

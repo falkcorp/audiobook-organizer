@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
@@ -62,10 +64,10 @@ func repairsPermServerWith(t *testing.T, enableAuth, withUsers bool, opts ...Ser
 	origCfg := config.Snapshot()
 	tempDir, err := os.MkdirTemp("", "repairs-perm-test-*")
 	require.NoError(t, err)
+	libroot.SetForTest(t, tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),
-		RootDir:      tempDir,
 		EnableAuth:   enableAuth,
 	})
 	store, err := database.NewPebbleStoreInMemory(config.Get().DatabasePath)

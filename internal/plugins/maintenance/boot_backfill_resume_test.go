@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -203,9 +205,9 @@ func TestNewYieldDue(t *testing.T) {
 func TestBootOps_RemuxResumesOnTheRealPoolWithoutReprocessingBeforeTheCursor(t *testing.T) {
 	tooltest.Require(t, "ffmpeg")
 	root := t.TempDir()
-	prev := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	const n = 60
 	var files []string
 	dirs := []string{"Batman", "Batman-Begins", "Robin", "Batman/Year One"}

@@ -227,18 +227,17 @@ func (c *Container) Stop(ctx context.Context) error {
 //
 // For a service consumed with the SAME type across many builders (ARCH-8),
 // prefer a typed accessor over a bare Get[T](c, name) call if one exists —
-// e.g. config.GetConfig(c) instead of Get[*config.Config](c, KeyConfig), or
-// plugin.GetEventBus(c) instead of Get[*plugin.EventBus](c, KeyEventBus).
+// e.g. config.GetConfig(c) instead of Get[*config.Config](c, KeyConfig).
 // Those wrap this exact function (same panic behavior, unchanged) but fix
 // BOTH the key and T together in the function signature, so a call site can
 // no longer pair a valid key with the wrong type (or vice versa) — e.g.
-// Get[*plugin.EventBus](c, KeyConfig) type-checks today and panics on the
+// Get[*config.Config](c, KeyStore) type-checks today and panics on the
 // type assertion below; the typed accessor makes that pairing impossible
 // to express. Misspelling the key itself was ALREADY a compile error
 // before this change, via the Key* constants in keys.go — every existing
 // call site already passed one of those, not a bare string literal, so
 // that part of the safety story is unchanged. They live in the owning
-// package (internal/config, internal/plugin), not here — this package is
+// package (internal/config), not here — this package is
 // a dependency of theirs, so importing them back here would be a cycle.
 // Get[T] stays the mechanism for every service without one, including
 // "store" (KeyStore), which is deliberately consumed through many

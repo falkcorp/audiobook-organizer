@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -430,7 +431,7 @@ func TestCLISubcommandsUseOfflineOpen(t *testing.T) {
 		before := treeSnapshot(t, dbPath)
 
 		cowV3 := t.TempDir()
-		config.SetForTest(func(c *config.Config) { c.RootDir = cowV3 })
+		config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV3) })
 		var ran []string
 		origScan, origProcess, origPlaylists, origTags := scanDirectory, processBooks, generatePlaylists, updateSeriesTags
 		t.Cleanup(func() {
@@ -529,7 +530,7 @@ func TestCLISubcommandsUseOfflineOpen(t *testing.T) {
 			useRealOpener(t)
 			stateDir, dbPath = isolateCLIStore(t)
 			cowV4 := t.TempDir()
-			config.SetForTest(func(c *config.Config) { c.RootDir = cowV4 })
+			config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV4) })
 			scanned = false
 			origScan := scanDirectory
 			t.Cleanup(func() { scanDirectory = origScan })
@@ -708,7 +709,7 @@ func TestCLISubcommandsUseOfflineOpen(t *testing.T) {
 		_, dbPath := isolateCLIStore(t)
 		seedStarted(t, dbPath)
 		cowV5 := t.TempDir()
-		config.SetForTest(func(c *config.Config) { c.RootDir = cowV5 })
+		config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV5) })
 		origSeed := [3]int{seedCount, seedAuthors, seedSeries}
 		seedCount, seedAuthors, seedSeries = 2, 1, 1
 		t.Cleanup(func() { seedCount, seedAuthors, seedSeries = origSeed[0], origSeed[1], origSeed[2] })

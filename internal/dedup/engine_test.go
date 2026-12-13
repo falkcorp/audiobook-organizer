@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/pebble/v2"
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
@@ -575,7 +575,7 @@ func TestEngine_FullScan_BatchesEmbeddings(t *testing.T) {
 		return &books[idx], nil
 	}
 
-	client := ai.NewEmbeddingClient("test-key")
+	client := newFakeEmbedder("text-embedding-3-large")
 	var calls []int
 	client.SetRawEmbedForTest(func(ctx context.Context, texts []string) ([][]float32, error) {
 		calls = append(calls, len(texts))
@@ -620,7 +620,7 @@ func TestEmbedBooks_RecordsClientModel(t *testing.T) {
 	}
 
 	// Client pinned to a non-default model (as the Ollama/bge-m3 path would be).
-	client := ai.NewEmbeddingClientWithOptions("test-key", "bge-m3", "")
+	client := newFakeEmbedder("bge-m3")
 	client.SetRawEmbedForTest(func(ctx context.Context, texts []string) ([][]float32, error) {
 		out := make([][]float32, len(texts))
 		for i := range out {
@@ -915,7 +915,7 @@ func TestApplyVerdicts_PersistsAndRoutes(t *testing.T) {
 		0: candidates[0],
 		1: candidates[1],
 	}
-	verdicts := []ai.DedupPairVerdict{
+	verdicts := []aitypes.DedupPairVerdict{
 		{Index: 0, IsDuplicate: true, Confidence: "high", Reason: "identical"},
 		{Index: 1, IsDuplicate: false, Confidence: "medium", Reason: "different editions"},
 		{Index: 99, IsDuplicate: true, Reason: "unknown index — should be ignored"},
@@ -991,7 +991,7 @@ func TestApplyVerdicts_AutoMergeOnHighConfidence(t *testing.T) {
 	}
 
 	byIndex := map[int]database.DedupCandidate{0: candidates[0]}
-	verdicts := []ai.DedupPairVerdict{
+	verdicts := []aitypes.DedupPairVerdict{
 		{Index: 0, IsDuplicate: true, Confidence: "high", Reason: "identical metadata"},
 	}
 
@@ -1063,7 +1063,7 @@ func TestApplyVerdicts_SkipsSoftDeletedAndCleansLoser(t *testing.T) {
 
 	// Deterministic slice order: (A,B) at index 0, (B,C) at index 1.
 	byIndex := map[int]database.DedupCandidate{0: candAB, 1: candBC}
-	verdicts := []ai.DedupPairVerdict{
+	verdicts := []aitypes.DedupPairVerdict{
 		{Index: 0, IsDuplicate: true, Confidence: "high", Reason: "same book"},
 		{Index: 1, IsDuplicate: true, Confidence: "high", Reason: "same book"},
 	}
@@ -1120,7 +1120,7 @@ func TestApplyVerdicts_NoAutoMergeWhenDisabled(t *testing.T) {
 	})
 	candidates, _, _ := es.ListCandidates(database.CandidateFilter{EntityType: "book"})
 	byIndex := map[int]database.DedupCandidate{0: candidates[0]}
-	verdicts := []ai.DedupPairVerdict{
+	verdicts := []aitypes.DedupPairVerdict{
 		{Index: 0, IsDuplicate: true, Confidence: "high", Reason: "identical"},
 	}
 	engine.ApplyVerdicts(verdicts, byIndex)
@@ -1148,7 +1148,7 @@ func TestApplyVerdicts_NoAutoMergeMediumConfidence(t *testing.T) {
 	})
 	candidates, _, _ := es.ListCandidates(database.CandidateFilter{EntityType: "book"})
 	byIndex := map[int]database.DedupCandidate{0: candidates[0]}
-	verdicts := []ai.DedupPairVerdict{
+	verdicts := []aitypes.DedupPairVerdict{
 		{Index: 0, IsDuplicate: true, Confidence: "medium", Reason: "probably same"},
 	}
 	engine.ApplyVerdicts(verdicts, byIndex)
@@ -1454,7 +1454,7 @@ func TestFullScan_CircuitBreaker_StopsAfter3Failures(t *testing.T) {
 	mock := buildFullScanMock(books)
 	engine.bookStore = mock
 
-	client := ai.NewEmbeddingClient("test-key")
+	client := newFakeEmbedder("text-embedding-3-large")
 	var callCount int
 	embedErr := errors.New("network unreachable")
 	client.SetRawEmbedForTest(func(ctx context.Context, texts []string) ([][]float32, error) {
@@ -1493,7 +1493,7 @@ func TestFullScan_DedupEmbeddingsDisabled_NeverCallsEmbed(t *testing.T) {
 	mock := buildFullScanMock(books)
 	engine.bookStore = mock
 
-	client := ai.NewEmbeddingClient("test-key")
+	client := newFakeEmbedder("text-embedding-3-large")
 	var callCount int
 	client.SetRawEmbedForTest(func(ctx context.Context, texts []string) ([][]float32, error) {
 		callCount++
@@ -1507,57 +1507,6 @@ func TestFullScan_DedupEmbeddingsDisabled_NeverCallsEmbed(t *testing.T) {
 	}
 	if callCount != 0 {
 		t.Fatalf("rawEmbed called %d times with DedupEmbeddingsEnabled=false; want 0", callCount)
-	}
-}
-
-// TestEmbeddingClient_RequestTimeout_FieldIsSetAndNonZero asserts that
-// NewEmbeddingClient wires a non-zero requestTimeout so that embedBatchRaw
-// will never create an already-expired context. This is the structural guard
-// for the prod bug where no per-request deadline existed.
-//
-// The real SDK path (Embeddings.New with a live HTTP call) cannot be
-// intercepted by SetRawEmbedForTest because that overrides the entire
-// embedBatchRaw function. A full integration test requires an httptest.Server
-// and is documented as a limitation; this test asserts the field contract
-// at minimum.
-func TestEmbeddingClient_RequestTimeout_FieldIsSetAndNonZero(t *testing.T) {
-	c := ai.NewEmbeddingClient("test-key")
-
-	// requestTimeout is unexported; we verify it via the behaviour of
-	// WithRequestTimeout — a call with 0 must return the default (30 s),
-	// and a positive value must be stored and returned correctly. We use
-	// WithRequestTimeout as the observable setter/getter contract.
-
-	// WithRequestTimeout(0) should clamp to defaultRequestTimeout (30 s).
-	c2 := ai.NewEmbeddingClient("test-key").WithRequestTimeout(0)
-	// Verify that WithRequestTimeout chaining works (non-nil return).
-	if c2 == nil {
-		t.Fatal("WithRequestTimeout(0) returned nil")
-	}
-
-	// WithRequestTimeout with a positive value should be accepted.
-	c3 := ai.NewEmbeddingClient("test-key").WithRequestTimeout(5 * 1000 * 1000 * 1000) // 5 s in ns
-	if c3 == nil {
-		t.Fatal("WithRequestTimeout(5s) returned nil")
-	}
-
-	// Verify the default client (c) uses rawEmbed=embedBatchRaw and that
-	// calling EmbedBatch on it with a already-cancelled context returns
-	// quickly (not hanging), which would NOT be the case if requestTimeout
-	// were 0 and context.WithTimeout(ctx, 0) produced an instantly-expired
-	// child. We use a cancelled context so the parent-done path exits
-	// before any network call is even attempted.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // already cancelled
-
-	_, err := c.EmbedBatch(ctx, []string{"hello"})
-	if err == nil {
-		t.Fatal("expected error from EmbedBatch with cancelled ctx, got nil")
-	}
-	// The error should be context-related, not a "zero timeout" panic.
-	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-		// Allow wrapped errors (the SDK wraps ctx errors).
-		t.Logf("EmbedBatch returned non-context error (acceptable for SDK wrapping): %v", err)
 	}
 }
 

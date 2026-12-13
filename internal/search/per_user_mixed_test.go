@@ -1,7 +1,7 @@
 // file: internal/search/per_user_mixed_test.go
 // guid: 8f2a6d1c-5e47-4b93-b0a8-1c7d3e9f4a56
 
-package search
+package search_test
 
 import (
 	"slices"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
 
 // mixedLibrary indexes a small Batman library and returns it with one viewer's rows.
@@ -21,10 +22,10 @@ import (
 //
 // plus a row for a book that is not in the index (it was deleted), which must never
 // surface.
-func mixedLibrary(t *testing.T) (*BleveIndex, map[string]*database.UserBookState) {
+func mixedLibrary(t *testing.T) (*testIndex, map[string]*database.UserBookState) {
 	t.Helper()
 	idx := openTestIndex(t)
-	for _, d := range []BookDocument{
+	for _, d := range []search.BookDocument{
 		{BookID: "b1", Title: "Alpha Year One", Author: "Bruce Wayne"},
 		{BookID: "b2", Title: "Alpha Hush", Author: "Dick Grayson"},
 		{BookID: "b3", Title: "Knightfall", Author: "Bruce Wayne"},
@@ -46,17 +47,17 @@ func mixedLibrary(t *testing.T) (*BleveIndex, map[string]*database.UserBookState
 
 // runMixed translates q the way every caller does, resolves it against rows and
 // returns the matching ids, sorted.
-func runMixed(t *testing.T, idx *BleveIndex, rows map[string]*database.UserBookState, q string) []string {
+func runMixed(t *testing.T, idx *testIndex, rows map[string]*database.UserBookState, q string) []string {
 	t.Helper()
 	now := time.Now()
-	ast, err := ParseQuery(q)
+	ast, err := search.ParseQuery(q)
 	if err != nil {
 		t.Fatalf("parse %q: %v", q, err)
 	}
-	if err := CheckQueryTerms(ast, now); err != nil {
+	if err := search.CheckQueryTerms(ast, now); err != nil {
 		t.Fatalf("check %q: %v", q, err)
 	}
-	tr, err := TranslateQuery(ast, now)
+	tr, err := search.TranslateQuery(ast, now)
 	if err != nil {
 		t.Fatalf("translate %q: %v", q, err)
 	}
@@ -170,11 +171,11 @@ func TestMixedQuery_AgreesWithTheFlatPathWhereBothApply(t *testing.T) {
 		"(title:Alpha OR title:Hush) read_status:finished",
 		"NOT NOT (read_status:finished author:Wayne)",
 	} {
-		ast, err := ParseQuery(q)
+		ast, err := search.ParseQuery(q)
 		if err != nil {
 			t.Fatalf("parse %q: %v", q, err)
 		}
-		flatQ, filters, err := TranslateAt(ast, now)
+		flatQ, filters, err := search.TranslateAt(ast, now)
 		if err != nil {
 			t.Fatalf("flat translate %q: %v", q, err)
 		}
@@ -184,13 +185,13 @@ func TestMixedQuery_AgreesWithTheFlatPathWhereBothApply(t *testing.T) {
 		}
 		var want []string
 		for _, h := range hits {
-			if MatchPerUserFilters(rows[h.BookID], filters, now) {
+			if search.MatchPerUserFilters(rows[h.BookID], filters, now) {
 				want = append(want, h.BookID)
 			}
 		}
 		slices.Sort(want)
 
-		m, err := newMixedQuery(ast, now)
+		m, err := search.NewMixedQueryForTest(ast, now)
 		if err != nil {
 			t.Fatalf("mixed %q: %v", q, err)
 		}

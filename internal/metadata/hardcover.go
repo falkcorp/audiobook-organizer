@@ -11,8 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 )
 
 // HardcoverClient fetches metadata from the Hardcover.app GraphQL API.
@@ -27,15 +25,6 @@ type HardcoverClient struct {
 	// time.Sleep limiter, which serialized every caller in the process rather
 	// than pacing them -- a hard bottleneck for any fan-out, since the metadata
 	// source chain is memoized and shared across all fetch workers.
-}
-
-// NewHardcoverClient creates a new Hardcover API client with the given token.
-func NewHardcoverClient(apiToken string) *HardcoverClient {
-	return &HardcoverClient{
-		httpClient: providerhttp.Client(SourceIDHardcover),
-		baseURL:    "https://api.hardcover.app/v1/graphql",
-		apiToken:   apiToken,
-	}
 }
 
 // Name returns the display name for this metadata source.

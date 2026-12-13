@@ -42,7 +42,7 @@ func TestCatalogStage_EndToEnd_CountersAndSummaryLine(t *testing.T) {
 	ps := seedCatalogLibrary(t)
 	cat := database.NewCatalogStoreFromStore(ps)
 	rep := &catalogTestReporter{}
-	if err := runCatalogHarvest(context.Background(), rep, ps, cat, &catalogFakeLister{}, newCatalogTestThrottles(), catalogHarvestParams{}, false, config.Get().Catalog); err != nil {
+	if err := runCatalogHarvest(context.Background(), rep, ps, cat, &catalogFakeLister{}, notHeld, catalogHarvestParams{}, false, config.Get().Catalog); err != nil {
 		t.Fatal(err)
 	}
 	if joined := strings.Join(rep.logs, "\n"); !strings.Contains(joined, "author aliases: 2 entries read") {

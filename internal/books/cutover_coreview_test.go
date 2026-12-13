@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage/codec"
@@ -188,6 +190,14 @@ func identityIDKept(kind, id string, before, after *storeScan) (kept bool, probl
 			return false, fmt.Sprintf("oauth identity ID %s: core's identity links user %s, the HEAD row user %s", id, got.UserID, h.UserID)
 		}
 		return ok, ""
+	case "import root":
+		// M6 moves import_path:<n> into core's library roots as import-<n>
+		// and keeps its scan state in books' rootscan:import-<n>.
+		n, err := strconv.Atoi(id)
+		if err != nil {
+			return false, ""
+		}
+		return after.rootScans[m6.PrefixRootScan+string(m6.RootID(n))], ""
 	case "user":
 		sys, hasSys, p := headSystemUser(before)
 		if p != "" {

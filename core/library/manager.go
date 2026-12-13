@@ -459,18 +459,33 @@ func (m *manager) lockPaths(paths ...Path) (unlock func()) {
 // value is not read: Reload reads the effective values of the core.library.*
 // keys from the manager's ConfigSource, so any section shape that holds them
 // (the kernel's core.library section) works.
+//
+// The reload runs inside Apply (an AfterCommit hook, after the durable commit
+// and after the effective values are published), so the Apply that adds a root
+// returns with the registry already holding it: a caller's next read (the
+// first-run wizard saving the library root, then scanning it) never sees the
+// registry from before its own write. OnChange stays bound too, for a change of
+// the effective value no Apply of the section made (an operator layer). A
+// failed reload is logged, never the Apply's error: the change stays committed
+// and the next change or restart reloads again.
 func Bind[T any](m Manager, h *config.Handle[T]) (stop func(), err error) {
 	r, ok := m.(Reloader)
 	if !ok {
 		return nil, errors.New("library: Bind needs a Manager that implements Reloader")
 	}
-	return h.OnChange(func(ctx context.Context, _, _ *T) {
+	reload := func(ctx context.Context) {
 		if err := r.Reload(ctx); err != nil {
 			if lg, ok := m.(interface{ logger() *slog.Logger }); ok {
 				lg.logger().Error("library: reload after a config change failed", "err", err)
 			}
 		}
-	}), nil
+	}
+	stopHook := h.AfterCommit(func(ctx context.Context, _, _ *T) error {
+		reload(ctx)
+		return nil
+	})
+	stopSub := h.OnChange(func(ctx context.Context, _, _ *T) { reload(ctx) })
+	return func() { stopHook(); stopSub() }, nil
 }
 
 func (m *manager) logger() *slog.Logger { return m.log }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,10 +50,34 @@ type Injector struct {
 	seams *bootseam.Seams
 	rec   *bootseamtest.Recorder // nil for a fixture-building boot (Boot)
 
-	mu    sync.Mutex
-	apps  []*app.App
-	ready int
-	stop  context.CancelFunc // ends the Run in progress (finish)
+	mu      sync.Mutex
+	apps    []*app.App
+	ready   int
+	stop    context.CancelFunc // ends the Run in progress (finish)
+	holds   []string           // HoldReadyUntil's labels
+	holdErr error              // a hold that timed out (finish reports it)
+}
+
+// holdReadyTimeout bounds HoldReadyUntil's wait. A boot that never reaches
+// the label within it fails (finish) instead of hanging the test binary.
+const holdReadyTimeout = 2 * time.Minute
+
+// HoldReadyUntil makes the readiness record wait until the boot has made a
+// write labelled label whole (bootseamtest.Recorder.Written: the labelled
+// region has exited after its durable operations, syncs included), so that
+// write is inside the recorded range whatever the goroutines' order. It is for a writer that races the record:
+// the task executor's run writes (kernel.LabelTaskRunWrite), which
+// core.outbox.relay's OnStart fire makes on another goroutine and which, left
+// to the scheduler, commit before the record in only some boots. Holding the
+// record synchronises on the write itself rather than retrying boots until the
+// race goes the right way. The boot's other goroutines run on while it waits,
+// so operations after the label up to the record are recorded too. A boot
+// with no recorder (Boot) ignores it. A label not reached within
+// holdReadyTimeout fails the boot (finish's error).
+func (inj *Injector) HoldReadyUntil(label string) {
+	inj.mu.Lock()
+	inj.holds = append(inj.holds, label)
+	inj.mu.Unlock()
 }
 
 // newInjector is a boot over rec, or over fsys with no recorder. cache, when
@@ -119,7 +144,23 @@ func (inj *Injector) New(ctx context.Context, opts app.Options, mods ...module.M
 // then the Run in progress is stopped.
 func (inj *Injector) markReady() {
 	inj.mu.Lock()
+	holds := slices.Clone(inj.holds)
+	inj.mu.Unlock()
+	var holdErr error
+	if inj.rec != nil {
+		timeout := time.NewTimer(holdReadyTimeout)
+		for _, l := range holds {
+			select {
+			case <-inj.rec.Written(l):
+			case <-timeout.C:
+				holdErr = errors.Join(holdErr, fmt.Errorf("crashmatrix: HoldReadyUntil %s: the boot made no such write within %s of readiness", l, holdReadyTimeout))
+			}
+		}
+		timeout.Stop()
+	}
+	inj.mu.Lock()
 	inj.ready++
+	inj.holdErr = errors.Join(inj.holdErr, holdErr)
 	stop := inj.stop
 	inj.mu.Unlock()
 	if inj.rec != nil {
@@ -162,6 +203,9 @@ func (inj *Injector) finish(ctx context.Context) error {
 	}
 	inj.mu.Lock()
 	defer inj.mu.Unlock()
+	if inj.holdErr != nil {
+		return inj.holdErr
+	}
 	if inj.ready < len(apps) {
 		return fmt.Errorf("crashmatrix: %d of %d apps logged no %q record", len(apps)-inj.ready, len(apps), readyMessage)
 	}

@@ -514,63 +514,65 @@ func (mfs *Service) cachedLookupASIN(p fanoutParams, providerID, asin string) (*
 }
 
 // lookupASIN looks asin up on Audible or Audnexus. LookupByASIN is not on the
-// MetadataSource interface, so these calls cannot go through ProtectedSource
-// and are invisible to its breaker and throttle; they are gated and recorded
-// by hand here (bypassed contexts skip the gate, as in ProtectedSource), and
-// take a limiter token like every other live call.
+// MetadataSource interface, so the call leases the instance's client
+// (metadata.WithAudible / WithAudnexus); its requests go through the
+// instance's gate like every other source's (a held instance is refused there,
+// a bypassed context passes), and take a limiter token like every other live
+// call.
 func (mfs *Service) lookupASIN(ctx context.Context, limiter *rate.Limiter, providerID, asin string) (*metadata.BookMetadata, error) {
-	reg := metadata.DefaultThrottleRegistry()
-	if !metadata.ThrottleBypassed(ctx) && reg.Throttled(providerID) {
-		return nil, metadata.ErrProviderThrottled
-	}
 	if err := waitForLimiter(ctx, limiter); err != nil {
 		return nil, err
 	}
-	startedAt := time.Now()
 	var res *metadata.BookMetadata
 	var err error
 	switch {
 	case mfs.asinLookupOverride != nil:
 		res, err = mfs.asinLookupOverride(ctx, providerID, asin)
 	case providerID == metadata.SourceIDAudible:
-		res, err = metadata.NewAudibleClient().LookupByASIN(asin)
+		err = metadata.WithAudible(ctx, func(c *metadata.AudibleClient) error {
+			var lerr error
+			res, lerr = c.LookupByASIN(asin)
+			return lerr
+		})
 	default:
 		// Ctx-aware: a batch cancel aborts its region loop promptly. The
 		// English stores first; the rest only when every one of those said
 		// "not here", so a found ASIN costs at most 3 requests and a missing
 		// one the full 8 MaxSearchCallsPerBook reports.
-		client := metadata.NewAudnexusClient()
-		res, err = client.LookupByASINInRegions(ctx, asin, audnexusSearchRegions)
-		if res == nil && metadata.IsNotFound(err) {
-			res, err = client.LookupByASINInRegions(ctx, asin, audnexusFallbackRegions)
-		}
+		err = metadata.WithAudnexus(ctx, func(client *metadata.AudnexusClient) error {
+			var lerr error
+			res, lerr = client.LookupByASINInRegions(ctx, asin, audnexusSearchRegions)
+			if res == nil && metadata.IsNotFound(lerr) {
+				res, lerr = client.LookupByASINInRegions(ctx, asin, audnexusFallbackRegions)
+			}
+			return lerr
+		})
 	}
 	// "No such ASIN" (a 404, an empty product) is the provider answering,
-	// not failing: it is recorded as a success and returned as (nil, nil), so
-	// the search records the source as answered rather than failed -- a
-	// failed source makes ErrNoSourceAnswered and the batch re-asks the book
-	// on every run, forever, for an ASIN that simply does not exist.
+	// not failing: it is returned as (nil, nil), so the search records the
+	// source as answered rather than failed -- a failed source makes
+	// ErrNoSourceAnswered and the batch re-asks the book on every run,
+	// forever, for an ASIN that simply does not exist.
 	//
 	// Audnexus's 400 "Bad ASIN" is the same kind of answer, and a permanent
 	// one: the provider has refused THIS value in every region, and will again.
 	// Only Audnexus is mapped: its body is the one this was verified against. It is
 	// remembered like a not-found (the negative pcache row, below, for the
-	// provider's negative TTL), and unlike a failure it must not count against
-	// the provider's breaker, or one book's bad value would trip Audnexus for
-	// every other book. It does not start the fallback-region pass above.
+	// provider's negative TTL). Core's gate classifies a 400 as invalid, so it
+	// does not count against the breaker. It does not start the fallback-region
+	// pass above.
 	if metadata.IsNotFound(err) || (providerID == metadata.SourceIDAudnexus && metadata.IsBadASIN(err)) {
 		res, err = nil, nil
 	}
-	// Counted by hand for the same reason the throttle is: this call does not
-	// go through ProtectedSource.recordOutcome.
 	if err != nil {
-		reg.RecordFailure(providerID, err)
-		metrics.IncMetadataFetch(providerID, metrics.FetchSourceError)
-	} else {
-		reg.RecordSuccess(providerID, startedAt)
-		metrics.IncMetadataFetch(providerID, metrics.FetchSourceNetwork)
+		// A gate refusal sent nothing: it is not a fetch.
+		if !metadata.IsGateRefusal(err) {
+			metrics.IncMetadataFetch(providerID, metrics.FetchSourceError)
+		}
+		return nil, metadata.RedactProviderError(err)
 	}
-	return res, err
+	metrics.IncMetadataFetch(providerID, metrics.FetchSourceNetwork)
+	return res, nil
 }
 
 // enrichRuntimeByASIN fills the runtime (and an empty narrator/series) of up

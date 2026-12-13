@@ -6,6 +6,7 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/falkcorp/mediacore/internal/bootseam"
@@ -55,12 +56,21 @@ type stageService struct {
 	declares func(tasks.Kind) bool
 }
 
-// stageServices lists the core services that stage module runs. No service is
-// wired on this branch: the AI router and its batch poll are F7-03 and F7-09's,
-// and the router's Stager is built from executor.ServiceStager with the
-// router's HasApplyKind as declares; F7-09 returns it here. A test declares
-// one through bootseam.Seams.StageServices.
-func (k *Kernel) stageServices() []stageService { return k.stageSvcs }
+// stageServices lists the core services that stage module runs: under the
+// integrations switch the AI router, whose Stager is built from
+// executor.ServiceStager with the router's HasApplyKind as declares
+// (integrations_boot.go bindIntegrationsStager), and whatever a test declared
+// through bootseam.Seams.StageServices.
+func (k *Kernel) stageServices() []stageService {
+	out := slices.Clone(k.stageSvcs)
+	if k.integ != nil {
+		out = append(out, stageService{name: aiStageService, declares: k.aiDeclares})
+	}
+	if d := k.derivedStage(); d != nil {
+		out = append(out, *d) // Run step (3a)'s boot stage of the derived builds
+	}
+	return out
+}
 
 // bootStageServices reads the services a test's boot declared.
 func bootStageServices(ctx context.Context) []stageService {

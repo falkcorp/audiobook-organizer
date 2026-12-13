@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
@@ -23,7 +23,7 @@ import (
 // recordParseResult counts one item of this phase at its final disposition
 // (ai_parse_results_total). A package variable so a test can capture the calls
 // without a meter provider.
-var recordParseResult = ai.RecordParseResult
+var recordParseResult = aitypes.RecordParseResult
 
 // aiMergeSnapshot is the fields the merge below can fill, taken before and
 // after it: an item is "accepted" when the merge changed at least one of them.
@@ -48,11 +48,10 @@ func snapshotAIMerge(b *Book) aiMergeSnapshot {
 const maxTotalFailures = 3
 
 // aiBatchParser is the one AI capability this phase needs. Named as a consumer
-// interface so the phase can be driven by a fake in tests: the production
-// implementation is a concrete *ai.OpenAIParser built inline, which left the
-// failure-abort logic below untestable.
+// interface so the phase can be driven by a fake in tests; production passes
+// books' AI layer (see SetAIParser).
 type aiBatchParser interface {
-	ParseBatch(ctx context.Context, filenames []string) ([]*ai.ParsedMetadata, error)
+	ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error)
 }
 
 // Batch AI parsing phase.
@@ -212,7 +211,7 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 			// for one batch, and sharing a single deadline across them would hand
 			// the later sub-calls whatever the earlier ones left -- the defect
 			// ai_parser_chain.go's minRungBudget documents one level down.
-			call := func(names []string) ([]*ai.ParsedMetadata, error) {
+			call := func(names []string) ([]*aitypes.ParsedMetadata, error) {
 				aiCtx, cancel := context.WithTimeout(aiGroupCtx, batchTimeout)
 				defer cancel()
 				return parser.ParseBatch(aiCtx, names)
@@ -275,7 +274,7 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 					// is what resolves the row and reports the path to stamp,
 					// and a book the LLM could not parse must still be recorded
 					// as attempted or it is re-read and re-queued every scan.
-					aiMeta = &ai.ParsedMetadata{}
+					aiMeta = &aitypes.ParsedMetadata{}
 				}
 				if books[idx].Title == "" && aiMeta.Title != "" {
 					books[idx].Title = aiMeta.Title
@@ -307,7 +306,7 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 				// means the model returned a result AND the merge took at
 				// least one field from it; usable, not high-confidence
 				// (nothing compares ParsedMetadata.Confidence).
-				recordParseResult(ai.TaskBatchParse, hadResult && snapshotAIMerge(&books[idx]) != before)
+				recordParseResult(aitypes.TaskBatchParse, hadResult && snapshotAIMerge(&books[idx]) != before)
 
 				// The model's self-reported confidence rides on the book to the
 				// saver, which records it in the change-history source. Empty
@@ -377,7 +376,7 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 				}
 				// Unresolved, with its own error: not accepted. These items are
 				// not in out.resolved, so the loop above never counted them.
-				recordParseResult(ai.TaskBatchParse, false)
+				recordParseResult(aitypes.TaskBatchParse, false)
 				booksFailed.Add(1)
 				recordBookFailure(AIBookFailure{Path: books[idx].FilePath, Err: out.bookErrs[i].Error()})
 				log.Warn("AI parsing failed for %s even on its own (batch %d/%d): %v",
@@ -414,7 +413,7 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 			if out.err != nil || out.stopped {
 				for i := range batch {
 					if !out.resolved[i] && out.bookErrs[i] == nil {
-						recordParseResult(ai.TaskBatchParse, false)
+						recordParseResult(aitypes.TaskBatchParse, false)
 					}
 				}
 			}
@@ -571,14 +570,14 @@ func maxSplitExtraCalls(n int) int {
 
 // isResultCountMismatch reports whether err is the one failure the split
 // handles: the model answered with a well-formed reply of the wrong length.
-// Typed, never text-matched -- the text under a *ai.ReplyParseError is
+// Typed, never text-matched -- the text under a *aitypes.ReplyParseError is
 // model-written (see ai_failure.go). A permanent error anywhere in the tree
 // wins, so a count mismatch joined to a quota failure still aborts the phase.
 func isResultCountMismatch(err error) bool {
 	if err == nil || isPermanentAIFailure(err) {
 		return false
 	}
-	_, ok := errors.AsType[*ai.ResultCountError](err)
+	_, ok := errors.AsType[*aitypes.ResultCountError](err)
 	return ok
 }
 
@@ -586,7 +585,7 @@ func isResultCountMismatch(err error) bool {
 type splitOutcome struct {
 	// results[i] is filenames[i]'s metadata, meaningful only where
 	// resolved[i]: some call answered for it with a correctly-sized reply.
-	results  []*ai.ParsedMetadata
+	results  []*aitypes.ParsedMetadata
 	resolved []bool
 	// bookErrs[i] is set for a file that came back with the wrong count even
 	// in a batch of one. Such a file has no further split available.
@@ -633,16 +632,16 @@ func (o splitOutcome) unresolved() int {
 // concurrently. Extra calls never exceed maxSplitExtraCalls(len(filenames)).
 func parseBatchSplitting(
 	filenames []string,
-	call func([]string) ([]*ai.ParsedMetadata, error),
+	call func([]string) ([]*aitypes.ParsedMetadata, error),
 	beforeSplitCall func(size int) bool,
 ) splitOutcome {
 	n := len(filenames)
 	out := splitOutcome{
-		results:  make([]*ai.ParsedMetadata, n),
+		results:  make([]*aitypes.ParsedMetadata, n),
 		resolved: make([]bool, n),
 		bookErrs: make([]error, n),
 	}
-	accept := func(lo int, res []*ai.ParsedMetadata, size int) {
+	accept := func(lo int, res []*aitypes.ParsedMetadata, size int) {
 		for i := range size {
 			if i < len(res) {
 				out.results[lo+i] = res[i]

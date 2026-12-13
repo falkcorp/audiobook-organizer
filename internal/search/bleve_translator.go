@@ -644,3 +644,16 @@ func perUserAltFilter(n *ValueAltNode, negated bool) (PerUserFilter, bool) {
 		return PerUserFilter{Alternatives: alts, Negated: negated}, true
 	}
 }
+
+// textFieldBoosts is the query-time boost table for free-text search. The
+// index has no per-field weight (books' searchindex.Fields declares none), so
+// translateFreeText fans a free-text term out across these fields with these
+// weights, and searchindex.Translate carries each weight onto its node. Keep
+// in sync with books' analysed free-text fields (searchindex.Fields).
+var textFieldBoosts = []struct {
+	Field string
+	Boost float64
+}{
+	{"title", 3.0}, {"author", 2.0}, {"series", 1.5}, {"narrator", 1.2},
+	{"publisher", 1.0}, {"description", 0.5}, {"file_path", 0.5},
+}

@@ -144,7 +144,9 @@ func shapedR2ReadReport(t *testing.T, path string) shapedR2Report {
 //     counted in tasks_stage): nothing under the old prefix, so the whole
 //     target;
 //   - kept: idx: and setting: have nothing to clone (M4 moved three of the
-//     fixture's setting: rows, HEAD's scheduler clocks, into c/tasks/sched);
+//     fixture's setting: rows, HEAD's scheduler clocks, into c/tasks/sched, and
+//     M6 drains a fourth, setting:config_blob, since F7-09: one more at either
+//     scale, as the fixture's rows are never scaled);
 //   - act:lvl:/act:src:/act:typ: hold one row per activity entry, so they follow
 //     the entries, not their own P1 count: at scale 1 they lack the rows of P1's
 //     digest entries, which have no template; at 0.1 the fixture's entries
@@ -183,7 +185,7 @@ var shapedR2PinnedDeviations = map[float64]map[string]int64{
 		"opv3:prog:":                     23305,
 		"opv3:run:":                      23305,
 		"role:":                          4,
-		"setting:":                       144,
+		"setting:":                       145,
 		"setting:repairs_last_apply_op:": 16,
 		"setting:repairs_last_completed_plan_op:": 1,
 		"setting:repairs_last_plan_op:":           23,
@@ -220,7 +222,7 @@ var shapedR2PinnedDeviations = map[float64]map[string]int64{
 		"opv3:prog:":                     2331,
 		"opv3:run:":                      2331,
 		"role:":                          1,
-		"setting:":                       6,
+		"setting:":                       7,
 		"setting:repairs_last_apply_op:": 2,
 		"setting:repairs_last_completed_plan_op:": 1,
 		"setting:repairs_last_plan_op:":           2,
@@ -376,21 +378,17 @@ func shapedBootConfig(t *testing.T, work string) (func(*config.Config), func(*ap
 	return edit, opt
 }
 
-// shapedRepointRoot rewrites the settings blob's root_dir, which names the
-// generator's build directory, to the copy at work. It is done offline, once,
-// before the first boot opens the store: the Engine projects the blob before any
-// composed-boot hook runs, so a hook's edit would land after the boot had used
-// the generator's root. The opener is the one R2 serves a store with
-// (StandaloneOptions), so it admits the level the fixture is at.
+// shapedRepointRoot points the store's paths that name the generator's build
+// directory (the library root, the playlist and dump directories) at the copy
+// at work. It is done offline, once, before the first boot opens the store: the
+// Engine projects the stored config before any composed-boot hook runs, so a
+// hook's edit would land after the boot had used the generator's root. The
+// rewrite is shapedR2RepointRaw's: since M6 (F7-09) the root is no longer the
+// settings blob's root_dir but core.library.roots, a core config row, which
+// the store's own opener has no setter for.
 func shapedRepointRoot(t *testing.T, work string) {
 	t.Helper()
-	r2StoreSeed(t, work, func(st *database.PebbleStore) {
-		s, err := st.GetSetting("config_blob")
-		require.NoError(t, err)
-		require.NotNil(t, s, "the shaped store holds no settings blob")
-		require.Contains(t, s.Value, shapedBuildDir, "the settings blob does not name the generator's build directory")
-		require.NoError(t, st.SetSetting("config_blob", strings.ReplaceAll(s.Value, shapedBuildDir, work), s.Type, false))
-	})
+	shapedR2RepointRaw(t, work, shapedBuildDir, work)
 }
 
 // shapedR2ManifestEntry is one row of store_manifest.json, the list the

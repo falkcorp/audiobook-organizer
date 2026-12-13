@@ -6,6 +6,7 @@ package organizer
 import (
 	"bytes"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -96,7 +97,8 @@ func TestCopyFile_ConcurrentWritersNeverShareATemp(t *testing.T) {
 // crash between copy and finalize leaves an unswept multi-GB file forever.
 func TestCopyFile_TempNameIsSweptByCleanup(t *testing.T) {
 	dir := t.TempDir()
-	o := &Organizer{config: &config.Config{RootDir: dir}}
+	libroot.SetForTest(t, dir)
+	o := &Organizer{config: &config.Config{}}
 	tmp := o.tempPathFor(filepath.Join(dir, "Book.m4b"))
 	if !strings.HasPrefix(tmp, filepath.Join(dir, "Book.m4b")) || !strings.HasSuffix(tmp, tempFileSuffix) {
 		t.Fatalf("temp name %q must sit beside dst and end in %q", tmp, tempFileSuffix)

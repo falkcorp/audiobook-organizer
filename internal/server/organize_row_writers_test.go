@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -93,7 +95,7 @@ func newRowWritersFixture(t *testing.T, store *database.PebbleStore) rowWritersF
 	old := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.AutoOrganize = true
 	})
 	// Explicit "copy": "auto" tries reflink then hardlink first and which one
@@ -445,7 +447,7 @@ func TestFolderAutoScanOpDelegatesToTheOrganizeHook(t *testing.T) {
 	old := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	cowV1 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = true
 		c.OrganizationStrategy = "copy"
@@ -485,7 +487,7 @@ func TestFolderAutoScanOpDelegatesToTheOrganizeHook(t *testing.T) {
 	require.NoError(t, err)
 	var organizedID string
 	for i := range core {
-		if strings.HasPrefix(core[i].FilePath, config.Get().RootDir) {
+		if strings.HasPrefix(core[i].FilePath, libroot.Dir()) {
 			organizedID = core[i].ID
 		}
 	}
@@ -495,7 +497,7 @@ func TestFolderAutoScanOpDelegatesToTheOrganizeHook(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, rows, "the organized book must own at least one book_file row")
 	for _, r := range rows {
-		require.True(t, strings.HasPrefix(r.FilePath, config.Get().RootDir),
+		require.True(t, strings.HasPrefix(r.FilePath, libroot.Dir()),
 			"book_file %s still names a path outside the library: %s", r.ID, r.FilePath)
 	}
 
@@ -539,7 +541,7 @@ func TestPerformScanOrganizeRecordsChangesUnderRunContextOpID(t *testing.T) {
 	old := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(old) })
 	cowV2 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV2 })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV2) })
 	config.SetForTest(func(c *config.Config) {
 		c.AutoOrganize = true
 		c.OrganizationStrategy = "copy"

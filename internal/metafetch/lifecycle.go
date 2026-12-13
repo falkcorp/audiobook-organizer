@@ -13,7 +13,7 @@ import (
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
@@ -47,7 +47,7 @@ func (mfs *Service) PostInit(ctx context.Context, c *serviceregistry.Container) 
 	}
 
 	// Embedding scorer — config-gated on MetadataEmbeddingScoringEnabled
-	if scorer, ok := serviceregistry.TryGet[*ai.EmbeddingScorer](c, "metadatascorer"); ok && scorer != nil {
+	if scorer, ok := serviceregistry.TryGet[*aicall.EmbeddingScorer](c, "metadatascorer"); ok && scorer != nil {
 		mfs.SetMetadataScorer(scorer)
 		slog.Info("Metadata candidate scoring embedding tier enabled")
 	}
@@ -55,7 +55,7 @@ func (mfs *Service) PostInit(ctx context.Context, c *serviceregistry.Container) 
 	// LLM rerank scorer — wired unconditionally when llmparser is
 	// available; the per-search use_rerank flag + MetadataLLMScoringEnabled
 	// config gate whether it actually fires.
-	if scorer, ok := serviceregistry.TryGet[*ai.LLMScorer](c, "metadatallmscorer"); ok && scorer != nil {
+	if scorer, ok := serviceregistry.TryGet[*aicall.LLMScorer](c, "metadatallmscorer"); ok && scorer != nil {
 		mfs.SetMetadataLLMScorer(scorer)
 	}
 

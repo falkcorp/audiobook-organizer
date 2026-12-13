@@ -10,13 +10,20 @@ import { useToast } from '../../../components/toast/ToastProvider';
 import { installRecommendedTools } from './installRecommendedTools';
 import { useSignInRequiredForAction } from '../../../hooks/useSignInRequiredForAction';
 import { SIGN_IN_REQUIRED_MESSAGE } from '../../../utils/signInRequired';
+import { setInstanceSecret } from '../../../services/coreIntegrations';
 
 /**
  * All of the first-run wizard's books state: the library path, the OpenAI key, the iTunes library,
  * the import folders, and the save that applies them. The steps read it through the context the
  * provider offers, so it survives moving between steps.
  */
-export function useBooksSetupState({ open, onComplete }: { open: boolean; onComplete: () => void }) {
+export function useBooksSetupState({
+  open,
+  onComplete,
+}: {
+  open: boolean;
+  onComplete: () => void;
+}) {
   const [libraryPath, setLibraryPath] = useState('');
   const [homePath, setHomePath] = useState('');
   const [libraryPathSelection, setLibraryPathSelection] = useState('');
@@ -58,17 +65,13 @@ export function useBooksSetupState({ open, onComplete }: { open: boolean; onComp
     if (!open) return;
     let cancelled = false;
 
-    const loadHomePath = async () => {
-      try {
-        const path = await api.getHomeDirectory();
-        if (cancelled) return;
-        setHomePath(path);
-        setLibraryPath((prev) => ((prev || '').trim() ? prev : path));
-      } catch (_error) {
-        if (cancelled) return;
-        setHomePath((prev) => ((prev || '').trim() ? prev : '/'));
-        setLibraryPath((prev) => ((prev || '').trim() ? prev : '/'));
-      }
+    // HEAD pre-filled the library path with the server user's home directory
+    // (GET /filesystem/home); that route is deleted at the F7-09 flip and core
+    // serves no host path, so the browser starts at the filesystem root and the
+    // path is typed or picked.
+    const loadHomePath = () => {
+      if (cancelled) return;
+      setHomePath((prev) => ((prev || '').trim() ? prev : '/'));
     };
 
     loadHomePath();
@@ -182,15 +185,35 @@ export function useBooksSetupState({ open, onComplete }: { open: boolean; onComp
     setSaving(true);
 
     try {
-      // Step 1: Save the setup in ONE request. The server lets an unauthenticated
+      // Step 1: the OpenAI key. Since the F7-09 flip it is the ai/openai
+      // integration instance's api_key, written with the instance PUT; PUT
+      // /config refuses it (R12). It goes first so AI parsing is turned on below
+      // only when a key was stored. The instance route needs an interactive
+      // admin, so a first-run caller who has none is told to set the key in
+      // Settings later; the rest of the setup still saves.
+      const key = (openaiKey || '').trim();
+      let keyStored = false;
+      if (key) {
+        try {
+          await setInstanceSecret('ai', 'openai', 'api_key', key);
+          keyStored = true;
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          toast(
+            `The OpenAI key was not saved (${reason}). Set it in Settings > Metadata.`,
+            'warning'
+          );
+        }
+      }
+
+      // Step 2: Save the setup in ONE request. The server lets an unauthenticated
       // first-run caller write exactly these keys, and only until setup_complete
       // is set: a key sent in a later request is refused once setup is complete,
-      // so the OpenAI key and AI parsing travel with setup_complete, never after.
-      const key = (openaiKey || '').trim();
+      // so AI parsing travels with setup_complete, never after.
       await api.updateConfig({
         root_dir: libraryPath,
         playlist_dir: `${libraryPath}/playlists`,
-        ...(key ? { secrets: { openai_api_key: openaiKey }, enable_ai_parsing: true } : {}),
+        ...(keyStored ? { enable_ai_parsing: true } : {}),
         setup_complete: true,
       });
 
@@ -209,7 +232,10 @@ export function useBooksSetupState({ open, onComplete }: { open: boolean; onComp
         }
       }
       if (signInRefused) {
-        toast(`${SIGN_IN_REQUIRED_MESSAGE}. Import folders can be added from Settings once sign-in is on.`, 'warning');
+        toast(
+          `${SIGN_IN_REQUIRED_MESSAGE}. Import folders can be added from Settings once sign-in is on.`,
+          'warning'
+        );
       }
 
       // Step 3: Trigger iTunes import if configured

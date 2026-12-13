@@ -102,7 +102,6 @@ type opsBookFileListReader interface {
 	// GetAllBookFilesCoreComplete is the same list, refusing a memdb known to
 	// be missing rows: the chapter-fragment apply re-check reads its absences.
 	GetAllBookFilesCoreComplete() ([]database.BookFileCore, error)
-	GetAllImportPaths() ([]database.ImportPath, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
 	// GetBookFilesForIDsCore is the Core projection of the files of a few
 	// books; the retired-versions preview reads a shell's and a target's rows

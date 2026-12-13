@@ -33,10 +33,9 @@ func TestGetClientReadsConfigSynchronisedWithPublishes(t *testing.T) {
 
 	// The Deluge URL stays empty, so GetClient reads the config and returns nil
 	// without caching a client or dialling anything.
-	config.SetForTest(func(c *config.Config) {
-		c.DelugeWebURL = ""
-		c.DownloadClient.Torrent.Deluge.Host = ""
-	})
+	prevURL := WebURL()
+	SetWebURLForTest("")
+	t.Cleanup(func() { SetWebURLForTest(prevURL) })
 
 	const iterations = 300
 	dir := t.TempDir()

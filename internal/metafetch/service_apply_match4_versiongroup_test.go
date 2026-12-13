@@ -4,6 +4,7 @@
 package metafetch
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,7 +33,7 @@ func newMatch4Fixture(t *testing.T) *match4Fixture {
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	f := &match4Fixture{store: store, root: t.TempDir(), newbooks: t.TempDir(), hash: "match4-hash"}
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.root })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.root) })
 	return f
 }
 

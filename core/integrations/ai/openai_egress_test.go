@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/mediacore/integrations/ai/openai"
 	"github.com/falkcorp/mediacore/integrations/integrationstest"
 	"github.com/falkcorp/mediacore/integrations/providerhttp"
+	"github.com/falkcorp/mediacore/secrets"
 )
 
 // openaiHarness is the Registry with the real OpenAI-compatible adapter, whose
@@ -143,6 +144,105 @@ func TestOpenAICompat_PrivateHostNeedsLocal(t *testing.T) {
 	_, err = h.reg.Put(manager(), compatConfig(t, ref, "http://127.0.0.1:1/v1", true, cfg.Version), nil)
 	if !errors.Is(err, integrations.ErrForbidden) {
 		t.Errorf("Put of a new url keeping Local by a non-admin = %v, want ErrForbidden", err)
+	}
+}
+
+// R30 (F7-09): a PUT that writes only the API key changes no destination, so
+// it needs no destination check of its own, and none is skipped: the key is
+// bound to the stored destination, every request that carries it passes the
+// egress guard at dial, and a later move of the url drops the key unless the
+// writer re-enters it (M1.3 Put, SEC3-4). HEAD's books-level egress rule on
+// embedding.base_url, which a combined PUT /config used to trip, has no
+// counterpart to skip.
+func TestOpenAICompat_KeyOnlyPutStaysUnderTheEgressGuard(t *testing.T) {
+	t.Parallel()
+	h, kit := openaiHarness(t)
+	var authSeen sync.Map
+	kit.Handle(func(w http.ResponseWriter, r *http.Request) {
+		authSeen.Store(r.Host, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"gpt-batmobile","object":"model","created":1,"owned_by":"wayne"}]}`))
+	})
+	ref := aiRef("embedder")
+	url := kit.URL() + "/v1"
+	ctx := context.Background()
+	key := map[string]secrets.Value{"api_key": secrets.NewValue("lucius-fox-1")}
+
+	if _, err := h.reg.Put(admin(), compatConfig(t, ref, url, false, 0), nil); err != nil {
+		t.Fatalf("Put without a key: %v", err)
+	}
+	cfg, _ := h.reg.Config(ref)
+	// The key alone, over the stored private destination without Local.
+	if _, err := h.reg.Put(admin(), compatConfig(t, ref, url, false, cfg.Version), key); err != nil {
+		t.Fatalf("key-only Put: %v", err)
+	}
+	cfg, _ = h.reg.Config(ref)
+	if _, ok := cfg.Settings["api_key"]; !ok {
+		t.Fatalf("settings after the key-only Put = %v, want an api_key reference", cfg.Settings)
+	}
+	b, release, err := integrations.Lease[ai.Backend](ctx, h.reg, ref)
+	if err != nil {
+		t.Fatalf("Lease: %v", err)
+	}
+	_, err = b.Caps(ctx)
+	release()
+	if c := integrations.ClassOf(ctx, err); c != integrations.ClassRefusedLocal {
+		t.Errorf("Caps after a key-only Put = %v (class %v), want RefusedLocal: the key does not get past the egress guard", err, c)
+	}
+	if kit.Hits() != 0 {
+		t.Fatalf("%d request(s) carried the key to a private server without Local", kit.Hits())
+	}
+
+	// Moving the url without re-entering the key drops it, so the key never
+	// follows a destination it was not entered for, Local or not.
+	moved := strings.Replace(url, "127.0.0.1", "localhost", 1)
+	if moved == url {
+		t.Fatalf("the kit's url %q is not on 127.0.0.1", url)
+	}
+	if _, err := h.reg.Put(admin(), compatConfig(t, ref, moved, true, cfg.Version), nil); err != nil {
+		t.Fatalf("Put of a moved url with Local: %v", err)
+	}
+	cfg, _ = h.reg.Config(ref)
+	if _, ok := cfg.Settings["api_key"]; ok {
+		t.Errorf("settings after the move = %v, want no api_key: the key followed the new destination", cfg.Settings)
+	}
+	b, release, err = integrations.Lease[ai.Backend](ctx, h.reg, ref)
+	if err != nil {
+		t.Fatalf("Lease: %v", err)
+	}
+	_, err = b.Caps(ctx)
+	release()
+	if err != nil {
+		t.Fatalf("Caps at the moved, Local destination: %v", err)
+	}
+	if kit.Hits() == 0 {
+		t.Fatal("no request reached the moved, Local destination")
+	}
+	authSeen.Range(func(host, auth any) bool {
+		if auth != "" {
+			t.Errorf("request to %v carried Authorization %q after the move dropped the key", host, auth)
+		}
+		return true
+	})
+
+	// Re-entered for the new destination, the key is sent there (the check
+	// above is not vacuous: Caps does carry the key when one is set).
+	if _, err := h.reg.Put(admin(), compatConfig(t, ref, moved, true, cfg.Version), map[string]secrets.Value{"api_key": secrets.NewValue("lucius-fox-2")}); err != nil {
+		t.Fatalf("Put re-entering the key: %v", err)
+	}
+	b, release, err = integrations.Lease[ai.Backend](ctx, h.reg, ref)
+	if err != nil {
+		t.Fatalf("Lease: %v", err)
+	}
+	_, err = b.Caps(ctx)
+	release()
+	if err != nil {
+		t.Fatalf("Caps with the re-entered key: %v", err)
+	}
+	var sent []string
+	authSeen.Range(func(_, auth any) bool { sent = append(sent, auth.(string)); return true })
+	if len(sent) != 1 || sent[0] != "Bearer lucius-fox-2" {
+		t.Errorf("Authorization at the moved destination = %q, want the re-entered key", sent)
 	}
 }
 

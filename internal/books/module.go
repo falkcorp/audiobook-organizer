@@ -31,9 +31,14 @@ import (
 	"strings"
 	"sync/atomic"
 
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
+
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
@@ -48,6 +53,7 @@ import (
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/startprogress"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/index"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -131,6 +137,17 @@ func absSurfaceFromEnv() bool {
 type booksModule struct {
 	abs bool
 
+	// classIRestore puts back the class-i readers installClassISources
+	// installed (classi_sources.go); rootsReader is books' import-root reader
+	// over the library scope, nil without one.
+	classIRestore atomic.Pointer[func()]
+	rootsReader   *roots.Reader
+	// secret reads a core secret's value by name ("" when unset or
+	// unreadable; nil with no core config). Set at Register; the cutover
+	// oracle reads the metadata credentials M6 bound through it, since the
+	// instances' secrets are core's and no books reader carries them.
+	secret func(name string) string
+
 	// startup is the App's startup table (Deps.Startup), which Register
 	// takes and the start hooks run books' later steps through; stateDir is
 	// the secure state directory Options resolved before app.New, whose
@@ -178,6 +195,15 @@ type booksModule struct {
 	cfg atomic.Pointer[server.ServerConfig]
 	// srv is the server Register built.
 	srv atomic.Pointer[server.Server]
+	// aiCaps are books' AI capability handles, bound by registerIntegrations
+	// when the kernel hands a router (ai_flip.go); nil otherwise.
+	aiCaps *aicall.Caps
+	// aiRouter is the kernel's router the handles are bound on (Deps.AI),
+	// set with aiCaps.
+	aiRouter *coreai.Router
+	// bookIndex is the full-text index Register opened (derived_flip.go), nil
+	// without the engine. The engine closes it.
+	bookIndex index.Index
 	// registered counts Register calls (TestBooksDisabledInert).
 	registered atomic.Int32
 	// appConfigInstalled is set when Register bound the config Facade
@@ -239,12 +265,17 @@ func (m *booksModule) Manifest() module.Manifest {
 		// routes are the legacy manifest's Public rows).
 	}
 	// Every kind the task lists carry, under the tasks flip (task_ledger.go).
-	mf.TaskLedger = taskLedgerForManifest()
+	mf.TaskLedger = append(append(taskLedgerForManifest(), derivedTaskLedger()...), aiTaskLedger()...)
 	if identityOn() {
 		// The scopes the atom table, the seed sets and the ambient list name,
 		// and books' one seed role (identity_declarations.go): declared only
 		// when the flip is, so a boot without it declares nothing to rbac.
 		mf.Permissions, mf.Roles, mf.ImportedRoleIDs = booksPermissions(), booksRoles(), booksImportedRoleIDs()
+	}
+	if integrationsFlipOn() {
+		// The integration kinds books uses and the library roles it asks for
+		// (integrations_flip.go): none fails a boot.
+		mf.Requires, mf.Library = booksRequires(), booksLibraryRoles()
 	}
 	if relocationFollowUpOn() {
 		// The outbox consumers books registers (Register's OutboxHandler), listed
@@ -372,6 +403,22 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if relocationFollowUpOn() {
 		r.OutboxHandler(deluge.RelocationConsumer())
 	}
+	if integrationsFlipOn() {
+		// Books' adapters and AI capabilities (integrations_flip.go), before the
+		// no-storage return like the topics: they depend on no store.
+		if err := m.registerIntegrations(r); err != nil {
+			return err
+		}
+		// Books' twelve notifiable book-event topics (events_flip.go, R10),
+		// and dedup's on-import check over them.
+		r.Topics(topics.Specs()...)
+		r.Subscribe(dedupOnImport(m.srv.Load))
+	}
+	if derivedIndexesOn() {
+		// Books' derived indexes (derived_flip.go), before the no-storage
+		// return: P7 checks every declared index against a registration.
+		m.registerDerived(r)
+	}
 	legacy := r.Deps().Storage.Legacy
 	if legacy == (storage.LegacyRange{}) {
 		return nil
@@ -437,12 +484,27 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// The store is kept first, so Release closes it when the take or a
 	// later step refuses.
 	m.store.Store(store)
+	if derivedIndexesOn() {
+		// The memdb warmup is the derived memdb build's (derived_flip.go), not
+		// the repairs hook's.
+		store.DeferMemWarmupToBuild()
+	}
 	if m.dbPath != "" {
 		if err := store.ClaimHNSWCleanStop(m.dbPath, m.cleanStopVoid()); err != nil {
 			return fmt.Errorf("books: %w", err)
 		}
 	}
 	database.SetGlobalStore(store)
+	// The class-i readers (the library root, protected paths, mappings and the
+	// integration instances HEAD's clients still read), before the settings
+	// boot and the server read any of them (classi_sources.go).
+	restoreClassI, rootsReader := installClassISources(classISources{
+		scope: r.Deps().Library, legacy: legacy, config: configLookup(r.Deps().Config), registry: r.Deps().Integrations,
+		rootsConfig: rootsConfigOf(r.Deps().Config), gate: r.Deps().HTTP,
+	})
+	m.secret = secretReader(r.Deps().Config)
+	m.classIRestore.Store(&restoreClassI)
+	m.rootsReader = rootsReader
 	// Before anything writes through the store (installRelocationOutbox).
 	installRelocationOutbox(store, r.Deps().Outbox)
 	// Every committed book write publishes books.book.changed.v1 (the zero
@@ -484,12 +546,6 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if err := server.ValidateABSConfig(config.Snapshot()); err != nil {
 		return fmt.Errorf("%w: %w", errABSMisconfigured, err)
 	}
-	// The shared Google Books daily budget persists its count in this store
-	// for the life of the process: attached BEFORE the server is built, so
-	// no Google call made while it starts counts against an in-memory zero
-	// the attach would then discard. Process-scoped, so not inside
-	// NewServer (see AttachProviderThrottleStore).
-	server.AttachGoogleBooksBudgetStore(store)
 	// The registry's and the flight recorder's logger is the module logger: it
 	// reaches the journal, the log file and the per-op log store, but its
 	// records are not Process, so the registry's per-run info lines (enqueued,
@@ -507,6 +563,28 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	}
 	if m.cloudflareHTTP != nil {
 		srvOpts = append(srvOpts, server.WithCloudflareHTTPClient(m.cloudflareHTTP))
+	}
+	if integrationsFlipOn() {
+		srvOpts = append(srvOpts, server.WithBookEvents(bookEventsPublisher(r)))
+	}
+	if ais := m.aiServices(deps); ais.Layer != nil {
+		srvOpts = append(srvOpts, server.WithAI(ais))
+	}
+	if derivedIndexesOn() {
+		// The full-text index over the store, and the index stager on it
+		// (derived_flip.go); the vector store's hydrate is the derived build's.
+		idx, err := openBooksIndex(context.Background(), deps, store, func(id string) {
+			m.srv.Load().RecordSearchChange(id)
+		})
+		if err != nil {
+			return err
+		}
+		m.bookIndex = idx
+		srvOpts = append(srvOpts, server.WithDerivedBuilds())
+		if idx != nil {
+			srvOpts = append(srvOpts, server.WithBookIndex(idx),
+				server.WithBookIndexMarks(bookIndexMarks(store, idx)))
+		}
 	}
 	identity, err := m.identityFor(deps)
 	if err != nil {
@@ -552,8 +630,10 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if tasksFlipOn() {
 		// The task definitions, over the server just built: the services their
 		// inputs read exist from NewServer on, and Register is still P6, so the
-		// kernel checks the kinds against Manifest.TaskLedger at P7.
-		if err := registerTaskLists(r, srv); err != nil {
+		// kernel checks the kinds against Manifest.TaskLedger at P7. Books'
+		// AI batch apply tasks, over the server's sinks (ai_flip.go), ride the
+		// same call.
+		if err := registerTaskLists(r, srv, m.aiBatchTasks(srv)...); err != nil {
 			return err
 		}
 	}
@@ -740,6 +820,9 @@ func (m *booksModule) closeStore() error {
 	database.SetGlobalStore(nil)
 	database.SetBookChangeObserver(nil)
 	m.releaseAppConfig()
+	if restore := m.classIRestore.Swap(nil); restore != nil {
+		(*restore)()
+	}
 	if err := store.Close(); err != nil {
 		return fmt.Errorf("books: close the store: %w", err)
 	}

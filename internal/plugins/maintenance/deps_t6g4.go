@@ -8,9 +8,10 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
@@ -259,12 +260,15 @@ func (s *booksT6G4Store) DedupTriagePreview(ctx context.Context) (*TriageReport,
 	return s.host.DedupTriageExactPending(ctx, false)
 }
 
-func (s *booksT6G4Store) ListAIJobs(typeFilter, statusFilter string, limit, offset int) ([]database.AIJob, error) {
-	j, err := srcCap[database.AIJobsStore](s.src, "ai_jobs")
-	if err != nil {
-		return nil, err
+// AuthorDedupInFlight reads the AI router's open author dedup job through the
+// host's AI layer; with AI off there is none ("" and no error: the op refuses
+// on HasAIParsing first).
+func (s *booksT6G4Store) AuthorDedupInFlight(ctx context.Context) (string, error) {
+	sub := s.host.AIBatchSubmitter()
+	if sub == nil {
+		return "", nil
 	}
-	return j.ListAIJobs(typeFilter, statusFilter, limit, offset)
+	return sub.AuthorDedupInFlight(ctx)
 }
 
 func (s *booksT6G4Store) VerifyIdentIndex(ctx context.Context) (database.IdentIndexReport, error) {
@@ -501,17 +505,14 @@ func (w *booksT6G4Writer) DedupTriageApply(ctx context.Context) (rep *TriageRepo
 	return rep, err
 }
 
-func (w *booksT6G4Writer) SubmitAuthorDedupJob(ctx context.Context, sourceID string, inputs []ai.AuthorDiscoveryInput) (id string, err error) {
+func (w *booksT6G4Writer) SubmitAuthorDedupJob(ctx context.Context, sourceID string, inputs []aitypes.AuthorDiscoveryInput) (id string, err error) {
 	err = w.gate.do(ctx, "SubmitAuthorDedupJob", kindRef(ops.ResReviewItems), func(ctx context.Context) error {
 		sub := w.host.AIBatchSubmitter()
 		if sub == nil {
 			return fmt.Errorf("AI parsing is not enabled")
 		}
-		jobs, e := srcCap[database.AIJobsStore](w.src, "ai_jobs")
-		if e != nil {
-			return e
-		}
-		id, e = sub.SubmitAuthorDedupJob(ctx, jobs, sourceID, inputs)
+		var e error
+		id, e = sub.SubmitAuthorDedup(ctx, sourceID, inputs)
 		return e
 	})
 	return id, err

@@ -8,7 +8,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/stretchr/testify/require"
 )
@@ -156,7 +156,7 @@ func TestAssignKeepIDs_OnlyFillsMergeRowsThatHaveNone(t *testing.T) {
 
 func TestGroupsSuggestionsCarryTheCanonicalAsKeep(t *testing.T) {
 	groupIDs := [][]int{{10, 11, 12}, {20, 21}}
-	got := groupsSuggestionsToScanSuggestions([]ai.AuthorDedupSuggestion{
+	got := groupsSuggestionsToScanSuggestions([]aitypes.AuthorDedupSuggestion{
 		{GroupIndex: 1, Action: "merge", CanonicalName: "Second"},
 		{GroupIndex: 0, Action: "alias", CanonicalName: "First"},
 	}, groupIDs)
@@ -188,7 +188,7 @@ func TestCrossValidateCarriesKeepIDIntoEveryRowShape(t *testing.T) {
 func TestEnsureKeepIDs_BackfillsOldResultsOncePreservingAppliedAndExistingKeeps(t *testing.T) {
 	scanStore := newScanStore(t)
 	main := newNamedMainStore("Alpha One", "Alpha Won", "Brand New")
-	pm := NewPipelineManager(scanStore, main, nil)
+	pm := newTestPM(scanStore, main, nil)
 
 	scan, err := scanStore.CreateScan("realtime", nil, 3)
 	require.NoError(t, err)
@@ -226,7 +226,7 @@ func TestEnsureKeepIDs_BackfillsOldResultsOncePreservingAppliedAndExistingKeeps(
 func TestRecordFullScanResults_GivesMergeRowsTheirKeepWhenAnAuthorStoreIsPassed(t *testing.T) {
 	store := newScanStore(t)
 	authors := &keepFake{names: map[int]string{1: "Dana Fixture", 2: "Fixture, Dana"}, counts: map[int]int{1: 1, 2: 3}}
-	sugg := []ai.AuthorDiscoverySuggestion{{AuthorIDs: []int{2, 1}, Action: "merge", CanonicalName: "Dana Fixture", Confidence: "high"}}
+	sugg := []aitypes.AuthorDiscoverySuggestion{{AuthorIDs: []int{2, 1}, Action: "merge", CanonicalName: "Dana Fixture", Confidence: "high"}}
 
 	id, err := RecordFullScanResults(store, "night-keep", sugg, authors)
 	require.NoError(t, err)
@@ -244,7 +244,7 @@ func TestRecordFullScanResults_GivesMergeRowsTheirKeepWhenAnAuthorStoreIsPassed(
 
 func TestCreateScanRefusesWhileAnotherScanRuns(t *testing.T) {
 	store := newScanStore(t)
-	pm := NewPipelineManager(store, newFakeMainStore(2), nil)
+	pm := newTestPM(store, newFakeMainStore(2), nil)
 	first, err := pm.CreateScan("realtime")
 	require.NoError(t, err)
 
@@ -273,9 +273,9 @@ func TestChooseKeepID_ATombstonedAuthorIsGoneNotItsSuccessor(t *testing.T) {
 	require.Zero(t, keepOf(t, s, store), "the only candidate was merged away")
 }
 
-func rolesOf(t *testing.T, raw json.RawMessage) ai.SuggestionRoles {
+func rolesOf(t *testing.T, raw json.RawMessage) aitypes.SuggestionRoles {
 	t.Helper()
-	var r ai.SuggestionRoles
+	var r aitypes.SuggestionRoles
 	require.NoError(t, json.Unmarshal(raw, &r))
 	return r
 }
@@ -283,13 +283,13 @@ func rolesOf(t *testing.T, raw json.RawMessage) ai.SuggestionRoles {
 // The batch prompts ask only for is_narrator / is_publisher: both converters keep
 // those lists as roles, whatever the model did with the structured roles.
 func TestConvertersFoldTheDeprecatedFlagListsIntoRoles(t *testing.T) {
-	full := fullSuggestionsToScanSuggestions([]ai.AuthorDiscoverySuggestion{
+	full := fullSuggestionsToScanSuggestions([]aitypes.AuthorDiscoverySuggestion{
 		{AuthorIDs: []int{1, 2, 3}, Action: "merge", IsNarrator: []int{2}, IsPublisher: []int{3}},
 		{AuthorIDs: []int{4, 5}, Action: "merge"},
 		{AuthorIDs: []int{6, 7}, Action: "merge", IsNarrator: []int{7},
-			Roles: &ai.SuggestionRoles{Narrator: &ai.SuggestionRole{Name: "N", IDs: []int{6}}}},
+			Roles: &aitypes.SuggestionRoles{Narrator: &aitypes.SuggestionRole{Name: "N", IDs: []int{6}}}},
 		{AuthorIDs: []int{8, 9}, Action: "merge", IsNarrator: []int{9},
-			Roles: &ai.SuggestionRoles{Narrator: &ai.SuggestionRole{Name: "Named only"}}},
+			Roles: &aitypes.SuggestionRoles{Narrator: &aitypes.SuggestionRole{Name: "Named only"}}},
 	})
 	r := rolesOf(t, full[0].Roles)
 	require.Equal(t, []int{2}, r.Narrator.IDs)
@@ -300,7 +300,7 @@ func TestConvertersFoldTheDeprecatedFlagListsIntoRoles(t *testing.T) {
 	require.Equal(t, []int{9}, named.Narrator.IDs)
 	require.Equal(t, "Named only", named.Narrator.Name, "the model's name is kept")
 
-	groups := groupsSuggestionsToScanSuggestions([]ai.AuthorDedupSuggestion{
+	groups := groupsSuggestionsToScanSuggestions([]aitypes.AuthorDedupSuggestion{
 		{GroupIndex: 0, Action: "merge", IsNarrator: []int{1}},
 	}, [][]int{{10, 11}})
 	require.Equal(t, []int{1}, rolesOf(t, groups[0].Roles).Narrator.IDs, "positions, which the apply refuses")
@@ -308,7 +308,7 @@ func TestConvertersFoldTheDeprecatedFlagListsIntoRoles(t *testing.T) {
 
 func TestRecordFullScanResultsKeepsAnIsNarratorFlagOnTheResult(t *testing.T) {
 	store := newScanStore(t)
-	id, err := RecordFullScanResults(store, "night-flag", []ai.AuthorDiscoverySuggestion{
+	id, err := RecordFullScanResults(store, "night-flag", []aitypes.AuthorDiscoverySuggestion{
 		{AuthorIDs: []int{1, 2}, Action: "merge", CanonicalName: "A", Confidence: "high", IsNarrator: []int{2}},
 	}, nil)
 	require.NoError(t, err)
@@ -325,11 +325,11 @@ func TestLoadRawRoleFlagsReadsWhatTheStoredPhaseOutputFlags(t *testing.T) {
 		_, err := store.CreatePhase(scan.ID, ph, "m")
 		require.NoError(t, err)
 	}
-	full, _ := json.Marshal([]ai.AuthorDiscoverySuggestion{
+	full, _ := json.Marshal([]aitypes.AuthorDiscoverySuggestion{
 		{AuthorIDs: []int{1, 2}, IsNarrator: []int{2}}, {AuthorIDs: []int{3, 4}, IsPublisher: []int{4}},
-		{AuthorIDs: []int{5, 6}, Roles: &ai.SuggestionRoles{Narrator: &ai.SuggestionRole{IDs: []int{6}}}},
+		{AuthorIDs: []int{5, 6}, Roles: &aitypes.SuggestionRoles{Narrator: &aitypes.SuggestionRole{IDs: []int{6}}}},
 	})
-	groups, _ := json.Marshal([]ai.AuthorDedupSuggestion{{GroupIndex: 0}, {GroupIndex: 3, IsNarrator: []int{1}}})
+	groups, _ := json.Marshal([]aitypes.AuthorDedupSuggestion{{GroupIndex: 0}, {GroupIndex: 3, IsNarrator: []int{1}}})
 	require.NoError(t, store.SavePhaseData(scan.ID, "full_scan", nil, full, json.RawMessage("[]")))
 	require.NoError(t, store.SavePhaseData(scan.ID, "groups_scan", nil, groups, json.RawMessage("[]")))
 

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -24,13 +24,13 @@ const externalSourcePrefix = "ai-dedup-batch:"
 // and applied from, instead of the op's result blob nobody reads.
 //
 // Idempotent per sourceID: a replay finds the scan it already recorded and
-// finishes it if an earlier attempt stopped part way, so aijobs re-running
+// finishes it if an earlier attempt stopped part way, so the batch apply task re-running
 // the callback never produces a second scan or a second set of results.
 //
 // keepStore, when not nil, lets each merge row be given its keep author as it is
 // recorded (see AssignKeepIDs). Nil leaves them to the read path, which fills
 // them in with the same function (PipelineManager.EnsureKeepIDs).
-func RecordFullScanResults(store *database.AIScanStore, sourceID string, suggestions []ai.AuthorDiscoverySuggestion, keepStore KeepStore) (int, error) {
+func RecordFullScanResults(store *database.AIScanStore, sourceID string, suggestions []aitypes.AuthorDiscoverySuggestion, keepStore KeepStore) (int, error) {
 	scan, scans, recorded, err := recordFullScan(store, sourceID, suggestions, keepStore)
 	if err != nil {
 		return 0, err
@@ -58,7 +58,7 @@ type scanRecorder interface {
 // recordFullScan is RecordFullScanResults up to, not including, superseding the
 // earlier scans. recorded is false when the scan was already final and nothing was
 // written; scans is the listing it read before writing.
-func recordFullScan(store scanRecorder, sourceID string, suggestions []ai.AuthorDiscoverySuggestion, keepStore KeepStore) (scan *database.Scan, scans []database.Scan, recorded bool, err error) {
+func recordFullScan(store scanRecorder, sourceID string, suggestions []aitypes.AuthorDiscoverySuggestion, keepStore KeepStore) (scan *database.Scan, scans []database.Scan, recorded bool, err error) {
 	key := externalSourcePrefix + sourceID
 	scans, err = store.ListScans()
 	if err != nil {

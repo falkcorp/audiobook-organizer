@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 )
@@ -95,8 +95,8 @@ func extractAuthorData(store benchAuthorReader) (*AuthorData, error) {
 }
 
 // buildGroupsInput converts heuristic groups to AI input format.
-func buildGroupsInput(groups []dedup.AuthorDedupGroup, data *AuthorData) []ai.AuthorDedupInput {
-	inputs := make([]ai.AuthorDedupInput, 0, len(groups))
+func buildGroupsInput(groups []dedup.AuthorDedupGroup, data *AuthorData) []aitypes.AuthorDedupInput {
+	inputs := make([]aitypes.AuthorDedupInput, 0, len(groups))
 	for i, g := range groups {
 		variants := make([]string, 0, len(g.Variants))
 		for _, v := range g.Variants {
@@ -104,7 +104,7 @@ func buildGroupsInput(groups []dedup.AuthorDedupGroup, data *AuthorData) []ai.Au
 		}
 		bc := data.BookCounts[g.Canonical.ID]
 		samples := data.SampleBooks[g.Canonical.ID]
-		inputs = append(inputs, ai.AuthorDedupInput{
+		inputs = append(inputs, aitypes.AuthorDedupInput{
 			Index:         i,
 			CanonicalName: g.Canonical.Name,
 			VariantNames:  variants,
@@ -116,10 +116,10 @@ func buildGroupsInput(groups []dedup.AuthorDedupGroup, data *AuthorData) []ai.Au
 }
 
 // buildFullInput converts all authors to AI discovery input format.
-func buildFullInput(data *AuthorData) []ai.AuthorDiscoveryInput {
-	inputs := make([]ai.AuthorDiscoveryInput, 0, len(data.Authors))
+func buildFullInput(data *AuthorData) []aitypes.AuthorDiscoveryInput {
+	inputs := make([]aitypes.AuthorDiscoveryInput, 0, len(data.Authors))
 	for _, a := range data.Authors {
-		inputs = append(inputs, ai.AuthorDiscoveryInput{
+		inputs = append(inputs, aitypes.AuthorDiscoveryInput{
 			ID:           a.ID,
 			Name:         a.Name,
 			BookCount:    data.BookCounts[a.ID],
@@ -175,4 +175,14 @@ func writeJSON(path string, v any) error {
 		return fmt.Errorf("marshal JSON: %w", err)
 	}
 	return os.WriteFile(path, data, 0664)
+}
+
+// benchBatchRequest is one line of an OpenAI Batch API JSONL file. The bench
+// speaks the wire format directly (it measures the raw backend); HEAD shared
+// internal/ai's type, deleted at the F7-09 flip.
+type benchBatchRequest struct {
+	CustomID string         `json:"custom_id"`
+	Method   string         `json:"method"`
+	URL      string         `json:"url"`
+	Body     map[string]any `json:"body"`
 }

@@ -16,9 +16,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -31,13 +32,9 @@ import (
 // it with docs all sharing Author "kyle" so a single DSL clause
 // (author:kyle) selects every seeded book, letting the per-user
 // clause do all the narrowing in each test below.
-func buildSearchTestIndex(t *testing.T, bookIDs ...string) *search.BleveIndex {
+func buildSearchTestIndex(t *testing.T, bookIDs ...string) *searchindextest.Index {
 	t.Helper()
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	if err != nil {
-		t.Fatalf("open bleve: %v", err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
+	idx := searchindextest.NewIndex(t)
 
 	docs := make([]search.BookDocument, 0, len(bookIDs))
 	for _, id := range bookIDs {
@@ -278,19 +275,16 @@ func TestSearchWithBleveKillSwitchDrops(t *testing.T) {
 	assert.Contains(t, buf.String(), "disabled_by_config")
 }
 
-// completedIndex marks a test-built index as fully covering its library. A
-// freshly created index reports Rebuilding until the reconciler confirms
-// coverage, and the service answers searches from the substring path while
-// it does; a fixture that indexed every book itself is complete by
-// construction.
-func completedIndex(t testing.TB, idx *search.BleveIndex) *search.BleveIndex {
+// completedIndex is the Searcher over a test-built index that covers its
+// library: searchindextest's index is rebuilt (Ready) when it opens and every
+// fixture write reaches it before returning, so it is complete by
+// construction. A Rebuilding index would send searches to the substring path.
+func completedIndex(t testing.TB, idx *searchindextest.Index) *searchindex.Searcher {
 	t.Helper()
-	if idx != nil {
-		if err := idx.MarkRebuilt(); err != nil {
-			t.Fatalf("MarkRebuilt: %v", err)
-		}
+	if idx == nil {
+		return nil
 	}
-	return idx
+	return idx.Searcher
 }
 
 // S-D: every caller of the search, not only the HTTP list, gets the refusal. A

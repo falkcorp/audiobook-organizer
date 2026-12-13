@@ -24,18 +24,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/providerhttp"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
-
-// TestMain lifts the process-wide Audible token bucket (2 req/s built in)
-// for the fixture server, which is local; the pacing under test is the
-// harvest's own sub-limiter, not the provider bucket.
-func TestMain(m *testing.M) {
-	providerhttp.SetLimits(metadata.SourceIDAudible, providerhttp.Limits{RPS: 10000, Burst: 1000, MaxRetries: 0, Timeout: 10 * time.Second})
-	providerhttp.ResetProvider(metadata.SourceIDAudible)
-	os.Exit(m.Run())
-}
 
 // fixtureServer serves the recorded Tchaikovsky listing, sliced by the
 // request's 0-indexed page and num_results, and records every request.
@@ -150,7 +140,7 @@ func openCatalog(t *testing.T) (*database.CatalogStore, *pebble.DB) {
 var tchaikovsky = ScopeAuthor{Key: HarvestKey("Adrian Tchaikovsky"), Name: "Adrian Tchaikovsky", OwnedASINs: []string{"B071Y9TTHC"}}
 
 func newTestHarvester(f *fixtureServer, st *database.CatalogStore, pageSize int) *Harvester {
-	return NewHarvester(metadata.NewAudibleClientWithBaseURL(f.srv.URL), st, Settings{
+	return NewHarvester(metadata.NewAudibleClientFrom(f.srv.Client(), f.srv.URL), st, Settings{
 		Language: "english", PageSize: pageSize, Concurrency: 4, OpID: "op-test",
 	})
 }

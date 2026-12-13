@@ -6,6 +6,7 @@ package aiscan
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -14,8 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,7 +26,7 @@ import (
 // mid-flight (its goroutines stay blocked forever, exactly as if the process
 // had died) and running the same scan with a SECOND manager over the same
 // on-disk scan store. Nothing in memory crosses the "restart"; only the store
-// and the fake OpenAI account (which, like the real one, outlives us) do.
+// and the fake the provider account (which, like the real one, outlives us) do.
 
 // --- fakes -------------------------------------------------------------------
 
@@ -82,7 +85,8 @@ func (s *fakeMainStore) GetBooksByAuthorIDWithRoleCore(int) ([]database.BookCore
 	return nil, nil
 }
 
-// fakeAccount is the OpenAI side: batches it holds survive a local restart.
+// fakeAccount is the provider side (the router's job table and the remote
+// batches): jobs it holds survive a local restart.
 type fakeAccount struct {
 	mu      sync.Mutex
 	nextID  int
@@ -91,10 +95,12 @@ type fakeAccount struct {
 
 type fakeBatch struct {
 	id, phase, status string
-	owner             map[string]string
-	noOutput          bool // an expired/cancelled/failed batch with no output file
-	inputs            []ai.AuthorDiscoveryInput
-	groups            []ai.AuthorDedupInput
+	owner             aicall.ScanBatchOwner
+	noOutput          bool // an expired/cancelled/failed batch with no output
+	applied           bool // core's apply task finished for this job
+	applying          bool // an apply is running (core runs one at a time)
+	inputs            []aitypes.AuthorDiscoveryInput
+	groups            []aitypes.AuthorDedupInput
 }
 
 func newFakeAccount() *fakeAccount { return &fakeAccount{batches: map[string]*fakeBatch{}} }
@@ -113,20 +119,25 @@ func (a *fakeAccount) count() int {
 	return len(a.batches)
 }
 
-// fakeLLM is one process's client. Counters are per process.
+// fakeLLM is one process's AI layer. Counters are per process. Its
+// BatchStatus plays core's batch apply: a finished job with output is applied
+// to sink (the process's PipelineManager, set by newTestPM) before it reads
+// "completed"; a failed apply leaves it "in_progress" (core's applying state)
+// for the next poll to retry.
 type fakeLLM struct {
 	acct *fakeAccount
+	sink aicall.ScanBatchSink
 
 	mu            sync.Mutex
 	discoverCalls [][]int // author ids sent per realtime call
 	createCalls   int
-	downloads     int
+	applies       int
 
 	// blockDiscoverAt, when >= 0, makes that realtime call (0-based) hang
 	// forever — the process "dies" inside it.
 	blockDiscoverAt int
-	// blockAfterCreate makes CreateBatch* register the batch with OpenAI and
-	// then hang — the process "dies" before recording the batch id.
+	// blockAfterCreate makes SubmitScan* store the job and then hang — the
+	// process "dies" before recording the job id.
 	blockAfterCreate bool
 	entered          chan struct{}
 	// uncertainFirst makes author 1's first-pass answer "medium", and the
@@ -137,24 +148,24 @@ type fakeLLM struct {
 	// blockDiscoverUntilCtx makes that realtime call (0-based) wait for its
 	// context and return ctx.Err(), as the real client does on cancel.
 	blockDiscoverUntilCtx int
-	// createErr makes CreateBatch* return an error; createErrAfterAccept
-	// first registers the batch with OpenAI (an ambiguous failure: the
-	// request reached OpenAI but the response was lost).
+	// createErr makes SubmitScan* return an error; createErrAfterAccept
+	// first stores the job (an ambiguous failure: the request reached the
+	// provider but the response was lost).
 	createErr, createErrAfterAccept bool
-	// downloadFails makes that many downloads fail before one succeeds.
-	downloadFails int
-	cancels       int
+	// applyFails makes that many applies fail before one succeeds.
+	applyFails int
+	cancels    int
 	// enrichGate, when set, holds the enrichment re-ask (a call carrying only
 	// author 1) until it is closed or the call's context ends.
 	enrichGate chan struct{}
-	// createGate, when set, holds CreateBatch* after OpenAI accepted the
-	// batch, until the channel is closed.
+	// createGate, when set, holds SubmitScan* after the job was stored,
+	// until the channel is closed.
 	createGate chan struct{}
-	// checkGate, when set, holds every CheckBatchStatus (a slow listing/API)
-	// until it is closed. It deliberately ignores the call's context: the
-	// test using it proves the caller does not wait for the poll, so the
-	// poll must not end early on cancel. checkEntered is signaled
-	// (non-blocking, buffered 1) once a call is held at the gate.
+	// checkGate, when set, holds every BatchStatus (a slow job read) until it
+	// is closed. It deliberately ignores the call's context: the test using
+	// it proves the caller does not wait for the poll, so the poll must not
+	// end early on cancel. checkEntered is signaled (non-blocking, buffered
+	// 1) once a call is held at the gate.
 	checkGate    chan struct{}
 	checkEntered chan struct{}
 	canceledIDs  []string
@@ -164,12 +175,31 @@ func newFakeLLM(acct *fakeAccount) *fakeLLM {
 	return &fakeLLM{acct: acct, blockDiscoverAt: -1, blockDiscoverUntilCtx: -1, entered: make(chan struct{}, 1)}
 }
 
+// newTestPM builds a manager and makes it the sink its fake layer applies
+// finished jobs to, as books' apply tasks do for the production manager.
+func newTestPM(store *database.AIScanStore, main Store, llm LLM) *PipelineManager {
+	pm := NewPipelineManager(store, main, llm)
+	switch f := llm.(type) {
+	case *fakeLLM:
+		f.setSink(pm)
+	case finderLLM:
+		f.setSink(pm)
+	}
+	return pm
+}
+
+func (f *fakeLLM) setSink(s aicall.ScanBatchSink) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sink = s
+}
+
 // suggestionsFor is the deterministic "model output": one high-confidence
 // suggestion per author, so enrichment never needs a second LLM call.
-func suggestionsFor(inputs []ai.AuthorDiscoveryInput) []ai.AuthorDiscoverySuggestion {
-	out := make([]ai.AuthorDiscoverySuggestion, 0, len(inputs))
+func suggestionsFor(inputs []aitypes.AuthorDiscoveryInput) []aitypes.AuthorDiscoverySuggestion {
+	out := make([]aitypes.AuthorDiscoverySuggestion, 0, len(inputs))
 	for _, in := range inputs {
-		out = append(out, ai.AuthorDiscoverySuggestion{
+		out = append(out, aitypes.AuthorDiscoverySuggestion{
 			AuthorIDs: []int{in.ID}, Action: "rename", CanonicalName: in.Name,
 			Reason: "fake", Confidence: "high",
 		})
@@ -177,11 +207,11 @@ func suggestionsFor(inputs []ai.AuthorDiscoveryInput) []ai.AuthorDiscoverySugges
 	return out
 }
 
-func (f *fakeLLM) ReviewAuthorDuplicates(context.Context, []ai.AuthorDedupInput) ([]ai.AuthorDedupSuggestion, error) {
+func (f *fakeLLM) ReviewAuthorDuplicates(context.Context, []aitypes.AuthorDedupInput) ([]aitypes.AuthorDedupSuggestion, error) {
 	return nil, fmt.Errorf("unexpected groups review: the fixture has no duplicate groups")
 }
 
-func (f *fakeLLM) DiscoverAuthorDuplicates(ctx context.Context, inputs []ai.AuthorDiscoveryInput) ([]ai.AuthorDiscoverySuggestion, error) {
+func (f *fakeLLM) DiscoverAuthorDuplicates(ctx context.Context, inputs []aitypes.AuthorDiscoveryInput) ([]aitypes.AuthorDiscoverySuggestion, error) {
 	f.mu.Lock()
 	call := len(f.discoverCalls)
 	ids := make([]int, 0, len(inputs))
@@ -219,7 +249,7 @@ func (f *fakeLLM) DiscoverAuthorDuplicates(ctx context.Context, inputs []ai.Auth
 	return out, nil
 }
 
-func (f *fakeLLM) createBatch(phase string, owner map[string]string, inputs []ai.AuthorDiscoveryInput) (string, error) {
+func (f *fakeLLM) createBatch(phase string, owner aicall.ScanBatchOwner, inputs []aitypes.AuthorDiscoveryInput, groups []aitypes.AuthorDedupInput) (string, error) {
 	f.mu.Lock()
 	f.createCalls++
 	createErr, afterAccept := f.createErr, f.createErrAfterAccept
@@ -231,40 +261,60 @@ func (f *fakeLLM) createBatch(phase string, owner map[string]string, inputs []ai
 	f.acct.mu.Lock()
 	f.acct.nextID++
 	id := fmt.Sprintf("batch_%d", f.acct.nextID)
-	f.acct.batches[id] = &fakeBatch{id: id, phase: phase, owner: owner, status: "in_progress", inputs: inputs}
+	f.acct.batches[id] = &fakeBatch{id: id, phase: phase, owner: owner, status: "in_progress", inputs: inputs, groups: groups}
 	f.acct.mu.Unlock()
 	if f.blockAfterCreate {
 		f.entered <- struct{}{}
-		select {} // OpenAI holds the batch; we die before recording its id
+		select {} // the job exists; we die before recording its id
 	}
 	if f.createGate != nil {
 		f.entered <- struct{}{}
 		<-f.createGate
 	}
 	if createErr {
-		return "", fmt.Errorf("create batch: read tcp: connection reset by peer")
+		// The router's shape for a lost response: the job id comes back
+		// with ErrSubmitUnconfirmed.
+		return id, fmt.Errorf("%w: read tcp: connection reset by peer", coreai.ErrSubmitUnconfirmed)
 	}
 	return id, nil
 }
 
-func (f *fakeLLM) CreateBatchAuthorReview(_ context.Context, groups []ai.AuthorDedupInput, owner map[string]string) (string, error) {
-	id, err := f.createBatch("groups_scan", owner, nil)
-	if id == "" {
-		return "", err
+func (f *fakeLLM) SubmitScanGroupsReview(_ context.Context, owner aicall.ScanBatchOwner, groups []aitypes.AuthorDedupInput) (string, error) {
+	return f.createBatch("groups_scan", owner, nil, groups)
+}
+
+func (f *fakeLLM) SubmitScanDiscovery(_ context.Context, owner aicall.ScanBatchOwner, inputs []aitypes.AuthorDiscoveryInput) (string, error) {
+	return f.createBatch("full_scan", owner, inputs, nil)
+}
+
+// output is the job's "model output", in the shape its apply receives.
+func (f *fakeLLM) output(b *fakeBatch) ([]aitypes.AuthorDedupSuggestion, []aitypes.AuthorDiscoverySuggestion) {
+	if b.phase == "groups_scan" {
+		// "merge" for every group it was asked about, naming the group only
+		// by index — as the real model does.
+		out := make([]aitypes.AuthorDedupSuggestion, 0, len(b.groups))
+		for _, g := range b.groups {
+			out = append(out, aitypes.AuthorDedupSuggestion{
+				GroupIndex: g.Index, Action: "merge", CanonicalName: g.CanonicalName,
+				Reason: "fake", Confidence: "high",
+			})
+		}
+		return out, nil
 	}
-	f.acct.mu.Lock()
-	f.acct.batches[id].groups = groups
-	f.acct.mu.Unlock()
-	return id, err
+	out := suggestionsFor(b.inputs)
+	if f.uncertainFirst {
+		for i := range out {
+			if out[i].AuthorIDs[0] == 1 {
+				out[i].Confidence = "medium"
+			}
+		}
+	}
+	return nil, out
 }
 
-func (f *fakeLLM) CreateBatchAuthorDedup(_ context.Context, inputs []ai.AuthorDiscoveryInput, owner map[string]string) (string, error) {
-	return f.createBatch("full_scan", owner, inputs)
-}
-
-func (f *fakeLLM) CheckBatchStatus(_ context.Context, batchID string) (string, string, error) {
+func (f *fakeLLM) BatchStatus(ctx context.Context, batchID string) (string, error) {
 	f.mu.Lock()
-	gate, entered := f.checkGate, f.checkEntered
+	gate, entered, sink := f.checkGate, f.checkEntered, f.sink
 	f.mu.Unlock()
 	if gate != nil {
 		select {
@@ -274,15 +324,72 @@ func (f *fakeLLM) CheckBatchStatus(_ context.Context, batchID string) (string, s
 		<-gate
 	}
 	f.acct.mu.Lock()
-	defer f.acct.mu.Unlock()
 	b, ok := f.acct.batches[batchID]
 	if !ok {
-		return "", "", fmt.Errorf("no batch %s", batchID)
+		f.acct.mu.Unlock()
+		return "failed", nil // the router reads an unknown job as failed
 	}
-	if b.noOutput {
-		return b.status, "", nil
+	status, noOutput, applied, applying := b.status, b.noOutput, b.applied, b.applying
+	if !applying && !applied && !noOutput && status != "in_progress" {
+		b.applying = true
 	}
-	return b.status, "file_" + batchID, nil
+	f.acct.mu.Unlock()
+	switch {
+	case status == "in_progress", applying:
+		return "in_progress", nil
+	case status == "cancelled" && noOutput:
+		return "cancelled", nil
+	case noOutput:
+		return "failed", nil
+	case applied:
+		return "completed", nil
+	}
+	// A finished job with output (partial output of an expired one
+	// included): core runs its apply before the job reads completed.
+	err := f.apply(ctx, sink, b)
+	f.acct.mu.Lock()
+	b.applying = false
+	f.acct.mu.Unlock()
+	if err != nil {
+		return "in_progress", nil
+	}
+	return "completed", nil
+}
+
+func (f *fakeLLM) apply(ctx context.Context, sink aicall.ScanBatchSink, b *fakeBatch) error {
+	f.mu.Lock()
+	f.applies++
+	if f.applyFails > 0 {
+		f.applyFails--
+		f.mu.Unlock()
+		return fmt.Errorf("apply: injected failure")
+	}
+	f.mu.Unlock()
+	if sink == nil {
+		return fmt.Errorf("no sink")
+	}
+	groups, full := f.output(b)
+	var err error
+	if b.phase == "groups_scan" {
+		err = sink.ApplyGroupsBatch(ctx, b.owner, b.id, groups)
+	} else {
+		err = sink.ApplyFullBatch(ctx, b.owner, b.id, full)
+	}
+	if errors.Is(err, errPhaseBusy) {
+		// The phase was claimed by work in this process (the run may hold it
+		// for a moment after it records "submitted"): the apply never
+		// reached the phase, and core retries the job. It is not an apply.
+		f.mu.Lock()
+		f.applies--
+		f.mu.Unlock()
+	}
+	if err != nil {
+		return err
+	}
+	f.acct.mu.Lock()
+	b.applied = true
+	f.acct.mu.Unlock()
+	return nil
 }
 
 func (f *fakeLLM) CancelBatch(_ context.Context, id string) error {
@@ -299,84 +406,44 @@ func (f *fakeLLM) canceled() []string {
 	return append([]string(nil), f.canceledIDs...)
 }
 
-// failDownload consumes one configured download failure.
-func (f *fakeLLM) failDownload() error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.downloads++
-	if f.downloadFails > 0 {
-		f.downloadFails--
-		return fmt.Errorf("download: 502 bad gateway")
-	}
-	return nil
-}
-
-// DownloadBatchGroupsResults answers "merge" for every group it was asked
-// about, naming the group only by index — as the real model does.
-func (f *fakeLLM) DownloadBatchGroupsResults(_ context.Context, outputFileID string) ([]ai.AuthorDedupSuggestion, error) {
-	if err := f.failDownload(); err != nil {
-		return nil, err
-	}
+// FindScanBatch looks a job up by owner among the open ones, as the router's
+// OpenBatchJobs does: the job row exists from before the remote call.
+func (f *fakeLLM) FindScanBatch(_ context.Context, owner aicall.ScanBatchOwner) (string, bool, error) {
 	f.acct.mu.Lock()
 	defer f.acct.mu.Unlock()
-	b := f.acct.batches[outputFileID[len("file_"):]]
-	out := make([]ai.AuthorDedupSuggestion, 0, len(b.groups))
-	for _, g := range b.groups {
-		out = append(out, ai.AuthorDedupSuggestion{
-			GroupIndex: g.Index, Action: "merge", CanonicalName: g.CanonicalName,
-			Reason: "fake", Confidence: "high",
-		})
-	}
-	return out, nil
-}
-
-func (f *fakeLLM) DownloadBatchResults(ctx context.Context, outputFileID string) ([]ai.AuthorDiscoverySuggestion, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := f.failDownload(); err != nil {
-		return nil, err
-	}
-	f.acct.mu.Lock()
-	defer f.acct.mu.Unlock()
-	b := f.acct.batches[outputFileID[len("file_"):]]
-	out := suggestionsFor(b.inputs)
-	if f.uncertainFirst {
-		for i := range out {
-			if out[i].AuthorIDs[0] == 1 {
-				out[i].Confidence = "medium"
-			}
+	for id, b := range f.acct.batches {
+		// Open = not settled: running, or finished with output and not yet
+		// applied (core's applying state).
+		if b.owner == owner && !b.applied && !b.noOutput {
+			return id, true, nil
 		}
 	}
-	return out, nil
+	return "", false, nil
 }
 
-func (f *fakeLLM) counts() (discover, create, downloads int) {
+func (f *fakeLLM) counts() (discover, create, applies int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return len(f.discoverCalls), f.createCalls, f.downloads
+	return len(f.discoverCalls), f.createCalls, f.applies
 }
 
-// finderLLM adds the batch-metadata lookup, matching every owner key the
-// pipeline wrote at CreateBatch time (scan id, phase and nonce). A plain
-// *fakeLLM deliberately lacks it. err, when set, is returned instead (a failed
-// or truncated listing).
+// finderLLM wraps the owner lookup with failure modes. err, when set, is
+// returned instead (a failed job read).
 type finderLLM struct {
 	*fakeLLM
 	// err is read by the pipeline goroutine and written by the test, so it
 	// is atomic (a plain *error raced under -race in CI, 2026-09-19).
 	err *atomic.Pointer[error]
-	// hide, while true, makes every batch invisible (a listing that has not
-	// caught up with a batch OpenAI just accepted).
+	// hide, while true, makes every job invisible.
 	hide *atomic.Bool
-	// staleFirst, when set, makes the FIRST lookup see an empty listing and
-	// then wait until the channel is closed before returning it: a resolver
-	// holding a stale view while another one acts.
+	// staleFirst, when set, makes the FIRST lookup see nothing and then wait
+	// until the channel is closed before returning it: a resolver holding a
+	// stale view while another one acts.
 	staleFirst chan struct{}
 	lookups    *atomic.Int32
 }
 
-func (f finderLLM) FindBatchByMetadata(_ context.Context, match map[string]string, _ time.Time) (string, bool, error) {
+func (f finderLLM) FindScanBatch(ctx context.Context, owner aicall.ScanBatchOwner) (string, bool, error) {
 	if f.err != nil {
 		if e := f.err.Load(); e != nil && *e != nil {
 			return "", false, *e
@@ -394,20 +461,7 @@ func (f finderLLM) FindBatchByMetadata(_ context.Context, match map[string]strin
 	if f.hide != nil && f.hide.Load() {
 		return "", false, nil
 	}
-	f.acct.mu.Lock()
-	defer f.acct.mu.Unlock()
-	for id, b := range f.acct.batches {
-		ok := len(match) > 0
-		for k, v := range match {
-			if b.owner[k] != v {
-				ok = false
-			}
-		}
-		if ok {
-			return id, true, nil
-		}
-	}
-	return "", false, nil
+	return f.fakeLLM.FindScanBatch(ctx, owner)
 }
 
 // --- helpers -----------------------------------------------------------------
@@ -516,7 +570,7 @@ func TestRealtimeScanResumesFromLastFinishedChunk(t *testing.T) {
 	// Reference: a clean, uninterrupted run.
 	cleanStore := newScanStore(t)
 	cleanLLM := newFakeLLM(newFakeAccount())
-	cleanPM := NewPipelineManager(cleanStore, main, cleanLLM)
+	cleanPM := newTestPM(cleanStore, main, cleanLLM)
 	cleanScan, err := cleanPM.CreateScan("realtime")
 	require.NoError(t, err)
 	require.NoError(t, awaitRun(t, runAsync(cleanPM, cleanScan.ID)))
@@ -527,7 +581,7 @@ func TestRealtimeScanResumesFromLastFinishedChunk(t *testing.T) {
 	store := newScanStore(t)
 	llm1 := newFakeLLM(newFakeAccount())
 	llm1.blockDiscoverAt = 2
-	pm1 := NewPipelineManager(store, main, llm1)
+	pm1 := newTestPM(store, main, llm1)
 	scan, err := pm1.CreateScan("realtime")
 	require.NoError(t, err)
 	_ = runAsync(pm1, scan.ID)
@@ -536,7 +590,7 @@ func TestRealtimeScanResumesFromLastFinishedChunk(t *testing.T) {
 
 	// Process 2 resumes.
 	llm2 := newFakeLLM(newFakeAccount())
-	pm2 := NewPipelineManager(store, main, llm2)
+	pm2 := newTestPM(store, main, llm2)
 	require.NoError(t, awaitRun(t, runAsync(pm2, scan.ID)), "an interrupted realtime scan must resume, not fail")
 
 	llm2.mu.Lock()
@@ -558,7 +612,7 @@ func TestBatchScanCollectedOnceAcrossRestart(t *testing.T) {
 	store := newScanStore(t)
 	acct := newFakeAccount()
 
-	pm1 := NewPipelineManager(store, main, newFakeLLM(acct))
+	pm1 := newTestPM(store, main, newFakeLLM(acct))
 	scan, err := pm1.CreateScan("batch")
 	require.NoError(t, err)
 	_ = runAsync(pm1, scan.ID)
@@ -567,7 +621,7 @@ func TestBatchScanCollectedOnceAcrossRestart(t *testing.T) {
 	// pm1 is abandoned here: the "process" is gone.
 
 	llm2 := newFakeLLM(acct)
-	pm2 := NewPipelineManager(store, main, llm2)
+	pm2 := newTestPM(store, main, llm2)
 	run := runAsync(pm2, scan.ID)
 
 	acct.setAllStatus("completed")
@@ -581,16 +635,16 @@ func TestBatchScanCollectedOnceAcrossRestart(t *testing.T) {
 	require.NoError(t, pollUntilDone(t, pm2, run))
 	pm2.PollBatchPhases(context.Background()) // a late re-dispatch after completion
 
-	_, creates, downloads := llm2.counts()
+	_, creates, applies := llm2.counts()
 	require.Equal(t, 0, creates, "the restarted process must not submit a second batch")
-	require.Equal(t, 1, downloads, "a completed batch is downloaded and applied once")
+	require.Equal(t, 1, applies, "a completed batch is applied once")
 	require.Equal(t, 1, acct.count())
 	require.Len(t, resultKeys(t, store, scan.ID), 7, "one result per suggestion, no duplicates")
 }
 
-// TestBatchCrashAfterCreateReattaches: the process dies after OpenAI accepted
+// TestBatchCrashAfterCreateReattaches: the process dies after the provider accepted
 // the batch but before the phase row learned its id. The phase must have been
-// marked "submitting" BEFORE CreateBatch, so the resume looks the batch up and
+// marked "submitting" BEFORE SubmitBatch, so the resume looks the batch up and
 // re-attaches instead of launching (and paying for) a second one.
 func TestBatchCrashAfterCreateReattaches(t *testing.T) {
 	main := newFakeMainStore(7)
@@ -599,7 +653,7 @@ func TestBatchCrashAfterCreateReattaches(t *testing.T) {
 
 	llm1 := newFakeLLM(acct)
 	llm1.blockAfterCreate = true
-	pm1 := NewPipelineManager(store, main, llm1)
+	pm1 := newTestPM(store, main, llm1)
 	scan, err := pm1.CreateScan("batch")
 	require.NoError(t, err)
 	_ = runAsync(pm1, scan.ID)
@@ -608,51 +662,21 @@ func TestBatchCrashAfterCreateReattaches(t *testing.T) {
 	awaitGroupsSettled(t, pm1, store, scan.ID)
 
 	llm2 := newFakeLLM(acct)
-	pm2 := NewPipelineManager(store, main, finderLLM{fakeLLM: llm2})
+	pm2 := newTestPM(store, main, finderLLM{fakeLLM: llm2})
 	run := runAsync(pm2, scan.ID)
 	waitPhase(t, store, scan.ID, "full_scan", "submitted")
 	p, err := store.GetPhase(scan.ID, "full_scan")
 	require.NoError(t, err)
-	require.Equal(t, "batch_1", p.BatchID, "re-attached to the batch OpenAI already holds")
+	require.Equal(t, "batch_1", p.BatchID, "re-attached to the batch the provider already holds")
 
 	acct.setAllStatus("completed")
 	require.NoError(t, pollUntilDone(t, pm2, run))
 
-	_, creates, downloads := llm2.counts()
-	require.Equal(t, 0, creates, "no second CreateBatch")
+	_, creates, applies := llm2.counts()
+	require.Equal(t, 0, creates, "no second SubmitBatch")
 	require.Equal(t, 1, acct.count())
-	require.Equal(t, 1, downloads)
+	require.Equal(t, 1, applies)
 	require.Len(t, resultKeys(t, store, scan.ID), 7)
-}
-
-// TestBatchCrashAfterCreateWithoutFinderFailsVisibly: without a way to look
-// the batch up by metadata, a "submitting" phase is ambiguous — OpenAI may
-// hold a paid batch nobody can find. Re-submitting could pay twice and waiting
-// would hang for the op's 24h timeout, so the phase fails with an error that
-// says so.
-func TestBatchCrashAfterCreateWithoutFinderFailsVisibly(t *testing.T) {
-	main := newFakeMainStore(7)
-	store := newScanStore(t)
-	acct := newFakeAccount()
-
-	llm1 := newFakeLLM(acct)
-	llm1.blockAfterCreate = true
-	pm1 := NewPipelineManager(store, main, llm1)
-	scan, err := pm1.CreateScan("batch")
-	require.NoError(t, err)
-	_ = runAsync(pm1, scan.ID)
-	<-llm1.entered
-	waitPhase(t, store, scan.ID, "full_scan", "submitting")
-	awaitGroupsSettled(t, pm1, store, scan.ID)
-
-	llm2 := newFakeLLM(acct)
-	pm2 := NewPipelineManager(store, main, llm2)
-	err = awaitRun(t, runAsync(pm2, scan.ID))
-	require.ErrorIs(t, err, ErrBatchSubmitUnknown)
-
-	_, creates, _ := llm2.counts()
-	require.Equal(t, 0, creates, "never re-submit a batch that may already exist")
-	require.Equal(t, 1, acct.count())
 }
 
 // --- enrichment, groups mapping, submit-confirmed-absent ----------------------
@@ -667,7 +691,7 @@ func TestCrossValidationUsesEnrichedSuggestions(t *testing.T) {
 		store := newScanStore(t)
 		llm := newFakeLLM(newFakeAccount())
 		llm.uncertainFirst = true
-		pm := NewPipelineManager(store, newFakeMainStore(3), llm)
+		pm := newTestPM(store, newFakeMainStore(3), llm)
 		scan, err := pm.CreateScan("realtime")
 		require.NoError(t, err)
 		require.NoError(t, awaitRun(t, runAsync(pm, scan.ID)))
@@ -690,7 +714,7 @@ func TestGroupsBatchDecodedAgainstSubmittedGrouping(t *testing.T) {
 	store := newScanStore(t)
 	acct := newFakeAccount()
 	llm := newFakeLLM(acct)
-	pm := NewPipelineManager(store, main, llm)
+	pm := newTestPM(store, main, llm)
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	run := runAsync(pm, scan.ID)
@@ -711,25 +735,25 @@ func TestGroupsBatchDecodedAgainstSubmittedGrouping(t *testing.T) {
 	require.NoError(t, json.Unmarshal(p.Suggestions, &got))
 	require.Len(t, got, 1)
 	require.ElementsMatch(t, []int{1, 2}, got[0].AuthorIDs)
-	_, _, downloads := llm.counts()
-	require.Equal(t, 2, downloads, "each of the two batches downloaded once")
+	_, _, applies := llm.counts()
+	require.Equal(t, 2, applies, "each of the two batches applied once")
 }
 
 // TestBatchSubmittingWithNoBatchSubmitsOnce: a phase left "submitting" whose
 // batch the finder confirms does NOT exist (the process died before
-// CreateBatch reached OpenAI) is submitted exactly once on resume.
+// SubmitBatch reached the provider) is submitted exactly once on resume.
 func TestBatchSubmittingWithNoBatchSubmitsOnce(t *testing.T) {
 	main := newFakeMainStore(4)
 	store := newScanStore(t)
 	acct := newFakeAccount()
-	pm0 := NewPipelineManager(store, main, newFakeLLM(acct))
+	pm0 := newTestPM(store, main, newFakeLLM(acct))
 	scan, err := pm0.CreateScan("batch")
 	require.NoError(t, err)
 	require.NoError(t, store.UpdateScanStatus(scan.ID, "scanning"))
 	require.NoError(t, store.UpdatePhaseStatus(scan.ID, "full_scan", "submitting", ""))
 
 	llm := newFakeLLM(acct)
-	pm := NewPipelineManager(store, main, finderLLM{fakeLLM: llm})
+	pm := newTestPM(store, main, finderLLM{fakeLLM: llm})
 	// The pre-seeded "submitting" row is past the resubmit grace.
 	pm.now = func() time.Time { return time.Now().Add(2 * submitGrace) }
 	run := runAsync(pm, scan.ID)
@@ -745,25 +769,24 @@ func TestBatchSubmittingWithNoBatchSubmitsOnce(t *testing.T) {
 
 // TestResumedNeverSubmittedPhaseIsLaunchedNotLookedUp: a batch scan is
 // resumed while both source phases are still "pending" and neither ever
-// reached CreateBatch (no last-submit record). Such a phase owns no batch, so
-// the resume must launch it, not treat it as a crash inside CreateBatch. The
-// old path failed the scan with ErrBatchSubmitUnknown when the client had no
-// BatchFinder, and with one waited out submitGrace (an hour) before submitting.
+// reached SubmitBatch (no last-submit record). Such a phase owns no batch, so
+// the resume must launch it, not treat it as a crash inside SubmitBatch, which
+// would wait out submitGrace (an hour) before submitting.
 // groups_scan here has no duplicate groups: nothing to submit at all.
 func TestResumedNeverSubmittedPhaseIsLaunchedNotLookedUp(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		client func(*fakeLLM) LLM
 	}{
-		{"without finder", func(f *fakeLLM) LLM { return f }},
-		{"with finder", func(f *fakeLLM) LLM { return finderLLM{fakeLLM: f} }},
+		{"plain", func(f *fakeLLM) LLM { return f }},
+		{"finder wrapper", func(f *fakeLLM) LLM { return finderLLM{fakeLLM: f} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			main := newFakeMainStore(7)
 			store := newScanStore(t)
 			acct := newFakeAccount()
 			llm := newFakeLLM(acct)
-			pm := NewPipelineManager(store, main, tc.client(llm))
+			pm := newTestPM(store, main, tc.client(llm))
 			scan, err := pm.CreateScan("batch")
 			require.NoError(t, err)
 			// The previous process marked the scan running and died before
@@ -786,8 +809,8 @@ func TestResumedNeverSubmittedPhaseIsLaunchedNotLookedUp(t *testing.T) {
 // TestLaunchAfterStaleSnapshotDoesNotResubmit: drive read a source phase as
 // "pending" and launched it, but before the launched goroutine took the phase
 // claim an earlier run in this process got there first — it marked the phase
-// "submitting", recorded last_submit_at, and its CreateBatch errored after
-// OpenAI accepted the batch. The launch must see that attempt inside the claim
+// "submitting", recorded last_submit_at, and its SubmitBatch errored after
+// the provider accepted the batch. The launch must see that attempt inside the claim
 // and leave the phase to resolveSubmitting's lookup, not pay for a second
 // batch. The two runFullScanBatch calls are that interleaving, in order.
 func TestLaunchAfterStaleSnapshotDoesNotResubmit(t *testing.T) {
@@ -796,22 +819,22 @@ func TestLaunchAfterStaleSnapshotDoesNotResubmit(t *testing.T) {
 	acct := newFakeAccount()
 	llm := newFakeLLM(acct)
 	llm.createErr, llm.createErrAfterAccept = true, true
-	pm := NewPipelineManager(store, main, llm)
+	pm := newTestPM(store, main, llm)
 	scan, err := pm.CreateScan("batch")
 	require.NoError(t, err)
 	authors, err := main.GetAllAuthors()
 	require.NoError(t, err)
 
-	// The earlier run: an ambiguous CreateBatch failure.
+	// The earlier run: an ambiguous SubmitBatch failure.
 	pm.runFullScanBatch(context.Background(), scan.ID, authors)
-	require.Equal(t, "submitting", phaseStatus(t, pm, scan.ID, "full_scan"))
-	require.Equal(t, 1, acct.count(), "OpenAI accepted the first batch")
+	require.Equal(t, "submitted", phaseStatus(t, pm, scan.ID, "full_scan"), "an unconfirmed submit records the job the router stored")
+	require.Equal(t, 1, acct.count(), "the provider accepted the first batch")
 
 	// The launch drive decided on from its stale "pending" snapshot.
 	pm.runFullScanBatch(context.Background(), scan.ID, authors)
 
 	_, creates, _ := llm.counts()
-	require.Equal(t, 1, creates, "a launch must not resubmit a phase that already attempted CreateBatch")
+	require.Equal(t, 1, creates, "a launch must not resubmit a phase that already attempted SubmitBatch")
 	require.Equal(t, 1, acct.count())
-	require.Equal(t, "submitting", phaseStatus(t, pm, scan.ID, "full_scan"), "left for the metadata lookup")
+	require.Equal(t, "submitted", phaseStatus(t, pm, scan.ID, "full_scan"))
 }

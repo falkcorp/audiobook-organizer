@@ -181,7 +181,7 @@ func prepareFetchChain(ctx context.Context, chain []metadata.MetadataSource, pre
 	live, skipped, err := metafetch.PrepareFetchChain(chain, preferAudible)
 	if len(skipped) > 0 {
 		logger.WarnCtx(ctx, "bulk-metadata-fetch: skipping throttled providers",
-			"skipped", strings.Join(skipped, ","), "detail", metadata.ThrottleSummary(skipped),
+			"skipped", strings.Join(skipped, ","), "detail", metadata.HoldSummary(skipped),
 			"remaining_providers", len(live))
 	}
 	if err != nil {
@@ -306,7 +306,7 @@ func (s *Server) runBulkMetadataFetchAll(
 
 	sourceChain := s.metadataFetchService.BuildSourceChain()
 	if len(sourceChain) == 0 {
-		sourceChain = []metadata.MetadataSource{metadata.NewChainSource(metadata.NewAudibleClient())}
+		sourceChain = []metadata.MetadataSource{metadata.Installed().Source(metadata.SourceIDAudible)}
 	}
 	// Move Audible to front of chain when preferred, then drop throttled providers.
 	sourceChain, err = prepareFetchChain(ctx, sourceChain, params.PreferAudible)

@@ -28,7 +28,6 @@ export function createAppApiMock<T extends object>(actual: T) {
       root_dir: '/tmp/library',
       setup_complete: true,
     }),
-    getHomeDirectory: vi.fn().mockResolvedValue('/home/user'),
     getSystemStatus: vi.fn().mockResolvedValue({
       status: 'ok',
       library: { book_count: 0, folder_count: 1, total_size: 0 },

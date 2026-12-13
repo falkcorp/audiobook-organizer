@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
@@ -481,9 +483,9 @@ func TestITunesRegroupDryRun_ReportsRuleDelta(t *testing.T) {
 		t.Fatalf("write xml: %v", err)
 	}
 	raw, _ := json.Marshal(map[string]string{"xmlPath": xmlPath})
-	prevRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = rgRoot })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) })
+	prevRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rgRoot) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) })
 	p := New(fakeDeps{store: s})
 	rep := &fakeReporter{}
 	if err := p.runITunesRegroup(context.Background(), raw, rep); err != nil {
@@ -849,9 +851,9 @@ func TestITunesRegroupApply_RecheckSkipsChangedGroup(t *testing.T) {
 // Without a library root nothing can tell a library copy apart, so the op
 // refuses to run at all -- the dry run included.
 func TestITunesRegroup_RefusesWithoutRootDir(t *testing.T) {
-	prevRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) })
+	prevRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) })
 	raw, _ := json.Marshal(map[string]string{"xmlPath": "/nonexistent/lib.xml"})
 	p := New(fakeDeps{store: regroupStore(t)})
 	err := p.runITunesRegroup(context.Background(), raw, &fakeReporter{})

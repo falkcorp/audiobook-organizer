@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/stretchr/testify/require"
 	taglib "go.senan.xyz/taglib"
 
@@ -250,9 +252,9 @@ func TestBackupOptOut_MovementAtomCleanupLeavesNoBackup(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 
 	root := t.TempDir()
-	prevRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) })
+	prevRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) })
 	withAppDirConfig(t, root)
 
 	path := filepath.Join(root, "Book", "book.m4a")

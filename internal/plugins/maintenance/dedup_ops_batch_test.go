@@ -6,37 +6,47 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"testing"
-	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 )
 
-func newJobsStore(t *testing.T) database.AIJobsStore {
-	t.Helper()
-	ps, err := database.NewPebbleStoreInMemory(t.TempDir())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = ps.Close() })
-	return ps
-}
-
-// countingSubmit plays aijobs.Submit: it writes the job row a real submit
-// writes (pending, then submitted with a batch id) and counts paid batches.
-type countingSubmit struct {
-	store database.AIJobsStore
+// fakeRouterJobs plays books' AI layer over the router's job table: submits
+// store an open job, and the in-flight read answers the first open one.
+type fakeRouterJobs struct {
+	open  []string
 	calls int
+	// unconfirmed makes the next submit return its job with
+	// ErrSubmitUnconfirmed (the provider may hold the batch).
+	unconfirmed bool
 }
 
-func (c *countingSubmit) submit(_ context.Context, sourceID string, _ []ai.AuthorDiscoveryInput) (string, error) {
+func (c *fakeRouterJobs) AuthorDedupInFlight(context.Context) (string, error) {
+	if len(c.open) == 0 {
+		return "", nil
+	}
+	return c.open[0], nil
+}
+
+func (c *fakeRouterJobs) SubmitAuthorDedup(_ context.Context, sourceID string, _ []aitypes.AuthorDiscoveryInput) (string, error) {
 	c.calls++
 	id := "job-" + sourceID
-	if err := c.store.CreateAIJob(database.AIJob{ID: id, Type: ai.AuthorDedupJobType, Status: "pending", ItemCount: 1, CreatedAt: time.Now()}, []byte("{}")); err != nil {
-		return "", err
+	c.open = append(c.open, id)
+	if c.unconfirmed {
+		c.unconfirmed = false
+		return id, fmt.Errorf("%w: connection reset", coreai.ErrSubmitUnconfirmed)
 	}
-	return id, c.store.MarkAIJobSubmitted(id, "batch-"+sourceID)
+	return id, nil
+}
+
+func (c *fakeRouterJobs) settle(id string) {
+	c.open = slices.DeleteFunc(c.open, func(o string) bool { return o == id })
 }
 
 type recordingCheckpoint struct{ states []aiDedupBatchParams }
@@ -46,63 +56,56 @@ func (r *recordingCheckpoint) checkpoint(v any) error {
 	return nil
 }
 
-var oneAuthor = func() ([]ai.AuthorDiscoveryInput, error) {
-	return []ai.AuthorDiscoveryInput{{ID: 1, Name: "A"}}, nil
+var oneAuthor = func() ([]aitypes.AuthorDiscoveryInput, error) {
+	return []aitypes.AuthorDiscoveryInput{{ID: 1, Name: "A"}}, nil
 }
 
 func TestAIDedupBatchSubmitsOnceAndCheckpointsTheJob(t *testing.T) {
-	store := newJobsStore(t)
-	sub := &countingSubmit{store: store}
+	jobs := &fakeRouterJobs{}
 	cp := &recordingCheckpoint{}
 
-	jobID, submitted, err := submitAuthorDedupOnce(context.Background(), store, aiDedupBatchParams{}, oneAuthor, sub.submit, cp.checkpoint)
+	jobID, submitted, err := submitAuthorDedupOnce(context.Background(), jobs, aiDedupBatchParams{}, oneAuthor, jobs.SubmitAuthorDedup, cp.checkpoint)
 	require.NoError(t, err)
 	require.True(t, submitted)
-	require.Equal(t, 1, sub.calls)
+	require.Equal(t, 1, jobs.calls)
 	require.Equal(t, jobID, cp.states[len(cp.states)-1].JobID, "the job id is checkpointed so a resumed run does not submit again")
 
 	// The next midnight run while that batch is still in flight: no new batch.
-	again, submitted, err := submitAuthorDedupOnce(context.Background(), store, aiDedupBatchParams{}, oneAuthor, sub.submit, cp.checkpoint)
+	again, submitted, err := submitAuthorDedupOnce(context.Background(), jobs, aiDedupBatchParams{}, oneAuthor, jobs.SubmitAuthorDedup, cp.checkpoint)
 	require.NoError(t, err)
 	require.False(t, submitted)
 	require.Equal(t, jobID, again)
-	require.Equal(t, 1, sub.calls)
+	require.Equal(t, 1, jobs.calls)
+
+	// Once the router settles it (applied, failed or canceled), the next run
+	// submits.
+	jobs.settle(jobID)
+	_, submitted, err = submitAuthorDedupOnce(context.Background(), jobs, aiDedupBatchParams{}, oneAuthor, jobs.SubmitAuthorDedup, cp.checkpoint)
+	require.NoError(t, err)
+	require.True(t, submitted)
+	require.Equal(t, 2, jobs.calls)
 }
 
 func TestAIDedupBatchResumeWithCheckpointDoesNotSubmit(t *testing.T) {
-	store := newJobsStore(t)
-	sub := &countingSubmit{store: store}
-	got, submitted, err := submitAuthorDedupOnce(context.Background(), store, aiDedupBatchParams{JobID: "job-x"}, oneAuthor, sub.submit, (&recordingCheckpoint{}).checkpoint)
+	jobs := &fakeRouterJobs{}
+	got, submitted, err := submitAuthorDedupOnce(context.Background(), jobs, aiDedupBatchParams{JobID: "job-x"}, oneAuthor, jobs.SubmitAuthorDedup, (&recordingCheckpoint{}).checkpoint)
 	require.NoError(t, err)
 	require.False(t, submitted)
 	require.Equal(t, "job-x", got)
-	require.Equal(t, 0, sub.calls)
+	require.Equal(t, 0, jobs.calls)
 }
 
-// A pending job (CreateBatch errored, or the process died inside it) blocks a
-// new submission however old it is: this op never writes it off. aijobs does,
-// and only on a confirmed absence (see aijobs.WriteOffUnlinked); once it has,
-// the next run submits.
-func TestAIDedupBatchPendingJobGatesUntilAijobsResolvesIt(t *testing.T) {
-	store := newJobsStore(t)
-	created := time.Now().Add(-30 * 24 * time.Hour)
-	require.NoError(t, store.CreateAIJob(database.AIJob{ID: "old", Type: ai.AuthorDedupJobType, Status: "pending", ItemCount: 1, CreatedAt: created}, []byte("{}")))
-	sub := &countingSubmit{store: store}
-	cp := (&recordingCheckpoint{}).checkpoint
-
-	got, submitted, err := submitAuthorDedupOnce(context.Background(), store, aiDedupBatchParams{}, oneAuthor, sub.submit, cp)
-	require.NoError(t, err)
-	require.False(t, submitted, "a pending job may still own a billed batch")
-	require.Equal(t, "old", got)
-	old, err := store.GetAIJob("old")
-	require.NoError(t, err)
-	require.Equal(t, "pending", old.Status, "the op must not write it off itself")
-
-	require.NoError(t, store.MarkAIJobFailed("old", "confirmed absent"))
-	_, submitted, err = submitAuthorDedupOnce(context.Background(), store, aiDedupBatchParams{}, oneAuthor, sub.submit, cp)
+// An unconfirmed submit came back with the job the router stored before its
+// remote call: the batch is owned and its poll settles it, so the run counts it
+// as submitted and checkpoints it rather than failing (a retry would pay twice).
+func TestAIDedupBatchUnconfirmedSubmitIsCheckpointed(t *testing.T) {
+	jobs := &fakeRouterJobs{unconfirmed: true}
+	cp := &recordingCheckpoint{}
+	jobID, submitted, err := submitAuthorDedupOnce(context.Background(), jobs, aiDedupBatchParams{}, oneAuthor, jobs.SubmitAuthorDedup, cp.checkpoint)
 	require.NoError(t, err)
 	require.True(t, submitted)
-	require.Equal(t, 1, sub.calls)
+	require.NotEmpty(t, jobID)
+	require.Equal(t, jobID, cp.states[len(cp.states)-1].JobID)
 }
 
 // ---- review M1: HEAD's shell checkpoints, the native shell restores it ----
@@ -127,14 +130,9 @@ func (r *aiDedupHEADReporter) Checkpoint(v any) error {
 }
 func (r *aiDedupHEADReporter) SetResult(v any) error { r.result = v; return nil }
 
-// payingSubmitter plays the OpenAI parser's batch submission: it writes the job
-// row a real submit writes and counts paid batches.
-type payingSubmitter struct{ calls int }
-
-func (s *payingSubmitter) SubmitAuthorDedupJob(ctx context.Context, jobs database.AIJobsStore, sourceID string, inputs []ai.AuthorDiscoveryInput) (string, error) {
-	s.calls++
-	return (&countingSubmit{store: jobs}).submit(ctx, sourceID, inputs)
-}
+// payingSubmitter plays books' AI layer: it stores an open job per submit and
+// counts paid batches.
+type payingSubmitter struct{ fakeRouterJobs }
 
 // TestAIDedupBatchHEADShell_CheckpointsTheJobThroughTheReporter pins HEAD's shell
 // (runAIDedupBatchHEAD, what the plugin's op registry runs): the submitted job id
@@ -150,7 +148,7 @@ func TestAIDedupBatchHEADShell_CheckpointsTheJobThroughTheReporter(t *testing.T)
 	p := &Plugin{deps: aiParsingDeps{fakeDeps{store: ps}}}
 	sub := &payingSubmitter{}
 	rep := &aiDedupHEADReporter{}
-	require.NoError(t, p.runAIDedupBatchHEAD(context.Background(), nil, rep, ps, ps, sub))
+	require.NoError(t, p.runAIDedupBatchHEAD(context.Background(), nil, rep, ps, sub))
 
 	require.Equal(t, 1, sub.calls)
 	require.Len(t, rep.checkpoints, 1, "HEAD checkpoints the job id exactly once")
@@ -163,7 +161,7 @@ func TestAIDedupBatchHEADShell_CheckpointsTheJobThroughTheReporter(t *testing.T)
 
 	// The resumed run: the registry merged the checkpoint into the params.
 	resumed := &aiDedupHEADReporter{}
-	require.NoError(t, p.runAIDedupBatchHEAD(context.Background(), raw, resumed, ps, ps, sub))
+	require.NoError(t, p.runAIDedupBatchHEAD(context.Background(), raw, resumed, ps, sub))
 	require.Equal(t, 1, sub.calls, "a resumed run submits nothing")
 	require.Empty(t, resumed.checkpoints)
 	require.Equal(t, aiDedupBatchResult{JobID: job, Submitted: false}, resumed.result)

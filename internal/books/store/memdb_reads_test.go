@@ -21,6 +21,7 @@ import (
 	otelprom "go.opentelemetry.io/otel/exporters/prometheus"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/logger/logtest"
 )
 
@@ -482,7 +483,7 @@ func TestMemStore_ComputeLibraryStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewMemStore: %v", err)
 	}
-	imp := []ImportPath{
+	imp := []roots.ImportRoot{
 		{ID: 1, Name: "Drop A", Path: "/inbox/a"},
 		{ID: 2, Name: "Drop B", Path: "/inbox/b"},
 	}

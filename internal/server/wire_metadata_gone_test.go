@@ -90,7 +90,6 @@ func TestRetiredMetadataRoutes_KeptNeighboursStillLive(t *testing.T) {
 	f := setupCredGuardServer(t)
 	resetThrottles(t)
 	throttleProvider(t, "hardcover", http.StatusUnauthorized, "bad token")
-	require.True(t, metadata.DefaultThrottleRegistry().Throttled("hardcover"))
 
 	w := f.do(t, f.sessionToken, http.MethodGet, "/api/v1/metadata/providers/throttles", nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -109,11 +108,13 @@ func TestRetiredMetadataRoutes_KeptNeighboursStillLive(t *testing.T) {
 
 	w = f.do(t, f.sessionToken, http.MethodDelete, "/api/v1/metadata/providers/throttles/hardcover", nil)
 	assert.Equal(t, http.StatusGone, w.Code)
-	assert.True(t, metadata.DefaultThrottleRegistry().Throttled("hardcover"), "the 410 stub must not clear the hold")
+	_, held := metadata.Installed().Hold("hardcover")
+	assert.True(t, held, "the 410 stub must not clear the hold")
 
 	w = f.do(t, f.sessionToken, http.MethodDelete, "/api/v1/metadata/providers/throttles", nil)
 	assert.Equal(t, http.StatusGone, w.Code)
-	assert.True(t, metadata.DefaultThrottleRegistry().Throttled("hardcover"), "the bare 410 stub must not clear the hold")
+	_, held = metadata.Installed().Hold("hardcover")
+	assert.True(t, held, "the bare 410 stub must not clear the hold")
 
 	w = f.do(t, f.sessionToken, http.MethodGet, "/api/v1/metadata/fields", nil)
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())

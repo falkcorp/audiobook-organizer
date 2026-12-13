@@ -83,6 +83,22 @@ const BooksTasksLevel = 3
 // it through BooksLevelStepRef like M3 names books.level-2.
 const BooksTasksLevelStepID = "books.level-3"
 
+// BooksIntegrationsLevel is the books reader level of the integrations flip
+// (F7-09): the level M6 raises books to, the one books.level-4 raises it to,
+// and the Spec.Level the flip declares once it is on. It is the next level
+// after BooksTasksLevel and leaves that constant, and its step, as they were.
+// The integrations flip rides the tasks flip (level 4 is built over level 3:
+// M6 names M5 in its After, and an integrations flip without tasks is refused
+// by NewFlip).
+const BooksIntegrationsLevel = 4
+
+// BooksIntegrationsLevelStepID is the ID of books' level step for the
+// integrations flip: storage.LevelStepName(BooksOwner,
+// BooksIntegrationsLevel). Its version is books.level-3's plus one (Flip's
+// contiguous-version rule), so M6 names it through BooksLevelStepRef like M4
+// and M5 name books.level-3.
+const BooksIntegrationsLevelStepID = "books.level-4"
+
 // IDs of the cutover data steps.
 const (
 	// ConfigCutoverID is M2, config and secrets (03 §3.8 row M2; 05-config
@@ -126,7 +142,8 @@ const RewriteID = "books.rewrite"
 // StepIDs is every ID this file reserves, in 03 §3.8's order: M7's books
 // level step for F3's level, M2, M7's books level step for the identity
 // flip's level, M3, M7's books level step for the tasks flip's level, M4 with
-// its activity rewrite, M5, M6 and M8.
+// its activity rewrite, M5, M7's books level step for the integrations flip's
+// level, M6 and M8.
 func StepIDs() []string {
 	return []string{
 		BooksCutoverLevelStepID,
@@ -137,6 +154,7 @@ func StepIDs() []string {
 		TasksCutoverID,
 		TasksActivityRewriteID,
 		LogCutoverID,
+		BooksIntegrationsLevelStepID,
 		IntegrationsCutoverID,
 		RewriteID,
 	}

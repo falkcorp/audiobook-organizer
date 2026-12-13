@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -69,10 +71,10 @@ func setupCredGuardServerOpts(t *testing.T, cfg func(*config.Config), startRegis
 	gin.SetMode(gin.TestMode)
 	origCfg := config.Snapshot()
 	tempDir := t.TempDir()
+	libroot.SetForTest(t, tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),
-		RootDir:      tempDir,
 		EnableAuth:   true,
 	})
 	if cfg != nil {
@@ -247,7 +249,7 @@ func TestCredentialGuard_ConfigCaseVariantKeyRefused(t *testing.T) {
 	for _, payload := range []map[string]any{
 		{"OAuth_Default_Role": "admin"},
 		{"OAUTH_ALLOWED_EMAILS": "attacker@example.test"},
-		{"Root_Dir": "/elsewhere"},
+		{"Playlist_Dir": "/elsewhere"},
 	} {
 		// Key names are exact now: a case variant is an unknown key (400), not
 		// a decoder match.
@@ -259,19 +261,19 @@ func TestCredentialGuard_ConfigCaseVariantKeyRefused(t *testing.T) {
 	assert.Empty(t, cfg.OAuthAllowedEmails)
 
 	// Path settings need a session too, even with the value already stored.
-	w := f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"root_dir": t.TempDir()}})
+	w := f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"playlist_dir": t.TempDir()}})
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "refused_keys")
-	w = f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"root_dir": cfg.RootDir}})
+	w = f.do(t, f.apiKey, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"playlist_dir": config.Snapshot().PlaylistDir}})
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-	w = f.do(t, f.sessionToken, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"root_dir": t.TempDir()}})
+	w = f.do(t, f.sessionToken, http.MethodPut, "/api/v1/config", map[string]any{"set": map[string]any{"playlist_dir": t.TempDir()}})
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
 // TestCredentialGuard_SiblingRoutesRefuseKey: the routes the 2026-10-07
 // review's sibling-path finding turned up, each a way around the guard that
 // the first inventory missed — re-enabling a deactivated key, installing a
-// program, adding a scan root, writing free-form plugin settings, replacing
+// program, adding a scan root, replacing
 // the server binary.
 func TestCredentialGuard_SiblingRoutesRefuseKey(t *testing.T) {
 	f := setupCredGuardServer(t)
@@ -279,7 +281,6 @@ func TestCredentialGuard_SiblingRoutesRefuseKey(t *testing.T) {
 		{http.MethodPatch, "/api/v1/auth/api-keys/" + f.targetKeyID},
 		{http.MethodPost, "/api/v1/tools/fpcalc/install"},
 		{http.MethodPost, "/api/v1/import-paths"},
-		{http.MethodPut, "/api/v1/plugins/synthetic/settings"},
 		{http.MethodPost, "/api/v1/update/apply"},
 	}
 	for _, r := range routes {

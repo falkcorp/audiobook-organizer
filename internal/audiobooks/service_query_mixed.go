@@ -104,29 +104,13 @@ func (svc *AudiobookService) readAllRowsByPointReads(ctx context.Context, userID
 	return rows, nil
 }
 
-// allIndexedIDs returns the id of every document in the search index. The first
-// pass asks for the document count, which no query can exceed; if documents were
-// indexed since, the index reports the larger total and it asks again, a bounded
-// number of times, so a short list is never returned as if it were complete.
+// allIndexedIDs returns the id of every document in the search index
+// (Searcher.AllIDs walks past the engine's result window, so the list is never
+// short).
 func (svc *AudiobookService) allIndexedIDs(ctx context.Context) ([]string, error) {
-	n, err := svc.searchIndex.DocCount()
+	ids, err := svc.searchIndex.AllIDs(ctx, bleve.NewMatchAllQuery())
 	if err != nil {
-		return nil, fmt.Errorf("bleve doc count: %w", err)
+		return nil, fmt.Errorf("search index: %w", err)
 	}
-	window := max(int(n), 1)
-	for range 4 {
-		hits, total, err := svc.searchIndex.SearchNativeIDsContext(ctx, bleve.NewMatchAllQuery(), 0, window)
-		if err != nil {
-			return nil, fmt.Errorf("bleve search: %w", err)
-		}
-		if uint64(len(hits)) >= total {
-			ids := make([]string, len(hits))
-			for i, h := range hits {
-				ids[i] = h.BookID
-			}
-			return ids, nil
-		}
-		window = int(total)
-	}
-	return nil, fmt.Errorf("bleve search: the index kept growing while its ids were listed")
+	return ids, nil
 }
