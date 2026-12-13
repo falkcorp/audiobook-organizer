@@ -384,6 +384,7 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 		Adapters:                slices.Clone(opts.Adapters),
 		OperatorInstances:       maps.Clone(opts.OperatorInstances),
 		LibraryExcludePaths:     slices.Clone(opts.LibraryExcludePaths),
+		LibraryExclusionMarkers: slices.Clone(opts.LibraryExclusionMarkers),
 		BackupBeforeStage:       opts.BackupBeforeStage,
 		ResolveAtom:             opts.ResolveAtom,
 		RouteCoRequirements:     slices.Clone(opts.RouteCoRequirements),

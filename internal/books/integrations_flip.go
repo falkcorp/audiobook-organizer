@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
@@ -68,6 +69,9 @@ func declareIntegrations(ao *app.Options, olStore func() *openlibrary.OLStore, e
 			ao.LibraryExcludePaths = append(ao.LibraryExcludePaths, p)
 		}
 	}
+	// The scanner's exclusion marker, so core's library browse route marks an
+	// excluded folder and the picker can offer to include it again (R33).
+	ao.LibraryExclusionMarkers = []string{roots.ExclusionMarker}
 	own, err := booksAdapters(olStore)
 	if err != nil {
 		return err

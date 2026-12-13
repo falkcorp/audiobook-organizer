@@ -105,6 +105,9 @@ type Config struct {
 	Adapters            []integrations.Descriptor
 	OperatorInstances   map[integrations.Ref]integrations.AdapterID
 	LibraryExcludePaths []string
+	// LibraryExclusionMarkers is app.Options.LibraryExclusionMarkers (read
+	// only with IntegrationsBoot).
+	LibraryExclusionMarkers []string
 	// CutoverCatalogs are app.Options.CutoverCatalogs: what P4b's validation
 	// Registry is built from (read only with IntegrationsBoot).
 	CutoverCatalogs []CutoverCatalog

@@ -1584,8 +1584,8 @@
     "/api/core/v1/library/browse": {
       "get": {
         "operationId": "core_browseLibrary",
-        "summary": "List the library roots, or the directories under one root path",
-        "description": "Without root, the roots the caller may read; with root and rel, the directories directly under that path. Directories only; symlinks are never followed.",
+        "summary": "List the library roots, or the entries under one root path",
+        "description": "Without root, the roots the caller may read; with root and rel, the directories directly under that path, each marked excluded when it holds one of the app's exclusion markers, and the root's disk figures. files=true lists the regular files there too, with size and mod_time. Symlinks are never followed or listed.",
         "parameters": [
           {
             "name": "root",
@@ -1596,6 +1596,13 @@
           },
           {
             "name": "rel",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "files",
             "in": "query",
             "schema": {
               "type": "string"
