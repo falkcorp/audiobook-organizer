@@ -309,13 +309,16 @@ type Server struct {
 	embedClient    *aicall.Embedder
 	// ai is books' AI layer, core's AI router and integrations registry
 	// (WithAI); zero without AI.
-	ai             AIServices
-	metricsStore   database.MetricsStorer
-	dedupEngine    *dedup.Engine
-	activityWriter *activity.Writer
-	eventBus       *plugin.EventBus
-	pluginRegistry *plugin.Registry
-	quarantineSvc  *quarantine.QuarantineService
+	ai AIServices
+	// aiParserOverride, when set (tests in this package), is what
+	// aiParserOrDisabled hands the AI ops and handlers instead of the layer.
+	aiParserOverride aiParser
+	metricsStore     database.MetricsStorer
+	dedupEngine      *dedup.Engine
+	activityWriter   *activity.Writer
+	eventBus         *plugin.EventBus
+	pluginRegistry   *plugin.Registry
+	quarantineSvc    *quarantine.QuarantineService
 	// searchIndex is books' full-text index (core storage/index, F7-09
 	// ruling R20), from WithBookIndex. nil when no index was handed over;
 	// Start's "searchindex" step reports that, and search falls back to the

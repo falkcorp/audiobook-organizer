@@ -10,7 +10,6 @@ package server
 
 import (
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"

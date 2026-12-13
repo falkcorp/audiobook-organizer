@@ -18,7 +18,6 @@ package telemetrypolicy
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -27,13 +26,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -44,8 +41,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/falkcorp/audiobook-organizer/internal/abandonedcalls"
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
@@ -70,7 +66,7 @@ const (
 // inScopePrefixes are the family-name prefixes the contract owns. go_*,
 // process_*, promhttp_* and scrape_* vary with the Go version and OS and are
 // not asserted on.
-var inScopePrefixes = []string{"audiobook_organizer_", "ai_dispatch_", "ai_", "http_server_"}
+var inScopePrefixes = []string{"audiobook_organizer_", "ai_", "http_server_"}
 
 // coreOwnedPrefixes are families the App's Provider serves that core owns:
 // <namespace>_<core subsystem>_* (05-metrics §2). Since R1-15 /metrics serves
@@ -80,7 +76,11 @@ var inScopePrefixes = []string{"audiobook_organizer_", "ai_dispatch_", "ai_", "h
 // config boot, so the layered store's <namespace>_config_* families
 // (core/config/metrics.go, contracted by core/config/metrics_test.go) are
 // served too.
-var coreOwnedPrefixes = []string{"audiobook_organizer_kernel_", "audiobook_organizer_config_"}
+//
+// <namespace>_ai_* is core's AI router (core/integrations/ai/testdata/
+// series.golden), which replaced HEAD's ai.* and ai_dispatch.* families at the
+// F7-09 flip; TestAIDashboardUsesGoldenNames reads that golden.
+var coreOwnedPrefixes = []string{"audiobook_organizer_kernel_", "audiobook_organizer_config_", "audiobook_organizer_ai_"}
 
 // targetInfo is the OTel exporter's resource family; it is in scope but not in
 // the golden (it carries the resource, not an instrument).
@@ -175,11 +175,9 @@ var seedingTable = buildSeedingTable()
 
 func buildSeedingTable() []seedRow {
 	pebble := once(seedPebble)
-	failover := once(seedDispatchFailover)
-	noCapable := once(seedDispatchNoCapable)
 	stage2 := once(seedStage2)
 	opsSeed := once(seedOpsMetrics)
-	aiCall := once(seedAICalls)
+	parseResult := once(seedParseResults)
 	pebbleRow := func(name string) seedRow {
 		return seedRow{"audiobook_organizer_pebble_" + name, "metrics.SetPebbleSource(main, fixedSample)", pebble}
 	}
@@ -217,7 +215,6 @@ func buildSeedingTable() []seedRow {
 		{"audiobook_organizer_cache_size", "metrics.SetCacheSize", do(func() { metrics.SetCacheSize("contract", 1) })},
 		{"audiobook_organizer_cache_get_duration_seconds", "metrics.ObserveCacheGetDuration", do(func() { metrics.ObserveCacheGetDuration("contract", time.Microsecond) })},
 		{"audiobook_organizer_organize_target_path_collision_total", "metrics.RecordOrganizeTargetPathCollision", do(metrics.RecordOrganizeTargetPathCollision)},
-		{"audiobook_organizer_ai_backend_available", "metrics.SetBackendAvailable", do(func() { metrics.SetBackendAvailable("contract", true) })},
 		{"audiobook_organizer_op_items_processed", "metrics.SetOpProgress", do(func() { metrics.SetOpProgress("contract-op", "contract", 1, 2) })},
 		{"audiobook_organizer_op_items_total", "metrics.SetOpProgress", do(func() { metrics.SetOpProgress("contract-op", "contract", 1, 2) })},
 		{"audiobook_organizer_abs_listening_stats_read_failures_total", "metrics.IncABSListeningStatsReadFailures", do(metrics.IncABSListeningStatsReadFailures)},
@@ -238,17 +235,7 @@ func buildSeedingTable() []seedRow {
 		{"audiobook_organizer_ops_schedule_lag_seconds", "opsmetrics ScheduleLag", opsSeed},
 		{"audiobook_organizer_ops_schedule_missed_total", "opsmetrics ScheduleMissed", opsSeed},
 
-		{"ai_dispatch_requests_total", "aidispatch.Call with failover", failover},
-		{"ai_dispatch_inflight", "aidispatch.Call with failover", failover},
-		{"ai_dispatch_failover_total", "aidispatch.Call with failover", failover},
-		{"ai_dispatch_slot_wait_seconds", "aidispatch.Call with failover", failover},
-		{"ai_dispatch_no_capable_total", "aidispatch.Call with no capable endpoint", noCapable},
-
-		{"ai_requests_total", "OpenAIParser.ParseFilename against an httptest chat endpoint", aiCall},
-		{"ai_request_duration_seconds", "OpenAIParser.ParseFilename against an httptest chat endpoint", aiCall},
-		{"ai_tokens_total", "OpenAIParser.ParseFilename against an httptest chat endpoint", aiCall},
-		{"ai_failures_total", "OpenAIParser.ParseFilename, reply that is not JSON (reason reply_parse)", aiCall},
-		{"ai_parse_results_total", "ai.RecordParseResult", aiCall},
+		{"ai_parse_results_total", "aitypes.RecordParseResult", parseResult},
 
 		pebbleRow("block_cache_bytes"),
 		pebbleRow("block_cache_blocks"),
@@ -302,77 +289,12 @@ func seedPebble() error {
 	return nil
 }
 
-// chatEP, isolated and dialRefused re-create the internal/aidispatch test
-// fixtures (dispatch_test.go) with the exported API.
-func chatEP(id string, prio int, caps ...string) aidispatch.Endpoint {
-	return aidispatch.Endpoint{ID: id, Protocol: aidispatch.ProtocolOpenAICompat, ChatModel: "chat-m", EmbedModel: "embed-m",
-		Priority: prio, Enabled: true, Capabilities: caps}
-}
-
-func isolated(eps []aidispatch.Endpoint) *aidispatch.Dispatcher {
-	return aidispatch.New(eps, aidispatch.WithSlots(aidispatch.NewSlots()), aidispatch.WithHealth(aidispatch.NewHealth()),
-		aidispatch.WithAttribution(aidispatch.NewAttribution()))
-}
-
-// dialRefused is a connection-refused transport error, which aidispatch
-// classifies as a failover.
-var dialRefused = &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
-
-// seedDispatchFailover follows TestCall_FailoverOnTransportAndBench: the first
-// endpoint refuses the connection, the second answers. That gives children to
-// requests_total, inflight, slot_wait_seconds and failover_total.
-func seedDispatchFailover() error {
-	fp := aidispatch.LLMFilenameParse.ID()
-	d := isolated([]aidispatch.Endpoint{chatEP("contract-primary", 1, fp), chatEP("contract-secondary", 2, fp)})
-	var seen []string
-	got, err := aidispatch.Call(context.Background(), d, aidispatch.LLMFilenameParse,
-		func(_ context.Context, tg aidispatch.Target) (string, error) {
-			seen = append(seen, tg.Endpoint.ID)
-			if tg.Endpoint.ID == "contract-primary" {
-				return "", dialRefused
-			}
-			return "ok", nil
-		})
-	if err != nil || got != "ok" || len(seen) != 2 {
-		return fmt.Errorf("failover seed: got %q, err %v, attempts %v; want a failover from contract-primary to contract-secondary", got, err, seen)
-	}
-	return nil
-}
-
-// seedDispatchNoCapable calls a capability no configured endpoint carries.
-func seedDispatchNoCapable() error {
-	d := isolated([]aidispatch.Endpoint{chatEP("contract-other", 1, aidispatch.LLMAudiobookParse.ID())})
-	_, err := aidispatch.Call(context.Background(), d, aidispatch.LLMFilenameParse,
-		func(context.Context, aidispatch.Target) (int, error) { return 0, nil })
-	if !errors.Is(err, aidispatch.ErrNoCapableEndpoint) {
-		return fmt.Errorf("no-capable seed: err %v, want ErrNoCapableEndpoint", err)
-	}
-	return nil
-}
-
-// aiChatReply is a chat completion whose content is not JSON, so ParseFilename
-// returns a *ReplyParseError after a request that succeeded: one call seeds
-// ai_requests_total{outcome=ok}, the duration, both token directions and
-// ai_failures_total{reason=reply_parse}. The usage is canned, not real.
-const aiChatReply = `{"id":"contract","object":"chat.completion","created":1,"model":"contract-model",` +
-	`"choices":[{"index":0,"message":{"role":"assistant","content":"not json"},"finish_reason":"stop"}],` +
-	`"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}`
-
-// seedAICalls drives the exported parser against an httptest server, so the
-// ai_* families are exposed by the real observe path and not by a hand-made
-// instrument, plus the exported parse-result counter. A 200 reply only: the
-// SDK retries 5xx and 429 with its own backoff.
-func seedAICalls() error {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(aiChatReply))
-	}))
-	defer srv.Close()
-	p := ai.NewOpenAIParserWithBaseURL(nil, "contract-key", srv.URL, "contract-model", true)
-	if _, err := p.ParseFilename(context.Background(), "contract"); err == nil {
-		return errors.New("ParseFilename accepted a non-JSON reply; the reply_parse seed did not fire")
-	}
-	ai.RecordParseResult(ai.TaskBatchParse, true)
+// seedParseResults records one scan-phase parse result, books' own AI family
+// (ai.parse_results). HEAD's other ai.* and ai_dispatch.* families are core's
+// router's since the F7-09 flip (coreOwnedPrefixes); seedCoreAIRouter drives
+// those.
+func seedParseResults() error {
+	aitypes.RecordParseResult(aitypes.TaskBatchParse, true)
 	return nil
 }
 
@@ -506,7 +428,10 @@ func runMain(m *testing.M) int {
 		return 1
 	}
 	servedProvider, servedHandler = p, p.Handler()
-	aidispatch.RegisterMetrics()
+	if err := seedCoreAIRouter(p); err != nil {
+		fmt.Fprintln(os.Stderr, "seeding core's AI router families:", err)
+		return 1
+	}
 	for _, row := range seedingTable {
 		if err := row.seed(); err != nil {
 			fmt.Fprintf(os.Stderr, "seeding %s via %s: %v\n", row.family, row.via, err)
@@ -808,20 +733,25 @@ func TestReservedAISeries(t *testing.T) {
 	}
 }
 
-// TestAIFamiliesOnScrape: the five ai_* call families (11-PR7) are on the same
-// /metrics scrape as everything else, with Prometheus-conventional names
-// (_total on counters, _seconds with _bucket/_sum/_count on the histogram), the
-// label sets the dashboard and alert read, and no otel_scope_* label.
+// TestAIFamiliesOnScrape: books' ai_parse_results_total and core's router
+// families (<namespace>_ai_*, F7-09) are on the same /metrics scrape as
+// everything else, with Prometheus-conventional names, the label sets core's
+// AI golden pins and the dashboard and alerts read, and no otel_scope_* label.
 func TestAIFamiliesOnScrape(t *testing.T) {
 	body := scrapeServed(t).Body.String()
 	for _, line := range []string{
-		"ai_requests_total{",
-		"ai_request_duration_seconds_bucket{",
-		"ai_request_duration_seconds_sum{",
-		"ai_request_duration_seconds_count{",
-		"ai_tokens_total{",
-		"ai_failures_total{",
 		"ai_parse_results_total{",
+		"audiobook_organizer_ai_requests_total{",
+		"audiobook_organizer_ai_request_seconds_bucket{",
+		"audiobook_organizer_ai_request_seconds_sum{",
+		"audiobook_organizer_ai_request_seconds_count{",
+		"audiobook_organizer_ai_tokens_total{",
+		"audiobook_organizer_ai_failovers_total{",
+		"audiobook_organizer_ai_no_capable_total{",
+		"audiobook_organizer_ai_structured_repairs_total{",
+		"audiobook_organizer_ai_slot_wait_seconds_bucket{",
+		"audiobook_organizer_ai_endpoint_benched{",
+		"audiobook_organizer_ai_inflight{",
 	} {
 		if !strings.Contains(body, "\n"+line) {
 			t.Errorf("/metrics has no sample line starting %q", line)
@@ -831,71 +761,20 @@ func TestAIFamiliesOnScrape(t *testing.T) {
 		t.Errorf("/metrics carries an otel_scope_ label")
 	}
 	fams := scrape(t)
-	want := map[string][]string{
-		"ai_requests_total":           {"model", "outcome", "provider", "task"},
-		"ai_request_duration_seconds": {"model", "provider", "task"},
-		"ai_tokens_total":             {"direction", "model", "provider", "task"},
-		"ai_failures_total":           {"model", "provider", "reason", "task"},
-		"ai_parse_results_total":      {"accepted", "task"},
-	}
+	want := coreAILabels(t)
+	want["ai_parse_results_total"] = []string{"accepted", "task"}
 	for name, labels := range want {
 		f, ok := fams[name]
 		if !ok {
+			if name == "audiobook_organizer_ai_batch_jobs" || name == "audiobook_organizer_ai_audio_seconds_total" {
+				continue // the seed runs no batch and no transcription
+			}
 			t.Errorf("family %s missing from the scrape", name)
 			continue
 		}
 		if got := sortedKeys(f.labels); !slices.Equal(got, labels) {
 			t.Errorf("%s labels = %v, want %v", name, got, labels)
 		}
-	}
-}
-
-// TestAIDashboardUsesGoldenNames: every ai_* / ai_dispatch_* metric a panel of
-// the AI dashboard reads is a family in the golden (a histogram through its
-// _bucket, _sum or _count samples), so a rename that forgets the dashboard
-// fails here instead of leaving a panel empty.
-func TestAIDashboardUsesGoldenNames(t *testing.T) {
-	raw, err := os.ReadFile("../../deploy/grafana/dashboards/audiobook-organizer-ai.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var dash struct {
-		Panels []struct {
-			Title   string `json:"title"`
-			Targets []struct {
-				Expr string `json:"expr"`
-			} `json:"targets"`
-		} `json:"panels"`
-	}
-	if err := json.Unmarshal(raw, &dash); err != nil {
-		t.Fatalf("dashboard is not valid JSON: %v", err)
-	}
-	golden := map[string]goldenRow{}
-	for _, r := range mustGolden(t) {
-		golden[r.name] = r
-	}
-	nameRE := regexp.MustCompile(`\bai_[a-z_]+\b`)
-	seen := 0
-	for _, p := range dash.Panels {
-		for _, tg := range p.Targets {
-			for _, name := range nameRE.FindAllString(tg.Expr, -1) {
-				seen++
-				base := name
-				for _, suf := range []string{"_bucket", "_sum", "_count"} {
-					if trimmed, ok := strings.CutSuffix(name, suf); ok {
-						if r, ok := golden[trimmed]; ok && r.typ == "histogram" {
-							base = trimmed
-						}
-					}
-				}
-				if _, ok := golden[base]; !ok {
-					t.Errorf("panel %q reads %s, which is not a golden family", p.Title, name)
-				}
-			}
-		}
-	}
-	if len(dash.Panels) < 10 || seen == 0 {
-		t.Errorf("dashboard has %d panels and %d ai_ names; the check is not reading it", len(dash.Panels), seen)
 	}
 }
 
@@ -1005,19 +884,10 @@ var ourInstruments = []instrumentSpec{
 	{name: "audiobook_organizer.ops.abandoned_calls", kind: kindGauge, unit: "{call}", keys: []attribute.Key{telemetry.Source}},
 	{name: "audiobook_organizer.ops.schedule_lag", kind: kindHistogram, unit: "s", keys: []attribute.Key{telemetry.DefID}},
 	{name: "audiobook_organizer.ops.schedule_missed", kind: kindCounter, unit: "{run}", keys: []attribute.Key{telemetry.DefID}},
-	{name: "ai_dispatch.requests", kind: kindCounter, unit: "{request}", keys: []attribute.Key{telemetry.Capability, telemetry.Endpoint, telemetry.Outcome}},
-	{name: "ai_dispatch.inflight", kind: kindUpDownCounter, unit: "{request}", keys: []attribute.Key{telemetry.Endpoint}},
-	{name: "ai_dispatch.failover", kind: kindCounter, unit: "{request}", keys: []attribute.Key{telemetry.Capability, telemetry.Endpoint, telemetry.Class}},
-	{name: "ai_dispatch.no_capable", kind: kindCounter, unit: "{request}", keys: []attribute.Key{telemetry.Capability}},
-	{name: "ai_dispatch.slot_wait", kind: kindHistogram, unit: "s", keys: []attribute.Key{telemetry.Endpoint}},
-	{name: "ai.requests", kind: kindCounter, unit: "{request}", keys: []attribute.Key{telemetry.Provider, telemetry.Model, telemetry.Task, telemetry.Outcome}},
-	{name: "ai.request.duration", kind: kindHistogram, unit: "s", keys: []attribute.Key{telemetry.Provider, telemetry.Model, telemetry.Task}},
-	{name: "ai.tokens", kind: kindCounter, unit: "{token}", keys: []attribute.Key{telemetry.Provider, telemetry.Model, telemetry.Task, telemetry.Direction}},
-	{name: "ai.failures", kind: kindCounter, unit: "{failure}", keys: []attribute.Key{telemetry.Provider, telemetry.Model, telemetry.Task, telemetry.Reason}},
 	{name: "ai.parse_results", kind: kindCounter, unit: "{result}", keys: []attribute.Key{telemetry.Task, telemetry.Accepted}},
 }
 
-var allowedNamePrefixes = []string{"audiobook_organizer.", "ai_dispatch.", "ai."}
+var allowedNamePrefixes = []string{"audiobook_organizer.", "ai."}
 
 // checkInstrument returns every naming-rule violation of spec.
 func checkInstrument(spec instrumentSpec) []string {

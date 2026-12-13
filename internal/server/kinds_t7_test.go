@@ -6,9 +6,10 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"log/slog"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 
 	"github.com/stretchr/testify/require"
 

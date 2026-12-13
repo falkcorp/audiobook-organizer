@@ -50,12 +50,12 @@ import (
 // ends, so it stays. Every test in this package builds its server through
 // here (or through setupTestServer*, which call it) rather than calling
 // NewServer directly.
-func newTestServer(t testing.TB, store database.Store) *Server {
+func newTestServer(t testing.TB, store database.Store, opts ...ServerOption) *Server {
 	t.Helper()
 	// GET/PUT /api/v1/config answer over the installed config.Facade (F3-07
 	// e3): every route test that builds a server has one.
 	installServerConfigFacade(t)
-	s, err := NewServer(store)
+	s, err := NewServer(store, opts...)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
@@ -90,7 +90,7 @@ func attachTestMetrics(t testing.TB, s *Server) *prometheus.Registry {
 // re-opens the DB by path) builds its own store with database.NewPebbleStore
 // and uses setupTestServerWithStore. The real-FS variant of this helper went
 // with the gin backup handlers' tests, its last callers (F8-04a).
-func setupTestServer(t *testing.T) (*Server, func()) {
+func setupTestServer(t *testing.T, opts ...ServerOption) (*Server, func()) {
 	// Set Gin to test mode
 	gin.SetMode(gin.TestMode)
 
@@ -125,7 +125,7 @@ func setupTestServer(t *testing.T) (*Server, func()) {
 	database.SetGlobalStore(store)
 
 	// Create server (NewServer creates hub, queue, batcher, fileIOPool internally)
-	server := newTestServer(t, store)
+	server := newTestServer(t, store, opts...)
 
 	// Start the operations registry's dispatcher + worker pool. Without
 	// this, ops enqueued by the test never execute (enqueued in the v2

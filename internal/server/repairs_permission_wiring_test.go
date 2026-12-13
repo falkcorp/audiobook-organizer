@@ -12,7 +12,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"iter"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +20,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"

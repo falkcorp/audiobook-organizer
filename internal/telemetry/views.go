@@ -52,13 +52,10 @@ var histogramBuckets = map[string][]float64{
 	"audiobook_organizer.review_index.request": {0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 20, 30, 60, 120},
 	// internal/metrics/pipeline_metrics.go fixerDurationSeconds.
 	"audiobook_organizer.fixer.duration": {0.1, 0.5, 1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 7200},
-	// internal/aidispatch/metrics.go slotWaitSeconds: 1ms up to ~262s.
-	"ai_dispatch.slot_wait": prometheus.ExponentialBuckets(0.001, 4, 10),
 
 	// Declared ahead of the instruments that will use them (spec 11 §3.4, §3.9).
 	"audiobook_organizer.deluge.rpc.duration": {0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
 	"audiobook_organizer.ops.schedule_lag":    {1, 5, 15, 60, 300, 900, 3600, 21600, 86400},
-	"ai.request.duration":                     {0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300},
 
 	// core's stage 2 (mediacore/httpapi), the HTTP server instruments.
 	"http.server.request.duration":   {0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10},

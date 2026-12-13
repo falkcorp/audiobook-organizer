@@ -9,10 +9,11 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"

@@ -66,24 +66,23 @@ groups:
 
       # OPS-4: covers "AI backend (OpenAI/local Ollama) down" — the case
       # that was previously only discovered via OpenAI quota exhaustion
-      # symptoms. audiobook_organizer_ai_backend_available{backend} is set
-      # once at server-init time (internal/server/server.go, alongside
-      # EmbeddingClient.SetOllamaAvailable) — it reflects reachability at
-      # startup, not a continuous health-check loop, so this alert mainly
-      # catches "backend was down when the service last started/restarted"
-      # rather than a backend that fails mid-session. That's the same
-      # limitation the underlying signal has today; extending it to a
-      # polling loop is out of scope for this task.
+      # symptoms. Since the F7-09 flip the signal is core's router:
+      # audiobook_organizer_ai_endpoint_benched{instance} is 1 while an ai
+      # instance sits in failure cooldown, which the router sets on every
+      # failed attempt and clears on a success or a healthy probe. HEAD's
+      # audiobook_organizer_ai_backend_available was set once at startup and
+      # lost its only setter with the flip. The cooldown is at most 5 minutes
+      # a step, so 10 minutes benched is an endpoint that keeps failing.
       - alert: AudiobookOrganizerBackendUnavailable
-        expr: audiobook_organizer_ai_backend_available == 0
-        for: 5m
+        expr: audiobook_organizer_ai_endpoint_benched == 1
+        for: 10m
         labels:
           severity: warning
         annotations:
           summary: "audiobook-organizer AI backend unavailable"
           description: >-
-            The {{ $labels.backend }} AI backend has been reported
-            unavailable for at least 5 minutes. Embedding/LLM-dependent
+            The {{ $labels.instance }} AI endpoint has been in failure
+            cooldown for at least 10 minutes. Embedding/LLM-dependent
             features (dedup, transcription matching) will degrade or fail.
 
       # Memory bloat (69GB cache-warmup incident) was discovered by a human
@@ -237,28 +236,29 @@ groups:
             `journalctl -u audiobook-organizer` and the Operations tab for
             that operation's last log line.
 
-      # Direct AI request failures (11-PR7). ai_failures_total counts a failed
-      # attempt by reason; ai_requests_total counts every attempt that reached
-      # the SDK. reply_parse and count_mismatch are excluded from the
-      # numerator: a reply the model got wrong is not a backend fault, and the
-      # scan phase's split-and-retry handles a short reply by design. They are
-      # on the dashboard's "Reply-quality failures by task" panel instead. The
-      # second clause keeps an idle task (a handful of calls in an hour) from
-      # alerting on one failure. Starting thresholds; tune after a week of
-      # data. Unit test: alert-rules.test.yml.
+      # AI request failures (11-PR7; core's router since the F7-09 flip).
+      # audiobook_organizer_ai_requests_total counts every attempt the router
+      # made, by capability, instance, model and outcome class ("ok" on
+      # success). Every other class is a failure, bad_output included (R11):
+      # HEAD excluded reply-quality failures, but core classifies an unusable
+      # reply after its own structured-output repair, so one that still fails
+      # is a fault the operator should see. The second clause keeps an idle
+      # capability (a handful of calls in an hour) from alerting on one
+      # failure. Starting thresholds; tune after a week of data. Unit test:
+      # alert-rules.test.yml.
       - alert: AudiobookOrganizerAIFailureRatioHigh
         expr: >-
-          sum by (task) (rate(ai_failures_total{reason!~"reply_parse|count_mismatch"}[15m]))
-          / sum by (task) (rate(ai_requests_total[15m])) > 0.2
-          and sum by (task) (rate(ai_requests_total[15m])) > 0.01
+          sum by (capability) (rate(audiobook_organizer_ai_requests_total{class!="ok"}[15m]))
+          / sum by (capability) (rate(audiobook_organizer_ai_requests_total[15m])) > 0.2
+          and sum by (capability) (rate(audiobook_organizer_ai_requests_total[15m])) > 0.01
         for: 15m
         labels:
           severity: warning
         annotations:
           summary: "audiobook-organizer AI requests are failing"
           description: >-
-            More than 20% of {{ $labels.task }} AI requests have failed
-            (transport, quota, rate limit or timeout, not unusable replies)
-            over the last 15 minutes, sustained for 15 minutes. Check the
-            "AI failures by reason" panel on the audiobook-organizer-ai
-            dashboard and `journalctl -u audiobook-organizer`.
+            More than 20% of {{ $labels.capability }} AI requests have
+            failed over the last 15 minutes, sustained for 15 minutes.
+            Check the "AI failures by class" panel on the
+            audiobook-organizer-ai dashboard and
+            `journalctl -u audiobook-organizer`.

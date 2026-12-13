@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall/aicalltest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -59,8 +60,8 @@ func buildDedupEngineFromContainer(t *testing.T, cfg *config.Config) (dedupWirin
 		serviceregistry.KeyConfig:         cfg,
 		serviceregistry.KeyStore:          pebble,
 		serviceregistry.KeyEmbeddingStore: database.NewEmbeddingStore(pebble.DB()),
-		"embedclient":                     ai.NewEmbeddingClientWithOptions("test-key", "test-model", ""),
-		"llmparser":                       (*ai.OpenAIParser)(nil),
+		"embedclient":                     aicalltest.New(t, aicall.Options{}).Layer.Embedder("test-model", nil),
+		"llmparser":                       (*aicall.Layer)(nil),
 		serviceregistry.KeyMerge:          merge.NewService(pebble),
 	}
 	// The production list's defs reachable from the two roots, minus every

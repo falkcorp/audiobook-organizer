@@ -6,7 +6,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"sync"
 	"testing"
 	"time"
@@ -15,60 +14,53 @@ import (
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
 
-// fakeDiagBatch is an OpenAI batch API that counts what was paid for: every
-// CreateBatchWithMetadata is a batch OpenAI bills. onPoll runs on every status
-// check, so a test can kill the run while its batch is in flight.
+// fakeDiagBatch is books' diagnostics batch surface, counting what was paid
+// for: every SubmitDiagnostics is a batch the provider bills. onPoll runs on
+// every status check, so a test can kill the run while its batch is in flight.
 type fakeDiagBatch struct {
 	mu       sync.Mutex
-	uploads  int
-	creates  int
+	submits  int
 	polled   []string
 	complete bool
 	onPoll   func()
 	// cancels counts CancelBatch calls made on a live context: one made on
-	// the run's dead context never reaches OpenAI.
+	// the run's dead context never reaches the provider.
 	cancels int
 }
 
-func (f *fakeDiagBatch) UploadBatchFile(context.Context, io.Reader) (string, error) {
+func (f *fakeDiagBatch) SubmitDiagnostics(context.Context, []aicall.DiagnosticsRequest) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.uploads++
-	return "file-1", nil
-}
-
-func (f *fakeDiagBatch) CreateBatchWithMetadata(context.Context, string, string, map[string]string) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.creates++
-	if f.creates == 1 {
+	f.submits++
+	if f.submits == 1 {
 		return "batch-1", nil
 	}
 	return "batch-2", nil
 }
 
-func (f *fakeDiagBatch) CheckBatchStatus(_ context.Context, batchID string) (string, string, error) {
+func (f *fakeDiagBatch) BatchStatus(_ context.Context, jobID string) (string, error) {
 	f.mu.Lock()
-	f.polled = append(f.polled, batchID)
+	f.polled = append(f.polled, jobID)
 	hook, done := f.onPoll, f.complete
 	f.mu.Unlock()
 	if hook != nil {
 		hook()
 	}
 	if done {
-		return "completed", "out-" + batchID, nil
+		return "completed", nil
 	}
-	return "in_progress", "", nil
+	return "in_progress", nil
 }
 
-func (f *fakeDiagBatch) DownloadBatchRaw(context.Context, string) ([]ai.BatchRawResult, error) {
-	return []ai.BatchRawResult{{}}, nil
+func (f *fakeDiagBatch) Results(context.Context, string) ([]aitypes.BatchRawResult, bool, error) {
+	return []aitypes.BatchRawResult{{}}, true, nil
 }
 
 func (f *fakeDiagBatch) CancelBatch(ctx context.Context, _ string) error {
@@ -84,10 +76,15 @@ func (f *fakeDiagBatch) CancelBatch(ctx context.Context, _ string) error {
 // useFakeDiagBatch swaps the run's batch API and poll cadence for the test.
 func useFakeDiagBatch(t *testing.T, f *fakeDiagBatch) {
 	t.Helper()
-	oldNew, oldEvery := newDiagnosticsAIBatch, diagAIPollEvery
-	newDiagnosticsAIBatch = func() (diagnosticsAIBatchAPI, error) { return f, nil }
+	oldFor, oldEvery := diagnosticsAIBatchFor, diagAIPollEvery
+	diagnosticsAIBatchFor = func(*Server) (diagnosticsAIBatchAPI, error) { return f, nil }
 	diagAIPollEvery = time.Millisecond
-	t.Cleanup(func() { newDiagnosticsAIBatch, diagAIPollEvery = oldNew, oldEvery })
+	t.Cleanup(func() { diagnosticsAIBatchFor, diagAIPollEvery = oldFor, oldEvery })
+}
+
+// fakeBatchEnv is the HEAD env's batch resolver over f.
+func fakeBatchEnv(f *fakeDiagBatch) func() (diagnosticsAIBatchAPI, error) {
+	return func() (diagnosticsAIBatchAPI, error) { return f, nil }
 }
 
 type diagAIBooks struct{}
@@ -126,9 +123,9 @@ func TestDiagnosticsAI_HEADResumePollsTheBatchItAlreadySubmitted(t *testing.T) {
 	rep1 := &diagAIReporter{}
 	p1 := handlers.DiagnosticsAIOpParams{}
 	require.NoError(t, json.Unmarshal(params, &p1))
-	_, err := diagnosticsAICore(ctx, p1, diagnosticsAIEnv{t7Env: t7HeadCheckpointing(t7HeadEnv(rep1, true), rep1), Store: diagAIBooks{}})
+	_, err := diagnosticsAICore(ctx, p1, diagnosticsAIEnv{t7Env: t7HeadCheckpointing(t7HeadEnv(rep1, true), rep1), Store: diagAIBooks{}, Batch: fakeBatchEnv(f)})
 	require.ErrorIs(t, err, context.Canceled)
-	require.Equal(t, 1, f.creates)
+	require.Equal(t, 1, f.submits)
 	require.Zero(t, f.cancels, "a restart leaves the batch running for the resumed run")
 	require.NotEmpty(t, rep1.ck, "the batch id was checkpointed once the batch existed")
 
@@ -149,11 +146,10 @@ func TestDiagnosticsAI_HEADResumePollsTheBatchItAlreadySubmitted(t *testing.T) {
 	rep2 := &diagAIReporter{}
 	var p2 handlers.DiagnosticsAIOpParams
 	require.NoError(t, json.Unmarshal(raw, &p2))
-	res, err := diagnosticsAICore(context.Background(), p2, diagnosticsAIEnv{t7Env: t7HeadCheckpointing(t7HeadEnv(rep2, true), rep2), Store: diagAIBooks{}})
+	res, err := diagnosticsAICore(context.Background(), p2, diagnosticsAIEnv{t7Env: t7HeadCheckpointing(t7HeadEnv(rep2, true), rep2), Store: diagAIBooks{}, Batch: fakeBatchEnv(f)})
 	require.NoError(t, err)
 
-	require.Equal(t, 1, f.uploads, "the resumed run uploaded nothing")
-	require.Equal(t, 1, f.creates, "the resumed run paid for no second batch")
+	require.Equal(t, 1, f.submits, "the resumed run paid for no second batch")
 	require.Equal(t, "batch-1", res["batch_id"], "the resumed run collected the first batch's results")
 	require.Positive(t, res["request_count"])
 	require.Equal(t, res, rep2.result, "and stored them on the row")
@@ -183,7 +179,7 @@ func TestDiagnosticsAI_NativeResumePollsTheBatchItAlreadySubmitted(t *testing.T)
 	run1 := taskstest.NewFakeRun(ctx, d.Kind())
 	_, err = task.Run(tasks.NewRC(run1), p)
 	require.ErrorIs(t, err, context.Canceled)
-	require.Equal(t, 1, f.creates)
+	require.Equal(t, 1, f.submits)
 	require.Zero(t, f.cancels, "a restart leaves the batch running for the resumed run")
 
 	f.mu.Lock()
@@ -196,15 +192,14 @@ func TestDiagnosticsAI_NativeResumePollsTheBatchItAlreadySubmitted(t *testing.T)
 	out, err := task.Run(tasks.NewRC(run2), p)
 	require.NoError(t, err)
 
-	require.Equal(t, 1, f.uploads, "the resumed attempt uploaded nothing")
-	require.Equal(t, 1, f.creates, "the resumed attempt paid for no second batch")
+	require.Equal(t, 1, f.submits, "the resumed attempt paid for no second batch")
 	var res map[string]any
 	require.NoError(t, json.Unmarshal(out, &res))
 	require.Equal(t, "batch-1", res["batch_id"])
 }
 
-// An operator cancel is final: the run cancels its batch at OpenAI, on a context
-// that is not the run's own dead one, so the call can actually reach OpenAI.
+// An operator cancel is final: the run cancels its batch, on a context that is
+// not the run's own dead one, so the call can actually reach the provider.
 func TestDiagnosticsAI_OperatorCancelCancelsTheBatch(t *testing.T) {
 	for name, cause := range map[string]error{"head": context.Canceled, "native": tasks.ErrCanceled} {
 		t.Run(name, func(t *testing.T) {
@@ -214,9 +209,9 @@ func TestDiagnosticsAI_OperatorCancelCancelsTheBatch(t *testing.T) {
 			f.onPoll = func() { kill(cause) }
 			rep := &diagAIReporter{}
 			_, err := diagnosticsAICore(ctx, handlers.DiagnosticsAIOpParams{},
-				diagnosticsAIEnv{t7Env: t7HeadCheckpointing(t7HeadEnv(rep, true), rep), Store: diagAIBooks{}})
+				diagnosticsAIEnv{t7Env: t7HeadCheckpointing(t7HeadEnv(rep, true), rep), Store: diagAIBooks{}, Batch: fakeBatchEnv(f)})
 			require.EqualError(t, err, "cancelled")
-			require.Equal(t, 1, f.cancels, "the cancelled run's batch was cancelled at OpenAI")
+			require.Equal(t, 1, f.cancels, "the cancelled run's batch was cancelled at the provider")
 		})
 	}
 }
