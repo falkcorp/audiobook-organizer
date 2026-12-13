@@ -1178,18 +1178,9 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 		}
 	}
 
-	// Shut down all plugins before closing stores. A plugin whose Shutdown
-	// failed, a timeout on ctx included, did not finish stopping.
-	if s.pluginRegistry != nil {
-		slog.Info("Shutting down plugins...")
-		if err := s.pluginRegistry.ShutdownAll(ctx); err != nil {
-			abandoned = append(abandoned, "plugins ("+strings.ReplaceAll(err.Error(), "\n", "; ")+")")
-		}
-	}
-
 	// Detach from the store and from credit resolution only now that every
 	// writer this server owns has stopped (ops drained or timed out, background
-	// work and the file I/O pool waited for, plugins shut down). Both are
+	// work and the file I/O pool waited for). Both are
 	// released by identity, so neither removes what a newer server registered.
 	s.releaseSearchAndAuthority()
 

@@ -273,7 +273,7 @@ func TestCredentialGuard_ConfigCaseVariantKeyRefused(t *testing.T) {
 // TestCredentialGuard_SiblingRoutesRefuseKey: the routes the 2026-10-07
 // review's sibling-path finding turned up, each a way around the guard that
 // the first inventory missed — re-enabling a deactivated key, installing a
-// program, adding a scan root, writing free-form plugin settings, replacing
+// program, adding a scan root, replacing
 // the server binary.
 func TestCredentialGuard_SiblingRoutesRefuseKey(t *testing.T) {
 	f := setupCredGuardServer(t)
@@ -281,7 +281,6 @@ func TestCredentialGuard_SiblingRoutesRefuseKey(t *testing.T) {
 		{http.MethodPatch, "/api/v1/auth/api-keys/" + f.targetKeyID},
 		{http.MethodPost, "/api/v1/tools/fpcalc/install"},
 		{http.MethodPost, "/api/v1/import-paths"},
-		{http.MethodPut, "/api/v1/plugins/synthetic/settings"},
 		{http.MethodPost, "/api/v1/update/apply"},
 	}
 	for _, r := range routes {

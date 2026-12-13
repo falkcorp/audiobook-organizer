@@ -14,8 +14,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/remux"
 )
@@ -89,7 +89,7 @@ func TestQuarantineKnownBadFiles_QuarantinesAMarkedBook(t *testing.T) {
 		}
 	}
 	libroot.SetForTest(t, root)
-	srv := &Server{store: store, quarantineSvc: quarantine.NewQuarantineService(store, &config.Config{}, plugin.NewEventBus())}
+	srv := &Server{store: store, quarantineSvc: quarantine.NewQuarantineService(store, &config.Config{}, topics.NewCorePublisher(nil, nil, nil))}
 
 	n, done, err := srv.quarantineKnownBadFiles(context.Background())
 	if err != nil || done || n != 1 {

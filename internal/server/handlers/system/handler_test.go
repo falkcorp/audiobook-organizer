@@ -46,10 +46,9 @@ import (
 // --- helpers ---
 
 type deps struct {
-	store   *systemmocks.MockSystemStore
-	sysSvc  *systemmocks.MockSystemService
-	plugins *systemmocks.MockPluginHealthChecker
-	opLogs  *systemmocks.MockOperationLogsProvider
+	store  *systemmocks.MockSystemStore
+	sysSvc *systemmocks.MockSystemService
+	opLogs *systemmocks.MockOperationLogsProvider
 }
 
 // newTestHandler builds a Handler with all-mock deps and benign stub funcs.
@@ -57,15 +56,13 @@ func newTestHandler(t *testing.T) (*system.Handler, deps) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	d := deps{
-		store:   systemmocks.NewMockSystemStore(t),
-		sysSvc:  systemmocks.NewMockSystemService(t),
-		plugins: systemmocks.NewMockPluginHealthChecker(t),
-		opLogs:  systemmocks.NewMockOperationLogsProvider(t),
+		store:  systemmocks.NewMockSystemStore(t),
+		sysSvc: systemmocks.NewMockSystemService(t),
+		opLogs: systemmocks.NewMockOperationLogsProvider(t),
 	}
 	h := system.New(
 		func() system.SystemStore { return d.store },
 		d.sysSvc,
-		d.plugins,
 		d.opLogs,
 		func(path string) (uint64, uint64, error) { return 1000, 400, nil },
 		func() string { return "test-version" },
@@ -80,13 +77,12 @@ func newTestHandlerWithOpLogs(t *testing.T, opLogs system.OperationLogsProvider)
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	d := deps{
-		store:   systemmocks.NewMockSystemStore(t),
-		sysSvc:  systemmocks.NewMockSystemService(t),
-		plugins: systemmocks.NewMockPluginHealthChecker(t),
+		store:  systemmocks.NewMockSystemStore(t),
+		sysSvc: systemmocks.NewMockSystemService(t),
 	}
 	h := system.New(
 		func() system.SystemStore { return d.store },
-		d.sysSvc, d.plugins,
+		d.sysSvc,
 		opLogs,
 		func(path string) (uint64, uint64, error) { return 1000, 400, nil },
 		func() string { return "test-version" },
@@ -165,10 +161,6 @@ func TestHealthCheck_PartialError(t *testing.T) {
 func TestGetSystemStatus_OK(t *testing.T) {
 	h, d := newTestHandler(t)
 	d.sysSvc.EXPECT().CollectSystemStatus(mock.Anything).Return(&sysinfo.SystemStatus{}, nil)
-	d.plugins.EXPECT().HealthCheckAll().Return(map[string]error{
-		"acoustid": nil,
-		"itunes":   errors.New("offline"),
-	})
 
 	w := run(http.MethodGet, "/system/status", "/system/status", nil, func(r *gin.Engine) {
 		r.GET("/system/status", h.GetSystemStatus)

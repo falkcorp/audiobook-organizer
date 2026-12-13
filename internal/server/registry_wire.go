@@ -25,7 +25,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
@@ -98,7 +97,6 @@ func resolveVectorBackend(backend string) string {
 // Overrides (R1-15).
 func serviceDefs(databasePathSet bool) []serviceregistry.ServiceDef {
 	defs := slices.Concat(
-		plugin.ServiceDefs(),
 		sysinfo.ServiceDefs(),
 		serverServiceDefs(),
 		aiServiceDefs(),
@@ -365,14 +363,13 @@ func serverServiceDefs() []serviceregistry.ServiceDef {
 		// flag here mirrors the pre-container inline construction in NewServer.
 		{
 			Name:   serviceregistry.KeyITunes,
-			Needs:  []string{serviceregistry.KeyStore, serviceregistry.KeyConfig, serviceregistry.KeyEventBus, serviceregistry.KeyMetaFetch},
+			Needs:  []string{serviceregistry.KeyStore, serviceregistry.KeyConfig, serviceregistry.KeyBookEvents, serviceregistry.KeyMetaFetch},
 			Groups: []string{"core"},
 			Build: func(c *serviceregistry.Container) (any, error) {
 				store := serviceregistry.Get[itunesWireStore](c, serviceregistry.KeyStore)
 				cfg := config.GetConfig(c)
-				// The eventbus service is books' topics.Publisher until the
-				// F7-09 flip (internal/plugin/books_publisher.go).
-				events := serviceregistry.Get[topics.Publisher](c, serviceregistry.KeyEventBus)
+				// Books' publisher (server.WithBookEvents), an Override.
+				events := serviceregistry.Get[topics.Publisher](c, serviceregistry.KeyBookEvents)
 				mf := serviceregistry.Get[*metafetch.Service](c, serviceregistry.KeyMetaFetch)
 				svc, err := itunesservice.New(itunesservice.Deps{
 					Store: store,
@@ -426,7 +423,6 @@ func wireServerFromContainer(s *Server, c *serviceregistry.Container) {
 	s.mergeService = serviceregistry.Get[*merge.Service](c, serviceregistry.KeyMerge)
 	s.organizeService = serviceregistry.Get[*OrganizeService](c, serviceregistry.KeyOrganize)
 	s.quarantineSvc = serviceregistry.Get[*quarantine.QuarantineService](c, serviceregistry.KeyQuarantine)
-	s.eventBus = plugin.GetEventBus(c)
 	// activity is conditional on config.DatabasePath — pull via TryGet so
 	// tests that don't configure a DB path still build.
 	if svc, ok := serviceregistry.TryGet[*activity.Service](c, serviceregistry.KeyActivity); ok {

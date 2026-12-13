@@ -38,6 +38,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
@@ -403,6 +404,10 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		if err := m.registerIntegrations(r); err != nil {
 			return err
 		}
+		// Books' twelve notifiable book-event topics (events_flip.go, R10),
+		// and dedup's on-import check over them.
+		r.Topics(topics.Specs()...)
+		r.Subscribe(dedupOnImport(m.srv.Load))
 	}
 	if derivedIndexesOn() {
 		// Books' derived indexes (derived_flip.go), before the no-storage
@@ -558,6 +563,9 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	}
 	if m.cloudflareHTTP != nil {
 		srvOpts = append(srvOpts, server.WithCloudflareHTTPClient(m.cloudflareHTTP))
+	}
+	if integrationsFlipOn() {
+		srvOpts = append(srvOpts, server.WithBookEvents(bookEventsPublisher(r)))
 	}
 	if ais := m.aiServices(deps); ais.Layer != nil {
 		srvOpts = append(srvOpts, server.WithAI(ais))

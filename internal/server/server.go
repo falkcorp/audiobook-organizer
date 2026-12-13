@@ -71,7 +71,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
@@ -316,8 +315,7 @@ type Server struct {
 	metricsStore     database.MetricsStorer
 	dedupEngine      *dedup.Engine
 	activityWriter   *activity.Writer
-	eventBus         *plugin.EventBus
-	pluginRegistry   *plugin.Registry
+	bookEvents       topics.Publisher
 	quarantineSvc    *quarantine.QuarantineService
 	// searchIndex is books' full-text index (core storage/index, F7-09
 	// ruling R20), from WithBookIndex. nil when no index was handed over;
@@ -668,16 +666,10 @@ func (s *Server) OpRegistry() *opsregistry.Registry {
 }
 
 // booksEvents is books' publisher seam (topics.Publisher) for every handler that
-// announces a book event. Until the F7-09 flip it is the plugin event bus, which
-// rebuilds each event as HEAD sent it (internal/plugin/books_publisher.go); at
-// the flip it becomes books' publisher over Deps.Events and Deps.Notify. A
-// server without a bus gets a nil interface, never a boxed nil *EventBus, so
-// the handlers' nil checks stay honest.
+// announces a book event: books' publisher over Deps.Events and Deps.Notify
+// (WithBookEvents), or one that publishes nothing for a server built without it.
 func (s *Server) booksEvents() topics.Publisher {
-	if s.eventBus == nil {
-		return nil
-	}
-	return s.eventBus
+	return s.bookEvents
 }
 
 // opRegistryRunStateGate enforces the invariant that a Pebble-backed server's
@@ -821,6 +813,16 @@ type serverOptions struct {
 	bookIndexMarks func(ctx context.Context, ids []string) error
 	// ai is WithAI's AI services.
 	ai AIServices
+	// bookEvents is WithBookEvents' publisher.
+	bookEvents topics.Publisher
+}
+
+// WithBookEvents is books' publisher of its book events (F7-09): its handlers,
+// the quarantine service and the iTunes import announce through it, and books
+// publishes each announcement on Deps.Events and through Deps.Notify. Without
+// it the server's announcements go nowhere.
+func WithBookEvents(p topics.Publisher) ServerOption {
+	return func(o *serverOptions) { o.bookEvents = p }
 }
 
 // WithBookIndex is books' full-text index (F7-09): the server's search reads
@@ -1123,6 +1125,12 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// wrong reference to it.
 	server.searchIndex = searchindex.NewSearcher(so.bookIndex)
 	server.ai = so.ai
+	server.bookEvents = so.bookEvents
+	if server.bookEvents == nil {
+		// Never a nil interface: the quarantine service and the iTunes import
+		// call it unconditionally, as they called HEAD's always-built bus.
+		server.bookEvents = topics.NewCorePublisher(nil, nil, so.log)
+	}
 	// The scan's AI phase and maintenance.cover-text-read reach books' AI
 	// layer through these package hooks, as the scan hooks are installed
 	// below. A nil interface (not a typed nil) without a layer.
@@ -1182,6 +1190,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		Override("opregistry", opRegistry).
 		Override(serviceregistry.KeyUpdater, appUpdater).
 		Override(keyAILayer, so.ai.Layer).
+		Override(serviceregistry.KeyBookEvents, server.bookEvents).
 		Override("updatescheduler", updater.NewSchedulerService(appUpdater)).
 		WithStepExtender(so.extend)
 	if activityStoreOverrideForTest != nil {
@@ -1252,11 +1261,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 
 	// Propagate rootDir into the store so LibraryStats can split organized vs unorganized.
 	store.SetRootDir(libroot.Dir())
-
-	// server.eventBus and server.quarantineSvc are now populated by
-	// wireServerFromContainer above (W2). Only the global plugin registry
-	// needs explicit construction here.
-	server.pluginRegistry = plugin.Global()
 
 	// server.opHub + server.opRegistry are populated by
 	// wireServerFromContainer above (W3.5 RegistryWrapper). The dispatcher
@@ -1580,10 +1584,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	if err := server.setupRoutes(); err != nil {
 		return fail(fmt.Errorf("NewServer: routes: %w", err))
 	}
-
-	// Initialize plugins after routes are set up so plugins can register
-	// their own sub-routes under /api/v1/plugins/{id}/.
-	server.initPlugins(bgCtx)
 
 	return server, nil
 }
@@ -1938,4 +1938,11 @@ func outcomeLedgerOptions() []outcomes.Option {
 		}),
 		outcomes.WithRedactRoots(func() []string { return []string{libroot.Dir()} }),
 	}
+}
+
+// DedupOnImport runs the dedup check on a newly imported book: books'
+// books.book.imported.v1 subscriber calls it (F7-09). A server without a dedup
+// engine does nothing.
+func (s *Server) DedupOnImport(bookID string) {
+	s.dedupEngine.OnBookImported(bookID)
 }

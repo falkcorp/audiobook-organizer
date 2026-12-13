@@ -158,7 +158,6 @@ type SystemStatus struct {
 	Memory              SystemMemoryStatus   `json:"memory"`
 	Runtime             SystemRuntimeStatus  `json:"runtime"`
 	Operations          SystemOperationsInfo `json:"operations"`
-	PluginHealth        map[string]string    `json:"plugin_health,omitempty"`
 	AppUptimeSeconds    float64              `json:"app_uptime_seconds"`
 	SystemUptimeSeconds float64              `json:"system_uptime_seconds"`
 	BrokenFileCount     *int                 `json:"broken_file_count,omitempty"`

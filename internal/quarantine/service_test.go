@@ -13,9 +13,9 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
-	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,14 +28,14 @@ func newTestService(t *testing.T) (*QuarantineService, *database.PebbleStore, st
 	t.Cleanup(func() { _ = store.Close() })
 	root := t.TempDir()
 	libroot.SetForTest(t, root)
-	qs := NewQuarantineService(store, &config.Config{}, plugin.NewEventBus())
+	qs := NewQuarantineService(store, &config.Config{}, topics.NewCorePublisher(nil, nil, nil))
 	return qs, store, root
 }
 
 // svcWith builds a service over a wrapped store (failure injection).
 func svcWith(s Store, root string) *QuarantineService {
 	libroot.SetDirForTest(root)
-	return NewQuarantineService(s, &config.Config{}, plugin.NewEventBus())
+	return NewQuarantineService(s, &config.Config{}, topics.NewCorePublisher(nil, nil, nil))
 }
 
 func writeAudio(t *testing.T, p, body string) {

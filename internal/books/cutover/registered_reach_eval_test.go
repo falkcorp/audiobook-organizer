@@ -1257,14 +1257,16 @@ var (
 // left at the backup flip (F8-04a): POST /api/v1/backup/restore is deleted
 // (registeredDeletedAtBackupFlip); its successor, core's backup restore, is
 // Interactive too and refuses the auth-disabled principal the same way
-// (internal/books identity_restore_operator_only_boot_test.go).
+// (internal/books identity_restore_operator_only_boot_test.go). A fourth left at
+// the F7-09 flip: PUT /api/v1/plugins/:id/settings is deleted with internal/plugin
+// (registeredDeletedAtPluginsFlip); core's notify instance PUT replaces it.
 var registeredAuthOffTightening = diffTable{
 	name: "auth-off tightening: Guards.Interactive refuses the auth-disabled principal (05-rbac 4.11(a), 05-authn 4.11, SEC5-8)",
-	want: 9,
+	want: 8,
 	rows: []diffRow{
 		{
 			routes: []string{
-				"POST /api/v1/import-paths", "POST /api/v1/tools/:name/install", "POST /api/v1/update/apply", "PUT /api/v1/plugins/:id/settings",
+				"POST /api/v1/import-paths", "POST /api/v1/tools/:name/install", "POST /api/v1/update/apply",
 				"POST /api/v1/users/invite", "POST /api/v1/users/invites/:id/resend",
 				"POST /api/v1/users/:id/deactivate", "POST /api/v1/users/:id/reactivate", "POST /api/v1/users/:id/reset-password",
 			},
@@ -1549,7 +1551,7 @@ var registeredDeletedAtFlip = append([]unregisteredRoute{
 	{"GET /auth/temp-login", http.StatusNotFound, deletedAtFlipWhy},
 	{"POST /api/v1/auth/temp-tokens", http.StatusNotFound, deletedAtFlipWhy},
 	{"GET /api/events", http.StatusMovedPermanently, "F6-03 deleted hub A and its route: the legacy /api redirect sends every principal to /api/v1/events before any authorization step, and that answers 404 (TestAPIEventsGone); core's GET /api/core/v1/events is the successor"},
-}, slices.Concat(registeredDeletedAtTasksFlip, registeredDeletedAtBackupFlip, registeredDeletedAtDiagnosticsFlip, registeredDeletedAtLibraryFlip)...)
+}, slices.Concat(registeredDeletedAtTasksFlip, registeredDeletedAtBackupFlip, registeredDeletedAtDiagnosticsFlip, registeredDeletedAtLibraryFlip, registeredDeletedAtPluginsFlip)...)
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
 
@@ -1626,6 +1628,21 @@ var registeredDeletedAtLibraryFlip = []unregisteredRoute{
 }
 
 const deletedAtLibraryFlipWhy = "route deleted at the F7-09 flip with the fileops browse service, replaced by core's /api/core/v1/library/browse"
+
+// registeredDeletedAtPluginsFlip are HEAD's /api/v1/plugins routes, deleted
+// with internal/plugin and the webhook plugin at the F7-09 flip (ruling R9):
+// core's /api/core/v1/integrations/notify instance routes replace them, under
+// the same seven scopes the settings atom held.
+var registeredDeletedAtPluginsFlip = []unregisteredRoute{
+	{"GET /api/v1/plugins", http.StatusNotFound, deletedAtPluginsFlipWhy},
+	{"GET /api/v1/plugins/:id", http.StatusNotFound, deletedAtPluginsFlipWhy},
+	{"POST /api/v1/plugins/:id/disable", http.StatusNotFound, deletedAtPluginsFlipWhy},
+	{"POST /api/v1/plugins/:id/enable", http.StatusNotFound, deletedAtPluginsFlipWhy},
+	{"GET /api/v1/plugins/:id/health", http.StatusNotFound, deletedAtPluginsFlipWhy},
+	{"PUT /api/v1/plugins/:id/settings", http.StatusNotFound, deletedAtPluginsFlipWhy},
+}
+
+const deletedAtPluginsFlipWhy = "route deleted at the F7-09 flip with internal/plugin (R9), replaced by core's /api/core/v1/integrations/notify instance routes"
 
 // unregisteredRoute is an R0 route no registered pattern matches, with the status the
 // flip answers every principal and why.
