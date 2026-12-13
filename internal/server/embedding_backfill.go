@@ -178,6 +178,22 @@ func embedAuthorsConcurrent(ctx context.Context, authors []database.Author, conc
 	return count, err
 }
 
+// startEmbeddingBackfill runs runEmbeddingBackfill in the background when the
+// dedup engine is built. It is tracked on bgWG so a stop waits for it before
+// the database closes: a backfill still iterating Pebble at Close leaves
+// iterators open and panics inside Pebble's FileCache.Unref. It starts from
+// afterListen, never from NewServer, because the backfill writes its marker
+// and the constructor commits no write (05-storage §5S.4 step 12,
+// TestBooksConstructorWritesNothing).
+func (s *Server) startEmbeddingBackfill() {
+	if s.dedupEngine == nil {
+		return
+	}
+	s.bgWG.Go("embedding-backfill", func() {
+		s.runEmbeddingBackfill()
+	})
+}
+
 // runEmbeddingBackfill embeds all books and authors on first startup and
 // re-runs once after each backfill version bump.
 func (s *Server) runEmbeddingBackfill() {

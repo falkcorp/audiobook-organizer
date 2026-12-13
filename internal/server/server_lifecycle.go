@@ -807,6 +807,13 @@ func (s *Server) afterListen() {
 		return
 	}
 
+	// The first-start (and per-version) embedding backfill, when the dedup
+	// engine is built (embedding_backfill.go).
+	s.startEmbeddingBackfill()
+	if stopping() {
+		return
+	}
+
 	// Start unified task scheduler (replaces individual iTunes sync and purge tickers)
 	if !s.startScheduler(stopping, shutdown, backgroundWG) {
 		return
