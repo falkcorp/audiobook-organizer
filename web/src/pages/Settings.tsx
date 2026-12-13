@@ -6,7 +6,7 @@
 // file when the shell takes over the route.
 
 import { SettingsFrame, type SettingsFramePanel } from '../components/settings/SettingsFrame';
-import PluginsTab from '../components/settings/PluginsTab';
+import NotificationsTab from '../components/settings/NotificationsTab';
 import { APIKeysTab } from '../components/settings/APIKeysTab';
 import { TempLoginTab } from '../components/settings/TempLoginTab';
 import { BooksSettingsProvider } from '../modules/books/pages/BooksSettingsProvider';
@@ -23,7 +23,7 @@ const PANELS: readonly SettingsFramePanel[] = [
   books.performance,
   books.security,
   { id: 'api-keys', label: 'API Keys', Component: APIKeysTab },
-  { id: 'plugins', label: 'Plugins', Component: PluginsTab },
+  { id: 'notifications', label: 'Notifications', Component: NotificationsTab },
   books.tools,
   books.system,
   { id: 'temp-login', label: 'Temp Login', Component: TempLoginTab },
