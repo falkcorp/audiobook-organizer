@@ -202,7 +202,7 @@ func (k *Kernel) runDerivedStep(ctx context.Context) {
 		return
 	}
 	for _, ref := range k.index.PendingRebuilds() {
-		params, err := json.Marshal(bleveindex.RebuildParams{Module: ref.Module, Index: ref.Index})
+		params, err := json.Marshal(bleveindex.RebuildParams(ref))
 		if err == nil {
 			err = start(ctx, bleveindex.RebuildKind, params)
 		}
