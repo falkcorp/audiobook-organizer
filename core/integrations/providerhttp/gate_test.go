@@ -759,3 +759,50 @@ var _ interface {
 	HoldFor(integrations.Ref) (integrations.Hold, bool)
 	ReleaseHoldIf(context.Context, integrations.Hold) error
 } = (*providerhttp.Registry)(nil)
+
+// TestQuotaRemaining: what each tier may still spend today, without counting;
+// an instance with no gate or no daily quota is not limited; the next day
+// starts again at its full allowance.
+func TestQuotaRemaining(t *testing.T) {
+	clk := newClock()
+	r := newRegistry(t, clk)
+	ctx := context.Background()
+	if _, limited, err := r.QuotaRemaining(ctx, batcave, false); limited || err != nil {
+		t.Fatalf("no gate yet: limited=%v err=%v, want not limited", limited, err)
+	}
+	lim := limits(1000, 1000)
+	lim.Daily = daily(5, 3)
+	g := r.GateFor(batcave, providerhttp.Policy{Limits: lim})
+	_ = r.GateFor(ref("arkham"), providerhttp.Policy{Limits: limits(1000, 1000)})
+	if _, limited, _ := r.QuotaRemaining(ctx, ref("arkham"), true); limited {
+		t.Fatal("an instance without a daily quota reads as limited")
+	}
+	check := func(bg, ia int) {
+		t.Helper()
+		if n, limited, err := r.QuotaRemaining(ctx, batcave, false); !limited || err != nil || n != bg {
+			t.Fatalf("background remaining = %d (limited %v, err %v), want %d", n, limited, err, bg)
+		}
+		if n, _, _ := r.QuotaRemaining(ctx, batcave, true); n != ia {
+			t.Fatalf("interactive remaining = %d, want %d", n, ia)
+		}
+	}
+	check(3, 5)
+	for range 2 {
+		tk, err := g.Acquire(ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tk.Done(nil)
+	}
+	check(1, 3)
+	for range 3 {
+		tk, err := g.Acquire(providerhttp.WithInteractive(ctx), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tk.Done(nil)
+	}
+	check(0, 0)
+	clk.Advance(24 * time.Hour)
+	check(3, 5)
+}
