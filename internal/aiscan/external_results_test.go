@@ -8,7 +8,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/stretchr/testify/require"
 )
@@ -19,7 +19,7 @@ import (
 // whose completion mark was lost; the replay must not create a second scan.
 func TestRecordFullScanResultsIsIdempotentPerSource(t *testing.T) {
 	store := newScanStore(t)
-	sugg := []ai.AuthorDiscoverySuggestion{
+	sugg := []aitypes.AuthorDiscoverySuggestion{
 		{AuthorIDs: []int{1, 2}, Action: "merge", CanonicalName: "A. B. Smith", Confidence: "high"},
 		{AuthorIDs: []int{3}, Action: "rename", CanonicalName: "C", Confidence: "low"},
 	}
@@ -53,7 +53,7 @@ func TestRecordFullScanResultsTagsScanAtomically(t *testing.T) {
 	require.Equal(t, externalSourcePrefix+"run-1", got.OperationID)
 
 	// A replay after a crash right after creation finishes THAT scan.
-	id, err := RecordFullScanResults(store, "run-1", []ai.AuthorDiscoverySuggestion{{AuthorIDs: []int{1}, Action: "rename", CanonicalName: "A", Confidence: "high"}}, nil)
+	id, err := RecordFullScanResults(store, "run-1", []aitypes.AuthorDiscoverySuggestion{{AuthorIDs: []int{1}, Action: "rename", CanonicalName: "A", Confidence: "high"}}, nil)
 	require.NoError(t, err)
 	require.Equal(t, scan.ID, id)
 	scans, err := store.ListScans()
@@ -65,7 +65,7 @@ func TestRecordFullScanResultsTagsScanAtomically(t *testing.T) {
 // (ReplaceScanResults drops the Applied flags and reassigns ids).
 func TestRecordFullScanResultsReplayKeepsAppliedResults(t *testing.T) {
 	store := newScanStore(t)
-	sugg := []ai.AuthorDiscoverySuggestion{{AuthorIDs: []int{1, 2}, Action: "merge", CanonicalName: "A", Confidence: "high"}}
+	sugg := []aitypes.AuthorDiscoverySuggestion{{AuthorIDs: []int{1, 2}, Action: "merge", CanonicalName: "A", Confidence: "high"}}
 	id, err := RecordFullScanResults(store, "run-1", sugg, nil)
 	require.NoError(t, err)
 	rs, err := store.GetScanResults(id)
@@ -88,7 +88,7 @@ func TestRecordFullScanResultsReplayKeepsAppliedResults(t *testing.T) {
 // queue holds one current list instead of a pile.
 func TestRecordFullScanResultsSupersedesUnreviewedPrevious(t *testing.T) {
 	store := newScanStore(t)
-	sugg := []ai.AuthorDiscoverySuggestion{{AuthorIDs: []int{1, 2}, Action: "merge", CanonicalName: "A", Confidence: "high"}}
+	sugg := []aitypes.AuthorDiscoverySuggestion{{AuthorIDs: []int{1, 2}, Action: "merge", CanonicalName: "A", Confidence: "high"}}
 	// A pipeline scan (ai.author-scan) nobody applied from: its OperationID is
 	// the op's id, and it must never be superseded by an external run.
 	pipelineScan, err := store.CreateScan("realtime", nil, 2)
@@ -165,7 +165,7 @@ func (f *faultyRecorder) UpdateScanStatus(id int, status string) error {
 // counts as running, so it blocked every AI scan start. It ends "failed", the start
 // guard clears, and a replay still finishes the very same scan.
 func TestRecordFullScanResults_AFailedRecordingEndsItsScanAndDoesNotBlockAStart(t *testing.T) {
-	sugg := []ai.AuthorDiscoverySuggestion{{AuthorIDs: []int{1, 2}, Action: "merge", CanonicalName: "A. B. Smith", Confidence: "high"}}
+	sugg := []aitypes.AuthorDiscoverySuggestion{{AuthorIDs: []int{1, 2}, Action: "merge", CanonicalName: "A. B. Smith", Confidence: "high"}}
 	for _, failOn := range []string{"CreatePhase", "SavePhaseData", "UpdatePhaseStatus", "ReplaceScanResultsIfUnapplied", "UpdateScanStatus"} {
 		t.Run(failOn, func(t *testing.T) {
 			store := newScanStore(t)

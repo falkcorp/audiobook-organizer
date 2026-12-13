@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -217,9 +217,9 @@ type Service struct {
 	// tests and for a non-Pebble store).
 	provenance     database.FileProvenanceRecorder
 	dedupEngine    *dedup.Engine
-	opEnqueuer     dedup.OpEnqueuer           // nil = post-apply dedup check runs in a goroutine
-	metadataScorer ai.MetadataCandidateScorer // optional; nil = fallback to F1
-	llmScorer      ai.MetadataCandidateScorer // optional; nil = no LLM rerank tier
+	opEnqueuer     dedup.OpEnqueuer                // nil = post-apply dedup check runs in a goroutine
+	metadataScorer aitypes.MetadataCandidateScorer // optional; nil = fallback to F1
+	llmScorer      aitypes.MetadataCandidateScorer // optional; nil = no LLM rerank tier
 	// safeWriteDeps guards tag/cover writes against Deluge-protected paths.
 	// Zero-value = no guard (writes proceed in-place). Set via SetSafeWriteDeps.
 	safeWriteDeps tagger.SafeWriteDeps
