@@ -21,7 +21,6 @@ keep	prefix	idx:col:	18	idx: remainder written by internal/books/store
 keep	prefix	idx:invite:	18	idx: remainder written by internal/books/store
 keep	prefix	idx:role:	18	idx: remainder written by internal/books/store
 keep	prefix	idx:sess:	18	idx: remainder written by internal/books/store
-keep	prefix	idx:sidx:	18	idx: remainder written by internal/books/store
 keep	prefix	idx:ubs:	18	idx: remainder written by internal/books/store
 keep	prefix	idx:upl:	18	idx: remainder written by internal/books/store
 keep	prefix	setting:repairs_last_apply_op:	16	registered setting: child (keyfamilies.go)

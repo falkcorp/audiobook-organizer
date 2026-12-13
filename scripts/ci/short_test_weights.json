@@ -19,7 +19,6 @@
   "core/internal/storagemigrate": 56,
   "core/kernel": 559,
   "core/outbox": 54,
-  "internal/aidispatch": 32,
   "internal/applygate": 793,
   "internal/arch": 913,
   "internal/audiobooks": 289,
