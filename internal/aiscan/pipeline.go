@@ -350,6 +350,11 @@ var ErrScanCanceled = errors.New("ai scan canceled")
 // window: not a verdict. The phase stays "submitting" and is looked up again.
 var errBatchLookup = errors.New("batch lookup inconclusive")
 
+// errPhaseBusy is applyBatch's answer while the phase is claimed by work in this
+// process (the scan's own run, or another apply): the job stays applying and
+// the executor retries it.
+var errPhaseBusy = errors.New("busy in this process; the apply retries")
+
 // submitGrace is how long after a SubmitBatch attempt an owner lookup that does
 // not find its job is still not taken as proof of absence. The AI router stores
 // a job row before its remote call, so a missing row already means no batch
@@ -2092,7 +2097,7 @@ func (pm *PipelineManager) applyBatch(ctx context.Context, owner aicall.ScanBatc
 		return nil
 	}
 	if !pm.beginPhase(owner.ScanID, phaseType) {
-		return fmt.Errorf("scan %d: %s is busy in this process; the apply retries", owner.ScanID, phaseType)
+		return fmt.Errorf("scan %d: %s is %w", owner.ScanID, phaseType, errPhaseBusy)
 	}
 	defer pm.endPhase(owner.ScanID, phaseType)
 	phase, err := pm.scanStore.GetPhase(owner.ScanID, phaseType)
