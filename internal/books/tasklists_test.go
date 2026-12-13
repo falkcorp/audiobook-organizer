@@ -263,9 +263,10 @@ func listsFixture(t *testing.T) taskListInputs {
 			NewAudible: func() metafetch.AudibleSearcher { return nil },
 		},
 		Deluge: deluge.BooksTaskInputs{
-			Source: store,
-			Cache:  listsProtectedCache{},
-			Config: &config.Config{},
+			Source:  store,
+			Cache:   listsProtectedCache{},
+			Config:  &config.Config{},
+			RootDir: func() string { return "/gotham/library" },
 		},
 		Acoustid: acoustid.BooksTaskInputs{
 			Plugin: &acoustid.Plugin{},
