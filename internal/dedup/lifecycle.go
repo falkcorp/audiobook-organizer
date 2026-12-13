@@ -18,7 +18,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -69,9 +68,8 @@ func (de *Engine) stopTimeout() time.Duration {
 //  2. Pull chromem-go ANN store (optional, soft) and wire it via
 //     SetChromemStore. Launch the chromem hydration goroutine on the
 //     engine's bg-context.
-//  3. Pull AIJobsStore (interface assertion against the main store) and
-//     wire it for async dedup review batches. Register the engine as the
-//     dedup verdict applier for batch callbacks.
+//  3. (Retired with HEAD's aijobs: books' dedup review apply task calls
+//     ApplyVerdicts on this engine.)
 //
 // Safe to call when the engine is nil (Build returns nil when API key
 // isn't configured — typed-nil receiver allowed by Go method dispatch on
@@ -194,12 +192,9 @@ func (de *Engine) PostInit(ctx context.Context, c *serviceregistry.Container) er
 		}
 	}
 
-	// Step 3 — aijobs store + verdict applier
-	if jobs, ok := serviceregistry.TryGet[database.AIJobsStore](c, "aijobsstore"); ok && jobs != nil {
-		de.SetAIJobsStore(jobs)
-		ai.SetDedupVerdictApplier(de)
-		slog.Info("[INFO] Dedup async review (aijobs) wired")
-	}
+	// Step 3 (the aijobs store and the verdict applier) is gone with HEAD's
+	// aijobs: the review batch is the router's job, and books' dedup review
+	// apply task hands its verdicts to this engine (books' BatchTasks).
 
 	// Step 4 — ISBN/ASIN secondary index store.
 	// *database.PebbleStore implements ISBNIndexStore (IsISBNIndexBuilt +
