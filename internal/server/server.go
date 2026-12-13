@@ -1129,7 +1129,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	if server.bookEvents == nil {
 		// Never a nil interface: the quarantine service and the iTunes import
 		// call it unconditionally, as they called HEAD's always-built bus.
-		server.bookEvents = topics.NewCorePublisher(nil, nil, so.log)
+		server.bookEvents = topics.NewCorePublisher(nil, nil, logger.FromSlog(so.log))
 	}
 	// The scan's AI phase and maintenance.cover-text-read reach books' AI
 	// layer through these package hooks, as the scan hooks are installed

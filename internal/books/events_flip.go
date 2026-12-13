@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/integrations/notify"
@@ -33,7 +34,7 @@ func bookEventsPublisher(r *module.Registrar) *topics.CorePublisher {
 	return topics.NewCorePublisher(
 		func() events.Scope { return r.Deps().Events },
 		func() notify.Publisher { return r.Deps().Notify },
-		r.Deps().Log,
+		logger.FromSlog(r.Deps().Log),
 	)
 }
 
