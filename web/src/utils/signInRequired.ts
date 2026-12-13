@@ -9,6 +9,7 @@
 
 import { ApiError } from '../services/apiError';
 import { BackupRequestError } from '../services/coreBackups/types';
+import { UpdaterRequestError } from '../services/coreUpdater/types';
 
 export const SIGN_IN_REQUIRED_MESSAGE = 'Turn on sign-in to do this';
 
@@ -32,7 +33,9 @@ export function isAuthOff(authEnabled: boolean | null | undefined, initialized =
 function refusalCode(err: unknown): string {
   // Core's routes (the backups, since F8-04a) refuse with problem+json, which their
   // clients raise as a BackupRequestError carrying the same code.
+  // The updater's (since F8-04b) the same, as an UpdaterRequestError.
   if (err instanceof BackupRequestError) return err.status === 403 ? err.code : '';
+  if (err instanceof UpdaterRequestError) return err.status === 403 ? err.code : '';
   if (!(err instanceof ApiError) || err.status !== 403) return '';
   const code = (err.data as { code?: unknown } | null | undefined)?.code;
   return typeof code === 'string' ? code : '';

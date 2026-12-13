@@ -8,7 +8,7 @@ import "testing"
 // TestRawBinary_MatchesHEAD: HEAD asked for the asset "<binary>-<GOOS>-<GOARCH>"
 // and nothing else; RawBinary is that rule with the binary name as a
 // parameter. Core names no app, so the fixtures are Gotham's; ABO's own name
-// is pinned where it lives (internal/updater's TestCoreOptions).
+// is pinned where it lives (internal/books' TestCoreOptions).
 func TestRawBinary_MatchesHEAD(t *testing.T) {
 	cases := []struct{ binary, goos, goarch, want string }{
 		{"gotham-hq", "linux", "amd64", "gotham-hq-linux-amd64"},

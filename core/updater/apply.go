@@ -164,21 +164,9 @@ func (u *Updater) Apply(rc *tasks.RC, version string) error {
 	return nil
 }
 
-// Install is Apply without the restart and without a run: the same refusals,
-// download, self-test and swap, then it returns and leaves the restart to the
-// caller.
-//
-// Deprecated: it exists for the gin /api/v1/update/apply handler, which R0
-// answers by installing and then exiting itself (internal/updater's adapter
-// calls it with LegacySkipSelfTest). F8-04 deletes that handler and this
-// method with it. The apply task is the only other way in.
-func (u *Updater) Install(ctx context.Context, version string) error {
-	return u.install(ctx, func(string) func() { return func() {} }, version, false)
-}
-
-// install is the pipeline of Apply and Install, up to and including the swap
-// and the status update. needRestarter is true for Apply, which must be able
-// to restart before it replaces anything.
+// install is Apply's pipeline, up to and including the swap and the status
+// update. needRestarter is true for Apply, which must be able to restart
+// before it replaces anything.
 func (u *Updater) install(ctx context.Context, phase func(string) func(), version string, needRestarter bool) error {
 	set := u.settings()
 	fail := func(outcome string, err error) error {
@@ -268,6 +256,22 @@ func (u *Updater) install(ctx context.Context, phase func(string) func(), versio
 	st := u.Status()
 	st.PreviousKept, st.LastError = u.version, ""
 	u.setStatus(st)
+	return nil
+}
+
+// CheckWritable is the apply and rollback routes' local precondition: it
+// probes the executable's directory as the task does before it downloads or
+// renames anything, records binary_not_writable on the status when the probe
+// fails (the core.updater component goes Degraded), and returns
+// ErrBinaryNotWritable. It writes and removes only the probe file. The routes
+// answer it before a run exists, so a binary the service cannot replace (a
+// root-owned /usr/local/bin under a service user) is refused cleanly instead of
+// becoming a failed run; the task repeats the probe.
+func (u *Updater) CheckWritable() error {
+	if err := u.probeWritable(); err != nil {
+		u.markNotWritable()
+		return err
+	}
 	return nil
 }
 

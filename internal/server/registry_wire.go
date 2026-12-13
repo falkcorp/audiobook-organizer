@@ -33,7 +33,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
-	"github.com/falkcorp/audiobook-organizer/internal/updater"
 	"github.com/falkcorp/audiobook-organizer/internal/work"
 )
 
@@ -503,19 +502,6 @@ func wireServerFromContainer(s *Server, c *serviceregistry.Container) {
 	// (May 13, 2026). Replaces the prior inline itunesservice.New(...) call
 	// in NewServer. Always present (Build returns NewDisabled() on error).
 	s.itunesSvc = serviceregistry.Get[*itunesservice.Service](c, serviceregistry.KeyITunes)
-
-	// updater + updateScheduler — container-built since the updater
-	// LIFECYCLE-FLIP prep (May 13, 2026). Real version flows in via the
-	// "appversion" Override that NewServer sets to appVersion. The
-	// SchedulerStarterAdapter wraps Scheduler.Start/Stop for the eventual
-	// Container.Start hand-off; until then NewServer calls .Start()
-	// inline against the embedded scheduler.
-	if upd, ok := serviceregistry.TryGet[*updater.Updater](c, serviceregistry.KeyUpdater); ok {
-		s.updater = upd
-	}
-	if adapter, ok := serviceregistry.TryGet[*updater.SchedulerStarterAdapter](c, "updatescheduler"); ok && adapter != nil {
-		s.updateScheduler = adapter.Scheduler()
-	}
 }
 
 // itunesWireStore is the iTunes service's own store plus the organizer surface

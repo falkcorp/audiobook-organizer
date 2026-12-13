@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { ApiError } from '../../services/apiError';
 import { BackupRequestError, type BackupsClient } from '../../services/coreBackups';
+import { UpdaterRequestError, type UpdaterClient } from '../../services/coreUpdater';
 import { SIGN_IN_HELP_URL } from '../../utils/signInRequired';
 import { coreJson, coreProblem, stubCoreFetch } from '../../test/coreFetch';
 
@@ -30,8 +31,6 @@ vi.mock('../../components/common/ServerFileBrowser', () => ({
 const toolApi = vi.hoisted(() => ({
   getTools: vi.fn(),
   installTool: vi.fn(),
-  applyUpdate: vi.fn(),
-  checkForUpdate: vi.fn(),
   addImportPath: vi.fn(),
 }));
 vi.mock('../../services/api', async (importOriginal) => ({
@@ -186,34 +185,40 @@ describe('tool install (POST /tools/:name/install)', () => {
   });
 });
 
-describe('update apply (POST /update/apply)', () => {
+describe('update apply (POST /api/core/v1/updater/apply)', () => {
   const settings = { autoUpdateEnabled: false, autoUpdateChannel: 'stable', autoUpdateCheckMinutes: 60 };
-  const ready = () =>
-    toolApi.checkForUpdate.mockResolvedValue({
-      current_version: 'v1.0.0',
-      latest_version: 'v1.1.0',
-      update_available: true,
-    });
+  const updaterRefusal = (status: number, code: string) =>
+    new UpdaterRequestError({ operation: 'apply', status, code, detail: 'raw 403 text', requestId: '', retryAfterMs: null });
+  // The core updater client: a status with a newer release, a check that is
+  // accepted, and an apply the test sets.
+  const fakeClient = (apply: UpdaterClient['apply']): UpdaterClient => ({
+    status: vi.fn().mockResolvedValue({
+      mode: 'check',
+      channel: 'stable',
+      current: 'v1.0.0',
+      latest: 'v1.1.0',
+      available: true,
+      last_checked: '2026-12-13T00:00:00Z',
+    }),
+    check: vi.fn().mockResolvedValue({ task_id: 'run-1' }),
+    apply,
+    rollback: vi.fn(),
+  });
   const openApply = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(screen.getByRole('button', { name: /check now/i }));
     await user.click(await screen.findByRole('button', { name: /update now/i }));
   };
 
   it('under auth-off disables Update Now and shows the message', async () => {
     authOff();
-    ready();
-    const user = userEvent.setup();
-    render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: /check now/i }));
+    render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} client={fakeClient(vi.fn())} pollMs={0} />);
     expect(await screen.findByRole('button', { name: /update now/i })).toBeDisabled();
     expect(screen.getByText(NOTICE)).toBeInTheDocument();
   });
 
   it('maps a 403 interactive_required refusal to the message', async () => {
-    ready();
-    toolApi.applyUpdate.mockRejectedValue(refusal('interactive_required'));
+    const apply = vi.fn().mockRejectedValue(updaterRefusal(403, 'interactive_required'));
     const user = userEvent.setup();
-    render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} />);
+    render(<AutoUpdateSection settings={settings} setSettings={vi.fn()} client={fakeClient(apply)} pollMs={0} />);
     await openApply(user);
     const dialog = await screen.findByRole('dialog');
     await user.click(
@@ -221,6 +226,7 @@ describe('update apply (POST /update/apply)', () => {
     );
     expect(await screen.findByText(NOTICE)).toBeInTheDocument();
     expect(screen.queryByText('raw 403 text')).toBeNull();
+    expect(apply).toHaveBeenCalledWith(undefined);
   });
 });
 

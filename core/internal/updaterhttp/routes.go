@@ -13,8 +13,9 @@
 // route installs anything on the request goroutine: apply and rollback enqueue
 // their task, whose body is the only code that replaces the binary.
 //
-// The package is dark until F8-04 mounts it: nothing imports it before then,
-// and the gin /api/v1/update/* routes keep answering as before.
+// The kernel mounts it on the core group (kernel.mountUpdaterRoutes) once the
+// identity flip and the tasks switch are on (F8-04b); the app's own legacy
+// update routes were deleted at that flip.
 //
 // Layer L6 (03 R4): internal/<capability>http, imported only by kernel. It
 // holds no package-level mutable state (R5).
@@ -43,6 +44,10 @@ import (
 type Updater interface {
 	Status() updater.Status
 	Prepare(version string) (updater.Target, error)
+	// CheckWritable is the local precondition of apply and rollback: the
+	// executable's directory is writable by this process
+	// (updater.ErrBinaryNotWritable otherwise, answered 409).
+	CheckWritable() error
 }
 
 // Starter enqueues the three updater tasks and returns the run's ID.
@@ -122,29 +127,31 @@ func (a *api) routeTable() []routeDef {
 		{method: http.MethodPost, path: "/updater/check", name: "checkUpdater", gate: manage,
 			summary: "Enqueue a check for a newer release",
 			doc:     "202 {task_id}: the check runs as a task, never on this request. It only records what it finds; nothing is installed.",
-			raw:     httpapi.RawDoc{Success: httpapi.BodyOf[startResponse](), Status: http.StatusAccepted}, handler: a.wrap(manage, a.check)},
+			raw:     httpapi.RawDoc{Success: httpapi.BodyOf[updaterStartResponse](), Status: http.StatusAccepted}, handler: a.wrap(manage, a.check)},
 		{method: http.MethodPost, path: "/updater/apply", name: "applyUpdate", gate: admin,
 			summary: "Enqueue the install of a release", maxBody: maxBody,
 			doc: `Body (optional) {version?}: a release tag such as v1.2.3, or empty for the release the last check offered. This needs core:admin and an ` +
 				`interactive session. 422 invalid_version for a malformed tag; 409 updater_off, unversioned_build, local_build_needs_version, no_update, ` +
-				`not_newer. 202 {task_id}: the install runs as a task and restarts the service when it is done.`,
-			raw: httpapi.RawDoc{Request: httpapi.BodyOf[applyRequest](), Success: httpapi.BodyOf[startResponse](), Status: http.StatusAccepted}, handler: a.wrap(admin, a.apply)},
+				`not_newer, binary_not_writable (this process cannot write its binary's directory; nothing is written). 202 {task_id}: the install runs as a ` +
+				`task and restarts the service when it is done.`,
+			raw: httpapi.RawDoc{Request: httpapi.BodyOf[updaterApplyRequest](), Success: httpapi.BodyOf[updaterStartResponse](), Status: http.StatusAccepted}, handler: a.wrap(admin, a.apply)},
 		{method: http.MethodPost, path: "/updater/rollback", name: "rollbackUpdate", gate: admin,
 			summary: "Enqueue the return to the previous binary",
-			doc: "This needs core:admin and an interactive session. 202 {task_id}: the rollback runs as a task, checks that the previous binary can read the " +
-				"store, and restarts the service when it is done.",
-			raw: httpapi.RawDoc{Success: httpapi.BodyOf[startResponse](), Status: http.StatusAccepted}, handler: a.wrap(admin, a.rollback)},
+			doc: "This needs core:admin and an interactive session. 409 binary_not_writable when this process cannot write its binary's directory. " +
+				"202 {task_id}: the rollback runs as a task, checks that the previous binary can read the store, and restarts the service when it is done.",
+			raw: httpapi.RawDoc{Success: httpapi.BodyOf[updaterStartResponse](), Status: http.StatusAccepted}, handler: a.wrap(admin, a.rollback)},
 	}
 }
 
-// startResponse is the 202 of check, apply and rollback.
-type startResponse struct {
+// updaterStartResponse is the 202 of check, apply and rollback. Its OpenAPI
+// component is core.updaterStartResponse (healthhttp holds core.startResponse).
+type updaterStartResponse struct {
 	TaskID string `json:"task_id"`
 }
 
-// applyRequest is the body of POST /updater/apply.
-type applyRequest struct {
-	Version string `json:"version"`
+// updaterApplyRequest is the body of POST /updater/apply.
+type updaterApplyRequest struct {
+	Version string `json:"version,omitempty"`
 }
 
 // caller is the authorised principal a handler acts for.
@@ -219,7 +226,7 @@ func (a *api) check(w http.ResponseWriter, r *http.Request, c caller) {
 }
 
 func (a *api) apply(w http.ResponseWriter, r *http.Request, c caller) {
-	var req applyRequest
+	var req updaterApplyRequest
 	if err := decodeOptional(w, r, &req); err != nil {
 		httpapi.WriteError(w, r, err, a.log)
 		return
@@ -236,13 +243,21 @@ func (a *api) apply(w http.ResponseWriter, r *http.Request, c caller) {
 		httpapi.WriteError(w, r, mapPrepare(err), a.log)
 		return
 	}
+	if err := a.upd.CheckWritable(); err != nil {
+		httpapi.WriteError(w, r, mapPrepare(err), a.log)
+		return
+	}
 	id, err := a.st.StartApply(r.Context(), updater.ApplyParams{Version: version}, c.subject)
 	a.started(w, r, id, err)
 }
 
 func (a *api) rollback(w http.ResponseWriter, r *http.Request, c caller) {
-	if a.st == nil {
+	if a.st == nil || a.upd == nil {
 		httpapi.WriteError(w, r, unavailable(), a.log)
+		return
+	}
+	if err := a.upd.CheckWritable(); err != nil {
+		httpapi.WriteError(w, r, mapPrepare(err), a.log)
 		return
 	}
 	id, err := a.st.StartRollback(r.Context(), c.subject)
@@ -258,7 +273,7 @@ func (a *api) started(w http.ResponseWriter, r *http.Request, id string, err err
 		httpapi.WriteError(w, r, err, a.log)
 		return
 	}
-	a.json(r.Context(), w, http.StatusAccepted, startResponse{TaskID: id})
+	a.json(r.Context(), w, http.StatusAccepted, updaterStartResponse{TaskID: id})
 }
 
 // ---- errors ----------------------------------------------------------------
@@ -267,7 +282,7 @@ func conflict(code, detail string) *httpapi.Error {
 	return &httpapi.Error{Status: http.StatusConflict, Code: code, Detail: detail}
 }
 
-// mapPrepare maps updater.Updater.Prepare's refusals to their answers. The
+// mapPrepare maps updater.Updater.Prepare's and CheckWritable's refusals to their answers. The
 // text of an unknown error is not echoed: WriteError logs it and answers 500.
 func mapPrepare(err error) error {
 	switch {
@@ -283,6 +298,8 @@ func mapPrepare(err error) error {
 		return conflict("no_update", "no newer release is known; check first, or name a release")
 	case errors.Is(err, updater.ErrNotNewer):
 		return conflict("not_newer", "that release is not newer than the running version")
+	case errors.Is(err, updater.ErrBinaryNotWritable):
+		return conflict("binary_not_writable", "this process cannot write the directory its binary is in, so it cannot replace it; install the update with the deploy tooling instead")
 	}
 	return err
 }

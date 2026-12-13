@@ -7,9 +7,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/events"
@@ -149,7 +152,7 @@ func TestNewKernelUpdater_NilHTTPAndNotify(t *testing.T) {
 }
 
 // The topic spec is core.update.found.v1, observable by core:system.manage,
-// and declares on a bus next to core's own topics without a clash.
+// and core's catalog declares it.
 func TestUpdaterTopicSpecs(t *testing.T) {
 	specs := updaterTopicSpecs()
 	if len(specs) != 1 || specs[0].Name != "core.update.found.v1" || specs[0].Notify == nil {
@@ -159,8 +162,9 @@ func TestUpdaterTopicSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := bus.Declare("core", append(coreTopics(), specs...)...); err != nil {
-		t.Fatalf("declaring core's topics with the updater's: %v", err)
+	// coreTopics carries the spec (F8-04b): declaring core's catalog declares it.
+	if err := bus.Declare("core", coreTopics()...); err != nil {
+		t.Fatalf("declaring core's topics: %v", err)
 	}
 	if _, ok := bus.Catalog().Lookup("core.update.found.v1"); !ok {
 		t.Fatal("the catalog lacks core.update.found.v1 after declaring it")
@@ -367,21 +371,17 @@ func TestMountUpdater_MountsTheFourRoutes(t *testing.T) {
 	}
 }
 
-// TestUpdaterAdapter_DarkUntilWired is the dark proof (F8-04b 8b-3). A kernel
-// booted over a real store registers nothing of the updater: core's topic
-// catalog has no core.update.found.v1, the storage owners and the claim ledger
-// have no core/updater, the store has no c/updater/ keyspace, the health
-// registry has no core.updater, the router has no /updater route and the tasks
-// have no core.updater.* kind. Only the constructors above, called by a flip,
-// add them.
-func TestUpdaterAdapter_DarkUntilWired(t *testing.T) {
+// TestUpdaterWire_NoneWithoutTheDeclaration: a kernel booted over a real
+// store with no identity boot and no Config.Updater registers nothing of the
+// updater but the catalog entry coreTopics carries: no core/updater owner, no
+// c/updater/ keyspace, no core.updater component, no /updater route and no
+// core.updater.* kind.
+func TestUpdaterWire_NoneWithoutTheDeclaration(t *testing.T) {
 	h := newSwapHost(t)
 	k := h.mustBoot(h.envConfig(nil))
 
-	for _, s := range coreTopics() {
-		if s.Name == updater.FoundTopicName {
-			t.Errorf("coreTopics declares %s", s.Name)
-		}
+	if !slices.ContainsFunc(coreTopics(), func(s events.TopicSpec) bool { return s.Name == updater.FoundTopicName }) {
+		t.Errorf("coreTopics lacks %s", updater.FoundTopicName)
 	}
 	for _, o := range k.storageOwners() {
 		if o.Owner == updaterOwnerID || strings.HasPrefix(string(o.Owner), "core/updater") {
@@ -397,9 +397,32 @@ func TestUpdaterAdapter_DarkUntilWired(t *testing.T) {
 	if routes := updaterRoutes(k.router); len(routes) != 0 {
 		t.Errorf("the router mounts updater routes: %v", routes)
 	}
-	for ri := range k.router.Routes() {
-		if strings.HasPrefix(ri.Pattern, "/api/core/v1/updater") {
-			t.Errorf("route %s %s is mounted", ri.Method, ri.Pattern)
-		}
+	if k.updater != nil {
+		t.Error("the kernel built an updater")
+	}
+}
+
+// The updater's own download client (05-updater §5U.13 item 7, owner ruling
+// 2026-12-13): core's guarded egress, no whole-request deadline (the updater
+// bounds a download itself), and the private-address guard on every dial, so
+// a release URL that resolves to the LAN or loopback is refused.
+func TestUpdaterHTTPClient_IsGuardedWithNoOverallDeadline(t *testing.T) {
+	c := updaterHTTPClient()
+	if c.Timeout != 0 {
+		t.Fatalf("Timeout = %v, want none: a release binary outlasts any fixed deadline", c.Timeout)
+	}
+	tr, ok := c.Transport.(*http.Transport)
+	if !ok || tr.ResponseHeaderTimeout != 30*time.Second || tr.Proxy != nil {
+		t.Fatalf("transport = %#v, want providerhttp's guarded transport", c.Transport)
+	}
+	if c.CheckRedirect == nil {
+		t.Fatal("no redirect check")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer srv.Close()
+	resp, err := c.Get(srv.URL)
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("the updater's client reached a loopback address")
 	}
 }

@@ -489,6 +489,37 @@ func TestAPIEventsGone(t *testing.T) {
 	}
 }
 
+// TestLegacyUpdateRoutes404: HEAD's gin update routes (status, check, apply) are
+// deleted with internal/updater at the F8-04b flip (invariant I11). Nothing
+// registers them on the gin engine or in the legacy manifest, and both the gin
+// engine and books' legacy mount answer the legacy not-found. Core's
+// /api/core/v1/updater routes, mounted by the kernel, replace them; the old
+// URLs are not kept as aliases.
+func TestLegacyUpdateRoutes404(t *testing.T) {
+	f := legacyEngine(t, false, false)
+	_, mount := booksMount(t, f)
+
+	gone := []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/update/status"},
+		{http.MethodPost, "/api/v1/update/check"},
+		{http.MethodPost, "/api/v1/update/apply"},
+	}
+	for _, r := range f.srv.router.Routes() {
+		assert.False(t, strings.HasPrefix(r.Path, "/api/v1/update/"), "gin still registers %s %s", r.Method, r.Path)
+	}
+	manifest, err := f.srv.LegacyManifest()
+	require.NoError(t, err)
+	for _, lr := range manifest {
+		assert.False(t, strings.HasPrefix(lr.GinPath, "/api/v1/update/"), "legacy manifest row %s %s", lr.Method, lr.GinPath)
+	}
+	for name, srv := range map[string]http.Handler{"gin": f.srv.router, "mount": mount} {
+		for _, rt := range gone {
+			w := probe(srv, rt.method, rt.path, "")
+			assert.Equal(t, http.StatusNotFound, w.Code, "%s: %s %s", name, rt.method, rt.path)
+		}
+	}
+}
+
 // TestBackupGinRoutesGone: HEAD's /api/v1/backup/* routes are core's since the
 // backup flip (F8-04a, /api/core/v1/backups*); the gin router serves none of
 // them.

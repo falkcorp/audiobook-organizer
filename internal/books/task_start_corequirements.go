@@ -36,6 +36,8 @@ const (
 	reasonDroppedArmScheduled   = "A dropped settings-arm kind (owner ruling on items 20/24) that declares a Schedule, so P7 row 11 forbids a floor; its own Start carries the scan arm, books:scan (taskkit.ScanStartKinds), and the kept button route is its RouteStarts arm."
 	reasonCoreNotInClass        = "Core kind whose HEAD start asked nothing beyond Start (sizing 2026-11-28)."
 	reasonCoreBackupScheduled   = "Core backup kind with a Schedule (F8-04a), so P7 row 11 forbids a floor; HEAD's backup routes asked settings.manage, which core cannot name, and its Start is core:system.manage."
+	reasonCoreUpdaterCheck      = "Core updater check (F8-04b) with a Schedule, so P7 row 11 forbids a floor; HEAD's gin update check route asked settings.manage, which core cannot name, and its Start is core:system.manage. It never installs anything."
+	reasonCoreUpdaterRoute      = "Core updater apply or rollback (F8-04b): Perms.OwnerRouteOnly, so it starts only through /api/core/v1/updater/apply or /rollback, whose core:admin and interactive-session gates are narrower than HEAD's settings.manage credential route; a floor would add nothing."
 	reasonCoreBackupRoute       = "Core backup kind (F8-04a) HEAD never started on its own: prune ran inside HEAD's create, and stage-restore starts only through the restore route, whose owner and interactive gates carry HEAD's; a floor would add nothing."
 	reasonCoreDiagnosticsPrune  = "Core diagnostics bundle retention (F8-04a) with a Schedule, so P7 row 11 forbids a floor; HEAD left its bundles in the temp directory and pruned none, so there is no HEAD start to keep."
 	reasonCoreRelay             = "The events flip's outbox relay (F6-03): HEAD had no outbox, so there is no HEAD start to keep; the outbox nudger starts it and Start is its whole gate."
@@ -91,6 +93,9 @@ var coreStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "core.integrations.health", None: reasonCoreIntegrations},
 	{Kind: "core.library.transfer-recover", None: reasonCoreIntegrations},
 	{Kind: "core.index.rebuild", None: reasonCoreIntegrations},
+	{Kind: "core.updater.check", None: reasonCoreUpdaterCheck},
+	{Kind: "core.updater.apply", None: reasonCoreUpdaterRoute},
+	{Kind: "core.updater.rollback", None: reasonCoreUpdaterRoute},
 }
 
 // booksStartCoRequirements are the books.* rows, sorted by kind.

@@ -260,7 +260,6 @@ var slogRatchet = map[string]int{
 	"internal/transcribe/cuda.go":                                7,
 	"internal/transcribe/dispatcher.go":                          1,
 	"internal/transcribe/remote.go":                              1,
-	"internal/updater/scheduler.go":                              9,
 	"internal/versions/ingest.go":                                4,
 	"internal/versions/swap.go":                                  2,
 	"internal/watcher/supervisor.go":                             5,

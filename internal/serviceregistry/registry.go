@@ -25,7 +25,7 @@ type ServiceDef struct {
 	//   "ai"        — embedding/AI cluster (each Build is config-gated)
 	//   "activity"  — activity log + sidecar store (DatabasePath-gated)
 	//   "plugins"   — UOS plugin registrations (dedup/acoustid/deluge/...)
-	//   "scheduler" — opregistry, updatescheduler, batchpoller, watchers
+	//   "scheduler" — opregistry, batchpoller, watchers
 	//
 	// A service can belong to multiple groups. Audit a group with
 	//   grep -rn 'Groups.*"core"' internal/ --include="*.go"

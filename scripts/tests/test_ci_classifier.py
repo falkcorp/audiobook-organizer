@@ -530,7 +530,7 @@ class UnitLifecycleTriggerTests(unittest.TestCase):
             "cmd/serve.go",
             "main.go",
             "internal/backup/stage_restore.go",
-            "internal/updater/updater.go",
+            "internal/books/updater_options.go",
             "internal/server/server_lifecycle.go",
             "internal/server/server_lifecycle_test.go",
             "internal/books/cutover/m1.go",
