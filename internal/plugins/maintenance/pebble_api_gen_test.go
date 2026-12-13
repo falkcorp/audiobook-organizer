@@ -21,7 +21,7 @@ import (
 	metric "go.opentelemetry.io/otel/metric"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (802). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (799). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -197,7 +197,6 @@ type pebbleAPI interface {
 	DeleteOperationWithLogs(id string) error
 	DeleteOrphanBookFileAcoustIDEntries(ctx context.Context, entries []database.BookFileAcoustIDEntry) (int, error)
 	DeleteOrphanOpDefsV2(keepIDs []string) (err error)
-	DeleteProviderThrottle(providerID string) error
 	DeleteRaw(key string) error
 	DeleteRawBatch(keys []string) error
 	DeleteRetiredShellForTest(id string) error
@@ -550,7 +549,6 @@ type pebbleAPI interface {
 	ListingGeneration() uint64
 	LiveBookIDsAtPath(path string) ([]string, error)
 	LiveBookPathsUnderDir(dir string) (map[string]string, error)
-	LoadProviderThrottles() (map[string][]byte, error)
 	LockIdentity() any
 	LookupAcoustIDCandidates(fp []byte, maxCandidates int) ([]string, error)
 	MarkAIJobApplied(id string, successCount int, errorCount int, rowErrors []database.AIJobRowError) error
@@ -703,7 +701,6 @@ type pebbleAPI interface {
 	SaveLibraryFingerprint(path string, size int64, modTime time.Time, crc32val uint32) error
 	SaveOperationState(opID string, state []byte) error
 	SaveOperationSummaryLog(op *database.OperationSummaryLog) error
-	SaveProviderThrottle(providerID string, payload []byte) error
 	ScanBookFileAcoustIDIndex(after string, limit int) ([]database.BookFileAcoustIDEntry, string, error)
 	ScanBooksUserData(userID string) (*database.UserData, error)
 	ScanChapterSets(fn func(bookID string, chapters []database.Chapter) error) error
