@@ -48,8 +48,8 @@ type UpdateHookRegistrar interface {
 	OnUpdate(name string, fn UpdateHook)
 }
 
-// Project replaces AppConfig with cfg under the write lock and moves
-// Generation. It is the Facade's rebuild step, called on every core generation
+// Project replaces AppConfig with cfg under the write lock and moves the
+// publication counter (generation). It is the Facade's rebuild step, called on every core generation
 // change; no other caller should assign the whole Config.
 func Project(cfg Config) {
 	// Publish the normalised config, as HEAD's boot Validate and PUT did: the

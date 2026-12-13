@@ -48,11 +48,3 @@ func acquireInFlight(ctx context.Context, url string, limit int) (func(), error)
 func inFlightDepth(url string) int {
 	return defaultSlots.Depth(endpointIDForURL(url))
 }
-
-// inFlightPoolExists reports whether url has ever been given a slot pool.
-func inFlightPoolExists(url string) bool {
-	return defaultSlots.HasPool(endpointIDForURL(url))
-}
-
-// resetInFlightState clears the process-wide slot registry. Tests only.
-func resetInFlightState() { defaultSlots.Reset() }

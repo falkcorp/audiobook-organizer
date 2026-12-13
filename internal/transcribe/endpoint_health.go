@@ -16,10 +16,6 @@ import (
 const (
 	CooldownBase = 30 * time.Second
 	CooldownMax  = 5 * time.Minute
-	// QuotaCooldown benches an endpoint whose provider said its quota or
-	// credit is gone. That is not cleared by the next request, so the normal
-	// 30s step would only re-learn the same answer every half minute.
-	QuotaCooldown = 30 * time.Minute
 )
 
 type endpointHealth struct {
@@ -44,13 +40,6 @@ func NewHealth() *Health {
 	return &Health{m: map[string]*endpointHealth{}, now: time.Now}
 }
 
-// newHealthWithClock is for tests that need to step time.
-func newHealthWithClock(now func() time.Time) *Health {
-	h := NewHealth()
-	h.now = now
-	return h
-}
-
 var defaultHealth = NewHealth()
 
 func (h *Health) entry(id string) *endpointHealth {
@@ -72,16 +61,6 @@ func (h *Health) MarkFailure(id string) {
 	e.failures++
 	d := min(time.Duration(e.consecFails)*CooldownBase, CooldownMax)
 	e.cooldownUntil = h.now().Add(d)
-}
-
-// MarkQuotaExhausted benches id for QuotaCooldown.
-func (h *Health) MarkQuotaExhausted(id string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	e := h.entry(id)
-	e.consecFails++
-	e.failures++
-	e.cooldownUntil = h.now().Add(QuotaCooldown)
 }
 
 // MarkSuccess clears id's failure count and cooldown.
@@ -113,7 +92,7 @@ func (h *Health) CooldownUntil(id string) time.Time {
 }
 
 // FailureGeneration is how many failures have ever been marked for id
-// (MarkFailure, MarkQuotaExhausted). It only grows: a success, another
+// (MarkFailure). It only grows: a success, another
 // dispatch's, or the end of a cooldown does not take it back. A caller that
 // reads it before it probes an endpoint, and again later, learns whether the
 // endpoint failed in between even if the cooldown that failure started began

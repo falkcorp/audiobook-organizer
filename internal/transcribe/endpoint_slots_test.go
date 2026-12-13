@@ -100,8 +100,30 @@ func TestSlots_WaitFailureNamesEndpoint(t *testing.T) {
 	}
 }
 
-func TestLegacyURLIDIsPrefixed(t *testing.T) {
-	if got := LegacyURLID("http://whisper-1.local:8000"); got != "url:http://whisper-1.local:8000" {
-		t.Fatalf("LegacyURLID = %q", got)
-	}
+// HasPool reports whether id has ever been dispatched to.
+func (s *Slots) HasPool(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.pools[id]
+	return ok
 }
+
+// Reset discards every pool: a caller holding a slot releases into the pool it
+// took it from (captured in its closure), so a reset can never make a release
+// land in the wrong pool, but the cap it enforced is gone.
+func (s *Slots) Reset() {
+	s.mu.Lock()
+	s.pools = map[string]*slotPool{}
+	s.mu.Unlock()
+	s.totMu.Lock()
+	s.totals = map[string]*slotPool{}
+	s.totMu.Unlock()
+}
+
+// inFlightPoolExists reports whether url has ever been given a slot pool.
+func inFlightPoolExists(url string) bool {
+	return defaultSlots.HasPool(endpointIDForURL(url))
+}
+
+// resetInFlightState clears the process-wide slot registry.
+func resetInFlightState() { defaultSlots.Reset() }

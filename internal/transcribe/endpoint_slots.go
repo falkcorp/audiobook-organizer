@@ -65,11 +65,6 @@ func EffectiveConcurrency(n int) int {
 	return n
 }
 
-// LegacyURLID is the endpoint ID used for a caller that still identifies
-// endpoints by URL (internal/transcribe until PR 3). The prefix keeps it from
-// ever colliding with a configured ai_endpoints ID.
-func LegacyURLID(url string) string { return "url:" + url }
-
 // totalPool returns the group-wide pool for total, creating it on first use.
 // Callers must have checked total.Limit >= 1.
 func (s *Slots) totalPool(total TotalCap) *slotPool {
@@ -158,38 +153,6 @@ func (s *Slots) Acquire(ctx context.Context, id string, limit int, total TotalCa
 	}, nil
 }
 
-// TryAcquire is Acquire without waiting: it takes a slot only if endpoint id
-// AND the group-wide cap both have one free right now, and reports whether it
-// did. It is what lets Call fill FREE slots across endpoints (design step 2a)
-// instead of queueing on the preferred endpoint while a peer sits idle.
-func (s *Slots) TryAcquire(id string, limit int, total TotalCap) (func(), bool) {
-	pool := s.endpointPool(id, EffectiveConcurrency(limit))
-	select {
-	case pool.ch <- struct{}{}:
-	default:
-		return nil, false
-	}
-	releaseTotal := func() {}
-	if total.Limit >= 1 {
-		tp := s.totalPool(total)
-		select {
-		case tp.ch <- struct{}{}:
-			var once sync.Once
-			releaseTotal = func() { once.Do(func() { <-tp.ch }) }
-		default:
-			<-pool.ch
-			return nil, false
-		}
-	}
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			<-pool.ch
-			releaseTotal()
-		})
-	}, true
-}
-
 // Depth reports how many slots are currently held for id (0 if never used).
 func (s *Slots) Depth(id string) int {
 	s.mu.Lock()
@@ -198,24 +161,4 @@ func (s *Slots) Depth(id string) int {
 		return len(pool.ch)
 	}
 	return 0
-}
-
-// HasPool reports whether id has ever been dispatched to.
-func (s *Slots) HasPool(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.pools[id]
-	return ok
-}
-
-// Reset discards every pool. Only for tests: a caller holding a slot releases
-// into the pool it took it from (captured in its closure), so a reset can
-// never make a release land in the wrong pool, but the cap it enforced is gone.
-func (s *Slots) Reset() {
-	s.mu.Lock()
-	s.pools = map[string]*slotPool{}
-	s.mu.Unlock()
-	s.totMu.Lock()
-	s.totals = map[string]*slotPool{}
-	s.totMu.Unlock()
 }
