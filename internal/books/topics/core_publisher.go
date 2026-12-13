@@ -7,10 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"sort"
 
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/integrations/notify"
@@ -31,17 +29,21 @@ import (
 type CorePublisher struct {
 	events func() events.Scope
 	notify func() notify.Publisher
-	log    *logger.StandardLogger
+	log    Warner
 }
 
 var _ Publisher = (*CorePublisher)(nil)
 
 // NewCorePublisher is a CorePublisher over books' events scope and notify
 // publisher. Either func may be nil, or return the zero Scope or a nil
-// Publisher: that half then publishes nothing. log nil is the logger
-// package's default, through its log-injection barrier like every other log.
-func NewCorePublisher(ev func() events.Scope, n func() notify.Publisher, log *slog.Logger) *CorePublisher {
-	return &CorePublisher{events: ev, notify: n, log: logger.FromSlog(log)}
+// Publisher: that half then publishes nothing. log nil logs nothing; the
+// callers pass internal/logger's (logger.FromSlog), which keeps the
+// log-injection barrier without this layer-0 package importing it.
+func NewCorePublisher(ev func() events.Scope, n func() notify.Publisher, log Warner) *CorePublisher {
+	if log == nil {
+		log = noWarn{}
+	}
+	return &CorePublisher{events: ev, notify: n, log: log}
 }
 
 // BookImported implements Publisher.
@@ -106,7 +108,7 @@ func publish[T any](p *CorePublisher, ctx context.Context, t events.Topic[T], ti
 		note.Entity = &entity.Ref{Module: Module, Kind: "books", ID: bookID}
 	}
 	if err := n.Publish(ctx, nil, note); err != nil {
-		p.log.Warn("books: notify publish of %s for book %s: %v", t.Name(), logger.SanitizeLogValue(bookID), err)
+		p.log.Warn("books: notify publish of %s for book %s: %v", t.Name(), bookID, err)
 	}
 }
 
@@ -140,3 +142,13 @@ func Fields(payload any) (map[string]string, error) {
 	}
 	return out, nil
 }
+
+// Warner is the publisher's log: a printf-style warning, as
+// *logger.StandardLogger has.
+type Warner interface {
+	Warn(format string, args ...any)
+}
+
+type noWarn struct{}
+
+func (noWarn) Warn(string, ...any) {}
