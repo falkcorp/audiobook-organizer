@@ -25,7 +25,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // The parity tests run HEAD's v2 shell and the native kind over the same shared
@@ -546,7 +545,7 @@ func TestDelugeCores_PathUpdateNativeResult(t *testing.T) {
 
 // A native run whose owner left Store or Config unset is refused, naming the field.
 func TestDelugeCores_NativeRefusesUnsetDeps(t *testing.T) {
-	libroot.SetForTest(t, "/r")
+	root := func() string { return "/r" }
 	for _, tc := range []struct {
 		kind   tasks.Kind
 		params string
@@ -558,14 +557,16 @@ func TestDelugeCores_NativeRefusesUnsetDeps(t *testing.T) {
 		{pathUpdateKind, `{"book_id":"b"}`, KindDeps{Store: guardedStoreOf(t, &database.MockStore{})}, tasks.ModeLive, "KindDeps.Config is not set"},
 		{centralizeKind, "", KindDeps{Config: &config.Config{}}, tasks.ModeLive, "KindDeps.Store is not set"},
 		{centralizeKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{})}, tasks.ModeLive, "KindDeps.Config is not set"},
-		{centralizeKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{}), Config: &config.Config{}}, tasks.ModeLive, "KindDeps.NewWriter is not set"},
-		{centralizeKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{}), Config: &config.Config{},
+		{centralizeKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{}), Config: &config.Config{}}, tasks.ModeLive, "KindDeps.RootDir is not set"},
+		{centralizeKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{}), Config: &config.Config{}, RootDir: root}, tasks.ModeLive, "KindDeps.NewWriter is not set"},
+		{centralizeKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{}), Config: &config.Config{}, RootDir: root,
 			NewWriter: func(tasks.Writer) kindWriter { return nil }}, tasks.ModeLive, "returned no writer"},
 		{linkBackfillKind, "", KindDeps{Config: &config.Config{}}, tasks.ModePreview, "KindDeps.Store is not set"},
 		{linkBackfillKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{})}, tasks.ModePreview, "KindDeps.Config is not set"},
-		{linkBackfillKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{}), Config: &config.Config{},
+		{linkBackfillKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{}), Config: &config.Config{}}, tasks.ModePreview, "KindDeps.RootDir is not set"},
+		{linkBackfillKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{}), Config: &config.Config{}, RootDir: root,
 			Client: &fakeClient{}}, tasks.ModeLive, "KindDeps.NewWriter is not set"},
-		{linkBackfillKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{}), Config: &config.Config{},
+		{linkBackfillKind, "", KindDeps{Store: guardedStoreOf(t, &database.MockStore{}), Config: &config.Config{}, RootDir: root,
 			Client: &fakeClient{}, NewWriter: func(tasks.Writer) kindWriter { return nil }}, tasks.ModeLive, "returned no writer"},
 	} {
 		t.Run(string(tc.kind)+"/"+tc.want, func(t *testing.T) {

@@ -524,7 +524,6 @@ type sharedProbeEnv struct {
 func newSharedDeps(t *testing.T) (sharedProbeEnv, string) {
 	t.Helper()
 	fx := newLinkFixture(t) // sets the globals; poisoned below
-	libroot.SetForTest(t, fx.root)
 	cfg := &config.Config{
 		DelugeDiscoveryLabel: linkTestLabel, DelugeMoveEnabled: true,
 	}
@@ -566,6 +565,9 @@ func newSharedDeps(t *testing.T) (sharedProbeEnv, string) {
 		Client:    client,
 		Cache:     cache,
 		Config:    cfg,
+		// The fixture's root, handed to the kinds: the global one is poisoned
+		// above, so a kind that read it instead (rule R10) would miss the row.
+		RootDir: func() string { return fx.root },
 	}
 	return sharedProbeEnv{deps: deps, writer: w, client: client, store: m}, book.ID
 }
@@ -705,7 +707,7 @@ func TestDelugeKinds_WritesThroughShell(t *testing.T) {
 			require.NoError(t, err)
 			if pr.viaClient {
 				require.Empty(t, e.writer.writers(), "path-update writes through Deluge: no store writer is built")
-				require.Equal(t, []string{linkTorrentID(7) + " -> " + libroot.Dir() + "/Long Halloween"}, e.client.moveList(),
+				require.Equal(t, []string{linkTorrentID(7) + " -> " + e.deps.RootDir() + "/Long Halloween"}, e.client.moveList(),
 					"the move reached the client")
 			} else {
 				ws := e.writer.writers()

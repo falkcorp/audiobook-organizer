@@ -191,9 +191,10 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 			// nil when Deluge is not configured, as at HEAD (centralize then imports
 			// without moving torrent storage). The client is the one NewServer's
 			// protected-path cache was built over.
-			Client: deluge.GetClient(),
-			Cache:  s.protectedPathCache,
-			Config: &config.AppConfig,
+			Client:  deluge.GetClient(),
+			Cache:   s.protectedPathCache,
+			Config:  &config.AppConfig,
+			RootDir: s.RootDir,
 		},
 		Acoustid: acoustidplugin.BooksTaskInputs{
 			Plugin: acoustid,
