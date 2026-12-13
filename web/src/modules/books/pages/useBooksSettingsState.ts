@@ -180,13 +180,6 @@ export function useBooksSettingsState() {
     vector_backend: 'hnsw',
     request_timeout_seconds: 0,
   });
-  const [aiBackendConfig, setAIBackendConfig] = useState<api.AIBackendConfig>({
-    embedding_mode: 'disabled',
-    llm_mode: 'disabled',
-    local_base_url: '',
-    local_embedding_model: '',
-    local_llm_model: '',
-  });
   const [metadataScoringConfig, setMetadataScoringConfig] = useState<api.MetadataScoringConfig>({
     embedding_enabled: false,
     embedding_min_score: 0.82,
@@ -344,7 +337,6 @@ export function useBooksSettingsState() {
       setAcoustidKeyStatus(config.secret_status?.acoustid_api_key);
       if (config.dedup) setDedupConfig(config.dedup);
       if (config.embedding) setEmbeddingConfig(config.embedding);
-      if (config.ai_backend) setAIBackendConfig(config.ai_backend);
       if (config.metadata_scoring) setMetadataScoringConfig(config.metadata_scoring);
       if (config.maintenance) setMaintenanceConfig(config.maintenance);
       if (config.scheduled) setScheduledConfig(config.scheduled);
@@ -365,7 +357,6 @@ export function useBooksSettingsState() {
     handleChange,
     handleDedupChange,
     handleEmbeddingChange,
-    handleAIBackendChange,
     handleMetadataScoringChange,
     handleMaintenanceChange,
     handleScheduledChange,
@@ -417,7 +408,6 @@ export function useBooksSettingsState() {
     setConfigLoaded,
     setDedupConfig,
     setEmbeddingConfig,
-    setAIBackendConfig,
     setMetadataScoringConfig,
     setMaintenanceConfig,
     setScheduledConfig,
@@ -477,7 +467,6 @@ export function useBooksSettingsState() {
     blocker,
     dedupConfig,
     embeddingConfig,
-    aiBackendConfig,
     metadataScoringConfig,
     maintenanceConfig,
     scheduledConfig,
@@ -491,7 +480,6 @@ export function useBooksSettingsState() {
     signInGate,
     acoustidKeyStatus,
     addFolderDialogOpen,
-    aiBackendConfig,
     backupNotice,
     backups,
     backupsLoading,
@@ -511,7 +499,6 @@ export function useBooksSettingsState() {
     exportInProgress,
     extensionsError,
     extensionsInput,
-    handleAIBackendChange,
     handleAddExcludePattern,
     handleAddExtension,
     handleAddImportFolder,
