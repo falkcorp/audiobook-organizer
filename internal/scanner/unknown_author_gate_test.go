@@ -216,10 +216,11 @@ func TestScanNominatesABookWhoseOnlyAuthorIsThePlaceholder(t *testing.T) {
 	config.SetForTest(func(c *config.Config) {
 		c.SupportedExtensions = []string{".mp3"}
 		c.EnableAIParsing = true
-		c.AIBackend.LLMMode = config.AIBackendModeLocal
-		c.AIBackend.LocalBaseURL = "http://127.0.0.1:1"
-		c.AIBackend.LocalLLMModel = "test-model"
 	})
+	// AI parsing is on when an enabled AI layer is installed (SetAIParser); the
+	// nomination never calls it, the enqueue hook below captures the batch.
+	t.Cleanup(func() { SetAIParser(nil) })
+	SetAIParser(&enabledParser{on: true})
 
 	dir := t.TempDir()
 	segs := writeSegments(t, dir, "placeholder-authored.mp3", "really-authored.mp3")
