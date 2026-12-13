@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
 )
 
 func clearCooldownsAtEnd(t *testing.T, p *faultPool) {

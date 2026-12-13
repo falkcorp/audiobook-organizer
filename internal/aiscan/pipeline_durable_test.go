@@ -16,8 +16,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
-	coreai "github.com/falkcorp/mediacore/integrations/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/stretchr/testify/require"
 )
 

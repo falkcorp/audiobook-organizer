@@ -168,7 +168,7 @@ func TestTranscodeTriggerFailsWithoutWritingARow(t *testing.T) {
 // The exempt set is small and each entry states why it enqueues nothing.
 func TestEveryEnqueueingTaskHasADefIDEntry(t *testing.T) {
 	exempt := map[string]string{
-		"transcode":    "fails by design without a book_id; never enqueues",
+		"transcode": "fails by design without a book_id; never enqueues",
 	}
 
 	ts := NewTaskScheduler(testDeps())

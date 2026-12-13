@@ -53,8 +53,6 @@ func newHealthWithClock(now func() time.Time) *Health {
 
 var defaultHealth = NewHealth()
 
-
-
 func (h *Health) entry(id string) *endpointHealth {
 	e := h.m[id]
 	if e == nil {

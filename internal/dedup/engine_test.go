@@ -1510,7 +1510,6 @@ func TestFullScan_DedupEmbeddingsDisabled_NeverCallsEmbed(t *testing.T) {
 	}
 }
 
-
 // TestUpsertCandidateWithLiveLabel_NewPairCreatesLabeledExample verifies the
 // C5 live-capture wiring: the first upsert of a brand-new candidate pair must
 // build+classify a snapshot and persist it with an auto (rule-based)

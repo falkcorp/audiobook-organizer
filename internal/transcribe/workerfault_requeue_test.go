@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
 )
 
 // B1 (review of #4176): a worker-fault response was re-queued with no memory, so
