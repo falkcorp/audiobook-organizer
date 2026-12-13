@@ -104,7 +104,9 @@ type libraryImporter interface {
 // untyped nil when unset (so only cfg's static prefixes apply).
 type centralizeEnv struct {
 	kindEnv
-	Cfg       *config.Config
+	Cfg *config.Config
+	// Root is the library root the run copies into (KindDeps.RootDir).
+	Root      string
 	Store     centralizeStore
 	Writer    centralizeWriter
 	Importer  libraryImporter
@@ -249,11 +251,11 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 		}
 
 		var destDir string
-		rel, relErr := filepath.Rel(cfg.RootDir, filepath.Dir(srcPath))
+		rel, relErr := filepath.Rel(env.Root, filepath.Dir(srcPath))
 		if relErr == nil && !filepath.IsAbs(rel) && !pathutil.RelEscapesBase(rel) {
-			destDir = filepath.Join(cfg.RootDir, rel)
+			destDir = filepath.Join(env.Root, rel)
 		} else {
-			destDir = cfg.RootDir
+			destDir = env.Root
 		}
 
 		dest := filepath.Join(destDir, filepath.Base(srcPath))
@@ -309,6 +311,7 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 		newPath, importErr := env.Importer.ImportToLibrary(cfg, centralizeImportStore{centralizeStore: env.Store, w: env.Writer}, full, delugeclient.ImportOptions{
 			Protected:          protected,
 			ExpectedBookFileID: full.ID,
+			Root:               env.Root,
 		})
 		switch {
 		case errors.Is(importErr, tagger.ErrProtectedListNotLoaded):

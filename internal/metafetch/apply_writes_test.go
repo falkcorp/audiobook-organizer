@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -312,7 +313,7 @@ func fileWorkHarness(t *testing.T, rootDir string, autoRename, autoTags bool, fi
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = rootDir
+		libroot.SetForTest(t, rootDir)
 		c.AutoRenameOnApply = autoRename
 		c.AutoWriteTagsOnApply = autoTags
 	})
@@ -525,7 +526,7 @@ func protectedSetup(t *testing.T) (root, itunes string) {
 	root, itunes = filepath.Join(base, "library"), filepath.Join(base, "itunes")
 	require.NoError(t, os.MkdirAll(root, 0o755))
 	require.NoError(t, os.MkdirAll(itunes, 0o755))
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
 	cowV1 := filepath.Join(itunes, "iTunes Library.xml")
 	config.SetForTest(func(c *config.Config) { c.ITunes.LibraryReadPath = cowV1 })
 	config.SetForTest(func(c *config.Config) { c.ITunes.LibraryITLPath = "" })
@@ -1290,7 +1291,7 @@ func TestFinishApplyFileWork_TwoVersionsMakeOneLibraryCopy(t *testing.T) {
 // whichever copy the fresh lookup found, one the job held no lock on.
 func TestFinishApplyFileWork_WritesTheLockedCopyWhenTheLookupFlips(t *testing.T) {
 	svc, h := newCopyHarness(t)
-	root := config.Get().RootDir
+	root := libroot.Dir()
 	vg := "vg1"
 	sPath := filepath.Join(root, "A Book")
 	h.mu.Lock()
@@ -1328,7 +1329,7 @@ func TestFinishApplyFileWork_WritesTheLockedCopyWhenTheLookupFlips(t *testing.T)
 // errFileTargetChanged. The steps re-read the locked copy by id and check it.
 func TestFinishApplyFileWork_LockedCopyThatIsNoLongerACopyIsAnError(t *testing.T) {
 	svc, h := newCopyHarness(t)
-	root := config.Get().RootDir
+	root := libroot.Dir()
 	vg := "vg1"
 	h.mu.Lock()
 	h.books["s"] = database.Book{ID: "s", Title: "A Book", FilePath: filepath.Join(root, "A Book"), VersionGroupID: &vg}
@@ -1417,7 +1418,7 @@ func TestFinishApplyFileWork_NeverWritesAHalfMadeLibraryCopy(t *testing.T) {
 // organize take P, re-read the book and move the files it was tagging at Q.
 func TestWithBookFilesLocked_WaitsForAnApplyAndLocksTheCurrentPath(t *testing.T) {
 	svc, h := newCopyHarness(t)
-	root := config.Get().RootDir
+	root := libroot.Dir()
 	vg := "vg1"
 	p := filepath.Join(root, "A Book")
 	q := filepath.Join(root, "A Book (renamed)")

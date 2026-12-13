@@ -19,6 +19,9 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/integrations"
+	"github.com/falkcorp/mediacore/integrations/ai"
+	"github.com/falkcorp/mediacore/integrations/notify"
 	"github.com/falkcorp/mediacore/internal/configstore"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/secrets"
@@ -412,5 +415,70 @@ func TestWireDryRun_ImporterDeletesEntrySecretsThroughTheStager(t *testing.T) {
 	}
 	if st := stepOf(rep, "gcpd.providers"); st == nil || st.Items["replaced"] != 1 {
 		t.Errorf("the step did not run to the end: %+v", st)
+	}
+}
+
+// TestWireDryRun_BindsTheIntegrationsImportersAndPreviews (F7-09 flip stage
+// 2): with the integrations switch the dry run binds Importers.Integrations,
+// AIJobs and Notify over the scratch copy as migrateStorage does at P4b (a step
+// that reaches one gets the importer's own answer, never ErrImporterNotBound),
+// and WireDryRun hands DryRun each step's Preview, which runs before the steps
+// and reads the scratch copy's legacy range.
+func TestWireDryRun_BindsTheIntegrationsImportersAndPreviews(t *testing.T) {
+	h, _ := dryRunHost(t, map[string]string{wireProbeKey: wireProbeRow})
+	previewed := 0
+	mod := gcpdMod(storage.ClaimRetired).with(func(m *module.Manifest) {
+		m.Cutover = func(imp module.Importers) []datamigrate.DataMigration {
+			d := wireProbeStep(imp)
+			inner := d.Step
+			d.Step = func(ctx context.Context, kv storage.KV, w *datamigrate.StepWriter) error {
+				if string(kv.Key) == wireProbeKey {
+					for name, err := range map[string]error{
+						"integrations": imp.Integrations.ImportInstance(ctx, w.Batch(), integrations.StoredInstance{}),
+						"ai":           imp.AIJobs.ImportJob(ctx, w.Batch(), ai.StoredJob{}),
+						"notify":       imp.Notify.ImportRule(ctx, w.Batch(), notify.Rule{}),
+					} {
+						if errors.Is(err, module.ErrImporterNotBound) {
+							return fmt.Errorf("the %s importer is not bound in the dry run", name)
+						}
+						w.Count(name + "-bound")
+					}
+				}
+				return inner(ctx, kv, w)
+			}
+			d.Preview = func(ctx context.Context, legacy storage.Reader) ([]string, error) {
+				got, err := legacy.Get(ctx, []byte(wireProbeKey))
+				if err != nil || string(got) != wireProbeRow {
+					return nil, fmt.Errorf("the preview's legacy read = %q, %v", got, err)
+				}
+				previewed++
+				return []string{"one case file would move"}, nil
+			}
+			return []datamigrate.DataMigration{d}
+		}
+	})
+	c := testConfig(t, mod)
+	c.StoragePath, c.StateDir = h.db, h.state
+	c.ConfigOptions = config.Options{Environ: []string{}}
+	c.StateDirDefault = h.state
+	c.IntegrationsBoot = true
+	rep, released, err := wireRun(t, h, c, DryRunOptions{})
+	if err != nil {
+		t.Fatalf("dry run: %v (report %+v)", err, rep)
+	}
+	st := stepOf(rep, wireProbeID)
+	if st == nil {
+		t.Fatalf("no step %s: %+v", wireProbeID, rep.Steps)
+	}
+	for _, o := range []string{"integrations-bound", "ai-bound", "notify-bound"} {
+		if st.Items[o] != 1 {
+			t.Errorf("%s = %d, want 1 (items %v)", o, st.Items[o], st.Items)
+		}
+	}
+	if previewed != 1 || len(rep.Previews) != 1 || rep.Previews[0].ID != wireProbeID || len(rep.Previews[0].Lines) != 1 {
+		t.Errorf("previews = %+v (ran %d times), want the step's one", rep.Previews, previewed)
+	}
+	if released != 1 {
+		t.Errorf("Release ran %d times, want 1", released)
 	}
 }

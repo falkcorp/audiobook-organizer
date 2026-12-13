@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -23,9 +25,9 @@ func movementResumeFixture(t *testing.T, n int) *Server {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	root := t.TempDir()
-	prevRoot := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prevRoot }) })
+	prevRoot := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) })
 	withAppDirConfig(t, root)
 	// "Batman" and "Batman-Begins" straddle '/' in string order: the case a
 	// cursor over a raw WalkDir order gets wrong.

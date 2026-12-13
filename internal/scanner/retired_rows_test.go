@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,7 +39,7 @@ func newRetiredScanFixture(t *testing.T) *retiredScanFixture {
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	root := t.TempDir()
 	config.SetForTest(func(c *config.Config) {
-		c.RootDir = root
+		libroot.SetForTest(t, root)
 		c.SupportedExtensions = []string{".mp3"}
 	})
 

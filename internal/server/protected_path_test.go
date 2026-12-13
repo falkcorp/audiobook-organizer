@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
@@ -156,14 +157,13 @@ func TestIsProtectedPath_UnreadableImportPathListFailsClosed(t *testing.T) {
 	inImports := filepath.Join(imports, "Hush", "hush.m4b")
 
 	failing := true
-	mock := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			if failing {
-				return nil, errors.New("pebble: closed")
-			}
-			return []database.ImportPath{{Path: imports}}, nil
-		},
-	}
+	roots.SeedForTest(t, roots.ImportRoot{Path: imports, Enabled: true}).OnListForTest(func() error {
+		if failing {
+			return errors.New("pebble: closed")
+		}
+		return nil
+	})
+	mock := &database.MockStore{}
 	srv := newTestServer(t, mock)
 
 	assert.True(t, srv.isProtectedPath(inImports), "a file under an import path is protected while the list is unreadable")

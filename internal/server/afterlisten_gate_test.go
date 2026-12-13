@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"iter"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -15,9 +16,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/watcher"
+	"github.com/falkcorp/mediacore/library"
 )
 
 // TestStopHook_WaitsForARunningAfterListen reproduces the race the -race
@@ -85,8 +87,15 @@ func TestStopHook_BudgetEndingDuringAfterListenIsReported(t *testing.T) {
 		// would order these writes after StopHook's reads and hide exactly
 		// the race under test.
 		time.Sleep(budget + 100*time.Millisecond)
-		s.life.watchers = watcher.NewSupervisor(
-			func() ([]string, error) { return nil, nil }, func(string) {}, time.Second, 0)
+		ws, err := roots.NewWatcher(roots.WatcherOptions{
+			Source:  noWatchSource{},
+			Handler: func(context.Context, roots.Change) {},
+			Desired: func(context.Context) ([]library.RootID, error) { return nil, nil },
+		})
+		if err != nil {
+			panic(err)
+		}
+		s.life.watchers = ws
 		s.life.backgroundWG.Go(func() {})
 		s.bgWG.Go("late-backfill", func() {})
 	}()
@@ -101,6 +110,13 @@ func TestStopHook_BudgetEndingDuringAfterListenIsReported(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the late afterListen never finished")
 	}
+}
+
+// noWatchSource is a roots.WatchSource that watches nothing.
+type noWatchSource struct{}
+
+func (noWatchSource) Watch(context.Context, library.RootID, library.WatchOptions) (iter.Seq[[]library.Event], error) {
+	return func(func([]library.Event) bool) {}, nil
 }
 
 // TestAfterListenSealShare (review MAJOR 1): the seal's wait is its own share

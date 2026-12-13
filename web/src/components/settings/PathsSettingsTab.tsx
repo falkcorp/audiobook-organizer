@@ -121,8 +121,8 @@ export function PathsSettingsTab(props: PathsSettingsTabProps) {
         {dbPathIsLocked && (
           <Alert severity="info" sx={{ mb: 2 }}>
             <Typography variant="body2">
-              The database location is set by {dbPathLockedBy}, which takes precedence over
-              anything saved here. To manage it from this page, remove it there and restart.
+              The database location is set by {dbPathLockedBy}, which takes precedence over anything
+              saved here. To manage it from this page, remove it there and restart.
             </Typography>
           </Alert>
         )}
@@ -293,15 +293,10 @@ export function PathsSettingsTab(props: PathsSettingsTabProps) {
             fullWidth
             placeholder={'/mnt/downloads/audiobooks\n/mnt/media/deluge'}
             value={props.settings.protectedPaths}
-            onChange={(e) =>
-              props.setSettings((prev: any) => ({
-                ...prev,
-                protectedPaths: e.target.value,
-              }))
-            }
+            disabled
             size="small"
             label="Protected Paths"
-            helperText="Changes are saved with the main Save button."
+            helperText="Not editable here since the integrations update: protected paths are now the library's core.library.protected_paths setting, which this page cannot read or write yet."
           />
         </Paper>
       </Grid>

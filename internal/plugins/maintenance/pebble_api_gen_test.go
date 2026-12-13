@@ -7,6 +7,8 @@ package maintenance
 
 import (
 	context "context"
+	time "time"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	cache "github.com/falkcorp/audiobook-organizer/internal/cache"
 	fingerprint "github.com/falkcorp/audiobook-organizer/internal/fingerprint"
@@ -17,10 +19,9 @@ import (
 	outbox "github.com/falkcorp/mediacore/outbox"
 	storage "github.com/falkcorp/mediacore/storage"
 	metric "go.opentelemetry.io/otel/metric"
-	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (813). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (799). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -67,6 +68,7 @@ type pebbleAPI interface {
 	BookNarratorsLinking(narratorIDs map[int]bool) (map[string][]database.BookNarrator, error)
 	BooksByFileHash(hash string) ([]*database.Book, error)
 	BooksChangedSince(gen uint64) ([]string, uint64, bool)
+	BuildMemDB(ctx context.Context) error
 	BulkCreateExternalIDMappings(mappings []database.ExternalIDMapping) error
 	BumpDepRev(sub database.OpSubject) (uint64, error)
 	BumpUserCredentialEpoch(userID string) (*database.User, error)
@@ -91,7 +93,6 @@ type pebbleAPI interface {
 	ClearIdentDirty(bookID string, epoch uint64) (bool, error)
 	ClearIntentV3(id string, seq uint64) (err error)
 	ClearIntroTimeouts(bookID string, fileID string, sourceHash string) (bool, error)
-	ClearSearchIndexDirty(bookID string) error
 	ClearSyncMerge(loserBookID string, winnerBookID string) error
 	ClearSyncRedirect(loserBookID string) (winnerBookID string, cleared bool, err error)
 	ClearUserPositions(userID string, bookID string) error
@@ -115,7 +116,6 @@ type pebbleAPI interface {
 	CountRetiredRowsHeldFor(shellID string) (int, error)
 	CountReviewItems(status string) (int, error)
 	CountRunningByPluginV2(plugin string) (int, error)
-	CountSearchIndexDirty() (int, error)
 	CountSeries() (int, error)
 	CountSoftDeletedBooks(olderThan *time.Time) (int, error)
 	CountTagsForBookIDs(ids map[string]struct{}) (map[string]int, error)
@@ -137,7 +137,6 @@ type pebbleAPI interface {
 	CreateDeferredITunesUpdate(bookID string, persistentID string, oldPath string, newPath string, updateType string) error
 	CreateExternalIDMapping(mapping *database.ExternalIDMapping) error
 	CreateGuestServiceToken(rec database.GuestServiceToken) error
-	CreateImportPath(path string, name string) (*database.ImportPath, error)
 	CreateInvite(invite *database.Invite) (*database.Invite, error)
 	CreateNarrator(name string) (*database.Narrator, error)
 	CreateOAuthIdentity(identity *database.OAuthIdentity) (*database.OAuthIdentity, error)
@@ -159,6 +158,7 @@ type pebbleAPI interface {
 	DBCensus(ctx context.Context, opts database.CensusOptions) (_ *database.DBCensus, err error)
 	DataMigrationDone(ctx context.Context, id string) (bool, error)
 	DecideReviewItem(id string, status string, chosenAction string, ifUpdatedAt time.Time) (*database.ReviewItem, error)
+	DeferMemWarmupToBuild()
 	DeleteAuthor(id int) error
 	DeleteAuthorAlias(id int) error
 	DeleteAuthorAliasFromMemDB(id int)
@@ -182,8 +182,6 @@ type pebbleAPI interface {
 	DeleteExpiredABSSessions(now time.Time) (int, error)
 	DeleteExpiredSessions(now time.Time) (int, error)
 	DeleteFingerprintWindows(ref database.FingerprintWindowRef) (int, error)
-	DeleteImportPath(id int) error
-	DeleteImportPathFromMemDB(id int)
 	DeleteInvite(token string) error
 	DeleteInviteEmailGrant(email string, userID string) (*database.InviteEmailGrant, error)
 	DeleteInviteMail(id string) error
@@ -199,7 +197,6 @@ type pebbleAPI interface {
 	DeleteOperationWithLogs(id string) error
 	DeleteOrphanBookFileAcoustIDEntries(ctx context.Context, entries []database.BookFileAcoustIDEntry) (int, error)
 	DeleteOrphanOpDefsV2(keepIDs []string) (err error)
-	DeleteProviderThrottle(providerID string) error
 	DeleteRaw(key string) error
 	DeleteRawBatch(keys []string) error
 	DeleteRetiredShellForTest(id string) error
@@ -256,8 +253,6 @@ type pebbleAPI interface {
 	GetAllBooksCore(limit int, offset int) ([]database.BookCore, error)
 	GetAllBooksCoreComplete(limit int, offset int) ([]database.BookCore, error)
 	GetAllBooksFullFrom(afterID string, limit int) ([]database.Book, error)
-	GetAllImportPaths() ([]database.ImportPath, error)
-	GetAllImportPaths_Pebble() ([]database.ImportPath, error)
 	GetAllNarratorRefs() (database.NarratorRefs, error)
 	GetAllPreferencesForUser(userID string) ([]database.UserPreferenceKV, error)
 	GetAllSeries() ([]database.Series, error)
@@ -376,8 +371,6 @@ type pebbleAPI interface {
 	GetGuestServiceToken(userID string) (*database.GuestServiceToken, error)
 	GetITunesDirtyBooks() ([]database.Book, error)
 	GetITunesPurgePendingBooks() ([]database.Book, error)
-	GetImportPathByID(id int) (*database.ImportPath, error)
-	GetImportPathByPath(path string) (*database.ImportPath, error)
 	GetInterruptedOperations() ([]database.Operation, error)
 	GetInvite(token string) (*database.Invite, error)
 	GetInviteByID(id string) (*database.Invite, error)
@@ -536,7 +529,6 @@ type pebbleAPI interface {
 	ListRoles() ([]database.Role, error)
 	ListRunEventsV3(id string, limit int) ([]database.Transition, error)
 	ListRunsV3(q database.RunQuery) (database.RunPage, error)
-	ListSearchIndexDirty(limit int) ([]string, error)
 	ListSoftDeletedBooks(limit int, offset int, olderThan *time.Time) ([]database.Book, error)
 	ListSwappingBookVersions() ([]database.BookVersion, error)
 	ListSyncAliasUses(userID string) ([]string, bool, error)
@@ -557,7 +549,6 @@ type pebbleAPI interface {
 	ListingGeneration() uint64
 	LiveBookIDsAtPath(path string) ([]string, error)
 	LiveBookPathsUnderDir(dir string) (map[string]string, error)
-	LoadProviderThrottles() (map[string][]byte, error)
 	LockIdentity() any
 	LookupAcoustIDCandidates(fp []byte, maxCandidates int) ([]string, error)
 	MarkAIJobApplied(id string, successCount int, errorCount int, rowErrors []database.AIJobRowError) error
@@ -577,7 +568,6 @@ type pebbleAPI interface {
 	MarkOperationChangesReverted(operationID string, changeIDs []string) error
 	MarkOperationV2ManualRetry(id string) error
 	MarkQuickQueryDirty(id string, reason string)
-	MarkSearchIndexDirty(bookID string) error
 	MarkUserEmailVerified(userID string, email string) (bool, error)
 	MaxFileEventSeq() (uint64, error)
 	MergeBookSegments(bookNumericID int, newSegment *database.BookSegment, supersedeIDs []string) error
@@ -711,7 +701,6 @@ type pebbleAPI interface {
 	SaveLibraryFingerprint(path string, size int64, modTime time.Time, crc32val uint32) error
 	SaveOperationState(opID string, state []byte) error
 	SaveOperationSummaryLog(op *database.OperationSummaryLog) error
-	SaveProviderThrottle(providerID string, payload []byte) error
 	ScanBookFileAcoustIDIndex(after string, limit int) ([]database.BookFileAcoustIDEntry, string, error)
 	ScanBooksUserData(userID string) (*database.UserData, error)
 	ScanChapterSets(fn func(bookID string, chapters []database.Chapter) error) error
@@ -791,7 +780,6 @@ type pebbleAPI interface {
 	UpdateCollectionBooks(id string, fn func(current []string) ([]string, error)) (*database.Collection, error)
 	UpdateCollectionBooksAndMark(id string, fn func(current []string) ([]string, error), mark database.OperationMark) (*database.Collection, error)
 	UpdateGuestServiceToken(userID string, fn func(*database.GuestServiceToken) error) (*database.GuestServiceToken, error)
-	UpdateImportPath(id int, importPath *database.ImportPath) error
 	UpdateOpCheckpointV2(id string, newHWM int) error
 	UpdateOpPhaseV2(id string, phase *string) error
 	UpdateOpProgressV2(id string, current int, total int, message string) error
@@ -815,7 +803,6 @@ type pebbleAPI interface {
 	UpsertBookFile(file *database.BookFile) error
 	UpsertBookFileToMemDB(bf *database.BookFile)
 	UpsertBookToMemDB(ctx context.Context, book *database.Book)
-	UpsertImportPathToMemDB(ip *database.ImportPath)
 	UpsertMetadataFieldState(state *database.MetadataFieldState) error
 	UpsertNarratorToMemDB(n *database.Narrator)
 	UpsertOpDefinitionV2(row database.OpDefinitionV2Row) error

@@ -4,7 +4,7 @@
 // F9-05: the old web paths of the components that moved to @mediacore/ui-kit.
 // Three are plain re-exports. Four are thin wrappers that supply what ui-kit no
 // longer knows: ABO's shortcut table, its announcements endpoint and dismissed
-// key, its table_config_ prefix and its /api/v1 filesystem calls. Each wrapper
+// key, its table_config_ prefix and its folder browse and exclusion calls. Each wrapper
 // is checked for exactly that, since the ui-kit tests cannot see it.
 
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
@@ -14,6 +14,7 @@ import * as uiKit from '@mediacore/ui-kit';
 import { renderWithProviders } from '../test/renderWithProviders';
 import { STORAGE_KEYS } from '../lib/storageKeys';
 import * as api from '../services/api';
+import { browseLibrary } from '../services/libraryBrowse';
 import { AnnouncementBanner } from './AnnouncementBanner';
 import { BulkConfirmDialog } from './common/BulkConfirmDialog';
 import { ColumnPicker, ResizableHeaderCell, useConfigurableTable, type ColumnDef } from './common/ConfigurableTable';
@@ -24,10 +25,10 @@ import { ServerFileBrowser } from './common/ServerFileBrowser';
 
 vi.mock('../services/api', async (orig) => ({
   ...(await orig<typeof import('../services/api')>()),
-  browseFilesystem: vi.fn(),
   excludeFilesystemPath: vi.fn(),
   includeFilesystemPath: vi.fn(),
 }));
+vi.mock('../services/libraryBrowse', () => ({ browseLibrary: vi.fn() }));
 
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
@@ -128,15 +129,21 @@ describe('ServerFileBrowser wrapper', () => {
   };
 
   beforeEach(() => {
-    vi.mocked(api.browseFilesystem).mockReset().mockResolvedValue(listing);
+    vi.mocked(browseLibrary).mockReset().mockResolvedValue(listing);
     vi.mocked(api.excludeFilesystemPath).mockReset().mockResolvedValue({ excluded: true, path: '/wayne/cave' });
     vi.mocked(api.includeFilesystemPath).mockReset().mockResolvedValue(undefined);
   });
 
-  it('browses through the legacy api', async () => {
+  it("browses through core's library browse adapter", async () => {
     render(<ServerFileBrowser initialPath="/wayne" />);
     await screen.findByText('cave');
-    expect(api.browseFilesystem).toHaveBeenCalledWith('/wayne');
+    expect(browseLibrary).toHaveBeenCalledWith('/wayne', { files: true });
+  });
+
+  it('a folder-only picker does not ask core for files', async () => {
+    render(<ServerFileBrowser initialPath="/wayne" showFiles={false} />);
+    await screen.findByText('cave');
+    expect(browseLibrary).toHaveBeenCalledWith('/wayne', { files: false });
   });
 
   it('excludes and includes through the legacy api from the context menu', async () => {

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
@@ -77,7 +79,7 @@ func (w *fakeTranscodeWriter) FinishInterrupted(ctx context.Context, original *d
 func TestLibraryTranscode_ReRunAfterKillFinishesWithoutTranscodingAgain(t *testing.T) {
 	f := vptest.New(t)
 	origCfg := config.Snapshot()
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 
 	orig := f.Book(t, vptest.Spec{ID: "orig", Group: "g", Primary: "true", NoFile: true})

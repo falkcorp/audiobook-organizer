@@ -209,7 +209,7 @@ func runDedupBenchCheck(cmd *cobra.Command, args []string) error {
 	}
 
 	clientOpts := []option.RequestOption{option.WithAPIKey(apiKey)}
-	if baseURL := config.AppConfig.OpenAIBaseURL; baseURL != "" {
+	if baseURL := config.OpenAIBaseURL(); baseURL != "" {
 		clientOpts = append(clientOpts, option.WithBaseURL(baseURL))
 	}
 	client := openai.NewClient(clientOpts...)

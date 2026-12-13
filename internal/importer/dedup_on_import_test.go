@@ -75,7 +75,7 @@ func TestImportFile_DedupViaScheduler_EnqueuesOpAndStartsNoGoroutine(t *testing.
 	dir, path := stageFixture(t)
 
 	var rows []*database.BookFile
-	is := NewImportService(importStore(dir, &rows))
+	is := NewImportService(importStore(t, dir, &rows))
 	engine, checked := checkBookProbe(t)
 	is.SetDedupEngine(engine)
 	reg := &recordingRegistry{}
@@ -104,7 +104,7 @@ func TestImportFile_DedupFlagOff_RunsGoroutineAndEnqueuesNothing(t *testing.T) {
 	dir, path := stageFixture(t)
 
 	var rows []*database.BookFile
-	is := NewImportService(importStore(dir, &rows))
+	is := NewImportService(importStore(t, dir, &rows))
 	engine, checked := checkBookProbe(t)
 	is.SetDedupEngine(engine)
 	reg := &recordingRegistry{}

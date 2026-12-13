@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -27,7 +29,7 @@ import (
 func pinEmptyRootDir(t *testing.T) {
 	t.Helper()
 	origCfg := config.Snapshot()
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 }
 

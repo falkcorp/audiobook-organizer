@@ -29,7 +29,7 @@ var (
 	_ UserPlaylistStore         = (*PebbleStore)(nil)
 	_ CollectionStore           = (*PebbleStore)(nil)
 	_ CollectionMembershipStore = (*PebbleStore)(nil)
-	_ ImportPathStore           = (*PebbleStore)(nil)
+	_ BookPathCountStore        = (*PebbleStore)(nil)
 	_ OperationStore            = (*PebbleStore)(nil)
 	_ TagStore                  = (*PebbleStore)(nil)
 	_ UserTagStore              = (*PebbleStore)(nil)

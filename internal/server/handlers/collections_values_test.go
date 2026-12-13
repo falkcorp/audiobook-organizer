@@ -17,8 +17,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
 )
@@ -335,10 +336,7 @@ func TestPlaylists_AStoredRefusedQueryReadsAsUnavailableAndClearsItsCache(t *tes
 // cuts, so it is cut at the bound and keeps the true total.
 func TestPlaylists_ASnapshotIsCutToTheBoundAndReportsTheTotal(t *testing.T) {
 	over := database.MaxMaterializedMembers + 300
-	idx, err := search.Open(t.TempDir() + "/bleve")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = idx.Close() })
-	require.NoError(t, idx.MarkRebuilt())
+	idx := searchindextest.NewIndex(t)
 	require.NoError(t, idx.IndexBookBatch(syntheticDocs(over)))
 
 	src := &database.UserPlaylist{ID: "pl-1", Name: "No Man's Land", Type: database.UserPlaylistTypeSmart,
@@ -352,7 +350,7 @@ func TestPlaylists_ASnapshotIsCutToTheBoundAndReportsTheTotal(t *testing.T) {
 		return &cp, nil
 	})
 
-	h := handlers.NewPlaylistHandler(store, func() *search.BleveIndex { return idx })
+	h := handlers.NewPlaylistHandler(store, func() *searchindex.Searcher { return idx.Searcher })
 	c, w := newPlaylistCtxAs(http.MethodPost, "/playlists/pl-1/materialize", "alice")
 	c.Params = gin.Params{{Key: "id", Value: "pl-1"}}
 	h.MaterializePlaylist(c)
@@ -366,10 +364,7 @@ func TestPlaylists_ASnapshotIsCutToTheBoundAndReportsTheTotal(t *testing.T) {
 
 // S-A: a snapshot under the bound is whole and claims no total.
 func TestPlaylists_ASnapshotUnderTheBoundIsWhole(t *testing.T) {
-	idx, err := search.Open(t.TempDir() + "/bleve")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = idx.Close() })
-	require.NoError(t, idx.MarkRebuilt())
+	idx := searchindextest.NewIndex(t)
 	require.NoError(t, idx.IndexBookBatch(syntheticDocs(5)))
 
 	src := &database.UserPlaylist{ID: "pl-1", Name: "Hush", Type: database.UserPlaylistTypeSmart,
@@ -382,7 +377,7 @@ func TestPlaylists_ASnapshotUnderTheBoundIsWhole(t *testing.T) {
 		snap = &cp
 		return &cp, nil
 	})
-	h := handlers.NewPlaylistHandler(store, func() *search.BleveIndex { return idx })
+	h := handlers.NewPlaylistHandler(store, func() *searchindex.Searcher { return idx.Searcher })
 	c, w := newPlaylistCtxAs(http.MethodPost, "/playlists/pl-1/materialize", "alice")
 	c.Params = gin.Params{{Key: "id", Value: "pl-1"}}
 	h.MaterializePlaylist(c)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"sync/atomic"
 
+	"github.com/cockroachdb/pebble/v2"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -117,6 +118,10 @@ func (d *GatedDB) SetIndexStager(s IndexStager) error {
 // stageOne wraps a one-write core batch's staging function (GatedDB.Set,
 // Delete, DeleteRange) so the installed stager, if any, stages that write's
 // marks into the same batch after it.
+//
+// legacyBackend.write rebuilds the one-write batch on every attempt, so a
+// conflict of the stager's marks is retried there (storage.RetryOnConflict)
+// with fresh marks.
 func (d *GatedDB) stageOne(w IndexWrite, fn func(b *storage.Batch) error) func(b *storage.Batch) error {
 	s := d.index.load()
 	if s == nil {
@@ -136,6 +141,7 @@ func (b *GatedBatch) noteIndexWrite(kind uint8, key, end []byte) {
 	if b.stager == nil {
 		return
 	}
+	appendOp(&b.indexOps, kind, key, end)
 	w := IndexWrite{Key: append([]byte(nil), key...)}
 	switch kind {
 	case batchOpSet:
@@ -165,4 +171,22 @@ func (b *GatedBatch) stageIndex() error {
 		return err
 	}
 	return nil
+}
+
+// StageCoreBatch commits, under the store's gate, one core batch that fn
+// stages: index marks for entities no write of their own touched (books'
+// rename fan-out marks the books of a renamed author or series). fn runs on a
+// fresh batch each attempt and the commit is retried on storage.ErrConflict
+// (legacyBackend.write), which a mark's precondition raises when the
+// reconciler clears the same id meanwhile. The installed stager is not run:
+// fn stages exactly what it means to. The raw backend refuses it.
+func (d *GatedDB) StageCoreBatch(fn func(b *storage.Batch) error) error {
+	if d.lr == nil {
+		return errIndexStagerRawBackend
+	}
+	if err := d.gate.acquire(); err != nil {
+		return err
+	}
+	defer d.gate.release()
+	return d.lr.write(pebble.Sync, fn)
 }

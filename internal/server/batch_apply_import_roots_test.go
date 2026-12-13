@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -28,16 +29,16 @@ type importRootBooks struct {
 	reads    *atomic.Int32
 }
 
-func (b importRootBooks) GetAllImportPaths() ([]database.ImportPath, error) {
+func (b importRootBooks) GetAllImportPaths() ([]roots.ImportRoot, error) {
 	if b.reads != nil {
 		b.reads.Add(1)
 	}
 	if b.rootsErr != nil {
 		return nil, b.rootsErr
 	}
-	out := make([]database.ImportPath, 0, len(b.roots))
+	out := make([]roots.ImportRoot, 0, len(b.roots))
 	for _, r := range b.roots {
-		out = append(out, database.ImportPath{Path: r})
+		out = append(out, roots.ImportRoot{Path: r})
 	}
 	return out, nil
 }

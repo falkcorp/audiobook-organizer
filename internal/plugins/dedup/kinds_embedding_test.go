@@ -19,13 +19,14 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/mediacore/integrations"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 )
 
 // embeddingSpy is the store, writer and engine a test hands the embedding kinds.
@@ -727,19 +728,19 @@ func TestDedupEmbedding_EmbedScanErrorPaths(t *testing.T) {
 }
 
 // With routing on and no endpoint able to embed, the synchronous run fails once
-// at start with the dispatcher's refusal reasons, before any book is loaded or
+// at start with the router's refusal reasons, before any book is loaded or
 // embedded (the native kind and the shared core the v2 shell calls).
 func TestDedupEmbedding_EmbedScanFailsClosedWhenNoEndpointCanEmbed(t *testing.T) {
-	refusal := &aidispatch.NoCapableEndpointError{
-		Capability: "embed.text",
-		Refusals:   []aidispatch.Refusal{{EndpointID: "arkham", Reason: "serves nomic-embed-text, pinned to bge-m3"}},
+	refusal := &coreai.NoCapableEndpointError{
+		Capability: "books.embed_text",
+		Refusals:   []coreai.Refusal{{Endpoint: integrations.Ref{Kind: integrations.KindAI, Instance: "arkham"}, Reason: "serves nomic-embed-text, pinned to bge-m3"}},
 	}
 	spy, d := newEmbeddingSpy()
 	spy.readinessErr = refusal
 	def := (&Plugin{}).embedScanNative(d, nil)
 	_, err := embeddingRun(t, def, tasks.ModeLive, "")
-	require.ErrorIs(t, err, aidispatch.ErrNoCapableEndpoint)
-	require.ErrorContains(t, err, "arkham: serves nomic-embed-text, pinned to bge-m3")
+	require.ErrorIs(t, err, coreai.ErrNoCapableEndpoint)
+	require.ErrorContains(t, err, "ai/arkham: serves nomic-embed-text, pinned to bge-m3")
 	require.Empty(t, spy.recorded(), "no EmbedBook call and no book load")
 
 	// The shared core, as the v2 shell runs it.
@@ -750,8 +751,8 @@ func TestDedupEmbedding_EmbedScanFailsClosedWhenNoEndpointCanEmbed(t *testing.T)
 		Store:   wideEmbedStore{books: []database.BookCore{{ID: "year-one", Title: "Batman: Year One"}}},
 		Engine:  spy2,
 	})
-	require.ErrorIs(t, err, aidispatch.ErrNoCapableEndpoint)
-	require.ErrorContains(t, err, "arkham: serves nomic-embed-text")
+	require.ErrorIs(t, err, coreai.ErrNoCapableEndpoint)
+	require.ErrorContains(t, err, "ai/arkham: serves nomic-embed-text")
 	require.Empty(t, spy2.recorded())
 }
 
@@ -963,14 +964,14 @@ func TestDedupEmbedding_ReembedBatchFailureIsTheRunsError(t *testing.T) {
 // embeddings); a dry run never asks the engine and still succeeds.
 func TestDedupEmbedding_ReembedFailsClosedBeforeDeletingWhenNoEndpointCanEmbed(t *testing.T) {
 	spy, d := newEmbeddingSpy()
-	spy.readinessErr = &aidispatch.NoCapableEndpointError{
-		Capability: "embed.text",
-		Refusals:   []aidispatch.Refusal{{EndpointID: "arkham", Reason: "cloud endpoint excluded: this call is local-only"}},
+	spy.readinessErr = &coreai.NoCapableEndpointError{
+		Capability: "books.embed_text",
+		Refusals:   []coreai.Refusal{{Endpoint: integrations.Ref{Kind: integrations.KindAI, Instance: "arkham"}, Reason: "cloud endpoint excluded: this call is local-only"}},
 	}
 	def := (&Plugin{}).reembedEmbeddingsNative(d, nil)
 	_, err := embeddingRun(t, def, tasks.ModeLive, "")
-	require.ErrorIs(t, err, aidispatch.ErrNoCapableEndpoint)
-	require.ErrorContains(t, err, "arkham: cloud endpoint excluded")
+	require.ErrorIs(t, err, coreai.ErrNoCapableEndpoint)
+	require.ErrorContains(t, err, "ai/arkham: cloud endpoint excluded")
 	require.Empty(t, spy.recorded(), "no stale-row Delete and no EmbedBooks call")
 
 	_, err = embeddingRun(t, def, tasks.ModePreview, "")

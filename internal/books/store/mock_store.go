@@ -262,12 +262,6 @@ type MockStore struct {
 	GetBookChangeHistoryFunc     func(bookID string, limit int) ([]MetadataChangeRecord, error)
 
 	// Import Paths
-	GetAllImportPathsFunc      func() ([]ImportPath, error)
-	GetImportPathByIDFunc      func(id int) (*ImportPath, error)
-	GetImportPathByPathFunc    func(path string) (*ImportPath, error)
-	CreateImportPathFunc       func(path, name string) (*ImportPath, error)
-	UpdateImportPathFunc       func(id int, importPath *ImportPath) error
-	DeleteImportPathFunc       func(id int) error
 	CountBooksByPathPrefixFunc func(prefix string) (int, error)
 
 	// Operations
@@ -1805,48 +1799,6 @@ func (m *MockStore) GetBookIDsByISBNASIN(isbn10, isbn13, asin string) ([]string,
 		return m.GetBookIDsByISBNASINFunc(isbn10, isbn13, asin)
 	}
 	return nil, nil
-}
-
-func (m *MockStore) GetAllImportPaths() ([]ImportPath, error) {
-	if m.GetAllImportPathsFunc != nil {
-		return m.GetAllImportPathsFunc()
-	}
-	return nil, nil
-}
-
-func (m *MockStore) GetImportPathByID(id int) (*ImportPath, error) {
-	if m.GetImportPathByIDFunc != nil {
-		return m.GetImportPathByIDFunc(id)
-	}
-	return nil, nil
-}
-
-func (m *MockStore) GetImportPathByPath(path string) (*ImportPath, error) {
-	if m.GetImportPathByPathFunc != nil {
-		return m.GetImportPathByPathFunc(path)
-	}
-	return nil, nil
-}
-
-func (m *MockStore) CreateImportPath(path, name string) (*ImportPath, error) {
-	if m.CreateImportPathFunc != nil {
-		return m.CreateImportPathFunc(path, name)
-	}
-	return nil, nil
-}
-
-func (m *MockStore) UpdateImportPath(id int, importPath *ImportPath) error {
-	if m.UpdateImportPathFunc != nil {
-		return m.UpdateImportPathFunc(id, importPath)
-	}
-	return nil
-}
-
-func (m *MockStore) DeleteImportPath(id int) error {
-	if m.DeleteImportPathFunc != nil {
-		return m.DeleteImportPathFunc(id)
-	}
-	return nil
 }
 
 func (m *MockStore) CountBooksByPathPrefix(prefix string) (int, error) {

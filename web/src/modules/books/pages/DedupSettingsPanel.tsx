@@ -14,10 +14,8 @@ import { useBooksSettings } from './booksSettingsContext';
 export function DedupSettingsPanel() {
   const {
     acoustidKeyStatus,
-    aiBackendConfig,
     dedupConfig,
     embeddingConfig,
-    handleAIBackendChange,
     handleDedupChange,
     handleEmbeddingChange,
     handleMetadataScoringChange,
@@ -39,7 +37,7 @@ export function DedupSettingsPanel() {
         <EmbeddingSettingsSection config={embeddingConfig} onChange={handleEmbeddingChange} />
       </Box>
       <Box sx={{ mt: 4 }}>
-        <AIBackendsSection config={aiBackendConfig} onChange={handleAIBackendChange} />
+        <AIBackendsSection />
       </Box>
       <Box sx={{ mt: 4 }}>
         <MetadataScoringSection

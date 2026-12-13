@@ -14,18 +14,26 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall/aicalltest"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+// TestAIEndpoints_WithStubbedOpenAI drives the AI routes end to end over books'
+// AI layer on a real core router whose one OpenAI-compatible instance points at
+// a stub server (the kernel's Deps.AI after the F7-09 flip).
 func TestAIEndpoints_WithStubbedOpenAI(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	// Stub OpenAI Chat Completions.
+	// Stub OpenAI: the model list (the instance's health probe) and Chat
+	// Completions.
 	openAI := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"gpt-4o-mini","object":"model"}]}`))
+			return
+		}
 		// Accept any path that ends with /chat/completions.
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -61,13 +69,9 @@ func TestAIEndpoints_WithStubbedOpenAI(t *testing.T) {
 	openAI.Start()
 	t.Cleanup(openAI.Close)
 
-	// Configure AI parsing to be enabled and point at stub server.
-	// (AppConfig is fully restored by defer cleanup() from setupTestServer.)
-	config.SetForTest(func(c *config.Config) {
-		c.EnableAIParsing = true
-		c.OpenAIAPIKey = "test-key"
-		c.OpenAIBaseURL = openAI.URL + "/v1"
-	})
+	h := aicalltest.New(t, aicall.Options{}, aicalltest.TextEndpoint("stub", openAI.URL+"/v1", "gpt-4o-mini"))
+	server, cleanup := setupTestServer(t, WithAI(AIServices{Layer: h.Layer, Router: h.Router, Registry: h.Registry}))
+	defer cleanup()
 
 	// 1) POST /ai/parse-filename should succeed.
 	parseBody := bytes.NewBufferString(`{"filename":"The Hobbit - J.R.R. Tolkien"}`)
@@ -84,7 +88,8 @@ func TestAIEndpoints_WithStubbedOpenAI(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &parseResp))
 
-	// 2) POST /ai/test-connection should succeed using provided api_key.
+	// 2) POST /ai/test-connection probes the ai instances (a body api_key is
+	// ignored, R12) and succeeds on the healthy stub.
 	connBody := bytes.NewBufferString(`{"api_key":"test-key"}`)
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/ai/test-connection", connBody)
 	req.Header.Set("Content-Type", "application/json")

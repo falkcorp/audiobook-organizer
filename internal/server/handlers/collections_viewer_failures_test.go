@@ -9,7 +9,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -86,17 +87,14 @@ func newFailureRig(t *testing.T, store *colFakeStore, ev handlers.CollectionEval
 // newFailureRigDocs is newFailureRig over the given indexed documents.
 func newFailureRigDocs(t *testing.T, store *colFakeStore, ev handlers.CollectionEvalStore, indexOpen bool, docs []search.BookDocument) *failureRig {
 	t.Helper()
-	var idx *search.BleveIndex
+	var sr *searchindex.Searcher
 	if indexOpen {
-		var err error
-		idx, err = search.Open(filepath.Join(t.TempDir(), "bleve"))
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = idx.Close() })
-		require.NoError(t, idx.MarkRebuilt())
+		idx := searchindextest.NewIndex(t)
 		require.NoError(t, idx.IndexBookBatch(docs))
+		sr = idx.Searcher
 	}
 	gin.SetMode(gin.TestMode)
-	h := handlers.NewCollectionHandler(store, nil, ev, func() *search.BleveIndex { return idx })
+	h := handlers.NewCollectionHandler(store, nil, ev, func() *searchindex.Searcher { return sr })
 	rec := &warnRecorder{}
 	handlers.SetCollectionLogger(h, rec)
 	r := gin.New()

@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,7 +39,7 @@ func TestScannerMarksDirtyOnTitleChange(t *testing.T) {
 	prevConfig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prevConfig) })
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { c.RootDir = rootDir })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rootDir) })
 	filePath := filepath.Join(rootDir, "book.m4b")
 	if err := os.WriteFile(filePath, []byte("test"), 0o644); err != nil {
 		t.Fatal(err)

@@ -75,7 +75,7 @@ func TestAccessBoot_CredentialRoutesAdmitTheAccessAdminAsHEADDid(t *testing.T) {
 		"POST /api/v1/auth/phone-key/claim", "POST /api/core/v1/users/{id}/temp-login", "POST /api/v1/users/invite",
 		"POST /api/v1/users/{id}/reset-password", "PUT /api/v1/users/{id}/email", "POST /api/v1/users/{id}/deactivate",
 		"POST /api/v1/users/{id}/reactivate", "POST /api/v1/users/invites/{id}/resend", "POST /api/v1/import-paths",
-		"PUT /api/v1/plugins/{id}/settings", "POST /api/v1/tools/{name}/install", "POST /api/v1/update/apply",
+		"POST /api/v1/tools/{name}/install", "POST /api/v1/update/apply",
 		"GET /api/v1/admin/guest-service-tokens", "POST /api/core/v1/backups/{id}/restore",
 	} {
 		method, pattern, _ := strings.Cut(want, " ")

@@ -16,6 +16,8 @@ package server
 import (
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -29,7 +31,7 @@ func TestNewServer_RegistersOpsWithEmptyRootDir(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	origCfg := config.Snapshot()
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
 
 	store := mocks.NewMockStore(t)

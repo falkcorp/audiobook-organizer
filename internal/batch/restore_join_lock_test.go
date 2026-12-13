@@ -4,6 +4,7 @@
 package batch
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -20,9 +21,9 @@ func TestBatchRestore_GroupChangeWaitsForGroupLocks(t *testing.T) {
 	for _, held := range []string{"g", "h"} {
 		t.Run("holding "+held, func(t *testing.T) {
 			f := vptest.New(t)
-			prev := config.Get().RootDir
-			config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-			t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+			prev := libroot.Dir()
+			config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+			t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 			f.Book(t, vptest.Spec{ID: "inc", Group: "g", Primary: "true"})
 			r := f.Book(t, vptest.Spec{ID: "r", Group: "g", Primary: "false"})
 			f.SoftDelete(t, r)

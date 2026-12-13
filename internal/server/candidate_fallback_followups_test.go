@@ -17,7 +17,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata/dailyquota"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
@@ -354,7 +353,7 @@ func TestCandidateFallback_SharesBudgetWithInteractiveSearch(t *testing.T) {
 	if got := f.google.calls.Load(); got != 2 {
 		t.Fatalf("an unmarked search reached Google past the background share (calls %d)", got)
 	}
-	if got := f.budget.Remaining(dailyquota.Interactive); got != 199 {
+	if got := f.budget.Remaining(tierInteractive); got != 199 {
 		t.Fatalf("interactive remaining = %d, want 199", got)
 	}
 }

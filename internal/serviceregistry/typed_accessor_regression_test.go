@@ -13,15 +13,15 @@ import (
 )
 
 // TestNoRawGetForAccessorOwnedTypes is the regression guard for ARCH-8
-// (TASK-087): config.GetConfig(c) and plugin.GetEventBus(c) exist so that a
-// call site can no longer pair a valid key with the wrong type — e.g.
-// Get[*plugin.EventBus](c, KeyConfig) type-checks today and only panics at
+// (TASK-087): config.GetConfig(c) exists so that a call site can no longer
+// pair a valid key with the wrong type — e.g. Get[*config.Config](c, KeyStore)
+// type-checks today and only panics at
 // the type assertion inside Get at runtime; the accessors make that pairing
 // impossible to express. That guarantee is a COMPILE-TIME property, and
 // nothing else in this package's tests protects it: the mutation tests pin
 // the (pre-existing) Needs panic, not this. Without this guard, someone can
-// add a new bare serviceregistry.Get[*config.Config](...) or
-// serviceregistry.Get[*plugin.EventBus](...) call site next month, it will
+// add a new bare serviceregistry.Get[*config.Config](...) call site next
+// month, it will
 // build and run fine, and the accessors' reason for existing quietly erodes
 // with no test noticing.
 //
@@ -39,15 +39,13 @@ func TestNoRawGetForAccessorOwnedTypes(t *testing.T) {
 	root := moduleRoot(t)
 
 	// The marker a deliberate raw Get call may carry to opt out of this
-	// guard. Used exactly once today, in internal/plugin/register_test.go,
-	// to compare GetEventBus's result against a direct Get[T] call under
-	// the same key -- that call is the point of the test, not a missed
-	// conversion.
+	// guard: a comparison against the raw call, not a missed conversion.
+	// (HEAD's plugin.GetEventBus accessor, its other guarded type, went with
+	// internal/plugin at the F7-09 flip.)
 	const allowMarker = "serviceregistry-guard:allow-raw-get"
 
 	patterns := []*regexp.Regexp{
 		regexp.MustCompile(`serviceregistry\.Get\[\s*\*config\.Config\s*\]`),
-		regexp.MustCompile(`serviceregistry\.Get\[\s*\*plugin\.EventBus\s*\]`),
 	}
 
 	skipDirs := map[string]bool{
@@ -118,8 +116,7 @@ func TestNoRawGetForAccessorOwnedTypes(t *testing.T) {
 
 	if len(violations) > 0 {
 		t.Errorf("%d call site(s) instantiate serviceregistry.Get[T] directly with "+
-			"*config.Config or *plugin.EventBus instead of using config.GetConfig(c) / "+
-			"plugin.GetEventBus(c) (ARCH-8, TASK-087):\n\t%s\n\n"+
+			"*config.Config instead of using config.GetConfig(c) (ARCH-8, TASK-087):\n\t%s\n\n"+
 			"Convert the call site to the typed accessor. If this is a deliberate "+
 			"comparison against the raw call (not a missed conversion), add a "+
 			"trailing comment containing %q on that line instead.",

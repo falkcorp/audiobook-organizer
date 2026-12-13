@@ -73,41 +73,65 @@ tests:
               summary: "audiobook-organizer operation appears stalled"
               description: "Operation example.2h-def has a run in flight that has not reported progress for 2h 10m 0s, longer than the silence budget its watchdog allows (and at least 30 minutes), so it is likely wedged and the watchdog did not stop it. Check `journalctl -u audiobook-organizer` and the Operations tab for that operation's last log line."
 
-  # AudiobookOrganizerAIFailureRatioHigh: 5 requests a minute for the
-  # filename_parse task. From minute 0 half of them fail with a rate limit
-  # (above the 20% line); the batch_parse task fails the same share but only
-  # with reply_parse, which the rule excludes; the embed task fails 10%.
+  # AudiobookOrganizerAIFailureRatioHigh: 5 requests a minute for
+  # books.filename_parse. From minute 0 two of them fail rate limited (above
+  # the 20% line); books.audiobook_parse fails 3 of 8 with bad_output, which
+  # counts (R11); books.embed_text fails 10%, under the line.
   - interval: 1m
     input_series:
-      - series: 'ai_requests_total{provider="local",model="m",task="filename_parse",outcome="ok"}'
+      - series: 'audiobook_organizer_ai_requests_total{capability="books.filename_parse",instance="ai/local",model="m",class="ok"}'
         values: '0+3x60'
-      - series: 'ai_requests_total{provider="local",model="m",task="filename_parse",outcome="error"}'
+      - series: 'audiobook_organizer_ai_requests_total{capability="books.filename_parse",instance="ai/local",model="m",class="rate_limited"}'
         values: '0+2x60'
-      - series: 'ai_failures_total{provider="local",model="m",task="filename_parse",reason="rate_limit"}'
-        values: '0+2x60'
-      - series: 'ai_requests_total{provider="local",model="m",task="batch_parse",outcome="ok"}'
+      - series: 'audiobook_organizer_ai_requests_total{capability="books.audiobook_parse",instance="ai/local",model="m",class="ok"}'
         values: '0+5x60'
-      - series: 'ai_failures_total{provider="local",model="m",task="batch_parse",reason="reply_parse"}'
+      - series: 'audiobook_organizer_ai_requests_total{capability="books.audiobook_parse",instance="ai/local",model="m",class="bad_output"}'
         values: '0+3x60'
-      - series: 'ai_requests_total{provider="local",model="m",task="embed",outcome="ok"}'
+      - series: 'audiobook_organizer_ai_requests_total{capability="books.embed_text",instance="ai/local",model="m",class="ok"}'
         values: '0+9x60'
-      - series: 'ai_requests_total{provider="local",model="m",task="embed",outcome="error"}'
-        values: '0+1x60'
-      - series: 'ai_failures_total{provider="local",model="m",task="embed",reason="unreachable"}'
+      - series: 'audiobook_organizer_ai_requests_total{capability="books.embed_text",instance="ai/local",model="m",class="transient"}'
         values: '0+1x60'
     alert_rule_test:
       # Inside for: 15m.
       - eval_time: 10m
         alertname: AudiobookOrganizerAIFailureRatioHigh
         exp_alerts: []
-      # Past it: only filename_parse fires. batch_parse failures are all
-      # reply-quality, embed is at 10%.
+      # Past it: filename_parse (rate limited) and audiobook_parse (bad
+      # output, R11) fire; embed_text is at 10%.
       - eval_time: 40m
         alertname: AudiobookOrganizerAIFailureRatioHigh
         exp_alerts:
           - exp_labels:
               severity: warning
-              task: filename_parse
+              capability: books.audiobook_parse
             exp_annotations:
               summary: "audiobook-organizer AI requests are failing"
-              description: "More than 20% of filename_parse AI requests have failed (transport, quota, rate limit or timeout, not unusable replies) over the last 15 minutes, sustained for 15 minutes. Check the \"AI failures by reason\" panel on the audiobook-organizer-ai dashboard and `journalctl -u audiobook-organizer`."
+              description: "More than 20% of books.audiobook_parse AI requests have failed over the last 15 minutes, sustained for 15 minutes. Check the \"AI failures by class\" panel on the audiobook-organizer-ai dashboard and `journalctl -u audiobook-organizer`."
+          - exp_labels:
+              severity: warning
+              capability: books.filename_parse
+            exp_annotations:
+              summary: "audiobook-organizer AI requests are failing"
+              description: "More than 20% of books.filename_parse AI requests have failed over the last 15 minutes, sustained for 15 minutes. Check the \"AI failures by class\" panel on the audiobook-organizer-ai dashboard and `journalctl -u audiobook-organizer`."
+
+  # AudiobookOrganizerBackendUnavailable: ai/box is benched from minute 0;
+  # ai/cloud recovers after 5 minutes, inside the 10m hold.
+  - interval: 1m
+    input_series:
+      - series: 'audiobook_organizer_ai_endpoint_benched{instance="ai/box"}'
+        values: '1x30'
+      - series: 'audiobook_organizer_ai_endpoint_benched{instance="ai/cloud"}'
+        values: '1x5 0x25'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AudiobookOrganizerBackendUnavailable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: AudiobookOrganizerBackendUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: ai/box
+            exp_annotations:
+              summary: "audiobook-organizer AI backend unavailable"
+              description: "The ai/box AI endpoint has been in failure cooldown for at least 10 minutes. Embedding/LLM-dependent features (dedup, transcription matching) will degrade or fail."

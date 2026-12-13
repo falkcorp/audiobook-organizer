@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -180,10 +182,10 @@ func TestFilesIncludingRetired_SeesRowsGetBookFilesHides(t *testing.T) {
 // "imported", which takes it out of the ABS listing.
 func TestRevertBookSoftDelete_RetiredRowsCountForTheRestoredLibraryState(t *testing.T) {
 	fx := newGuardFx(t)
-	prev := config.Get().RootDir
+	prev := libroot.Dir()
 	cowV1 := filepath.Dir(filepath.Dir(fx.path))
-	config.SetForTest(func(c *config.Config) { c.RootDir = cowV1 })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = prev }) })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
 	organized, yes := "organized", true
 	_, err := fx.st.ModifyBook(fx.holder.ID, func(b *database.Book) error {
 		b.LibraryState = &organized

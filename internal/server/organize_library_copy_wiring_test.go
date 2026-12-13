@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -46,8 +48,8 @@ func newOrgWiringFixture(t *testing.T) *orgWiringFixture {
 			t.Fatal(err)
 		}
 	}
+	libroot.SetForTest(t, root)
 	config.ReplaceForTest(config.Config{
-		RootDir:              root,
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",

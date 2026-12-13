@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -173,10 +175,10 @@ func TestBulkApplyPreview_WritesNothing(t *testing.T) {
 }
 
 func bulkApplyPreviewWritesNothing(t *testing.T, stamp, wrongVerdict, wrongReason string) {
-	oldRename, oldRoot := config.Get().AutoRenameOnApply, config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply, c.RootDir = true, "" })
+	oldRename, oldRoot := config.Get().AutoRenameOnApply, libroot.Dir()
+	config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply = true; libroot.SetDirForTest("") })
 	t.Cleanup(func() {
-		config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply, c.RootDir = oldRename, oldRoot })
+		config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply = oldRename; libroot.SetDirForTest(oldRoot) })
 	})
 
 	store := failOnWriteStore(t)

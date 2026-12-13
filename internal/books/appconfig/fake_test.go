@@ -127,6 +127,15 @@ func (f *fakeAccess) Apply(_ context.Context, p coreconfig.Patch, a coreconfig.A
 			changed = changed || f.secrets[secrets.Name(k)] != plain
 			f.secrets[secrets.Name(k)] = plain
 		} else {
+			// A value no stored override holds is the key's default, as in
+			// core, where every registered key has one: remember it, so an
+			// Unset (an undo's, say) falls back to it rather than leaving the
+			// override's value in place.
+			if prev, had := f.vals[k]; had && !f.over[k] {
+				if _, ok := f.defs[k]; !ok {
+					f.defs[k] = prev
+				}
+			}
 			changed = changed || !bytes.Equal(f.vals[k], v)
 			f.vals[k] = v
 			f.over[k] = true
@@ -235,45 +244,4 @@ func (f *fakeAccess) DeleteSecret(_ context.Context, n secrets.Name, by string) 
 	f.trace = append(f.trace, "del "+string(n))
 	f.by = append(f.by, by)
 	return nil
-}
-
-// fakeResidual is a Residual over a map; Redact blanks the value of a head named in redact.
-type fakeResidual struct {
-	vals   map[string]json.RawMessage
-	saves  int
-	loadEr error
-	saveEr error
-	redact map[string]bool
-}
-
-func newFakeResidual() *fakeResidual {
-	return &fakeResidual{vals: map[string]json.RawMessage{}, redact: map[string]bool{}}
-}
-
-func (r *fakeResidual) Load(_ context.Context, _ []string) (map[string]json.RawMessage, error) {
-	if r.loadEr != nil {
-		return nil, r.loadEr
-	}
-	out := map[string]json.RawMessage{}
-	maps.Copy(out, r.vals)
-	return out, nil
-}
-
-func (r *fakeResidual) Save(_ context.Context, set map[string]json.RawMessage, unset []string) error {
-	if r.saveEr != nil {
-		return r.saveEr
-	}
-	r.saves++
-	maps.Copy(r.vals, set)
-	for _, k := range unset {
-		delete(r.vals, k)
-	}
-	return nil
-}
-
-func (r *fakeResidual) Redact(head string, v json.RawMessage) json.RawMessage {
-	if r.redact[head] {
-		return json.RawMessage(`"********"`)
-	}
-	return v
 }

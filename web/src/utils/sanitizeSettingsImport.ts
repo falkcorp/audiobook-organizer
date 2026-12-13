@@ -87,18 +87,23 @@ const withoutProgramPaths = (
   return out;
 };
 
+// Settings an older export carries that are no settings since the F7-09
+// integrations flip: the metadata sources are metadata integration instances
+// and protected_paths is core.library.protected_paths, neither of which PUT
+// /api/v1/config accepts, so a file naming one is reported, not imported.
+const MOVED_KEYS: Record<string, string> = {
+  metadata_sources:
+    'ignored: metadata sources are integrations now; set them in Settings > Metadata',
+  protected_paths: 'ignored: protected paths are a library setting now and cannot be imported',
+};
+
 // An address a stored secret travels to. URLs are never imported: a file that
 // set one would point stored credentials at whatever host it names.
-//  - metadata_sources[].base_url is dropped on every source, new or existing
-//    (a built-in provider takes its key from the global settings, so a new source
-//    named like one would still send it there); a source the server already has
-//    keeps the base_url it has;
 //  - embedding.base_url (the embeddings client sends the OpenAI key there) keeps
 //    the server's value.
 // Without the server's current config no saved value can be kept, and none from
 // the file is imported.
 interface CurrentAddresses {
-  metadata_sources?: Array<{ id?: string; base_url?: string }>;
   embedding?: { base_url?: string };
 }
 
@@ -128,7 +133,6 @@ export const sanitizeSettingsImportWithReport = (
     'disk_quota_percent',
     'enable_user_quotas',
     'enable_ai_parsing',
-    'metadata_sources',
     'concurrent_scans',
     'cache_invalidate_on_book_update',
     'metadata_fetch_cache_ttl_days',
@@ -139,7 +143,6 @@ export const sanitizeSettingsImportWithReport = (
     'auto_rename_on_apply',
     'auto_write_tags_on_apply',
     'verify_after_write',
-    'protected_paths',
     // nested sub-struct keys (CFG-1)
     'embedding',
     'dedup',
@@ -157,6 +160,23 @@ export const sanitizeSettingsImportWithReport = (
   for (const key of SECRET_KEYS) {
     if (key in payload) skipped.push(key);
   }
+  for (const [key, note] of Object.entries(MOVED_KEYS)) {
+    if (key in payload) ignored.push(`${key} (${note})`);
+  }
+  // A metadata source's credential in the file is still named, so the user
+  // knows a key was in it and enters it by hand.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const fileSources = (payload as any).metadata_sources;
+  if (Array.isArray(fileSources)) {
+    for (const s of fileSources) {
+      const creds = s && typeof s === 'object' ? s.credentials : undefined;
+      if (!creds || typeof creds !== 'object') continue;
+      for (const [ck, cv] of Object.entries(creds)) {
+        if (typeof cv === 'string' && cv !== '')
+          skipped.push(`metadata_sources[${s.id ?? '?'}].credentials.${ck}`);
+      }
+    }
+  }
 
   for (const key of Object.keys(payload)) {
     if (!allowed.has(key)) continue;
@@ -170,7 +190,6 @@ export const sanitizeSettingsImportWithReport = (
       case 'folder_naming_pattern':
       case 'file_naming_pattern':
       case 'log_level':
-      case 'protected_paths':
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof val === 'string') (cleaned as any)[key] = val;
         break;
@@ -179,66 +198,6 @@ export const sanitizeSettingsImportWithReport = (
       case 'exclude_patterns':
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (Array.isArray(val)) (cleaned as any)[key] = val.filter((x) => typeof x === 'string');
-        break;
-
-      case 'metadata_sources':
-        if (Array.isArray(val)) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const sanitizedSources = (val as any[])
-            .map((s) => {
-              if (!s || typeof s !== 'object') return null;
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              const src: any = {};
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              if (typeof (s as any).id === 'string') src.id = (s as any).id;
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              if (typeof (s as any).name === 'string') src.name = (s as any).name;
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              src.enabled = Boolean((s as any).enabled);
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              src.priority = typeof (s as any).priority === 'number' ? (s as any).priority : 0;
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              src.requires_auth = Boolean((s as any).requires_auth ?? (s as any).requiresAuth);
-              // rate_limit rides along: a save names the whole list, so leaving it
-              // out would erase it on the server. base_url is never imported: it is
-              // an address a source's credentials are sent to (a built-in provider
-              // takes its key from the global settings, so even a source new to the
-              // server would send it there). A source the server already has keeps
-              // its own base_url, which has to be named because the save names the
-              // whole list.
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              const rl = (s as any).rate_limit;
-              if (rl && typeof rl === 'object' && !Array.isArray(rl)) src.rate_limit = rl;
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              const fileBase =
-                typeof (s as any).base_url === 'string' ? (s as any).base_url : undefined;
-              const existing = current?.metadata_sources?.find((c) => c.id === src.id);
-              if (existing?.base_url) src.base_url = existing.base_url;
-              if (fileBase && fileBase !== (existing?.base_url ?? '')) {
-                ignored.push(
-                  `metadata_sources[${src.id ?? '?'}].base_url (${IGNORED_ADDRESS_NOTE})`
-                );
-              }
-              src.credentials = {};
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              if ((s as any).credentials && typeof (s as any).credentials === 'object') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                for (const [ck, cv] of Object.entries((s as any).credentials)) {
-                  // An exported file carries the keys with blank values; only a
-                  // value that was actually in the file is worth reporting.
-                  if (typeof cv !== 'string' || cv === '') continue;
-                  // Every credential field of a source is a secret in the secret
-                  // store, and a file may carry one in any of them: none is imported.
-                  // An empty credentials map leaves the saved ones as they are.
-                  skipped.push(`metadata_sources[${src.id ?? '?'}].credentials.${ck}`);
-                }
-              }
-              return src;
-            })
-            .filter(Boolean);
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (cleaned as any)[key] = sanitizedSources;
-        }
         break;
 
       // boolean flags

@@ -5,11 +5,12 @@ package dedup
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
@@ -18,13 +19,13 @@ import (
 // 04-P14b merged scheduler.dedup-llm-review into this op. The retired copy had
 // no tests, so these cover the survivor's success and failure paths.
 
-// llmReviewPlugin is newCalibratePlugin with an enabled LLM parser (never
+// llmReviewPlugin is newCalibratePlugin with an enabled LLM reviewer (never
 // called: the tests below never reach a submit).
 func llmReviewPlugin(t *testing.T) (*Plugin, *database.EmbeddingStore) {
 	t.Helper()
 	pebble := newPebbleForISBNIndexTest(t)
 	es := database.NewEmbeddingStore(pebble.DB())
-	eng, err := dedupengine.NewEngine(es, pebble, nil, ai.NewOpenAIParser(nil, "synthetic-key", true), nil, unified.DefaultScoreConfig())
+	eng, err := dedupengine.NewEngine(es, pebble, nil, enabledReviewer{}, nil, unified.DefaultScoreConfig())
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
@@ -109,11 +110,11 @@ func TestLLMReviewOp_FailsWhenEngineMissing(t *testing.T) {
 	}
 }
 
-// An engine failure surfaces as the op's error, wrapped. An enabled parser with
+// An engine failure surfaces as the op's error, wrapped. An enabled reviewer with
 // no embed store makes RunLLMReview fail before any network call.
 // Mutation check: return nil instead of the wrapped error in runLLMReview.
 func TestLLMReviewOp_FailsWhenEngineFails(t *testing.T) {
-	parser := ai.NewOpenAIParser(nil, "synthetic-key", true)
+	parser := enabledReviewer{}
 	eng, err := dedupengine.NewEngine(nil, nil, nil, parser, nil, unified.DefaultScoreConfig())
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
@@ -140,3 +141,12 @@ func TestLLMReviewDef_KeepsAliasesAndCancel(t *testing.T) {
 		t.Error("dedup.llm-review must stay cancellable, as the retired scheduler def was")
 	}
 }
+
+// enabledReviewer is an enabled LLM reviewer that never submits.
+type enabledReviewer struct{}
+
+func (enabledReviewer) IsEnabled() bool { return true }
+func (enabledReviewer) SubmitDedupReview(context.Context, []aitypes.DedupPairInput, map[int]int64) (string, error) {
+	return "", errors.New("enabledReviewer: no submit")
+}
+func (enabledReviewer) DedupReviewInFlight(context.Context) (map[int64]bool, error) { return nil, nil }

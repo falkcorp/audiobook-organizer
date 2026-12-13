@@ -337,13 +337,13 @@ const setupScanWorkflow = async (page: Page, options: ScanMockOptions) => {
       if (pathname === '/api/v1/audiobooks/soft-deleted' && method === 'GET') {
         return Promise.resolve(jsonResponse({ items: [], count: 0, total: 0, offset: 0, limit: 100 }));
       }
-      if (pathname === '/api/v1/filesystem/browse') {
-        const dir = urlObj.searchParams.get('path') || '/';
-        return Promise.resolve(jsonResponse({
-          path: dir,
-          entries: [],
-          parent: dir === '/' ? null : dir.split('/').slice(0, -1).join('/') || '/',
-        }));
+      // Core's library browse route (F7-09): no registered roots in this fixture.
+      if (pathname === '/api/core/v1/library/browse') {
+        return Promise.resolve(jsonResponse({ roots: [] }));
+      }
+      // Core's integration instance lists (F7-09): none stored.
+      if (/^\/api\/core\/v1\/integrations\/[a-z]+\/instances$/.test(pathname) && method === 'GET') {
+        return Promise.resolve(jsonResponse({ items: [] }));
       }
 
       return originalFetch(input, init);

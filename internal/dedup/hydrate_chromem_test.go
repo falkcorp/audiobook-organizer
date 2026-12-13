@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -77,7 +76,7 @@ func TestHydrateChromem_SkipsStaleModelRows(t *testing.T) {
 	engine, mock, es := setupTestEngine(t)
 	fake := newFakeVectorANNStore()
 	engine.SetChromemStore(fake)
-	engine.embedClient = ai.NewEmbeddingClientWithOptions("k", "bge-m3", "")
+	engine.embedClient = newFakeEmbedder("bge-m3")
 
 	primary := true
 	currentBook := &database.Book{ID: "BOOK_CURRENT", Title: "Current Model Book", IsPrimaryVersion: &primary}
@@ -182,7 +181,7 @@ func TestHydrateChromem_AccountsForEverySkipPath(t *testing.T) {
 	engine, mock, es := setupTestEngine(t)
 	fake := newFakeVectorANNStore()
 	engine.SetChromemStore(fake)
-	engine.embedClient = ai.NewEmbeddingClientWithOptions("k", "bge-m3", "")
+	engine.embedClient = newFakeEmbedder("bge-m3")
 
 	primary, nonPrimary := true, false
 	lookupErr := errors.New("pebble: simulated read fault")
@@ -425,7 +424,7 @@ func TestHydrateChromem_AccountsForEverySkipPath(t *testing.T) {
 func TestHydrateChromem_CancelledRunIsFlaggedIncomplete(t *testing.T) {
 	engine, mock, es := setupTestEngine(t)
 	engine.SetChromemStore(newFakeVectorANNStore())
-	engine.embedClient = ai.NewEmbeddingClientWithOptions("k", "bge-m3", "")
+	engine.embedClient = newFakeEmbedder("bge-m3")
 
 	primary := true
 	mock.GetBookByIDFunc = func(id string) (*database.Book, error) {

@@ -6,6 +6,7 @@ package deluge
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,7 +53,8 @@ func TestImportToLibrary_SourceHeldByRetiredRow_Refused(t *testing.T) {
 	root := t.TempDir()
 	store := newRetiredPathStore(src)
 
-	_, err := ImportToLibrary(&config.Config{RootDir: root}, nil, store,
+	libroot.SetForTest(t, root)
+	_, err := ImportToLibrary(&config.Config{}, nil, store,
 		&database.BookFile{ID: "mine", BookID: "b1", FilePath: src}, dirProtected{dir: seeding})
 	if err == nil || !strings.Contains(err.Error(), "retired version's book file retired-row") {
 		t.Fatalf("err=%v, want a refusal naming the retired row", err)
@@ -75,7 +77,8 @@ func TestImportToLibrary_DestinationHeldByRetiredRow_Refused(t *testing.T) {
 	dest := filepath.Join(root, "book.m4b")
 	store := newRetiredPathStore(dest)
 
-	_, err := ImportToLibrary(&config.Config{RootDir: root}, nil, store,
+	libroot.SetForTest(t, root)
+	_, err := ImportToLibrary(&config.Config{}, nil, store,
 		&database.BookFile{ID: "mine", BookID: "b1", FilePath: src}, dirProtected{dir: seeding})
 	if err == nil || !strings.Contains(err.Error(), "already recorded for book file retired-row") {
 		t.Fatalf("err=%v, want a refusal naming the retired row", err)
@@ -97,7 +100,8 @@ func TestLibraryImporterAdapter_ProtectedPathHeldByRetiredRow_RefusedAsSkip(t *t
 	writeFile(t, src)
 	root := t.TempDir()
 	store := newRetiredPathStore(src)
-	a := NewLibraryImporterAdapter(store, nil, &config.Config{RootDir: root}, dirProtected{dir: seeding})
+	libroot.SetForTest(t, root)
+	a := NewLibraryImporterAdapter(store, nil, &config.Config{}, dirProtected{dir: seeding})
 
 	_, err := a.ImportPath(context.Background(), src, "")
 	if !errors.Is(err, tagger.ErrProtectedPathWrite) {

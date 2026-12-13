@@ -10,15 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 func TestSystemService_CollectSystemStatus_Success(t *testing.T) {
-	mockDB := &database.MockStore{
-		GetAllImportPathsFunc: func() ([]database.ImportPath, error) {
-			return []database.ImportPath{}, nil
-		},
-	}
+	roots.InstallForTest(t)
+	mockDB := &database.MockStore{}
 	service := NewSystemService(mockDB, "test", nil)
 
 	status, err := service.CollectSystemStatus(func(*database.OperationV2Row) bool { return true })

@@ -318,7 +318,7 @@ func TestHarvestMarksAuthorBooksDirty(t *testing.T) {
 	cat := database.NewCatalogStoreFromStore(ps)
 	lister := &catalogFakeLister{}
 	rep := &catalogTestReporter{}
-	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, newCatalogTestThrottles(), catalogHarvestParams{}, false, config.Get().Catalog); err != nil {
+	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, notHeld, catalogHarvestParams{}, false, config.Get().Catalog); err != nil {
 		t.Fatal(err)
 	}
 	live, err := ps.GetBookByFilePath("/lib/Live Book")
@@ -333,7 +333,7 @@ func TestHarvestMarksAuthorBooksDirty(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Same listing again (manual trigger): no new entry, nothing staled.
-	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, newCatalogTestThrottles(), catalogHarvestParams{Authors: []string{"Ann Author"}}, false, config.Get().Catalog); err != nil {
+	if err := runCatalogHarvest(context.Background(), rep, ps, cat, lister, notHeld, catalogHarvestParams{Authors: []string{"Ann Author"}}, false, config.Get().Catalog); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := cat.GetAuthorState(catalog.HarvestKey("Ann Author")); st == nil || st.Created != 0 {

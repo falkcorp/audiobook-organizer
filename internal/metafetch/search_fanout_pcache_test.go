@@ -232,7 +232,7 @@ func TestAskVariant_ErrorNeverCached(t *testing.T) {
 }
 
 func TestAskVariant_ThrottleNeverCached(t *testing.T) {
-	neverCachedCase(t, metadata.ErrProviderThrottled)
+	neverCachedCase(t, errHeld)
 }
 
 func TestAskVariant_429NeverCached(t *testing.T) {
@@ -331,19 +331,6 @@ func TestSearchByContext_KeyIncludesSeriesAndISBN(t *testing.T) {
 	assert.EqualValues(t, 2, src.calls.Load(), "the same full context is answered from the shared row")
 	require.Len(t, again, 1)
 	assert.Equal(t, "Series 10", again[0].Series)
-}
-
-// A ProtectedSource has SearchByContext even when the source it wraps does
-// not, and then answers (nil, nil): that is not an answer and is not stored.
-func TestSearchByContext_WrappedNonContextualSourceIsNotCached(t *testing.T) {
-	withSharedCache(t, true)
-	svc, kv := newPCacheService(t)
-	inner := &scriptedProvider{id: metadata.SourceIDAudible}
-	ps := metadata.NewProtectedSource(inner, 5, time.Minute)
-	sc := metadata.SearchContext{Title: "Title 000123"}
-	_, err := svc.cachedSearchByContext(context.Background(), "book-a", ps, ps, &sc)
-	require.NoError(t, err)
-	assert.Empty(t, kv.keys(database.PCachePrefix))
 }
 
 // With metadata_fetch.shared_cache=false every read and write goes back to
@@ -613,7 +600,7 @@ func TestWalkSourceChain_SharedCache(t *testing.T) {
 	assert.Equal(t, ladder, none.calls.Load(), "every rung is stored empty: no call until the negative TTL")
 	assert.False(t, out.AllThrottled)
 
-	failing := &scriptedProvider{id: metadata.SourceIDGoogleBooks, err: metadata.ErrProviderThrottled}
+	failing := &scriptedProvider{id: metadata.SourceIDGoogleBooks, err: errHeld}
 	sem3 := NewProviderSemaphore([]metadata.MetadataSource{failing}, 2)
 	before := len(kv.keys(database.PCachePrefix))
 	_, err = WalkSourceChain(ctx, svc.db, []metadata.MetadataSource{failing}, sem3, "book-e", "Title 000500", "Author 07", "v1:book-e", 0)

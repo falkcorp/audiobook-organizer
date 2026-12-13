@@ -11,7 +11,10 @@ import (
 	"io/fs"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/mediacore/library"
 )
@@ -32,6 +35,13 @@ const maxExamined = 100_000
 // dirReadChunk is how many entries one ReadDir call reads, so a directory of
 // millions of entries streams instead of being held whole.
 const dirReadChunk = 256
+
+// probeConcurrency bounds the Lstat calls that decorate a listing (a file's
+// size and time, a directory's exclusion markers). A listing holds at most
+// maxEntries entries and each probe is a filesystem round trip that may be a
+// network one, so the fan-out is small and fixed: parallel enough to hide the
+// latency of a share, too small to hammer it.
+const probeConcurrency = 8
 
 // registryCaller filters the registry for the roots listing: core sees every
 // registered root. It is the registry's reading right, never a filesystem
@@ -59,12 +69,29 @@ type pathRef struct {
 	Rel  string `json:"rel"`
 }
 
-// dirEntry is one listed directory. Only directories are listed, so IsDir is
-// always true; the field keeps the picker's shape explicit.
+// dirEntry is one listed entry: a directory, or with files=true a regular
+// file. A file carries its size and modification time (Unix seconds); a
+// directory carries excluded when it holds one of the declared exclusion
+// markers.
 type dirEntry struct {
-	Name  string `json:"name"`
-	Rel   string `json:"rel"`
-	IsDir bool   `json:"is_dir"`
+	Name     string `json:"name"`
+	Rel      string `json:"rel"`
+	IsDir    bool   `json:"is_dir"`
+	Size     *int64 `json:"size,omitempty"`
+	ModTime  int64  `json:"mod_time,omitempty"`
+	Excluded bool   `json:"excluded,omitempty"`
+}
+
+// diskInfo is the root's capacity and access, the picker's disk chips. The
+// listing was read, so the root is readable; it is writable unless it is an
+// external root, which nobody writes. TotalBytes and FreeBytes are the root's
+// free-space reading (Root.Usage: FreeBytes is the space available to an
+// unprivileged writer) and are left out when it cannot be read.
+type diskInfo struct {
+	Readable   bool    `json:"readable"`
+	Writable   bool    `json:"writable"`
+	TotalBytes *uint64 `json:"total_bytes,omitempty"`
+	FreeBytes  *uint64 `json:"free_bytes,omitempty"`
 }
 
 type listingResponse struct {
@@ -73,12 +100,23 @@ type listingResponse struct {
 	Parent    *pathRef   `json:"parent"` // null for the root itself
 	Entries   []dirEntry `json:"entries"`
 	Truncated bool       `json:"truncated,omitempty"`
+	Disk      *diskInfo  `json:"disk,omitempty"`
 }
 
 // browse answers GET /browse: the readable roots without a root parameter,
-// otherwise the directories directly under root/rel.
+// otherwise the directories (and with files=true the files) directly under
+// root/rel.
 func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	files := false
+	if v := q.Get("files"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			s.write(w, r, problem{Status: http.StatusBadRequest, Code: "library.invalid_query", Detail: "files must be true or false"})
+			return
+		}
+		files = b
+	}
 	rootParam := q.Get("root")
 	if rootParam == "" {
 		if q.Get("rel") != "" {
@@ -134,25 +172,118 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, errors.New("libraryhttp: the root's files do not list"))
 		return
 	}
-	entries, truncated, err := readDirs(r.Context(), rd, root.Spec(), rel, maxEntries, maxExamined)
+	entries, truncated, err := readDirs(r.Context(), rd, root.Spec(), rel, files, maxEntries, maxExamined)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.json(w, r, listingResponse{Root: rootParam, Rel: rel, Parent: parentOf(rootParam, rel), Entries: entries, Truncated: truncated})
+	entries, err = s.decorate(r.Context(), fsys, entries)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.json(w, r, listingResponse{
+		Root: rootParam, Rel: rel, Parent: parentOf(rootParam, rel), Entries: entries, Truncated: truncated,
+		Disk: s.disk(r.Context(), root),
+	})
+}
+
+// disk is the listed root's diskInfo. A failed capacity reading is logged and
+// leaves the figures out: the listing itself was read, and a picker without
+// disk chips is still a picker.
+func (s *Server) disk(ctx context.Context, root *library.Root) *diskInfo {
+	d := &diskInfo{Readable: true, Writable: root.Spec().Role != library.RoleExternal}
+	u, err := root.Usage(ctx)
+	if err != nil {
+		s.log.Warn("libraryhttp: could not read a root's capacity", "root", string(root.ID()), "err", oneLine(err.Error()))
+		return d
+	}
+	d.TotalBytes, d.FreeBytes = &u.Total, &u.Avail
+	return d
+}
+
+// decorate fills what the directory read does not carry: a file's size and
+// modification time, and whether a directory holds an exclusion marker. Each is
+// one Lstat through the guarded view (never following a link), run on a
+// bounded pool (probeConcurrency) where each probe writes only its own entry. A
+// file that vanished between the read and its Lstat is dropped. Any other probe
+// error fails the listing: a directory whose marker cannot be checked must not
+// be shown as included, which is books' own rule (roots.Excluded). The first
+// error stops further probes from starting.
+func (s *Server) decorate(ctx context.Context, fsys library.RootReader, entries []dirEntry) ([]dirEntry, error) {
+	if len(entries) == 0 {
+		return entries, nil
+	}
+	gone := make([]bool, len(entries))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(probeConcurrency)
+	for i := range entries {
+		if !entries[i].IsDir || len(s.markers) > 0 {
+			g.Go(func() error {
+				if err := gctx.Err(); err != nil {
+					return err
+				}
+				vanished, err := s.probe(fsys, &entries[i])
+				gone[i] = vanished
+				return err
+			})
+		}
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	out := entries[:0]
+	for i, e := range entries {
+		if !gone[i] {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// probe decorates one entry; vanished reports a file that is no longer there
+// (or is no longer a regular file).
+func (s *Server) probe(fsys library.RootReader, e *dirEntry) (vanished bool, err error) {
+	if !e.IsDir {
+		fi, err := fsys.Lstat(e.Rel)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return true, nil
+		case err != nil:
+			return false, err
+		case !fi.Mode().IsRegular():
+			return true, nil
+		}
+		size := fi.Size()
+		e.Size, e.ModTime = &size, fi.ModTime().Unix()
+		return false, nil
+	}
+	for _, m := range s.markers {
+		_, err := fsys.Lstat(e.Rel + "/" + m)
+		switch {
+		case err == nil:
+			e.Excluded = true
+			return false, nil
+		case errors.Is(err, fs.ErrNotExist):
+		default:
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 // readDirs streams the directories directly under rel (the directory d lists),
 // dirReadChunk entries at a time, keeping only what the picker shows: a real
-// directory (a symlink is not one, whatever it points at), not dot-prefixed, not
-// the root's AppDir or Quarantine area. Its work is bounded twice, so a request
+// directory (a symlink is not one, whatever it points at), or with files a
+// regular file (a symlink is not one either), not dot-prefixed, not the root's
+// AppDir or Quarantine area. Its work is bounded twice, so a request
 // costs the same whatever the directory holds: it stops as soon as one more than
 // limit entries have been kept, and as soon as more than examineLimit entries
 // have been looked at, kept or not, and either way reports truncated (the first
 // entries in the disk's own order, not the alphabetically first). It looks at ctx
 // between chunks, so a client that has gone stops the read. The kept entries
 // are sorted by name.
-func readDirs(ctx context.Context, d fs.ReadDirFile, spec library.RootSpec, rel string, limit, examineLimit int) (entries []dirEntry, truncated bool, err error) {
+func readDirs(ctx context.Context, d fs.ReadDirFile, spec library.RootSpec, rel string, files bool, limit, examineLimit int) (entries []dirEntry, truncated bool, err error) {
 	entries = []dirEntry{}
 	examined := 0
 	for {
@@ -167,8 +298,10 @@ func readDirs(ctx context.Context, d fs.ReadDirFile, spec library.RootSpec, rel 
 			}
 			name := e.Name()
 			// DirEntry.Type comes from the directory read without following
-			// links, so a symlink (to a directory or not) is not IsDir.
-			if !e.Type().IsDir() || strings.HasPrefix(name, ".") {
+			// links, so a symlink (to a directory or not) is neither IsDir nor
+			// IsRegular.
+			isDir := e.Type().IsDir()
+			if (!isDir && !(files && e.Type().IsRegular())) || strings.HasPrefix(name, ".") {
 				continue
 			}
 			erel := name
@@ -182,7 +315,7 @@ func readDirs(ctx context.Context, d fs.ReadDirFile, spec library.RootSpec, rel 
 				sortEntries(entries)
 				return entries, true, nil
 			}
-			entries = append(entries, dirEntry{Name: name, Rel: erel, IsDir: true})
+			entries = append(entries, dirEntry{Name: name, Rel: erel, IsDir: isDir})
 		}
 		switch {
 		case rerr == nil:

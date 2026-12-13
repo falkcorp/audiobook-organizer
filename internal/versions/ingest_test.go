@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 )
@@ -43,9 +44,7 @@ func writeTestFile(t *testing.T, path, content string) {
 func allowDir(t *testing.T, store *database.PebbleStore, dir string) {
 	t.Helper()
 	store.WaitForWarmup()
-	if _, err := store.CreateImportPath(dir, "test-allow"); err != nil {
-		t.Fatalf("allow import path: %v", err)
-	}
+	roots.AddImportRootForTest(t, dir, "test-allow")
 }
 
 func TestCreateIngestVersion_NewBook(t *testing.T) {

@@ -6,7 +6,6 @@ package books
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,11 +23,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -38,6 +39,7 @@ import (
 	"github.com/falkcorp/mediacore/coretest"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks/taskstest/parity"
@@ -206,10 +208,10 @@ func composedOptions(t *testing.T, abs bool, stateDir string, edit func(*config.
 	// The store is in memory, but config.Validate wants the database's
 	// directory to exist, as it does on a real install.
 	require.NoError(t, os.MkdirAll(dir, 0o700))
+	libroot.SetForTest(t, dir)
 	c := config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(dir, "books.pebble"),
-		RootDir:      dir,
 		// The fingerprint worker routes answer past their flag guard, as the
 		// manifest test's engine does.
 		FingerprintRemoteWorkersEnabled: true,
@@ -400,20 +402,17 @@ func TestABOMetricsGatherNoDuplicate(t *testing.T) {
 	w := c.serve(http.MethodGet, "/health", nil)
 	require.Equal(t, http.StatusOK, w.Code, "GET /health: %s", w.Body.String())
 
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/chat/completions" {
-			http.NotFound(w, r)
-			return
-		}
-		content, _ := json.Marshal(`{"title":"The Long Halloween","author":"Harvey Dent"}`)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"id":"x","object":"chat.completion","created":0,"model":"oracle","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":%s}}],"usage":{"prompt_tokens":3,"completion_tokens":5,"total_tokens":8}}`, content)
-	}))
-	defer fake.Close()
-	p := ai.NewOpenAIParserWithBaseURL(nil, "oracle-key", fake.URL+"/v1", "oracle", true)
+	// One call through the kernel's AI router, which has no ai instance on a
+	// fresh boot: it is refused (no capable endpoint) and counted on core's
+	// ai scope. And one scan-phase parse result on books' own family, which
+	// rides the global meter provider (the OTel leg).
+	require.NotNil(t, c.mod.aiRouter, "the boot bound no AI router")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	_, _ = p.ParseFilename(ctx, "The Long Halloween - Harvey Dent.m4b")
+	_, err := c.mod.aiRouter.Generate(ctx, c.mod.aiCaps.FilenameParse, coreai.TextRequest{
+		Messages: []coreai.Message{{Role: coreai.RoleUser, Parts: []coreai.Part{{Text: "The Long Halloween - Harvey Dent.m4b"}}}}})
+	require.ErrorIs(t, err, coreai.ErrNoCapableEndpoint)
+	aitypes.RecordParseResult(aitypes.TaskFilenameParse, true)
 
 	mfs, err := c.app.Metrics().Gatherer().Gather()
 	require.NoError(t, err, "the served registry has a family with two owners")
@@ -429,9 +428,17 @@ func TestABOMetricsGatherNoDuplicate(t *testing.T) {
 	// kernel's own. The ops families are core's executor's under the tasks flip
 	// (HEAD's recorder is retired): opsCoreFamily is exported before any run.
 	for _, re := range []string{`^http_server_request_duration_seconds$`, "^" + opsCoreFamily + "$",
-		`^ai_requests_total$`, `^audiobook_organizer_kernel_`, `^audiobook_organizer_pebble_`} {
+		`^ai_parse_results_total$`, `^audiobook_organizer_ai_no_capable_total$`, `^audiobook_organizer_kernel_`, `^audiobook_organizer_pebble_`} {
 		if !slices.ContainsFunc(names, regexp.MustCompile(re).MatchString) {
 			t.Errorf("no gathered family matches %s; the leg did not reach the served registry:\n%s", re, strings.Join(names, "\n"))
+		}
+	}
+	// HEAD's AI families are core's router's since the F7-09 flip
+	// (telemetrypolicy.TestNoHEADAIFamilies): none is gathered.
+	headAI := regexp.MustCompile(`^(ai_dispatch_|ai_requests_total$|ai_request_duration_seconds$|ai_tokens_total$|ai_failures_total$)`)
+	for _, n := range names {
+		if headAI.MatchString(n) {
+			t.Errorf("HEAD's AI family %s is gathered", n)
 		}
 	}
 
@@ -832,11 +839,17 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		"kernel: boot P1", "kernel: boot P0", "kernel: boot P0a", "kernel: boot P3", "kernel: boot P2",
 		"storage.open", "kernel: boot P4a", "kernel: boot P4b", "kernel: boot P4c", "kernel: boot P4d",
 		"kernel: boot P5", "kernel: boot P6", "guardAgainstKeyRegeneration", "initEncryption", "config.Validate",
-		"service build searchindex", "hnsw snapshot import", "service postinit audiobook",
+		// No "service build/start searchindex": HEAD's Bleve index service is
+		// gone (F7-09 flip, R20); books' module opens the core index.
+		"service build chromemstore", "service postinit audiobook",
 		"kernel: boot P7", "kernel: boot P8", "kernel: run mark checkpoint served",
 		"kernel: hook start books.repairs", "gapFillStrip", "books boot repairs",
 		"kernel: hook start books.server", "books server start", "opRegistrationGate", "container.Start",
-		"service start searchindex", "searchindex",
+		"searchindex",
+		// The HNSW snapshot import is the derived hnsw index's Load, at Run
+		// step (3a), after the hooks started (F7-09 ruling R27): the kernel
+		// asks for the step's time.
+		"kernel: run derived indexes",
 		"kernel: run start core services", "kernel: run open listener",
 	}
 	last := -1
@@ -871,7 +884,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		}
 	}
 	require.GreaterOrEqual(t, len(built), 30, "the container built %d services: %q", len(built), built)
-	for _, name := range []string{"searchindex", "audiobook", "dedup", "activitywriter"} {
+	for _, name := range []string{"audiobook", "dedup", "activitywriter"} {
 		require.Contains(t, built, name)
 	}
 	for _, step := range []string{"service start opregistry", "service start updatescheduler", "service start activitywriter"} {

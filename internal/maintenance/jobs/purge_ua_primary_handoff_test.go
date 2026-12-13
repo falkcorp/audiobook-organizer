@@ -6,6 +6,7 @@ package jobs
 import (
 	"bytes"
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,9 +22,9 @@ import (
 // its twin in the same group.
 func TestPurgeUADuplicates_PurgedPrimaryHandsOn(t *testing.T) {
 	f := vptest.New(t)
-	old := config.Get().RootDir
-	config.SetForTest(func(c *config.Config) { c.RootDir = f.Root })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = old }) })
+	old := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(old) }) })
 
 	content := bytes.Repeat([]byte{0xAB}, 1<<20)
 	mk := func(id, rel, primary string) string {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -81,11 +82,9 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 	mfs := s.metadataFetchService
 
 	var candidates metafetchplugin.CandidateReads = unavailableCandidates{}
-	var buildChain func()
 	var upgrader scheduler.MetadataUpgrader = unavailableUpgrader{}
 	if mfs != nil {
 		candidates = mfs
-		buildChain = func() { mfs.BuildSourceChain() }
 		upgrader = metabatch.NewMetadataUpgradeService(store, mfs)
 	}
 
@@ -179,20 +178,20 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 			ITunesRoots:            maintenanceplugin.ITunesProtectedRoots,
 		},
 		Metafetch: metafetchplugin.BooksTaskInputs{
-			Source:           store,
-			Candidates:       candidates,
-			Scoring:          func() config.MetadataScoringConfig { return config.Snapshot().MetadataScoring },
-			NewAudible:       func() metafetchplugin.AudibleSearcher { return metadata.NewAudibleClient() },
-			BuildSourceChain: buildChain,
+			Source:     store,
+			Candidates: candidates,
+			Scoring:    func() config.MetadataScoringConfig { return config.Snapshot().MetadataScoring },
+			NewAudible: func() metafetchplugin.AudibleSearcher { return metadata.AudibleIdentities() },
 		},
 		Deluge: delugeplugin.BooksTaskInputs{
 			Source: delugeSrc,
 			// nil when Deluge is not configured, as at HEAD (centralize then imports
 			// without moving torrent storage). The client is the one NewServer's
 			// protected-path cache was built over.
-			Client: deluge.GetClient(),
-			Cache:  s.protectedPathCache,
-			Config: &config.AppConfig,
+			Client:  deluge.GetClient(),
+			Cache:   s.protectedPathCache,
+			Config:  &config.AppConfig,
+			RootDir: s.RootDir,
 		},
 		Acoustid: acoustidplugin.BooksTaskInputs{
 			Plugin: acoustid,
@@ -238,17 +237,16 @@ func seriesNamerOver(st interface {
 }
 
 // AIBatchSubmitter is maintenance.G4BootHost's submitter of the author dedup
-// batch: HEAD built an OpenAI parser from the live configuration for each run
-// (runAIDedupBatch). nil, the untyped nil the caller tests for, when AI parsing
-// is not enabled.
+// batch: books' AI layer. nil, the untyped nil the caller tests for, when the
+// server has no AI layer or AI parsing is not enabled.
 func (s *Server) AIBatchSubmitter() maintenanceplugin.AIBatchSubmitter {
-	parser, enabled := batchSubmitParser()
-	if !enabled {
-		// The untyped nil: a nil *OpenAIParser in the interface would pass the
-		// caller's nil check and be called.
+	l := s.aiLayer()
+	if l == nil || !l.IsEnabled() {
+		// The untyped nil: a nil *aicall.Layer in the interface would pass
+		// the caller's nil check and be called.
 		return nil
 	}
-	return parser
+	return l
 }
 
 // ScheduleHooks are the live checks books' schedule gates read (books.ScheduleDeps)

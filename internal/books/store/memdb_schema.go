@@ -14,7 +14,6 @@ const (
 	memTableNarrators     = "narrators"
 	memTableBookAuthors   = "book_authors"
 	memTableBookNarrators = "book_narrators"
-	memTableImportPaths   = "import_paths"
 	memTableAuthorAliases = "author_aliases"
 	memTableBlockedHashes = "blocked_hashes"
 )
@@ -392,30 +391,6 @@ func baseMemdbSchema() *memdb.DBSchema {
 					memIdxNarratorID: {
 						Name:    memIdxNarratorID,
 						Indexer: &memdb.IntFieldIndex{Field: "NarratorID"},
-					},
-				},
-			},
-
-			memTableImportPaths: {
-				Name: memTableImportPaths,
-				Indexes: map[string]*memdb.IndexSchema{
-					memIdxID: {
-						Name:    memIdxID,
-						Unique:  true,
-						Indexer: &memdb.IntFieldIndex{Field: "ID"},
-					},
-					memIdxPath: {
-						// NOT unique (warmup-safety). Pebble already de-dupes
-						// import paths at write time via path-keyed lookup, but
-						// historical data may have collisions and we don't want
-						// warmup to abort.
-						Name:         memIdxPath,
-						AllowMissing: true,
-						Indexer:      &memdb.StringFieldIndex{Field: "Path"},
-					},
-					memIdxEnabled: {
-						Name:    memIdxEnabled,
-						Indexer: &memdb.BoolFieldIndex{Field: "Enabled"},
 					},
 				},
 			},

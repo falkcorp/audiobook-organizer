@@ -28,7 +28,7 @@ const TAB_LABELS = [
   'Performance',
   'Security',
   'API Keys',
-  'Plugins',
+  'Notifications',
   'Tools',
   'System Info',
   'Temp Login',

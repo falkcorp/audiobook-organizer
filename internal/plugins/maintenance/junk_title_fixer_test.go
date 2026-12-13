@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -743,8 +744,7 @@ func TestJunkTitleFixer_ClimbToAFolderUnderARootNeedsCorroboration(t *testing.T)
 	st, err := database.NewPebbleStoreInMemory(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	_, err = st.CreateImportPath("/imports/dl", "dl")
-	require.NoError(t, err)
+	roots.AddImportRootForTest(t, "/imports/dl", "dl")
 	unknown, err := st.CreateAuthor("Unknown Author")
 	require.NoError(t, err)
 	id := addJunkBook(t, st, "Chapter 1", &unknown.ID, "/imports/dl/Ines Pargeter/01/a.mp3", "/imports/dl/Ines Pargeter/01/b.mp3")

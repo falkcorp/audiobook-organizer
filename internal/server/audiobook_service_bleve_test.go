@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
@@ -15,7 +17,7 @@ import (
 // setupBleveBackedService builds an AudiobookService with a real
 // PebbleStore, a real Bleve index, and a small fixture of books
 // and indexed docs so search paths can be verified end-to-end.
-func setupBleveBackedService(t *testing.T) (*AudiobookService, *database.PebbleStore, *search.BleveIndex) {
+func setupBleveBackedService(t *testing.T) (*AudiobookService, *database.PebbleStore, *searchindextest.Index) {
 	t.Helper()
 	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "db"))
 	if err != nil {
@@ -23,11 +25,7 @@ func setupBleveBackedService(t *testing.T) (*AudiobookService, *database.PebbleS
 	}
 	t.Cleanup(func() { store.Close() })
 
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	if err != nil {
-		t.Fatalf("bleve: %v", err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
+	idx := searchindextest.NewIndex(t)
 
 	svc := NewAudiobookService(store)
 	svc.SetSearchIndex(completedIndex(t, idx))
@@ -117,17 +115,14 @@ func TestService_NoIndexUsesLegacy(t *testing.T) {
 	_ = books
 }
 
-// completedIndex marks a test-built index as fully covering its library. A
-// freshly created index reports Rebuilding until the reconciler confirms
-// coverage, and the service answers searches from the substring path while
-// it does; a fixture that indexed every book itself is complete by
-// construction.
-func completedIndex(t testing.TB, idx *search.BleveIndex) *search.BleveIndex {
+// completedIndex is the searcher over a test-built index. The fixture's index
+// is Ready as soon as it is built (it indexes every book itself, so it is
+// complete by construction); a searcher over a Rebuilding index would answer
+// from the substring path instead.
+func completedIndex(t testing.TB, idx *searchindextest.Index) *searchindex.Searcher {
 	t.Helper()
-	if idx != nil {
-		if err := idx.MarkRebuilt(); err != nil {
-			t.Fatalf("MarkRebuilt: %v", err)
-		}
+	if idx == nil {
+		return nil
 	}
-	return idx
+	return idx.Searcher
 }

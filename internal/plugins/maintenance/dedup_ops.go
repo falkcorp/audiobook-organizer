@@ -5,12 +5,14 @@ package maintenance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
+
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -37,47 +39,39 @@ type aiDedupBatchParams struct {
 	JobID string `json:"job_id,omitempty"`
 }
 
-type authorDedupSubmitFunc func(ctx context.Context, sourceID string, inputs []ai.AuthorDiscoveryInput) (jobID string, err error)
+type authorDedupSubmitFunc func(ctx context.Context, sourceID string, inputs []aitypes.AuthorDiscoveryInput) (jobID string, err error)
 
-// t6g4AIJobLister is the one read submitAuthorDedupOnce makes of the ai_jobs
-// table: the listing that says whether a batch is already in flight.
+// t6g4AIJobLister is the one read submitAuthorDedupOnce makes of the AI
+// router's job table: whether a library-wide author dedup batch is in flight.
 type t6g4AIJobLister interface {
-	ListAIJobs(typeFilter, statusFilter string, limit, offset int) ([]database.AIJob, error)
+	AuthorDedupInFlight(ctx context.Context) (jobID string, err error)
 }
 
 // submitAuthorDedupOnce submits the whole-library author dedup batch unless one
 // is already in flight, and checkpoints the job id. It returns the job id that
 // owns the work and whether this call submitted it.
 //
-// "In flight" is read from the durable ai_jobs rows, not from memory: a job
-// submitted, or whose apply is being retried, means the batch poller will
-// still collect and apply it, so paying for another batch would only produce a
-// second copy of the same suggestions.
+// "In flight" is read from the router's durable job rows, not from memory: a
+// job still running at the provider, or whose apply is being retried, will
+// still be applied by books' books.author_dedup_batch apply task, so paying
+// for another batch would only produce a second copy of the same suggestions.
 //
 // It reads the in-flight listing through the lister it is handed, so the core
 // can give it env.Store, and writes only through the submit it is handed (rule
 // R10 item 1).
 func submitAuthorDedupOnce(ctx context.Context, jobs t6g4AIJobLister, params aiDedupBatchParams,
-	buildInputs func() ([]ai.AuthorDiscoveryInput, error), submit authorDedupSubmitFunc,
+	buildInputs func() ([]aitypes.AuthorDiscoveryInput, error), submit authorDedupSubmitFunc,
 	checkpoint func(any) error,
 ) (string, bool, error) {
 	if params.JobID != "" {
 		return params.JobID, false, nil
 	}
-	for _, status := range []string{"submitted", "apply_failed", "pending"} {
-		inflight, err := jobs.ListAIJobs(ai.AuthorDedupJobType, status, 0, 0)
-		if err != nil {
-			return "", false, fmt.Errorf("list %s author dedup jobs: %w", status, err)
-		}
-		// A pending job counts as in flight however old it is. This op never
-		// writes one off itself: that is irreversible (a failed row is never
-		// re-attached), so it is left to aijobs, which attaches the job's batch
-		// when a listing shows it (by the ai_job_id metadata) and writes the
-		// job off only when a COMPLETE, non-truncated listing confirms no batch
-		// exists (aijobs.WriteOffUnlinked, run by the batch poller).
-		if len(inflight) > 0 {
-			return inflight[0].ID, false, nil
-		}
+	inflight, err := jobs.AuthorDedupInFlight(ctx)
+	if err != nil {
+		return "", false, fmt.Errorf("list in-flight author dedup jobs: %w", err)
+	}
+	if inflight != "" {
+		return inflight, false, nil
 	}
 
 	inputs, err := buildInputs()
@@ -88,10 +82,14 @@ func submitAuthorDedupOnce(ctx context.Context, jobs t6g4AIJobLister, params aiD
 		return "", false, nil
 	}
 	jobID, err := submit(ctx, ulid.Make().String(), inputs)
-	if err != nil {
+	switch {
+	case err != nil && jobID != "" && errors.Is(err, coreai.ErrSubmitUnconfirmed):
+		// The router stored the job before its remote call and its poll
+		// settles it: the batch is owned, not lost, so it counts as submitted.
+	case err != nil:
 		return jobID, false, fmt.Errorf("submit author dedup batch: %w", err)
 	}
-	// A failed checkpoint is not fatal: the ai_jobs row already gates a
+	// A failed checkpoint is not fatal: the router's job row already gates a
 	// duplicate submission; the checkpoint only saves a resumed run the lookup.
 	_ = checkpoint(aiDedupBatchParams{JobID: jobID})
 	return jobID, true, nil
@@ -109,11 +107,13 @@ type aiDedupBatchEnv struct {
 	t6g4Base
 }
 
-// t6g4AIBatchSubmitter is the one call HEAD's body made on the OpenAI parser: the
-// submission of the author dedup batch. It is an interface so a test can drive
-// HEAD's shell with a submitter that pays for nothing.
+// t6g4AIBatchSubmitter is what the op needs from books' AI layer
+// (*aicall.Layer): submitting the author dedup batch and reading whether one
+// is in flight. It is an interface so a test can drive the op with a
+// submitter that pays for nothing.
 type t6g4AIBatchSubmitter interface {
-	SubmitAuthorDedupJob(ctx context.Context, jobs database.AIJobsStore, sourceID string, inputs []ai.AuthorDiscoveryInput) (string, error)
+	SubmitAuthorDedup(ctx context.Context, sourceID string, inputs []aitypes.AuthorDiscoveryInput) (string, error)
+	AuthorDedupInFlight(ctx context.Context) (string, error)
 }
 
 // aiDedupBatchNativeParams is the native run's params: the job id HEAD's params
@@ -179,13 +179,13 @@ func (p *Plugin) runAIDedupBatchCore(ctx context.Context, params aiDedupBatchPar
 		return aiDedupBatchResult{}, fmt.Errorf("AI parsing is not enabled")
 	}
 
-	buildInputs := func() ([]ai.AuthorDiscoveryInput, error) {
+	buildInputs := func() ([]aitypes.AuthorDiscoveryInput, error) {
 		_ = rep.Log(slog.LevelInfo, "Building author list for batch AI dedup")
 		allAuthors, err := store.GetAllAuthors()
 		if err != nil {
 			return nil, fmt.Errorf("failed to get authors: %w", err)
 		}
-		inputs := make([]ai.AuthorDiscoveryInput, 0, len(allAuthors))
+		inputs := make([]aitypes.AuthorDiscoveryInput, 0, len(allAuthors))
 		for _, author := range allAuthors {
 			var sampleTitles []string
 			books, bErr := store.GetBooksByAuthorIDWithRoleCore(author.ID)
@@ -197,14 +197,14 @@ func (p *Plugin) runAIDedupBatchCore(ctx context.Context, params aiDedupBatchPar
 					sampleTitles = append(sampleTitles, b.Title)
 				}
 			}
-			inputs = append(inputs, ai.AuthorDiscoveryInput{
+			inputs = append(inputs, aitypes.AuthorDiscoveryInput{
 				ID: author.ID, Name: author.Name,
 				BookCount: len(books), SampleTitles: sampleTitles,
 			})
 		}
 		return inputs, nil
 	}
-	submit := func(ctx context.Context, sourceID string, inputs []ai.AuthorDiscoveryInput) (string, error) {
+	submit := func(ctx context.Context, sourceID string, inputs []aitypes.AuthorDiscoveryInput) (string, error) {
 		return env.Writer.SubmitAuthorDedupJob(ctx, sourceID, inputs)
 	}
 
@@ -216,7 +216,7 @@ func (p *Plugin) runAIDedupBatchCore(ctx context.Context, params aiDedupBatchPar
 	case jobID == "":
 		_ = rep.Log(slog.LevelInfo, "No authors to process")
 	case submitted:
-		_ = rep.Log(slog.LevelInfo, fmt.Sprintf("Submitted author dedup job %s; the batch poller applies its results to the AI review queue when OpenAI finishes", jobID))
+		_ = rep.Log(slog.LevelInfo, fmt.Sprintf("Submitted author dedup job %s; its results are applied to the AI review queue when the batch finishes", jobID))
 	default:
 		_ = rep.Log(slog.LevelInfo, fmt.Sprintf("Author dedup job %s is already in flight; not submitting another batch", jobID))
 	}

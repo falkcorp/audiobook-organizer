@@ -212,7 +212,6 @@ func (p *Plugin) Register(r sdk.Registry) error {
 		p.nameIdentifiersBackfillDef(),
 		p.repairTranscribeStatusDef(),
 		p.clearApplyRenameFailuresDef(),
-		p.throttleResetDef(),
 		p.repairMergedUserStateDef(),
 		p.repointUnrecordedRenamesDef(),
 		p.introMigrateSingleFileDef(),

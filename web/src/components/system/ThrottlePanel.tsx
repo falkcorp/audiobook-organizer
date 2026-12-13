@@ -19,8 +19,12 @@ import * as api from '../../services/api';
 import { BOOKS_PERMISSIONS } from '../../generated/permissions';
 import { useHasPermission } from '../../hooks/useLibraryPermission';
 
-/** The button's gate (HEAD's start floor). Core checks core.integrations.release-holds' own Start requirement on the start. */
-export const THROTTLE_RESET_PERMISSION = BOOKS_PERMISSIONS.SCAN;
+/**
+ * The buttons' gate. A release is DELETE /api/core/v1/integrations/metadata/
+ * instances/{id}/hold, an instance route, which needs HEAD's settings.manage
+ * atom (its seven core scopes); core checks it again on the request.
+ */
+export const THROTTLE_RESET_PERMISSION = BOOKS_PERMISSIONS.SETTINGS_MANAGE;
 
 /** Holds last minutes to hours, so a slow poll is enough (the ask was ~4h). */
 export const THROTTLE_POLL_MS = 4 * 60 * 60 * 1000;
@@ -39,9 +43,9 @@ function formatRemaining(seconds: number): string {
 
 /**
  * Lists the metadata providers currently on hold (quota, auth or rate limit) and
- * releases them by starting maintenance.throttle-reset with dry_run=false. The
- * op shows up in the operations bell like every other UI-started op; the
- * buttons stay disabled until it settles, then the list is refetched.
+ * releases them through core's hold route (one DELETE per provider; Reset all
+ * releases each listed hold in turn). The buttons stay disabled until the
+ * releases settle, then the list is refetched.
  */
 export function ThrottlePanel() {
   const mayReset = useHasPermission(THROTTLE_RESET_PERMISSION);
@@ -75,17 +79,24 @@ export function ThrottlePanel() {
   const reset = async (provider?: string) => {
     setResetting(provider ?? ALL);
     setError(null);
-    try {
-      const { operation_id: opId } = await api.startThrottleReset(provider);
-      if (opId) {
-        const op = await api.pollOperationV2(opId);
-        if (op.status !== 'completed' && mounted.current) {
-          setError(op.error_message || `Throttle reset ended ${op.status}`);
-        }
+    const targets = provider ? [provider] : holds.map((h) => h.provider_id);
+    const failures: string[] = [];
+    for (const id of targets) {
+      try {
+        await api.releaseProviderHold(id);
+      } catch (e) {
+        failures.push(
+          targets.length > 1
+            ? `${id}: ${e instanceof Error ? e.message : String(e)}`
+            : e instanceof Error
+              ? e.message
+              : 'Failed to reset throttle'
+        );
       }
+    }
+    if (failures.length > 0 && mounted.current) setError(failures.join('; '));
+    try {
       await load();
-    } catch (e) {
-      if (mounted.current) setError(e instanceof Error ? e.message : 'Failed to reset throttle');
     } finally {
       if (mounted.current) setResetting(null);
     }

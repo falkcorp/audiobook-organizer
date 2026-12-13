@@ -28,7 +28,6 @@ func reachabilityTestDeps() SchedulerDeps {
 		HasDedupPlugin:      func() bool { return true },
 		HasMetadataFetchSvc: func() bool { return true },
 		HasActivitySvc:      func() bool { return true },
-		HasBatchPoller:      func() bool { return true },
 	}
 }
 

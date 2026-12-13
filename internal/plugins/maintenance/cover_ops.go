@@ -31,7 +31,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/covers"
 	"github.com/falkcorp/audiobook-organizer/internal/covertext"
@@ -409,15 +412,58 @@ func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env fold
 // maintenance.cover-text-read
 // ---------------------------------------------------------------------------
 
-// coverTextReader is the vision reader the op uses. ai.RoutedCoverTextReader
-// in production.
+// coverTextReader is the vision reader the op uses: books' AI layer in
+// production (see SetCoverTextLayer).
 type coverTextReader interface {
 	Capacity() int
-	ReadCoverText(ctx context.Context, image []byte, mimeType string) (*ai.CoverTextResult, error)
+	ReadCoverText(ctx context.Context, image []byte, mimeType string) (*aitypes.CoverTextResult, error)
+}
+
+// CoverTextLayer is what the op needs from books' AI layer (*aicall.Layer):
+// the vision capacity and the cover-text read (local first, then cloud).
+type CoverTextLayer interface {
+	CoverTextCapacity() int
+	ReadCoverText(ctx context.Context, image []byte, mimeType string) (*aitypes.CoverTextResult, error)
+}
+
+var (
+	coverTextLayerMu sync.RWMutex
+	coverTextLayer   CoverTextLayer
+)
+
+// SetCoverTextLayer installs (or, with nil, clears) the AI layer
+// maintenance.cover-text-read reads covers through. The server installs books'
+// aicall.Layer.
+func SetCoverTextLayer(l CoverTextLayer) {
+	coverTextLayerMu.Lock()
+	defer coverTextLayerMu.Unlock()
+	coverTextLayer = l
+}
+
+// layerCoverTextReader adapts a CoverTextLayer to coverTextReader. A nil layer
+// has no capacity and every read is refused as having no capable endpoint.
+type layerCoverTextReader struct{ l CoverTextLayer }
+
+func (r layerCoverTextReader) Capacity() int {
+	if r.l == nil {
+		return 0
+	}
+	return r.l.CoverTextCapacity()
+}
+
+func (r layerCoverTextReader) ReadCoverText(ctx context.Context, image []byte, mimeType string) (*aitypes.CoverTextResult, error) {
+	if r.l == nil {
+		return nil, &coreai.NoCapableEndpointError{Capability: "books.cover_art_vision"}
+	}
+	return r.l.ReadCoverText(ctx, image, mimeType)
 }
 
 // newCoverTextReader is a seam for tests.
-var newCoverTextReader = func() coverTextReader { return ai.NewRoutedCoverTextReader(ai.ConfigPool()) }
+var newCoverTextReader = func() coverTextReader {
+	coverTextLayerMu.RLock()
+	defer coverTextLayerMu.RUnlock()
+	return layerCoverTextReader{l: coverTextLayer}
+}
 
 // coverTextNow is a seam for tests.
 var coverTextNow = time.Now
@@ -650,7 +696,7 @@ func coverTextReadCore(ctx context.Context, params coverOpParams, env coverTextR
 		Collect: true,
 		// Above the per-attempt vision timeout, so a read that fails over
 		// once still fits.
-		ItemTimeout: 3*ai.CoverTextAttemptTimeout + time.Minute,
+		ItemTimeout: 3*aicall.CoverTextAttemptTimeout + time.Minute,
 	}, func(ctx context.Context, i int) error {
 		if err := ctx.Err(); err != nil {
 			return err

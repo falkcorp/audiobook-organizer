@@ -5,6 +5,7 @@ package organizer
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
@@ -58,8 +59,8 @@ func segsFor(paths ...string) []database.BookFile {
 func TestOrganizeBookDirectory_AllFilesMissing_IsAnError(t *testing.T) {
 	rootDir := t.TempDir()
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
@@ -104,8 +105,8 @@ func TestOrganizeBookDirectory_PartialFilesMissing(t *testing.T) {
 	// Create only 1 of 3 files
 	require.NoError(t, os.WriteFile(filepath.Join(importDir, "ch02.mp3"), []byte("audio"), 0644))
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
@@ -167,8 +168,8 @@ func TestOrganizeBookDirectory_DstAlreadyExists(t *testing.T) {
 	srcPath := filepath.Join(importDir, "book.m4b")
 	require.NoError(t, os.WriteFile(srcPath, []byte("original"), 0644))
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
@@ -200,8 +201,8 @@ func TestOrganizeBookDirectory_DstAlreadyExists(t *testing.T) {
 func TestOrganizeBookDirectory_EmptySegments(t *testing.T) {
 	rootDir := t.TempDir()
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
@@ -221,8 +222,8 @@ func TestOrganizeBookDirectory_EmptySegments(t *testing.T) {
 func TestOrganizeBookDirectory_NilBook(t *testing.T) {
 	rootDir := t.TempDir()
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
@@ -246,8 +247,8 @@ func TestOrganizeBookDirectory_CopyPreservesContent(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(importDir, "ch01.mp3"), content1, 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(importDir, "ch02.mp3"), content2, 0644))
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
@@ -284,8 +285,8 @@ func TestOrganizeBookDirectory_SrcEqualsDst(t *testing.T) {
 	rootDir := t.TempDir()
 
 	// Create a file already in the target location
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
@@ -334,8 +335,8 @@ func TestOrganizeBookDirectory_AppliesFileNamingPattern(t *testing.T) {
 		srcPaths = append(srcPaths, p)
 	}
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
@@ -387,8 +388,8 @@ func TestOrganizeBookDirectory_TracklessPatternDoesNotCollapseBook(t *testing.T)
 		srcPaths = append(srcPaths, p)
 	}
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {author} - read by {narrator}", // the live prod pattern
@@ -438,8 +439,8 @@ func TestOrganizeBookDirectory_PathTraversalPrevented(t *testing.T) {
 	importDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(importDir, "file.m4b"), []byte("x"), 0644))
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
@@ -529,8 +530,8 @@ func adoptionFixture(t *testing.T) (org *Organizer, book *database.Book, srcPath
 	require.NoError(t, os.WriteFile(srcPaths[0], []byte("chapter-one-audio-payload"), 0644))
 	require.NoError(t, os.WriteFile(srcPaths[1], []byte("chapter-two-audio-payload"), 0644))
 
+	libroot.SetForTest(t, rootDir)
 	cfg := &config.Config{
-		RootDir:              rootDir,
 		OrganizationStrategy: "copy",             // a real copy: dst gets its own inode, so
 		FolderNamingPattern:  "{author}/{title}", // os.SameFile cannot short-circuit
 		FileNamingPattern:    "{title} - {track:02d}",

@@ -19,9 +19,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	ulid "github.com/oklog/ulid/v2"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -79,7 +79,7 @@ func planScanMerge(r database.ScanResult, flags aiscan.RawRoleFlags) (scanApplyP
 
 	var narrators, publishers []int
 	if len(sug.Roles) > 0 {
-		var roles ai.SuggestionRoles
+		var roles aitypes.SuggestionRoles
 		if err := json.Unmarshal(sug.Roles, &roles); err != nil {
 			return scanApplyPlan{}, fmt.Errorf("its role flags cannot be read: %w", err)
 		}

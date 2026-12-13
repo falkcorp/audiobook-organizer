@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -70,11 +71,11 @@ func TestDiagnosticsSections_NoNarrowingAtomIsSensitive(t *testing.T) {
 // The library root is the configured root_dir, named "library"; none when it
 // is unset.
 func TestDiagnosticsRoots_TheLibraryRoot(t *testing.T) {
-	orig := config.Snapshot().RootDir
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.RootDir = orig }) })
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	orig := libroot.Dir()
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(orig) }) })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 	assert.Empty(t, diagnosticsRoots())
-	config.SetForTest(func(c *config.Config) { c.RootDir = "/srv/gotham/audiobooks" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("/srv/gotham/audiobooks") })
 	assert.Equal(t, []coredx.PathRoot{{Name: "library", Path: "/srv/gotham/audiobooks"}}, diagnosticsRoots())
 }
 

@@ -283,7 +283,7 @@ func TestCatalogStage_ProviderOutageWithCatalogMatchIsNotCached(t *testing.T) {
 
 	f.mfs.SetOverrideSources([]metadata.MetadataSource{
 		&verdictSource{name: "SrcA", byAuthorErr: errors.New("503"), byTitleErr: errors.New("503")},
-		&verdictSource{name: "SrcB", byAuthorErr: metadata.ErrProviderThrottled, byTitleErr: metadata.ErrProviderThrottled},
+		&verdictSource{name: "SrcB", byAuthorErr: errHeld, byTitleErr: errHeld},
 	})
 	fm := &fakeCatalogMatcher{answer: catalogAnswer()}
 	f.mfs.SetCatalogMatcher(fm)

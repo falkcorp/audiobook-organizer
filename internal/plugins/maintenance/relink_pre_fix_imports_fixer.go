@@ -18,9 +18,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -422,12 +422,12 @@ func (f *relinkPreFixFixer) Replan(ctx context.Context, _ json.RawMessage, plann
 // (import paths) and the library root, for the path checks and the location
 // evidence.
 type pfrEnvironment struct {
-	importPaths []database.ImportPath
+	importPaths []roots.ImportRoot
 	rootDir     string
 }
 
 func (f *relinkPreFixFixer) pfrEnv(vs versions.IngestStore) (pfrEnvironment, error) {
-	importPaths, err := vs.GetAllImportPaths()
+	importPaths, err := roots.Installed().List(context.Background())
 	if err != nil {
 		return pfrEnvironment{}, fmt.Errorf("list import paths: %w", err)
 	}
@@ -542,7 +542,7 @@ func decidePreFixUnlinkedRow(vs versions.IngestStore, d *pfrDecision, vers []dat
 	set := func(class, action, reason string) {
 		d.class, d.action, d.reason = class, action, reason
 	}
-	if abs, err := filepath.Abs(fl.FilePath); err != nil || fl.FilePath == "" || !fileops.IsAllowedPath(abs, env.importPaths) {
+	if abs, err := filepath.Abs(fl.FilePath); err != nil || fl.FilePath == "" || !roots.Installed().IsAllowed(abs) {
 		set(pfrClassPathNotAllowed, pfrClassPathNotAllowed,
 			"the file's path is outside the library root, the import paths and the allowed prefixes, or leads outside them through a link; linking reads the file there")
 		return
@@ -1093,7 +1093,7 @@ func pfrSameBook(vs versions.IngestStore, d *pfrDecision, hash string) error {
 // pfrIdentityHash computes the row's identity hash (filehash.BookFileHash)
 // on the allow-listed path, or "" when the file cannot be read.
 func pfrIdentityHash(vs versions.IngestStore, fl database.BookFile) string {
-	path, err := fileops.ValidateUserPath(vs, fl.FilePath)
+	path, err := roots.Installed().AllowedPath(fl.FilePath)
 	if err != nil {
 		pfrLog.Warn("relink-pre-fix-imports: identity hash not computed for %s (book %s, book_file %s), path refused; left for backfill-file-hashes: %s",
 			logger.SanitizeLogValue(fl.FilePath), logger.SanitizeLogValue(fl.BookID), logger.SanitizeLogValue(fl.ID),

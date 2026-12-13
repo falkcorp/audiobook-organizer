@@ -6,6 +6,7 @@ package appconfig
 import (
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"slices"
 	"strings"
 	"testing"
@@ -16,29 +17,32 @@ import (
 
 func foldEngine(t *testing.T, providers string) (*Engine, *fakeAccess) {
 	t.Helper()
-	e, f, _ := foldEngineRes(t, providers)
+	e, f := foldEngineRes(t, providers)
 	return e, f
 }
 
-// foldEngineRes is foldEngine with its residual store (the settings blob, where
-// the class-i rows root_dir and path_aliases live until M6), seeded with res.
-func foldEngineRes(t *testing.T, providers string, res ...func(*fakeAccess, *fakeResidual)) (*Engine, *fakeAccess, *fakeResidual) {
+// foldEngineRes is foldEngine, seeded with res.
+func foldEngineRes(t *testing.T, providers string, res ...func(*fakeAccess)) (*Engine, *fakeAccess) {
 	t.Helper()
-	f, r := newFake(), newFakeResidual()
+	f := newFake()
+	f.vals[libraryRootsKey] = json.RawMessage(`[]`)
 	f.vals[oidcProvidersKey] = json.RawMessage(providers)
 	f.regSecret["core.auth.oidc.github.client_secret"] = true
 	// An owner is configured: with none, HEAD refuses a change to the sign-in
 	// allow-list through the API (ownerroot.go), and these tests change it.
 	f.vals[ownerKey] = json.RawMessage(`"alfred@wayne.example"`)
 	for _, seed := range res {
-		seed(f, r)
+		seed(f)
 	}
-	e := New(f, nil, WithResidual(r))
+	e := New(f, nil)
 	if err := e.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return e, f, r
+	return e, f
 }
+
+// libraryRootsKey is core.library.roots, which a root_dir write changes.
+const libraryRootsKey = "core.library.roots"
 
 func set(kv ...string) config.Update {
 	u := config.Update{Set: map[string]json.RawMessage{}}
@@ -139,22 +143,35 @@ func TestFold_ConflictingProvidersAreAFieldError(t *testing.T) {
 	}
 }
 
-// TestFold_MutateReachesTheFolds: a Mutate of oauth_* and root_dir fields is one
-// Update through the same paths as a PUT: the provider fold and, for root_dir,
-// the residual blob.
+// TestFold_MutateReachesTheFolds: a Mutate of oauth_* fields is one Update
+// through the same path as a PUT: the provider fold. (root_dir left Config at
+// the F7-09 flip; only an Update names it, TestFirstRun_WizardKeysNeedNoAdmin.)
 func TestFold_MutateReachesTheFolds(t *testing.T) {
 	e, f := foldEngine(t, `[]`)
 	if err := e.Mutate(func(c *config.Config) {
-		c.OAuthEnabled, c.OAuthGoogleClientID, c.RootDir = true, "goog", "/srv/library"
+		c.OAuthEnabled, c.OAuthGoogleClientID = true, "goog"
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if got := providersOf(t, f); len(got) != 1 || got[0]["id"] != "google" {
 		t.Fatalf("providers = %v", got)
 	}
-	if e.Snapshot().RootDir != "/srv/library" {
-		t.Fatalf("root_dir = %q", e.Snapshot().RootDir)
+}
+
+// storedLibraryRoot is the books-library entry's path in the core.library.roots
+// f holds, "" when there is none.
+func storedLibraryRoot(t *testing.T, f *fakeAccess) string {
+	t.Helper()
+	specs, err := roots.DecodeRoots(f.vals[libraryRootsKey])
+	if err != nil {
+		t.Fatal(err)
 	}
+	for _, sp := range specs {
+		if sp.ID == roots.BooksLibraryRoot {
+			return sp.Path
+		}
+	}
+	return ""
 }
 
 var editorActor = config.Actor{Subject: "user:selina", Interactive: true, Can: func(string) bool { return false }}
@@ -165,12 +182,12 @@ var editorActor = config.Actor{Subject: "user:selina", Interactive: true, Can: f
 func TestFold_NeedsAdmin(t *testing.T) {
 	for _, kv := range [][2]string{
 		{"oauth_github_client_id", `"x"`}, {"oauth_enabled", `true`}, {"oauth_allowed_emails", `"x@example.test"`},
-		{"root_dir", `"/srv/library"`}, {"path_aliases", `[]`},
+		{"root_dir", `"/srv/library"`},
 	} {
-		e, f, res := foldEngineRes(t, `[]`)
+		e, f := foldEngineRes(t, `[]`)
 		_, err := e.Update(t.Context(), editorActor, set(kv[0], kv[1]))
-		if !errors.Is(err, coreconfig.ErrForbidden) || len(f.applied) != 0 || res.saves != 0 {
-			t.Errorf("%s by an editor: err=%v applied=%d blob saves=%d", kv[0], err, len(f.applied), res.saves)
+		if !errors.Is(err, coreconfig.ErrForbidden) || len(f.applied) != 0 {
+			t.Errorf("%s by an editor: err=%v applied=%d", kv[0], err, len(f.applied))
 		}
 		if _, err := e.Update(t.Context(), editorActor, config.Update{Unset: []string{kv[0]}}); !errors.Is(err, coreconfig.ErrForbidden) {
 			t.Errorf("unsetting %s by an editor: %v", kv[0], err)
@@ -246,17 +263,17 @@ func TestFold_NoOpReportsTheCurrentGeneration(t *testing.T) {
 }
 
 // TestFold_ViewReportsRestartPendingOfTheList: a folded field (oauth_*) is
-// restart-pending when the list it lives in is. root_dir and path_aliases live
-// in the blob, not in core.library.roots, so that key's pending state is not
-// theirs.
+// restart-pending when the list it lives in is. root_dir and path_aliases are
+// no rows since the F7-09 flip, so core.library.roots' pending state is no
+// row's.
 func TestFold_ViewReportsRestartPendingOfTheList(t *testing.T) {
 	e, f := foldEngine(t, `[{"id":"github","kind":"github","client_id":"a"}]`)
 	f.pending = map[coreconfig.Path]bool{oidcProvidersKey: true, libraryRootsKey: true}
 	if e.byHead["oauth_enabled"].kind != kindFold {
 		t.Fatal("oauth_enabled is not a fold row")
 	}
-	if !e.byHead["root_dir"].residual || !e.byHead["path_aliases"].residual {
-		t.Fatal("root_dir and path_aliases are not residual rows")
+	if _, ok := e.byHead["root_dir"]; ok {
+		t.Fatal("root_dir is a projected row; it left Config at the F7-09 flip")
 	}
 	for _, k := range e.View().Keys {
 		if want := e.byHead[k.Name].kind == kindFold; k.RestartPending != want {

@@ -6,11 +6,6 @@ package metafetch
 import (
 	"context"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"log/slog"
 	"math"
 	"regexp"
@@ -19,6 +14,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // isGarbageValue returns true if a string value is effectively useless metadata.
@@ -1078,7 +1079,7 @@ func (mfs *Service) ScoreBaseCandidates(
 	searchWords map[string]bool,
 ) ([]float64, string) {
 	if config.AppConfig.MetadataScoring.EmbeddingEnabled && mfs.metadataScorer != nil && len(results) > 0 {
-		query := ai.Query{
+		query := aitypes.Query{
 			BookID:   book.ID,
 			Title:    book.Title,
 			Narrator: derefStr(book.Narrator),
@@ -1089,9 +1090,9 @@ func (mfs *Service) ScoreBaseCandidates(
 			}
 		}
 
-		cands := make([]ai.Candidate, len(results))
+		cands := make([]aitypes.Candidate, len(results))
 		for i, r := range results {
-			cands[i] = ai.Candidate{
+			cands[i] = aitypes.Candidate{
 				Title:    r.Title,
 				Author:   r.Author,
 				Narrator: r.Narrator,
@@ -1228,16 +1229,16 @@ func (mfs *Service) RerankTopK(
 			authorName = author.Name
 		}
 	}
-	query := ai.Query{
+	query := aitypes.Query{
 		BookID:   book.ID,
 		Title:    book.Title,
 		Author:   authorName,
 		Narrator: derefStr(book.Narrator),
 	}
 
-	llmCands := make([]ai.Candidate, len(topCands))
+	llmCands := make([]aitypes.Candidate, len(topCands))
 	for i, c := range topCands {
-		llmCands[i] = ai.Candidate{
+		llmCands[i] = aitypes.Candidate{
 			Title:    c.Title,
 			Author:   c.Author,
 			Narrator: c.Narrator,

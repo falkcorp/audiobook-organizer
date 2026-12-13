@@ -160,7 +160,7 @@ describe('Settings binding', () => {
     ['performance', 'Performance'],
     ['security', 'Security'],
     ['api-keys', 'API Keys'],
-    ['plugins', 'Plugins'],
+    ['notifications', 'Notifications'],
     ['tools', 'Tools'],
     ['system', 'System Info'],
     ['temp-login', 'Temp Login'],

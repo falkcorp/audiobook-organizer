@@ -200,7 +200,7 @@ func (e *executor) gate(c candidate, ws []entity.Ref) (string, blocker, bool) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.paused {
+	if e.paused && !e.whilePaused[c.d.kind] {
 		return deferPaused, blocker{}, true
 	}
 	if _, inProc := e.running[c.rec.ID]; inProc {
@@ -712,7 +712,8 @@ func (e *executor) setPaused(p bool) {
 }
 
 // awaitUnpaused parks a caller (an item before its clock starts) while the
-// executor is paused.
+// executor is paused. A run of a RunWhilePaused kind never calls it: its
+// attempt's AwaitUnpaused returns at once (attempt.go).
 func (e *executor) awaitUnpaused(ctx context.Context) error {
 	e.mu.Lock()
 	ch := e.unpaused
@@ -838,4 +839,18 @@ func (e *executor) await(a *attempt, id tasks.RunID) (tasks.Outcome, error) {
 			return tasks.Outcome{}, context.Cause(ctx)
 		}
 	}
+}
+
+// pauseExempt builds the RunWhilePaused set (F7-09 ruling R24), refusing an
+// entry that names no registered definition: an exemption for a kind the
+// executor cannot run is a wiring mistake, not a no-op.
+func pauseExempt(kinds []tasks.Kind, defs map[tasks.Kind]*def) (map[tasks.Kind]bool, error) {
+	out := make(map[tasks.Kind]bool, len(kinds))
+	for _, k := range kinds {
+		if _, ok := defs[k]; !ok {
+			return nil, fmt.Errorf("executor: RunWhilePaused names %s, which is not a registered kind", k)
+		}
+		out[k] = true
+	}
+	return out, nil
 }

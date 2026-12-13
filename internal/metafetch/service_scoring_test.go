@@ -10,13 +10,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
-// fakeCandidateScorer is a minimal ai.MetadataCandidateScorer test double
+// fakeCandidateScorer is a minimal aitypes.MetadataCandidateScorer test double
 // that returns a fixed score slice (or error) regardless of input, so tests
 // can drive ScoreBaseCandidates' acceptance logic directly.
 type fakeCandidateScorer struct {
@@ -25,7 +25,7 @@ type fakeCandidateScorer struct {
 	err    error
 }
 
-func (f *fakeCandidateScorer) Score(ctx context.Context, q ai.Query, cands []ai.Candidate) ([]float64, error) {
+func (f *fakeCandidateScorer) Score(ctx context.Context, q aitypes.Query, cands []aitypes.Candidate) ([]float64, error) {
 	return f.scores, f.err
 }
 func (f *fakeCandidateScorer) Name() string {

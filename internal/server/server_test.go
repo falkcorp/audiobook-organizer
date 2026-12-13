@@ -18,10 +18,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/metastate"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/rbac"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -48,12 +50,12 @@ import (
 // ends, so it stays. Every test in this package builds its server through
 // here (or through setupTestServer*, which call it) rather than calling
 // NewServer directly.
-func newTestServer(t testing.TB, store database.Store) *Server {
+func newTestServer(t testing.TB, store database.Store, opts ...ServerOption) *Server {
 	t.Helper()
 	// GET/PUT /api/v1/config answer over the installed config.Facade (F3-07
 	// e3): every route test that builds a server has one.
 	installServerConfigFacade(t)
-	s, err := NewServer(store)
+	s, err := NewServer(store, opts...)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
@@ -88,7 +90,7 @@ func attachTestMetrics(t testing.TB, s *Server) *prometheus.Registry {
 // re-opens the DB by path) builds its own store with database.NewPebbleStore
 // and uses setupTestServerWithStore. The real-FS variant of this helper went
 // with the gin backup handlers' tests, its last callers (F8-04a).
-func setupTestServer(t *testing.T) (*Server, func()) {
+func setupTestServer(t *testing.T, opts ...ServerOption) (*Server, func()) {
 	// Set Gin to test mode
 	gin.SetMode(gin.TestMode)
 
@@ -96,18 +98,16 @@ func setupTestServer(t *testing.T) (*Server, func()) {
 
 	// A fresh test server stands in for a fresh PROCESS, so it must not inherit
 	// provider throttles an earlier test installed — see the helper's comment.
-	metadata.ResetThrottlesForTesting()
-	t.Cleanup(metadata.ResetThrottlesForTesting)
 
 	// Create temporary directory for test database
 	tempDir, err := os.MkdirTemp("", "audiobook-test-*")
 	require.NoError(t, err)
 
 	// Initialize test configuration
+	libroot.SetForTest(t, tempDir)
 	config.ReplaceForTest(config.Config{
 		DatabaseType: "pebble",
 		DatabasePath: filepath.Join(tempDir, "test.pebble"),
-		RootDir:      tempDir,
 	})
 
 	// Initialize database
@@ -123,7 +123,7 @@ func setupTestServer(t *testing.T) (*Server, func()) {
 	database.SetGlobalStore(store)
 
 	// Create server (NewServer creates hub, queue, batcher, fileIOPool internally)
-	server := newTestServer(t, store)
+	server := newTestServer(t, store, opts...)
 
 	// Start the operations registry's dispatcher + worker pool. Without
 	// this, ops enqueued by the test never execute (enqueued in the v2
@@ -216,9 +216,7 @@ func setupTestServerWithStore(t *testing.T, store database.Store) (*Server, func
 
 	// A fresh test server stands in for a fresh PROCESS, so it must not inherit
 	// provider throttles an earlier test installed — see the helper's comment.
-	metadata.ResetThrottlesForTesting()
-	t.Cleanup(metadata.ResetThrottlesForTesting)
-	config.SetForTest(func(c *config.Config) { c.RootDir = "" })
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest("") })
 
 	// Boot registers every OperationDef unconditionally (it used to be gated
 	// on RootDir, which meant an unset RootDir silently produced a server with
@@ -571,40 +569,6 @@ func TestListSeries(t *testing.T) {
 	require.NoError(t, err)
 	response = response["data"].(map[string]any)
 	assert.NotNil(t, response["items"])
-}
-
-// TestBrowseFilesystem tests filesystem browsing
-func TestBrowseFilesystem(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	tests := []struct {
-		name           string
-		queryParams    string
-		expectedStatus int
-	}{
-		{
-			name:           "browse root",
-			queryParams:    "?path=/",
-			expectedStatus: http.StatusForbidden,
-		},
-		{
-			name:           "browse without path",
-			queryParams:    "",
-			expectedStatus: http.StatusBadRequest,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/filesystem/browse"+tt.queryParams, nil)
-			w := httptest.NewRecorder()
-
-			server.router.ServeHTTP(w, req)
-
-			assert.Equal(t, tt.expectedStatus, w.Code)
-		})
-	}
 }
 
 // TestListImportPaths tests listing import paths
@@ -1419,6 +1383,7 @@ func TestUpdateAudiobookPersistsOverrides(t *testing.T) {
 func TestAddImportPath(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
+	asRootsAdmin(t, server)
 
 	payload := map[string]any{
 		"path": "/some/import/path",
@@ -1462,14 +1427,15 @@ func TestAddImportPathEmptyPath(t *testing.T) {
 
 // TestUpdateConfig tests the config update endpoint
 //
-// Run as an admin session: root_dir and the naming patterns are admin keys, and
+// Run as an admin session: playlist_dir and the naming patterns are admin keys, and
 // core's protection has no auth-off exemption, so an anonymous caller is refused
 // them (see TestUpdateConfigEndpoint).
 func TestUpdateConfig(t *testing.T) {
 	f := setupCredGuardServer(t)
 
+	playlists := filepath.Join(t.TempDir(), "playlists")
 	payload := map[string]any{"set": map[string]any{
-		"root_dir":              "/new/root",
+		"playlist_dir":          playlists,
 		"auto_organize":         true,
 		"scan_on_startup":       false,
 		"folder_naming_pattern": "{author}/{title}",
@@ -1487,10 +1453,10 @@ func TestUpdateConfig(t *testing.T) {
 	var resp map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	resp = resp["data"].(map[string]any)
-	assert.ElementsMatch(t, []any{"root_dir", "auto_organize", "scan_on_startup", "folder_naming_pattern", "file_naming_pattern", "log_level"}, resp["applied"])
-	root, ok := configKey(resp, "root_dir")
+	assert.ElementsMatch(t, []any{"playlist_dir", "auto_organize", "scan_on_startup", "folder_naming_pattern", "file_naming_pattern", "log_level"}, resp["applied"])
+	root, ok := configKey(resp, "playlist_dir")
 	require.True(t, ok)
-	assert.Equal(t, "/new/root", root["value"])
+	assert.Equal(t, playlists, root["value"])
 	auto, ok := configKey(resp, "auto_organize")
 	require.True(t, ok)
 	assert.Equal(t, true, auto["value"])
@@ -1718,10 +1684,10 @@ func TestLinkAudiobookVersion(t *testing.T) {
 func TestRemoveImportPath(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
+	asRootsAdmin(t, server)
 
 	// Create an import path directly via DB
-	importPath, err := database.GetGlobalStore().CreateImportPath("/to/remove", "Remove Me")
-	require.NoError(t, err)
+	importPath := roots.AddImportRootForTest(t, "/to/remove", "Remove Me")
 
 	// Delete via API - note route uses :id suffix on import-paths
 	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/v1/import-paths/%d", importPath.ID), nil)
@@ -1745,19 +1711,6 @@ func TestCreateExclusion(t *testing.T) {
 
 	// Should succeed (200/201) or error gracefully
 	assert.True(t, w.Code < 500, "unexpected server error: %d %s", w.Code, w.Body.String())
-}
-
-// TestGetHomeDirectory tests home directory endpoint
-func TestGetHomeDirectory(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/filesystem/home", nil)
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), "path")
 }
 
 // TestGetAudiobookNotFound tests 404 for nonexistent audiobook

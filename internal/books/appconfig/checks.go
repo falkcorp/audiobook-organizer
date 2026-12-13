@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"sort"
 	"strings"
 
@@ -32,6 +33,26 @@ var maskCheckedHeads = map[string]bool{
 	"oauth_google_client_secret":              true,
 	"deluge_web_password":                     true,
 	"download_client.torrent.deluge.password": true,
+}
+
+// instanceSecretRefusal refuses a write of a credential an integration
+// instance owns since the F7-09 flip (ruling R12): a passthrough secret
+// (cutover's tpassSecret, integrations.<kind>.<id>.<field>) such as
+// openai_api_key, google_books_api_key, hardcover_api_token,
+// deluge_web_password, smtp_password and the Deluge daemon password. HEAD's
+// settings page wrote them through PUT /api/v1/config; each is now a secret
+// field of one instance, written with that instance's PUT, and a write here
+// would store a secret no instance reads. nil for every other setting.
+func instanceSecretRefusal(head string, t cutover.Target) error {
+	if t.Kind != cutover.TargetSecret || !t.Passthrough {
+		return nil
+	}
+	parts := strings.SplitN(t.Path, ".", 4)
+	if len(parts) != 4 || parts[0] != "integrations" {
+		return nil
+	}
+	return fmt.Errorf("%s is no longer a setting: since the integrations flip the credential is the %s field of the %s/%s integration instance; set it with PUT /api/core/v1/integrations/%s/instances/%s",
+		head, parts[3], parts[1], parts[2], parts[1], parts[2])
 }
 
 // maskShaped is HEAD's database.LooksLikeMask: four or more asterisks in a row.

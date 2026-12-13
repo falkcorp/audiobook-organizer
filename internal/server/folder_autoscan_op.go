@@ -20,6 +20,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -44,20 +45,20 @@ type folderAutoScanOpParams struct {
 const folderAutoScanOpID = "library.folder-auto-scan"
 
 // folderAutoScanStore is the reads of the auto-scan: the walk of the folder's
-// audio files, the dedup engine's presence, and the rows the dedup check and the
-// import-path update look up.
+// audio files, the dedup engine's presence, and the rows the dedup check looks
+// up. The import path's scan is recorded in its rootscan row through books'
+// roots service (ruling R19), not through the store.
 type folderAutoScanStore interface {
 	// ScanFolder walks folderPath for audiobook files with workers.
 	ScanFolder(ctx context.Context, folderPath string, workers int, scanLog logger.Logger) ([]scanner.Book, error)
 	// DedupAvailable reports whether a dedup engine is wired.
 	DedupAvailable() bool
 	GetBookByFilePath(path string) (*database.Book, error)
-	GetImportPathByID(id int) (*database.ImportPath, error)
 }
 
 // folderAutoScanWriter is the writes of the auto-scan: the metadata pass over the
-// scanned books, the auto-organize hook, the dedup check, the import path's book
-// count, and the activity rows.
+// scanned books, the auto-organize hook, the dedup check and the activity
+// rows.
 type folderAutoScanWriter interface {
 	// ProcessScanned extracts metadata for books and writes their rows.
 	ProcessScanned(ctx context.Context, books []scanner.Book, workers int, scanLog logger.Logger, onWarn func(msg string)) error
@@ -66,7 +67,9 @@ type folderAutoScanWriter interface {
 	AutoOrganizeScanned(ctx context.Context, books []scanner.Book, scanLog logger.Logger)
 	// CheckBookDuplicates runs the dedup check on one book.
 	CheckBookDuplicates(ctx context.Context, bookID string) (bool, error)
-	UpdateImportPath(id int, path *database.ImportPath) error
+	// RecordImportScan records a scan of import root n (its book count and
+	// when) in the root's rootscan row (roots.Service.RecordScan).
+	RecordImportScan(ctx context.Context, n, bookCount int, at time.Time) error
 	t7ActivityWriter
 }
 
@@ -159,17 +162,14 @@ func folderAutoScanCore(ctx context.Context, p folderAutoScanOpParams, env folde
 	}
 
 	// Update book count and last-scan timestamp for this import path.
+	// A field-level write of the root's rootscan row (RecordScan): HEAD
+	// reloaded the whole import_path row and wrote it back, which could lose a
+	// concurrent enable toggle.
 	if p.FolderID != 0 {
-		folder, err := env.Store.GetImportPathByID(p.FolderID)
-		if err != nil || folder == nil {
+		if _, err := roots.Installed().ByID(ctx, p.FolderID); err != nil {
 			env.Log(slog.LevelWarn, fmt.Sprintf("Could not reload import path %d for update: %v", p.FolderID, err))
-		} else {
-			folder.BookCount = len(books)
-			now := time.Now()
-			folder.LastScan = &now
-			if err := env.Writer.UpdateImportPath(folder.ID, folder); err != nil {
-				env.Log(slog.LevelWarn, fmt.Sprintf("Failed to update book count: %v", err))
-			}
+		} else if err := env.Writer.RecordImportScan(ctx, p.FolderID, len(books), time.Now()); err != nil {
+			env.Log(slog.LevelWarn, fmt.Sprintf("Failed to update book count: %v", err))
 		}
 	}
 
@@ -210,10 +210,6 @@ func (h headFolderAutoScan) GetBookByFilePath(path string) (*database.Book, erro
 	return h.s.Ops().GetBookByFilePath(path)
 }
 
-func (h headFolderAutoScan) GetImportPathByID(id int) (*database.ImportPath, error) {
-	return h.s.Ops().GetImportPathByID(id)
-}
-
 func (h headFolderAutoScan) ProcessScanned(ctx context.Context, books []scanner.Book, workers int, scanLog logger.Logger, onWarn func(msg string)) error {
 	return scanner.ProcessBooksParallel(ctx, books, workers, nil, scanLog, onWarn)
 }
@@ -222,12 +218,12 @@ func (h headFolderAutoScan) AutoOrganizeScanned(ctx context.Context, books []sca
 	h.s.autoOrganizeScannedBooks(ctx, books, scanLog)
 }
 
-func (h headFolderAutoScan) CheckBookDuplicates(ctx context.Context, bookID string) (bool, error) {
-	return h.s.dedupEngine.CheckBook(ctx, bookID)
+func (h headFolderAutoScan) RecordImportScan(ctx context.Context, n, bookCount int, at time.Time) error {
+	return roots.Installed().RecordScan(ctx, n, bookCount, at)
 }
 
-func (h headFolderAutoScan) UpdateImportPath(id int, path *database.ImportPath) error {
-	return h.s.Ops().UpdateImportPath(id, path)
+func (h headFolderAutoScan) CheckBookDuplicates(ctx context.Context, bookID string) (bool, error) {
+	return h.s.dedupEngine.CheckBook(ctx, bookID)
 }
 
 // folderAutoScanDef is HEAD's definition. Its Run is the v2 shell.

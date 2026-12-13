@@ -12,7 +12,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
@@ -68,7 +68,7 @@ func g4WriterCalls(bookID string) map[string]func(w t6g4Writer) {
 		"SetBookFileIntro":        func(w t6g4Writer) { _, _ = w.SetBookFileIntro(bookID, "f", database.BookFileIntroResult{}) },
 		"SetFileProvExportCursor": func(w t6g4Writer) { _ = w.SetFileProvExportCursor(1) },
 		"SubmitAuthorDedupJob": func(w t6g4Writer) {
-			_, _ = w.SubmitAuthorDedupJob(ctx, "src", []ai.AuthorDiscoveryInput{})
+			_, _ = w.SubmitAuthorDedupJob(ctx, "src", []aitypes.AuthorDiscoveryInput{})
 		},
 		"UpdateBookFile":  func(w t6g4Writer) { _ = w.UpdateBookFile("f", &database.BookFile{}) },
 		"UpdateBookFiles": func(w t6g4Writer) { _, _ = w.UpdateBookFiles(ctx, nil, nil) },

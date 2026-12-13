@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 )
@@ -24,7 +25,7 @@ import (
 // collectionFixture seeds four synthetic books into a real store and a complete
 // Bleve index, and per-user state for alice and bob. Activity dates are
 // relative to now so the relative-date case does not rot.
-func collectionFixture(t *testing.T) (*database.PebbleStore, *search.BleveIndex, time.Time) {
+func collectionFixture(t *testing.T) (*database.PebbleStore, *searchindextest.Index, time.Time) {
 	t.Helper()
 	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "db"))
 	if err != nil {
@@ -32,14 +33,7 @@ func collectionFixture(t *testing.T) (*database.PebbleStore, *search.BleveIndex,
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	idx, err := search.Open(filepath.Join(t.TempDir(), "bleve"))
-	if err != nil {
-		t.Fatalf("bleve open: %v", err)
-	}
-	t.Cleanup(func() { _ = idx.Close() })
-	if err := idx.MarkRebuilt(); err != nil {
-		t.Fatalf("MarkRebuilt: %v", err)
-	}
+	idx := searchindextest.NewIndex(t)
 
 	for _, id := range []string{"b1", "b2", "b3", "b4"} {
 		if _, err := store.CreateBook(&database.Book{ID: id, Title: "Synthetic " + id, FilePath: "/tmp/" + id}); err != nil {
@@ -67,9 +61,9 @@ func collectionFixture(t *testing.T) (*database.PebbleStore, *search.BleveIndex,
 	return store, idx, now
 }
 
-func evalAs(t *testing.T, store *database.PebbleStore, idx *search.BleveIndex, query, userID string) []string {
+func evalAs(t *testing.T, store *database.PebbleStore, idx *searchindextest.Index, query, userID string) []string {
 	t.Helper()
-	got, err := EvaluateSmartPlaylist(context.Background(), store, idx, query, "", 0, userID)
+	got, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, query, "", 0, userID)
 	if err != nil {
 		t.Fatalf("evaluate %q as %s: %v", query, userID, err)
 	}

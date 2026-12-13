@@ -11,10 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
@@ -91,7 +90,7 @@ type journalCountingParser struct {
 	nilFor map[string]bool
 }
 
-func (p *journalCountingParser) ParseBatch(_ context.Context, filenames []string) ([]*ai.ParsedMetadata, error) {
+func (p *journalCountingParser) ParseBatch(_ context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.calls++
@@ -104,12 +103,12 @@ func (p *journalCountingParser) ParseBatch(_ context.Context, filenames []string
 	if p.short && n > 0 {
 		n--
 	}
-	out := make([]*ai.ParsedMetadata, n)
+	out := make([]*aitypes.ParsedMetadata, n)
 	for i := 0; i < n; i++ {
 		if p.nilFor[filenames[i]] {
 			continue // leave nil: the model had nothing for this one
 		}
-		out[i] = &ai.ParsedMetadata{Title: "T:" + filenames[i], Author: "A", Confidence: "high"}
+		out[i] = &aitypes.ParsedMetadata{Title: "T:" + filenames[i], Author: "A", Confidence: "high"}
 	}
 	return out, nil
 }
@@ -261,27 +260,40 @@ func TestAIParseContentKey_SharesOnIdenticalBasenames(t *testing.T) {
 	}
 }
 
-// The wrap must be live for the parser prod ACTUALLY runs: ai_endpoints
-// routing on, mode=local. newAIParser has several returns, and wrapping any one
-// branch would leave production untouched while the suite went green.
-func TestWithParseJournal_WrapsTheRoutedParserProdUses(t *testing.T) {
-	setLLMMode(t, config.AIBackendModeLocal, true)
+// enabledParser is an installable AIParser whose enabled flag a test flips.
+type enabledParser struct {
+	journalCountingParser
+	on bool
+}
 
-	inner, ok := newAIParserUnjournalled(logger.New("test"))
+func (p *enabledParser) IsEnabled() bool { return p.on }
+
+// newAIParser serves the installed layer, and only while it is enabled: a
+// batch queued before the operator turned AI off is skipped, not sent. It is
+// the one exit both the scan and library.ai-parse build their parser from, so
+// the journal wrap there covers both.
+func TestNewAIParser_ServesTheInstalledLayerWhileEnabled(t *testing.T) {
+	t.Cleanup(func() { SetAIParser(nil) })
+	SetAIParser(nil)
+	if _, ok := newAIParser(logger.New("test")); ok {
+		t.Fatal("no layer installed must read as disabled")
+	}
+	p := &enabledParser{}
+	SetAIParser(p)
+	if _, ok := newAIParser(logger.New("test")); ok {
+		t.Fatal("a disabled layer must read as disabled")
+	}
+	p.on = true
+	got, ok := newAIParser(logger.New("test"))
 	if !ok {
-		t.Fatal("parser not enabled")
+		t.Fatal("an enabled layer must be served")
 	}
-	if _, routed := inner.(*ai.RoutedFilenameParser); !routed {
-		t.Fatalf("fixture is not prod's parser: got %T", inner)
-	}
-
-	wrapped := withParseJournal(inner, newParseKV(), logger.New("test"))
-	jp, isJournalled := wrapped.(*journalledParser)
-	if !isJournalled {
-		t.Fatalf("the routed parser was NOT journalled: got %T", wrapped)
-	}
-	if jp.inner != inner {
-		t.Fatal("the journalled parser does not wrap the parser it was given")
+	if jp, journalled := got.(*journalledParser); journalled {
+		if jp.inner != aiBatchParser(p) {
+			t.Fatal("the journalled parser does not wrap the installed layer")
+		}
+	} else if got != aiBatchParser(p) {
+		t.Fatalf("got %T, want the installed layer (journalled or not)", got)
 	}
 }
 

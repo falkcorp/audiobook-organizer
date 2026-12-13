@@ -20,6 +20,9 @@ import (
 //go:embed batch_whisper.py
 var batchWhisperPy []byte
 
+// localWhisperModel is the openai-whisper model the local uv subprocess loads.
+const localWhisperModel = "base.en"
+
 // BatchResult holds the transcript for one book.
 type BatchResult struct {
 	Text  string
@@ -192,6 +195,25 @@ func TranscribeBatchOpts(ctx context.Context, jobs map[string]string, opts Batch
 		return results, nil
 	}
 
+	results, err := runLocalUV(ctx, jobs)
+	if err != nil {
+		return nil, err
+	}
+	// The local subprocess returns all results at once, so we can only report
+	// completion (not per-book). The op def's generous ProgressTimeout covers
+	// the silent gap during a local-fallback batch.
+	if onProgress != nil {
+		onProgress(len(results), len(jobs))
+	}
+	return results, nil
+}
+
+// runLocalUV transcribes jobs (an opaque key to a WAV path) with HEAD's local
+// uv/openai-whisper subprocess (batch_whisper.py, model localWhisperModel): it
+// loads the model once, decodes every job, and returns one result per key.
+// TranscribeBatchOpts runs it when no remote endpoint is configured, and
+// LocalRunner runs it for books' whisper_local adapter.
+func runLocalUV(ctx context.Context, jobs map[string]string) (map[string]BatchResult, error) {
 	// Write jobs JSON to temp file.
 	jobsFile, err := os.CreateTemp("", "ao-batch-jobs-*.json")
 	if err != nil {
@@ -233,7 +255,7 @@ func TranscribeBatchOpts(ctx context.Context, jobs map[string]string, opts Batch
 	for _, dep := range cuda.ExtraDeps {
 		uvArgs = append(uvArgs, "--with", dep)
 	}
-	uvArgs = append(uvArgs, "python", scriptFile.Name(), "base.en", jobsFile.Name())
+	uvArgs = append(uvArgs, "python", scriptFile.Name(), localWhisperModel, jobsFile.Name())
 
 	cmd := exec.CommandContext(ctx, uvBin, uvArgs...)
 
@@ -260,17 +282,7 @@ func TranscribeBatchOpts(ctx context.Context, jobs map[string]string, opts Batch
 		return nil, fmt.Errorf("transcribe batch: uv run: %w: %s", err, errMsg)
 	}
 
-	results, err := parseLocalBatchOutput(stdout.Bytes())
-	if err != nil {
-		return nil, err
-	}
-	// The local subprocess returns all results at once, so we can only report
-	// completion (not per-book). The op def's generous ProgressTimeout covers
-	// the silent gap during a local-fallback batch.
-	if onProgress != nil {
-		onProgress(len(results), len(jobs))
-	}
-	return results, nil
+	return parseLocalBatchOutput(stdout.Bytes())
 }
 
 // parseLocalBatchOutput decodes batch_whisper.py's stdout: one object per job

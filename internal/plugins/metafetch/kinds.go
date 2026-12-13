@@ -152,10 +152,6 @@ type KindDeps struct {
 	Scoring func() config.MetadataScoringConfig
 	// NewAudible builds the Audible client per book (asin-backfill).
 	NewAudible func() audibleIdentitySearcher
-	// BuildSourceChain, when set, runs once at the start of an asin-backfill
-	// run, before any client is built: HEAD's metafetch.Service.BuildSourceChain,
-	// which installs the configured Audible budget into providerhttp.
-	BuildSourceChain func()
 }
 
 // writerFor builds the run's writer, refusing a run whose owner declared no
@@ -275,9 +271,6 @@ func (p *Plugin) asinBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 					return asinBackfillResult{}, err
 				}
 				env.Writer = w
-			}
-			if d.BuildSourceChain != nil {
-				d.BuildSourceChain()
 			}
 			return asinBackfillCore(rc.Context(), params.headParams(), env)
 		},

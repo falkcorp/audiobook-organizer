@@ -15,8 +15,8 @@ const testTorrentHash = "0123456789abcdef0123456789abcdef01234567"
 
 // torrentStore is importStore plus capture of the created BookVersion(s) and a
 // count of CreateBook calls.
-func torrentStore(dir string, rows *[]*database.BookFile, vers *[]*database.BookVersion, createBooks *int) *database.MockStore {
-	st := importStore(dir, rows)
+func torrentStore(t testing.TB, dir string, rows *[]*database.BookFile, vers *[]*database.BookVersion, createBooks *int) *database.MockStore {
+	st := importStore(t, dir, rows)
 	inner := st.CreateBookFunc
 	st.CreateBookFunc = func(b *database.Book) (*database.Book, error) {
 		*createBooks++
@@ -38,7 +38,7 @@ func TestImportFile_TorrentHashReachesVersionAndBookFile(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	is := NewImportService(torrentStore(dir, &rows, &vers, &created))
+	is := NewImportService(torrentStore(t, dir, &rows, &vers, &created))
 
 	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
@@ -84,7 +84,7 @@ func TestImportFile_NoTorrentHashIsUnchanged(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	is := NewImportService(torrentStore(dir, &rows, &vers, &created))
+	is := NewImportService(torrentStore(t, dir, &rows, &vers, &created))
 
 	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path})
 	if err != nil {
@@ -119,7 +119,7 @@ func TestImportFile_RejectsMalformedTorrentHash(t *testing.T) {
 			var rows []*database.BookFile
 			var vers []*database.BookVersion
 			var created int
-			is := NewImportService(torrentStore(dir, &rows, &vers, &created))
+			is := NewImportService(torrentStore(t, dir, &rows, &vers, &created))
 
 			if _, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: h}); err == nil {
 				t.Fatalf("hash %q must be rejected", h)
@@ -138,7 +138,7 @@ func TestImportFile_AcceptsSha256Length(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	is := NewImportService(torrentStore(dir, &rows, &vers, &created))
+	is := NewImportService(torrentStore(t, dir, &rows, &vers, &created))
 	h := strings.Repeat("ab", 32)
 	if _, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: h}); err != nil {
 		t.Fatalf("64-hex hash must be accepted: %v", err)
@@ -158,7 +158,7 @@ func TestImportFile_PurgedFingerprintDoesNotFailImport(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	st := torrentStore(dir, &rows, &vers, &created)
+	st := torrentStore(t, dir, &rows, &vers, &created)
 	st.GetBookVersionByTorrentHashFunc = func(hash string) (*database.BookVersion, error) {
 		return &database.BookVersion{ID: "v-old", BookID: "b-old", Status: database.BookVersionStatusInactivePurged, TorrentHash: hash}, nil
 	}
@@ -200,7 +200,7 @@ func TestImportFile_TorrentHashFileRowFailureIsNotLinked(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	st := torrentStore(dir, &rows, &vers, &created)
+	st := torrentStore(t, dir, &rows, &vers, &created)
 	st.CreateBookFileFunc = func(*database.BookFile) error { return errors.New("synthetic write failure") }
 	is := NewImportService(st)
 
@@ -228,7 +228,7 @@ func TestImportFile_TorrentHashVersionFailureDropsFileHash(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	st := torrentStore(dir, &rows, &vers, &created)
+	st := torrentStore(t, dir, &rows, &vers, &created)
 	st.CreateBookVersionFunc = func(*database.BookVersion) (*database.BookVersion, error) {
 		return nil, errors.New("synthetic version failure")
 	}
@@ -260,8 +260,8 @@ func TestImportFile_TorrentHashVersionFailureDropsFileHash(t *testing.T) {
 // alreadyLinkedStore is torrentStore where the torrent index already names an
 // active version ("v-old") of book "b-old"; bookExists controls whether that
 // book is still there.
-func alreadyLinkedStore(dir string, rows *[]*database.BookFile, vers *[]*database.BookVersion, created *int, bookExists bool) *database.MockStore {
-	st := torrentStore(dir, rows, vers, created)
+func alreadyLinkedStore(t testing.TB, dir string, rows *[]*database.BookFile, vers *[]*database.BookVersion, created *int, bookExists bool) *database.MockStore {
+	st := torrentStore(t, dir, rows, vers, created)
 	st.GetBookVersionByTorrentHashFunc = func(hash string) (*database.BookVersion, error) {
 		return &database.BookVersion{ID: "v-old", BookID: "b-old", Status: database.BookVersionStatusActive, TorrentHash: hash}, nil
 	}
@@ -293,7 +293,7 @@ func TestImportFile_TorrentHashAlreadyLinkedIsRefused(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	is := NewImportService(alreadyLinkedStore(dir, &rows, &vers, &created, true))
+	is := NewImportService(alreadyLinkedStore(t, dir, &rows, &vers, &created, true))
 
 	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if !errors.Is(err, ErrTorrentAlreadyLinked) {
@@ -321,7 +321,7 @@ func TestImportFile_TorrentHashStaleHolderStillLinks(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	is := NewImportService(alreadyLinkedStore(dir, &rows, &vers, &created, false))
+	is := NewImportService(alreadyLinkedStore(t, dir, &rows, &vers, &created, false))
 
 	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
@@ -344,7 +344,7 @@ func TestImportFile_TorrentHashIndexErrorImportsUnlinked(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	st := torrentStore(dir, &rows, &vers, &created)
+	st := torrentStore(t, dir, &rows, &vers, &created)
 	st.GetBookVersionByTorrentHashFunc = func(string) (*database.BookVersion, error) {
 		return nil, errors.New("synthetic index failure")
 	}
@@ -375,7 +375,7 @@ func TestImportFile_TorrentHashLinkWriteFailureIsNotLinked(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	st := torrentStore(dir, &rows, &vers, &created)
+	st := torrentStore(t, dir, &rows, &vers, &created)
 	st.UpdateBookFileFunc = func(string, *database.BookFile) error { return errors.New("synthetic link failure") }
 	is := NewImportService(st)
 
@@ -406,7 +406,7 @@ func TestImportFile_DurabilityUnknownRowStillLinks(t *testing.T) {
 	var rows []*database.BookFile
 	var vers []*database.BookVersion
 	var created int
-	st := torrentStore(dir, &rows, &vers, &created)
+	st := torrentStore(t, dir, &rows, &vers, &created)
 	inner := st.CreateBookFileFunc
 	st.CreateBookFileFunc = func(f *database.BookFile) error {
 		if err := inner(f); err != nil {

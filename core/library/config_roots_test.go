@@ -6,6 +6,7 @@ package library
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"maps"
 	"path/filepath"
@@ -138,6 +139,25 @@ func (c *cfgRig) set(key config.Path, v any) {
 	}
 	if _, err := c.store.Apply(context.Background(), config.Patch{Set: map[config.Path]json.RawMessage{key: b}}, c.actor); err != nil {
 		c.t.Fatalf("Apply %s: %v", key, err)
+	}
+}
+
+// TestBind_ApplyReturnsWithTheRegistryReloaded: the Apply that writes a root
+// returns with the registry already holding it (Bind's AfterCommit reload), so a
+// caller's next read never sees the registry from before its own write. With
+// OnChange alone the reload ran on its own goroutine, and a read right after
+// Apply saw the old roots (the order-dependent TestFlipFreshStore failure).
+func TestBind_ApplyReturnsWithTheRegistryReloaded(t *testing.T) {
+	c := newCfgRig(t)
+	for i := range 20 {
+		var entries []json.RawMessage
+		for j := 0; j <= i%3; j++ {
+			entries = append(entries, c.entry(RootID(fmt.Sprintf("import-%d", j)), "books", RoleImport, map[string]any{"watch": "off"}))
+		}
+		c.set("core.library.roots", entries)
+		if got, want := len(c.m.Roots(RootFilter{})), i%3+1; got != want {
+			t.Fatalf("apply %d: %d roots right after Apply, want %d", i, got, want)
+		}
 	}
 }
 

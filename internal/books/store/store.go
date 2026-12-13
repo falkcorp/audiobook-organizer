@@ -128,7 +128,7 @@ type operationsStore interface {
 // content: lifecycle, configuration, import roots, raw KV, and aggregates.
 type platformStore interface {
 	LifecycleStore
-	ImportPathStore
+	BookPathCountStore
 	ITunesStateStore
 	RawKVStore
 	SettingsStore
@@ -614,17 +614,6 @@ type PlaylistItem struct {
 	PlaylistID int `json:"playlist_id"`
 	BookID     int `json:"book_id"`
 	Position   int `json:"position"`
-}
-
-// ImportPath represents a managed import path monitored for new audiobooks
-type ImportPath struct {
-	ID        int        `json:"id"`
-	Path      string     `json:"path"`
-	Name      string     `json:"name"`
-	Enabled   bool       `json:"enabled"`
-	CreatedAt time.Time  `json:"created_at"`
-	LastScan  *time.Time `json:"last_scan,omitempty"`
-	BookCount int        `json:"book_count"`
 }
 
 // Operation represents an async operation

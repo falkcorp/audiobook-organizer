@@ -40,7 +40,6 @@ func TestMetadataUpgradeTask_NotInMaintenanceWindow(t *testing.T) {
 		Store:               func() SchedulerStore { return nil },
 		HasMetadataFetchSvc: func() bool { return true },
 		HasActivitySvc:      func() bool { return false },
-		HasBatchPoller:      func() bool { return false },
 	})
 	require.False(t, ts.inMaintenanceOrder("metadata_upgrade"))
 	task, ok := ts.GetTask("metadata_upgrade")

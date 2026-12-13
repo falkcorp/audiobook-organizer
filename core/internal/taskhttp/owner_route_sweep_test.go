@@ -53,7 +53,7 @@ var uninspectableOK = map[string]string{}
 // and FixerSpec literals the scan reads under core/, outside tests and the tasks
 // package. A scan that quietly stopped finding kinds would pass an empty sweep;
 // a new kind moves this number and so lands in front of a reviewer.
-const expectedDefinitionLiterals = 22
+const expectedDefinitionLiterals = 23
 
 type paramsUse struct {
 	key            string // "<dir relative to core>.<Type>"

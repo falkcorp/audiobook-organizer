@@ -11,8 +11,8 @@ import (
 	"errors"
 	"fmt"
 
-	headai "github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/integrations/ai"
 )
@@ -32,18 +32,42 @@ func jsonRequest(system string, user []ai.Part, maxTokens int) ai.TextRequest {
 	}
 }
 
+// The prompt cache keys and user tags HEAD's internal/ai sent with each
+// synchronous request (F7-09 ruling R28), sent again through core's
+// TextRequest. The keys are versioned with their prompts: change a prompt's
+// prefix, bump its key. HEAD's Batch API lines carried neither, and the books
+// batches do not either.
+const (
+	cacheKeyFilenameParse   = "audiobook-filename-parser-v1"
+	cacheKeyAudiobookParse  = "audiobook-context-parser-v1"
+	cacheKeyBatchParse      = "audiobook-batch-parser-v1"
+	cacheKeyCoverArt        = "audiobook-cover-parser-v1"
+	cacheKeyAuthorReview    = "audiobook-author-dedup-v4"
+	cacheKeyAuthorDiscovery = "audiobook-author-discover-v4"
+	cacheKeyMetadataRerank  = "audiobook-metadata-score-v1"
+
+	userMetadata       = "ao-metadata"
+	userMetadataReview = "ao-metadata-review"
+)
+
+// tagged is req with HEAD's prompt cache key and user tag for its feature.
+func tagged(req ai.TextRequest, cacheKey, user string) ai.TextRequest {
+	req.PromptCacheKey, req.User = cacheKey, user
+	return req
+}
+
 // text is a user turn of one text part.
 func text(s string) []ai.Part { return []ai.Part{{Text: s}} }
 
 // generate runs req on c and returns the reply text; an empty reply is a
-// *headai.ReplyParseError, as HEAD's empty-choices reply is.
+// *aitypes.ReplyParseError, as HEAD's empty-choices reply is.
 func (l *Layer) generate(ctx context.Context, c ai.Capability, req ai.TextRequest) (string, error) {
 	resp, err := l.r.Generate(ctx, c, req)
 	if err != nil {
 		return "", err
 	}
 	if resp.Text == "" {
-		return "", headai.NewReplyParseError(errEmptyReply, "")
+		return "", aitypes.NewReplyParseError(errEmptyReply, "")
 	}
 	return resp.Text, nil
 }
@@ -55,7 +79,7 @@ func cacheKey(prefix, input string) string {
 }
 
 // cached runs parse through the parse cache under key.
-func (l *Layer) cached(key string, parse func() (*headai.ParsedMetadata, error)) (*headai.ParsedMetadata, error) {
+func (l *Layer) cached(key string, parse func() (*aitypes.ParsedMetadata, error)) (*aitypes.ParsedMetadata, error) {
 	if l.opts.Cache != nil {
 		if m, ok := l.opts.Cache.Get(key); ok {
 			return m, nil
@@ -69,27 +93,27 @@ func (l *Layer) cached(key string, parse func() (*headai.ParsedMetadata, error))
 }
 
 // ParseFilename parses one filename (books.filename_parse).
-func (l *Layer) ParseFilename(ctx context.Context, filename string) (*headai.ParsedMetadata, error) {
-	return l.cached(cacheKey("filename", filename), func() (*headai.ParsedMetadata, error) {
-		reply, err := l.generate(ctx, l.caps.FilenameParse, jsonRequest(aiprompts.FilenameParseSystem,
-			text(aiprompts.FilenameParseUser(filename)), aiprompts.FilenameParseMaxTokens))
+func (l *Layer) ParseFilename(ctx context.Context, filename string) (*aitypes.ParsedMetadata, error) {
+	return l.cached(cacheKey("filename", filename), func() (*aitypes.ParsedMetadata, error) {
+		reply, err := l.generate(ctx, l.caps.FilenameParse, tagged(jsonRequest(aiprompts.FilenameParseSystem,
+			text(aiprompts.FilenameParseUser(filename)), aiprompts.FilenameParseMaxTokens), cacheKeyFilenameParse, userMetadata))
 		if err != nil {
 			return nil, err
 		}
-		return headai.DecodeParsedMetadata(filename, reply)
+		return aitypes.DecodeParsedMetadata(filename, reply)
 	})
 }
 
 // ParseAudiobook parses one book from its path and known metadata
 // (books.audiobook_parse).
-func (l *Layer) ParseAudiobook(ctx context.Context, abCtx headai.AudiobookContext) (*headai.ParsedMetadata, error) {
-	return l.cached(cacheKey("audiobook", abCtx.FilePath), func() (*headai.ParsedMetadata, error) {
-		reply, err := l.generate(ctx, l.caps.AudiobookParse, jsonRequest(aiprompts.AudiobookParseSystem,
-			text(aiprompts.AudiobookParseUser(abCtx.Facts())), aiprompts.AudiobookParseMaxTokens))
+func (l *Layer) ParseAudiobook(ctx context.Context, abCtx aitypes.AudiobookContext) (*aitypes.ParsedMetadata, error) {
+	return l.cached(cacheKey("audiobook", abCtx.FilePath), func() (*aitypes.ParsedMetadata, error) {
+		reply, err := l.generate(ctx, l.caps.AudiobookParse, tagged(jsonRequest(aiprompts.AudiobookParseSystem,
+			text(aiprompts.AudiobookParseUser(abCtx.Facts())), aiprompts.AudiobookParseMaxTokens), cacheKeyAudiobookParse, userMetadata))
 		if err != nil {
 			return nil, err
 		}
-		return headai.DecodeParsedMetadata(abCtx.FilePath, reply)
+		return aitypes.DecodeParsedMetadata(abCtx.FilePath, reply)
 	})
 }
 
@@ -97,62 +121,62 @@ func (l *Layer) ParseAudiobook(ctx context.Context, abCtx headai.AudiobookContex
 // exactly len(filenames) results matched by position, or an error. More
 // filenames than config.AIParseBatchSizeCeiling is an error, never a
 // truncation (HEAD's rule).
-func (l *Layer) ParseBatch(ctx context.Context, filenames []string) ([]*headai.ParsedMetadata, error) {
+func (l *Layer) ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
 	if len(filenames) == 0 {
-		return []*headai.ParsedMetadata{}, nil
+		return []*aitypes.ParsedMetadata{}, nil
 	}
 	if len(filenames) > config.AIParseBatchSizeCeiling {
 		return nil, fmt.Errorf("ParseBatch: %d filenames exceeds the %d-filename ceiling; lower ai_backend.parse_batch_size",
 			len(filenames), config.AIParseBatchSizeCeiling)
 	}
-	reply, err := l.generate(ctx, l.caps.FilenameParse, jsonRequest(aiprompts.BatchParseSystem,
-		text(aiprompts.BatchParseUser(filenames)), aiprompts.BatchParseMaxTokens))
+	reply, err := l.generate(ctx, l.caps.FilenameParse, tagged(jsonRequest(aiprompts.BatchParseSystem,
+		text(aiprompts.BatchParseUser(filenames)), aiprompts.BatchParseMaxTokens), cacheKeyBatchParse, userMetadata))
 	if err != nil {
 		return nil, err
 	}
-	return headai.DecodeParsedBatch(filenames, reply)
+	return aitypes.DecodeParsedBatch(filenames, reply)
 }
 
 // ParseCoverArt reads metadata off a cover image (books.cover_art_vision,
 // which requires a vision endpoint).
-func (l *Layer) ParseCoverArt(ctx context.Context, imageBytes []byte, mimeType string) (*headai.ParsedMetadata, error) {
+func (l *Layer) ParseCoverArt(ctx context.Context, imageBytes []byte, mimeType string) (*aitypes.ParsedMetadata, error) {
 	if len(imageBytes) == 0 {
 		return nil, fmt.Errorf("empty image data")
 	}
 	parts := []ai.Part{{Image: &ai.Image{MIME: mimeType, Data: imageBytes}}, {Text: aiprompts.CoverArtUserText}}
-	reply, err := l.generate(ctx, l.caps.CoverArtVision, jsonRequest(aiprompts.CoverArtSystem, parts, aiprompts.CoverArtMaxTokens))
+	reply, err := l.generate(ctx, l.caps.CoverArtVision, tagged(jsonRequest(aiprompts.CoverArtSystem, parts, aiprompts.CoverArtMaxTokens), cacheKeyCoverArt, userMetadata))
 	if err != nil {
 		return nil, err
 	}
-	return headai.DecodeParsedMetadata("(cover art)", reply)
+	return aitypes.DecodeParsedMetadata("(cover art)", reply)
 }
 
 // decodeInto decodes reply into v; a reply that does not decode is a
-// *headai.ReplyParseError.
+// *aitypes.ReplyParseError.
 func decodeInto(reply string, v any) error {
 	if err := json.Unmarshal([]byte(reply), v); err != nil {
-		return headai.NewReplyParseError(err, reply)
+		return aitypes.NewReplyParseError(err, reply)
 	}
 	return nil
 }
 
 // ReviewAuthorDuplicates reviews candidate duplicate-author groups
 // (books.author_review).
-func (l *Layer) ReviewAuthorDuplicates(ctx context.Context, groups []headai.AuthorDedupInput) ([]headai.AuthorDedupSuggestion, error) {
+func (l *Layer) ReviewAuthorDuplicates(ctx context.Context, groups []aitypes.AuthorDedupInput) ([]aitypes.AuthorDedupSuggestion, error) {
 	if len(groups) == 0 {
-		return []headai.AuthorDedupSuggestion{}, nil
+		return []aitypes.AuthorDedupSuggestion{}, nil
 	}
 	raw, err := json.Marshal(groups)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal batch: %w", err)
 	}
-	reply, err := l.generate(ctx, l.caps.AuthorReview, jsonRequest(aiprompts.AuthorReviewSystem,
-		text(aiprompts.AuthorReviewUser(raw)), aiprompts.AuthorReviewMaxTokens))
+	reply, err := l.generate(ctx, l.caps.AuthorReview, tagged(jsonRequest(aiprompts.AuthorReviewSystem,
+		text(aiprompts.AuthorReviewUser(raw)), aiprompts.AuthorReviewMaxTokens), cacheKeyAuthorReview, userMetadata))
 	if err != nil {
 		return nil, err
 	}
 	var out struct {
-		Suggestions []headai.AuthorDedupSuggestion `json:"suggestions"`
+		Suggestions []aitypes.AuthorDedupSuggestion `json:"suggestions"`
 	}
 	if err := decodeInto(reply, &out); err != nil {
 		return nil, err
@@ -162,21 +186,21 @@ func (l *Layer) ReviewAuthorDuplicates(ctx context.Context, groups []headai.Auth
 
 // DiscoverAuthorDuplicates finds duplicate authors in one list
 // (books.author_discovery).
-func (l *Layer) DiscoverAuthorDuplicates(ctx context.Context, inputs []headai.AuthorDiscoveryInput) ([]headai.AuthorDiscoverySuggestion, error) {
+func (l *Layer) DiscoverAuthorDuplicates(ctx context.Context, inputs []aitypes.AuthorDiscoveryInput) ([]aitypes.AuthorDiscoverySuggestion, error) {
 	if len(inputs) == 0 {
-		return []headai.AuthorDiscoverySuggestion{}, nil
+		return []aitypes.AuthorDiscoverySuggestion{}, nil
 	}
 	raw, err := json.Marshal(inputs)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal batch: %w", err)
 	}
-	reply, err := l.generate(ctx, l.caps.AuthorDiscovery, jsonRequest(aiprompts.AuthorDiscoverySystem,
-		text(aiprompts.AuthorDiscoveryUser(raw)), aiprompts.AuthorDiscoveryMaxTokens))
+	reply, err := l.generate(ctx, l.caps.AuthorDiscovery, tagged(jsonRequest(aiprompts.AuthorDiscoverySystem,
+		text(aiprompts.AuthorDiscoveryUser(raw)), aiprompts.AuthorDiscoveryMaxTokens), cacheKeyAuthorDiscovery, userMetadata))
 	if err != nil {
 		return nil, err
 	}
 	var out struct {
-		Suggestions []headai.AuthorDiscoverySuggestion `json:"suggestions"`
+		Suggestions []aitypes.AuthorDiscoverySuggestion `json:"suggestions"`
 	}
 	if err := decodeInto(reply, &out); err != nil {
 		return nil, err
@@ -189,16 +213,16 @@ func (l *Layer) DiscoverAuthorDuplicates(ctx context.Context, inputs []headai.Au
 // request. Every candidate is renumbered from 0 in input order first, as HEAD
 // does. Any failure returns the scores so far with the error, so a caller falls
 // back to its base scorer.
-func (l *Layer) ScoreMetadataCandidates(ctx context.Context, query headai.MetadataLLMQuery, candidates []headai.MetadataLLMCandidate) ([]headai.MetadataLLMScore, error) {
+func (l *Layer) ScoreMetadataCandidates(ctx context.Context, query aitypes.MetadataLLMQuery, candidates []aitypes.MetadataLLMCandidate) ([]aitypes.MetadataLLMScore, error) {
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	indexed := make([]headai.MetadataLLMCandidate, len(candidates))
+	indexed := make([]aitypes.MetadataLLMCandidate, len(candidates))
 	for i, c := range candidates {
 		c.Index = i
 		indexed[i] = c
 	}
-	var all []headai.MetadataLLMScore
+	var all []aitypes.MetadataLLMScore
 	for start := 0; start < len(indexed); start += aiprompts.MetadataRerankChunk {
 		end := min(start+aiprompts.MetadataRerankChunk, len(indexed))
 		scores, err := l.scoreChunk(ctx, query, indexed[start:end])
@@ -210,21 +234,21 @@ func (l *Layer) ScoreMetadataCandidates(ctx context.Context, query headai.Metada
 	return all, nil
 }
 
-func (l *Layer) scoreChunk(ctx context.Context, query headai.MetadataLLMQuery, chunk []headai.MetadataLLMCandidate) ([]headai.MetadataLLMScore, error) {
+func (l *Layer) scoreChunk(ctx context.Context, query aitypes.MetadataLLMQuery, chunk []aitypes.MetadataLLMCandidate) ([]aitypes.MetadataLLMScore, error) {
 	raw, err := json.Marshal(struct {
-		Query      headai.MetadataLLMQuery       `json:"query"`
-		Candidates []headai.MetadataLLMCandidate `json:"candidates"`
+		Query      aitypes.MetadataLLMQuery       `json:"query"`
+		Candidates []aitypes.MetadataLLMCandidate `json:"candidates"`
 	}{query, chunk})
 	if err != nil {
 		return nil, fmt.Errorf("marshal payload: %w", err)
 	}
-	reply, err := l.generate(ctx, l.caps.MetadataRerank, jsonRequest(aiprompts.MetadataRerankSystem,
-		text(aiprompts.MetadataRerankUser(raw)), aiprompts.MetadataRerankMaxTokens))
+	reply, err := l.generate(ctx, l.caps.MetadataRerank, tagged(jsonRequest(aiprompts.MetadataRerankSystem,
+		text(aiprompts.MetadataRerankUser(raw)), aiprompts.MetadataRerankMaxTokens), cacheKeyMetadataRerank, userMetadataReview))
 	if err != nil {
 		return nil, err
 	}
 	var out struct {
-		Scores []headai.MetadataLLMScore `json:"scores"`
+		Scores []aitypes.MetadataLLMScore `json:"scores"`
 	}
 	if err := decodeInto(reply, &out); err != nil {
 		return nil, err

@@ -18,39 +18,45 @@
 //     is gone); it states it so a reader is not left assuming a live,
 //     unexplained gap exists.
 //  2. Re-runs the SAME class of comparison against whatever store (and,
-//     optionally, search index) it is pointed at, so the check can be
+//     optionally, full-text index) it is pointed at, so the check can be
 //     repeated if the gap ever reappears: ListBookIDs() vs. the exact code
 //     path /api/v1/audiobooks uses for a library_state-empty,
 //     is_primary_version-unset list, called directly (no HTTP layer).
-//  3. Optionally cross-checks Bleve's DocCount() against ListBookIDs() —
-//     the specific measuring-instrument mix-up from (1) — using the
-//     underlying bleve.Open, not this repo's internal/search.Open. That
-//     distinction matters: internal/search.Open DELETES AND RECREATES the
-//     index on a mapping-version mismatch, which is a write this diagnostic
-//     must never perform. The raw bleve.Open() "must exist" and never
-//     creates or deletes anything, so it is the read-only-safe choice here.
+//  3. Optionally cross-checks the full-text index's DocCount() against
+//     ListBookIDs() — the specific measuring-instrument mix-up from (1).
+//     Since the F7-09 flip that index is core's native books index,
+//     <db parent>/index/books/books.bleve (05-storage §5S.3.8). HEAD's
+//     library.bleve is no longer written after the flip, so its count says
+//     nothing about the store; the tool refuses to read it (F7-09 ruling
+//     R25). The index is opened with bleve's raw OpenUsing and
+//     read_only set, never through core's engine, whose open DELETES AND
+//     RECREATES an index whose mapping is stale — a write this diagnostic
+//     must never perform. A read-only open "must exist" and never creates,
+//     deletes or writes anything.
 //
 // No DB writes, no index writes, no metadata changes, no row deletions.
 // PebbleDB takes an exclusive lock on the directory it opens, so -db (and,
-// if given, -bleve) MUST point at a COPY, never the live production
+// if given, -index) MUST point at a COPY, never the live production
 // directory — the server already holds that lock, and this tool has no
 // business contending with it even if the open somehow succeeded:
 //
 //	cp -a --reflink=auto /var/lib/audiobook-organizer/audiobooks.pebble /tmp/abk-snap
-//	cp -a --reflink=auto /var/lib/audiobook-organizer/search.bleve /tmp/abk-snap-bleve
-//	reconcile-book-counts -db /tmp/abk-snap -bleve /tmp/abk-snap-bleve
+//	cp -a --reflink=auto /var/lib/audiobook-organizer/index/books/books.bleve /tmp/abk-snap-index
+//	reconcile-book-counts -db /tmp/abk-snap -index /tmp/abk-snap-index
 //
 // Usage:
 //
-//	reconcile-book-counts -db <pebble-dir-copy> [-bleve <bleve-dir-copy>] [-max-diff N]
+//	reconcile-book-counts -db <pebble-dir-copy> [-index <books.bleve-copy>] [-max-diff N]
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 
@@ -62,16 +68,16 @@ import (
 
 func main() {
 	dbPath := flag.String("db", "", "path to the PebbleDB directory (a COPY of prod -- the live DB is locked by the server)")
-	blevePath := flag.String("bleve", "", "optional path to the Bleve search index directory (a COPY, not the live index) to cross-check the DocCount()-vs-ListBookIDs() mix-up hypothesis")
+	indexPath := flag.String("index", "", "optional path to a COPY of the native books full-text index (<db parent>/index/books/books.bleve, never HEAD's library.bleve) to cross-check the DocCount()-vs-ListBookIDs() mix-up hypothesis")
 	maxDiff := flag.Int("max-diff", 50, "maximum number of set-difference book IDs to print in detail")
 	flag.Parse()
 
 	if *dbPath == "" {
-		fmt.Fprintln(os.Stderr, "usage: reconcile-book-counts -db <pebble-dir-copy> [-bleve <bleve-dir-copy>] [-max-diff N]")
-		fmt.Fprintln(os.Stderr, "\nREAD-ONLY diagnostic. Never point -db or -bleve at a live/production directory:")
-		fmt.Fprintln(os.Stderr, "Pebble takes an exclusive lock (this tool would contend with the live server),")
-		fmt.Fprintln(os.Stderr, "and this tool deliberately does not use internal/search.Open, whose mapping-")
-		fmt.Fprintln(os.Stderr, "mismatch branch deletes and recreates the index -- only a COPY is safe here.")
+		fmt.Fprintln(os.Stderr, "usage: reconcile-book-counts -db <pebble-dir-copy> [-index <books.bleve-copy>] [-max-diff N]")
+		fmt.Fprintln(os.Stderr, "\nREAD-ONLY diagnostic. Never point -db or -index at a live/production directory:")
+		fmt.Fprintln(os.Stderr, "Pebble takes an exclusive lock (this tool would contend with the live server).")
+		fmt.Fprintln(os.Stderr, "-index opens the index read-only, never through core's index engine, whose")
+		fmt.Fprintln(os.Stderr, "stale-mapping branch deletes and recreates the index -- only a COPY is safe here.")
 		os.Exit(2)
 	}
 
@@ -155,14 +161,14 @@ func main() {
 		fmt.Printf("  ... %d more not shown (raise -max-diff to see them)\n", truncated)
 	}
 
-	// Step 4: rule in/out the Bleve DocCount() mix-up hypothesis. Optional --
-	// skipped entirely without -bleve, since a COPY of the search index is a
-	// second thing the caller has to make available and the primary
+	// Step 4: rule in/out the index DocCount() mix-up hypothesis. Optional --
+	// skipped entirely without -index, since a COPY of the full-text index is
+	// a second thing the caller has to make available and the primary
 	// ListBookIDs()-vs-service-list comparison above does not depend on it.
-	if *blevePath != "" {
-		checkBleveDocCount(*blevePath, len(liveSet))
+	if *indexPath != "" {
+		checkIndexDocCount(*indexPath, len(liveSet))
 	} else {
-		fmt.Println("\nBleve DocCount() cross-check: skipped (-bleve not given).")
+		fmt.Println("\nIndex DocCount() cross-check: skipped (-index not given).")
 	}
 
 	printVerdict(len(diffIDs), len(liveSet), len(listedSet))
@@ -178,38 +184,56 @@ func printHistoricalContext() {
 	fmt.Println("excluded from the default list by ExcludeQuarantined) with 0 unexplained. This tool")
 	fmt.Println("cannot re-derive that historical finding -- the production data it was measured")
 	fmt.Println("against is gone -- so it is stated here rather than re-claimed as newly verified.")
-	fmt.Println("What follows below IS freshly computed, against whatever -db/-bleve were given.")
+	fmt.Println("What follows below IS freshly computed, against whatever -db/-index were given.")
 	fmt.Println()
 }
 
-// checkBleveDocCount opens the Bleve index at path with the raw bleve.Open
-// (NOT internal/search.Open, whose mapping-mismatch branch deletes and
-// recreates the index -- a write this tool must never perform). bleve.Open
-// "must exist" and never creates or mutates anything, which is why it is
-// used here instead.
-func checkBleveDocCount(path string, liveCount int) {
-	idx, err := bleve.Open(path)
+// errLegacyIndex refuses HEAD's full-text index (F7-09 ruling R25): after the
+// flip nothing writes library.bleve, so its document count describes a store
+// that no longer exists.
+var errLegacyIndex = errors.New("this is HEAD's library.bleve, which the F7-09 flip stopped writing; " +
+	"copy the native index <db parent>/index/books/books.bleve instead")
+
+// indexDocCount opens the full-text index at path read-only and returns its
+// document count. It uses bleve's raw OpenUsing with read_only set, NOT core's
+// index engine, whose open deletes and recreates an index whose mapping is
+// stale -- a write this tool must never perform. A read-only open "must exist"
+// and never creates, deletes or writes anything. HEAD's library.bleve is
+// refused by name.
+func indexDocCount(path string) (uint64, error) {
+	if filepath.Base(filepath.Clean(path)) == "library.bleve" {
+		return 0, errLegacyIndex
+	}
+	idx, err := bleve.OpenUsing(path, map[string]interface{}{"read_only": true})
 	if err != nil {
-		fmt.Printf("\nBleve DocCount() cross-check: could not open %s: %v (skipping)\n", path, err)
-		return
+		return 0, fmt.Errorf("open %s read-only: %w", path, err)
 	}
 	defer func() { _ = idx.Close() }()
-
-	docCount, err := idx.DocCount()
+	n, err := idx.DocCount()
 	if err != nil {
-		fmt.Printf("\nBleve DocCount() cross-check: DocCount() failed: %v\n", err)
+		return 0, fmt.Errorf("DocCount: %w", err)
+	}
+	return n, nil
+}
+
+// checkIndexDocCount prints the cross-check of the native books index's
+// document count against the live-book count.
+func checkIndexDocCount(path string, liveCount int) {
+	docCount, err := indexDocCount(path)
+	if err != nil {
+		fmt.Printf("\nIndex DocCount() cross-check: %v (skipping)\n", err)
 		return
 	}
 
-	fmt.Printf("\nBleve DocCount() cross-check: index reports %d docs vs %d live books (delta %d)\n",
+	fmt.Printf("\nIndex DocCount() cross-check: index reports %d docs vs %d live books (delta %d)\n",
 		docCount, liveCount, int64(docCount)-int64(liveCount))
 	if int64(docCount) > int64(liveCount) {
-		fmt.Println("  DocCount() EXCEEDS ListBookIDs() -- consistent with the same measuring-instrument")
-		fmt.Println("  mix-up already diagnosed and fixed (see internal/server/search_coverage.go): the")
-		fmt.Println("  index holds documents for books that are no longer live. Before treating any gap")
-		fmt.Println("  reported above as a genuine third population, confirm it is not this.")
+		fmt.Println("  DocCount() EXCEEDS ListBookIDs() -- the same measuring-instrument mix-up already")
+		fmt.Println("  diagnosed (see (1) above): the index holds documents for books that are no longer")
+		fmt.Println("  live, or the copy was taken mid-reconcile. Before treating any gap reported above")
+		fmt.Println("  as a genuine third population, confirm it is not this.")
 	} else {
-		fmt.Println("  DocCount() does not exceed ListBookIDs() on this dataset -- the Bleve-doc-count")
+		fmt.Println("  DocCount() does not exceed ListBookIDs() on this dataset -- the index-doc-count")
 		fmt.Println("  mix-up does not explain any gap seen here.")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"time"
 
@@ -105,6 +106,7 @@ func (p *headPlugin) runCentralization(ctx context.Context, _ json.RawMessage, r
 	env := centralizeEnv{
 		kindEnv:  headEnv(reporter, true),
 		Cfg:      &config.AppConfig,
+		Root:     libroot.Dir(), // HEAD's shell reads the process's root
 		Store:    p.headStore(),
 		Writer:   p.headWriter(),
 		Importer: p.headImporter(),
@@ -277,7 +279,7 @@ func (p *headPlugin) runLinkBackfill(ctx context.Context, raw json.RawMessage, r
 		Store:        p.headStore(),
 		Writer:       p.headWriter(),
 		DefaultLabel: config.AppConfig.DelugeDiscoveryLabel,
-		Root:         config.AppConfig.RootDir,
+		Root:         libroot.Dir(),
 		Hash:         p.linkHash,
 		Now:          p.linkNow,
 		RoundFiles:   p.linkRoundFiles,

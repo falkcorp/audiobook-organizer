@@ -4,11 +4,11 @@
 package scanner
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"sync"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
 )
 
@@ -142,7 +142,7 @@ func TestRacedRow_JoinsAsNonPrimaryAndHandsGroupPrimaryOn(t *testing.T) {
 		t.Fatal("the fixture never created the racing row; the raced-row branch was not exercised")
 	}
 
-	f := &vptest.Fixture{S: base, Root: config.Get().RootDir}
+	f := &vptest.Fixture{S: base, Root: libroot.Dir()}
 	racedRow, err := base.GetBookByID(raced.rowID)
 	if err != nil || racedRow == nil {
 		t.Fatalf("read raced row: %v", err)
@@ -196,7 +196,7 @@ func TestRacedRow_HeldGroupAndPartnerGroupAreBothHandedOn(t *testing.T) {
 		t.Fatal("the fixture never created the racing row; the raced-row branch was not exercised")
 	}
 
-	f := &vptest.Fixture{S: base, Root: config.Get().RootDir}
+	f := &vptest.Fixture{S: base, Root: libroot.Dir()}
 	racedRow, err := base.GetBookByID(raced.rowID)
 	if err != nil || racedRow == nil {
 		t.Fatalf("read raced row: %v", err)

@@ -218,6 +218,28 @@ func TestBatch_JobRowBeforeRemote(t *testing.T) {
 	}
 }
 
+// OpenBatchJobs serves the capability's unsettled jobs with their payloads, and
+// drops a job once it is terminal.
+func TestBatch_OpenBatchJobsCarryPayloads(t *testing.T) {
+	t.Parallel()
+	e := newBatchEnv(t)
+	id := e.submit(2)
+	open, err := e.r.OpenBatchJobs(context.Background(), e.c)
+	if err != nil || len(open) != 1 || open[0].ID != id || string(open[0].Payload) != `{"case":"the Riddler's last riddle"}` {
+		t.Fatalf("OpenBatchJobs = %+v, %v; want job %s with its payload", open, err, id)
+	}
+	if err := e.r.CancelBatch(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	open, err = e.r.OpenBatchJobs(context.Background(), e.c)
+	if err != nil || len(open) != 0 {
+		t.Fatalf("after the cancel OpenBatchJobs = %+v, %v; want none", open, err)
+	}
+	if _, err := e.r.OpenBatchJobs(context.Background(), ai.Capability{}); err == nil {
+		t.Error("a zero handle listed jobs")
+	}
+}
+
 // SubmitBatch refuses, storing nothing, when the capability has no apply task,
 // no endpoint is capable, or the items are not a usable set.
 func TestBatch_SubmitWithoutApplyTaskRefused(t *testing.T) {

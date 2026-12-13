@@ -8,21 +8,21 @@
 package handlers
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
+	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/gin-gonic/gin"
 )
@@ -30,19 +30,6 @@ import (
 // -----------------------------------------------------------------------
 // Narrow interfaces
 // -----------------------------------------------------------------------
-
-// FilesystemBrowser is the narrow interface for directory browsing and
-// path exclusion management.
-type FilesystemBrowser interface {
-	BrowseDirectory(ctx context.Context, path string) (*fileops.BrowseResult, error)
-	CreateExclusion(ctx context.Context, path string) error
-	RemoveExclusion(ctx context.Context, path string) error
-}
-
-// ImportPathCreator is the narrow interface for creating import paths.
-type ImportPathCreator interface {
-	CreateImportPath(path, name string) (*database.ImportPath, error)
-}
 
 // FileImporter is the narrow interface for importing a single file.
 type FileImporter interface {
@@ -55,12 +42,13 @@ type FileImporter interface {
 // against /operations/v2 — where it did not exist. Leaving the method off this
 // interface makes reintroducing that a compile error rather than something a
 // reviewer has to notice.
+//
+// The import paths are not the store's: they are books' import roots
+// (core.library.roots and the rootscan: rows, ruling R19), reached through
+// the installed roots service.
 type FilesystemStore interface {
-	GetAllImportPaths() ([]database.ImportPath, error)
 	GetDashboardStats() (*database.DashboardStats, error)
 	CountBooksByPathPrefix(prefix string) (int, error)
-	UpdateImportPath(id int, path *database.ImportPath) error
-	DeleteImportPath(id int) error
 	GetBookByFilePath(path string) (*database.Book, error)
 	UpdateBook(id string, book *database.Book) (*database.Book, error)
 }
@@ -76,8 +64,6 @@ type FilesystemStore interface {
 // are in the same package, and the op-registry signature is identical.
 type FilesystemHandler struct {
 	store        FilesystemStore
-	browser      FilesystemBrowser
-	pathCreator  ImportPathCreator
 	fileImporter FileImporter
 	opEnqueuer   SplitBookOpEnqueuer // may be nil
 	publisher    topics.Publisher
@@ -92,7 +78,17 @@ type FilesystemHandler struct {
 	autoOrganize func() bool
 	// holds answers whether the caller may organize; see importOrganizer.holds.
 	holds PermissionHolds
+	// configActor is the request's config writer: an import path is books'
+	// import root in core.library.roots (R19), an admin-protected key whose
+	// commit's audit record names the request's user. nil refuses every
+	// import-path add and remove (fail closed).
+	configActor ConfigActorFunc
 }
+
+// ConfigActorFunc fills a config writer from the request: who is writing,
+// whether the session may change credentials, whether it proves the owner,
+// and what the principal may do (the settings routes' own Actor).
+type ConfigActorFunc func(c *gin.Context) config.Actor
 
 // autoOrganizeOn reports the auto_organize setting as it is now.
 func (h *FilesystemHandler) autoOrganizeOn() bool {
@@ -102,60 +98,58 @@ func (h *FilesystemHandler) autoOrganizeOn() bool {
 // NewFilesystemHandler constructs a FilesystemHandler.
 // opEnqueuer may be nil; the handler falls back to a synchronous scan. holds is
 // how POST /import/file asks whether the caller may organize (the route itself
-// only requires scan.trigger); nil means the caller may not.
+// only requires scan.trigger); nil means the caller may not. configActor is
+// who an import-path add or remove writes core.library.roots as; nil refuses
+// them.
 func NewFilesystemHandler(
 	store FilesystemStore,
-	browser FilesystemBrowser,
-	pathCreator ImportPathCreator,
 	fileImporter FileImporter,
 	opEnqueuer SplitBookOpEnqueuer,
 	publisher topics.Publisher,
 	rootDir string,
 	autoOrganize func() bool,
 	holds PermissionHolds,
+	configActor ConfigActorFunc,
 ) *FilesystemHandler {
 	return &FilesystemHandler{
 		store:        store,
-		browser:      browser,
-		pathCreator:  pathCreator,
 		fileImporter: fileImporter,
 		opEnqueuer:   opEnqueuer,
 		publisher:    publisher,
 		rootDir:      rootDir,
 		autoOrganize: autoOrganize,
 		holds:        holds,
+		configActor:  configActor,
+	}
+}
+
+// rootsWriter is the request's config writer for an import-path add or
+// remove; ok is false (and the refusal answered) when the handler has none.
+func (h *FilesystemHandler) rootsWriter(c *gin.Context) (config.Actor, bool) {
+	if h.configActor == nil {
+		httputil.RespondWithForbidden(c, "import paths cannot be changed: no config writer is wired")
+		return config.Actor{}, false
+	}
+	return h.configActor(c), true
+}
+
+// respondRootsWriteError answers a failed import-path add or remove: config's
+// permission and protection refusals (core.library.roots is protect admin)
+// are 403; anything else (a duplicate path among them) is 400, as HEAD's
+// CreateImportPath failure was.
+func respondRootsWriteError(c *gin.Context, err error) {
+	var protected *coreconfig.ProtectedError
+	switch {
+	case errors.Is(err, coreconfig.ErrForbidden), errors.As(err, &protected):
+		httputil.RespondWithForbidden(c, err.Error())
+	default:
+		httputil.RespondWithBadRequest(c, err.Error())
 	}
 }
 
 // -----------------------------------------------------------------------
 // Handlers
 // -----------------------------------------------------------------------
-
-// GetHomeDirectory handles GET /api/v1/filesystem/home.
-// Returns the server user's home directory path.
-func (h *FilesystemHandler) GetHomeDirectory(c *gin.Context) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(homeDir) == "" {
-		httputil.RespondWithInternalError(c, "failed to determine home directory")
-		return
-	}
-	httputil.RespondWithOK(c, gin.H{"path": homeDir})
-}
-
-// BrowseFilesystem handles GET /api/v1/filesystem/browse.
-func (h *FilesystemHandler) BrowseFilesystem(c *gin.Context) {
-	path := c.Query("path")
-	result, err := h.browser.BrowseDirectory(c.Request.Context(), path)
-	if err != nil {
-		if errors.Is(err, fileops.ErrPathNotAllowed) {
-			httputil.RespondWithForbidden(c, err.Error())
-			return
-		}
-		httputil.RespondWithBadRequest(c, err.Error())
-		return
-	}
-	httputil.RespondWithOK(c, result)
-}
 
 // CreateExclusion handles POST /api/v1/filesystem/exclusions.
 func (h *FilesystemHandler) CreateExclusion(c *gin.Context) {
@@ -166,7 +160,12 @@ func (h *FilesystemHandler) CreateExclusion(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, err.Error())
 		return
 	}
-	if err := h.browser.CreateExclusion(c.Request.Context(), req.Path); err != nil {
+	dir, err := allowedDir(req.Path)
+	if err != nil {
+		httputil.RespondWithBadRequest(c, err.Error())
+		return
+	}
+	if err := roots.CreateExclusion(roots.Installed().Paths(), dir); err != nil {
 		httputil.RespondWithBadRequest(c, err.Error())
 		return
 	}
@@ -182,7 +181,12 @@ func (h *FilesystemHandler) RemoveExclusion(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, err.Error())
 		return
 	}
-	if err := h.browser.RemoveExclusion(c.Request.Context(), req.Path); err != nil {
+	dir, err := allowedDir(req.Path)
+	if err != nil {
+		httputil.RespondWithBadRequest(c, err.Error())
+		return
+	}
+	if err := roots.RemoveExclusion(roots.Installed().Paths(), dir); err != nil {
 		httputil.RespondWithBadRequest(c, err.Error())
 		return
 	}
@@ -195,14 +199,14 @@ func (h *FilesystemHandler) ListImportPaths(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "database not initialized")
 		return
 	}
-	folders, err := h.store.GetAllImportPaths()
+	all, err := roots.Installed().List(c.Request.Context())
 	if err != nil {
 		httputil.InternalError(c, "failed to list import paths", err)
 		return
 	}
-
-	if folders == nil {
-		folders = []database.ImportPath{}
+	folders := make([]ImportPathView, 0, len(all))
+	for _, ir := range all {
+		folders = append(folders, importPathView(ir))
 	}
 
 	// Refresh BookCount with the live value from the cached LibraryStats.
@@ -252,19 +256,17 @@ func (h *FilesystemHandler) AddImportPath(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, err.Error())
 		return
 	}
-	createdPath, err := h.pathCreator.CreateImportPath(cleanPath, req.Name)
-	if err != nil {
-		httputil.RespondWithBadRequest(c, err.Error())
+	actor, ok := h.rootsWriter(c)
+	if !ok {
 		return
 	}
-	folder := createdPath
-	if req.Enabled != nil && !*req.Enabled {
-		folder.Enabled = false
-		if err := h.store.UpdateImportPath(folder.ID, folder); err != nil {
-			httputil.RespondWithCreated(c, gin.H{"import_path": folder, "warning": "created but could not update enabled flag"})
-			return
-		}
+	enabled := req.Enabled == nil || *req.Enabled
+	created, err := roots.Installed().Add(c.Request.Context(), actor, cleanPath, req.Name, enabled)
+	if err != nil {
+		respondRootsWriteError(c, err)
+		return
 	}
+	folder := importPathView(created)
 
 	// Auto-scan via the v2 op registry when available.
 	if folder.Enabled && h.opEnqueuer != nil {
@@ -293,7 +295,7 @@ func (h *FilesystemHandler) AddImportPath(c *gin.Context) {
 
 	// Fallback: synchronous scan when op registry is unavailable.
 	//
-	// folder.Path is the value CreateImportPath stored from cleanPath above,
+	// folder.Path is the value the roots service stored from cleanPath above,
 	// i.e. the output of library.CleanAbsolutePath, which rejects any
 	// relative path and any path whose filepath.Clean form differs from the
 	// input (so no traversal sequence survives). It deliberately does NOT
@@ -332,7 +334,7 @@ func (h *FilesystemHandler) AddImportPath(c *gin.Context) {
 				folder.BookCount = len(books)
 				now := time.Now()
 				folder.LastScan = &now
-				_ = h.store.UpdateImportPath(folder.ID, folder)
+				_ = roots.Installed().RecordScan(c.Request.Context(), folder.ID, len(books), now)
 			}
 		}
 	}
@@ -352,8 +354,20 @@ func (h *FilesystemHandler) RemoveImportPath(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "invalid import path id")
 		return
 	}
-	if err := h.store.DeleteImportPath(id); err != nil {
-		httputil.InternalError(c, "failed to remove import path", err)
+	actor, ok := h.rootsWriter(c)
+	if !ok {
+		return
+	}
+	if err := roots.Installed().Remove(c.Request.Context(), actor, id); err != nil {
+		var protected *coreconfig.ProtectedError
+		switch {
+		case errors.Is(err, roots.ErrNoSuchRoot):
+			httputil.RespondWithNotFound(c, "import path", idStr)
+		case errors.Is(err, coreconfig.ErrForbidden), errors.As(err, &protected):
+			httputil.RespondWithForbidden(c, err.Error())
+		default:
+			httputil.InternalError(c, "failed to remove import path", err)
+		}
 		return
 	}
 	httputil.RespondWithNoContent(c)
@@ -470,4 +484,33 @@ type libraryOrganizeParams struct {
 	// RequireReadableAudio mirrors server.libraryOrganizeParams: it turns the
 	// organize audio gate on for a run that names its books.
 	RequireReadableAudio bool `json:"require_readable_audio,omitempty"`
+}
+
+// ImportPathView is an import root in the shape HEAD's /api/v1/import-paths
+// answered (roots.ImportRoot's JSON), so the SPA reads it unchanged.
+type ImportPathView struct {
+	ID        int        `json:"id"`
+	Path      string     `json:"path"`
+	Name      string     `json:"name"`
+	Enabled   bool       `json:"enabled"`
+	CreatedAt time.Time  `json:"created_at"`
+	LastScan  *time.Time `json:"last_scan,omitempty"`
+	BookCount int        `json:"book_count"`
+}
+
+func importPathView(ir roots.ImportRoot) ImportPathView {
+	return ImportPathView{ID: ir.ID, Path: ir.Path, Name: ir.Name, Enabled: ir.Enabled,
+		CreatedAt: ir.CreatedAt, LastScan: ir.LastScan, BookCount: ir.BookCount}
+}
+
+// allowedDir is a request's directory as a library path under a root books
+// may read (roots.AllowedPath through books' Scope); the exclusion marker is
+// written through that root's confined filesystem, never os.* on the request
+// path.
+func allowedDir(path string) (library.Path, error) {
+	src := roots.Installed().Paths()
+	if src == nil {
+		return library.Path{}, roots.ErrPathNotAllowed
+	}
+	return roots.AllowedPath(src, path)
 }

@@ -559,7 +559,14 @@ func (a *attempt) CapWorkers(declared int) int {
 	return declared
 }
 
-func (a *attempt) AwaitUnpaused(ctx context.Context) error { return a.e.awaitUnpaused(ctx) }
+// AwaitUnpaused parks an item on the executor's pause gate, except in a run
+// of a RunWhilePaused kind (F7-09 R24), which the pause does not hold.
+func (a *attempt) AwaitUnpaused(ctx context.Context) error {
+	if a.e.whilePaused[a.d.kind] {
+		return nil
+	}
+	return a.e.awaitUnpaused(ctx)
+}
 
 func (a *attempt) AcquireCPU(ctx context.Context) (func(), error) { return a.e.cpu.acquire(ctx) }
 
