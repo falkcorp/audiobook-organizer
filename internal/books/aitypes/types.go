@@ -209,3 +209,18 @@ type CoverTextResult struct {
 	Model      string
 	EndpointID string
 }
+
+// EmbedBatchItem is one book→text pair submitted for async embedding.
+type EmbedBatchItem struct {
+	BookID string
+	Text   string
+}
+
+// BatchRawResult holds one row of a finished batch as text: the reply, or the
+// row's error. The diagnostics analysis stores its rows in this shape (its
+// "raw_responses"), which the diagnostics routes read back.
+type BatchRawResult struct {
+	CustomID string `json:"custom_id"`
+	Content  string `json:"content"`
+	Error    string `json:"error,omitempty"`
+}
