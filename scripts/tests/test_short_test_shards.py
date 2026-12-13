@@ -484,7 +484,9 @@ class StaleWeightsTest(unittest.TestCase):
             with open(w, "w", encoding="utf-8") as fh:
                 json.dump({**WEIGHTS, "core/auth": 5}, fh)
             buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
+            # BOTH has two core packages with tests: one per core shard, so
+            # no core shard is empty whatever CORE_SHARDS is.
+            with contextlib.redirect_stdout(buf), mock.patch.object(sts, "CORE_SHARDS", 2):
                 rc = sts.main(
                     ["--check", "--weights", w, "--memory", _memory_file(d), "--", "-short"],
                     lister=stub_lister,
@@ -492,7 +494,7 @@ class StaleWeightsTest(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertIn(
-                f"across {sts.SHORT_SHARDS} shards and {sts.CORE_SHARDS} core shards",
+                f"across {sts.SHORT_SHARDS} shards and 2 core shards",
                 buf.getvalue(),
             )
 
