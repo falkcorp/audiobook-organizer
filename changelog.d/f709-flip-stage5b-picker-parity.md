@@ -18,6 +18,6 @@
 - `TestBootCrashMatrix_ABOFlipCoversEveryWriter` and the `tasks-run-write`
   cell no longer retry up to 40 boots hoping the executor's run write lands
   before the readiness record: the new `crashmatrix.Injector.HoldReadyUntil`
-  (over `bootseamtest.Recorder.Seen`) holds the record until the write is
+  (over `bootseamtest.Recorder.Written`) holds the record until the write is
   made, so one boot always reaches `tasks.run.write`. `KillAtWithin` is
   deleted.
