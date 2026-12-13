@@ -1,5 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-13-f7-09-flip-executive-summary.md -->
-<!-- guid:  -->
+<!-- guid: 70f9b11b-0511-476d-8137-938640070664 -->
 
 # Connected services move onto the shared platform core (draft, not deployed)
 
