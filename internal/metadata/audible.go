@@ -7,10 +7,12 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -44,16 +46,20 @@ type audibleProductResponse struct {
 }
 
 type audibleProduct struct {
-	ASIN                 string                  `json:"asin"`
-	Title                string                  `json:"title"`
-	Subtitle             string                  `json:"subtitle"`
-	Authors              []audiblePerson         `json:"authors"`
-	Narrators            []audiblePerson         `json:"narrators"`
-	PublisherName        string                  `json:"publisher_name"`
-	Language             string                  `json:"language"`
-	IssueDate            string                  `json:"issue_date"`
-	ReleaseDate          string                  `json:"release_date"`
-	FormatType           string                  `json:"format_type"`
+	ASIN          string          `json:"asin"`
+	Title         string          `json:"title"`
+	Subtitle      string          `json:"subtitle"`
+	Authors       []audiblePerson `json:"authors"`
+	Narrators     []audiblePerson `json:"narrators"`
+	PublisherName string          `json:"publisher_name"`
+	Language      string          `json:"language"`
+	IssueDate     string          `json:"issue_date"`
+	ReleaseDate   string          `json:"release_date"`
+	FormatType    string          `json:"format_type"`
+	// PublisherSummary is the full description (HTML). MerchandisingSummary
+	// is Audible's one- or two-sentence store teaser, used only as a fallback.
+	// Both arrive under the product_desc response group.
+	PublisherSummary     string                  `json:"publisher_summary"`
 	MerchandisingSummary string                  `json:"merchandising_summary"`
 	ProductImages        map[string]string       `json:"product_images"`
 	Series               []audibleSeries         `json:"series"`
@@ -232,21 +238,13 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 		ASIN:      p.ASIN,
 	}
 
-	// Strip HTML from merchandising summary
-	if p.MerchandisingSummary != "" {
-		desc := p.MerchandisingSummary
-		// Simple HTML tag stripping
-		for strings.Contains(desc, "<") {
-			start := strings.Index(desc, "<")
-			end := strings.Index(desc, ">")
-			if end > start {
-				desc = desc[:start] + desc[end+1:]
-			} else {
-				break
-			}
-		}
-		meta.Description = strings.TrimSpace(desc)
+	// The full publisher summary, not the short merchandising teaser:
+	// reading the teaser is why synced descriptions looked cut off.
+	summary := p.PublisherSummary
+	if strings.TrimSpace(summary) == "" {
+		summary = p.MerchandisingSummary
 	}
+	meta.Description = htmlToPlainText(summary)
 
 	// Authors
 	authorNames := make([]string, 0, len(p.Authors))
@@ -499,4 +497,23 @@ func productToIdentity(p *audibleProduct) AudibleIdentity {
 		id.RuntimeMin = *p.RuntimeLengthMin
 	}
 	return id
+}
+
+var (
+	htmlParagraphBreak = regexp.MustCompile(`(?i)</p\s*>|<br\s*/?>|</li\s*>|</h[1-6]\s*>|</div\s*>`)
+	htmlTag            = regexp.MustCompile(`<[^>]*>`)
+	horizontalSpace    = regexp.MustCompile(`[ \t\x{00a0}]+`)
+	blankLines         = regexp.MustCompile(`\s*\n\s*`)
+)
+
+// htmlToPlainText turns Audible's HTML summary into plain text: block ends
+// become paragraph breaks, other tags are dropped, entities are decoded and
+// whitespace is collapsed, so paragraphs survive instead of running together.
+func htmlToPlainText(s string) string {
+	s = htmlParagraphBreak.ReplaceAllString(s, "\n")
+	s = htmlTag.ReplaceAllString(s, "")
+	s = html.UnescapeString(s)
+	s = horizontalSpace.ReplaceAllString(s, " ")
+	s = strings.TrimSpace(s)
+	return blankLines.ReplaceAllString(s, "\n\n")
 }

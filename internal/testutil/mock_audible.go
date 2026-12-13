@@ -51,7 +51,7 @@ func MockAudibleServer(t *testing.T, answer func(title string) []AudibleTestProd
 			prod := map[string]any{
 				"asin": p.ASIN, "title": p.Title, "authors": people(p.Authors), "narrators": people(p.Narrators),
 				"publisher_name": p.Publisher, "language": p.Language, "release_date": p.ReleaseDate,
-				"merchandising_summary": p.Summary,
+				"publisher_summary": p.Summary,
 			}
 			if p.RuntimeMin > 0 {
 				prod["runtime_length_min"] = p.RuntimeMin
