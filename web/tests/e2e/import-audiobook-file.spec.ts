@@ -108,7 +108,6 @@ const openImportFileBrowser = async (page: Page) => {
   await setupMockApi(page, {
     filesystem,
     books: [],
-    homeDirectory: '/Users/owner',
   });
   await page.goto(paths.library);
   await page.waitForLoadState('networkidle');

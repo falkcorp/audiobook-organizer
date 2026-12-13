@@ -71,7 +71,6 @@ vi.mock('../services/api', async (importOriginal) => {
       runtime: {},
       operations: { recent: [] },
     }),
-    getHomeDirectory: vi.fn().mockResolvedValue('/tmp'),
     getSoftDeletedBooks: vi.fn().mockResolvedValue({ items: [], count: 3 }),
     getUserColumnConfig: vi.fn().mockResolvedValue(null),
     saveUserColumnConfig: vi.fn().mockResolvedValue(undefined),
