@@ -73,7 +73,10 @@ var descriptorCallers = map[descriptorSymbol][]string{
 	{corePath + "/integrations/download", "Adapter"}: nil,
 	{corePath + "/integrations/notify", "Adapter"}:   nil,
 
-	{corePath + "/integrations/ai/openai", "Descriptor"}:       {"internal/books"},
+	// internal/books/aicall/aicalltest is the AI layer's test harness: it
+	// registers openai instances on a registry of its own for tests, never in
+	// a served process.
+	{corePath + "/integrations/ai/openai", "Descriptor"}:       {"internal/books", "internal/books/aicall/aicalltest"},
 	{corePath + "/integrations/download/deluge", "Descriptor"}: {"internal/books"},
 	{corePath + "/integrations/notify/mail", "Descriptor"}:     {"internal/books"},
 	{corePath + "/integrations/notify/webhook", "Descriptor"}:  {"internal/books"},
