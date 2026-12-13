@@ -330,9 +330,13 @@ func (fr *fixtureRun) matrix() {
 // M8 rewrite's Flush of the copy store reaches it). Kill mode still takes a
 // clone before each such operation, so recovery from it stays tested. The
 // skip is only the rotation's own operations: an ordinary WAL commit outside
-// one still gets the error, which Pebble returns to its caller.
+// one still gets the error, which Pebble returns to its caller. Of a run of
+// writes between two other operations only the first gets the error
+// (Event.Write): how many writes follow it varies with what is written, so a
+// later one is not reliably reached on the rerun, and each takes the same
+// error path as the first.
 func injectable(ev bootseamtest.Event) bool {
-	return !ev.Pebble() && !ev.Fatal() && ev.Label != bootseamtest.LabelNone
+	return !ev.Pebble() && !ev.Fatal() && ev.Label != bootseamtest.LabelNone && ev.Write == 0
 }
 
 // kill reboots the crash clone taken before census boot b's operation, and
@@ -470,7 +474,7 @@ func (fr *fixtureRun) inject(b int, ev bootseamtest.Event, errno error) {
 			return bootseamtest.Options{}
 		}
 		return bootseamtest.Options{CloneIf: afterHit, Fail: func(got bootseamtest.Event) error {
-			if got.Pebble() || got.Label != ev.Label || got.Ordinal != ev.Ordinal || got.Kind != ev.Kind {
+			if got.Pebble() || got.Label != ev.Label || got.Ordinal != ev.Ordinal || got.Write != ev.Write || got.Kind != ev.Kind {
 				return nil
 			}
 			mu.Lock()
