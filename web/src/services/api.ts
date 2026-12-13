@@ -4666,39 +4666,8 @@ export async function parseAudiobookWithAI(
   return body.data;
 }
 
-// Filesystem Browsing
-export interface FileSystemItem {
-  name: string;
-  path: string;
-  is_dir: boolean;
-  size?: number;
-  mod_time?: number;
-  excluded: boolean;
-}
-
-export interface FilesystemBrowseResult {
-  path: string;
-  items: FileSystemItem[];
-  count: number;
-  disk_info?: {
-    exists: boolean;
-    readable: boolean;
-    writable: boolean;
-    total_bytes?: number;
-    free_bytes?: number;
-    library_bytes?: number;
-  };
-}
-
-export async function browseFilesystem(path: string): Promise<FilesystemBrowseResult> {
-  const response = await apiFetch(`${API_BASE}/filesystem/browse?path=${encodeURIComponent(path)}`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to browse filesystem');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
+// Filesystem browsing is core's library browse route since the F7-09 flip:
+// services/libraryBrowse. The folder exclusions stay books' routes.
 export async function excludeFilesystemPath(
   path: string,
   reason?: string
