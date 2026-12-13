@@ -317,10 +317,29 @@ func TestApplyIgnoresJobsNoPhaseOwns(t *testing.T) {
 	stale.Nonce = "another-scan"
 	require.NoError(t, pm.ApplyFullBatch(context.Background(), stale, p.BatchID, nil))
 	require.Equal(t, "submitted", phaseStatus(t, pm, scan.ID, "full_scan"), "a stale owner must not reach the phase")
-	require.NoError(t, pm.ApplyFullBatch(context.Background(), owner, "batch_not_ours", nil))
+	// The scan's own run may still hold the phase for a moment after it
+	// records "submitted"; the apply then answers busy and the executor retries
+	// it, so the test retries too.
+	require.NoError(t, applyWhileBusy(t, func() error {
+		return pm.ApplyFullBatch(context.Background(), owner, "batch_not_ours", nil)
+	}))
 	require.Equal(t, "submitted", phaseStatus(t, pm, scan.ID, "full_scan"), "another job id must not reach the phase")
 
 	acct.setAllStatus("completed")
 	require.NoError(t, pollUntilDone(t, pm, run))
 	require.Len(t, resultKeys(t, store, scan.ID), 4)
+}
+
+// applyWhileBusy runs apply until it answers anything but errPhaseBusy, as the
+// executor's retry of an applying job does, for at most 10 seconds.
+func applyWhileBusy(t *testing.T, apply func() error) error {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := apply()
+		if !errors.Is(err, errPhaseBusy) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
