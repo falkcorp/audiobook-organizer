@@ -6,7 +6,13 @@ import { NavigateFunction } from 'react-router';
 import * as api from '../services/api';
 import type { SecretStatus } from '../services/configView';
 import type { SettingsState } from '../modules/books/pages/settingsState';
-import { sourcesPayload, uiSourcesFromConfig } from '../utils/metadataSources';
+import { saveMetadataSources } from '../utils/metadataSources';
+import { clearInstanceSecret, setInstanceSecret } from '../services/coreIntegrations';
+
+/** Where the OpenAI key lives since the F7-09 flip (R12): the ai/openai instance's api_key. */
+const OPENAI_KIND = 'ai';
+const OPENAI_INSTANCE = 'openai';
+const OPENAI_KEY_FIELD = 'api_key';
 import { useImportFolderHandlers } from './useImportFolderHandlers';
 import { useBackupHandlers } from './useBackupHandlers';
 import { useSignInRequiredForAction, type SignInRequiredGate } from './useSignInRequiredForAction';
@@ -73,7 +79,9 @@ export interface UseSettingsHandlersParams {
   setCancelScanTarget: Dispatch<SetStateAction<api.ImportPath | null>>;
   setScanErrorTarget: Dispatch<SetStateAction<ScanErrorTarget | null>>;
   setBackups: Dispatch<SetStateAction<api.BackupInfo[]>>;
-  setBackupNotice: Dispatch<SetStateAction<{ severity: 'success' | 'error' | 'info'; message: string } | null>>;
+  setBackupNotice: Dispatch<
+    SetStateAction<{ severity: 'success' | 'error' | 'info'; message: string } | null>
+  >;
   setBackupsLoading: Dispatch<SetStateAction<boolean>>;
   setRestoreTarget: Dispatch<SetStateAction<api.BackupInfo | null>>;
   setRestoreDialogOpen: Dispatch<SetStateAction<boolean>>;
@@ -81,9 +89,22 @@ export interface UseSettingsHandlersParams {
   setDeleteBackupTarget: Dispatch<SetStateAction<api.BackupInfo | null>>;
   setDeleteBackupInProgress: Dispatch<SetStateAction<boolean>>;
   setCreateBackupInProgress: Dispatch<SetStateAction<boolean>>;
-  setOpenaiTestState: Dispatch<SetStateAction<{ status: 'idle' | 'loading' | 'success' | 'error'; message?: string; model?: string }>>;
+  setOpenaiTestState: Dispatch<
+    SetStateAction<{
+      status: 'idle' | 'loading' | 'success' | 'error';
+      message?: string;
+      model?: string;
+    }>
+  >;
   setSavedSnapshot: Dispatch<SetStateAction<string>>;
-  setSourceTestStatus: Dispatch<SetStateAction<Record<string, { testing: boolean; result?: { success: boolean; message?: string; error?: string } }>>>;
+  setSourceTestStatus: Dispatch<
+    SetStateAction<
+      Record<
+        string,
+        { testing: boolean; result?: { success: boolean; message?: string; error?: string } }
+      >
+    >
+  >;
   setExpandedSource: Dispatch<SetStateAction<string | null>>;
   setBrowserOpen: Dispatch<SetStateAction<boolean>>;
   setSelectedPath: Dispatch<SetStateAction<string | null>>;
@@ -112,6 +133,8 @@ export interface UseSettingsHandlersParams {
   importPayload: Partial<api.Config> | null;
   importFileName: string;
   savedSettings: SettingsState | null;
+  /** Why the metadata instances could not be read at load; the sources are then not saved. */
+  metadataSourcesError?: string | null;
   extensionsInput: string;
   excludePatternInput: string;
   newFolderPath: string;
@@ -248,6 +271,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     scanStatuses,
     importPayload,
     savedSettings,
+    metadataSourcesError = null,
     extensionsInput,
     excludePatternInput,
     newFolderPath,
@@ -284,10 +308,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
   // Settings change handlers
   // -------------------------------------------------------------------------
 
-  const handleChange = (
-    field: string,
-    value: string | boolean | number | string[]
-  ) => {
+  const handleChange = (field: string, value: string | boolean | number | string[]) => {
     setSettings((prev) => ({ ...prev, [field]: value }));
     setSaved(false);
     if (field === 'libraryPath') {
@@ -308,7 +329,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     setEmbeddingConfig((prev) => ({ ...prev, ...patch }));
     setSaved(false);
   };
-
 
   const handleMetadataScoringChange = (patch: Partial<api.MetadataScoringConfig>) => {
     setMetadataScoringConfig((prev) => ({ ...prev, ...patch }));
@@ -425,15 +445,11 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
       setLibraryPathError('Library path is required.');
       return false;
     }
-    if (savedSettings && savedSettings.libraryPath !== libraryPath) {
-      try {
-        await api.browseFilesystem(libraryPath);
-      } catch (error) {
-        console.error('Library path validation failed:', error);
-        setLibraryPathError('Directory does not exist.');
-        return false;
-      }
-    }
+    // root_dir is write-only since the F7-09 flip (a write of core.library.roots'
+    // books-library entry, R13; GET /config does not serve it, so the diff cannot
+    // drop it) and admin-only: it is sent only when the path changed. The
+    // server checks the directory; HEAD's browse-based pre-check route is gone.
+    const libraryPathChanged = !savedSettings || savedSettings.libraryPath !== libraryPath;
     if (settings.supportedExtensions.length === 0) {
       setExtensionsError('Add at least one extension.');
       return false;
@@ -445,7 +461,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
 
     try {
       const updates: api.ConfigUpdate = {
-        root_dir: libraryPath,
+        ...(libraryPathChanged ? { root_dir: libraryPath } : {}),
         playlist_dir: `${libraryPath}/playlists`,
         // updateConfig sends only what changed from what the server last said,
         // and a locked key must not be named at all: the server refuses a write
@@ -465,11 +481,9 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
         disk_quota_percent: settings.diskQuotaPercent,
         enable_user_quotas: settings.enableUserQuotas,
         enable_ai_parsing: settings.enableAIParsing,
-        // A secret is write-only: a typed key is stored, a blank field leaves the stored one alone.
-        ...(settings.openaiApiKey ? { secrets: { openai_api_key: settings.openaiApiKey } } : {}),
-        // Credentials are write-only: typed values replace, saved ones go back
-        // blank (which leaves them) and a staged clear goes as null.
-        metadata_sources: sourcesPayload(settings.metadataSources),
+        // The OpenAI key and the metadata sources (with their API keys) are
+        // integration instances since the F7-09 flip: PUT /config refuses them
+        // (R12), so they are written below through the instance routes.
         concurrent_scans: settings.concurrentScans,
         cache_invalidate_on_book_update: settings.cacheInvalidateOnBookUpdate,
         metadata_fetch_cache_ttl_days: settings.metadataFetchCacheTTLDays,
@@ -491,24 +505,56 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
         auto_rename_on_apply: settings.autoRenameOnApply,
         auto_write_tags_on_apply: settings.autoWriteTagsOnApply,
         verify_after_write: settings.verifyAfterWrite,
-        protected_paths: settings.protectedPaths
-          .split('\n')
-          .map((p) => p.trim())
-          .filter(Boolean),
+        // protected_paths is core.library.protected_paths since the flip, which
+        // PUT /config does not accept: it is not sent.
       };
 
       const response = await api.updateConfig(updates);
-
-      // The response is the server's view after the write: typed secrets are
-      // stored and must leave the form, and each source's credential status
-      // comes from it, not from what was typed.
       setOpenaiKeyStatus(response.secret_status?.openai_api_key);
+
+      // The instance writes. Each runs even when another fails, and every
+      // failure is reported: the config write above has already committed.
+      const failures: string[] = [];
+      let openaiKeyLeft = settings.openaiApiKey;
+      if (settings.openaiApiKey) {
+        try {
+          const inst = await setInstanceSecret(
+            OPENAI_KIND,
+            OPENAI_INSTANCE,
+            OPENAI_KEY_FIELD,
+            settings.openaiApiKey
+          );
+          setOpenaiKeyStatus({ set: !!inst.secrets_set?.[OPENAI_KEY_FIELD], source: 'stored' });
+          openaiKeyLeft = '';
+        } catch (error) {
+          failures.push(
+            `OpenAI API key: ${error instanceof Error ? error.message : String(error)}`
+          );
+        }
+      }
+      let metadataSources = settings.metadataSources;
+      if (metadataSourcesError) {
+        failures.push(
+          `Metadata sources were not saved: they could not be read (${metadataSourcesError}). Reload the page and try again.`
+        );
+      } else {
+        const saved = await saveMetadataSources(settings.metadataSources);
+        metadataSources = saved.sources;
+        for (const f of saved.failures) failures.push(`Metadata source ${f.id}: ${f.message}`);
+      }
+
+      // Typed secrets that were stored leave the form; each source's credential
+      // status comes from what the server answered, not from what was typed.
       const nextSettings = {
         ...settings,
-        openaiApiKey: '',
-        metadataSources: uiSourcesFromConfig(response.metadata_sources),
+        openaiApiKey: openaiKeyLeft,
+        metadataSources,
       };
       setSettings(nextSettings);
+      if (failures.length > 0) {
+        alert(`Some settings were not saved.\n\n${failures.join('\n')}`);
+        return false;
+      }
 
       setSavedSnapshot(JSON.stringify(nextSettings));
       setSaved(true);
@@ -577,9 +623,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
   const handleRemoveExtension = (extension: string) => {
     setSettings((prev) => ({
       ...prev,
-      supportedExtensions: prev.supportedExtensions.filter(
-        (item) => item !== extension
-      ),
+      supportedExtensions: prev.supportedExtensions.filter((item) => item !== extension),
     }));
     setExtensionsError(null);
     setSaved(false);
@@ -645,8 +689,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
         message: response.message || 'Connection successful.',
       });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Connection failed.';
+      const message = error instanceof Error ? error.message : 'Connection failed.';
       setOpenaiTestState({
         status: 'error',
         message,
@@ -677,8 +720,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
       URL.revokeObjectURL(url);
       setImportNotice('Settings exported.');
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Export failed.';
+      const message = error instanceof Error ? error.message : 'Export failed.';
       setImportNotice(message);
     } finally {
       setExportInProgress(false);
@@ -693,9 +735,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     }
   };
 
-  const handleImportFileChange = async (
-    event: ChangeEvent<HTMLInputElement>
-  ) => {
+  const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
@@ -716,15 +756,16 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
       setImportDialogOpen(true);
       const notes: string[] = [];
       if (skipped.length > 0) {
-        notes.push(`Secrets are not imported from a file: ${skipped.join(', ')}. Enter them in Settings.`);
+        notes.push(
+          `Secrets are not imported from a file: ${skipped.join(', ')}. Enter them in Settings.`
+        );
       }
       if (ignored.length > 0) {
         notes.push(`Not imported: ${ignored.join('; ')}.`);
       }
       if (notes.length > 0) setImportNotice(notes.join(' '));
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Import failed.';
+      const message = error instanceof Error ? error.message : 'Import failed.';
       setImportNotice(message);
     }
   };
@@ -740,8 +781,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
       setImportFileName('');
       setImportNotice('Settings imported successfully.');
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Import failed.';
+      const message = error instanceof Error ? error.message : 'Import failed.';
       setImportNotice(message);
     } finally {
       setImportInProgress(false);
@@ -769,8 +809,9 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     if (!confirm('Clear the saved OpenAI API key?')) return;
     void (async () => {
       try {
-        const response = await api.updateConfig({ clear_secrets: ['openai_api_key'] });
-        setOpenaiKeyStatus(response.secret_status?.openai_api_key);
+        // The key is the ai/openai instance's api_key since the F7-09 flip (R12).
+        const inst = await clearInstanceSecret(OPENAI_KIND, OPENAI_INSTANCE, OPENAI_KEY_FIELD);
+        setOpenaiKeyStatus({ set: !!inst.secrets_set?.[OPENAI_KEY_FIELD] });
       } catch (error) {
         if (error instanceof api.ApiError && error.status === 401) {
           navigate('/login');

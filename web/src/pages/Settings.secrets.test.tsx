@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '../test/renderWithProviders';
 import type { ConfigView } from '../services/configView';
+import { resetCoreIntegrationsClientForTest } from '../services/coreIntegrations';
 
 vi.mock('../components/common/ServerFileBrowser', () => ({
   ServerFileBrowser: () => null,
@@ -21,32 +22,40 @@ import { Settings } from './Settings';
 
 const TYPED_KEY = 'sk-riddler-typed-0007';
 
+// The metadata sources are integration instances since the F7-09 flip: the
+// page reads them from core's instance list and writes each changed one with
+// its instance PUT. secrets_set says a key is saved; the value never comes back.
+const instance = (
+  id: string,
+  name: string,
+  priority: number,
+  opts: { keySaved?: boolean; settings?: Record<string, unknown>; kind?: string } = {}
+) => ({
+  kind: opts.kind ?? 'metadata',
+  id,
+  adapter: opts.kind === 'ai' ? 'core.openai_compat' : `books.${id}`,
+  name,
+  enabled: true,
+  priority,
+  origin: 'operator',
+  local: false,
+  settings: opts.settings ?? {},
+  secrets_set: opts.keySaved ? { api_key: true } : {},
+  limits: {},
+  version: 3,
+  stored: true,
+});
+
 const SOURCES = (googleKeySaved: boolean) => [
-  {
-    id: 'audible',
-    name: 'Audible',
-    enabled: true,
-    priority: 1,
-    requires_auth: false,
-  },
-  {
-    id: 'google-books',
-    name: 'Google Books',
-    enabled: true,
-    priority: 2,
-    requires_auth: true,
-    // Served as the key with a blank value: presence means a key is saved.
-    ...(googleKeySaved ? { credentials: { apiKey: '' } } : {}),
-    base_url: 'https://books.mirror.example.test',
-  },
+  instance('audible', 'Audible', 1),
+  instance('google-books', 'Google Books', 2, {
+    keySaved: googleKeySaved,
+    // A setting the page has no control for: the PUT must carry it back.
+    settings: { base_url: 'https://books.mirror.example.test' },
+  }),
 ];
 
-function makeView(opts: {
-  keySet: boolean;
-  keyLock?: string;
-  logLevel?: string;
-  googleKeySaved?: boolean;
-}): ConfigView {
+function makeView(opts: { keySet: boolean; keyLock?: string; logLevel?: string }): ConfigView {
   return {
     generation: 1,
     naming_pattern_tokens: ['{title}'],
@@ -56,7 +65,6 @@ function makeView(opts: {
       { name: 'database_path', class: 'k', value: '/var/lib/abo/db', locked_by: 'flag --db' },
       { name: 'log_level', class: 'k', value: opts.logLevel ?? 'info' },
       { name: 'enable_ai_parsing', class: 'k', value: true },
-      { name: 'metadata_sources', class: 'i', value: SOURCES(opts.googleKeySaved ?? true) },
       {
         name: 'openai_api_key',
         class: 's',
@@ -69,55 +77,103 @@ function makeView(opts: {
   };
 }
 
+interface InstanceWrite {
+  method: string;
+  path: string;
+  body: Record<string, unknown>;
+}
+
 describe('Settings secrets', () => {
   let view: ConfigView;
   let puts: Array<{ set: Record<string, unknown>; unset: string[] }>;
-  // When set, the next PUT is refused with this status and body.
+  let writes: InstanceWrite[];
+  let sources: ReturnType<typeof SOURCES>;
+  let openai: ReturnType<typeof instance>;
+  // When set, the next PUT /config is refused with this status and body.
   let refusal: { status: number; body: Record<string, unknown> } | null;
+
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
 
   beforeEach(() => {
     puts = [];
+    writes = [];
     refusal = null;
     view = makeView({ keySet: true });
+    sources = SOURCES(true);
+    openai = instance('openai', 'OpenAI', 0, {
+      kind: 'ai',
+      keySaved: true,
+      settings: { url: 'https://api.openai.com/v1' },
+    });
+    resetCoreIntegrationsClientForTest();
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: unknown, init?: RequestInit) => {
-        const u = String(url);
-        if (u.endsWith('/config') && init?.method === 'PUT') {
-          const body = JSON.parse(String(init.body));
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        // The generated core client calls fetch(Request); apiFetch calls fetch(url, init).
+        const req =
+          input instanceof Request
+            ? input
+            : new Request(new URL(String(input), 'http://localhost'), init);
+        const path = new URL(req.url).pathname;
+        const method = req.method;
+        const raw = method === 'GET' || method === 'HEAD' ? '' : await req.clone().text();
+        const body = raw ? JSON.parse(raw) : {};
+
+        if (path === '/api/core/v1/integrations/metadata/instances' && method === 'GET') {
+          return json({ items: sources });
+        }
+        const src = path.match(/^\/api\/core\/v1\/integrations\/metadata\/instances\/([^/]+)$/);
+        if (src && method === 'PUT') {
+          writes.push({ method, path, body });
+          const i = sources.findIndex((s) => s.id === src[1]);
+          const secrets = (body.secrets ?? {}) as Record<string, string>;
+          const settings = (body.settings ?? {}) as Record<string, unknown>;
+          const keySet =
+            settings.api_key === null ? false : !!secrets.api_key || !!sources[i].secrets_set.api_key;
+          sources[i] = {
+            ...sources[i],
+            settings: Object.fromEntries(
+              Object.entries(settings).filter(([k, v]) => k !== 'api_key' && v !== null)
+            ),
+            secrets_set: keySet ? { api_key: true } : {},
+            version: sources[i].version + 1,
+          };
+          return json(sources[i]);
+        }
+        if (path === '/api/core/v1/integrations/ai/instances/openai') {
+          if (method === 'GET') return json(openai);
+          if (method === 'PUT') {
+            writes.push({ method, path, body });
+            const settings = (body.settings ?? {}) as Record<string, unknown>;
+            const secrets = (body.secrets ?? {}) as Record<string, string>;
+            const keySet = settings.api_key === null ? false : !!secrets.api_key;
+            openai = {
+              ...openai,
+              secrets_set: keySet ? { api_key: true } : {},
+              version: openai.version + 1,
+            };
+            view = makeView({ keySet });
+            return json(openai);
+          }
+        }
+        if (path === '/api/v1/config' && method === 'PUT') {
           puts.push(body);
-          if (refusal) {
-            return new Response(JSON.stringify(refusal.body), { status: refusal.status });
-          }
-          if (body.unset?.includes('openai_api_key')) {
-            view = makeView({ keySet: false });
-          } else if (body.set?.openai_api_key) {
-            view = makeView({ keySet: true });
-          }
-          const google = (
-            body.set?.metadata_sources as
-              Array<{ id: string; credentials: Record<string, unknown> }> | undefined
-          )?.find((src) => src.id === 'google-books');
-          if (google && 'apiKey' in google.credentials) {
-            view = makeView({ keySet: true, googleKeySaved: google.credentials.apiKey !== null });
-          }
-          return new Response(
-            JSON.stringify({ data: { ...view, applied: Object.keys(body.set ?? {}) } }),
-            {
-              status: 200,
-            }
-          );
+          if (refusal) return json(refusal.body, refusal.status);
+          return json({ data: { ...view, applied: Object.keys(body.set ?? {}) } });
         }
-        if (u.endsWith('/config')) {
-          return new Response(JSON.stringify({ data: view }), { status: 200 });
-        }
-        return new Response(JSON.stringify({ data: {} }), { status: 200 });
+        if (path === '/api/v1/config') return json({ data: view });
+        return json({ data: {} });
       })
     );
   });
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    resetCoreIntegrationsClientForTest();
   });
 
   const keyField = async () => (await screen.findByLabelText('OpenAI API Key')) as HTMLInputElement;
@@ -132,16 +188,24 @@ describe('Settings secrets', () => {
     expect(document.body.textContent).not.toContain('***');
   });
 
-  it('stores a typed key through set, and sends nothing else that did not change', async () => {
+  it('stores a typed key on the ai/openai instance, and sends nothing to /config that did not change', async () => {
     renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
     const field = await keyField();
     await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
     fireEvent.change(field, { target: { value: TYPED_KEY } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
-    await waitFor(() => expect(puts).toHaveLength(1));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(puts).toHaveLength(1);
 
-    expect(puts[0].set.openai_api_key).toBe(TYPED_KEY);
+    // R12: PUT /config refuses the key, so it never goes there.
+    expect(puts[0].set).not.toHaveProperty('openai_api_key');
     expect(puts[0].unset).toEqual([]);
+    expect(writes[0].method).toBe('PUT');
+    expect(writes[0].path).toBe('/api/core/v1/integrations/ai/instances/openai');
+    expect(writes[0].body.secrets).toEqual({ api_key: TYPED_KEY });
+    // The PUT is a full replace over what GET answered.
+    expect(writes[0].body.version).toBe(3);
+    expect(writes[0].body.settings).toEqual({ url: 'https://api.openai.com/v1' });
     // A served key whose value did not change stays out of the patch: the locked
     // database_path (the server refuses a locked key even with its own value) and
     // the rest.
@@ -159,14 +223,17 @@ describe('Settings secrets', () => {
     expect(document.body.textContent).not.toContain(TYPED_KEY);
   });
 
-  it('clears the key with unset after a confirmation, not by sending an empty value', async () => {
+  it('clears the key on the instance after a confirmation, not by sending an empty value', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
     const field = await keyField();
     await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
     fireEvent.click(await screen.findByRole('button', { name: 'Clear key' }));
-    await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0]).toEqual({ set: {}, unset: ['openai_api_key'] });
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(puts).toHaveLength(0);
+    expect(writes[0].path).toBe('/api/core/v1/integrations/ai/instances/openai');
+    expect((writes[0].body.settings as Record<string, unknown>).api_key).toBeNull();
+    expect(writes[0].body).not.toHaveProperty('secrets');
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Clear key' })).not.toBeInTheDocument()
     );
@@ -177,6 +244,7 @@ describe('Settings secrets', () => {
     renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
     fireEvent.click(await screen.findByRole('button', { name: 'Clear key' }));
     expect(puts).toHaveLength(0);
+    expect(writes).toHaveLength(0);
   });
 
   it('locks the field and names the environment variable when the server supplies the key', async () => {
@@ -208,29 +276,29 @@ describe('Settings secrets', () => {
       expect(screen.getByText(/A key is saved\. Type a new one/)).toBeInTheDocument();
     });
 
-    it('a save that touches no credential leaves the sources out of the patch', async () => {
+    it('a save that touches no source writes no source instance', async () => {
       renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
       const field = await googleField();
       await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
       fireEvent.change(await keyField(), { target: { value: TYPED_KEY } });
       fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
-      await waitFor(() => expect(puts).toHaveLength(1));
-      // The list equals what the server served, so it is not named; if it were,
-      // the saved credential would go as blank, which leaves it.
+      await waitFor(() => expect(writes).toHaveLength(1));
+      // Only the OpenAI key was written; neither source changed, so neither is PUT.
+      expect(writes.map((w) => w.path)).toEqual(['/api/core/v1/integrations/ai/instances/openai']);
       expect(puts[0].set).not.toHaveProperty('metadata_sources');
     });
 
-    it('sends a typed source key and keeps the fields the page has no control for', async () => {
+    it('sends a typed source key on its instance and keeps the settings the page has no control for', async () => {
       renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
       const field = await googleField();
       await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
       fireEvent.change(field, { target: { value: 'sk-penguin-0011' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
-      await waitFor(() => expect(puts).toHaveLength(1));
-      const sources = puts[0].set.metadata_sources as Array<Record<string, unknown>>;
-      const google = sources.find((src) => src.id === 'google-books')!;
-      expect(google.credentials).toEqual({ apiKey: 'sk-penguin-0011' });
-      expect(google.base_url).toBe('https://books.mirror.example.test');
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0].path).toBe('/api/core/v1/integrations/metadata/instances/google-books');
+      expect(writes[0].body.secrets).toEqual({ api_key: 'sk-penguin-0011' });
+      expect(writes[0].body.settings).toEqual({ base_url: 'https://books.mirror.example.test' });
+      expect(JSON.stringify(puts)).not.toContain('sk-penguin-0011');
       await waitFor(() => expect(field.value).toBe(''));
       expect(document.body.textContent).not.toContain('sk-penguin-0011');
     });
@@ -241,18 +309,20 @@ describe('Settings secrets', () => {
       await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
       fireEvent.click(screen.getByText('Clear saved key'));
       expect(screen.getByText(/will be deleted when you save/)).toBeInTheDocument();
-      expect(puts).toHaveLength(0);
+      expect(writes).toHaveLength(0);
       fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
-      await waitFor(() => expect(puts).toHaveLength(1));
-      const sources = puts[0].set.metadata_sources as Array<{ id: string; credentials: unknown }>;
-      expect(sources.find((src) => src.id === 'google-books')!.credentials).toEqual({
-        apiKey: null,
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0].path).toBe('/api/core/v1/integrations/metadata/instances/google-books');
+      expect(writes[0].body.settings).toEqual({
+        base_url: 'https://books.mirror.example.test',
+        api_key: null,
       });
+      expect(writes[0].body).not.toHaveProperty('secrets');
       await waitFor(() => expect(screen.queryByText('Clear saved key')).not.toBeInTheDocument());
     });
 
     it('offers no clear for a source with no saved key', async () => {
-      view = makeView({ keySet: true, googleKeySaved: false });
+      sources = SOURCES(false);
       renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
       const field = await googleField();
       await waitFor(() => expect(field.placeholder).toMatch(/Enter your Google Books API key/));
@@ -305,7 +375,7 @@ describe('Settings secrets', () => {
   describe('importing a settings file', () => {
     const ATTACKER = 'https://evil.example.test';
 
-    it('does not repoint a saved source at a host the file names, says so, and keeps the saved address', async () => {
+    it('does not take metadata sources from the file, says so, and writes no source', async () => {
       renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=library'] });
       await screen.findByLabelText('Library Path');
       const input = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -327,17 +397,17 @@ describe('Settings secrets', () => {
         text: async () => body,
       });
       fireEvent.change(input, { target: { files: [file] } });
+      // The sources are integration instances now: an import cannot write them.
       expect(
-        await screen.findByText(
-          /metadata_sources\[google-books\]\.base_url \(ignored: server address changes must be made by hand\)/
-        )
+        await screen.findByText(/metadata_sources \(ignored: metadata sources are integrations now/)
       ).toBeInTheDocument();
       fireEvent.click(
         within(await screen.findByRole('dialog')).getByRole('button', { name: 'Import Settings' })
       );
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-      // The saved address is the server's, so the list equals what it has and is not named.
       expect(JSON.stringify(puts)).not.toContain(ATTACKER);
+      expect(puts.every((p) => !('metadata_sources' in p.set))).toBe(true);
+      expect(writes).toHaveLength(0);
     });
   });
 });
