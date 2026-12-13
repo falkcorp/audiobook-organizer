@@ -144,6 +144,14 @@ type TextRequest struct {
 	Temperature     *float64
 	Seed            *int64
 	Stop            []string
+	// PromptCacheKey, when set, groups requests that share a prompt prefix
+	// for the server's prompt cache (OpenAI's prompt_cache_key). Optional;
+	// an adapter whose wire has no such field ignores it.
+	PromptCacheKey string
+	// User, when set, is the caller's stable end-user tag for the server's
+	// abuse monitoring and usage attribution (OpenAI's user). Optional; an
+	// adapter whose wire has no such field ignores it.
+	User string
 }
 
 // TextResponse is its answer.
