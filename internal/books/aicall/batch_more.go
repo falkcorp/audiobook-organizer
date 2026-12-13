@@ -319,3 +319,45 @@ func DiagnosticsHandler(sink DiagnosticsResultSink) ai.BatchHandler {
 		return out, nil
 	}
 }
+
+// DedupReviewInFlight is the set of candidate IDs an unsettled dedup review
+// job already carries (HEAD's DedupReviewInFlightCandidates): a re-run must
+// not pay for a second review of them.
+func (l *Layer) DedupReviewInFlight(ctx context.Context) (map[int64]bool, error) {
+	jobs, err := l.r.OpenBatchJobs(ctx, l.caps.DedupReview)
+	if err != nil {
+		return nil, err
+	}
+	held := map[int64]bool{}
+	for _, j := range jobs {
+		var p dedupReviewPayload
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return nil, fmt.Errorf("dedup review job %s: decode payload: %w", j.ID, err)
+		}
+		for _, id := range p.ByIndex {
+			held[id] = true
+		}
+	}
+	return held, nil
+}
+
+// FindScanBatch finds the unsettled batch job an AI scan phase submitted, by
+// the owner its payload carries: what lets a phase whose submit outcome was
+// lost (a crash between the submit and recording its ID) re-attach instead of
+// paying for a second batch. A job already applied is not open, and its
+// handler has completed the phase from the payload.
+func (l *Layer) FindScanBatch(ctx context.Context, owner ScanBatchOwner) (string, bool, error) {
+	for _, c := range []ai.Capability{l.caps.AuthorReview, l.caps.AuthorDedupBatch} {
+		jobs, err := l.r.OpenBatchJobs(ctx, c)
+		if err != nil {
+			return "", false, err
+		}
+		for _, j := range jobs {
+			var p scanPayload
+			if json.Unmarshal(j.Payload, &p) == nil && p.Kind == payloadKindScan && p.Owner == owner {
+				return string(j.ID), true, nil
+			}
+		}
+	}
+	return "", false, nil
+}

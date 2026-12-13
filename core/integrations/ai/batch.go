@@ -351,6 +351,42 @@ func (r *Router) BatchJob(ctx context.Context, id BatchJobID) (BatchJob, error) 
 	return j, nil
 }
 
+// OpenBatchJobs returns c's jobs that are not yet terminal, each with its
+// payload. The payload is the submitting module's own record (what a handler
+// rebuilds its state from), so it is served only through the capability's
+// handle: a module asks what it still has in flight, for instance so it does
+// not pay twice for work an unsettled job already carries.
+func (r *Router) OpenBatchJobs(ctx context.Context, c Capability) ([]BatchJob, error) {
+	e, err := r.resolve(c)
+	if err != nil {
+		return nil, err
+	}
+	if r.jobs == nil {
+		return nil, ErrNoJobStore
+	}
+	var out []BatchJob
+	for j, err := range r.jobs.Open(ctx) {
+		if err != nil {
+			return nil, err
+		}
+		if j.Capability != e.spec.ID {
+			continue
+		}
+		full, err := r.jobs.Get(ctx, j.ID)
+		if errors.Is(err, ErrJobNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if full.State.Terminal() {
+			continue // settled since the listing
+		}
+		out = append(out, full)
+	}
+	return out, nil
+}
+
 // CancelBatch cancels a non-terminal job. The cancel is one compare-and-set from
 // the state it read: when it loses a race it re-reads ONCE and cancels from the
 // new state while the job is non-terminal, else it returns an ErrJobConflict
