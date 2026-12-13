@@ -33,7 +33,7 @@ vi.mock('../../services/api', async (importOriginal) => ({
   pollOperation: vi.fn(),
   getOperationResult: vi.fn(),
   getProviderThrottles: vi.fn(),
-  startThrottleReset: vi.fn(),
+  releaseProviderHold: vi.fn(),
   pollOperationV2: vi.fn(),
   scanDuplicateFiles: vi.fn(),
   backfillFileHashes: vi.fn(),

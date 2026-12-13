@@ -10,6 +10,7 @@ import type { BackupArchive } from './coreBackups';
 import { withOptimisticOperation } from '../utils/withOptimisticOperation';
 import { apiFetch } from '../utils/apiFetch';
 import { followOperation } from '../utils/followOperation';
+import { releaseHold as releaseIntegrationHold } from './coreIntegrations';
 import {
   buildUpdateBody,
   diffUpdate,
@@ -8238,21 +8239,13 @@ export async function getProviderThrottles(): Promise<ProviderThrottle[]> {
 }
 
 /**
- * Starts maintenance.throttle-reset for real (dry_run=false). `provider` scopes
- * it to one hold; omitted, it releases every active hold. The op is preview by
- * default, so dry_run is always sent explicitly.
+ * Releases one metadata provider's active hold early:
+ * DELETE /api/core/v1/integrations/metadata/instances/{id}/hold (F7-09). 204
+ * whether a hold was released or none was active; a 409 hold_changed means a
+ * new hold replaced the one read, and the caller re-reads the list.
  */
-export async function startThrottleReset(provider?: string): Promise<{ operation_id: string }> {
-  const params: Record<string, unknown> = { dry_run: false };
-  if (provider) params.provider = provider;
-  return wrapTrigger('maintenance.throttle-reset', async () => {
-    const { id } = await triggerOp(
-      'maintenance.throttle-reset',
-      params,
-      'Failed to start throttle reset'
-    );
-    return { operation_id: id };
-  });
+export async function releaseProviderHold(provider: string): Promise<void> {
+  await releaseIntegrationHold('metadata', provider);
 }
 
 // QuickQuery matches the QuickQuery interface defined in web/src/types/index.ts.
