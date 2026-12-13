@@ -1,14 +1,13 @@
-// file: internal/aidispatch/guard_test.go
+// file: internal/arch/ai_guard_test.go
 // guid: 978462ae-b706-482d-b878-4b12387747d8
 
-package aidispatch
+package arch
 
 import (
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -18,7 +17,10 @@ import (
 
 // TestGuard_NoAIBackendCallsOutsideTheDispatcher is PLAN section 7 item 1: it
 // fails when non-test Go code outside the allowlist talks to an AI backend
-// without going through this package.
+// without going through core's AI router (books' calls go through
+// internal/books/aicall). It lived in internal/aidispatch, HEAD's dispatcher,
+// until the F7-09 flip deleted that package and moved it here unchanged in its
+// rules (scope D section 2 step 7).
 //
 // It parses source with go/parser, the pattern of
 // internal/books/store/mock_store_override_test.go, because the rule is
@@ -53,13 +55,13 @@ var guardSelectorSuffixes = []string{
 	".Files.New",
 }
 
-// guardAllowlist is the RATCHET: every file that bypasses the dispatcher on
-// the day this guard landed. Each later PR in the plan deletes its own entries
-// when it moves those call sites onto the dispatcher, and lowers
-// guardAllowlistCeiling to match. PR 8 shrinks the list to the transport
-// packages and benchmark code.
+// guardAllowlist is the RATCHET: every file that bypassed the dispatcher on
+// the day this guard landed, shrunk as each moved onto it. The F7-09 flip
+// deleted internal/ai's transports (the router's adapters replace them), so
+// what is left is benchmark code, the status API's Ollama tag probe and the
+// Whisper transport transcription still runs on.
 //
-// Never add an entry. New AI work goes through aidispatch.Call.
+// Never add an entry. New AI work goes through core's router.
 var guardAllowlist = map[string]string{
 	// Benchmark code, behind the `bench` build tag. Exempt permanently (PLAN
 	// decision 8): it measures a raw backend on purpose, never runs in a
@@ -72,28 +74,20 @@ var guardAllowlist = map[string]string{
 	"cmd/dedup_bench_status.go": "bench build tag: raw-backend benchmark",
 	"internal/server/bench.go":  "bench build tag: raw-backend benchmark",
 
-	// Chat, embedding and Batch API transports (PRs 4, 5, 6).
-	"internal/ai/embedding_batch.go":                    "PR 5: embed.text_batch",
-	"internal/ai/embedding_client.go":                   "PR 5: embed.text",
-	"internal/ai/metadata_llm_review.go":                "PR 4: llm.metadata_rerank",
-	"internal/ai/openai_batch.go":                       "PR 6: batch submit/poll",
-	"internal/ai/openai_parser.go":                      "PR 4: chat call sites",
-	"internal/ai/retry.go":                              "PR 4: imports openai-go for its error type",
-	"internal/server/handlers/aibackends/aibackends.go": "PR 2: /api/tags probe moves to the status API",
+	// The /ai/backends/status probe of a local instance's Ollama tag list.
+	"internal/server/handlers/aibackends/aibackends.go": "status API: /api/tags probe of local ai instances",
 
-	// Whisper transports (PR 3).
+	// Whisper transport (until transcription moves onto the router's
+	// books.whisper_* adapters).
 	"internal/transcribe/remote.go": "PR 3: /transcribe and /transcribe-batch",
 }
 
 // guardAllowlistCeiling may only go DOWN. Raising it to fit a new entry is the
 // exact change this test exists to stop.
-const guardAllowlistCeiling = 14
+const guardAllowlistCeiling = 8
 
 // guardExemptDirs are permanent exemptions, not ratchet entries.
 //
-//   - internal/aidispatch is the dispatcher itself: classify.go imports
-//     openai-go to recognise the SDK's error type, which is the one place that
-//     must.
 //   - core/integrations/ai/openai is the platform core's OpenAI-compatible
 //     adapter, the transport beneath core's own router (platform-core F7-03).
 //     It is the one directory of the core module that may hold the SDK, and
@@ -117,7 +111,6 @@ const guardAllowlistCeiling = 14
 //     TestGuard_NoAIBackendCallsOutsideTheDispatcher fails when an exempt
 //     directory stops bypassing anything, so it cannot go stale unnoticed.
 var guardExemptDirs = []string{
-	"internal/aidispatch/",
 	"core/integrations/ai/openai/",
 	"internal/books/adapters/whisper/",
 }
@@ -190,8 +183,8 @@ func TestGuard_NoAIBackendCallsOutsideTheDispatcher(t *testing.T) {
 	}
 	sort.Strings(bad)
 	if len(bad) > 0 {
-		t.Errorf("%d file(s) call an AI backend without internal/aidispatch. Route the work through "+
-			"aidispatch.Call with a registered capability; do NOT add to guardAllowlist:\n\t%s",
+		t.Errorf("%d file(s) call an AI backend without core's AI router. Route the work through "+
+			"a registered capability on the router (books: internal/books/aicall); do NOT add to guardAllowlist:\n\t%s",
 			len(bad), strings.Join(bad, "\n\t"))
 	}
 
@@ -261,7 +254,7 @@ func f(c client) { c.Chat.Messages.List(); http.Get(route) }`
 // exemption widened to "core/" would still pass it.
 func TestGuard_ExemptDirsAreExact(t *testing.T) {
 	for rel, want := range map[string]bool{
-		"internal/aidispatch/classify.go":              true,
+		"internal/aidispatch/classify.go":              false, // HEAD's dispatcher, deleted at the F7-09 flip
 		"core/integrations/ai/openai/adapter.go":       true,
 		"core/integrations/ai/openai/batch.go":         true,
 		"core/integrations/ai/openai/internal/x.go":    true,  // the directory subtree, not just its own files
@@ -270,7 +263,7 @@ func TestGuard_ExemptDirsAreExact(t *testing.T) {
 		"core/integrations/ai/openai.go":               false,
 		"core/integrations/providerhttp/client.go":     false,
 		"core/archtest/ai_sdk.go":                      false,
-		"internal/ai/openai_batch.go":                  false, // ratchet entry, not an exemption
+		"internal/ai/openai_batch.go":                  false, // deleted at the F7-09 flip
 		"internal/aidispatchx/dispatch.go":             false,
 		"internal/books/adapters/whisper/server.go":    true,
 		"internal/books/adapters/whisper/sub/x.go":     true,  // the directory subtree
@@ -352,25 +345,5 @@ func selectorChain(e ast.Expr) string {
 		return selectorChain(x.X) + "." + x.Sel.Name
 	default:
 		return "?"
-	}
-}
-
-// repoRoot walks up from the package directory to the directory holding
-// go.mod. Failing to find it is fatal: scanning the wrong tree would pass.
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("no go.mod above the package directory; cannot locate the repo root")
-		}
-		dir = parent
 	}
 }

@@ -5,7 +5,6 @@ package aibackendshandler_test
 
 import (
 	"bytes"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,78 +13,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	aibackendshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/aibackends"
 )
-
-func TestHandlerStatusDisabledModesSkipProbe(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	orig := config.Snapshot()
-	defer func() { config.ReplaceForTest(orig) }()
-	config.ReplaceForTest(config.Config{
-		AIBackend: config.AIBackendConfig{
-			EmbeddingMode: config.AIBackendModeDisabled,
-			LLMMode:       config.AIBackendModeDisabled,
-		},
-	})
-
-	h := aibackendshandler.New(nil, nil)
-	r := gin.New()
-	r.GET("/ai/backends/status", h.Status)
-
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, "/ai/backends/status", nil)
-	r.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusOK, w.Code)
-
-	var body struct {
-		Data aibackendshandler.StatusResponse `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	require.Equal(t, config.AIBackendModeDisabled, body.Data.EmbeddingMode)
-	require.Equal(t, config.AIBackendModeDisabled, body.Data.LLMMode)
-	require.False(t, body.Data.LocalReachable)
-	require.Nil(t, body.Data.EmbeddingModel)
-	require.Nil(t, body.Data.LLMModel)
-}
-
-func TestHandlerStatusLocalModeUnreachableEndpoint(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	orig := config.Snapshot()
-	defer func() { config.ReplaceForTest(orig) }()
-	config.ReplaceForTest(config.Config{
-		AIBackend: config.AIBackendConfig{
-			EmbeddingMode:       config.AIBackendModeLocal,
-			LLMMode:             config.AIBackendModeDisabled,
-			LocalBaseURL:        "http://127.0.0.1:1/v1", // nothing listens here
-			LocalEmbeddingModel: "bge-m3",
-		},
-	})
-
-	h := aibackendshandler.New(nil, nil)
-	r := gin.New()
-	r.GET("/ai/backends/status", h.Status)
-
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, "/ai/backends/status", nil)
-	r.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusOK, w.Code)
-
-	var body struct {
-		Data aibackendshandler.StatusResponse `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	require.Equal(t, config.AIBackendModeLocal, body.Data.EmbeddingMode)
-	require.False(t, body.Data.LocalReachable)
-	require.NotEmpty(t, body.Data.FallbackReason)
-	require.NotNil(t, body.Data.EmbeddingModel)
-	require.Equal(t, "bge-m3", body.Data.EmbeddingModel.Name)
-	require.False(t, body.Data.EmbeddingModel.Pulled)
-}
 
 func TestHandlerPullModelRequiresModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)

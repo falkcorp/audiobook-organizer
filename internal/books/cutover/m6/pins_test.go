@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/whisper"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -170,12 +169,12 @@ func TestWebhookTopics_CoverEveryPluginEvent(t *testing.T) {
 }
 
 // TestCapabilityID_CoversEveryHEADCapability pins the capability-ID map to HEAD's
-// aidispatch registry: every capability HEAD registers lands under books., the
+// frozen registry (config.HEADAICapabilities): every capability HEAD registers lands under books., the
 // llm family by prefix, and two different HEAD IDs never share a target.
 func TestCapabilityID_CoversEveryHEADCapability(t *testing.T) {
 	seen := map[string]string{}
-	for _, spec := range aidispatch.Registry() {
-		id := spec.Capability.ID()
+	for _, spec := range config.HEADAICapabilities() {
+		id := spec.ID
 		got := capabilityID(id)
 		if !strings.HasPrefix(got, "books.") {
 			t.Errorf("%s maps to %q, outside the books module", id, got)
@@ -189,18 +188,18 @@ func TestCapabilityID_CoversEveryHEADCapability(t *testing.T) {
 		seen[got] = id
 	}
 	if len(seen) == 0 {
-		t.Fatal("aidispatch registers no capability")
+		t.Fatal("the frozen HEAD registry holds no capability")
 	}
-	// headCapabilities, the set M6 keeps ticks of, is aidispatch's registry
+	// headCapabilities, the set M6 keeps ticks of, is HEAD's frozen registry
 	// exactly: one HEAD registers and the frozen set lacks would be dropped from
 	// every endpoint, and one the set has that HEAD no longer registers would be
 	// carried to a capability no catalog declares.
 	registered := map[string]bool{}
-	for _, spec := range aidispatch.Registry() {
-		registered[spec.Capability.ID()] = true
+	for _, spec := range config.HEADAICapabilities() {
+		registered[spec.ID] = true
 	}
 	if !maps.Equal(registered, headCapabilities) {
-		t.Errorf("headCapabilities %v, want aidispatch's registry %v", slices.Sorted(maps.Keys(headCapabilities)), slices.Sorted(maps.Keys(registered)))
+		t.Errorf("headCapabilities %v, want HEAD's frozen registry %v", slices.Sorted(maps.Keys(headCapabilities)), slices.Sorted(maps.Keys(registered)))
 	}
 	for in, want := range map[string]string{
 		"embed.text": "books.embed_text", "embed.text_batch": "books.embed_text_batch",
@@ -398,7 +397,7 @@ func TestFrozenDecoders_CoverHEADFields(t *testing.T) {
 }
 
 // endpointValidator is core's real ai endpoint validator with books'
-// capabilities registered as the catalog would hold them: aidispatch's registry
+// capabilities registered as the catalog would hold them: HEAD's frozen registry
 // through capabilityID. Nothing it touches does I/O, so the registry's store,
 // secrets and audit are never called.
 func endpointValidator(t *testing.T) *ai.Router {
@@ -414,13 +413,13 @@ func endpointValidator(t *testing.T) *ai.Router {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds := map[aidispatch.Kind]ai.Kind{aidispatch.KindChat: ai.KindText, aidispatch.KindEmbed: ai.KindEmbed, aidispatch.KindWhisper: ai.KindTranscribe}
-	for _, spec := range aidispatch.Registry() {
+	kinds := map[string]ai.Kind{config.HEADAIKindChat: ai.KindText, config.HEADAIKindEmbed: ai.KindEmbed, config.HEADAIKindWhisper: ai.KindTranscribe}
+	for _, spec := range config.HEADAICapabilities() {
 		if _, err := r.RegisterCapability("books", ai.CapabilitySpec{
-			ID: capabilityID(spec.Capability.ID()), Kind: kinds[spec.Kind],
+			ID: capabilityID(spec.ID), Kind: kinds[spec.Kind],
 			Description: spec.Description, DataSent: "fixture", TypicalRequest: "fixture",
 		}); err != nil {
-			t.Fatalf("register %s: %v", spec.Capability.ID(), err)
+			t.Fatalf("register %s: %v", spec.ID, err)
 		}
 	}
 	return r
@@ -433,8 +432,8 @@ func endpointValidator(t *testing.T) *ai.Router {
 func TestAIInstances_PassCoresEndpointValidator(t *testing.T) {
 	r := endpointValidator(t)
 	var every []string
-	for _, spec := range aidispatch.Registry() {
-		every = append(every, spec.Capability.ID())
+	for _, spec := range config.HEADAICapabilities() {
+		every = append(every, spec.ID)
 	}
 	for _, c := range []struct{ protocol, url string }{
 		{"openai_compat", "http://192.0.2.40:8080/v1"},
@@ -608,7 +607,7 @@ func TestWhisperLocal_AdapterAndMarkerArePinned(t *testing.T) {
 	if whisperLocalAdapter != whisper.LocalAdapterID {
 		t.Errorf("whisperLocalAdapter %q, books registers %q", whisperLocalAdapter, whisper.LocalAdapterID)
 	}
-	if got, ok := protocolAdapter(string(aidispatch.ProtocolLocalProcess)); !ok || got != whisper.LocalAdapterID {
+	if got, ok := protocolAdapter(config.AIProtocolLocalProcess); !ok || got != whisper.LocalAdapterID {
 		t.Errorf("protocolAdapter(local_process) = %q, %v", got, ok)
 	}
 	if localUVEndpointURL != config.LocalUVEndpointURL {

@@ -1,7 +1,7 @@
-// file: internal/aidispatch/health_test.go
+// file: internal/transcribe/endpoint_health_test.go
 // guid: 558451cd-703f-4958-ad79-ef26d43d66e3
 
-package aidispatch
+package transcribe
 
 import (
 	"testing"

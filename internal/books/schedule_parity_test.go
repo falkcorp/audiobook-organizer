@@ -450,7 +450,6 @@ func (r *headRig) boot(at time.Time) {
 		HasDedupPlugin:            r.setup.has(r.setup.dedup),
 		HasMetadataFetchSvc:       r.setup.has(r.setup.metadata),
 		HasActivitySvc:            r.setup.has(r.setup.activity),
-		HasBatchPoller:            r.setup.has(false),
 		CollectionsRefreshPending: r.setup.collections,
 		Now:                       r.clock,
 		Location:                  parityZone,

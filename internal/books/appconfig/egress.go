@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
@@ -86,11 +85,12 @@ type egressRule struct {
 }
 
 var egressRules = []egressRule{
-	// internal/ai/register.go: in the openai embedding modes the OpenAI key goes
-	// to embedding.base_url, or to the ai/openai instance's url when that is
-	// empty.
+	// HEAD's internal/ai/register.go: in the openai embedding modes the OpenAI key went
+	// to embedding.base_url, or to the ai/openai instance's url when that was
+	// empty. Since the F7-09 flip no code sends it there (embeddings go through
+	// core's router), so the rule guards a stored pairing, not a live call.
 	{"embedding.base_url", "openai_api_key",
-		func(c config.Config) string { return openAIOrigin(c.Embedding.BaseURL, ai.OpenAIBaseURL()) },
+		func(c config.Config) string { return openAIOrigin(c.Embedding.BaseURL, config.OpenAIBaseURL()) },
 		func(c config.Config) bool { return c.OpenAIAPIKey != "" }, true, true},
 }
 
@@ -172,7 +172,7 @@ func egressViolations(before config.Config, u config.Update) []error {
 			nextOrigin = openAIOrigin("", next)
 		}
 		if r.openAIFallback {
-			nextOrigin = openAIOrigin(next, ai.OpenAIBaseURL())
+			nextOrigin = openAIOrigin(next, config.OpenAIBaseURL())
 		}
 		if nextOrigin == r.origin(before) || !r.stored(before) || supplied(r.secret) {
 			continue

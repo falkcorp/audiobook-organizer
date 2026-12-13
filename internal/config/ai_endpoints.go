@@ -10,8 +10,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 )
 
 // AIEndpoint is one AI server row in the capability-routing settings
@@ -78,45 +76,12 @@ const (
 	LocalUVEndpointURL = "local:uv-openai-whisper"
 )
 
-// DispatchEndpoint converts the stored row into the dispatcher's input type.
-// Used by the status API and, when ai_endpoints_routing is on, by the routed
-// call sites in internal/ai.
-func (e AIEndpoint) DispatchEndpoint() aidispatch.Endpoint {
-	return aidispatch.Endpoint{
-		ID:               e.ID,
-		Label:            e.Label,
-		Protocol:         aidispatch.Protocol(e.Protocol),
-		URL:              e.URL,
-		ChatModel:        e.ChatModel,
-		EmbedModel:       e.EmbedModel,
-		CapabilityModels: cloneStringMap(e.CapabilityModels),
-		Priority:         e.Priority,
-		Concurrency:      e.Concurrency,
-		Enabled:          e.Enabled,
-		Capabilities:     slices.Clone(e.Capabilities),
-		Labels:           slices.Clone(e.Labels),
-		Features:         slices.Clone(e.Features),
-		RequireGPU:       e.RequireGPU,
-		AuthRef:          e.AuthRef,
-		HostRoots:        cloneStringMap(e.HostRoots),
-	}
-}
-
-// DispatchEndpoints converts every row.
-func DispatchEndpoints(rows []AIEndpoint) []aidispatch.Endpoint {
-	out := make([]aidispatch.Endpoint, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, r.DispatchEndpoint())
-	}
-	return out
-}
-
 // UnknownCapabilities returns the capability IDs on the row that this binary
 // does not register. Selection ignores them; the status API reports them.
 func (e AIEndpoint) UnknownCapabilities() []string {
 	var out []string
 	for _, id := range e.Capabilities {
-		if _, ok := aidispatch.ParseCapability(id); !ok {
+		if !IsHEADAICapability(id) {
 			out = append(out, id)
 		}
 	}
@@ -163,15 +128,15 @@ func ValidateAIEndpoints(rows []AIEndpoint) error {
 			where = fmt.Sprintf("ai_endpoints[%d] (%s)", i, r.ID)
 		}
 
-		switch aidispatch.Protocol(r.Protocol) {
-		case aidispatch.ProtocolOpenAICompat, aidispatch.ProtocolWhisperServer:
+		switch r.Protocol {
+		case AIProtocolOpenAICompat, AIProtocolWhisperServer:
 			if strings.TrimSpace(r.URL) == "" {
 				errs = append(errs, where+": url is required for protocol "+r.Protocol)
 			}
-		case aidispatch.ProtocolLocalProcess:
+		case AIProtocolLocalProcess:
 		default:
 			errs = append(errs, fmt.Sprintf("%s: unknown protocol %q (want %s, %s or %s)", where, r.Protocol,
-				aidispatch.ProtocolOpenAICompat, aidispatch.ProtocolWhisperServer, aidispatch.ProtocolLocalProcess))
+				AIProtocolOpenAICompat, AIProtocolWhisperServer, AIProtocolLocalProcess))
 		}
 		if r.URL != "" {
 			if u, err := url.Parse(r.URL); err == nil && u.User != nil {
@@ -212,7 +177,7 @@ func capabilityIDProblem(id string) string {
 	if strings.Contains(id, "*") {
 		return fmt.Sprintf("wildcard %q is not allowed; tick each capability explicitly", id)
 	}
-	if _, ok := aidispatch.ParseCapability(id); !ok {
+	if !IsHEADAICapability(id) {
 		return fmt.Sprintf("unknown capability %q (see GET /api/v1/ai/capabilities)", id)
 	}
 	return ""

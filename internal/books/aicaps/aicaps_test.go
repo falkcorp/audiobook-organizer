@@ -4,6 +4,7 @@
 package aicaps_test
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"context"
 	"errors"
 	"iter"
@@ -11,7 +12,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/aidispatch"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/mediacore/audit"
@@ -123,18 +123,18 @@ func TestSpecs_FreshCopyPerCall(t *testing.T) {
 
 // Each spec carries what HEAD's capability carried: its kind, its required and
 // optional features, and its three texts. The expectations are HEAD's own
-// registry, read through aidispatch.Registry, mapped by the documented rules
+// registry, frozen in config.HEADAICapabilities, mapped by the documented rules
 // (chat is text, whisper is transcribe, batch_api is batch).
 func TestSpecs_CarryHEADRegistrations(t *testing.T) {
-	head := map[string]aidispatch.Spec{}
-	for _, s := range aidispatch.Registry() {
-		head[s.Capability.ID()] = s
+	head := map[string]config.HEADAICapability{}
+	for _, s := range config.HEADAICapabilities() {
+		head[s.ID] = s
 	}
 	if len(head) != 13 {
 		t.Fatalf("HEAD registers %d capabilities, this test was written for 13", len(head))
 	}
-	kinds := map[aidispatch.Kind]ai.Kind{aidispatch.KindChat: ai.KindText, aidispatch.KindEmbed: ai.KindEmbed, aidispatch.KindWhisper: ai.KindTranscribe}
-	feats := map[string]ai.Feature{aidispatch.FeatureBatchAPI: ai.FeatureBatch, aidispatch.FeatureVision: ai.FeatureVision}
+	kinds := map[string]ai.Kind{config.HEADAIKindChat: ai.KindText, config.HEADAIKindEmbed: ai.KindEmbed, config.HEADAIKindWhisper: ai.KindTranscribe}
+	feats := map[string]ai.Feature{config.HEADAIFeatureBatchAPI: ai.FeatureBatch, config.HEADAIFeatureVision: ai.FeatureVision}
 	for _, s := range aicaps.Specs() {
 		headID, ok := aicaps.HEADID(s.ID)
 		if !ok {
@@ -185,9 +185,9 @@ func TestHEADIDMap_ThirteenToThirteen(t *testing.T) {
 	if !maps.Equal(got, want) {
 		t.Fatalf("map\n got %v\nwant %v", got, want)
 	}
-	for _, c := range aidispatch.Registry() {
-		if _, ok := got[c.Capability.ID()]; !ok {
-			t.Errorf("HEAD registers %s, the map has no row for it", c.Capability.ID())
+	for _, c := range config.HEADAICapabilities() {
+		if _, ok := got[c.ID]; !ok {
+			t.Errorf("HEAD registers %s, the map has no row for it", c.ID)
 		}
 	}
 	for head, id := range got {

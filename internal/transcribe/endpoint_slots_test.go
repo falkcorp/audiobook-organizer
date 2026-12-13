@@ -1,7 +1,7 @@
-// file: internal/aidispatch/inflight_test.go
+// file: internal/transcribe/endpoint_slots_test.go
 // guid: 4cae4cfa-03b5-4f98-8c94-0d7f9b397e30
 
-package aidispatch
+package transcribe
 
 import (
 	"context"

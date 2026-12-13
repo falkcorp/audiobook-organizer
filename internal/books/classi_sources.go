@@ -6,11 +6,9 @@ package books
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
@@ -89,9 +87,7 @@ func installClassISources(src classISources) (restore func(), reader *roots.Read
 	}
 	if reg := src.registry; reg != nil {
 		undo = append(undo, deluge.InstallWebURL(func() string { return instanceURL(reg, integrations.KindDownload, "deluge") }))
-		undo = append(undo, ai.InstallClassISources(
-			func() string { return instanceURL(reg, integrations.KindAI, "openai") },
-			func() []config.AIEndpoint { return aiEndpointsOf(reg) }))
+		undo = append(undo, config.InstallOpenAIBaseURL(func() string { return instanceURL(reg, integrations.KindAI, "openai") }))
 		undo = append(undo, metadata.InstallSources(func() []config.MetadataSource { return metadataSourcesOf(reg, src.secret) }))
 	}
 	return func() {
@@ -148,126 +144,6 @@ func stringSetting(s map[string]any, k string) string {
 	return v
 }
 
-func stringsSetting(s map[string]any, k string) []string {
-	switch v := s[k].(type) {
-	case []string:
-		return slices.Clone(v)
-	case []any:
-		var out []string
-		for _, e := range v {
-			if str, ok := e.(string); ok {
-				out = append(out, str)
-			}
-		}
-		return out
-	}
-	return nil
-}
-
-func stringMapSetting(s map[string]any, k string) map[string]string {
-	switch v := s[k].(type) {
-	case map[string]string:
-		return maps.Clone(v)
-	case map[string]any:
-		out := map[string]string{}
-		for mk, mv := range v {
-			if str, ok := mv.(string); ok {
-				out[mk] = str
-			}
-		}
-		return out
-	}
-	return nil
-}
-
-func intSetting(s map[string]any, k string) int {
-	switch v := s[k].(type) {
-	case int:
-		return v
-	case int64:
-		return int(v)
-	case float64:
-		return int(v)
-	case json.Number:
-		n, _ := v.Int64()
-		return int(n)
-	}
-	return 0
-}
-
-// headCapabilityIDs maps core's books capability IDs back to HEAD's
-// (the inverse of m6.capabilityID over the capabilities HEAD registers).
-var headCapabilityIDs = map[string]string{
-	"books.embed_text": "embed.text", "books.embed_text_batch": "embed.text_batch",
-	"books.transcribe_batch": "transcribe.batch", "books.transcribe_intro_clip": "transcribe.intro_clip",
-	"books.filename_parse": "llm.filename_parse", "books.audiobook_parse": "llm.audiobook_parse",
-	"books.cover_art_vision": "llm.cover_art_vision", "books.author_review": "llm.author_review",
-	"books.author_discovery": "llm.author_discovery", "books.metadata_rerank": "llm.metadata_rerank",
-	"books.dedup_review": "llm.dedup_review", "books.author_dedup_batch": "llm.author_dedup_batch",
-	"books.diagnostics": "llm.diagnostics",
-}
-
-func headCapability(id string) string {
-	if h, ok := headCapabilityIDs[id]; ok {
-		return h
-	}
-	return id
-}
-
-// headProtocols maps the AI adapters back to HEAD's endpoint protocols.
-var headProtocols = map[integrations.AdapterID]string{
-	"core.openai_compat":   "openai_compat",
-	"books.whisper_server": "whisper_server",
-	"books.whisper_local":  "local_process",
-}
-
-// aiEndpointsOf is HEAD's ai_endpoints list over the ai instances, by
-// priority then ID: the inverse of M6's aiInstance. An instance with an
-// api_key secret is called with HEAD's openai_api_key (auth_ref), as M6 only
-// binds a key to a row HEAD sent one.
-func aiEndpointsOf(reg *integrations.Registry) []config.AIEndpoint {
-	var out []config.AIEndpoint
-	for inst := range reg.Instances(integrations.KindAI) {
-		proto, ok := headProtocols[inst.Adapter]
-		if !ok {
-			continue
-		}
-		s := inst.Settings
-		ep := config.AIEndpoint{
-			ID: string(inst.Ref.Instance), Label: inst.Name, Protocol: proto,
-			URL: stringSetting(s, "url"), ChatModel: stringSetting(s, "text_model"), EmbedModel: stringSetting(s, "embed_model"),
-			Priority: inst.Priority, Concurrency: intSetting(s, "concurrency"), Enabled: inst.Enabled,
-			Labels: stringsSetting(s, "labels"), Features: stringsSetting(s, "features"),
-			HostRoots: stringMapSetting(s, "root_paths"),
-		}
-		if proto == "local_process" && ep.URL == "" {
-			ep.URL = config.LocalUVEndpointURL
-		}
-		if gpu, _ := s["require_gpu"].(bool); gpu {
-			ep.RequireGPU = true
-		}
-		for _, c := range stringsSetting(s, "capabilities") {
-			ep.Capabilities = append(ep.Capabilities, headCapability(c))
-		}
-		if cm := stringMapSetting(s, "capability_models"); len(cm) > 0 {
-			ep.CapabilityModels = map[string]string{}
-			for k, v := range cm {
-				ep.CapabilityModels[headCapability(k)] = v
-			}
-		}
-		if _, keyed := s["api_key"]; keyed {
-			ep.AuthRef = "openai_api_key"
-		}
-		out = append(out, ep)
-	}
-	slices.SortStableFunc(out, func(a, b config.AIEndpoint) int {
-		if a.Priority != b.Priority {
-			return a.Priority - b.Priority
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
-	return out
-}
 
 // metadataCredentials maps a metadata instance's declared secret field to the
 // Credentials key HEAD's client reads (m6/credentials.go binds every source's

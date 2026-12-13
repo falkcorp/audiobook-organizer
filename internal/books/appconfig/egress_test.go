@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
@@ -25,7 +24,7 @@ const (
 // it has none) when that is empty, so a move to another host needs the key
 // replaced in the same write.
 func TestEgress_EmbeddingFollowsOpenAIBase(t *testing.T) {
-	ai.SetOpenAIBaseURLForTest("")
+	config.SetOpenAIBaseURLForTest(t, "")
 	f := newFake()
 	f.secrets[openAIKeyName] = "harley"
 	e := New(f, nil)

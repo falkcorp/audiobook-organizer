@@ -7,7 +7,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -17,7 +17,7 @@ import (
 // service never reads, so every AI-parsed series number was dropped. It goes
 // as series_position now, and the update service stores it.
 func TestAIParsedUpdatePayload_SeriesNumberIsStored(t *testing.T) {
-	payload := handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{Title: "Saga 3", Series: "Saga", SeriesNum: 3}, &database.Book{}, "")
+	payload := handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{Title: "Saga 3", Series: "Saga", SeriesNum: 3}, &database.Book{}, "")
 	if _, ok := payload["series_sequence"]; ok {
 		t.Fatalf("payload still uses series_sequence: %v", payload)
 	}
@@ -50,7 +50,7 @@ func TestAIParsedUpdatePayload_SeriesNumberIsStored(t *testing.T) {
 }
 
 func TestAIParsedUpdatePayload_OnlyFilledFields(t *testing.T) {
-	if got := handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{}, nil, ""); len(got) != 0 {
+	if got := handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{}, nil, ""); len(got) != 0 {
 		t.Fatalf("empty parse produced %v", got)
 	}
 	if got := handlers.AIParsedUpdatePayload(nil, nil, ""); len(got) != 0 {
@@ -68,7 +68,7 @@ func TestAIParsedUpdatePayload_DoesNotOverwriteAStoredPosition(t *testing.T) {
 		"int only": {SeriesSequence: &seq},
 		"both":     {SeriesSequence: &seq, SeriesPositionRaw: &raw},
 	} {
-		payload := handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{Series: "Saga", SeriesNum: 1}, book, "saga")
+		payload := handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{Series: "Saga", SeriesNum: 1}, book, "saga")
 		if _, ok := payload["series_position"]; ok {
 			t.Errorf("%s: payload overwrites the stored position: %v", name, payload)
 		}
@@ -85,19 +85,19 @@ func TestAIParsedUpdatePayload_SeriesChangeReplacesOrClearsThePosition(t *testin
 	raw, seq, zero := "1", 1, 0
 	book := &database.Book{SeriesSequence: &seq, SeriesPositionRaw: &raw}
 
-	payload := handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{Series: "Other Saga", SeriesNum: 3}, book, "The Saga")
+	payload := handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{Series: "Other Saga", SeriesNum: 3}, book, "The Saga")
 	if payload["series_position"] != 3 {
 		t.Fatalf("series change: series_position = %v, want 3", payload["series_position"])
 	}
-	payload = handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{Series: "Other Saga"}, book, "The Saga")
+	payload = handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{Series: "Other Saga"}, book, "The Saga")
 	if v, ok := payload["series_position"]; !ok || v != nil {
 		t.Fatalf("series change without a number: series_position = %v (sent %v), want null", v, ok)
 	}
-	payload = handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{Series: "the  saga", SeriesNum: 3}, book, "The Saga")
+	payload = handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{Series: "the  saga", SeriesNum: 3}, book, "The Saga")
 	if _, ok := payload["series_position"]; ok {
 		t.Fatalf("same series (other spelling) overwrote the position: %v", payload)
 	}
-	payload = handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{Series: "The Saga", SeriesNum: 3}, &database.Book{SeriesSequence: &zero}, "The Saga")
+	payload = handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{Series: "The Saga", SeriesNum: 3}, &database.Book{SeriesSequence: &zero}, "The Saga")
 	if payload["series_position"] != 3 {
 		t.Fatalf("stored 0 should count as no position: %v", payload)
 	}
@@ -117,7 +117,7 @@ func TestAIParsedUpdatePayload_SeriesChangeReplacesOrClearsThePosition(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{Series: "Other Saga", SeriesNum: 3}, b, "The Saga")
+	p := handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{Series: "Other Saga", SeriesNum: 3}, b, "The Saga")
 	if _, err := audiobooks.NewAudiobookUpdateService(store).UpdateAudiobook(context.Background(), b.ID, p); err != nil {
 		t.Fatal(err)
 	}
@@ -136,13 +136,13 @@ func TestAIParsedUpdatePayload_SeriesChangeReplacesOrClearsThePosition(t *testin
 func TestAIParsedUpdatePayload_BookShowingNoSeriesIsFillOnly(t *testing.T) {
 	seq, raw := 4, "4"
 	book := &database.Book{SeriesSequence: &seq, SeriesPositionRaw: &raw}
-	if p := handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{Series: "Foo", SeriesNum: 2}, book, ""); p["series_position"] != nil {
+	if p := handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{Series: "Foo", SeriesNum: 2}, book, ""); p["series_position"] != nil {
 		t.Fatalf("overwrote the stored position: %v", p)
 	}
-	if p := handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{Series: "Foo"}, book, ""); func() bool { _, ok := p["series_position"]; return ok }() {
+	if p := handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{Series: "Foo"}, book, ""); func() bool { _, ok := p["series_position"]; return ok }() {
 		t.Fatalf("sent a series_position for a book showing no series: %v", p)
 	}
-	if p := handlers.AIParsedUpdatePayload(&ai.ParsedMetadata{Series: "Foo", SeriesNum: 2}, &database.Book{}, ""); p["series_position"] != 2 {
+	if p := handlers.AIParsedUpdatePayload(&aitypes.ParsedMetadata{Series: "Foo", SeriesNum: 2}, &database.Book{}, ""); p["series_position"] != 2 {
 		t.Fatalf("did not fill a missing position: %v", p)
 	}
 }
