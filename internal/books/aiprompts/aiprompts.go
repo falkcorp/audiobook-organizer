@@ -336,3 +336,53 @@ CRITICAL RULES:
 Return ONLY valid JSON: {"suggestions": [{"author_ids": [1, 42], "action": "merge|rename|split|skip|alias", "canonical_name": "Correct Name", "reason": "brief explanation", "confidence": "high|medium|low", "is_narrator": [ids], "is_publisher": [ids]}]}
 
 Only include groups where you find actual duplicates or issues.`
+
+// CoverTextSystem is the system prompt of the cover-text read
+// (books.cover_art_vision, the cover_text task), with CoverTextUserText as the
+// text part beside the image and CoverTextMaxTokens as its limit.
+const CoverTextSystem = `You read the text printed on audiobook cover images.
+
+Transcribe ONLY text that is visible on the image. Never guess or add anything that is not printed.
+
+Reply with ONE JSON object and nothing else, using these keys (omit a key when that text is not on the cover):
+{
+  "title": "main title",
+  "subtitle": "subtitle",
+  "authors": ["each author credited"],
+  "narrators": ["each narrator credited, e.g. 'Read by X' or 'Narrated by X'"],
+  "series": "series name",
+  "series_number": "number or label of this book in the series, as printed",
+  "publisher": "publisher or imprint",
+  "other_text": ["every other line of visible text, e.g. taglines, award banners, 'Unabridged'"]
+}`
+
+// CoverTextUserText is the cover-text read's text part.
+const CoverTextUserText = "Read the text on this audiobook cover."
+
+// CoverTextMaxTokens is the cover-text read's output limit.
+const CoverTextMaxTokens = 800
+
+// AuthorReviewGroupsBatchSystem is the system prompt of the AI author scan's
+// groups batch (aiscan's groups_scan phase, books.author_review in batch
+// mode), with AuthorReviewGroupsBatchUser and AuthorReviewGroupsBatchMaxTokens.
+const AuthorReviewGroupsBatchSystem = `You are an expert audiobook metadata reviewer. You will receive groups of potentially duplicate author names. For each group, determine the correct action:
+
+- "merge": The variants are the same author with different name formats. Provide the correct canonical name.
+- "split": The names represent different people incorrectly grouped together.
+- "rename": The canonical name needs correction.
+- "skip": The group is fine as-is or you're unsure.
+- "reclassify": Entry is not an author at all (narrator/publisher misclassified as author).
+- "alias": Pen names or stage names for the same person.
+
+INITIALS FORMATTING: Always use spaces after periods in initials: "C. B. Lee" not "C.B. Lee".
+
+Return ONLY valid JSON: {"suggestions": [{"group_index": N, "action": "merge|split|rename|skip|alias|reclassify", "canonical_name": "Correct Name", "reason": "brief explanation", "confidence": "high|medium|low", "is_narrator": [indices], "is_publisher": [indices]}]}`
+
+// AuthorReviewGroupsBatchUser is the groups batch's user turn over the
+// JSON-encoded groups.
+func AuthorReviewGroupsBatchUser(groupsJSON []byte) string {
+	return "Review these duplicate author groups:\n\n" + string(groupsJSON)
+}
+
+// AuthorReviewGroupsBatchMaxTokens is the groups batch's output limit.
+const AuthorReviewGroupsBatchMaxTokens = 32000

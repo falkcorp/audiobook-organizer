@@ -33,8 +33,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/mediacore/integrations/ai"
 )
 
@@ -76,20 +76,28 @@ type Caps struct {
 	DedupReview      ai.Capability
 	AuthorDedupBatch ai.Capability
 	EmbedText        ai.Capability
+	EmbedTextBatch   ai.Capability
+	Diagnostics      ai.Capability
+	TranscribeBatch  ai.Capability
+	TranscribeClip   ai.Capability
 }
 
 // fields maps a catalog ID to the handle it fills.
 func (c *Caps) fields() map[string]*ai.Capability {
 	return map[string]*ai.Capability{
-		"books.filename_parse":     &c.FilenameParse,
-		"books.audiobook_parse":    &c.AudiobookParse,
-		"books.cover_art_vision":   &c.CoverArtVision,
-		"books.author_review":      &c.AuthorReview,
-		"books.author_discovery":   &c.AuthorDiscovery,
-		"books.metadata_rerank":    &c.MetadataRerank,
-		"books.dedup_review":       &c.DedupReview,
-		"books.author_dedup_batch": &c.AuthorDedupBatch,
-		"books.embed_text":         &c.EmbedText,
+		"books.filename_parse":        &c.FilenameParse,
+		"books.audiobook_parse":       &c.AudiobookParse,
+		"books.cover_art_vision":      &c.CoverArtVision,
+		"books.author_review":         &c.AuthorReview,
+		"books.author_discovery":      &c.AuthorDiscovery,
+		"books.metadata_rerank":       &c.MetadataRerank,
+		"books.dedup_review":          &c.DedupReview,
+		"books.author_dedup_batch":    &c.AuthorDedupBatch,
+		"books.embed_text":            &c.EmbedText,
+		"books.embed_text_batch":      &c.EmbedTextBatch,
+		"books.diagnostics":           &c.Diagnostics,
+		"books.transcribe_batch":      &c.TranscribeBatch,
+		"books.transcribe_intro_clip": &c.TranscribeClip,
 	}
 }
 

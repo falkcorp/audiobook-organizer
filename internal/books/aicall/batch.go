@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"iter"
 	"log/slog"
+	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/mediacore/integrations/ai"
@@ -30,12 +33,12 @@ import (
 // dedupReviewPayload is a dedup review job's payload (HEAD's, field for field).
 type dedupReviewPayload struct {
 	Inputs  []aitypes.DedupPairInput `json:"inputs"`
-	ByIndex map[int]int64           `json:"by_index"` // pair Index -> DedupCandidate.ID
+	ByIndex map[int]int64            `json:"by_index"` // pair Index -> DedupCandidate.ID
 }
 
 // authorDedupPayload is an author dedup job's payload (HEAD's, field for field).
 type authorDedupPayload struct {
-	SourceID string                        `json:"source_id"`
+	SourceID string                         `json:"source_id"`
 	Inputs   []aitypes.AuthorDiscoveryInput `json:"inputs"`
 }
 
@@ -224,19 +227,70 @@ type BatchDeps struct {
 	DedupEffects       tasks.Effects
 	AuthorDedupSink    AuthorDedupResultSink
 	AuthorDedupEffects tasks.Effects
+	// ScanSink applies the AI author scan's batch phases: books.author_review
+	// (groups) and the scan half of books.author_dedup_batch (full).
+	ScanSink    ScanBatchSink
+	ScanEffects tasks.Effects
+	// EmbedUpsert stores async embeddings (books.embed_text_batch).
+	EmbedUpsert  func(database.Embedding) error
+	EmbedEffects tasks.Effects
+	// DiagnosticsSink keeps a diagnostics analysis's rows (books.diagnostics).
+	DiagnosticsSink    DiagnosticsResultSink
+	DiagnosticsEffects tasks.Effects
 }
 
-// BatchTasks are books' batch apply task definitions, for Registrar.Tasks at
-// the flip (nothing registers them before it). Building them is also what lets
-// SubmitBatch accept the two capabilities: the router refuses a submit whose
-// capability has no apply task (ai.ErrNoBatchApply). Their kinds are
-// aicaps.JobTypes' apply kinds, and their Manage is books' (taskmanage).
+// BatchTasks are books' batch apply task definitions, for Registrar.Tasks.
+// Building them is also what lets SubmitBatch accept the capabilities: the
+// router refuses a submit whose capability has no apply task
+// (ai.ErrNoBatchApply). Their kinds are BatchApplyKinds(), and their Manage
+// is books' (taskmanage). books.author_dedup_batch has one handler for both
+// of its submitters (the whole-library author dedup and an AI scan's full
+// phase), told apart by the job's payload; its Effects are the union of both.
 func BatchTasks(caps Caps, d BatchDeps) []tasks.Definition {
 	manage := taskmanage.Requirement()
 	return []tasks.Definition{
 		ai.BatchApplyTask(caps.DedupReview, DedupReviewHandler(d.DedupVerdicts), d.DedupEffects, manage),
-		ai.BatchApplyTask(caps.AuthorDedupBatch, AuthorDedupHandler(d.AuthorDedupSink), d.AuthorDedupEffects, manage),
+		ai.BatchApplyTask(caps.AuthorDedupBatch, authorDedupBatchHandler(d.AuthorDedupSink, d.ScanSink),
+			unionEffects(d.AuthorDedupEffects, d.ScanEffects), manage),
+		ai.BatchApplyTask(caps.AuthorReview, AuthorReviewBatchHandler(d.ScanSink), d.ScanEffects, manage),
+		ai.BatchApplyTask(caps.EmbedTextBatch, EmbedBatchHandler(d.EmbedUpsert), d.EmbedEffects, manage),
+		ai.BatchApplyTask(caps.Diagnostics, DiagnosticsHandler(d.DiagnosticsSink), d.DiagnosticsEffects, manage),
 	}
+}
+
+// BatchApplyKinds are the kinds BatchTasks registers, in its order: the
+// router's "<module>.ai.batch-apply.<name>" for each batch capability.
+func BatchApplyKinds() []tasks.Kind {
+	ids := []string{"books.dedup_review", "books.author_dedup_batch", "books.author_review", "books.embed_text_batch", "books.diagnostics"}
+	out := make([]tasks.Kind, 0, len(ids))
+	for _, id := range ids {
+		name := strings.NewReplacer("_", "-").Replace(strings.TrimPrefix(id, aicaps.Module+"."))
+		out = append(out, tasks.Kind(aicaps.Module+".ai.batch-apply."+name))
+	}
+	return out
+}
+
+// unionEffects is the Effects of a task that does a's and b's work: b's
+// reads, writes and deletes added to a. An undeclared side adds nothing; two
+// read-only sides stay read-only.
+func unionEffects(a, b tasks.Effects) tasks.Effects {
+	switch {
+	case !b.Declared():
+		return a
+	case !a.Declared():
+		return b
+	}
+	var out tasks.Effects
+	if ws := append(a.WriteSet(), b.WriteSet()...); len(ws) > 0 {
+		out = tasks.Writes(ws...)
+	} else {
+		out = tasks.ReadOnly()
+	}
+	out = out.AlsoReads(append(a.ReadSet(), b.ReadSet()...)...)
+	if ds := append(a.DeleteSet(), b.DeleteSet()...); len(ds) > 0 {
+		out = out.AlsoDeletes(ds...)
+	}
+	return out
 }
 
 // DedupVerdictApplier applies LLM dedup verdicts back to the candidate store.

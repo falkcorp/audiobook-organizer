@@ -236,7 +236,8 @@ func TestAuthorDedup_SubmitThenApply(t *testing.T) {
 
 // The batch apply tasks are what let the router accept a submit: without them
 // SubmitBatch refuses before storing anything (results nobody can apply would
-// be paid for and dropped). Their kinds are aicaps.JobTypes' apply kinds.
+// be paid for and dropped). Their kinds are BatchApplyKinds, which include
+// aicaps.JobTypes' apply kinds (the two HEAD aijobs types M6 carries).
 func TestBatchTasks_EnableSubmitAndCarryTheApplyKinds(t *testing.T) {
 	h, f := batchText(t, harnessOptions{noBatchTasks: true})
 	_, err := h.l.SubmitAuthorDedup(context.Background(), "run-1", []aitypes.AuthorDiscoveryInput{{ID: 1, Name: "Jim Gordon"}})
@@ -253,13 +254,16 @@ func TestBatchTasks_EnableSubmitAndCarryTheApplyKinds(t *testing.T) {
 		}
 	}
 	var want []string
-	for _, jt := range aicaps.JobTypes() {
-		want = append(want, jt.ApplyKind)
+	for _, k := range BatchApplyKinds() {
+		want = append(want, string(k))
 	}
-	slices.Sort(kinds)
-	slices.Sort(want)
 	if !slices.Equal(kinds, want) {
-		t.Fatalf("apply kinds %v, want %v", kinds, want)
+		t.Fatalf("apply kinds %v, want BatchApplyKinds %v", kinds, want)
+	}
+	for _, jt := range aicaps.JobTypes() {
+		if !slices.Contains(want, jt.ApplyKind) {
+			t.Errorf("HEAD job type apply kind %s is not registered", jt.ApplyKind)
+		}
 	}
 }
 
