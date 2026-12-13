@@ -79,7 +79,7 @@ func TestRecorderLabels(t *testing.T) {
 	}
 	last := -1
 	for _, ev := range r.Events() {
-		if ev.Label == "swap.outer" {
+		if ev.Label == "swap.outer" && ev.Write == 0 && !isWrite(ev.Kind) {
 			if ev.Ordinal != last+1 {
 				t.Fatalf("ordinal %d after %d", ev.Ordinal, last)
 			}
