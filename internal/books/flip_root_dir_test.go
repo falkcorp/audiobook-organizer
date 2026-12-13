@@ -32,18 +32,6 @@ func blobMember(t *testing.T, s database.SettingsStore, name string) json.RawMes
 	return m[name]
 }
 
-// viewOf is the Facade's view of one setting.
-func viewOf(t *testing.T, f config.Facade, name string) config.KeyView {
-	t.Helper()
-	for _, k := range f.View().Keys {
-		if k.Name == name {
-			return k
-		}
-	}
-	t.Fatalf("the view lists no %s", name)
-	return config.KeyView{}
-}
-
 // booksLibraryEntry is the books-library entry of core.library.roots as acc
 // holds it now.
 func booksLibraryEntry(t *testing.T, acc interface {

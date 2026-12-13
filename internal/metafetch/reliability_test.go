@@ -20,27 +20,8 @@ import (
 	"golang.org/x/time/rate"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
-
-// withMetadataSourceConfig temporarily swaps the global metadata-source config
-// and restores it on cleanup. Not parallel-safe (mutates a process global), so
-// callers must NOT t.Parallel().
-func withMetadataSourceConfig(t *testing.T, sources []config.MetadataSource) {
-	t.Helper()
-	savedSources := metadata.Sources()
-	savedHC := config.Get().HardcoverAPIToken
-	savedG := config.Get().GoogleBooksAPIKey
-	t.Cleanup(func() {
-		config.SetForTest(func(c *config.Config) {
-			metadata.SetSourcesForTest(savedSources)
-			c.HardcoverAPIToken = savedHC
-			c.GoogleBooksAPIKey = savedG
-		})
-	})
-	config.SetForTest(func(c *config.Config) { metadata.SetSourcesForTest(sources) })
-}
 
 // countingSource records how many live source calls it received. Every method
 // returns empty results so the search short-circuits into "no candidates".

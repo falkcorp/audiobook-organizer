@@ -391,9 +391,3 @@ func UnfoldOIDC(entries json.RawMessage) (map[string]json.RawMessage, error) {
 	}
 	return out, nil
 }
-
-// ---- the library roots ----
-
-// booksLibraryRootID is the entry M6 makes of root_dir (05-library 5L.10;
-// m6.BooksLibraryRoot, which this package cannot import).
-const booksLibraryRootID = "books-library"

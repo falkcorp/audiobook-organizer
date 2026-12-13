@@ -486,12 +486,16 @@ func bdiPebbleWorld(t *testing.T) (root string, ps *database.PebbleStore, store 
 	t.Helper()
 	root = t.TempDir()
 	cur := config.Get()
-	origRoot, origMove, origProt, origURL := libroot.Dir(), cur.DelugeMoveEnabled, libroot.ProtectedPathList(), deluge.WebURL()
+	// The root and protected paths are t-scoped (libroot.SetForTest and
+	// SetProtectedPathsForTest restore them). Putting them back here with the
+	// no-cleanup setters as well recorded a baseline that a later test's
+	// setter replayed: a caller that builds two worlds in one test (the
+	// UnloadedListProbedOnce subtests) left the first world's deleted temp
+	// root installed for the rest of the package.
+	origMove, origURL := cur.DelugeMoveEnabled, deluge.WebURL()
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) {
 			c.DelugeMoveEnabled = origMove
-			libroot.SetProtectedPathListForTest(origProt)
-			libroot.SetDirForTest(origRoot)
 			deluge.SetWebURLForTest(origURL)
 		})
 	})

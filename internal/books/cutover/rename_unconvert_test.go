@@ -6,13 +6,10 @@ package cutover
 import (
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/secrets"
 )
 
@@ -530,47 +527,3 @@ func TestUnfoldOIDC_ExtrasAreIgnored(t *testing.T) {
 }
 
 // ---- the library roots ----
-
-// forwardRoots mirrors what M6 (F7-08, internal/books/cutover/m6/roots.go,
-// PR #4755 at 51d3ed94e) stages for root_dir, path_aliases and the
-// import_path rows: library.RootSpec values, in plan order (books-library,
-// then the import roots by ID), each path_aliases member attached to the
-// root whose cleaned Path equals the alias's cleaned Root.
-//
-// TODO(F7-08): once M6 merges, replace this mirror with the real forward
-// (m6's roots pass) so a drift in the entry shape fails here.
-func forwardRoots(t *testing.T, rootDir string, imports map[int]string, aliases []headPathAlias) json.RawMessage {
-	t.Helper()
-	var specs []library.RootSpec
-	if rootDir != "" {
-		specs = append(specs, library.RootSpec{
-			ID: "books-library", Path: rootDir, Role: library.RoleLibrary, Owner: "books",
-			Watch: library.WatchOff, Sentinel: library.SentinelBootstrap, MinFree: 0,
-			Quarantine: ".failed", AppDir: library.DefaultAppDir,
-		})
-	}
-	ids := make([]int, 0, len(imports))
-	for n := range imports {
-		ids = append(ids, n)
-	}
-	sort.Ints(ids)
-	for _, n := range ids {
-		specs = append(specs, library.RootSpec{
-			ID: library.RootID("import-" + strconv.Itoa(n)), Path: imports[n], Role: library.RoleImport, Owner: "books",
-			Watch: library.WatchAuto, Sentinel: library.SentinelBootstrap, MinFree: library.MinFreeDefault,
-		})
-	}
-	for _, a := range aliases {
-		for i := range specs {
-			if a.Root != "" && filepath.Clean(specs[i].Path) == filepath.Clean(a.Root) {
-				specs[i].Aliases = append(specs[i].Aliases, library.Alias{Windows: a.Windows, UNC: a.UNC, SMBURL: a.SMBURL})
-				break
-			}
-		}
-	}
-	b, err := json.Marshal(specs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}

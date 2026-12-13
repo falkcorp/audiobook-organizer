@@ -17,9 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	stderrors "errors"
 	"fmt"
-	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -34,6 +32,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/gin-gonic/gin"
 )
 
@@ -588,7 +587,7 @@ func (h *AIHandler) StartScan(c *gin.Context) {
 		// authoritative check (the store makes it and the create one step): the
 		// page's own "a scan is running" guard only knows what it last read, and
 		// the nightly ai-dedup-batch creates scans too.
-		if running, ok := stderrors.AsType[*database.ScanAlreadyRunningError](err); ok {
+		if running, ok := errors.AsType[*database.ScanAlreadyRunningError](err); ok {
 			httputil.RespondWithConflict(c, running.Error())
 			return
 		}
