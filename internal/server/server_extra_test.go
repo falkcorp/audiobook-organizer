@@ -342,11 +342,13 @@ func TestAIEndpoints(t *testing.T) {
 	server.router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusBadRequest, w.Code)
 
+	// A server without books' AI layer (no WithAI) has no endpoint to test:
+	// 503, as on core's router (R8, R12: the body's api_key is not read).
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/ai/test-connection", bytes.NewBufferString(`{}`))
 	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code)
 
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/audiobooks/missing/parse-with-ai", bytes.NewBufferString(`{}`))
 	req.Header.Set("Content-Type", "application/json")

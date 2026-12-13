@@ -51,8 +51,8 @@ func (s *Server) benchStatus(c *gin.Context) {
 
 	// NOTE: bench.go calls the OpenAI Batches API directly to measure raw
 	// performance characteristics (model latency, token cost). It deliberately
-	// does NOT route through internal/ai/aijobs because the goal is unmediated
-	// benchmarking. Out of scope for the aijobs migration.
+	// does NOT route through books' AI layer or core's router because the goal
+	// is unmediated benchmarking (the ai guard allowlists this file).
 	batches, err := client.Batches.List(c.Request.Context(), openai.BatchListParams{
 		Limit: openai.Int(100),
 	})

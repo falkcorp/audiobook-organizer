@@ -46,6 +46,22 @@ type serverConfigFacade struct {
 	gen    atomic.Uint64
 	locks  map[string]string
 	actors []config.Actor // who each Update ran as, in order
+	// hooks are the update hooks registered by name (the dedup plugin's
+	// dedup.signals hook, on a server with books' AI layer). Recorded, never
+	// run: no test drives a hook through this facade.
+	hooks map[string]config.UpdateHook
+}
+
+var _ config.UpdateHookRegistrar = (*serverConfigFacade)(nil)
+
+// OnUpdate records fn under name, as the production Facade registers it.
+func (f *serverConfigFacade) OnUpdate(name string, fn config.UpdateHook) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.hooks == nil {
+		f.hooks = map[string]config.UpdateHook{}
+	}
+	f.hooks[name] = fn
 }
 
 // installServerConfigFacade binds a fresh serverConfigFacade behind the config

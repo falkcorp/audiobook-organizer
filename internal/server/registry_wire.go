@@ -125,7 +125,7 @@ func serviceDefs(databasePathSet bool) []serviceregistry.ServiceDef {
 // (06 §6.11.1 step 3).
 //
 //   - `system` — needs appVersion + calculateLibrarySizes from this pkg.
-//   - `embeddingstore`, `chromemstore`, `aijobsstore` — live in
+//   - `embeddingstore`, `chromemstore` — live in
 //     internal/books/store which can't import internal/config (cycle).
 //   - `dedup` (the engine) — needs *config.Config to read thresholds;
 //     internal/dedup doesn't already import internal/config, so defining it
@@ -196,17 +196,6 @@ func serverServiceDefs() []serviceregistry.ServiceDef {
 					return nil, nil
 				}
 				return store, nil
-			},
-		},
-
-		// aijobsstore — interface assertion on the main store.
-		{
-			Name:   "aijobsstore",
-			Needs:  []string{serviceregistry.KeyStore},
-			Groups: []string{"ai"},
-			Build: func(c *serviceregistry.Container) (any, error) {
-				store := serviceregistry.Get[any](c, serviceregistry.KeyStore)
-				return database.GetAIJobs(store), nil
 			},
 		},
 

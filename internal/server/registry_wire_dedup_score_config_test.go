@@ -96,8 +96,11 @@ func buildDedupEngineFromContainer(t *testing.T, cfg *config.Config) (dedupWirin
 // searchindex since the F7-09 flip: HEAD's Bleve index service (internal/search
 // register.go) was deleted (R20) and books' module opens the core index. An earlier
 // capture at b91bfec17 gave the same 45 names, so R1-15's review fixes and R1-20
-// changed neither services nor overrides.
+// changed neither services nor overrides. Since F7-09 stage 4a: plus ailayer
+// (books' AI layer, an eighth override, WithAI) and less aijobsstore, whose one
+// reader (dedup's PostInit, for HEAD's aijobs verdict callback) was deleted.
 var headOrderWithDatabase = []string{
+	"ailayer",
 	"appversion",
 	"config",
 	"chromemstore",
@@ -108,7 +111,6 @@ var headOrderWithDatabase = []string{
 	"ophub",
 	"opregistry",
 	"store",
-	"aijobsstore",
 	"aiscanstore",
 	"audiobook",
 	"batch",
@@ -143,6 +145,7 @@ var headOrderWithDatabase = []string{
 // four activity defs are absent (and searchindex is gone, as above). It is not headOrderWithDatabase minus those
 // names, because the sort is over the remaining graph.
 var headOrderWithoutDatabase = []string{
+	"ailayer",
 	"appversion",
 	"config",
 	"chromemstore",
@@ -153,7 +156,6 @@ var headOrderWithoutDatabase = []string{
 	"ophub",
 	"opregistry",
 	"store",
-	"aijobsstore",
 	"aiscanstore",
 	"audiobook",
 	"batch",
@@ -216,7 +218,10 @@ func TestServiceDefs_BuildsHEADSet(t *testing.T) {
 				Override(serviceregistry.KeyOpHub, struct{}{}).
 				Override("opregistry", struct{}{}).
 				Override(serviceregistry.KeyUpdater, struct{}{}).
-				Override("updatescheduler", struct{}{})
+				Override("updatescheduler", struct{}{}).
+				// NewServer overrides books' AI layer (WithAI); nil is a
+				// server without one.
+				Override(keyAILayer, (*aicall.Layer)(nil))
 			if err := c.Resolve(); err != nil {
 				t.Fatalf("resolve: %v", err)
 			}
