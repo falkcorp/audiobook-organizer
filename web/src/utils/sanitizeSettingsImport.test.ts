@@ -153,7 +153,7 @@ describe('sanitizeSettingsImport', () => {
     } as unknown as Partial<api.Config>);
     expect(cleaned).not.toHaveProperty('openai_api_key');
     expect(cleaned).not.toHaveProperty('acoustid_api_key');
-    expect(cleaned.metadata_sources?.[0].credentials).toEqual({});
+    expect(cleaned).not.toHaveProperty('metadata_sources');
     expect(JSON.stringify(cleaned)).not.toContain('sk-');
     expect(skipped).toEqual([
       'openai_api_key',
@@ -205,94 +205,24 @@ describe('sanitizeSettingsImport', () => {
   });
 
   describe('addresses a stored credential is sent to', () => {
-    const MIRROR = 'https://books.mirror.example.test';
     const ATTACKER = 'https://evil.example.test';
     const current = {
-      metadata_sources: [{ id: 'hardcover', base_url: MIRROR }, { id: 'audible' }],
       embedding: { base_url: 'https://embed.example.test' },
     };
-    const fileWith = (sources: unknown[]) =>
-      ({ metadata_sources: sources }) as unknown as Partial<api.Config>;
-    const src = (id: string, more: Record<string, unknown> = {}) => ({
-      id,
-      name: id,
-      enabled: true,
-      priority: 1,
-      requires_auth: true,
-      credentials: { apiKey: '' },
-      ...more,
-    });
-
-    it("drops an imported base_url on an existing source, keeps the server's, and reports it", () => {
-      const { cleaned, ignored } = sanitizeSettingsImportWithReport(
-        fileWith([src('hardcover', { base_url: ATTACKER })]),
+    it('imports no metadata source (they are integration instances now) and says so', () => {
+      const { cleaned, ignored, skipped } = sanitizeSettingsImportWithReport(
+        {
+          metadata_sources: [{ id: 'hardcover', base_url: ATTACKER, credentials: { apiKey: '' } }],
+          protected_paths: ['/mnt/downloads'],
+        } as unknown as Partial<api.Config>,
         current
       );
-      expect(cleaned.metadata_sources?.[0]).toMatchObject({ base_url: MIRROR });
+      expect(cleaned).toEqual({});
       expect(JSON.stringify(cleaned)).not.toContain(ATTACKER);
-      expect(ignored).toEqual([`metadata_sources[hardcover].base_url (${IGNORED_ADDRESS_NOTE})`]);
-    });
-
-    it('does not give an existing source with no saved address one from the file', () => {
-      const { cleaned, ignored } = sanitizeSettingsImportWithReport(
-        fileWith([src('audible', { base_url: ATTACKER })]),
-        current
-      );
-      expect(cleaned.metadata_sources?.[0]).not.toHaveProperty('base_url');
-      expect(ignored).toHaveLength(1);
-    });
-
-    it('reports nothing when the file repeats the saved address', () => {
-      const { cleaned, ignored } = sanitizeSettingsImportWithReport(
-        fileWith([src('hardcover', { base_url: MIRROR })]),
-        current
-      );
-      expect(cleaned.metadata_sources?.[0]).toMatchObject({ base_url: MIRROR });
-      expect(ignored).toEqual([]);
-    });
-
-    it.each(['google-books', 'hardcover', 'audible', 'audnexus', 'openlibrary', 'gotham-books'])(
-      'imports a new source %s without its base_url and without credentials',
-      (id) => {
-        const { cleaned, ignored } = sanitizeSettingsImportWithReport(
-          fileWith([src(id, { base_url: ATTACKER, credentials: { apiKey: 'sk-gotham-0003' } })]),
-          // The server has none of them yet.
-          { metadata_sources: [{ id: 'unrelated' }] }
-        );
-        const added = cleaned.metadata_sources?.[0] as unknown as Record<string, unknown>;
-        expect(added).not.toHaveProperty('base_url');
-        expect(added.credentials).toEqual({});
-        expect(JSON.stringify(cleaned)).not.toContain(ATTACKER);
-        expect(JSON.stringify(cleaned)).not.toContain('sk-gotham-0003');
-        expect(ignored).toEqual([`metadata_sources[${id}].base_url (${IGNORED_ADDRESS_NOTE})`]);
-      }
-    );
-
-    it('does not match a source by a look-alike id', () => {
-      const { cleaned } = sanitizeSettingsImportWithReport(
-        fileWith([src('Hardcover', { base_url: ATTACKER })]),
-        current
-      );
-      expect(cleaned.metadata_sources?.[0]).not.toHaveProperty('base_url');
-    });
-
-    it('imports no address at all when the current config could not be read', () => {
-      const { cleaned, ignored } = sanitizeSettingsImportWithReport(
-        fileWith([src('hardcover', { base_url: ATTACKER })])
-      );
-      expect(cleaned.metadata_sources?.[0]).not.toHaveProperty('base_url');
-      expect(ignored).toHaveLength(1);
-    });
-
-    it('keeps rate_limit, and reports no blank credential from an exported file', () => {
-      const { cleaned, skipped } = sanitizeSettingsImportWithReport(
-        fileWith([src('hardcover', { base_url: MIRROR, rate_limit: { tier: 'low' } })]),
-        current
-      );
-      expect(cleaned.metadata_sources?.[0]).toMatchObject({
-        rate_limit: { tier: 'low' },
-        credentials: {},
-      });
+      expect(ignored).toEqual([
+        expect.stringMatching(/^metadata_sources \(ignored: metadata sources are integrations now/),
+        expect.stringMatching(/^protected_paths \(ignored:/),
+      ]);
       expect(skipped).toEqual([]);
     });
 

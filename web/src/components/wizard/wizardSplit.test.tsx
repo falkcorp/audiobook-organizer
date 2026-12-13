@@ -23,7 +23,6 @@ vi.mock('../common/ServerFileBrowser', () => ({
 vi.mock('../../services/api', async () => ({
   ...(await vi.importActual<typeof api>('../../services/api')),
   getAppVersion: vi.fn(),
-  getHomeDirectory: vi.fn(),
   updateConfig: vi.fn(),
   addImportPath: vi.fn(),
   validateOpenAIKey: vi.fn(),
@@ -32,6 +31,14 @@ vi.mock('../../services/api', async () => ({
   installTool: vi.fn(),
 }));
 
+vi.mock('../../services/coreIntegrations', async () => ({
+  ...(await vi.importActual<typeof import('../../services/coreIntegrations')>(
+    '../../services/coreIntegrations'
+  )),
+  setInstanceSecret: vi.fn(),
+}));
+import * as integrations from '../../services/coreIntegrations';
+
 const next = () => screen.getByRole('button', { name: /^next$/i });
 const back = () => screen.getByRole('button', { name: /^back$/i });
 
@@ -39,8 +46,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   vi.mocked(api.getAppVersion).mockResolvedValue('0.0.0-test');
-  vi.mocked(api.getHomeDirectory).mockResolvedValue('/home/tester');
   vi.mocked(api.updateConfig).mockResolvedValue({} as never);
+  vi.mocked(integrations.setInstanceSecret).mockResolvedValue({} as never);
   vi.mocked(api.addImportPath).mockResolvedValue({} as never);
   // Complete Setup installs the recommended tools in the background (the Tools step's default).
   vi.mocked(api.installTool).mockResolvedValue({ path: '/tools/x', version: '1' });
@@ -55,7 +62,7 @@ async function walkTo(step: 'ai' | 'import', libraryPath = '/library/gotham') {
   const onComplete = vi.fn();
   render(<WelcomeWizard open onComplete={onComplete} />);
   const field = await screen.findByLabelText('Library Path');
-  await waitFor(() => expect(field).toHaveValue('/home/tester'));
+  fireEvent.change(field, { target: { value: '/home/tester' } });
   fireEvent.change(field, { target: { value: libraryPath } });
   fireEvent.click(next());
   await screen.findByText('Set up AI & fingerprinting tools');
@@ -75,23 +82,28 @@ describe('WelcomeWizard composition (F9-04 slice 5)', () => {
     render(<WelcomeWizard open onComplete={vi.fn()} />);
     expect(await screen.findByText('Welcome to Audiobook Organizer')).toBeInTheDocument();
     expect(await screen.findByText('v0.0.0-test')).toBeInTheDocument();
-    for (const label of ['Library Path', 'Tools', 'AI Setup (Optional)', 'iTunes Library', 'Import Folders']) {
+    for (const label of [
+      'Library Path',
+      'Tools',
+      'AI Setup (Optional)',
+      'iTunes Library',
+      'Import Folders',
+    ]) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
     expect(screen.getByText('Set Your Library Path')).toBeInTheDocument();
     expect(back()).toBeDisabled();
   });
 
-  it('renders nothing, and asks for no home directory, while closed', () => {
+  it('renders nothing while closed', () => {
     render(<WelcomeWizard open={false} onComplete={vi.fn()} />);
     expect(screen.queryByText('Welcome to Audiobook Organizer')).toBeNull();
-    expect(api.getHomeDirectory).not.toHaveBeenCalled();
   });
 
   it('keeps Next disabled until the library path is non-blank, and Back returns to the previous step', async () => {
     render(<WelcomeWizard open onComplete={vi.fn()} />);
     const field = await screen.findByLabelText('Library Path');
-    await waitFor(() => expect(field).toHaveValue('/home/tester'));
+    fireEvent.change(field, { target: { value: '/home/tester' } });
     fireEvent.change(field, { target: { value: '   ' } });
     expect(next()).toBeDisabled();
     fireEvent.change(field, { target: { value: '/library/gotham' } });
@@ -143,12 +155,21 @@ describe('WelcomeWizard composition (F9-04 slice 5)', () => {
         {
           root_dir: '/library/gotham',
           playlist_dir: '/library/gotham/playlists',
-          secrets: { openai_api_key: 'sk-test-0001' },
           enable_ai_parsing: true,
           setup_complete: true,
         },
       ],
     ]);
+    // The key is the ai/openai instance's (R12), stored before the config write.
+    expect(integrations.setInstanceSecret).toHaveBeenCalledWith(
+      'ai',
+      'openai',
+      'api_key',
+      'sk-test-0001'
+    );
+    expect(vi.mocked(integrations.setInstanceSecret).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(api.updateConfig).mock.invocationCallOrder[0]
+    );
     expect(api.addImportPath).toHaveBeenCalledWith('/audio/in/gotham', 'gotham');
     expect(api.importITunesLibrary).not.toHaveBeenCalled();
     expect(localStorage.getItem(STORAGE_KEYS.WELCOME_WIZARD_COMPLETED)).toBe('true');
@@ -157,7 +178,9 @@ describe('WelcomeWizard composition (F9-04 slice 5)', () => {
   it('skips the key save when no key was typed, and the Complete button shows Saving while it runs', async () => {
     const user = userEvent.setup();
     let release: (v: never) => void = () => {};
-    vi.mocked(api.updateConfig).mockImplementationOnce(() => new Promise((r) => (release = r as never)));
+    vi.mocked(api.updateConfig).mockImplementationOnce(
+      () => new Promise((r) => (release = r as never))
+    );
     const { onComplete } = await walkTo('ai');
     // jump through the remaining steps without typing a key
     fireEvent.click(next());
@@ -179,7 +202,9 @@ describe('WelcomeWizard composition (F9-04 slice 5)', () => {
     vi.mocked(api.updateConfig).mockRejectedValueOnce(new Error('disk full'));
     const { onComplete } = await walkTo('import');
     await user.click(screen.getByRole('button', { name: 'Complete Setup' }));
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Failed to save settings.\n\ndisk full'));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith('Failed to save settings.\n\ndisk full')
+    );
     expect(onComplete).not.toHaveBeenCalled();
     expect(localStorage.getItem(STORAGE_KEYS.WELCOME_WIZARD_COMPLETED)).toBeNull();
     expect(screen.getByRole('button', { name: 'Complete Setup' })).toBeEnabled();
@@ -187,12 +212,17 @@ describe('WelcomeWizard composition (F9-04 slice 5)', () => {
 
   it('starts the iTunes import after the folders when a library was validated', async () => {
     const user = userEvent.setup();
-    vi.mocked(api.validateITunesLibrary).mockResolvedValue({ audiobook_count: 3, files_found: 3 } as never);
+    vi.mocked(api.validateITunesLibrary).mockResolvedValue({
+      audiobook_count: 3,
+      files_found: 3,
+    } as never);
     vi.mocked(api.importITunesLibrary).mockResolvedValue({} as never);
     const { onComplete } = await walkTo('ai');
     fireEvent.click(next());
     await screen.findByText(/iTunes/i, { selector: 'h6' });
-    fireEvent.change(screen.getByLabelText('iTunes Library.xml path'), { target: { value: '/audio/in/gotham' } });
+    fireEvent.change(screen.getByLabelText('iTunes Library.xml path'), {
+      target: { value: '/audio/in/gotham' },
+    });
     await user.click(screen.getByRole('button', { name: 'Use' }));
     await waitFor(() => expect(api.validateITunesLibrary).toHaveBeenCalledTimes(1));
     fireEvent.click(next());
@@ -207,18 +237,37 @@ describe('WelcomeWizard composition (F9-04 slice 5)', () => {
       skip_duplicates: true,
       path_mappings: [],
     });
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.ITUNES_IMPORT_SETTINGS) || '{}').libraryPath).toBe('/audio/in/gotham');
+    expect(
+      JSON.parse(localStorage.getItem(STORAGE_KEYS.ITUNES_IMPORT_SETTINGS) || '{}').libraryPath
+    ).toBe('/audio/in/gotham');
   });
 
   describe('the setup frame alone', () => {
     const steps = [
-      { id: 'one', title: 'First', Component: ({ onNext }: { onNext: () => void }) => <button onClick={onNext}>skip-one</button> },
+      {
+        id: 'one',
+        title: 'First',
+        Component: ({ onNext }: { onNext: () => void }) => (
+          <button onClick={onNext}>skip-one</button>
+        ),
+      },
       { id: 'two', title: 'Second', Component: () => <p>second body</p> },
     ];
     const renderFrame = (over: Partial<React.ComponentProps<typeof SetupWizardFrame>> = {}) => {
       const onFinish = vi.fn();
       const canProceed = vi.fn((id: string) => id !== 'one');
-      render(<SetupWizardFrame open title="Gotham first run" version="9.9" steps={steps} canProceed={canProceed} onFinish={onFinish} saving={false} {...over} />);
+      render(
+        <SetupWizardFrame
+          open
+          title="Gotham first run"
+          version="9.9"
+          steps={steps}
+          canProceed={canProceed}
+          onFinish={onFinish}
+          saving={false}
+          {...over}
+        />
+      );
       return { onFinish, canProceed };
     };
 

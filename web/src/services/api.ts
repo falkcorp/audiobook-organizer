@@ -871,15 +871,6 @@ export interface MetadataSource {
   };
 }
 
-/**
- * A metadata source as a save writes it. A credential is write-only: a
- * non-empty string replaces the saved one, an empty string leaves it, null
- * deletes it.
- */
-export type MetadataSourceWrite = Omit<MetadataSource, 'credentials'> & {
-  credentials?: { [key: string]: string | null };
-};
-
 export interface EmbeddingConfig {
   enabled: boolean;
   model: string;
@@ -1099,8 +1090,9 @@ export interface Config {
   disk_quota_percent: number;
   enable_user_quotas: boolean;
 
-  // Metadata
-  metadata_sources: MetadataSource[];
+  // Metadata sources are the metadata integration instances since the F7-09
+  // flip (services/coreIntegrations, utils/metadataSources); GET /config no
+  // longer serves metadata_sources and PUT refuses it.
 
   // AI parsing
   enable_ai_parsing: boolean;
@@ -3430,9 +3422,10 @@ type ConfigPatch<T> = {
 export type ConfigUpdate = ConfigPatch<
   Omit<
     Config,
-    'env_locked' | 'setting_locks' | 'secret_status' | 'naming_pattern_tokens' | 'metadata_sources'
+    'env_locked' | 'setting_locks' | 'secret_status' | 'naming_pattern_tokens'
   >
-> & { metadata_sources?: MetadataSourceWrite[] } & SecretWrites;
+> &
+  SecretWrites;
 
 /**
  * PUT /config. Only the settings that differ from what the server last said
@@ -4704,16 +4697,6 @@ export async function browseFilesystem(path: string): Promise<FilesystemBrowseRe
   }
   const body = await response.json();
   return body.data;
-}
-
-/** Fetches the server user's home directory path. */
-export async function getHomeDirectory(): Promise<string> {
-  const response = await apiFetch(`${API_BASE}/filesystem/home`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to fetch home directory');
-  }
-  const body = await response.json();
-  return body.data.path as string;
 }
 
 export async function excludeFilesystemPath(
