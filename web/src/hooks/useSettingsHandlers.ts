@@ -60,7 +60,6 @@ export interface UseSettingsHandlersParams {
   setConfigLoaded: Dispatch<SetStateAction<boolean>>;
   setDedupConfig: Dispatch<SetStateAction<api.DedupConfig>>;
   setEmbeddingConfig: Dispatch<SetStateAction<api.EmbeddingConfig>>;
-  setAIBackendConfig: Dispatch<SetStateAction<api.AIBackendConfig>>;
   setMetadataScoringConfig: Dispatch<SetStateAction<api.MetadataScoringConfig>>;
   setMaintenanceConfig: Dispatch<SetStateAction<api.MaintenanceConfig>>;
   setScheduledConfig: Dispatch<SetStateAction<api.ScheduledTasksConfig | null>>;
@@ -120,7 +119,6 @@ export interface UseSettingsHandlersParams {
   blocker: Blocker;
   dedupConfig: api.DedupConfig;
   embeddingConfig: api.EmbeddingConfig;
-  aiBackendConfig: api.AIBackendConfig;
   metadataScoringConfig: api.MetadataScoringConfig;
   maintenanceConfig: api.MaintenanceConfig;
   scheduledConfig: api.ScheduledTasksConfig | null;
@@ -142,7 +140,6 @@ export interface UseSettingsHandlersReturn {
   handleChange: (field: string, value: string | boolean | number | string[]) => void;
   handleDedupChange: (patch: Partial<api.DedupConfig>) => void;
   handleEmbeddingChange: (patch: Partial<api.EmbeddingConfig>) => void;
-  handleAIBackendChange: (patch: Partial<api.AIBackendConfig>) => void;
   handleMetadataScoringChange: (patch: Partial<api.MetadataScoringConfig>) => void;
   handleMaintenanceChange: (patch: Partial<api.MaintenanceConfig>) => void;
   handleScheduledChange: (patch: Partial<api.ScheduledTasksConfig>) => void;
@@ -200,7 +197,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     setConfigLoaded: _setConfigLoaded,
     setDedupConfig,
     setEmbeddingConfig,
-    setAIBackendConfig,
     setMetadataScoringConfig,
     setMaintenanceConfig,
     setScheduledConfig,
@@ -259,7 +255,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     blocker,
     dedupConfig,
     embeddingConfig,
-    aiBackendConfig,
     metadataScoringConfig,
     maintenanceConfig,
     scheduledConfig,
@@ -314,10 +309,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     setSaved(false);
   };
 
-  const handleAIBackendChange = (patch: Partial<api.AIBackendConfig>) => {
-    setAIBackendConfig((prev) => ({ ...prev, ...patch }));
-    setSaved(false);
-  };
 
   const handleMetadataScoringChange = (patch: Partial<api.MetadataScoringConfig>) => {
     setMetadataScoringConfig((prev) => ({ ...prev, ...patch }));
@@ -493,7 +484,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
         },
         maintenance: maintenanceConfig,
         embedding: embeddingConfig,
-        ai_backend: aiBackendConfig,
         dedup: dedupConfig,
         metadata_scoring: metadataScoringConfig,
         ...(scheduledConfig ? { scheduled: scheduledConfig } : {}),
@@ -807,7 +797,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     handleChange,
     handleDedupChange,
     handleEmbeddingChange,
-    handleAIBackendChange,
     handleMetadataScoringChange,
     handleMaintenanceChange,
     handleScheduledChange,

@@ -891,17 +891,13 @@ export interface EmbeddingConfig {
   request_timeout_seconds: number;
 }
 
-// AI backend-mode toggle (TASK-10). embedding_mode/llm_mode select,
-// independently, whether the embedding/LLM pipeline runs against OpenAI, a
-// local OpenAI-compatible endpoint (e.g. Ollama), or is disabled.
-export type AIBackendMode = 'disabled' | 'openai' | 'local' | 'openai-fallback-local';
-
+// The scanner's AI batch knobs (ai_backend.parse_batch_*). HEAD's backend modes
+// (embedding_mode, llm_mode, local_*) were folded into the ai integration
+// instances at the F7-09 flip and are no settings any more.
 export interface AIBackendConfig {
-  embedding_mode: string;
-  llm_mode: string;
-  local_base_url: string;
-  local_embedding_model: string;
-  local_llm_model: string;
+  parse_batch_size?: number;
+  parse_batch_timeout_seconds?: number;
+  parse_batch_workers?: number;
 }
 
 export interface DedupSignalConfig {
@@ -8386,21 +8382,32 @@ export async function installTool(name: string): Promise<{ path: string; version
   return response.json();
 }
 
-// --- AI backend-mode toggle (TASK-11: FE for TASK-10's AIBackendConfig) ---
+// --- Local AI backend status (GET /ai/backends/status) ---
 
 export interface AIBackendModelStatus {
   name: string;
   pulled: boolean;
 }
 
-export interface AIBackendsStatus {
-  embedding_mode: string;
-  llm_mode: string;
-  local_base_url: string;
-  local_reachable: boolean;
+/** One enabled local OpenAI-compatible ai instance, as the server probed it. */
+export interface AIBackendStatus {
+  /** The instance, "ai/<id>". */
+  ref: string;
+  name: string;
+  url: string;
+  reachable: boolean;
+  error?: string;
   embedding_model?: AIBackendModelStatus;
   llm_model?: AIBackendModelStatus;
-  fallback_reason?: string;
+}
+
+/**
+ * Since the F7-09 flip the route reports every enabled local
+ * OpenAI-compatible ai instance; HEAD reported one backend chosen by the
+ * removed ai_backend modes.
+ */
+export interface AIBackendsStatus {
+  backends: AIBackendStatus[];
 }
 
 export async function getAIBackendsStatus(): Promise<AIBackendsStatus> {
@@ -8411,7 +8418,8 @@ export async function getAIBackendsStatus(): Promise<AIBackendsStatus> {
     throw await buildApiError(response, 'Failed to fetch AI backend status');
   }
   const body = await response.json();
-  return body.data;
+  const data = (body?.data ?? body) as Partial<AIBackendsStatus> | undefined;
+  return { backends: Array.isArray(data?.backends) ? data.backends : [] };
 }
 
 export async function pullAIBackendModel(
