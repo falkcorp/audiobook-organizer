@@ -163,9 +163,10 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     outputs:
-      go: ${{ steps.classify.outputs.go }}
-      web: ${{ steps.classify.outputs.web }}
+      go: ${{ steps.stack.outputs.lower == 'true' && 'false' || steps.classify.outputs.go }}
+      web: ${{ steps.stack.outputs.lower == 'true' && 'false' || steps.classify.outputs.web }}
       race: ${{ steps.race.outputs.race }}
       short_shards: ${{ steps.shards.outputs.short }}
       fixture_shards: ${{ steps.shards.outputs.fixture }}
@@ -174,6 +175,27 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      # Only the top of a stack runs (owner 2026-12-14: run only the latest).
+      # A pull request that another open pull request is based on is a lower
+      # layer of a GitHub stack: the top's run tests its commits too, and the
+      # merge queue tests the whole stack again, so a run here would only take
+      # runners from the top. Every Go and web job skips; a skipped required
+      # check reports success.
+      - name: Stack layer
+        id: stack
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          above=$(gh api "repos/${REPO}/pulls?state=open&base=${HEAD_REF}&per_page=1" --jq length 2>/dev/null || echo 0)
+          if [ "${above:-0}" != 0 ]; then
+            echo "::notice::a pull request is stacked on ${HEAD_REF}; only the stack's top runs CI"
+            echo lower=true >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Classify changed paths
         id: classify
@@ -460,6 +482,49 @@ jobs:
 
       - name: Check errcheck findings against baseline
         run: bash scripts/check-errcheck-ratchet.sh
+
+  # staticcheck over every Go module (`make staticcheck`, the one `make ci`
+  # gate no other PR job runs). It ran only on U0 (Woodpecker checks-lint)
+  # until 2026-12-14, when the owner moved CI to GitHub-hosted runners first:
+  # the plan's included minutes cover it, and U0/U1 are spare capacity, not a
+  # gate. Tool version: tools/staticcheck/go.mod. Not a required check.
+  staticcheck:
+    name: Staticcheck
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+
+      # Before the cache restore, in every job that restores it:
+      # scripts/ci/free_runner_disk.sh says why.
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      - name: Restore Go build cache (plain)
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: plain
+          save: never
+
+      - name: Install system packages
+        run: scripts/ci/apt_install.sh libtag1-dev
+
+      - name: staticcheck
+        run: |
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          make --no-print-directory staticcheck
 
   # The property tests of internal/applygate and internal/seqnum at full size,
   # without the race detector. Under -race (the sharded short suite below, on
@@ -1765,12 +1830,13 @@ jobs:
   fixture-tests:
     name: Fixture Tests (no -short, race) ${{ matrix.shard }}
     needs: changes
-    # Since 2026-12-08 pull requests skip this suite here; Woodpecker runs it
-    # (.woodpecker/fixtures-pr.yaml), since 2026-12-12 only when started by
-    # hand, on the Mac agents. It gates no merge either way. Set the repository
-    # variable FIXTURES_ON_GITHUB to 'true' to run it here on every pull
-    # request again. Pushes to main still run it here.
-    if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.race == 'true' && (github.event_name != 'pull_request' || vars.FIXTURES_ON_GITHUB == 'true') }}
+    # GitHub-hosted runners first (owner 2026-12-14): the plan's included
+    # minutes cover this suite, and U1 sleeps at night, so a pull request no
+    # longer waits for morning to get its fixture results. It gates no merge
+    # either way. Woodpecker (.woodpecker/fixtures-pr.yaml, on the Mac agents,
+    # started by hand) is extra capacity. Set the repository variable
+    # FIXTURES_ON_GITHUB to 'false' to skip it here on pull requests.
+    if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.race == 'true' && (github.event_name != 'pull_request' || vars.FIXTURES_ON_GITHUB != 'false') }}
     runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).
     outputs:
