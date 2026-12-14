@@ -168,7 +168,7 @@ class MatrixScriptTest(unittest.TestCase):
         text = (ROOT / ".woodpecker" / "fixtures-pr.yaml").read_text(encoding="utf-8")
         listed = re.findall(r"^\s+- (\d+/\d+)\s*$", text, re.M)
         self.assertEqual(listed, gsm.fixture_shards())
-        self.assertRegex(text, r"(?m)^labels:\n  host: u1$")
+        self.assertRegex(text, r"(?m)^labels:\n  platform: darwin/arm64$")
 
     def test_core_coverage_profiles_are_one_per_core_shard(self) -> None:
         self.assertEqual(

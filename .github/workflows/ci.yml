@@ -326,7 +326,7 @@ jobs:
     # adds the `run-go-tests` input set to false below (07-C3). The same range
     # also moves that workflow's own action pins (checkout v7.0.1, setup-go
     # v7.0.0, cache v6.1.0, super-linter v8.7.0).
-    uses: falkcorp/github-common/.github/workflows/reusable-ci-minimal.yml@bd20b40305cb645129af0f498f46b506264d3aac # main 2026-11-07; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
+    uses: falkcorp/github-common/.github/workflows/reusable-ci-minimal.yml@8a97b3839fb274cacd29d36f31e7962f1d533a52 # main 2026-12-14; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
     with:
       go-version: '1.27.4'
       system-packages: 'libtag1-dev'
@@ -1833,9 +1833,9 @@ jobs:
     # GitHub-hosted runners first (owner 2026-12-14): the plan's included
     # minutes cover this suite, and U1 sleeps at night, so a pull request no
     # longer waits for morning to get its fixture results. It gates no merge
-    # either way. U1 (.woodpecker/fixtures-pr.yaml) is extra capacity, run by
-    # hand. Set the repository variable FIXTURES_ON_GITHUB to 'false' to send
-    # pull requests back to U1 only.
+    # either way. Woodpecker (.woodpecker/fixtures-pr.yaml, on the Mac agents,
+    # started by hand) is extra capacity. Set the repository variable
+    # FIXTURES_ON_GITHUB to 'false' to skip it here on pull requests.
     if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.race == 'true' && (github.event_name != 'pull_request' || vars.FIXTURES_ON_GITHUB != 'false') }}
     runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).

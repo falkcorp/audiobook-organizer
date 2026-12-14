@@ -2,47 +2,55 @@
 # guid: 72758a22-01e3-4fe5-86ae-b5c737e1de93
 #
 # The fixture suite (`make test-fixtures`, every package whose tests skip
-# under -short, run without -short and with -race), on U1, by hand.
+# under -short, run without -short and with -race), started by hand, on
+# whichever Mac agent has a free slot.
 #
-# Since 2026-12-14 (owner) pull requests run this suite on GitHub-hosted
-# runners first (ci.yml `fixture-tests`): the plan's included minutes cover
-# it and U1's nightly pause no longer holds a PR's results until morning.
-# This pipeline is extra capacity: start it manually (or with
-# FIXTURES_ON_GITHUB='false' on GitHub, make it the PR path again by putting
-# pull_request back in `when`). The history below is why it existed.
+# GitHub first again since 2026-12-14 (owner: the included Actions minutes are
+# free and were going unused), so this pipeline is extra capacity only.
+# Why it moved off GitHub on 2026-12-08: ci.yml's six `Fixture Tests`
+# jobs took about 150 runner-minutes per pull request and six of the org's 60
+# concurrent GitHub-hosted jobs. They gate nothing on GitHub (no required
+# check and no gate job needs them; the merge queue skips them). ci.yml still
+# runs them on pushes to main and on pull requests when the repository
+# variable FIXTURES_ON_GITHUB is 'true'. race-nightly.yaml runs them again on
+# main every night.
 #
-# Why here and not on GitHub (2026-12-08): ci.yml's six `Fixture Tests` jobs
-# took about 150 runner-minutes per pull request (20-30 minutes each) and six
-# of the org's 60 concurrent GitHub-hosted jobs, which busy hours already fill
-# (59-63 measured). U1 (251 GB, up to 10 workflows) sat idle most of the day.
-# The fixture jobs gate nothing on GitHub (no required check and no gate job
-# needs them; the merge queue skips them), so moving them changes no merge
-# rule. ci.yml still runs them on pushes to main (they seed the race-fixture
-# Go cache and catch what lands) and on pull requests when the repository
-# variable FIXTURES_ON_GITHUB is 'true', the switch to flip while U1 is down.
-# race-nightly.yaml runs them again on main every night.
+# BY HAND ONLY (owner 2026-12-12). This pipeline first ran on every pull
+# request on U1. U1 sits next to the owner and is often napped or powered off
+# for fan noise, and automatic runs piled up behind it (186 queued shards,
+# mostly superseded runs of one PR). A Claude thread now starts a run on the
+# branch it wants tested and cancels runs a newer push makes stale:
+#   POST /api/repos/1/pipelines
+#        {"branch": "<branch>", "variables": {"RUN_FIXTURES": "1"}}
+#   POST /api/repos/1/pipelines/<n>/cancel
+# The `evaluate` gate means a plain manual pipeline (`make ci-woodpecker`,
+# which starts one per push) does not drag in the whole fixture suite; only
+# a run started with RUN_FIXTURES=1 does. Those runs also run the other
+# workflows that accept `manual` (checks-lint, test-native-taglib).
 #
-# `host: u1` pins the run to U1: `heavy` and `taglib` also match u0-local, the
-# production host, which must never run this. U1's quiet hours (its agent is
-# paused 22:00-08:30 America/New_York) hold a run queued at night until the
-# morning; nothing on GitHub waits on it.
+# WHERE IT RUNS (owner 2026-12-12: "the least used" Mac). `platform:
+# darwin/arm64` matches llm1 (always on, 3 workflows at a time) and mac (the
+# owner's Mac, 1 at a time, when its agent is started). Woodpecker hands each
+# shard to whichever matching agent asks for work with a free slot, so the
+# shards go to the idle Mac. Never U1 (noise) and never U0/u0-local (prod:
+# no audio decodes there); see race-nightly.yaml, which already runs this same
+# suite on these agents every night. Labels match by equality, and only the
+# Macs are darwin/arm64.
+#
+# Duration: twelve shards (2026-12-14, the ~32-runner GitHub fan-out), three
+# at a time on llm1, so expect an hour or more for the whole run here; this is
+# spare capacity, GitHub-hosted runners run the suite first. FIXTURE_TIMEOUT=25m as in race-nightly.
 #
 # The matrix is fixture_test_packages.SHARDS (12) shards;
 # scripts/tests/test_go_shard_matrix.py fails if the two disagree.
 
 labels:
-  host: u1
+  platform: darwin/arm64
 
 when:
-  - event: [manual]
-    path:
-      exclude:
-        - 'docs/**'
-        - '**/*.md'
-        - 'web/**'
-        - 'core/web/**'
-        - 'changelog.d/**'
-        - 'todo.d/**'
+  # No path filter: a run started by hand always runs.
+  - event: manual
+    evaluate: 'RUN_FIXTURES == "1"'
 
 matrix:
   FIXTURE_SHARD:
@@ -73,32 +81,14 @@ steps:
       GOTOOLCHAIN: go1.27.4
       GOFLAGS: -trimpath
     commands:
+      # Scrubs provider keys and points Go at the host-wide cache; on the Macs
+      # it also points TMPDIR/GOTMPDIR at this workflow's scratch dir.
       - . scripts/ci/cache_env.sh || exit 1
+      # The real-audio tests skip when these are missing, which would report
+      # them green while running none of them.
       - command -v ffmpeg && command -v ffprobe && command -v fpcalc && python3 --version
-      # Tests' temp files (t.TempDir, os.CreateTemp) go to U1's /tmp, a 126G
-      # tmpfs, not the ZFS scratch cache_env.sh picks: tank/ci is zstd-
-      # compressed with utf8only=on and normalization=formD, so a zero-filled
-      # test file reads back as a few KiB of blocks and a long Hangul file name
-      # fails with ENOTSUP (pipeline 6081, internal/server and
-      # internal/organizer). GOTMPDIR moves too: pipeline 6088 set only TMPDIR
-      # and the tests' temp dirs still landed on the ZFS scratch. This host
-      # only (host=u1): u0-local's /tmp is a 16G tmpfs, see cache_env.sh.
-      #
-      # FIXTURE_JOBS=3, as on GitHub: the default is the CPU count, and six
-      # shards on one host each running that many -race binaries at once ran
-      # slices 2-2.5x over their estimates in 6088 (books/cutover#2/5 hit the
-      # 25m go test timeout).
-      #
-      # FIXTURE_TIMEOUT=50m, not GitHub's 25m: U1 runs these slices about 2x
-      # slower than a hosted runner (pipeline 6090, FIXTURE_JOBS=3: books#5/6
-      # 1150 s against a 542 s estimate, and books/cutover#2/5 timed out again
-      # inside TestRegisteredReach_Oracle, still making progress, as in 6088).
-      # Nothing gates on this pipeline, so a longer run costs only U1 time.
-      - export TMPDIR="/tmp/ci-fixtures-$${CI_PIPELINE_NUMBER}-$${CI_WORKFLOW_NUMBER}"
-      - export GOTMPDIR="$${TMPDIR}"
-      - mkdir -p "$${TMPDIR}"
-      - echo "fixtures-pr shard ${FIXTURE_SHARD} (TMPDIR $${TMPDIR})"
-      - make --no-print-directory test-fixtures FIXTURE_SHARD=${FIXTURE_SHARD} FIXTURE_TIMEOUT=50m FIXTURE_JOBS=3
+      - echo "fixtures-pr shard ${FIXTURE_SHARD} on $$(hostname)"
+      - make --no-print-directory test-fixtures FIXTURE_SHARD=${FIXTURE_SHARD} FIXTURE_TIMEOUT=25m
 
   - name: cleanup
     image: bash
@@ -111,6 +101,4 @@ steps:
       - '[ -n "$${HOME}" ] && [ -d "$${HOME}/go" ] && chmod -R u+w "$${HOME}/go" && rm -rf "$${HOME}/go" || true'
       - 'find "$${TMPDIR:-/tmp}" -maxdepth 1 -name "go-build*" -type d -mmin +60 -exec rm -rf {} + 2>/dev/null || true'
       - '[ -n "$${CI_RUN_TMPDIR}" ] && chmod -R u+w "$${CI_RUN_TMPDIR}" && rm -rf "$${CI_RUN_TMPDIR}" || true'
-      - 'D="/tmp/ci-fixtures-$${CI_PIPELINE_NUMBER}-$${CI_WORKFLOW_NUMBER}" && [ -d "$$D" ] && chmod -R u+w "$$D" && rm -rf "$$D" || true'
-      - 'find /tmp -maxdepth 1 -name "ci-fixtures-*" -type d -user "$$(id -u)" -mmin +360 -exec sh -c "chmod -R u+w \"\$$@\" && rm -rf \"\$$@\"" _ {} + 2>/dev/null || true'
       - '[ -n "$${HOME}" ] && W=$$(dirname "$${HOME}") && R=$$(dirname "$$W") && case "$$(basename "$$W")" in woodpecker-local-*) find "$$R" -mindepth 1 -maxdepth 1 -name "woodpecker-local-*" -type d ! -path "$$W" -mmin +180 -exec sh -c "chmod -R u+w \"\$$@\" && rm -rf \"\$$@\"" _ {} + ;; esac || true'
