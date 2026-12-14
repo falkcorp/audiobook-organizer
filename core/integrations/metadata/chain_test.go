@@ -426,6 +426,42 @@ func TestChain_CallerCancelIsNotAProviderFailure(t *testing.T) {
 	eq(t, "the provider never reached is canceled too, never asked", outs[1].Status, metadata.Canceled)
 }
 
+// A search whose context is already done asks no provider and records every
+// one as canceled, in priority order: the first-hit loop once stopped at the
+// first, so a cancel that landed before the search began (CI run 49216351955,
+// TestChain_CallerCancelIsNotAProviderFailure under load) left the others
+// with no Outcome at all.
+func TestChain_CanceledBeforeTheSearchRecordsEveryProvider(t *testing.T) {
+	h := plainHarness(t)
+	fakes := []*fake{
+		h.addFake("first", 1, nil).Answer(answers("first", "x")...),
+		h.addFake("second", 2, nil).Answer(answers("second", "y")...),
+		h.addFake("third", 3, nil).Answer(answers("third", "z")...),
+	}
+	chain := newChain(t, h, metadata.ChainOptions[query]{Parallelism: fixed4})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	rs, outs, err := chain.Search(ctx, query{"x"})
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, metadata.ErrNoProviderAnswered) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(rs) != 0 {
+		t.Errorf("results = %v", rs)
+	}
+	if len(outs) != 3 {
+		t.Fatalf("%d outcomes, want one per provider: %v", len(outs), outs)
+	}
+	for i, name := range []string{"first", "second", "third"} {
+		eq(t, "provider", string(outs[i].Provider.Instance), name)
+		eq(t, name, outs[i].Status, metadata.Canceled)
+		eq(t, name+" class", outs[i].Class, integrations.ClassCanceled)
+	}
+	for _, f := range fakes {
+		eq(t, "calls", f.Calls(), 0)
+	}
+}
+
 func TestNewChain_Validates(t *testing.T) {
 	h := plainHarness(t)
 	if _, err := metadata.NewChain[query, book](h.reg, metadata.ChainOptions[query]{}); !errors.Is(err, tasks.ErrNoParallelism) {
