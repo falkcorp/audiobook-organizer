@@ -237,6 +237,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.metadata.candidate-fetch",
 	"books.metafetch.asin-backfill",
 	"books.metafetch.calibrate-scoring",
+	"books.metafetch.description-backfill",
 	"books.metafetch.pcache-sweep",
 	"books.openlibrary.download",
 	"books.openlibrary.import",
