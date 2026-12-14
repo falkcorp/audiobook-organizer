@@ -5,7 +5,9 @@
 # under -short, run without -short and with -race), started by hand, on
 # whichever Mac agent has a free slot.
 #
-# Why not on GitHub for every PR (2026-12-08): ci.yml's six `Fixture Tests`
+# GitHub first again since 2026-12-14 (owner: the included Actions minutes are
+# free and were going unused), so this pipeline is extra capacity only.
+# Why it moved off GitHub on 2026-12-08: ci.yml's six `Fixture Tests`
 # jobs took about 150 runner-minutes per pull request and six of the org's 60
 # concurrent GitHub-hosted jobs. They gate nothing on GitHub (no required
 # check and no gate job needs them; the merge queue skips them). ci.yml still
@@ -35,11 +37,11 @@
 # suite on these agents every night. Labels match by equality, and only the
 # Macs are darwin/arm64.
 #
-# Duration: six shards, three at a time on llm1, about 20 min each alone and
-# 25-45 min under contention (race-nightly's measurements), so about an hour
-# for the whole run. FIXTURE_TIMEOUT=25m as in race-nightly.
+# Duration: twelve shards (2026-12-14, the ~32-runner GitHub fan-out), three
+# at a time on llm1, so expect an hour or more for the whole run here; this is
+# spare capacity, GitHub-hosted runners run the suite first. FIXTURE_TIMEOUT=25m as in race-nightly.
 #
-# The matrix is fixture_test_packages.SHARDS (7) shards;
+# The matrix is fixture_test_packages.SHARDS (12) shards;
 # scripts/tests/test_go_shard_matrix.py fails if the two disagree.
 
 labels:
@@ -52,13 +54,18 @@ when:
 
 matrix:
   FIXTURE_SHARD:
-    - 1/7
-    - 2/7
-    - 3/7
-    - 4/7
-    - 5/7
-    - 6/7
-    - 7/7
+    - 1/12
+    - 2/12
+    - 3/12
+    - 4/12
+    - 5/12
+    - 6/12
+    - 7/12
+    - 8/12
+    - 9/12
+    - 10/12
+    - 11/12
+    - 12/12
 
 clone:
   - name: clone
