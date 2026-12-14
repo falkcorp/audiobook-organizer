@@ -30,8 +30,10 @@ package metafetch
 // rate. The instance is leased per request, so an edited instance's limits take
 // effect at once for both.
 //
-// Writes: Book.ASIN and Book.ISBN13 only, each only when empty and not
-// user-locked (ISBN-13 only when the book has no ISBN-10 either), through
+// Writes: Book.ASIN and Book.ISBN13, each only when empty and not
+// user-locked (ISBN-13 only when the book has no ISBN-10 either), and, on a
+// book it writes either to, the same product's full description unless that
+// is locked (setAudibleDescription), through
 // repairs.Writer (ModifyBook + one metadata-history row under its own batch id,
 // so each write is visible and revertable per book). Nothing here enqueues tag
 // write-back, and iTunes (ITL) write-back no longer exists (iTunes is
@@ -82,7 +84,8 @@ const (
 		"10%, or series name+position). Fills only empty, unlocked ASINs and records history per book. A no-match is " +
 		"remembered for retry_after_days (default 30). Also fills the audiobook ISBN-13 from Audible: alongside a matched " +
 		"ASIN, and for books that already have an ASIN but no ISBN by looking that ASIN up directly. An ISBN is written " +
-		"only when the book has none and ISBN-13 is unlocked. Defaults to a dry run; dry_run=false applies. Params: dry_run, " +
+		"only when the book has none and ISBN-13 is unlocked. A book written to also gets the product's full description " +
+		"unless the description is locked. Defaults to a dry run; dry_run=false applies. Params: dry_run, " +
 		"book_ids, retry_after_days, limit, workers (default 4)."
 
 	// asinBackfillDefaultWorkers is the book pool. Audible's bucket is the real
@@ -1066,6 +1069,7 @@ func (r *asinBackfillRun) apply(b *database.Book, locks database.FieldLocks, tit
 			fresh.ISBN13 = &v
 			isbnWritten = true
 		}
+		setAudibleDescription(fresh, locks, d.Description)
 		return nil
 	})
 	switch {
@@ -1304,6 +1308,7 @@ func (r *asinBackfillRun) fillISBNByASIN(ctx context.Context, b *database.Book, 
 		}
 		v := isbn
 		fresh.ISBN13 = &v
+		setAudibleDescription(fresh, locks, id.Description)
 		return nil
 	})
 	switch {
@@ -1329,6 +1334,22 @@ func (r *asinBackfillRun) fillISBNByASIN(ctx context.Context, b *database.Book, 
 // read failure is an error, never "not manual-only".
 func (r *asinBackfillRun) manualOnly(b *database.Book, searchTitle string) (bool, error) {
 	return bookManualOnly(r.store, b, searchTitle)
+}
+
+// setAudibleDescription writes Audible's full description onto a row the op
+// is already writing an identifier to from the same product (owner, 2026-12-13:
+// the ASIN backfill pulls the product, so it keeps its description too),
+// unless the description is locked or Audible sent none. Books the op does
+// not write are description-backfill's.
+func setAudibleDescription(fresh *database.Book, locks database.FieldLocks, desc string) {
+	desc = strings.TrimSpace(desc)
+	if desc == "" || locks.Locked(database.FieldKeyDescription) {
+		return
+	}
+	if fresh.Description != nil && sameText(*fresh.Description, desc) {
+		return
+	}
+	fresh.Description = &desc
 }
 
 // manualOnlyReads is what the owner-manual guard reads.
