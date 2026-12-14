@@ -287,6 +287,10 @@ type asinDecision struct {
 	// ISBN is the matched product's audiobook ISBN as ISBN-13, "" when Audible
 	// gave none or it is malformed.
 	ISBN string
+	// Description is the matched product's full description as plain text,
+	// "" when the answer carried none (an answer replayed from the shared
+	// cache from before descriptions were kept there).
+	Description string
 	// Passing lists every distinct passing ASIN (len > 1 when ambiguous).
 	Passing []string
 	// Rejects counts reject reasons over the distinct candidates.
@@ -300,7 +304,7 @@ func decideASIN(b asinBookFacts, cands []metadata.AudibleIdentity) asinDecision 
 	d := asinDecision{Rejects: map[string]int{}}
 	seen := map[string]bool{}
 	var match asinVerdict
-	var matchTitle, matchISBN string
+	var matchTitle, matchISBN, matchDesc string
 	for _, c := range cands {
 		key := strings.ToUpper(strings.TrimSpace(c.ASIN))
 		if key != "" && seen[key] {
@@ -316,7 +320,7 @@ func decideASIN(b asinBookFacts, cands []metadata.AudibleIdentity) asinDecision 
 		}
 		d.Passing = append(d.Passing, strings.TrimSpace(c.ASIN))
 		if len(d.Passing) == 1 {
-			match, matchTitle, matchISBN = v, c.Title, normISBN13(c.ISBN)
+			match, matchTitle, matchISBN, matchDesc = v, c.Title, normISBN13(c.ISBN), strings.TrimSpace(c.Description)
 		}
 	}
 	switch len(d.Passing) {
@@ -328,6 +332,7 @@ func decideASIN(b asinBookFacts, cands []metadata.AudibleIdentity) asinDecision 
 		d.Evidence = match.Evidence
 		d.Title = matchTitle
 		d.ISBN = matchISBN
+		d.Description = matchDesc
 	default:
 		d.Outcome = asinOutcomeAmbiguous
 	}

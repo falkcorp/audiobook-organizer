@@ -323,7 +323,7 @@ func (p *Plugin) pcacheSweepNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 // the full description through the run's writer.
 func (p *Plugin) descriptionBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(descBackfillKind, sched)
-	c.Title = "Replace Audible teaser descriptions with the full description"
+	c.Title = "Update book descriptions from Audible"
 	c.Help = descBackfillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
@@ -356,9 +356,6 @@ func (p *Plugin) descriptionBackfillNative(d KindDeps, sched func(tasks.Kind) *t
 					return descBackfillResult{}, err
 				}
 				env.Writer = w
-			}
-			if d.BuildSourceChain != nil {
-				d.BuildSourceChain()
 			}
 			return descBackfillCore(rc.Context(), params, env)
 		},

@@ -3,39 +3,30 @@
 
 package metafetch
 
-// metafetch.description-backfill: replace the short Audible teaser that book
-// descriptions were filled from (merchandising_summary) with Audible's full
-// description (publisher_summary). Until PR #5323 the Audible provider stored
-// the teaser, so every description filled from Audible looked cut off in
-// Audiobookshelf; a fill-only fetch never replaces a non-empty description, so
-// those books keep the teaser until something rewrites it. This op is that
-// rewrite.
+// metafetch.description-backfill: give every book with an ASIN Audible's
+// full description (publisher_summary). Until PR #5323 the Audible provider
+// stored merchandising_summary, a one- or two-sentence teaser, so descriptions
+// filled from Audible looked cut off in Audiobookshelf, and a fill-only fetch
+// never replaces a non-empty description. The owner's call (2026-12-13): Audible
+// is the description source for every book it carries, so this op rewrites
+// the description of every book whose ASIN Audible answers for, whatever the
+// stored text was or where it came from, and fills empty ones.
 //
-// A book is rewritten only when ALL of these hold:
-//   - it has an ASIN, is not trashed or merged away, is not a manual-only
-//     library (Doctor Who / Big Finish / Torchwood) and its description is
-//     not user-locked;
-//   - Audible, asked BY THAT ASIN, answers with that same product;
-//   - the stored description is exactly that product's teaser (compared with
-//     entities decoded and whitespace removed, which is the only difference
-//     between the old tag-stripped text and the teaser as plain text now);
-//   - the full description differs from the teaser.
-//
-// So a description anyone edited by hand, or one that came from another
-// source, never matches and is left alone. The check is repeated under the
-// book's write lock, and each write records a metadata-history row (revertable
-// per book).
+// A book is left alone when it has no ASIN, is trashed or merged away, is a
+// manual-only library (Doctor Who / Big Finish / Torchwood, owner rule), has
+// its description user-locked, when Audible answers with a different product
+// (a replaced ASIN), when Audible has no description, or when the stored text
+// already is Audible's (compared with entities decoded and whitespace removed).
+// Each write records a metadata-history row, so a book is revertable on its
+// own.
 //
 // Rate: every lookup goes through providerhttp.Client("audible"), the token
 // bucket every Audible caller shares, so the workers queue on it and cannot
-// push Audible past its configured rate. Books whose description is empty or
-// longer than descBackfillMaxTeaserRunes are skipped before any request: an
-// empty one is the metadata fill's job, and Audible's teaser is never that
-// long, so asking about either would only spend the bucket.
+// push Audible past its configured rate.
 //
 // Resume: ResumeContinue with an after_book_id page cursor, like
-// asin-backfill. A re-run from zero is also safe: a rewritten book no longer
-// holds a teaser, so it is skipped without a request.
+// asin-backfill. A re-run from zero is also safe: an updated book compares
+// equal and is not written again.
 
 import (
 	"context"
@@ -61,20 +52,15 @@ const (
 	// descBackfillKind is rule R3's native kind for the op.
 	descBackfillKind = tasks.Kind("books." + descBackfillOpID)
 
-	descBackfillHelp = "Replaces book descriptions that are still Audible's short store teaser with Audible's full " +
-		"description, looked up by the book's own ASIN. A description is rewritten only when it is exactly that " +
-		"product's teaser, so hand-edited descriptions and ones from other sources are never touched; locked, " +
-		"trashed, merged and manual-only books are skipped. Records history per book. Preview mode lists what " +
-		"would change. Params: book_ids, limit, workers (default 4)."
+	descBackfillHelp = "Sets every book's description to Audible's full description, looked up by the book's own " +
+		"ASIN: replaces the short teaser older fills stored, any other text, and fills empty descriptions. Skips " +
+		"books with no ASIN, a locked description, trashed, merged and manual-only books, and books Audible answers " +
+		"with a different product. Records history per book. Preview mode lists what would change. Params: " +
+		"book_ids, limit, workers (default 4)."
 
 	descBackfillDefaultWorkers = 4
 	descBackfillMaxWorkers     = 8
 	descBackfillPageSize       = 100
-
-	// descBackfillMaxTeaserRunes skips books whose description is longer than
-	// any Audible teaser (one or two sentences, a few hundred characters)
-	// before asking Audible about them.
-	descBackfillMaxTeaserRunes = 1500
 
 	// descBackfillMaxConsecutiveErrors stops the run when Audible is down.
 	descBackfillMaxConsecutiveErrors = 25
@@ -86,9 +72,12 @@ const (
 	descHistoryBatch      = "description-backfill-"
 )
 
-// errDescChangedMeanwhile aborts a write when the description changed, was
-// locked, or the book retired between the lookup and the write.
-var errDescChangedMeanwhile = errors.New("description changed, locked or book retired during the lookup")
+// errDescChangedMeanwhile aborts a write when the description was locked, the
+// ASIN changed, or the book retired between the lookup and the write.
+var errDescChangedMeanwhile = errors.New("description locked, asin changed or book retired during the lookup")
+
+// errDescAlreadyCurrent aborts a write whose row already holds Audible's text.
+var errDescAlreadyCurrent = errors.New("description already audible's")
 
 // descBackfillReads is every read the core takes (rule R10).
 type descBackfillReads interface {
@@ -130,7 +119,9 @@ type descBackfillChange struct {
 	Title    string `json:"title"`
 	ASIN     string `json:"asin"`
 	OldChars int    `json:"old_chars"`
-	NewChars int    `json:"new_chars"`
+	// WasTeaser marks a description that was Audible's old teaser.
+	WasTeaser bool `json:"was_teaser,omitempty"`
+	NewChars  int  `json:"new_chars"`
 }
 
 // descBackfillResult is the op's persisted result.
@@ -140,23 +131,23 @@ type descBackfillResult struct {
 	Scanned int64 `json:"scanned"`
 	// Skipped before any request.
 	SkippedNoASIN     int64 `json:"skipped_no_asin"`
-	SkippedEmpty      int64 `json:"skipped_empty"`
-	SkippedLong       int64 `json:"skipped_long"`
 	SkippedRetired    int64 `json:"skipped_retired"`
 	SkippedLocked     int64 `json:"skipped_locked"`
 	SkippedManualOnly int64 `json:"skipped_manual_only"`
 	SkippedLimit      int64 `json:"skipped_limit"`
 	// Looked up on Audible.
-	Lookups           int64                `json:"lookups"`
-	NotOnAudible      int64                `json:"not_on_audible"`
-	NotTeaser         int64                `json:"not_teaser"`
-	NoFullDescription int64                `json:"no_full_description"`
-	Rewritten         int64                `json:"rewritten"`
-	ChangedMeanwhile  int64                `json:"changed_meanwhile"`
-	Errored           int64                `json:"errored"`
-	HistoryFailed     int                  `json:"history_failed"`
-	Changes           []descBackfillChange `json:"changes,omitempty"`
-	ChangesDropped    int                  `json:"changes_dropped,omitempty"`
+	Lookups           int64 `json:"lookups"`
+	NotOnAudible      int64 `json:"not_on_audible"`
+	AlreadyCurrent    int64 `json:"already_current"`
+	NoFullDescription int64 `json:"no_full_description"`
+	Rewritten         int64 `json:"rewritten"`
+	// Filled counts rewrites of an empty description (included in Rewritten).
+	Filled           int64                `json:"filled"`
+	ChangedMeanwhile int64                `json:"changed_meanwhile"`
+	Errored          int64                `json:"errored"`
+	HistoryFailed    int                  `json:"history_failed"`
+	Changes          []descBackfillChange `json:"changes,omitempty"`
+	ChangesDropped   int                  `json:"changes_dropped,omitempty"`
 }
 
 type descBackfillRun struct {
@@ -171,8 +162,8 @@ type descBackfillRun struct {
 	workers     int
 	consecutive atomic.Int64
 
-	scanned, noASIN, empty, long, retired, locked, manualOnly, overLimit,
-	lookups, notOnAudible, notTeaser, noFull, rewritten, meanwhile, errored atomic.Int64
+	scanned, noASIN, retired, locked, manualOnly, overLimit,
+	lookups, notOnAudible, alreadyCurrent, noFull, rewritten, filled, meanwhile, errored atomic.Int64
 
 	changes chan descBackfillChange
 	dropped atomic.Int64
@@ -234,8 +225,8 @@ func (r *descBackfillRun) summary() string {
 	if r.dry {
 		verb = "would rewrite"
 	}
-	return fmt.Sprintf("scanned %d, lookups %d, %s %d, not teaser %d, no full description %d, not on audible %d, errored %d",
-		r.scanned.Load(), r.lookups.Load(), verb, r.rewritten.Load(), r.notTeaser.Load(), r.noFull.Load(),
+	return fmt.Sprintf("scanned %d, lookups %d, %s %d (filled %d), already current %d, no audible description %d, not on audible %d, errored %d",
+		r.scanned.Load(), r.lookups.Load(), verb, r.rewritten.Load(), r.filled.Load(), r.alreadyCurrent.Load(), r.noFull.Load(),
 		r.notOnAudible.Load(), r.errored.Load())
 }
 
@@ -251,10 +242,11 @@ func (r *descBackfillRun) result() descBackfillResult {
 	}
 	return descBackfillResult{
 		DryRun: r.dry, Scanned: r.scanned.Load(),
-		SkippedNoASIN: r.noASIN.Load(), SkippedEmpty: r.empty.Load(), SkippedLong: r.long.Load(),
+		SkippedNoASIN:  r.noASIN.Load(),
 		SkippedRetired: r.retired.Load(), SkippedLocked: r.locked.Load(), SkippedManualOnly: r.manualOnly.Load(),
 		SkippedLimit: r.overLimit.Load(), Lookups: r.lookups.Load(), NotOnAudible: r.notOnAudible.Load(),
-		NotTeaser: r.notTeaser.Load(), NoFullDescription: r.noFull.Load(), Rewritten: r.rewritten.Load(),
+		AlreadyCurrent: r.alreadyCurrent.Load(), NoFullDescription: r.noFull.Load(), Rewritten: r.rewritten.Load(),
+		Filled:           r.filled.Load(),
 		ChangedMeanwhile: r.meanwhile.Load(), Errored: r.errored.Load(), HistoryFailed: historyFailed,
 		Changes: changes, ChangesDropped: int(r.dropped.Load()),
 	}
@@ -343,12 +335,6 @@ func (r *descBackfillRun) processBook(ctx context.Context, b database.Book) erro
 	case asin == "":
 		r.noASIN.Add(1)
 		return nil
-	case stored == "":
-		r.empty.Add(1)
-		return nil
-	case utf8.RuneCountInString(stored) > descBackfillMaxTeaserRunes:
-		r.long.Add(1)
-		return nil
 	}
 	locks, err := database.LoadFieldLocks(r.store, b.ID)
 	if err != nil {
@@ -395,26 +381,28 @@ func (r *descBackfillRun) processBook(ctx context.Context, b database.Book) erro
 		r.manualOnly.Add(1)
 		return nil
 	}
-	if !isAudibleTeaser(stored, id.Teaser) {
-		r.notTeaser.Add(1)
-		return nil
-	}
 	full := strings.TrimSpace(id.Description)
-	if full == "" || isAudibleTeaser(full, id.Teaser) {
+	if full == "" {
 		r.noFull.Add(1)
 		return nil
 	}
+	if sameText(stored, full) {
+		r.alreadyCurrent.Add(1)
+		return nil
+	}
 	change := descBackfillChange{BookID: b.ID, Title: b.Title, ASIN: asin,
-		OldChars: utf8.RuneCountInString(stored), NewChars: utf8.RuneCountInString(full)}
+		OldChars: utf8.RuneCountInString(stored), NewChars: utf8.RuneCountInString(full),
+		WasTeaser: isAudibleTeaser(stored, id.Teaser)}
 	if r.dry {
-		r.rewritten.Add(1)
-		r.note(change)
+		r.counted(change)
 		return nil
 	}
 	_, err = r.writer.Modify(b.ID, func(fresh *database.Book) error {
-		if fresh.IsRetired() || fresh.Description == nil || fresh.ASIN == nil ||
-			!strings.EqualFold(strings.TrimSpace(*fresh.ASIN), asin) || !isAudibleTeaser(*fresh.Description, id.Teaser) {
+		if fresh.IsRetired() || fresh.ASIN == nil || !strings.EqualFold(strings.TrimSpace(*fresh.ASIN), asin) {
 			return errDescChangedMeanwhile
+		}
+		if fresh.Description != nil && sameText(*fresh.Description, full) {
+			return errDescAlreadyCurrent
 		}
 		l, lerr := database.LoadFieldLocks(r.store, b.ID)
 		if lerr != nil {
@@ -428,15 +416,31 @@ func (r *descBackfillRun) processBook(ctx context.Context, b database.Book) erro
 		return nil
 	})
 	switch {
+	case errors.Is(err, errDescAlreadyCurrent):
+		r.alreadyCurrent.Add(1)
 	case errors.Is(err, errDescChangedMeanwhile):
 		r.meanwhile.Add(1)
 	case err != nil:
 		r.bookError(b.ID, "write description", err)
 	default:
-		r.rewritten.Add(1)
-		r.note(change)
+		r.counted(change)
 	}
 	return nil
+}
+
+// counted tallies one rewrite (or, in preview, would-be rewrite).
+func (r *descBackfillRun) counted(c descBackfillChange) {
+	r.rewritten.Add(1)
+	if c.OldChars == 0 {
+		r.filled.Add(1)
+	}
+	r.note(c)
+}
+
+// sameText reports whether two descriptions are the same text up to entity
+// encoding, tags and whitespace.
+func sameText(a, b string) bool {
+	return squashText(a) == squashText(b)
 }
 
 func (r *descBackfillRun) bookError(bookID, what string, err error) {
@@ -445,7 +449,8 @@ func (r *descBackfillRun) bookError(bookID, what string, err error) {
 		what, logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(err.Error()))
 }
 
-// isAudibleTeaser reports whether stored is Audible's teaser text. The old
+// isAudibleTeaser reports whether stored is Audible's teaser text (the
+// result's was_teaser). The old
 // provider deleted HTML tags inline and kept entities; the teaser is now
 // plain text with paragraph breaks and decoded entities. Comparing with
 // entities decoded and every space removed makes those two forms equal while

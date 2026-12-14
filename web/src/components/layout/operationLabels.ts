@@ -257,7 +257,7 @@ export const OPERATION_DEF_LABELS: Readonly<Record<string, string>> = {
   'metadata.candidate-fetch': 'Metadata Fetch (Batch)',
   'metafetch.asin-backfill': 'Backfill missing ASINs and ISBNs from Audible',
   'metafetch.calibrate-scoring': 'Calibrate metadata scoring (report only)',
-  'metafetch.description-backfill': 'Replace Audible teaser descriptions with the full description',
+  'metafetch.description-backfill': 'Update book descriptions from Audible',
   'metafetch.pcache-sweep': 'Sweep the shared metadata answer cache',
   'openlibrary.download': 'OpenLibrary Dump Download',
   'openlibrary.import': 'OpenLibrary Dump Import',
