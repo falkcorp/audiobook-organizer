@@ -109,7 +109,7 @@ func (c *keyCache) VerifySignature(ctx context.Context, raw string) ([]byte, err
 }
 
 func (c *keyCache) verify(ctx context.Context, raw string) ([]byte, error) {
-	jws, err := jose.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256})
+	jws, err := jose.ParseSignedCompact(raw, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil || len(jws.Signatures) != 1 {
 		return nil, errors.New("cfaccess: malformed token")
 	}
