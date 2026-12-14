@@ -134,7 +134,7 @@ func (d *DocEngine) sync(t testing.TB, ids []string) {
 	if err != nil {
 		t.Fatalf("mark %d documents dirty: %v", len(ids), err)
 	}
-	if err := d.Engine.Reconcile(ctx); err != nil {
+	if err := d.Engine.Settle(ctx); err != nil {
 		t.Fatalf("reconcile the books index: %v", err)
 	}
 }
