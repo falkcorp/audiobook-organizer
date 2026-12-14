@@ -227,7 +227,9 @@ class CompletenessTest(unittest.TestCase):
             with open(w, "w", encoding="utf-8") as fh:
                 json.dump(WEIGHTS, fh)
             buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
+            # Three packages split into a handful of units: fewer root shards
+            # than the production count, or some shard would hold nothing.
+            with contextlib.redirect_stdout(buf), mock.patch.object(sts, "SHORT_SHARDS", 4):
                 rc = sts.main(
                     ["--check", "--weights", w, "--memory", _memory_file(d), "--", "-short"],
                     lister=stub_lister,
@@ -237,7 +239,7 @@ class CompletenessTest(unittest.TestCase):
             total = sum(len(v) for v in NAMES.values())
             self.assertEqual(
                 buf.getvalue().strip(),
-                f"OK: {total} tests across {sts.SHORT_SHARDS} shards, 0 duplicates, 0 missing",
+                f"OK: {total} tests across 4 shards, 0 duplicates, 0 missing",
             )
 
 
@@ -486,7 +488,9 @@ class StaleWeightsTest(unittest.TestCase):
             buf = io.StringIO()
             # BOTH has two core packages with tests: one per core shard, so
             # no core shard is empty whatever CORE_SHARDS is.
-            with contextlib.redirect_stdout(buf), mock.patch.object(sts, "CORE_SHARDS", 2):
+            with contextlib.redirect_stdout(buf), mock.patch.object(
+                sts, "CORE_SHARDS", 2
+            ), mock.patch.object(sts, "SHORT_SHARDS", 4):
                 rc = sts.main(
                     ["--check", "--weights", w, "--memory", _memory_file(d), "--", "-short"],
                     lister=stub_lister,
@@ -494,7 +498,7 @@ class StaleWeightsTest(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertIn(
-                f"across {sts.SHORT_SHARDS} shards and 2 core shards",
+                "across 4 shards and 2 core shards",
                 buf.getvalue(),
             )
 

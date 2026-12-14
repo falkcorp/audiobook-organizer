@@ -163,9 +163,10 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     outputs:
-      go: ${{ steps.classify.outputs.go }}
-      web: ${{ steps.classify.outputs.web }}
+      go: ${{ steps.stack.outputs.lower == 'true' && 'false' || steps.classify.outputs.go }}
+      web: ${{ steps.stack.outputs.lower == 'true' && 'false' || steps.classify.outputs.web }}
       race: ${{ steps.race.outputs.race }}
       short_shards: ${{ steps.shards.outputs.short }}
       fixture_shards: ${{ steps.shards.outputs.fixture }}
@@ -174,6 +175,27 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      # Only the top of a stack runs (owner 2026-12-14: run only the latest).
+      # A pull request that another open pull request is based on is a lower
+      # layer of a GitHub stack: the top's run tests its commits too, and the
+      # merge queue tests the whole stack again, so a run here would only take
+      # runners from the top. Every Go and web job skips; a skipped required
+      # check reports success.
+      - name: Stack layer
+        id: stack
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          above=$(gh api "repos/${REPO}/pulls?state=open&base=${HEAD_REF}&per_page=1" --jq length 2>/dev/null || echo 0)
+          if [ "${above:-0}" != 0 ]; then
+            echo "::notice::a pull request is stacked on ${HEAD_REF}; only the stack's top runs CI"
+            echo lower=true >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Classify changed paths
         id: classify

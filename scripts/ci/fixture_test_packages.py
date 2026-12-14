@@ -160,8 +160,9 @@ _NUMBERED_PIECE_RE = re.compile(r"_Part([1-9][0-9]*)$")
 # ran 32-34 min of its 35-min job cap. 6 to 7 (2026-12-13): GitHub run
 # 49129463651 measured internal/books at 4,149 s once the ABOFlip matrix was
 # cut into six pieces (seven parts), and books/cutover at 1,690 s (it was a
-# 3,000 s estimate).
-SHARDS = 7
+# 3,000 s estimate). 7 to 12 (2026-12-14): the ~32-runner fan-out on free
+# GitHub-hosted runners (see short_test_shards.py).
+SHARDS = 12
 
 # Helpers that must be detected. vptest.New is the fixture the merge, undo and
 # redirect state-machine tests are built on; if the detector stops seeing it
