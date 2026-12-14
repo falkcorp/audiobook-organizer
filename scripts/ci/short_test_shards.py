@@ -184,7 +184,9 @@ _SPLIT_CAP = 450.0
 # fits under 17k: every split group of internal/books (6000) and
 # internal/plugins/maintenance (6910) counts in full. Eight root shards fit
 # under 15k (largest 15.0k, estimated 2137 s against 2876 s with six), so
-# SHORT_SHARDS is 8 and the budget 15k.
+# SHORT_SHARDS is 8 and the budget 15k. 8 to 14 (2026-12-14): Actions minutes
+# on standard runners are free under the plan, so CI fans out to ~32 hosted
+# jobs (14 root + 6 core + 12 fixture); root shards estimate ~1,212 s each.
 _MEMORY_BUDGET_MIB = 15000.0
 # A package not in the table: about the measured 75th percentile (176 MiB) of
 # the 126 packages measured, rounded up; the median was 105.
@@ -196,7 +198,7 @@ _NO_TESTS_WEIGHT = 1.0
 # The number of root shards (K/N, N = this) every workflow runs, plus the one
 # core shard `core/N`. scripts/ci/go_shard_matrix.py builds ci.yml's and
 # nightly.yml's matrices from this constant: change it here and both follow.
-SHORT_SHARDS = 8
+SHORT_SHARDS = 14
 # The number of core shards `core/K/C` (C = this). One core shard ran every
 # core package in one `go test` call and was the longest job of a pull
 # request: 34 minutes of tests after an 8-minute prelude on 2026-12-08 (run
@@ -205,8 +207,9 @@ SHORT_SHARDS = 8
 # core weights were re-measured from run 49129463651, where stale ones
 # (kernel 559 s and executor 548 s, measured 1,170 s and 1,110 s) put kernel,
 # executor, archtest/guards and examples/hello in one shard: 28.6 minutes.
-# Four bins of about 1,400 s give kernel and executor a shard each.
-CORE_SHARDS = 4
+# Four bins of about 1,400 s give kernel and executor a shard each. 4 to 6
+# (2026-12-14): the ~32-runner fan-out above.
+CORE_SHARDS = 6
 # Linux caps a single argv string at 131072 bytes (MAX_ARG_STRLEN); macOS has
 # no such cap, so a local run cannot catch an oversized -run pattern. The
 # largest today is ~76 KB (all of internal/plugins/maintenance in one group).
