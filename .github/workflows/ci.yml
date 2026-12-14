@@ -522,8 +522,9 @@ jobs:
 
       - name: staticcheck
         run: |
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-          export PATH="$(go env GOPATH)/bin:$PATH"
+          gobin="$(go env GOPATH)/bin"
+          echo "$gobin" >> "$GITHUB_PATH"
+          export PATH="$gobin:$PATH"
           make --no-print-directory staticcheck
 
   # The property tests of internal/applygate and internal/seqnum at full size,
