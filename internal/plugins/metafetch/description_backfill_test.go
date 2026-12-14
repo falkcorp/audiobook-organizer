@@ -89,24 +89,31 @@ func TestDescriptionBackfill_PreviewWritesNothing(t *testing.T) {
 	s, fa, ids := descFixture(t)
 	res := runDescBackfill(t, s, fa, false, descBackfillParams{})
 	require.True(t, res.DryRun)
-	require.EqualValues(t, 2, res.Rewritten, "teaser and legacy would be rewritten")
-	require.Len(t, res.Changes, 2)
+	require.EqualValues(t, 4, res.Rewritten, "teaser, legacy, edited and empty would be rewritten")
+	require.EqualValues(t, 1, res.Filled)
+	require.Len(t, res.Changes, 4)
 	require.Equal(t, descTeaser, descOf(t, s, ids["teaser"]))
 }
 
-func TestDescriptionBackfill_LiveReplacesOnlyTheTeaser(t *testing.T) {
+func TestDescriptionBackfill_LiveRewritesEveryBookWithAnASIN(t *testing.T) {
 	s, fa, ids := descFixture(t)
 	res := runDescBackfill(t, s, fa, true, descBackfillParams{})
-	require.EqualValues(t, 2, res.Rewritten)
-	require.EqualValues(t, 1, res.NotTeaser, "the hand-edited description")
-	require.EqualValues(t, 1, res.SkippedEmpty)
+	require.EqualValues(t, 4, res.Rewritten)
+	require.EqualValues(t, 1, res.Filled, "the empty description")
 	require.EqualValues(t, 1, res.SkippedNoASIN)
 	require.EqualValues(t, 1, res.NotOnAudible, "Audible answered a different ASIN")
-	require.EqualValues(t, 4, res.Lookups, "no request for the empty or ASIN-less book")
+	require.EqualValues(t, 5, res.Lookups, "no request for the ASIN-less book")
+	teasers := 0
+	for _, c := range res.Changes {
+		if c.WasTeaser {
+			teasers++
+		}
+	}
+	require.Equal(t, 2, teasers, "teaser and legacy were the old teaser")
 
-	require.Equal(t, descFull, descOf(t, s, ids["teaser"]))
-	require.Equal(t, descFull, descOf(t, s, ids["legacy"]))
-	require.Equal(t, "My own notes about this book.", descOf(t, s, ids["edited"]))
+	for _, k := range []string{"teaser", "legacy", "edited", "empty"} {
+		require.Equal(t, descFull, descOf(t, s, ids[k]), k)
+	}
 	require.Equal(t, descTeaser, descOf(t, s, ids["moved"]))
 	require.Equal(t, descTeaser, descOf(t, s, ids["noasin"]))
 
@@ -114,10 +121,10 @@ func TestDescriptionBackfill_LiveReplacesOnlyTheTeaser(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, hist, "the rewrite records a history row")
 
-	// A second run finds nothing left to do and asks Audible about nothing
-	// it already rewrote.
+	// A second run finds every book already current and writes nothing.
 	again := runDescBackfill(t, s, fa, true, descBackfillParams{})
 	require.EqualValues(t, 0, again.Rewritten)
+	require.EqualValues(t, 4, again.AlreadyCurrent)
 }
 
 func TestDescriptionBackfill_BookIDsAndLimit(t *testing.T) {
@@ -148,4 +155,20 @@ func TestDescriptionBackfill_SkipsLockedAndRetired(t *testing.T) {
 	require.EqualValues(t, 1, res.SkippedLocked)
 	require.EqualValues(t, 0, res.Rewritten)
 	require.Equal(t, descTeaser, descOf(t, s, ids["teaser"]))
+}
+
+// The ASIN backfill writes the matched product's full description with the
+// ASIN, replacing the old teaser (owner, 2026-12-13).
+func TestASINBackfill_WritesAudibleDescription(t *testing.T) {
+	fa := rrFake()
+	prod := rrProduct()
+	prod.Description = descFull
+	fa.byTitle["red rising"] = []metadata.AudibleIdentity{prod}
+	fa.byKW[isbnRR] = []metadata.AudibleIdentity{prod}
+	p, s := newASINTestPlugin(t, fa)
+	aid := mkAuthor(t, s, "Pierce Brown")
+	b := mkBook(t, s, &database.Book{Title: "Red Rising", AuthorID: &aid, ISBN13: new(isbnRR), FilePath: "/x/rr.m4b",
+		Description: descStrPtr(descTeaser)})
+	runASIN(t, p, `{"dry_run":false}`)
+	require.Equal(t, descFull, descOf(t, s, b.ID))
 }
