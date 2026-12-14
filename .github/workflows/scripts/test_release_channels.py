@@ -25,18 +25,36 @@ DIGEST = "a" * 64
 
 
 def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(
+        ["git", *args], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
 
 
 class FakeGitHub:
     def __init__(self, tags: list[str], drafts: tuple[str, ...] = ()):
-        self.rels = {t: {"tag_name": t, "draft": t in drafts, "published_at": "2026-12-13T00:00:00Z",
-                         "html_url": f"https://example.invalid/{t}",
-                         "assets": [{"name": "audiobook-organizer_Linux_x86_64", "size": 3,
-                                     "digest": f"sha256:{DIGEST}", "browser_download_url": f"https://dl/{t}"},
-                                    {"name": "CHANGELOG.md", "size": 1, "digest": None,
-                                     "browser_download_url": f"https://dl/{t}/c"}]}
-                     for t in tags}
+        self.rels = {
+            t: {
+                "tag_name": t,
+                "draft": t in drafts,
+                "published_at": "2026-12-13T00:00:00Z",
+                "html_url": f"https://example.invalid/{t}",
+                "assets": [
+                    {
+                        "name": "audiobook-organizer_Linux_x86_64",
+                        "size": 3,
+                        "digest": f"sha256:{DIGEST}",
+                        "browser_download_url": f"https://dl/{t}",
+                    },
+                    {
+                        "name": "CHANGELOG.md",
+                        "size": 1,
+                        "digest": None,
+                        "browser_download_url": f"https://dl/{t}/c",
+                    },
+                ],
+            }
+            for t in tags
+        }
 
     def release(self, tag):
         return self.rels[tag]
@@ -73,14 +91,25 @@ class Repo(unittest.TestCase):
         self.chan.mkdir(exist_ok=True)
         with open(self.chan / "history.jsonl", "w") as f:
             for channel, tag, at in entries:
-                f.write(json.dumps({"channel": channel, "tag": tag, "commit": rc.tag_commit(self.repo, tag),
-                                    "at": at}) + "\n")
+                f.write(
+                    json.dumps(
+                        {
+                            "channel": channel,
+                            "tag": tag,
+                            "commit": rc.tag_commit(self.repo, tag),
+                            "at": at,
+                        }
+                    )
+                    + "\n"
+                )
 
 
 class Versions(unittest.TestCase):
     def test_order_and_plain_only(self):
-        self.assertEqual(sorted(["v1.0.10", "v1.0.9", "v1.1.0"], key=rc.version_key),
-                         ["v1.0.9", "v1.0.10", "v1.1.0"])
+        self.assertEqual(
+            sorted(["v1.0.10", "v1.0.9", "v1.1.0"], key=rc.version_key),
+            ["v1.0.9", "v1.0.10", "v1.1.0"],
+        )
         for bad in ("v1.0.0-rc.1", "1.0.0", "channels"):
             self.assertFalse(rc.is_plain(bad))
             with self.assertRaises(ValueError):
@@ -90,14 +119,20 @@ class Versions(unittest.TestCase):
 class Manifest(Repo):
     def test_bleeding_edge_writes_manifest_and_history(self):
         gh = FakeGitHub(self.tags)
-        m = rc.promote(gh, self.chan, self.repo, "bleeding-edge", "v1.0.2", "2026-12-13T00:00:00+00:00")
+        m = rc.promote(
+            gh, self.chan, self.repo, "bleeding-edge", "v1.0.2", "2026-12-13T00:00:00+00:00"
+        )
         self.assertEqual(m["commit"], self.sha[2])
         on_disk = json.loads((self.chan / "bleeding-edge.json").read_text())
         self.assertEqual(on_disk["version"], "1.0.2")
         self.assertTrue(on_disk["prerelease"])
-        linux = next(a for a in on_disk["assets"] if a["name"] == "audiobook-organizer_Linux_x86_64")
+        linux = next(
+            a for a in on_disk["assets"] if a["name"] == "audiobook-organizer_Linux_x86_64"
+        )
         self.assertEqual(linux["sha256"], DIGEST)
-        self.assertIsNone(next(a for a in on_disk["assets"] if a["name"] == "CHANGELOG.md")["sha256"])
+        self.assertIsNone(
+            next(a for a in on_disk["assets"] if a["name"] == "CHANGELOG.md")["sha256"]
+        )
         self.assertEqual(rc.read_history(self.chan)[-1]["tag"], "v1.0.2")
 
     def test_never_moves_backwards(self):
@@ -114,7 +149,14 @@ class Manifest(Repo):
 
     def test_draft_refused(self):
         with self.assertRaises(SystemExit):
-            rc.promote(FakeGitHub(self.tags, drafts=("v1.0.4",)), self.chan, self.repo, "stable", "v1.0.4", "t")
+            rc.promote(
+                FakeGitHub(self.tags, drafts=("v1.0.4",)),
+                self.chan,
+                self.repo,
+                "stable",
+                "v1.0.4",
+                "t",
+            )
 
 
 class Nightly(Repo):
@@ -130,29 +172,40 @@ class Nightly(Repo):
     def test_nothing_before_the_first_tag(self):
         git(self.repo, "checkout", "-q", "--orphan", "other")
         git(self.repo, "commit", "-q", "-m", "unrelated")
-        self.assertIsNone(rc.nightly_target(FakeGitHub(self.tags), self.repo, git(self.repo, "rev-parse", "HEAD")))
+        self.assertIsNone(
+            rc.nightly_target(FakeGitHub(self.tags), self.repo, git(self.repo, "rev-parse", "HEAD"))
+        )
 
 
 class Stable(Repo):
     NOW = dt.datetime(2026, 12, 20, tzinfo=dt.timezone.utc)
 
     def test_promotes_newest_nightly_that_held_n_days(self):
-        self.history(("nightly", "v1.0.1", "2026-12-10T00:00:00+00:00"),
-                     ("nightly", "v1.0.2", "2026-12-16T00:00:00+00:00"),
-                     ("nightly", "v1.0.3", "2026-12-18T00:00:00+00:00"))
+        self.history(
+            ("nightly", "v1.0.1", "2026-12-10T00:00:00+00:00"),
+            ("nightly", "v1.0.2", "2026-12-16T00:00:00+00:00"),
+            ("nightly", "v1.0.3", "2026-12-18T00:00:00+00:00"),
+        )
         self.assertEqual(rc.stable_target(self.chan, self.repo, "main", 3, self.NOW), "v1.0.2")
         self.assertEqual(rc.stable_target(self.chan, self.repo, "main", 1, self.NOW), "v1.0.3")
         self.assertIsNone(rc.stable_target(self.chan, self.repo, "main", 30, self.NOW))
 
     def test_nothing_when_stable_is_already_there(self):
-        self.history(("nightly", "v1.0.2", "2026-12-10T00:00:00+00:00"),
-                     ("stable", "v1.0.2", "2026-12-14T00:00:00+00:00"))
-        rc.write(self.chan, rc.manifest("stable", FakeGitHub(self.tags).release("v1.0.2"), self.sha[2], "t"))
+        self.history(
+            ("nightly", "v1.0.2", "2026-12-10T00:00:00+00:00"),
+            ("stable", "v1.0.2", "2026-12-14T00:00:00+00:00"),
+        )
+        rc.write(
+            self.chan,
+            rc.manifest("stable", FakeGitHub(self.tags).release("v1.0.2"), self.sha[2], "t"),
+        )
         self.assertIsNone(rc.stable_target(self.chan, self.repo, "main", 3, self.NOW))
 
     def test_a_reverted_commit_blocks_every_nightly_that_contains_it(self):
-        self.history(("nightly", "v1.0.1", "2026-12-01T00:00:00+00:00"),
-                     ("nightly", "v1.0.3", "2026-12-10T00:00:00+00:00"))
+        self.history(
+            ("nightly", "v1.0.1", "2026-12-01T00:00:00+00:00"),
+            ("nightly", "v1.0.3", "2026-12-10T00:00:00+00:00"),
+        )
         # c5 reverts c2: v1.0.3 contains c2, v1.0.1 does not.
         (self.repo / "g").write_text("x")
         git(self.repo, "add", "g")
@@ -161,7 +214,14 @@ class Stable(Repo):
 
     def test_a_revert_of_a_later_commit_does_not_block(self):
         self.history(("nightly", "v1.0.2", "2026-12-10T00:00:00+00:00"))
-        git(self.repo, "commit", "-q", "--allow-empty", "-m", f"Revert\n\nThis reverts commit {self.sha[4]}.")
+        git(
+            self.repo,
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            f"Revert\n\nThis reverts commit {self.sha[4]}.",
+        )
         self.assertEqual(rc.stable_target(self.chan, self.repo, "main", 3, self.NOW), "v1.0.2")
 
 
@@ -171,12 +231,34 @@ class Cli(Repo):
         real = rc.GitHub
         rc.GitHub = lambda repo, token=None: FakeGitHub(self.tags)  # type: ignore[assignment]
         try:
-            rc.main(["bleeding-edge", "--tag", "v1.0.4", "--channels-dir", str(self.chan),
-                     "--repo-dir", str(self.repo), "--output", str(out)])
+            rc.main(
+                [
+                    "bleeding-edge",
+                    "--tag",
+                    "v1.0.4",
+                    "--channels-dir",
+                    str(self.chan),
+                    "--repo-dir",
+                    str(self.repo),
+                    "--output",
+                    str(out),
+                ]
+            )
             self.assertIn("changed=true\ntag=v1.0.4\n", out.read_text())
             out.write_text("")
-            rc.main(["bleeding-edge", "--tag", "v1.0.4", "--channels-dir", str(self.chan),
-                     "--repo-dir", str(self.repo), "--output", str(out)])
+            rc.main(
+                [
+                    "bleeding-edge",
+                    "--tag",
+                    "v1.0.4",
+                    "--channels-dir",
+                    str(self.chan),
+                    "--repo-dir",
+                    str(self.repo),
+                    "--output",
+                    str(out),
+                ]
+            )
             self.assertEqual(out.read_text(), "changed=false\n")
             with self.assertRaises(SystemExit):
                 rc.main(["bleeding-edge", "--tag", "v1.0.4-rc.1", "--channels-dir", str(self.chan)])

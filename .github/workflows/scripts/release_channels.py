@@ -65,9 +65,10 @@ class GitHub:
         self.repo, self.token, self.api = repo, token, api
 
     def get(self, path: str):
-        req = urllib.request.Request(f"{self.api}/repos/{self.repo}{path}",
-                                     headers={"Accept": "application/vnd.github+json",
-                                              "User-Agent": "release-channels"})
+        req = urllib.request.Request(
+            f"{self.api}/repos/{self.repo}{path}",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "release-channels"},
+        )
         if self.token:
             req.add_header("Authorization", f"Bearer {self.token}")
         with urllib.request.urlopen(req, timeout=60) as r:
@@ -92,13 +93,26 @@ def manifest(channel: str, rel: dict, commit: str, now: str) -> dict:
     assets = []
     for a in rel.get("assets", []):
         digest = (a.get("digest") or "").removeprefix("sha256:")
-        assets.append({"name": a["name"], "size": a.get("size"),
-                       "sha256": digest if re.fullmatch(r"[0-9a-f]{64}", digest) else None,
-                       "url": a.get("browser_download_url")})
-    return {"schema": SCHEMA, "channel": channel, "version": tag.removeprefix("v"), "tag": tag,
-            "commit": commit, "prerelease": channel != "stable", "published_at": rel.get("published_at"),
-            "promoted_at": now, "release_url": rel.get("html_url"),
-            "assets": sorted(assets, key=lambda a: a["name"])}
+        assets.append(
+            {
+                "name": a["name"],
+                "size": a.get("size"),
+                "sha256": digest if re.fullmatch(r"[0-9a-f]{64}", digest) else None,
+                "url": a.get("browser_download_url"),
+            }
+        )
+    return {
+        "schema": SCHEMA,
+        "channel": channel,
+        "version": tag.removeprefix("v"),
+        "tag": tag,
+        "commit": commit,
+        "prerelease": channel != "stable",
+        "published_at": rel.get("published_at"),
+        "promoted_at": now,
+        "release_url": rel.get("html_url"),
+        "assets": sorted(assets, key=lambda a: a["name"]),
+    }
 
 
 def read_manifest(d: Path, channel: str) -> dict | None:
@@ -117,8 +131,17 @@ def write(d: Path, m: dict) -> None:
     d.mkdir(parents=True, exist_ok=True)
     (d / f"{m['channel']}.json").write_text(json.dumps(m, indent=2) + "\n")
     with open(d / "history.jsonl", "a") as f:
-        f.write(json.dumps({"channel": m["channel"], "tag": m["tag"], "commit": m["commit"],
-                            "at": m["promoted_at"]}) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "channel": m["channel"],
+                    "tag": m["tag"],
+                    "commit": m["commit"],
+                    "at": m["promoted_at"],
+                }
+            )
+            + "\n"
+        )
 
 
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -141,7 +164,9 @@ def advances(d: Path, channel: str, tag: str) -> bool:
 def promote(gh: GitHub, d: Path, repo: Path, channel: str, tag: str, now: str) -> dict | None:
     """Point channel at tag unless it already points there or further."""
     if not advances(d, channel, tag):
-        print(f"{channel}: already at {read_manifest(d, channel)['tag']}; {tag} is not newer. Nothing to do.")
+        print(
+            f"{channel}: already at {read_manifest(d, channel)['tag']}; {tag} is not newer. Nothing to do."
+        )
         return None
     rel = gh.release(tag)
     if rel.get("draft"):
@@ -154,7 +179,11 @@ def promote(gh: GitHub, d: Path, repo: Path, channel: str, tag: str, now: str) -
 
 def nightly_target(gh: GitHub, repo: Path, sha: str) -> str | None:
     """The newest published plain release whose tag is sha or an ancestor."""
-    tags = [r["tag_name"] for r in gh.releases() if not r.get("draft") and is_plain(r.get("tag_name", ""))]
+    tags = [
+        r["tag_name"]
+        for r in gh.releases()
+        if not r.get("draft") and is_plain(r.get("tag_name", ""))
+    ]
     for tag in sorted(tags, key=version_key, reverse=True):
         if is_ancestor(repo, f"refs/tags/{tag}", sha):
             return tag
@@ -170,7 +199,9 @@ def reverted_in(repo: Path, commit: str, head: str) -> list[str]:
             continue
         sha, body = entry.split("\x00", 1)
         for target in REVERT_RE.findall(body):
-            full = git(repo, "rev-parse", "--verify", "--quiet", f"{target}^{{commit}}", check=False).stdout.strip()
+            full = git(
+                repo, "rev-parse", "--verify", "--quiet", f"{target}^{{commit}}", check=False
+            ).stdout.strip()
             if full and is_ancestor(repo, full, commit):
                 hits.append(f"{sha.strip()[:12]} reverts {full[:12]}")
     return hits
@@ -203,14 +234,26 @@ def utcnow() -> dt.datetime:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("command", choices=("bleeding-edge", "nightly", "stable"))
-    p.add_argument("--channels-dir", type=Path, required=True, help="checkout of the release-channels branch")
-    p.add_argument("--repo-dir", type=Path, default=Path("."), help="clone of the repo with tags and main")
-    p.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "falkcorp/audiobook-organizer"))
-    p.add_argument("--tag", help="bleeding-edge: the release just published; stable: promote this one")
+    p.add_argument(
+        "--channels-dir", type=Path, required=True, help="checkout of the release-channels branch"
+    )
+    p.add_argument(
+        "--repo-dir", type=Path, default=Path("."), help="clone of the repo with tags and main"
+    )
+    p.add_argument(
+        "--repo", default=os.environ.get("GITHUB_REPOSITORY", "falkcorp/audiobook-organizer")
+    )
+    p.add_argument(
+        "--tag", help="bleeding-edge: the release just published; stable: promote this one"
+    )
     p.add_argument("--sha", help="nightly: the green run's head commit")
     p.add_argument("--head", default="origin/main", help="stable: where to look for reverts")
     p.add_argument("--days", type=int, default=int(os.environ.get("STABLE_PROMOTE_DAYS") or 3))
-    p.add_argument("--output", type=Path, default=os.environ.get("GITHUB_OUTPUT") and Path(os.environ["GITHUB_OUTPUT"]))
+    p.add_argument(
+        "--output",
+        type=Path,
+        default=os.environ.get("GITHUB_OUTPUT") and Path(os.environ["GITHUB_OUTPUT"]),
+    )
     a = p.parse_args(argv)
     gh = GitHub(a.repo, os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"))
     now = utcnow()
@@ -238,7 +281,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             tag = stable_target(a.channels_dir, a.repo_dir, a.head, a.days, now)
             if tag is None:
-                print(f"stable: no nightly has held for {a.days} days ahead of stable. Nothing to do.")
+                print(
+                    f"stable: no nightly has held for {a.days} days ahead of stable. Nothing to do."
+                )
         m = promote(gh, a.channels_dir, a.repo_dir, "stable", tag, stamp) if tag else None
 
     if a.output:
