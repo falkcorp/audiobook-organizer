@@ -143,7 +143,10 @@ _DEFAULT_WEIGHT = 10
 # still finish, where an unsplit internal/server at 1030-1390 s had no such room
 # and timed out at 1501.9 s in pipeline 1823. Lower means more processes, each
 # paying its own link of a -race test binary (~250 MB for internal/server).
-_SPLIT_TARGET = 600
+# 600 to 300 (2026-12-14): GitHub run 49204167608 measured hash slices of
+# internal/books at up to 1,372 s and internal/undo#1/2 at 1,126 s; twice the
+# slices halves what one slice can draw, toward the 10-minute job target.
+_SPLIT_TARGET = 300
 
 # A top-level test cut into numbered pieces; see part_of.
 _NUMBERED_PIECE_RE = re.compile(r"_Part([1-9][0-9]*)$")
@@ -161,8 +164,9 @@ _NUMBERED_PIECE_RE = re.compile(r"_Part([1-9][0-9]*)$")
 # 49129463651 measured internal/books at 4,149 s once the ABOFlip matrix was
 # cut into six pieces (seven parts), and books/cutover at 1,690 s (it was a
 # 3,000 s estimate). 7 to 12 (2026-12-14): the ~32-runner fan-out on free
-# GitHub-hosted runners (see short_test_shards.py).
-SHARDS = 12
+# GitHub-hosted runners (see short_test_shards.py). 12 to 16 (2026-12-14,
+# owner: every job under 10 minutes), with _SPLIT_TARGET 600 to 300.
+SHARDS = 16
 
 # Helpers that must be detected. vptest.New is the fixture the merge, undo and
 # redirect state-machine tests are built on; if the detector stops seeing it
