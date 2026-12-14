@@ -1,0 +1,173 @@
+# file: .github/workflows/release-channels.yml
+# guid: 8d41b6e2-7c3a-4f95-b0e8-1a6d2c9f4e73
+
+# Release tracks by promotion (issue #5306). Every build is published once, by
+# prerelease.yml, as a plain version and a GitHub prerelease; this workflow
+# only moves the channel pointers (manifests on the release-channels branch,
+# see .github/workflows/scripts/release_channels.py) and the GitHub flags:
+#
+#   bleeding-edge  called by prerelease.yml after each release.
+#   nightly        when Nightly Full CI completes green on main. The release
+#                  stays a prerelease; its notes get a "Channel: nightly" line.
+#   stable         daily, and by hand (optionally naming a version): the newest
+#                  nightly that has held STABLE_PROMOTE_DAYS (default 3) with
+#                  nothing in it reverted since. Clears the prerelease flag and
+#                  marks the release Latest. RELEASE_FREEZE stops it.
+#
+# Nothing here builds anything.
+name: Release Channels
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: false
+        default: ''
+  workflow_run:
+    workflows: ['Nightly Full CI']
+    types: [completed]
+  schedule:
+    - cron: '0 15 * * *' # 15:00 UTC, 10 AM ET: stable promotion check
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Channel to move'
+        type: choice
+        options: [stable, nightly]
+        default: stable
+      tag:
+        description: 'stable: promote this version (vX.Y.Z) now, skipping the hold. nightly: ignored (uses the newest green Nightly Full CI run).'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  promote:
+    name: Promote ${{ inputs.channel || (github.event_name == 'workflow_run' && 'nightly') || 'stable' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One writer of the release-channels branch at a time, never cancelled
+    # midway (job level, so it also holds when prerelease.yml calls this).
+    concurrency:
+      group: release-channels
+      cancel-in-progress: false
+    outputs:
+      changed: ${{ steps.move.outputs.changed }}
+      tag: ${{ steps.move.outputs.tag }}
+      channel: ${{ steps.move.outputs.channel }}
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      CHANNEL: ${{ inputs.channel || (github.event_name == 'workflow_run' && 'nightly') || 'stable' }}
+      TAG: ${{ inputs.tag }}
+      RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+      STABLE_PROMOTE_DAYS: ${{ vars.STABLE_PROMOTE_DAYS || '3' }}
+      RELEASE_FREEZE: ${{ vars.RELEASE_FREEZE }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          path: repo
+
+      - name: Checkout the release-channels branch
+        run: |
+          set -euo pipefail
+          git -C repo fetch --quiet origin release-channels:refs/remotes/origin/release-channels || true
+          if git -C repo rev-parse --verify --quiet refs/remotes/origin/release-channels >/dev/null; then
+            git -C repo worktree add --quiet ../channels origin/release-channels
+          else
+            git -C repo worktree add --quiet --orphan -b release-channels ../channels
+          fi
+
+      - name: Check the release freeze
+        if: env.CHANNEL == 'stable' && env.RELEASE_FREEZE != ''
+        run: |
+          echo "::notice::Release freeze ${RELEASE_FREEZE} is on (09 §9.2.1): not promoting to stable."
+          echo "FROZEN=1" >> "$GITHUB_ENV"
+
+      - name: Move the channel
+        id: move
+        if: env.FROZEN != '1'
+        run: |
+          set -euo pipefail
+          args=("$CHANNEL" --channels-dir channels --repo-dir repo --repo "$REPO")
+          case "$CHANNEL" in
+            bleeding-edge) args+=(--tag "$TAG") ;;
+            nightly) args+=(--sha "${RUN_SHA:-$(git -C repo rev-parse origin/main)}") ;;
+            stable) [ -z "$TAG" ] || args+=(--tag "$TAG"); args+=(--head origin/main --days "$STABLE_PROMOTE_DAYS") ;;
+            *) echo "::error::unknown channel $CHANNEL"; exit 1 ;;
+          esac
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
+          python3 repo/.github/workflows/scripts/release_channels.py "${args[@]}"
+
+      - name: Push the manifests
+        if: steps.move.outputs.changed == 'true'
+        env:
+          NEW_TAG: ${{ steps.move.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd channels
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit --quiet -m "chore(release): ${CHANNEL} -> ${NEW_TAG}"
+          git push --quiet origin HEAD:release-channels
+
+      - name: Mark the GitHub release
+        if: steps.move.outputs.changed == 'true' && env.CHANNEL != 'bleeding-edge'
+        env:
+          NEW_TAG: ${{ steps.move.outputs.tag }}
+        run: |
+          set -euo pipefail
+          rel="$(gh api "repos/${REPO}/releases/tags/${NEW_TAG}")"
+          id="$(jq -r .id <<<"$rel")"
+          notes="${RUNNER_TEMP}/notes.md"
+          line="**Channel: ${CHANNEL}** (promoted $(date -u +%Y-%m-%d))"
+          { printf '%s\n\n' "$line"; jq -r '.body // ""' <<<"$rel"; } > "$notes"
+          if [ "$CHANNEL" = stable ]; then
+            # Stable is the only track GitHub shows as a full release.
+            gh api -X PATCH "repos/${REPO}/releases/${id}" -F prerelease=false -f make_latest=true \
+              -F body=@"$notes" >/dev/null
+          else
+            gh api -X PATCH "repos/${REPO}/releases/${id}" -F body=@"$notes" >/dev/null
+          fi
+          echo "::notice::${NEW_TAG} is now ${CHANNEL}."
+
+  # What release-prod.yml's core-checkpoint job did for a rebuilt stable cut,
+  # done for the promoted release (12 §12.4.1). Non-blocking, as there.
+  core-checkpoint:
+    name: Record core checkpoint
+    needs: promote
+    if: needs.promote.outputs.changed == 'true' && needs.promote.outputs.channel == 'stable'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Checkout the promoted release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.promote.outputs.tag }}
+          # Persisted on purpose: the script pushes the ref with it.
+
+      - name: Record the checkpoint (or ask for a version bump)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/workflows/scripts/core_checkpoint.py --commit "$(git rev-parse HEAD)" --open-issue
