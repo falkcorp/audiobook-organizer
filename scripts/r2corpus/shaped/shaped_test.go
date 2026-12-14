@@ -32,7 +32,7 @@ func TestTemplateResizesOnlyThePadField(t *testing.T) {
 	ns := "z00000a"
 	// Both occurrences of the template's own key suffix name the new row.
 	for _, want := range []int{tpl.size(len(ns)), tpl.size(len(ns)) + 1, tpl.size(len(ns)) + 500, tpl.size(len(ns)) - 3} {
-		got := tpl.build(nil, ns, want)
+		got := tpl.build(nil, ns, 0, want)
 		if len(got) != want {
 			t.Errorf("want %d bytes, built %d: %s", want, len(got), got)
 		}
@@ -47,7 +47,7 @@ func TestTemplateResizesOnlyThePadField(t *testing.T) {
 			t.Errorf("clone of %d bytes changed a field other than the pad field: %v", want, m)
 		}
 	}
-	grown := tpl.build(nil, ns, tpl.size(len(ns))+40)
+	grown := tpl.build(nil, ns, 0, tpl.size(len(ns))+40)
 	var m map[string]any
 	if err := json.Unmarshal(grown, &m); err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestTemplateWithoutItsPadFieldKeepsItsSize(t *testing.T) {
 		t.Fatal("a row without its family's pad field was marked resizable")
 	}
 	ns := "z1f"
-	got := tpl.build(nil, ns, tpl.size(len(ns))+300)
+	got := tpl.build(nil, ns, 0, tpl.size(len(ns))+300)
 	if len(got) != tpl.size(len(ns)) {
 		t.Errorf("an unsized clone was resized to %d bytes, want its own %d", len(got), tpl.size(len(ns)))
 	}
@@ -75,7 +75,7 @@ func TestTemplateShrinkStopsAtTheRemovableTail(t *testing.T) {
 	// An escape at the end of the string is never cut into.
 	value := `{"message":"ab\u00e9cd"}`
 	tpl := compileTemplate("p:", []byte("p:1"), []byte(value), rowShape{pad: "message"})
-	got := tpl.build(nil, "z1", 3)
+	got := tpl.build(nil, "z1", 0, 3)
 	var m map[string]string
 	if err := json.Unmarshal(got, &m); err != nil {
 		t.Fatalf("shrunk clone is not JSON: %v: %s", err, got)
@@ -90,7 +90,7 @@ func TestNonJSONValueIsClonedVerbatim(t *testing.T) {
 	if tpl.sized {
 		t.Fatal("a non-JSON value was marked resizable")
 	}
-	if got := tpl.build(nil, "z1", 99); string(got) != "info\x00raw" {
+	if got := tpl.build(nil, "z1", 0, 99); string(got) != "info\x00raw" {
 		t.Errorf("non-JSON clone = %q", got)
 	}
 }
@@ -124,7 +124,7 @@ func TestAPIKeyCloneHoldsItsOwnSHA256(t *testing.T) {
 	seen := map[string]string{tmplHash: "the template"}
 	for i := range int64(40) {
 		ns := suffixFor(i, 4)
-		got := tpl.build(nil, ns, tpl.size(len(ns))+200)
+		got := tpl.build(nil, ns, 0, tpl.size(len(ns))+200)
 		if len(got) != tpl.size(len(ns)) {
 			t.Errorf("clone %s was resized: %d bytes, want %d", ns, len(got), tpl.size(len(ns)))
 		}

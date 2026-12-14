@@ -536,7 +536,7 @@ func (pl *plan) writeRange(db *pebble.DB, from, to int64) error {
 		key = append(append(key[:0], pl.rep.Prefix...), sfx...)
 		val = val[:0]
 		if !pl.empty {
-			val = pl.templates[i%int64(len(pl.templates))].build(val, sfx, pl.valueLen(i))
+			val = pl.templates[i%int64(len(pl.templates))].build(val, sfx, i, pl.valueLen(i))
 		}
 		if err := b.Set(key, val, nil); err != nil {
 			return err
