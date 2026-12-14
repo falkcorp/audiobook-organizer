@@ -153,7 +153,10 @@ class MatrixScriptTest(unittest.TestCase):
         for spec in gsm.short_shards():
             self.assertEqual(sts._parse_shard(spec)[1], sts.SHORT_SHARDS)
         for spec in gsm.fixture_shards():
-            self.assertRegex(spec, rf"^[1-{ftp.SHARDS}]/{ftp.SHARDS}$")
+            k, n = spec.split("/")
+            self.assertEqual(n, str(ftp.SHARDS))
+            self.assertIn(int(k), range(1, ftp.SHARDS + 1))
+            self.assertEqual(k, str(int(k)))
 
     def test_coverage_profiles_are_one_per_root_shard_and_none_for_core(self) -> None:
         n = sts.SHORT_SHARDS
@@ -299,7 +302,9 @@ class OneDefinitionTest(unittest.TestCase):
         ng_step = step_limit.findall(jobs(NIGHTLY_YML)["go-short-shards"])
         self.assertEqual(len(ci_step), 1, ci_step)
         self.assertEqual(len(ng_step), 1, ng_step)
-        m = re.fullmatch(r"\$\{\{ github\.event_name == 'merge_group' && \((.*)\) \|\| \((.*)\) \}\}", ci_step[0])
+        m = re.fullmatch(
+            r"\$\{\{ github\.event_name == 'merge_group' && \((.*)\) \|\| \((.*)\) \}\}", ci_step[0]
+        )
         self.assertIsNotNone(m, ci_step[0])
         self.assertEqual(ng_step[0], "${{ " + m.group(2) + " }}")
 
@@ -313,7 +318,9 @@ class OneDefinitionTest(unittest.TestCase):
         ng_limit = re.search(r"(?m)^        timeout-minutes: (.*)$", ng_step)
         self.assertIsNotNone(ci_limit)
         self.assertIsNotNone(ng_limit, "nightly fixture step has no step limit")
-        m = re.fullmatch(r"\$\{\{ github\.event_name == 'merge_group' && \d+ \|\| (\d+) \}\}", ci_limit.group(1))
+        m = re.fullmatch(
+            r"\$\{\{ github\.event_name == 'merge_group' && \d+ \|\| (\d+) \}\}", ci_limit.group(1)
+        )
         self.assertIsNotNone(m, ci_limit.group(1))
         self.assertEqual(ng_limit.group(1), m.group(1))
         # And it stays inside the job's limit, with room for what follows.

@@ -74,19 +74,29 @@ matrix:
     - SUITE: short-core
       MAKE_ARGS: test-short-shard SHARD=core/2
     - SUITE: fixtures-1
-      MAKE_ARGS: test-fixtures FIXTURE_SHARD=1/7 FIXTURE_TIMEOUT=25m
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=1/12 FIXTURE_TIMEOUT=25m
     - SUITE: fixtures-2
-      MAKE_ARGS: test-fixtures FIXTURE_SHARD=2/7 FIXTURE_TIMEOUT=25m
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=2/12 FIXTURE_TIMEOUT=25m
     - SUITE: fixtures-3
-      MAKE_ARGS: test-fixtures FIXTURE_SHARD=3/7 FIXTURE_TIMEOUT=25m
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=3/12 FIXTURE_TIMEOUT=25m
     - SUITE: fixtures-4
-      MAKE_ARGS: test-fixtures FIXTURE_SHARD=4/7 FIXTURE_TIMEOUT=25m
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=4/12 FIXTURE_TIMEOUT=25m
     - SUITE: fixtures-5
-      MAKE_ARGS: test-fixtures FIXTURE_SHARD=5/7 FIXTURE_TIMEOUT=25m
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=5/12 FIXTURE_TIMEOUT=25m
     - SUITE: fixtures-6
-      MAKE_ARGS: test-fixtures FIXTURE_SHARD=6/7 FIXTURE_TIMEOUT=25m
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=6/12 FIXTURE_TIMEOUT=25m
     - SUITE: fixtures-7
-      MAKE_ARGS: test-fixtures FIXTURE_SHARD=7/7 FIXTURE_TIMEOUT=25m
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=7/12 FIXTURE_TIMEOUT=25m
+    - SUITE: fixtures-8
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=8/12 FIXTURE_TIMEOUT=25m
+    - SUITE: fixtures-9
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=9/12 FIXTURE_TIMEOUT=25m
+    - SUITE: fixtures-10
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=10/12 FIXTURE_TIMEOUT=25m
+    - SUITE: fixtures-11
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=11/12 FIXTURE_TIMEOUT=25m
+    - SUITE: fixtures-12
+      MAKE_ARGS: test-fixtures FIXTURE_SHARD=12/12 FIXTURE_TIMEOUT=25m
 
 clone:
   - name: clone
