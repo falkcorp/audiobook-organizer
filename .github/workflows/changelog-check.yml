@@ -18,7 +18,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Stack layer: on a pull request that another open PR is based on (a lower
+  # layer of a stack), every job below skips, so the layer shows skipped
+  # (passing) checks instead of running or being cancelled. The stack's top
+  # runs the workflow over the same commits. Same test as ci.yml's step.
+  stack:
+    name: Stack layer
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: read
+    outputs:
+      lower: ${{ steps.stack.outputs.lower }}
+    steps:
+      - name: Is another pull request stacked on this branch?
+        id: stack
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          above=$(gh api "repos/${REPO}/pulls?state=open&base=${HEAD_REF}&per_page=1" --jq length 2>/dev/null || echo 0)
+          if [ "${above:-0}" != 0 ]; then
+            echo "::notice::a pull request is stacked on ${HEAD_REF}; only the stack's top runs this workflow"
+            echo lower=true >> "$GITHUB_OUTPUT"
+          fi
+
   require-fragment:
+    needs: [stack]
+    if: ${{ needs.stack.outputs.lower != 'true' }}
     name: Require changelog fragment
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -78,6 +108,8 @@ jobs:
   # break shows on the PR that causes it. Deliberately not skippable by the
   # 'skip-changelog' label: it guards the release, not the PR's own entry.
   scriv-collect-dry-run:
+    needs: [stack]
+    if: ${{ needs.stack.outputs.lower != 'true' }}
     name: CHANGELOG collects cleanly with scriv
     runs-on: ubuntu-latest
     timeout-minutes: 5
