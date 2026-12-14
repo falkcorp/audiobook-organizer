@@ -9728,7 +9728,7 @@ do not bolt a second cache onto the book row.
       **duplicate row** for an already-normalized multi-file book on rescan? A simplified
       stub did; production's segment-hash dedup may re-link instead. Measure before assuming.
 
-- [ ] **Fix the RC-ordinal guard's 200-release truncation window.**
+- [x] ~~**Fix the RC-ordinal guard's 200-release truncation window.**~~ — ⛔ dropped 2026-12-13: the RC flow and `check-rc-ordinal` are gone (plain versions promoted by `release-channels.yml`, #5306)
       `prerelease.yml`'s `check-rc-ordinal` job enumerates with
       `gh release list --repo "$REPO" --limit 200`, but the repo has 464 releases.
       It has only ever reported correctly because `gh release list` is newest-first
