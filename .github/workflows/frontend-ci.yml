@@ -162,17 +162,24 @@ jobs:
   # come back empty in the same failure, turning this gate fail-open.
   frontend-gate:
     name: Frontend CI Gate
-    needs: [frontend-config, frontend]
+    needs: [stack, frontend-config, frontend]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - name: Assert the frontend build and tests ran and passed
         env:
+          LOWER: ${{ needs.stack.outputs.lower }}
           CONFIG_RESULT: ${{ needs.frontend-config.result }}
           HAS_FRONTEND: ${{ needs.frontend-config.outputs.has-frontend }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
         run: |
+          # A lower stack layer skips the build on purpose (the `stack` job):
+          # the stack's top runs it over the same commits.
+          if [ "$LOWER" = "true" ]; then
+            echo "lower layer of a stack: frontend build skipped on purpose"
+            exit 0
+          fi
           fail=0
           if [ "$CONFIG_RESULT" != "success" ]; then
             echo "::error::Determine Frontend Configuration finished '${CONFIG_RESULT}', expected 'success'."
