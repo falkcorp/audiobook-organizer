@@ -675,16 +675,20 @@ jobs:
         working-directory: web
         run: npm run build
 
-  frontend-test:
-    name: Frontend Unit Tests
+  frontend-test-shard:
+    name: Frontend Unit Tests ${{ matrix.shard }}/4
     needs: changes
     if: ${{ needs.changes.outputs.web == 'true' }}
     runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
-    # 25, not 15, as a stopgap (2026-11-28): the vitest suite took 8-15 minutes on
-    # hosted runners that day and was cancelled at 15 with every file passing. The
-    # fix is todo FRONTEND-VITEST-SHARDS (2 shards plus an aggregator under this
-    # name); that change puts this back to 15.
-    timeout-minutes: 25
+    # todo FRONTEND-VITEST-SHARDS: the suite took 8-15 minutes as one job (12.5
+    # on run 49225427891, 696 s of it the tests), so it runs as four vitest
+    # shards (--shard, split by test file) and `Frontend Unit Tests` below
+    # reports their result under the old name.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     permissions:
       contents: read
     steps:
@@ -712,7 +716,24 @@ jobs:
 
       - name: Unit tests
         working-directory: web
-        run: npm test -- --run
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: npm test -- --run --shard="$SHARD/4"
+
+  frontend-test:
+    name: Frontend Unit Tests
+    needs: [changes, frontend-test-shard]
+    if: ${{ always() && needs.changes.outputs.web == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.frontend-test-shard.result }}
+        run: |
+          echo "vitest shards: $RESULT"
+          [ "$RESULT" = "success" ]
 
   # Non-blocking report of unused frontend files and exports (01-P9). It never
   # fails the run: continue-on-error is set on the job and on the step.
