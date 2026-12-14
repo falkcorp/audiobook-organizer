@@ -1328,7 +1328,21 @@ func (r *asinBackfillRun) fillISBNByASIN(ctx context.Context, b *database.Book, 
 // by hand (applygate's Doctor Who / Big Finish / Torchwood rule). A store
 // read failure is an error, never "not manual-only".
 func (r *asinBackfillRun) manualOnly(b *database.Book, searchTitle string) (bool, error) {
-	g := applygate.BulkManualOnlyGuard(applygate.ManualOnlyReaders{Files: r.store, Series: r.store, Authors: r.store, Tags: r.store}, b, searchTitle)
+	return bookManualOnly(r.store, b, searchTitle)
+}
+
+// manualOnlyReads is what the owner-manual guard reads.
+type manualOnlyReads interface {
+	database.BookFilesGetter
+	database.BookAuthorReader
+	applygate.ManualOnlyTagReader
+	GetSeriesByID(id int) (*database.Series, error)
+}
+
+// bookManualOnly is asinBackfillRun.manualOnly over any store with the
+// guard's readers, so description-backfill applies the same owner rule.
+func bookManualOnly(store manualOnlyReads, b *database.Book, searchTitle string) (bool, error) {
+	g := applygate.BulkManualOnlyGuard(applygate.ManualOnlyReaders{Files: store, Series: store, Authors: store, Tags: store}, b, searchTitle)
 	if g.ReadErr != "" {
 		return false, errors.New(g.ReadErr)
 	}

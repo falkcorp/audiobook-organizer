@@ -181,6 +181,7 @@ func kindList(p *Plugin, deps KindDeps, sched func(tasks.Kind) *tasks.Schedule) 
 		p.calibrateScoringNative(deps, sched),
 		p.asinBackfillNative(deps, sched),
 		p.pcacheSweepNative(deps, sched),
+		p.descriptionBackfillNative(deps, sched),
 	}
 }
 
@@ -313,6 +314,53 @@ func (p *Plugin) pcacheSweepNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 				env.Writer = w
 			}
 			return pcacheSweepCore(rc.Context(), env)
+		},
+	})
+}
+
+// descriptionBackfillNative is the native metafetch.description-backfill kind.
+// Preview lists the books whose Audible teaser would be replaced; Live writes
+// the full description through the run's writer.
+func (p *Plugin) descriptionBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	c := kindCommon(descBackfillKind, sched)
+	c.Title = "Replace Audible teaser descriptions with the full description"
+	c.Help = descBackfillHelp
+	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
+	// indexes) and the metadata-history row that rides with the book.
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes)...)
+	// Continue from the page cursor. A run from zero is also safe: a rewritten
+	// book no longer holds a teaser and is skipped without a request.
+	c.Resume = tasks.ResumeContinue
+	c.Priority = tasks.PriorityLow
+	c.ConcurrencyKey = tasks.Key("books." + descBackfillOpID)
+	c.Timeout = 24 * time.Hour
+	// Shares Audible's token bucket with these.
+	c.NotWhile = []tasks.Kind{asinBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
+	return tasks.Task(descBackfillKind, tasks.TaskSpec[json.RawMessage, descBackfillResult]{
+		Common: c,
+		Run: func(rc *tasks.RC, raw json.RawMessage) (descBackfillResult, error) {
+			params, err := decodeNativeParams[descBackfillParams](descBackfillKind, raw)
+			if err != nil {
+				return descBackfillResult{}, err
+			}
+			if err := errNeed(descBackfillKind, "Store", d.Store != nil); err != nil {
+				return descBackfillResult{}, err
+			}
+			if err := errNeed(descBackfillKind, "NewAudible", d.NewAudible != nil); err != nil {
+				return descBackfillResult{}, err
+			}
+			env := descBackfillEnv{kindEnv: nativeEnv(rc), Store: d.Store, NewClient: d.NewAudible}
+			if env.Live {
+				w, err := d.writerFor(descBackfillKind, rc)
+				if err != nil {
+					return descBackfillResult{}, err
+				}
+				env.Writer = w
+			}
+			if d.BuildSourceChain != nil {
+				d.BuildSourceChain()
+			}
+			return descBackfillCore(rc.Context(), params, env)
 		},
 	})
 }

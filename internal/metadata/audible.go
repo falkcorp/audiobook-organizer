@@ -238,13 +238,7 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 		ASIN:      p.ASIN,
 	}
 
-	// The full publisher summary, not the short merchandising teaser:
-	// reading the teaser is why synced descriptions looked cut off.
-	summary := p.PublisherSummary
-	if strings.TrimSpace(summary) == "" {
-		summary = p.MerchandisingSummary
-	}
-	meta.Description = htmlToPlainText(summary)
+	meta.Description = audibleDescription(p)
 
 	// Authors
 	authorNames := make([]string, 0, len(p.Authors))
@@ -381,6 +375,13 @@ type AudibleIdentity struct {
 	RuntimeMin int
 	FormatType string
 	ISBN       string
+	// Description is the product's full description as plain text (the
+	// publisher summary, or the teaser when Audible sends no summary), the
+	// same text productToMetadata stores. Teaser is the merchandising summary
+	// as plain text: the short blurb descriptions were filled from before
+	// they used the publisher summary.
+	Description string
+	Teaser      string
 }
 
 // SearchIdentities runs one catalog search and returns identity views of the
@@ -479,11 +480,13 @@ func (c *AudibleClient) LookupIdentityByASIN(ctx context.Context, asin string) (
 // productToIdentity is the identity view of one catalog product.
 func productToIdentity(p *audibleProduct) AudibleIdentity {
 	id := AudibleIdentity{
-		ASIN:       strings.TrimSpace(p.ASIN),
-		Title:      p.Title,
-		Subtitle:   p.Subtitle,
-		FormatType: p.FormatType,
-		ISBN:       strings.TrimSpace(p.ISBN),
+		ASIN:        strings.TrimSpace(p.ASIN),
+		Title:       p.Title,
+		Subtitle:    p.Subtitle,
+		FormatType:  p.FormatType,
+		ISBN:        strings.TrimSpace(p.ISBN),
+		Description: audibleDescription(p),
+		Teaser:      htmlToPlainText(p.MerchandisingSummary),
 	}
 	for _, a := range p.Authors {
 		if name := strings.TrimSpace(a.Name); name != "" {
@@ -497,6 +500,17 @@ func productToIdentity(p *audibleProduct) AudibleIdentity {
 		id.RuntimeMin = *p.RuntimeLengthMin
 	}
 	return id
+}
+
+// audibleDescription is the full publisher summary as plain text, falling back
+// to the short merchandising teaser only when the summary is empty. Reading
+// the teaser alone is why descriptions looked cut off in Audiobookshelf.
+func audibleDescription(p *audibleProduct) string {
+	summary := p.PublisherSummary
+	if strings.TrimSpace(summary) == "" {
+		summary = p.MerchandisingSummary
+	}
+	return htmlToPlainText(summary)
 }
 
 var (
