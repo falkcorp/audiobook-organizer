@@ -2,7 +2,14 @@
 # guid: 72758a22-01e3-4fe5-86ae-b5c737e1de93
 #
 # The fixture suite (`make test-fixtures`, every package whose tests skip
-# under -short, run without -short and with -race) for pull requests, on U1.
+# under -short, run without -short and with -race), on U1, by hand.
+#
+# Since 2026-12-14 (owner) pull requests run this suite on GitHub-hosted
+# runners first (ci.yml `fixture-tests`): the plan's included minutes cover
+# it and U1's nightly pause no longer holds a PR's results until morning.
+# This pipeline is extra capacity: start it manually (or with
+# FIXTURES_ON_GITHUB='false' on GitHub, make it the PR path again by putting
+# pull_request back in `when`). The history below is why it existed.
 #
 # Why here and not on GitHub (2026-12-08): ci.yml's six `Fixture Tests` jobs
 # took about 150 runner-minutes per pull request (20-30 minutes each) and six
@@ -27,7 +34,7 @@ labels:
   host: u1
 
 when:
-  - event: [pull_request, manual]
+  - event: [manual]
     path:
       exclude:
         - 'docs/**'
