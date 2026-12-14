@@ -694,6 +694,25 @@ func discardCopy(dir string, created bool) error {
 // loadDoc calls the module's Document callback, turning a panic in it into an
 // error: a module's bug costs that one document its re-index (its mark stays
 // pending and is retried), not the reconciler goroutine.
+// applied tells the spec's Applied hook which marks' documents went in. A
+// panic in the module's hook is logged, not the pass's failure: the documents
+// are in the index, so their marks must still be cleared.
+func (i *idx) applied(marks []index.Mark) {
+	if i.spec.Applied == nil || len(marks) == 0 {
+		return
+	}
+	ids := make([]string, len(marks))
+	for n, m := range marks {
+		ids[n] = m.ID
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			i.log.Error("index Applied callback panicked", "module", i.module, "index", i.name, "err", fmt.Sprint(r))
+		}
+	}()
+	i.spec.Applied(ids)
+}
+
 func (i *idx) loadDoc(ctx context.Context, id string) (doc index.Doc, found bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {

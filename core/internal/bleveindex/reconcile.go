@@ -109,6 +109,25 @@ func (e *Engine) Reconcile(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// Settle runs passes until one ends without an index yielding its pass
+// budget, so every mark that was due when it started has been applied (marks
+// that failed and are backing off stay behind, as after any pass). One
+// Reconcile can return with marks left: an index with more than a budget's
+// worth of pages yields and resumes on the next pass, which Run takes at once.
+// A caller that needs the index caught up (a test, a rebuild's tail) calls
+// Settle, not Reconcile. It consumes the yield signal, so it must not run
+// beside Run.
+func (e *Engine) Settle(ctx context.Context) error {
+	for {
+		if err := e.Reconcile(ctx); err != nil {
+			return err
+		}
+		if !e.yielded.Swap(false) {
+			return nil
+		}
+	}
+}
+
 // drain applies i's pending marks, page by page. It is skipped, not queued,
 // while a rebuild holds the index (the writer lock), and for a Degraded or closed one.
 func (e *Engine) drain(ctx context.Context, i *idx) error {
@@ -267,6 +286,7 @@ func (i *idx) applyMarks(ctx context.Context, marks []index.Mark) error {
 			return err
 		}
 	}
+	i.applied(kept)
 	for _, m := range kept {
 		if _, err := i.dirty.Clear(ctx, m); err != nil {
 			return err

@@ -643,6 +643,39 @@ func TestReconcileYieldsAfterItsBudget(t *testing.T) {
 	}
 }
 
+// TestSettleDrainsWhatOnePassYields: Settle keeps taking passes while one
+// yields, so a backlog larger than a pass budget is applied in one call, and
+// the yield signal is consumed.
+func TestSettleDrainsWhatOnePassYields(t *testing.T) {
+	f := indextest.Open(t, storage.FSOf(vfs.NewMem()), dbPath)
+	e := engineFor(t, f, t.TempDir(), func(o *Options) { o.PassBudget = time.Nanosecond })
+	if _, err := e.Opener(string(indextest.Module)).Open(t.Context(), newSpec(f, "1", nil)); err != nil {
+		t.Fatal(err)
+	}
+	ds := f.DirtySet(indextest.Signal)
+	b := f.Module.NewBatch()
+	for k := range 3*pageSize + 10 { // four pages: three yields at a one-page budget
+		if err := ds.Mark(t.Context(), b, fmt.Sprintf("book-%05d", k)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.Commit(t.Context(), storage.NoSync); err != nil {
+		t.Fatal(err)
+	}
+	_ = b.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), testWatchdog)
+	defer cancel()
+	if err := e.Settle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := ds.Count(ctx); n != 0 {
+		t.Fatalf("Settle returned with %d marks pending", n)
+	}
+	if e.yielded.Load() {
+		t.Fatal("Settle left the yield signal set")
+	}
+}
+
 // ---- panicking module callbacks ----
 
 func TestPanickingDocumentCallbackIsAFailedLoad(t *testing.T) {
@@ -969,4 +1002,36 @@ func mustReadDir(t *testing.T, dir string) []os.DirEntry {
 		t.Fatal(err)
 	}
 	return es
+}
+
+// TestAppliedRunsAfterTheWriteIsSearchable: a module that caches answers
+// records its changes in Applied, so Applied must see the new document in
+// search results already; a panic in it does not keep the mark pending.
+func TestAppliedRunsAfterTheWriteIsSearchable(t *testing.T) {
+	r := seeded(t)
+	i := r.e.mustIdx(t, indextest.Signal)
+	var got []string
+	var visible bool
+	i.spec.Applied = func(ids []string) {
+		got = append(got, ids...)
+		visible = slices.Equal(r.ids(index.Term("alias", "scarecrow")), []string{"crane"})
+	}
+	r.save("crane", "Jonathan Crane", "scarecrow", 1941)
+	r.reconcile()
+	if !slices.Equal(got, []string{"crane"}) {
+		t.Fatalf("Applied got %v, want [crane]", got)
+	}
+	if !visible {
+		t.Fatal("Applied ran before the document was searchable")
+	}
+
+	i.spec.Applied = func([]string) { panic("fear toxin") }
+	r.save("ivy", "Pamela Isley", "plant", 1966)
+	r.reconcile()
+	if n := r.dirtyCount(); n != 0 {
+		t.Fatalf("a panicking Applied left %d marks pending", n)
+	}
+	if !slices.Equal(r.ids(index.Term("alias", "plant")), []string{"ivy"}) {
+		t.Fatal("the document did not go in")
+	}
 }
