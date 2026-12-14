@@ -36,7 +36,7 @@ permissions:
 jobs:
   advanced-security:
     name: Dependency Review and Audits
-    uses: falkcorp/github-common/.github/workflows/reusable-security.yml@bd20b40305cb645129af0f498f46b506264d3aac # main 2026-11-07; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
+    uses: falkcorp/github-common/.github/workflows/reusable-security.yml@8a97b3839fb274cacd29d36f31e7962f1d533a52 # main 2026-12-14; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
     with:
       languages: '["go", "javascript", "actions"]'
       # CodeQL runs in codeql.yml, which builds Go the way ci.yml does (both
