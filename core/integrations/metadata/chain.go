@@ -222,9 +222,14 @@ func (s slot[R]) results(ref integrations.Ref) []Result[R] {
 // runFirstHit asks the providers in order until one returns results.
 func (c *Chain[Q, R]) runFirstHit(ctx context.Context, q Q, refs []integrations.Ref, explicit bool) []slot[R] {
 	slots := make([]slot[R], 0, len(refs))
-	for _, ref := range refs {
+	for i, ref := range refs {
 		if ctx.Err() != nil {
-			slots = append(slots, canceledSlot[R](ref, ctx.Err()))
+			// Every provider not yet asked is canceled, never asked, as
+			// runAll records them: Search owes each considered instance an
+			// Outcome, not only the first one the cancellation reached.
+			for _, rest := range refs[i:] {
+				slots = append(slots, canceledSlot[R](rest, ctx.Err()))
+			}
 			break
 		}
 		s := c.ask(ctx, ref, q, explicit)
