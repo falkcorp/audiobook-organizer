@@ -19,9 +19,7 @@ permissions:
   packages: write
   id-token: write
   attestations: write
-  # For the promote step below, which dispatches release-prod.yml once a
-  # version accumulates MAX_RCS release candidates.
-  actions: write
+  actions: read
 
 env:
   GHCOMMON_SCRIPTS_DIR: ${{ github.workspace }}/.github/workflows/scripts
@@ -32,6 +30,11 @@ jobs:
     uses: falkcorp/github-common/.github/workflows/reusable-release.yml@bd20b40305cb645129af0f498f46b506264d3aac # main 2026-11-07; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
     with:
       release-type: 'auto'
+      # Every build is the next plain version (vX.Y.Z), published as a GitHub
+      # prerelease: the bleeding-edge track. Nightly and stable promote this
+      # same release (release-channels.yml); nothing is rebuilt and there are
+      # no -rc tags (owner decision 2026-12-13, issue #5306).
+      version-scheme: plain
       prerelease: true
       draft: false
       go-enabled: true
@@ -65,83 +68,14 @@ jobs:
       go-run-linters: false
     secrets: inherit
 
-  check-rc-ordinal:
-    name: Promote to a minor release when RC count hits 10
+  # Bleeding-edge is every published build: point its manifest here. The
+  # nightly and stable tracks move in release-channels.yml (issue #5306).
+  channel-bleeding-edge:
+    name: Point bleeding-edge at this build
     needs: prerelease
-    # Only inspect actual -rc.N tags, and only when the reusable workflow
-    # actually created a release this run (e.g. skip on a failed/no-op run
-    # where release-tag is only the *intended* tag, never minted).
-    if: >-
-      needs.prerelease.outputs.release-created == 'true' &&
-      contains(needs.prerelease.outputs.release-tag, '-rc.')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
-
-      - name: Count RCs for this base version
-        id: rc
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ needs.prerelease.outputs.release-tag }}
-        run: |
-          set -euo pipefail
-          # Strip the -rc.N suffix to get the base version (e.g. v0.217.9),
-          # same convention as .github/workflows/cleanup-rc-releases.yml.
-          BASE="${TAG%%-rc.*}"
-          echo "Just-minted tag: $TAG  →  base version: $BASE"
-
-          RELEASES_JSON="$(mktemp)"
-          gh release list --repo "$REPO" --limit 200 \
-            --json tagName,isPrerelease > "$RELEASES_JSON"
-
-          .github/scripts/check-rc-ordinal.sh "$RELEASES_JSON" "$BASE"
-
-      # Owner directive 2026-08-29: "We don't want it to fail, just have it push
-      # a new minor release." Failing was never a remedy -- v0.219.3 reached
-      # rc.33 with this job red on every merge and nothing stopping the pile-up,
-      # because the guard runs AFTER the RC tag has already been minted.
-      # Dispatching the minor cut is what actually resets the ordinal.
-      #
-      # GITHUB_TOKEN is enough here. Runs started by GITHUB_TOKEN events do not
-      # trigger further workflows, EXCEPT workflow_dispatch and
-      # repository_dispatch, which always start a run (docs.github.com, "Triggering
-      # a workflow from a workflow"). The workflow grants `actions: write` above.
-      # This step used JF_CI_GH_PAT until 2026-11-06, on the belief that a
-      # GITHUB_TOKEN dispatch is dropped; that PAT has no Actions permission on
-      # this repo, so every promotion failed with HTTP 403 from 2026-10-31 on.
-      - name: Promote to the next minor release
-        # Release freeze (09 §9.2.1; D15): the owner sets the repository variable RELEASE_FREEZE to R1 or R2.
-        if: steps.rc.outputs.at_threshold == 'true' && vars.RELEASE_FREEZE == ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          RC_COUNT: ${{ steps.rc.outputs.rc_count }}
-        run: |
-          set -euo pipefail
-
-          # Do not stack dispatches. Between this run and the release landing,
-          # every further merge to main mints another RC and re-enters this job;
-          # a blind dispatch would queue a duplicate minor cut for each one.
-          RUNNING="$(gh run list --repo "$REPO" \
-            --workflow release-prod.yml \
-            --json status \
-            --jq '[.[] | select(.status == "queued" or .status == "in_progress")] | length')"
-          if [[ "$RUNNING" -gt 0 ]]; then
-            echo "::notice::A Production Release run is already queued or in progress (${RUNNING}); not dispatching another."
-            exit 0
-          fi
-
-          echo "RC count is ${RC_COUNT}; dispatching a minor Production Release."
-          gh workflow run release-prod.yml --repo "$REPO" \
-            --ref main \
-            -f release-type=minor \
-            -f create-draft=false
-          echo "::notice::Dispatched a minor Production Release to reset the RC ordinal."
-      - name: Report the release freeze
-        if: steps.rc.outputs.at_threshold == 'true' && vars.RELEASE_FREEZE != ''
-        run: |
-          echo "::notice::Release freeze ${{ vars.RELEASE_FREEZE }} is on (09 §9.2.1): not dispatching a production release."
+    if: needs.prerelease.outputs.release-created == 'true'
+    uses: ./.github/workflows/release-channels.yml
+    with:
+      channel: bleeding-edge
+      tag: ${{ needs.prerelease.outputs.release-tag }}
+    secrets: inherit
