@@ -94,6 +94,10 @@ func metafetchRows() []kindRow {
 	}
 }
 
+// nativeOnlyKinds are kinds added after the tasks flip: they never had a HEAD
+// definition, so the HEAD-parity rows do not cover them (their own tests do).
+var nativeOnlyKinds = map[tasks.Kind]bool{descBackfillKind: true}
+
 // kindHeadPriority maps HEAD's three priorities onto the native ones.
 func kindHeadPriority(p sdk.Priority) tasks.Priority {
 	switch p {
@@ -485,7 +489,12 @@ func TestMetafetchKinds_MatchHEADDefs(t *testing.T) {
 	}
 	// The list and the rows are one set.
 	var got, want []string
+	var headDefs int
 	for _, d := range defs {
+		if nativeOnlyKinds[d.Kind()] {
+			continue
+		}
+		headDefs++
 		got = append(got, string(d.Kind()))
 	}
 	for k := range seen {
@@ -494,7 +503,7 @@ func TestMetafetchKinds_MatchHEADDefs(t *testing.T) {
 	sort.Strings(got)
 	sort.Strings(want)
 	require.Equal(t, want, got, "every native kind has a row and every row a kind")
-	require.Len(t, defs, len(rows))
+	require.Equal(t, headDefs, len(rows))
 	require.Len(t, p.OperationDefs(), len(rows), "every HEAD definition is converted (3/3)")
 }
 
