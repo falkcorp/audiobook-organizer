@@ -950,9 +950,9 @@ jobs:
       # check-memory-leaks target, memory-leak-scan.yml) and its regression
       # test should not sit dead.
       - name: Test the auto-revert span selector and repo scripts
-        run: |
-          python3 -m unittest discover -s .github/workflows/scripts -p 'test_*.py' -v
-          python3 -m unittest discover -s scripts -p 'test_*.py' -v
+        # One process per test module, several at once (was a serial
+        # discover: 552 s of a 17-minute job in run 49217955825).
+        run: python3 scripts/ci/run_unittests_parallel.py .github/workflows/scripts scripts
 
       # Every Go job in ci.yml, core-ci.yml, extraction-gates.yml and
       # nightly.yml restores one flavour through .github/actions/go-build-cache
