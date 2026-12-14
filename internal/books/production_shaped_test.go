@@ -194,12 +194,18 @@ func pointEnvAtStore(t *testing.T, work string) {
 	t.Setenv("ABO_BOOKS_OPENLIBRARY_DUMP_DIR", c.OpenLibraryDumpDir)
 }
 
-// storedBlobRoot is the root_dir the booted store's settings blob holds.
-func storedBlobRoot(t *testing.T, s *database.PebbleStore) string {
+// corpusBlobRoot is the root_dir the store copy's settings blob holds before
+// any boot. It is read from the copy, not the booted store: since F7-09 the
+// first boot's M6 imports root_dir into core's library roots and deletes the
+// blob, so a booted store holds none.
+func corpusBlobRoot(t *testing.T, work string) string {
 	t.Helper()
-	row, err := s.GetSetting("config_blob")
+	st, err := database.OpenStandalone(storeDB(work), database.StandaloneOptions{})
 	require.NoError(t, err)
-	require.NotNil(t, row, "the booted store holds no settings blob")
+	defer func() { require.NoError(t, st.Close()) }()
+	row, err := st.GetSetting("config_blob")
+	require.NoError(t, err)
+	require.NotNil(t, row, "the store copy holds no settings blob")
 	var blob struct {
 		RootDir string `json:"root_dir"`
 	}
@@ -221,7 +227,9 @@ func shapedBootEnv(c *config.Config) {
 // it (on disk, the stored settings loaded, the key the corpus was written with)
 // and returns the boot's phase samples and the seconds from the start of the
 // boot to "ready":true on /health.
-func bootShapedStore(t *testing.T, work string, key []byte, wait time.Duration) ([]shapedPhase, float64) {
+// root is the corpus blob's root_dir (corpusBlobRoot), which the booted root
+// must be.
+func bootShapedStore(t *testing.T, work string, key []byte, wait time.Duration, root string) ([]shapedPhase, float64) {
 	t.Helper()
 	stateDir := filepath.Join(work, "state")
 	// The corpus' stored path settings name the directories its builder ran
@@ -258,7 +266,7 @@ func bootShapedStore(t *testing.T, work string, key []byte, wait time.Duration) 
 	// read from anywhere else, or empty, is the 2026-11-21 rehearsal's lost
 	// root). Every path, the root among them, stays inside the store copy;
 	// each is checked, so one red does not hide another.
-	assert.Equal(t, storedBlobRoot(t, r.store), libroot.Dir(), "the booted root is not the settings blob's root_dir")
+	assert.Equal(t, root, libroot.Dir(), "the booted root is not the settings blob's root_dir")
 	for name, path := range map[string]string{"database_path": snap.DatabasePath, "root_dir": libroot.Dir(), "playlist_dir": snap.PlaylistDir,
 		"openlibrary_dump_dir": snap.OpenLibraryDumpDir} {
 		assert.Truef(t, strings.HasPrefix(path, work+string(filepath.Separator)), "%s %q is outside the store copy %q", name, path, work)
@@ -315,8 +323,9 @@ func TestProductionShapedStore_BootTime(t *testing.T) {
 	// offline opener refuses. No operator layer names the root, as in
 	// production.
 	repointCorpusPaths(t, work)
-	phases, ready := bootShapedStore(t, work, key, wait)
-	_, steady := bootShapedStore(t, work, key, wait)
+	root := corpusBlobRoot(t, work)
+	phases, ready := bootShapedStore(t, work, key, wait, root)
+	_, steady := bootShapedStore(t, work, key, wait, root)
 
 	assert.True(t, slices.ContainsFunc(phases, func(p shapedPhase) bool { return p.Phase == "P4b" }),
 		"no P4b sample on kernel_boot_phase_seconds: %v", phases)
