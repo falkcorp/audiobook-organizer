@@ -321,11 +321,19 @@ class CoreShardTest(unittest.TestCase):
         bins = sts.assign(units, 4, core_count=4)
         self.assertIn("core shard 4/4 has no units", sts.verify(bins, CORE_PKGS, {}, core_count=4))
 
-    def test_a_heavy_core_package_is_never_split(self) -> None:
+    def test_a_heavy_core_package_is_split_like_a_root_one(self) -> None:
+        # Since 2026-12-14 test names come from source, so a split core package
+        # costs the other shards nothing to list.
         heavy = {"core/auth": sts._SPLIT_CAP * 3}
-        units, listed = sts.build_units(CORE_PKGS, heavy, {}, ["-short"], stub_lister)
-        self.assertEqual(listed, {})
-        self.assertEqual([u.group for u in units if u.pkg.key == "core/auth"], [0])
+
+        def lister(paths: list[str], go_args: list[str]) -> dict[str, list[str]]:
+            return {p: [f"TestAuth{i}" for i in range(9)] for p in paths}
+
+        units, listed = sts.build_units(CORE_PKGS, heavy, {}, ["-short"], lister)
+        self.assertEqual(len(listed), 1)
+        groups = [u.group for u in units if u.pkg.key == "core/auth"]
+        self.assertGreater(len(groups), 1)
+        self.assertNotIn(0, groups)
 
     def test_a_root_only_plan_has_no_core_shard(self) -> None:
         bins, _ = plan()

@@ -8,7 +8,9 @@ or dropped would silently move the floor. These pin the exact merge semantics.
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -93,11 +95,7 @@ class MergeProfilesTest(unittest.TestCase):
                 gts.merge_profiles([a, b], os.path.join(d, "m.out"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-class ListTestsManyTest(unittest.TestCase):
+class ListTestsCompiledTest(unittest.TestCase):
     """One `go test -list` call lists several packages; names are attributed by
     the summary line that ends each package's block."""
 
@@ -117,7 +115,7 @@ class ListTestsManyTest(unittest.TestCase):
             return mock.Mock(returncode=0, stdout=self.OUT, stderr="")
 
         with mock.patch.object(gts.subprocess, "run", fake_run):
-            got = gts.list_tests_many(
+            got = gts.list_tests_compiled(
                 ["m/a", "m/none", "m/b"], ["-short", "-race", "-timeout", "25m"]
             )
         self.assertEqual(
@@ -141,7 +139,7 @@ class ListTestsManyTest(unittest.TestCase):
             return mock.Mock(returncode=0, stdout="TestB1\nFuzzB\nok  \tm/b\t0.02s\n", stderr="")
 
         with mock.patch.object(gts.subprocess, "run", fake_run):
-            self.assertEqual(gts.list_tests("./b", []), ["FuzzB", "TestB1"])
+            self.assertEqual(gts.list_tests_compiled(["./b"], [])["./b"], ["FuzzB", "TestB1"])
 
     def test_single_package_wrapper_keeps_its_shape(self) -> None:
         def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
@@ -150,7 +148,7 @@ class ListTestsManyTest(unittest.TestCase):
             return mock.Mock(returncode=0, stdout="TestB1\nFuzzB\nok  \tm/b\t0.02s\n", stderr="")
 
         with mock.patch.object(gts.subprocess, "run", fake_run):
-            self.assertEqual(gts.list_tests("m/b", []), ["FuzzB", "TestB1"])
+            self.assertEqual(gts.list_tests_compiled(["m/b"], [])["m/b"], ["FuzzB", "TestB1"])
 
     def test_build_failure_and_unattributed_output_fail_loudly(self) -> None:
         def failing(cmd: list[str], **kwargs: object) -> mock.Mock:
@@ -161,7 +159,7 @@ class ListTestsManyTest(unittest.TestCase):
             )
 
         with mock.patch.object(gts.subprocess, "run", failing), self.assertRaises(SystemExit):
-            gts.list_tests_many(["m/a"], [])
+            gts.list_tests_compiled(["m/a"], [])
 
         def truncated(cmd: list[str], **kwargs: object) -> mock.Mock:
             if cmd[1] == "list":
@@ -169,7 +167,7 @@ class ListTestsManyTest(unittest.TestCase):
             return mock.Mock(returncode=0, stdout="TestA1\n", stderr="")
 
         with mock.patch.object(gts.subprocess, "run", truncated), self.assertRaises(SystemExit):
-            gts.list_tests_many(["m/a"], [])
+            gts.list_tests_compiled(["m/a"], [])
 
     def _list_with(self, out: str) -> dict[str, list[str]]:
         def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
@@ -178,7 +176,7 @@ class ListTestsManyTest(unittest.TestCase):
             return mock.Mock(returncode=0, stdout=out, stderr="")
 
         with mock.patch.object(gts.subprocess, "run", fake_run):
-            return gts.list_tests_many(["m/a"], [])
+            return gts.list_tests_compiled(["m/a"], [])
 
     def test_a_non_ascii_test_name_is_listed_not_dropped(self) -> None:
         # Go identifiers may hold any Unicode letter. [A-Za-z0-9_] matched none
@@ -200,3 +198,61 @@ class ListTestsManyTest(unittest.TestCase):
             with self.subTest(stray=stray), self.assertRaises(SystemExit) as cm:
                 self._list_with(f"TestA1\n{stray}\nok  \tm/a\t0.01s\n")
             self.assertIn("looks like a test name", str(cm.exception))
+
+
+class ListTestsStaticTest(unittest.TestCase):
+    """list_tests_many reads names from the test files `go list` selects."""
+
+    def _list(self, files: dict[str, str]) -> dict[str, list[str]]:
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        for name, src in files.items():
+            with open(os.path.join(d, name), "w", encoding="utf-8") as fh:
+                fh.write(src)
+        info = {
+            "ImportPath": "m/a",
+            "Dir": d,
+            "TestGoFiles": [n for n in files if not n.startswith("x_")],
+            "XTestGoFiles": [n for n in files if n.startswith("x_")],
+        }
+        calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
+            calls.append(cmd)
+            if cmd[1] == "list" and any(c.startswith("-json") for c in cmd):
+                return mock.Mock(returncode=0, stdout=json.dumps(info), stderr="")
+            if cmd[1] == "list":
+                return mock.Mock(returncode=0, stdout="m/a\n", stderr="")
+            return mock.Mock(returncode=0, stdout="TestFromList\nok  \tm/a\t0.01s\n", stderr="")
+
+        with mock.patch.object(gts.subprocess, "run", fake_run):
+            got = gts.list_tests_many(["m/a"], ["-short", "-race", "-tags=x", "-timeout", "25m"])
+        self.calls = calls
+        return got
+
+    def test_names_come_from_source_without_compiling(self) -> None:
+        got = self._list(
+            {
+                "a_test.go": "package a\n\nfunc TestMain(m *testing.M) {}\n"
+                "func TestOne(t *testing.T) {}\nfunc Testhelper(t *testing.T) {}\n"
+                "func TestÄrger(t *testing.T) {}\nfunc Test_x(*testing.T) {}\n"
+                "func BenchmarkB(b *testing.B) {}\nfunc helper() {}\n",
+                "x_b_test.go": "package a_test\n\nfunc FuzzZ(f *testing.F) {}\n",
+            }
+        )
+        self.assertEqual(got, {"m/a": ["FuzzZ", "TestOne", "Test_x", "TestÄrger"]})
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.calls[0][:4], ["go", "list", "-race", "-tags=x"])
+
+    def test_an_example_falls_back_to_go_test_list(self) -> None:
+        got = self._list({"a_test.go": "package a\n\nfunc ExampleA() {}\n"})
+        self.assertEqual(got, {"m/a": ["TestFromList"]})
+        self.assertEqual(self.calls[-1][1], "test")
+
+    def test_an_odd_signature_falls_back_to_go_test_list(self) -> None:
+        got = self._list({"a_test.go": "package a\n\nfunc TestOdd(t *tt.T) {}\n"})
+        self.assertEqual(got, {"m/a": ["TestFromList"]})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -76,7 +76,89 @@ def list_tests(pkg: str, go_args: list[str]) -> list[str]:
     return list_tests_many([pkg], go_args)[pkg]
 
 
+# A top-level test or fuzz function, as `go test` finds them: Test/Fuzz, then
+# nothing or a character that is not a lower-case letter, then one parameter of
+# type *testing.T or *testing.F. TestMain is not a test.
+_FUNC_RE = re.compile(r"^func\s+((?:Test|Fuzz)(?![a-z])\w*)\s*\(")
+_SIG_RE = re.compile(r"^func\s+(?:Test|Fuzz)\w*\s*\(\s*(?:\w+\s+)?\*testing\.[TF]\s*\)")
+_EXAMPLE_RE = re.compile(r"^func\s+Example\w*\s*\(")
+
+
+def _static_names(files: list[str]) -> list[str] | None:
+    """Test and fuzz names declared in files, or None when they can't be read
+    reliably without compiling (an Example function, whose listing depends on
+    its output comment, or a Test/Fuzz function with an unusual signature)."""
+    names: set[str] = set()
+    for f in files:
+        with open(f, encoding="utf-8") as fh:
+            for line in fh:
+                if _EXAMPLE_RE.match(line):
+                    return None
+                m = _FUNC_RE.match(line)
+                if not m or m.group(1) == "TestMain":
+                    continue
+                if not _SIG_RE.match(line):
+                    return None
+                names.add(m.group(1))
+    return sorted(names)
+
+
 def list_tests_many(pkgs: list[str], go_args: list[str]) -> dict[str, list[str]]:
+    """Test names of each package in pkgs, read from its _test.go files.
+
+    `go list` picks the test files with the same build flags the shards use
+    (-race adds the `race` build tag, -tags others), and the names are read
+    from the source: no compile. Every shard used to `go test -list` every
+    split package under -race before running anything, which compiled all of
+    them on every shard: 6 to 9 minutes of each shard's 10 to 23 on GitHub
+    (run 49204167608, 2026-12-14). A package this can't read reliably (an
+    Example function, an odd test signature) falls back to `go test -list`.
+    """
+    if not pkgs:
+        return {}
+    flags = [
+        a for a in _build_flags(go_args) if a in ("-race", "-trimpath") or a.startswith("-tags=")
+    ]
+    res = subprocess.run(
+        ["go", "list", *flags, "-json=ImportPath,Dir,TestGoFiles,XTestGoFiles", *pkgs],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        print(res.stdout + res.stderr, flush=True)
+        raise SystemExit(f"::error::go list {' '.join(pkgs)} failed (exit {res.returncode})")
+    dec = json.JSONDecoder()
+    infos, text, i = [], res.stdout, 0
+    while i < len(text):
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            break
+        obj, i = dec.raw_decode(text, i)
+        infos.append(obj)
+    if len(infos) != len(pkgs):
+        raise SystemExit(
+            f"::error::go list resolved {len(pkgs)} packages to {len(infos)}; "
+            "list_tests_many takes one package per argument, no patterns"
+        )
+    out: dict[str, list[str]] = {}
+    fallback: list[str] = []
+    for p, info in zip(pkgs, infos):
+        files = [
+            os.path.join(info["Dir"], f)
+            for f in info.get("TestGoFiles", []) + info.get("XTestGoFiles", [])
+        ]
+        names = _static_names(files)
+        if names is None:
+            fallback.append(p)
+        else:
+            out[p] = names
+    if fallback:
+        out.update(list_tests_compiled(fallback, go_args))
+    return out
+
+
+def list_tests_compiled(pkgs: list[str], go_args: list[str]) -> dict[str, list[str]]:
     """`go test -list` names of each import path in pkgs, in ONE go invocation.
 
     One call, not one per package: every -list call compiles its package and

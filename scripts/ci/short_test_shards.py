@@ -187,6 +187,9 @@ _SPLIT_CAP = 450.0
 # SHORT_SHARDS is 8 and the budget 15k. 8 to 14 (2026-12-14): Actions minutes
 # on standard runners are free under the plan, so CI fans out to ~32 hosted
 # jobs (14 root + 6 core + 12 fixture); root shards estimate ~1,212 s each.
+# 14 to 20 and core 6 to 8 (2026-12-14, owner: every job under 10 minutes):
+# with test names read from source a shard no longer spends 6-9 min listing
+# before its first test, and ~850 s estimates measure ~300-400 s of tests.
 _MEMORY_BUDGET_MIB = 15000.0
 # A package not in the table: about the measured 75th percentile (176 MiB) of
 # the 126 packages measured, rounded up; the median was 105.
@@ -198,7 +201,7 @@ _NO_TESTS_WEIGHT = 1.0
 # The number of root shards (K/N, N = this) every workflow runs, plus the one
 # core shard `core/N`. scripts/ci/go_shard_matrix.py builds ci.yml's and
 # nightly.yml's matrices from this constant: change it here and both follow.
-SHORT_SHARDS = 14
+SHORT_SHARDS = 20
 # The number of core shards `core/K/C` (C = this). One core shard ran every
 # core package in one `go test` call and was the longest job of a pull
 # request: 34 minutes of tests after an 8-minute prelude on 2026-12-08 (run
@@ -209,7 +212,7 @@ SHORT_SHARDS = 14
 # executor, archtest/guards and examples/hello in one shard: 28.6 minutes.
 # Four bins of about 1,400 s give kernel and executor a shard each. 4 to 6
 # (2026-12-14): the ~32-runner fan-out above.
-CORE_SHARDS = 6
+CORE_SHARDS = 8
 # Linux caps a single argv string at 131072 bytes (MAX_ARG_STRLEN); macOS has
 # no such cap, so a local run cannot catch an oversized -run pattern. The
 # largest today is ~76 KB (all of internal/plugins/maintenance in one group).
@@ -336,12 +339,12 @@ def build_units(
     split = {}
     for p in pkgs:
         w = package_weight(p, weights, timings)
-        # Core packages are never split by test name: every shard builds the
-        # whole plan, so splitting one would make each root shard compile that
-        # core test binary under -race just to `go test -list` it. The core
-        # shards balance on whole packages (CORE_SHARDS bins of ~1400 s each
-        # on the 2026-12-13 weights; the largest package is 1171 s).
-        if p.has_tests and p.module == "." and w > _SPLIT_CAP:
+        # Core packages split too since 2026-12-14: test names are read from
+        # source (gts.list_tests_many), so listing a split core package no
+        # longer compiles its -race test binary on every shard. Before that,
+        # core shards balanced on whole packages and core/kernel (1171 s) and
+        # core/internal/executor (1110 s) each set a core shard's floor.
+        if p.has_tests and w > _SPLIT_CAP:
             split[p.path] = math.ceil(w / _SPLIT_CAP)
     listed = _list_all([p for p in pkgs if p.path in split], go_args, lister)
 

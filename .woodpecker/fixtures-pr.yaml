@@ -37,11 +37,11 @@
 # suite on these agents every night. Labels match by equality, and only the
 # Macs are darwin/arm64.
 #
-# Duration: twelve shards (2026-12-14, the ~32-runner GitHub fan-out), three
+# Duration: sixteen shards (2026-12-14, the ~32-runner GitHub fan-out), three
 # at a time on llm1, so expect an hour or more for the whole run here; this is
 # spare capacity, GitHub-hosted runners run the suite first. FIXTURE_TIMEOUT=25m as in race-nightly.
 #
-# The matrix is fixture_test_packages.SHARDS (12) shards;
+# The matrix is fixture_test_packages.SHARDS (16) shards;
 # scripts/tests/test_go_shard_matrix.py fails if the two disagree.
 
 labels:
@@ -54,18 +54,22 @@ when:
 
 matrix:
   FIXTURE_SHARD:
-    - 1/12
-    - 2/12
-    - 3/12
-    - 4/12
-    - 5/12
-    - 6/12
-    - 7/12
-    - 8/12
-    - 9/12
-    - 10/12
-    - 11/12
-    - 12/12
+    - 1/16
+    - 2/16
+    - 3/16
+    - 4/16
+    - 5/16
+    - 6/16
+    - 7/16
+    - 8/16
+    - 9/16
+    - 10/16
+    - 11/16
+    - 12/16
+    - 13/16
+    - 14/16
+    - 15/16
+    - 16/16
 
 clone:
   - name: clone
