@@ -335,7 +335,41 @@ def split_count(pkg: str) -> int:
     return max(1, math.ceil(weight(pkg) / _SPLIT_TARGET))
 
 
-def part_of(test_name: str, parts: int) -> int:
+# Measured seconds of each top-level fixture test, by package (repo-relative):
+# fixture_test_timings.json beside this file, built from the `::testtime::`
+# lines the slices print (see test_timings). A split package whose tests are
+# all in the table is cut by those times, longest first into the lightest
+# part; hash slices (part_of's fallback) let a few long tests share one slice:
+# GitHub run 49217955825 (2026-12-14) measured internal/books#2/14 at 817 s
+# beside slices of 60 s.
+_TEST_TIMINGS_PATH = Path(__file__).with_name("fixture_test_timings.json")
+
+
+def _load_test_timings() -> dict[str, dict[str, float]]:
+    if not _TEST_TIMINGS_PATH.exists():
+        return {}
+    data = json.loads(_TEST_TIMINGS_PATH.read_text(encoding="utf-8"))
+    return {pkg: dict(tests) for pkg, tests in data.get("tests", {}).items()}
+
+
+_TEST_TIMINGS: dict[str, dict[str, float]] = _load_test_timings()
+
+
+def timed_parts(pkg: str, parts: int) -> dict[str, int]:
+    """The part of every test in pkg's timings table: longest first, each to
+    the lightest part, ties to the lowest part and the name. A pure function of
+    the committed table, so every workflow and host agrees on it."""
+    table = _TEST_TIMINGS.get(fixture_shard_weights.rel(pkg), {})
+    loads = [0.0] * parts
+    out: dict[str, int] = {}
+    for name, secs in sorted(table.items(), key=lambda kv: (-kv[1], kv[0])):
+        i = min(range(parts), key=lambda k: (loads[k], k))
+        loads[i] += secs
+        out[name] = i
+    return out
+
+
+def part_of(test_name: str, parts: int, pkg: str = "") -> int:
     """The part a top-level test belongs to. A pure function of the NAME (not
     of the package's test list, its order or its size), so the three shard
     workflows agree on it even when their hosts compile different test files
@@ -349,6 +383,10 @@ def part_of(test_name: str, parts: int) -> int:
     at least as many parts as pieces. Hashing them instead dealt two of three
     matrix pieces plus a MidM3 test into one slice, which then ran past the
     25-minute process timeout."""
+    if pkg:
+        timed = timed_parts(pkg, parts)
+        if test_name in timed:
+            return timed[test_name]
     m = _NUMBERED_PIECE_RE.search(test_name)
     if m:
         return (int(m.group(1)) - 1) % parts
@@ -482,14 +520,16 @@ def invocations(
         argv = ["go", "test", *go_args, "-p", str(p), *(u.pkg for u in whole)]
         out.append(Invocation(f"{len(whole)} whole packages", argv, False, shard_load(whole)))
     for u in sorted(slices, key=lambda u: (-weight(u.pkg) / u.parts, u.pkg, u.part)):
-        mine = [n for n in names[u.pkg] if part_of(n, u.parts) == u.part]
+        mine = [n for n in names[u.pkg] if part_of(n, u.parts, u.pkg) == u.part]
         if not mine:
             raise SystemExit(
                 f"fixture_test_packages: {u} selects none of {u.pkg}'s {len(names[u.pkg])} "
                 "tests; it would run nothing and still report ok"
             )
         pattern = "^(" + "|".join(mine) + ")$"
-        argv = ["go", "test", *go_args, "-run", pattern, u.pkg]
+        # -v so each top-level test prints its time (`--- PASS: TestX (12.3s)`),
+        # which test_timings turns into `::testtime::` lines for the table.
+        argv = ["go", "test", *go_args, "-v", "-run", pattern, u.pkg]
         out.append(Invocation(str(u), argv, True, shard_load([u]), len(mine), names_hash(mine)))
     return out
 
@@ -593,7 +633,10 @@ def run_invocations(invs: list[Invocation], budget: int, log_dir: Path | None = 
     def report(res: Result) -> bool:
         printed.add(res.label)
         print(f"=== {res.label}: {'ok' if res.ok else 'FAIL'} in {res.secs:.0f}s", flush=True)
-        print(res.output, end="" if res.output.endswith("\n") else "\n", flush=True)
+        # A passing slice runs with -v: print only its per-test result lines
+        # and the summary, not every passing test's log. A failure prints all.
+        shown = passing_summary(res.output) if res.ok and res.is_slice else res.output
+        print(shown, end="" if shown.endswith("\n") else "\n", flush=True)
         if res.rc == 0 and not res.ok:
             print(f"::error::{res.label} ran no tests; -list and -run disagree", flush=True)
         return res.ok
@@ -641,6 +684,29 @@ def run_invocations(invs: list[Invocation], budget: int, log_dir: Path | None = 
     return 1 if failed else 0
 
 
+_TEST_RESULT_RE = re.compile(r"^--- (PASS|FAIL|SKIP): ((?:Test|Fuzz)[^\s/]*) \((\d+(?:\.\d+)?)s\)")
+
+
+def passing_summary(output: str) -> str:
+    """The top-level `--- PASS/SKIP` lines and the package summary of a -v run."""
+    keep = [
+        ln
+        for ln in output.splitlines()
+        if _TEST_RESULT_RE.match(ln) or fixture_shard_weights._OK_RE.match(ln)
+    ]
+    return "\n".join(keep) + "\n"
+
+
+def test_timings(output: str) -> dict[str, float]:
+    """Seconds of each top-level test that passed, from -v output."""
+    out = {}
+    for ln in output.splitlines():
+        m = _TEST_RESULT_RE.match(ln)
+        if m and m.group(1) == "PASS":
+            out[m.group(2)] = float(m.group(3))
+    return out
+
+
 def result_timings(res: Result) -> list[fixture_shard_weights.Timing]:
     """What a finished child contributes to the weight calibration: its `ok`
     lines. A package that failed prints `FAIL`, not `ok`, and its time says
@@ -660,6 +726,11 @@ def emit_timings(results: list[Result], out_file: str | None = None) -> None:
     timings = [t for r in results for t in result_timings(r)]
     for t in timings:
         print(fixture_shard_weights.timing_line(t), flush=True)
+    for r in results:
+        if r.is_slice:
+            pkg = fixture_shard_weights.rel(r.label.split("#", 1)[0])
+            for name, secs in sorted(test_timings(r.output).items()):
+                print(f"::testtime::{pkg}::{name}={secs:.2f}", flush=True)
     path = out_file if out_file is not None else os.environ.get("FIXTURE_TIMES_FILE")
     if path:
         Path(path).write_text(fixture_shard_weights.to_json(timings), encoding="utf-8")
