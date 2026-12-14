@@ -367,9 +367,9 @@ class Invocations(unittest.TestCase):
         for inv in invs[1:]:
             self.assertTrue(inv.is_slice)
             self.assertEqual(inv.argv[:4], ["go", "test", "-race", "-count=1"])
-            self.assertEqual(inv.argv[4], "-run")
+            self.assertEqual(inv.argv[4:6], ["-v", "-run"])
             self.assertEqual(inv.argv[-1], f"{M}/big")
-            pat = inv.argv[5]
+            pat = inv.argv[6]
             self.assertTrue(pat.startswith("^(") and pat.endswith(")$"))
             picked = pat[2:-2].split("|")
             self.assertEqual(inv.tests, len(picked))
@@ -631,6 +631,37 @@ class TimingEmission(unittest.TestCase):
             os.environ.pop("FIXTURE_TIMES_FILE", None)
             with contextlib.redirect_stdout(io.StringIO()):
                 ftp.emit_timings([res])  # must not raise
+
+
+class TimedParts(unittest.TestCase):
+    def setUp(self):
+        self._saved = dict(ftp._TEST_TIMINGS)
+
+    def tearDown(self):
+        ftp._TEST_TIMINGS.clear()
+        ftp._TEST_TIMINGS.update(self._saved)
+
+    def test_measured_tests_are_dealt_longest_first_to_the_lightest_part(self):
+        ftp._TEST_TIMINGS["x"] = {"TestA": 100, "TestB": 90, "TestC": 80, "TestD": 70}
+        pkg = f"{M}/x"
+        got = {n: ftp.part_of(n, 3, pkg) for n in ("TestA", "TestB", "TestC", "TestD")}
+        self.assertEqual(got, {"TestA": 0, "TestB": 1, "TestC": 2, "TestD": 2})
+
+    def test_an_unmeasured_test_falls_back_to_the_name_rule(self):
+        ftp._TEST_TIMINGS["x"] = {"TestA": 500}
+        self.assertEqual(ftp.part_of("TestNew", 3, f"{M}/x"), ftp.part_of("TestNew", 3))
+
+    def test_test_times_and_passing_summary_read_verbose_output(self):
+        out = (
+            "=== RUN   TestA\n    a_test.go:9: chatter\n--- PASS: TestA (12.50s)\n"
+            "=== RUN   TestB\n--- PASS: TestB/sub (1.00s)\n--- FAIL: TestB (2.00s)\n"
+            "--- SKIP: TestC (0.00s)\nok  \tm/x\t15.1s\n"
+        )
+        self.assertEqual(ftp.test_timings(out), {"TestA": 12.5})
+        self.assertEqual(
+            ftp.passing_summary(out),
+            "--- PASS: TestA (12.50s)\n--- FAIL: TestB (2.00s)\n--- SKIP: TestC (0.00s)\nok  \tm/x\t15.1s\n",
+        )
 
 
 if __name__ == "__main__":
