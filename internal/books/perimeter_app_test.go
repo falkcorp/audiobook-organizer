@@ -52,6 +52,18 @@ func TestPerimeter_ThroughTheRunningApp(t *testing.T) {
 	}
 	t.Cleanup(client.CloseIdleConnections)
 	legacyCSP, _, _ := c.srv.LegacyPerimeter()
+	// The routed case compares /health from the reference handler with the
+	// live answer, and the store's warmup can finish between the two requests
+	// (ready, memdb_ready and degraded flip). Wait for warmup first so both
+	// requests see the same state.
+	require.Eventually(t, func() bool {
+		w := httptest.NewRecorder()
+		hreq := httptest.NewRequest(http.MethodGet, "/health", nil)
+		hreq.Host = "gotham.example"
+		hreq.RemoteAddr = "127.0.0.1:41000"
+		c.srv.LegacyHandler().ServeHTTP(w, hreq)
+		return strings.Contains(w.Body.String(), `"memdb_ready":true`)
+	}, 30*time.Second, 20*time.Millisecond, "memdb warmup never finished")
 	const origin = "https://gotham.example"
 	gzipSame := map[string]string{"Accept-Encoding": "gzip", "Origin": origin}
 	for _, tc := range []struct {
@@ -71,10 +83,9 @@ func TestPerimeter_ThroughTheRunningApp(t *testing.T) {
 			gzip: true, vary: []string{"Origin", "Accept-Encoding"},
 			// /health answers in httputil's {"data": {...}} envelope and stamps
 			// the second it answered in (data.timestamp); the two requests can
-			// straddle a second boundary. data.warmup_ms is the store's warmup
-			// duration, present only once warmup finished, which can happen
-			// between the two requests. Every other field is compared exactly.
-			volatile: []string{"data.timestamp", "data.warmup_ms"}},
+			// straddle a second boundary. Warmup has finished (see above), so
+			// every other field is compared exactly.
+			volatile: []string{"data.timestamp"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hreq := httptest.NewRequest(http.MethodGet, tc.path, nil)
