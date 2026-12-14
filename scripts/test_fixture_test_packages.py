@@ -257,7 +257,8 @@ class Units(unittest.TestCase):
         # shard that took the first: b and c fill shards 0 and 1 at 600, "a"
         # (two parts of 500) takes shard 2 at 500, and 500 on shard 2 is then
         # the lightest again. The sibling rule sends it to a shard with none.
-        ftp._WEIGHTS.update({"a": 1000, "b": 600, "c": 600})
+        t = ftp._SPLIT_TARGET  # 600 when this was written: a=1000, b=c=600
+        ftp._WEIGHTS.update({"a": t * 5 / 3, "b": t, "c": t})
         pkgs = [f"{M}/a", f"{M}/b", f"{M}/c"]
         homes = [i for i in (1, 2, 3) if any(u.pkg.endswith("/a") for u in ftp.shard(pkgs, i, 3))]
         self.assertEqual(len(homes), 2, homes)
@@ -387,7 +388,8 @@ class Invocations(unittest.TestCase):
             self.assertLessEqual(pool + p, max(budget, 2))
 
     def test_slices_are_ordered_heaviest_first(self):
-        ftp._WEIGHTS.update({"mid": 1000})
+        t = ftp._SPLIT_TARGET
+        ftp._WEIGHTS.update({"mid": t * 5 / 3})
         self.names[f"{M}/mid"] = [f"TestMid{i}" for i in range(30)]
         us = [ftp.Unit(f"{M}/mid", i, 2) for i in range(2)] + [
             ftp.Unit(f"{M}/bigger", i, 3) for i in range(3)
@@ -396,7 +398,7 @@ class Invocations(unittest.TestCase):
         invs = ftp.invocations(us, [], names, 8)
         weights = [i.weight for i in invs if i.is_slice]
         self.assertEqual(weights, sorted(weights, reverse=True))
-        self.assertEqual(weights, [600.0, 600.0, 600.0, 500.0, 500.0])
+        self.assertEqual(weights, [t, t, t, t * 5 / 6, t * 5 / 6])
 
     def test_a_shard_with_only_whole_packages_never_lists_tests(self):
         def boom(pkgs, go_args):
