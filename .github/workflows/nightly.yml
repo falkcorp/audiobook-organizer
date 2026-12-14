@@ -65,7 +65,12 @@ jobs:
   core-nightly:
     name: Core nightly tests
     runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    # 30 minutes cancelled it (run 49148330166, 2026-12-13): one unsharded
+    # `go test ./... -race` of core holds packages that take 16-20 minutes on
+    # their own (archtest/tasklint, examples/hello), and at the cap it was
+    # still in core's internal/ packages. 75 is an estimate with headroom; the
+    # 25-minute per-package go test timeout still catches a hung package.
+    timeout-minutes: 75
     permissions:
       contents: read
     steps:

@@ -611,10 +611,23 @@ func forEachCorpus(t *testing.T, fn func(t *testing.T, c corpus)) {
 		fn(t, prefreezeWrittenCorpus(t))
 	})
 	if src := os.Getenv(r2ShapedStoreEnv); src != "" {
-		t.Run("shaped", func(t *testing.T) {
-			fn(t, corpus{name: "shaped", dir: src, linkTables: true})
-		})
+		t.Run("shaped", func(t *testing.T) { fn(t, shapedCorpus(t, src)) })
 	}
+}
+
+// shapedCorpus is the production-shaped store at src. The generator grows a
+// copy of stage 1 (scripts/r2corpus/shaped), so the stage-1 rows a step
+// quarantines by its own rule are quarantined there too; it plants none of the
+// overlay's cases.
+func shapedCorpus(t *testing.T, src string) corpus {
+	t.Helper()
+	var q []r2Stage2Case
+	for _, c := range loadR2Stage2Manifest(t).Stage1Quarantines {
+		if c.Outcome == "quarantined" {
+			q = append(q, c)
+		}
+	}
+	return corpus{name: "shaped", dir: src, linkTables: true, quarantineCases: q}
 }
 
 // copyCorpus copies a store directory into a new temporary directory and

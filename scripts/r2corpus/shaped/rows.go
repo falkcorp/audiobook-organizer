@@ -37,6 +37,11 @@ type rowShape struct {
 	// requires to be distinct per row (an API key's token_hash): each clone
 	// holds a SHA-256 of its own key suffix, so no two rows share one.
 	hash string
+	// seq is a top-level number field that must be distinct among a run's
+	// rows (an event's seq: M4 keys a run's trail page by it, and two equal
+	// ones quarantine the whole run): each clone holds seqBase plus its row
+	// index, so no clone shares one with another or with a stage-1 row.
+	seq string
 	// owned is a run-scoped family keyed <run ID>:<more>: each clone is keyed
 	// under a run the store already holds (prefix, run ID, ':', suffix), so it
 	// is that run's row, as production's are. A clone under a fresh ID of its
@@ -56,7 +61,9 @@ var rowShapes = map[string]rowShape{
 	"opv2:err:":   {pad: "Message", owned: true},
 	"opv2:log:":   {pad: "Message", owned: true},
 	"opv2:op:":    {pad: "ProgressMessage"},
-	"opv2:row:":   {pad: "reason"},
+	"opv2:row:":   {pad: "reason", owned: true},
+	"opv2:rowix:": {owned: true},
+	"opv3:evt:":   {seq: "seq", owned: true},
 	"opv3:run:":   {pad: "error"},
 	"apikey:":     {hash: "token_hash"},
 }
@@ -67,6 +74,15 @@ type holeKind uint8
 const (
 	holeSuffix holeKind = iota // the clone's key suffix, quoted (the hole spans a quoted occurrence of the template's own)
 	holeHash                   // hex SHA-256 of the clone's key suffix (the hole spans the template's 64 hex digits)
+	holeSeq                    // seqBase plus the clone's row index, seqDigits decimal digits (the hole spans the template's number)
+)
+
+// seqBase is the first generated seq: far above any seq a stage-1 run holds,
+// and seqBase plus any row index the generator writes stays seqDigits digits
+// long, so every clone of a template is the same size.
+const (
+	seqBase   = 1_000_000_000_000_000
+	seqDigits = 19
 )
 
 // hashHexLen is the length of a hex SHA-256.
@@ -128,6 +144,11 @@ func compileTemplate(prefix string, key, value []byte, shape rowShape) template 
 			cuts = append(cuts, cut{start, end, holeHash})
 		}
 	}
+	if shape.seq != "" {
+		if start, end, ok := numberField(value, shape.seq); ok {
+			cuts = append(cuts, cut{start, end, holeSeq})
+		}
+	}
 	slices.SortFunc(cuts, func(a, b cut) int { return a.at - b.at })
 	for i := 1; i < len(cuts); i++ {
 		if cuts[i].at < cuts[i-1].end {
@@ -178,8 +199,11 @@ func compileTemplate(prefix string, key, value []byte, shape rowShape) template 
 // holeLen is the length a clone writes into a hole of kind k for a key suffix
 // of suffixLen bytes.
 func holeLen(k holeKind, suffixLen int) int {
-	if k == holeHash {
+	switch k {
+	case holeHash:
 		return hashHexLen
+	case holeSeq:
+		return seqDigits
 	}
 	return suffixLen + 2
 }
@@ -194,9 +218,9 @@ func (t *template) size(suffixLen int) int {
 	return n
 }
 
-// build appends a clone of the template for the key suffix ns, of length want
-// when the template can be resized to it, to dst[:0].
-func (t *template) build(dst []byte, ns string, want int) []byte {
+// build appends a clone of the template for the key suffix ns of generated row
+// idx, of length want when the template can be resized to it, to dst[:0].
+func (t *template) build(dst []byte, ns string, idx int64, want int) []byte {
 	dst = dst[:0]
 	pad, cut := 0, 0
 	if t.sized {
@@ -211,6 +235,8 @@ func (t *template) build(dst []byte, ns string, want int) []byte {
 			switch t.holes[i-1] {
 			case holeHash:
 				dst = appendSuffixHash(dst, ns)
+			case holeSeq:
+				dst = strconv.AppendInt(dst, seqBase+idx, 10)
 			default:
 				dst = append(dst, '"')
 				dst = append(dst, ns...)
@@ -239,6 +265,48 @@ func appendSuffixHash(dst []byte, ns string) []byte {
 func isHex(b []byte) bool {
 	for _, c := range b {
 		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
+			return false
+		}
+	}
+	return len(b) > 0
+}
+
+// numberField finds the top-level field name of a JSON object whose value is
+// a non-negative integer, and returns the offsets of its digits. A later
+// duplicate of the name wins, as it does for encoding/json.
+func numberField(doc []byte, name string) (start, end int, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(doc))
+	dec.UseNumber()
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return 0, 0, false
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return 0, 0, false
+		}
+		key, _ := tok.(string)
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return 0, 0, false
+		}
+		if key != name {
+			continue
+		}
+		after := int(dec.InputOffset())
+		if len(raw) == 0 || after < len(raw) || !isDigits(raw) {
+			ok = false
+			continue
+		}
+		start, end, ok = after-len(raw), after, true
+	}
+	return start, end, ok
+}
+
+// isDigits reports a run of decimal digits.
+func isDigits(b []byte) bool {
+	for _, c := range b {
+		if c < '0' || c > '9' {
 			return false
 		}
 	}

@@ -312,10 +312,13 @@ func identityCountProblems(steps []cutoverStep, before, after *storeScan) []stri
 // name: talia.al.ghul keeps viewer, ubu's list ends empty.
 func checkRoleHolders(t *testing.T, c corpus, r *cutoverResult) {
 	t.Helper()
-	if len(c.quarantineCases) == 0 {
-		t.Skipf("the %s corpus carries no overlay quarantine case", c.name)
-	}
 	fi := newFamilyIndex()
+	if !slices.ContainsFunc(c.quarantineCases, func(qc r2Stage2Case) bool {
+		return idKinds[fi.family([]byte(qc.KeyPrefix))] == "role"
+	}) {
+		// The shaped store carries stage 1's own quarantines only, none a role.
+		t.Skipf("the %s corpus carries no quarantine case about a role", c.name)
+	}
 	recorded := map[string]bool{}
 	for _, rec := range r.after.Quarantine {
 		if rec.Step == cutover.IdentityCutoverID {
