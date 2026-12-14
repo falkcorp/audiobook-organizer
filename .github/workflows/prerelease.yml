@@ -74,6 +74,12 @@ jobs:
     name: Point bleeding-edge at this build
     needs: prerelease
     if: needs.prerelease.outputs.release-created == 'true'
+    # A called workflow may not ask for more than its caller grants, and
+    # release-channels.yml's core-checkpoint job needs issues: write.
+    permissions:
+      contents: write
+      actions: read
+      issues: write
     uses: ./.github/workflows/release-channels.yml
     with:
       channel: bleeding-edge
