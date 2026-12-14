@@ -1,0 +1,57 @@
+# file: .github/workflows/stack-guard.yml
+# guid: d0518d07-47fc-4de8-b821-afde5531ba6b
+
+# Only the top of a pull-request stack runs CI (owner 2026-12-14: run only the
+# latest; GitHub was the bottleneck when every restack push started about ten
+# workflows on each of six layers). A PR is a lower layer when another open PR
+# is based on its branch. On a lower layer this cancels the PR-event runs of
+# every workflow for the same commit except the ones that hold required checks
+# (ci.yml and extraction-gates.yml), which skip their own heavy jobs there
+# through their `Stack layer` step so the required checks still report.
+# The stack's top runs everything over the same commits, and the merge queue
+# runs the required checks again.
+
+name: Stack Guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Stack guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Cancel lower-layer runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SELF: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          above=$(gh api "repos/${REPO}/pulls?state=open&base=${HEAD_REF}&per_page=1" --jq length)
+          if [ "$above" = 0 ]; then
+            echo "top of its stack (or not stacked): nothing to cancel"
+            exit 0
+          fi
+          echo "::notice::a pull request is stacked on ${HEAD_REF}; cancelling this layer's runs"
+          # Workflows start over a few seconds after a push: sweep a few times.
+          for pass in 1 2 3 4 5 6; do
+            gh api "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
+              --jq '.workflow_runs[] | select(.status != "completed") | select(.name != "Continuous Integration" and .name != "Extraction Gates" and .name != "Stack Guard") | "\(.id) \(.name)"' |
+              while read -r id name; do
+                [ "$id" = "$SELF" ] && continue
+                echo "cancel $id $name"
+                gh api -X POST "repos/${REPO}/actions/runs/${id}/cancel" >/dev/null || true
+              done
+            sleep 15
+          done
