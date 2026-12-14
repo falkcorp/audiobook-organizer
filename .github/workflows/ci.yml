@@ -700,7 +700,7 @@ jobs:
         run: npm run build
 
   frontend-test-shard:
-    name: Frontend Unit Tests ${{ matrix.shard }}/4
+    name: Frontend Unit Tests ${{ matrix.part }}/4
     needs: changes
     if: ${{ needs.changes.outputs.web == 'true' }}
     runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
@@ -712,7 +712,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        part: [1, 2, 3, 4]
     permissions:
       contents: read
     steps:
@@ -741,7 +741,7 @@ jobs:
       - name: Unit tests
         working-directory: web
         env:
-          SHARD: ${{ matrix.shard }}
+          SHARD: ${{ matrix.part }}
         run: npm test -- --run --shard="$SHARD/4"
 
   frontend-test:

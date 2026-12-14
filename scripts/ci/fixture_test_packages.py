@@ -146,7 +146,10 @@ _DEFAULT_WEIGHT = 10
 # 600 to 300 (2026-12-14): GitHub run 49204167608 measured hash slices of
 # internal/books at up to 1,372 s and internal/undo#1/2 at 1,126 s; twice the
 # slices halves what one slice can draw, toward the 10-minute job target.
-_SPLIT_TARGET = 300
+# 300 to 330: runs 49222395682/49225427891 measured internal/books at
+# 5,227 s, which at 300 is 18 parts, more than the 16 shards, so two parts
+# shared one; at 330 it is 16.
+_SPLIT_TARGET = 330
 
 # A top-level test cut into numbered pieces; see part_of.
 _NUMBERED_PIECE_RE = re.compile(r"_Part([1-9][0-9]*)$")
