@@ -69,7 +69,7 @@ func OpenLive(t testing.TB, opts searchindex.Options) *LiveStore {
 // Drain runs the reconciler until the dirty set is empty.
 func (l *LiveStore) Drain(t testing.TB) {
 	t.Helper()
-	if err := l.Engine.Reconcile(context.Background()); err != nil {
+	if err := l.Engine.Settle(context.Background()); err != nil {
 		t.Fatalf("searchindextest: reconcile: %v", err)
 	}
 }

@@ -39,11 +39,25 @@ type Options struct {
 	// once it changes, with no restart; documents already indexed keep their
 	// length until rewritten or rebuilt.
 	DescriptionMaxChars func() int
-	// OnDocument, when set, is told each book id the reconciler loaded a
-	// document (or a delete) for, just before the engine writes it: the
-	// server's search result cache records it, so a cached result that
-	// read the book's old document is not served as current.
+	// OnDocument, when set, is told each book id whose document (or delete)
+	// the reconciler has written, once searches can see it (index.Spec.
+	// Applied): the server's search result cache records it, so a cached
+	// result that read the book's old document is not served as current.
+	// Recording at load time, before the write, let an answer computed in
+	// the gap be stamped current with the old document.
 	OnDocument func(id string)
+}
+
+// applied is the spec's Applied hook for OnDocument, nil when unset.
+func (o Options) applied() func(ids []string) {
+	if o.OnDocument == nil {
+		return nil
+	}
+	return func(ids []string) {
+		for _, id := range ids {
+			o.OnDocument(id)
+		}
+	}
 }
 
 // DescriptionLimit is Options.DescriptionMaxChars for a setting's value: a
@@ -88,12 +102,9 @@ func NewSpec(src Source, opts Options) index.Spec {
 			return rebuild(ctx, src, w, opts)
 		},
 		Document: func(ctx context.Context, id string) (index.Doc, bool, error) {
-			d, ok, err := document(ctx, src, id, opts.descMax())
-			if err == nil && opts.OnDocument != nil {
-				opts.OnDocument(id)
-			}
-			return d, ok, err
+			return document(ctx, src, id, opts.descMax())
 		},
+		Applied: opts.applied(),
 	}
 }
 

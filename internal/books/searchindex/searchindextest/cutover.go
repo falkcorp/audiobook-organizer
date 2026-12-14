@@ -321,7 +321,7 @@ func RunBooksIndexRebuiltAtCutover(t *testing.T, o Oracle, regex func(text strin
 	if n := e.Rebuild(t); int(n) != len(o.Books) {
 		t.Fatalf("the rebuild indexed %d documents, want %d", n, len(o.Books))
 	}
-	if err := e.Engine.Reconcile(ctx); err != nil {
+	if err := e.Engine.Settle(ctx); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
 	if st := e.Index.State(); st != index.Ready {
