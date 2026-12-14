@@ -520,12 +520,36 @@ jobs:
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
 
+      # staticcheck keeps per-package results in its own cache
+      # (STATICCHECK_CACHE), which the Go build cache above does not hold, so
+      # every run re-analysed every package from scratch: 768 s of a 13-minute
+      # job on run 49217955825. main saves it and pull requests restore the
+      # newest one; a package whose sources and dependencies are unchanged is
+      # then not analysed again. Only main saves, so pull-request scopes add
+      # nothing to the repository's cache quota.
+      - name: Restore staticcheck cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/staticcheck-cache
+          key: staticcheck-${{ runner.os }}-${{ hashFiles('tools/staticcheck/go.mod') }}-${{ github.sha }}
+          restore-keys: |
+            staticcheck-${{ runner.os }}-${{ hashFiles('tools/staticcheck/go.mod') }}-
+
       - name: staticcheck
+        env:
+          STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck-cache
         run: |
           gobin="$(go env GOPATH)/bin"
           echo "$gobin" >> "$GITHUB_PATH"
           export PATH="$gobin:$PATH"
           make --no-print-directory staticcheck
+
+      - name: Save staticcheck cache
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/staticcheck-cache
+          key: staticcheck-${{ runner.os }}-${{ hashFiles('tools/staticcheck/go.mod') }}-${{ github.sha }}
 
   # The property tests of internal/applygate and internal/seqnum at full size,
   # without the race detector. Under -race (the sharded short suite below, on
