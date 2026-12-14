@@ -96,6 +96,12 @@ func (x *IndexEngine) Opener(module storage.Owner) index.Opener { return x.e.Ope
 // a pass emptied of marks after a rebuild becomes Ready.
 func (x *IndexEngine) Reconcile(ctx context.Context) error { return x.e.Reconcile(ctx) }
 
+// Settle runs reconcile passes until none yields its budget: every due mark
+// is applied. One Reconcile pass stops after its budget (10 s) with marks
+// left, which a loaded CI runner reaches on a few thousand marks, so a test
+// that must see its writes in the index calls Settle.
+func (x *IndexEngine) Settle(ctx context.Context) error { return x.e.Settle(ctx) }
+
 // Rebuild runs the full rebuild of module's open index name, as the
 // core.index.rebuild task does: the index is dropped, refilled through its
 // Spec's Rebuild, and the marks written meanwhile are drained. It returns

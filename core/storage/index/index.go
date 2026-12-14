@@ -44,6 +44,14 @@ type Spec struct {
 	Analyzers      []Analyzer                                              // the index's own analyzers, which a Field names in Analyzer; see Analyzer
 	Rebuild        func(ctx context.Context, w RebuildWriter) error        // full rebuild from the module's storage
 	Document       func(ctx context.Context, id string) (Doc, bool, error) // reconciler: load one doc, false = delete
+	// Applied, when set, is told the ids whose documents (or deletes) the
+	// reconciler has just written to the index, after the write is visible to
+	// searches and before their marks are cleared. A module that caches search
+	// answers records them here, not in Document: Document runs before the
+	// write, so an answer computed in between (from the old document) would be
+	// stamped with a change it does not reflect. It runs on the reconciler's
+	// goroutines and must not block; a panic in it is recovered and logged.
+	Applied func(ids []string)
 }
 
 // FieldKind is a field's type.
