@@ -531,7 +531,8 @@ class UnitLifecycleTriggerTests(unittest.TestCase):
             "internal/books/updater_options.go",
             "internal/server/server_lifecycle.go",
             "internal/server/server_lifecycle_test.go",
-            "internal/books/cutover/m1.go",
+            "internal/books/flipshape/shape.go",
+            "internal/books/floor.go",
             "core/kernel/boot.go",
             "core/internal/restoreswap/swap.go",
         ):

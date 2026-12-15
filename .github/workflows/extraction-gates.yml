@@ -15,28 +15,18 @@
 #   boot-crash-matrix-core core's boot crash matrix (hello's
 #                         TestBootCrashMatrix), never skipped
 #   boot-crash-matrix-abo ABO's boot crash matrix (TestBootCrashMatrix_ABO)
-#                         and its writer coverage check (R1-23), the
-#                         mid-M3 cells (TestMidM3_*, F4-08) and
+#                         and its writer coverage check (R1-23), the R3
+#                         upgrade floor's refusals and fresh install
+#                         (floor_test.go) and
 #                         TestR0RefusesPostFlipStore, which runs the R0
 #                         release binary over a store this build flipped
-#   production-shaped-store  the current build's boot on a store grown to the
-#                         owner's P1 counts and sizes (F2-14): the boot-time
-#                         measurement, boot_time.json uploaded as an artifact.
-#                         It runs only when the change set matches
+#   production-shaped-store-r2  the boot-time measurement on the store the R3
+#                         upgrade floor boots: the frozen R2 fixture grown to
+#                         the P1 counts (scripts/r2corpus/shapedr2), preceded
+#                         by the generator's own cell at a tenth of them. It
+#                         runs only when the change set matches
 #                         `unit-lifecycle`'s path triggers (09 §9.2.1), and
-#                         nightly from nightly.yml. It also runs F2-15's
-#                         cutover suite on that store (the /shaped subtests)
-#   production-shaped-store-r2  the same measurement on the store the R3 upgrade
-#                         floor boots: the frozen R2 fixture grown to the P1
-#                         counts (scripts/r2corpus/shapedr2), preceded by the
-#                         generator's own cell at a tenth of them. It runs on the
-#                         same triggers as production-shaped-store, whose R0-derived
-#                         store R3-02e-1 retires; this job is what remains
-#   r2-cutover-suite      F2-15: the cutover suite and the restore drill
-#                         (TestRollbackRestoreBootsPreviousBuild) on the R0
-#                         corpus and on the corpus the pre-freeze release's
-#                         binary wrote into, one matrix shard each, plus the
-#                         suite's selftest and the shared-family golden check
+#                         nightly from nightly.yml
 # Later rows add jobs here. Each one must be listed in the terminal job's `needs`.
 #
 # Trigger: every PR to main that touches a non-doc file, decided by the same
@@ -182,8 +172,8 @@ jobs:
             if files=$(git diff --name-only "$range"); then
               while IFS= read -r f; do
                 case "$f" in
-                  deploy/*|cmd/*|main.go|internal/backup/*|internal/books/updater_options*.go|internal/server/server_lifecycle*.go|internal/books/cutover/*|internal/books/configkeys/*|core/kernel/*|core/internal/restoreswap/*) run=true ;;
-                  .github/workflows/extraction-gates.yml|.github/workflows/nightly.yml|scripts/r2corpus/gen_production_shaped.py|scripts/r2corpus/shaped/*|scripts/ci/run_production_shaped_store.sh|scripts/tests/test_gen_production_shaped.py|internal/books/production_shaped_test.go|internal/books/shaped_generator_test.go|internal/books/testdata/r2corpus/*|internal/books/cutover_suite_test.go|internal/books/testdata/shared_families.golden|scripts/r2corpus/gen_r2_shaped_store.py|scripts/r2corpus/shapedr2/*|scripts/ci/run_production_shaped_store_r2.sh|scripts/tests/test_gen_r2_shaped_store.py|internal/books/production_shaped_r2_test.go|internal/books/shaped_r2_support_test.go|internal/books/shaped_r2_scale_test.go|internal/books/shaped_r2_identity_test.go|internal/books/r2store_fixture_test.go|internal/books/testdata/r2store/*|internal/books/testdata/r2store.json) run=true ;;
+                  deploy/*|cmd/*|main.go|internal/backup/*|internal/books/updater_options*.go|internal/server/server_lifecycle*.go|internal/books/flip.go|internal/books/floor.go|internal/books/flipshape/*|internal/books/configkeys/*|core/kernel/*|core/internal/restoreswap/*) run=true ;;
+                  .github/workflows/extraction-gates.yml|.github/workflows/nightly.yml|internal/books/testdata/r2corpus/*|internal/books/testdata/shared_families.golden|scripts/r2corpus/gen_r2_shaped_store.py|scripts/r2corpus/shapedr2/*|scripts/ci/run_production_shaped_store_r2.sh|scripts/tests/test_gen_r2_shaped_store.py|internal/books/production_shaped_r2_test.go|internal/books/shaped_r2_support_test.go|internal/books/shaped_r2_scale_test.go|internal/books/shaped_r2_identity_test.go|internal/books/r2store_fixture_test.go|internal/books/testdata/r2store/*|internal/books/testdata/r2store.json) run=true ;;
                 esac
               done <<<"$files"
             else
@@ -437,7 +427,7 @@ jobs:
       - name: Boot crash matrix and R0 rollback (must not skip)
         run: |
           set -euo pipefail
-          tests='TestBootCrashMatrix_ABO TestBootCrashMatrix_ABOCoversEveryWriter TestR0RefusesPostFlipStore TestMidM3_KillLeavesEachRecordInOnePlace TestMidM3_OlderBuildRefusesBeforeAnyWrite TestMidM3_ThisBuildResumesEveryRecordOnce TestMidM3_HalfStoreIsNeverServed'
+          tests='TestBootCrashMatrix_ABO TestBootCrashMatrix_ABOCoversEveryWriter TestR0RefusesPostFlipStore TestPreR2StoreRefusedByR3 TestR2StorePassesTheFloor TestFreshInstallPostFloorBootsTwice'
           out="$(go test ./internal/books/ -run "^($(tr ' ' '|' <<<"$tests"))\$" -count=1 -v -timeout 25m 2>&1)" || { echo "$out"; exit 1; }
           grep -E -- '^(=== RUN|--- |PASS|FAIL|ok)|run\.go:[0-9]+: crashmatrix:' <<<"$out" || true
           for test in $tests; do
@@ -486,61 +476,6 @@ jobs:
             echo "::error::TestBootCrashMatrix did not run and pass (skipped, renamed or removed?)"
             exit 1
           fi
-
-  # F2-14 (09 §9.3 item 1, "Boot time"): the third leg of the R2 corpus. The
-  # generator grows F2-12's stage-1 store to the owner's P1 counts and sizes
-  # (internal/books/testdata/r2corpus/p1_counts.json, 09 §9.7 P1) and the test
-  # boots the current build on a copy, writing every kernel_boot_phase_seconds
-  # sample and the restart-to-ready time to boot_time.json. That file sets the
-  # R2 release note's expected first-boot time and the runbook's
-  # DEPLOY_READY_TIMEOUT. The body is scripts/ci/run_production_shaped_store.sh,
-  # shared with nightly.yml. F2-15 extends this job to run the cutover suite
-  # over R2_SHAPED_STORE: keep the job name and the env names.
-  production-shaped-store:
-    name: production-shaped-store
-    needs: changes
-    if: ${{ needs.changes.outputs.shaped == 'true' }}
-    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go (no built-in cache)
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.4'
-          cache: false
-
-      - name: Free runner disk
-        run: scripts/ci/free_runner_disk.sh
-
-      - name: Restore Go build cache (plain)
-        id: gocache
-        uses: ./.github/actions/go-build-cache/restore
-        with:
-          flavour: plain
-          save: never
-
-      - name: Install system packages
-        run: scripts/ci/apt_install.sh libtag1-dev
-
-      - name: Generate the production-shaped store and measure the boot
-        env:
-          R2_SHAPED_OUT: ${{ runner.temp }}/r2-shaped-out
-          # The generator's cell only: the full-size first boot is the tasks
-          # flip's one-time M4 migration, timed nightly and by the prod-copy
-          # rehearsal (owner, 2026-12-08). See the script's header.
-          R2_SHAPED_SCOPE: gate
-        run: scripts/ci/run_production_shaped_store.sh
-
-      - name: Upload boot_time.json
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: production-shaped-boot-time
-          path: ${{ runner.temp }}/r2-shaped-out
-          if-no-files-found: warn
 
   # The R2-shaped scale gate (R3-02e-1's survivor). production-shaped-store above
   # boots a store derived from the R0 corpus, which the R3 upgrade floor refuses,
@@ -597,73 +532,12 @@ jobs:
           path: ${{ runner.temp }}/r2-shaped-r2-out
           if-no-files-found: warn
 
-  # F2-15 (05-storage §5S.10; 09 §9.3 "restore drill"): the cutover suite and
-  # the restore drill on the R0 corpus and on the corpus the pre-freeze
-  # release's binary booted and wrote into (rule 10). The pre-freeze binary is
-  # fetched by scripts/ci/fetch_prefreeze_binary.sh (the tag in
-  # ci/prefreeze_release.txt once F3-08 lands it, the latest release until
-  # then) and cached under its tag. Every drill recording waits out the
-  # overlay's five-minute deps sweep, so the corpora are two shards. The body
-  # is scripts/ci/run_cutover_suite.sh, which fails unless each expected
-  # subtest's PASS line appears. The shaped corpus runs in
-  # production-shaped-store.
-  r2-cutover-suite:
-    name: r2-cutover-suite (${{ matrix.shard }})
-    needs: changes
-    if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [r0, prefreeze-written]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go (no built-in cache)
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.4'
-          cache: false
-
-      - name: Restore Go build cache (plain)
-        id: gocache
-        uses: ./.github/actions/go-build-cache/restore
-        with:
-          flavour: plain
-          save: never
-
-      - name: Install system packages
-        run: scripts/ci/apt_install.sh libtag1-dev
-
-      - name: Resolve the pre-freeze release
-        id: prefreeze
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          tag="$(scripts/ci/run_cutover_suite.sh --print-tag)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the pre-freeze binary
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/audiobook-organizer-tests/prefreeze
-          key: prefreeze-${{ runner.os }}-${{ steps.prefreeze.outputs.tag }}
-
-      - name: Cutover suite and restore drill (${{ matrix.shard }}; must not skip)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PREFREEZE_TAG: ${{ steps.prefreeze.outputs.tag }}
-        run: scripts/ci/run_cutover_suite.sh "${{ matrix.shard }}"
-
   # The one stable required-check name. `always()` so it reports even when a
   # gate job failed or was skipped by its job-level `if:`: a skipped job is
   # success, a failed or cancelled one fails this job.
   extraction-gates:
     name: extraction-gates
-    needs: [changes, check-commits-build, dashboard-reference, boot-crash-matrix-abo, boot-crash-matrix-core, production-shaped-store, production-shaped-store-r2, r2-cutover-suite]
+    needs: [changes, check-commits-build, dashboard-reference, boot-crash-matrix-abo, boot-crash-matrix-core, production-shaped-store-r2]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

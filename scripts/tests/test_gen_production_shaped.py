@@ -372,8 +372,9 @@ class ShapedStoreJobTrigger(unittest.TestCase):
             "extraction-gates.yml's shaped-store paths drifted from unit-lifecycle.yml's",
         )
         # What the job adds is its own files only: the workflows that run it,
-        # the generator, the row writer, the test, the shared script, the corpus
-        # and F2-15's cutover suite with its shared-family golden.
+        # the generators, the corpus and the shared-family golden, and the
+        # R2-shaped job's script, test and fixture. (The R0 job and its script
+        # are gone: the R3 upgrade floor refuses the store it grew.)
         self.assertIn(".github/workflows/extraction-gates.yml", own)
         self.assertIn(".github/workflows/nightly.yml", own)
         for path in own:
@@ -382,12 +383,7 @@ class ShapedStoreJobTrigger(unittest.TestCase):
                     (
                         ".github/workflows/",
                         "scripts/r2corpus/",
-                        "scripts/ci/run_production_shaped_store.sh",
-                        "scripts/tests/test_gen_production_shaped.py",
-                        "internal/books/production_shaped_test.go",
-                        "internal/books/shaped_generator_test.go",
                         "internal/books/testdata/r2corpus/",
-                        "internal/books/cutover_suite_test.go",
                         "internal/books/testdata/shared_families.golden",
                         # The R2-shaped sibling job (production-shaped-store-r2).
                         "scripts/ci/run_production_shaped_store_r2.sh",
@@ -400,49 +396,3 @@ class ShapedStoreJobTrigger(unittest.TestCase):
                 ),
                 f"{path} is not one of the job's own files",
             )
-
-    def job(self, text: str) -> str:
-        start = text.index("  production-shaped-store:\n")
-        nxt = text.find("\n  # ", start)
-        return text[start:] if nxt < 0 else text[start:nxt]
-
-    def test_jobs_are_bounded_and_upload_the_measurement(self):
-        # The PR gate keeps the 30-minute cap and runs the generator's cell
-        # only; nightly times the flip's one-time M4 first boot under a
-        # migration budget (owner, 2026-12-08).
-        for name, text, minutes, scope in (
-            ("extraction-gates", self.gates, 30, "gate"),
-            ("nightly", self.nightly, 240, "full"),
-        ):
-            job = self.job(text)
-            self.assertIn(f"timeout-minutes: {minutes}", job, name)
-            self.assertIn(f"R2_SHAPED_SCOPE: {scope}", job, name)
-            self.assertIn("scripts/ci/run_production_shaped_store.sh", job, name)
-            self.assertIn("R2_SHAPED_OUT", job, name)
-            self.assertIn("actions/upload-artifact@", job, name)
-            self.assertRegex(
-                job, r"uses: [\w./-]+@[0-9a-f]{40} ", name
-            )  # every action pinned to a SHA
-            self.assertNotRegex(job, r"uses: [\w./-]+@v\d", name)
-
-    def test_extraction_gates_job_is_gated_and_required(self):
-        job = self.job(self.gates)
-        self.assertIn("needs.changes.outputs.shaped == 'true'", job)
-        needs = self.gates[self.gates.index("  extraction-gates:\n") :]
-        self.assertIn("production-shaped-store", needs.split("if:")[0])
-
-    def test_the_script_runs_generator_then_the_named_test(self):
-        script = (REPO_ROOT / "scripts" / "ci" / "run_production_shaped_store.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertLess(
-            script.index("gen_production_shaped.py"),
-            script.index("TestProductionShapedStore_BootTime"),
-        )
-        self.assertNotIn("--scale", script, "CI runs at scale 1")
-        for env in ("R2_SHAPED_STORE", "R2_SHAPED_OUT"):
-            self.assertIn(env, script)
-
-
-if __name__ == "__main__":
-    unittest.main()

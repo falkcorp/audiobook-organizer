@@ -13,7 +13,7 @@ checks and reads no host:
 retired
     deploy/local.conf may not set an env name the binary being deployed
     would not read. The names are deploy/retired-env-names.txt's, generated
-    from the rename table (internal/books/cutover/retired_env_list_test.go
+    from the rename table (internal/books/configkeys/retired_env_list_test.go
     fails when the file and the table differ), never listed here. A name with
     verdict `warn` is ignored with one warning at boot: the setting silently
     stops applying, which for a peer allowlist or an auth setting is a
@@ -147,7 +147,7 @@ def parse_list(text: str) -> tuple[bool, dict[str, tuple[str, str]]]:
 
 def _glob(pattern: str) -> "re.Pattern[str]":
     """A list pattern as a regular expression: `*` is one or more characters,
-    anything else is literal (Go's envGlob, in internal/books/cutover)."""
+    anything else is literal (Go's envGlob, in internal/books/configkeys)."""
     return re.compile("^" + ".+".join(re.escape(p) for p in pattern.split("*")) + "$")
 
 
@@ -196,7 +196,7 @@ def check_retired(local_conf: Path, list_path: Path, unit_template: Path | None 
     except (OSError, ValueError) as e:
         print(
             f"deploy-env-check: {list_path} is unusable ({e}). Regenerate it: "
-            "go test ./internal/books/cutover -run TestRetiredEnvList -update",
+            "go test ./internal/books/configkeys -run TestRetiredEnvList -update",
             file=sys.stderr,
         )
         return 2

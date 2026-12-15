@@ -11,7 +11,8 @@
 #
 # Triggers (09 §9.2.1): every PR that changes deploy/**, cmd/**, main.go,
 # internal/backup/**, internal/books/updater_options*.go, internal/server/server_lifecycle*.go,
-# internal/books/cutover/**, core/kernel/** or core/internal/restoreswap/**,
+# internal/books/{flip,floor}.go, internal/books/flipshape/**,
+# internal/books/configkeys/**, core/kernel/** or core/internal/restoreswap/**,
 # and nightly. The job's own files are added to that list (this workflow, the
 # test, its drop-in, the wait-ready script it runs and the fake-ssh shim): a PR
 # that edits the job must run it. A PR that changes none of them skips through
@@ -108,7 +109,7 @@ jobs:
             if files=$(git diff --name-only "$range"); then
               while IFS= read -r f; do
                 case "$f" in
-                  deploy/*|cmd/*|main.go|internal/backup/*|internal/books/updater_options*.go|internal/server/server_lifecycle*.go|internal/books/cutover/*|internal/books/configkeys/*|core/kernel/*|core/internal/restoreswap/*) run=true ;;
+                  deploy/*|cmd/*|main.go|internal/backup/*|internal/books/updater_options*.go|internal/server/server_lifecycle*.go|internal/books/flip.go|internal/books/floor.go|internal/books/flipshape/*|internal/books/configkeys/*|core/kernel/*|core/internal/restoreswap/*) run=true ;;
                   .github/workflows/unit-lifecycle.yml|scripts/tests/test_unit_lifecycle.py|scripts/tests/unit_lifecycle/*|scripts/tests/fake_ssh.py|scripts/deploy-wait-ready.sh|scripts/deploy_wait_ready.py) run=true ;;
                 esac
               done <<<"$files"

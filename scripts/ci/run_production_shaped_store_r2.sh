@@ -6,10 +6,9 @@
 # (on the same triggers as production-shaped-store) and nightly.yml (every night)
 # so the two cannot drift. It is the boot-time and scale gate for the store the
 # R3 upgrade floor boots: the frozen R2 fixture (internal/books/testdata/r2store)
-# grown to the owner's P1 counts. The R0-derived store of production-shaped-store
-# (run_production_shaped_store.sh) cannot be booted past the floor, so this job
-# is what keeps a full-library-scale boot test alive when R3-02e-1 deletes that
-# one. It:
+# grown to the owner's P1 counts. It replaced the R0-derived store's job
+# (production-shaped-store), which the floor refuses, as the
+# full-library-scale boot test. It:
 #   0. runs the row writer's own unit tests (only the one named free-text field of a
 #      family grows, a source holding generated IDs is refused, the tasks stage
 #      reads every fixture run through core and every clone it imports reads back
